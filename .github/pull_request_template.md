@@ -17,9 +17,9 @@ explain why those changes are needed for the same fix. Split independent fixes. 
 
 ## Scope
 
-<!-- We accept bug fixes, not features. Link the issue that shows the bug. For a
-small fix of an obvious bug, say why it needs no issue. If a maintainer asked for
-this PR, link the request. -->
+<!-- External contributions must be bug fixes. Feature PRs must be submitted by an
+Ahrena Code maintainer. State which category applies. Link the bug issue or
+explain why a small, obvious fix needs no issue. Maintainers verify scope during review. -->
 
 ## Verification
 
