@@ -20,3 +20,11 @@ Direct pushes, force pushes, and branch deletion are blocked by the active `Prot
 Describe focused tests and their actual results, including any limitations. For visible changes, attach before-and-after evidence to the pull request rather than committing review-only assets. Follow `AGENTS.md` for repository development commands and checks. If an agent assisted, identify the model and harness used.
 
 Ahrena Code is an independent fork of T3 Code. See the README, LICENSE, and upstream trademark notices for attribution and redistribution terms.
+
+## Automated review and merge
+
+Argos must publish an approving review for the exact current commit. A comment, an incomplete review, provider failure, or a stale approval does not qualify. Maintainer feature PRs can use automatic merge. External bug fixes additionally need the `triage:bugfix` label applied by a maintainer.
+
+Sensitive paths, including authentication, permissions, credentials, migrations, release/signing, dependencies and workflows, require a human maintainer approval for the current commit. Automatic merge also requires the GitHub Actions `Check` gate and all branch rules to pass. The merge request is pinned to the reviewed commit.
+
+The GitHub App supplies the reviewer identity. Its installation alone does not run the review. Claude-to-Codex fallback belongs to the Argos execution service, not to the Ahrena Code chat or this merge workflow. A missing execution service leaves PRs waiting for review.
