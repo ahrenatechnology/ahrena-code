@@ -47,6 +47,10 @@ jobs:
           printf '%s' "$MACOS_PROVISIONING_PROFILE" | base64 -D > "$profile_path"
           echo "T3CODE_MACOS_PROVISIONING_PROFILE=$profile_path" >> "$GITHUB_ENV"
           echo "T3CODE_APPLE_TEAM_ID=$APPLE_TEAM_ID" >> "$GITHUB_ENV"
+      - name: Install Apple Developer ID intermediate
+        run: |
+          curl --fail --silent --show-error https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$HOME/Library/Keychains/login.keychain-db"
       - uses: ./.github/actions/setup-ci-deps
       - name: Build signed candidate with upstream packager
         run: |
