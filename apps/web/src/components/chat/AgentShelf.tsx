@@ -81,6 +81,7 @@ export function AgentShelf(props: {
           : null
     : props.thread?.agentSelection;
   const currentId = current?.id ?? null;
+  const currentAgent = FRAMEWORK_AGENTS.find((agent) => agent.id === currentId);
   const selected = FRAMEWORK_AGENTS.find((agent) => agent.id === picked);
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     label: "change agent",
@@ -160,7 +161,18 @@ export function AgentShelf(props: {
         aria-expanded={open}
         className="ahrena-agent-trigger"
       >
-        <LibraryIcon aria-hidden="true" />
+        {currentAgent ? (
+          <img
+            src={portraitSrc(currentAgent.name)}
+            alt=""
+            width={24}
+            height={24}
+            decoding="async"
+            className="size-6 shrink-0 rounded-full object-cover"
+          />
+        ) : (
+          <LibraryIcon aria-hidden="true" />
+        )}
         <span>{gt`Agents`}</span>
         <span className="hidden max-w-24 truncate sm:inline">· {nameOf(currentId)}</span>
       </ComposerControl>
