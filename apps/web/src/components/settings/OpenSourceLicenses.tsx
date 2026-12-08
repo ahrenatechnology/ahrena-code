@@ -270,6 +270,15 @@ export function OpenSourceLicensesPanel() {
 
   return (
     <SettingsPageContainer>
+      <SettingsSection title="Ahrena Code">
+        <p className="text-sm text-muted-foreground">
+          <T>
+            Ahrena Code is an unofficial fork based on the T3 Code source code. Not affiliated with,
+            endorsed by, or maintained by T3 Tools, Inc. Original code copyright © 2026 T3 Tools
+            Inc., distributed under the MIT License.
+          </T>
+        </p>
+      </SettingsSection>
       <SettingsSection
         title={gt`Third-party notices`}
         headerAction={

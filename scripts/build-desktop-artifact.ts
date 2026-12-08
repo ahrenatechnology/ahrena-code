@@ -1285,7 +1285,8 @@ export function resolveMacPasskeySigningConfiguration(
   } else {
     const publishableKey = env.T3CODE_CLERK_PUBLISHABLE_KEY?.trim();
     if (!publishableKey) {
-      throw new MissingMacPasskeyDomainConfigurationError();
+      // Local-only forks can sign without claiming a third-party login domain.
+      return { appId: DESKTOP_APP_ID, teamId, rpDomains: [], provisioningProfilePath };
     }
     let hostname: string;
     try {
@@ -2831,6 +2832,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
+    forceCodeSigning: signed,
     productName: resolveDesktopProductName(version),
     artifactName: "Ahrena-Code-${version}-${arch}.${ext}",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
@@ -2865,6 +2867,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           ],
         }),
     extraResources: [
+      { from: (yield* Path.Path).join(yield* RepoRoot, "LICENSE"), to: "LICENSE-T3.txt" },
+      { from: (yield* Path.Path).join(yield* RepoRoot, "TRADEMARK.md"), to: "TRADEMARK-T3.md" },
       ...DESKTOP_EXTRA_RESOURCES,
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
@@ -2891,8 +2895,6 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   }
 
   if (platform === "mac") {
-    const path = yield* Path.Path;
-    const repoRoot = yield* RepoRoot;
     buildConfig.mac = {
       target: target === "dmg" ? [target, "zip"] : [target],
       icon: "icon.icns",
@@ -2940,7 +2942,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           role: "Viewer",
         },
       ],
-      ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
+      // Use the standard signer so missing identities fail closed.
       ...(macPasskeySigning
         ? {
             entitlements: macPasskeySigning.entitlementsPath,

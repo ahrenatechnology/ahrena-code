@@ -22,6 +22,10 @@ The workflow fails before building when prerequisites are missing, then checks c
 
 ## Current evidence, 2026-12-08
 
-The local app has an ad hoc signature, `technology.ahrena.code` identifier and no TeamIdentifier. `security find-identity -v -p codesigning` returned zero valid identities. Repository secret/variable listings returned no entries. Environment-scoped credentials were not inspected. Repeated Keychain prompts are plausible with changing ad hoc builds, but the exact dialog has not been captured; packaging alone is not proof that prompts are resolved.
+Apple team `93MX2NV4T7` now has a Developer ID Application certificate and the `Ahrena Code Developer ID` profile for `technology.ahrena.code`. Repository secrets now contain the signing certificate/password, App Store Connect team API key/IDs and profile. A read-only notarytool history request authenticated successfully. No credential contents are stored in this repository.
+
+Local-only signing does not claim any webcredentials domain when Clerk and RP domains are absent. Touch ID keychain access is enabled only when authorized by the profile; browser passkeys require separate Apple authorization and are not enabled by this profile. Associated Domains capability alone does not establish a working website association.
+
+Packaged signing must fail closed (`forceCodeSigning`) and the resulting archive must pass codesign, Gatekeeper and stapler checks. A successful packager exit is not sufficient. Repeated Keychain prompts have not yet been validated as resolved.
 
 The independent application icon is `ahrena/brand/app-icon.svg`, exported by `node scripts/export-ahrena-app-icon.ts`. Console assets remain unchanged. Existing in-app compact branding remains unchanged to avoid duplicating the word Code beside the app title.
