@@ -36,8 +36,7 @@
 <text x="44" y="785" font-size="13" fill="#a6a6aa" font-weight="400" class="">Concluídos</text>
 <text x="231" y="785" font-size="13" fill="#a6a6aa" font-weight="400" class="">4</text>
 <path d="M39 809H255" stroke="#3a3a44"/>
-<rect x="40" y="829" width="215" height="32" rx="7" fill="#28282f" stroke="#3a3a44"/>
-<text x="52" y="850" font-size="12" fill="#d7d7d9" font-weight="600" class="">⚙  Configurações</text>
+<text x="44" y="845" font-size="21" fill="#a6a6aa" font-weight="400" class="">⚙     ⑂     ⓘ     ▥     ⇧</text>
 <text x="297" y="150" font-size="14" fill="#d7d7d9" font-weight="500" class="">acme-web  /  Ajustar total do carrinho</text>
 <text x="912" y="150" font-size="18" fill="#a6a6aa" font-weight="400" class="">☷</text>
 <path d="M271 173H971" stroke="#3a3a44"/>

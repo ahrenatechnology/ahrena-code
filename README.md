@@ -19,7 +19,7 @@ GitHub Actions are disabled until inherited workflows and publishing destination
 
 ## Direction
 
-Preserve T3 navigation, chat, tool rendering, and provider mechanisms. Apply Ahrena identity and make AI account configuration easier to find. The initial visual proposal is in [ahrena/design](ahrena/design/). It is a design preview, not a functional account screen or a tested build.
+Preserve ALL T3 functionality: navigation, chat, tools, providers, account settings, Git, worktrees, MCP, skills, approvals, scheduling, remote access, and supported surfaces. No reduced edition, removed controls, or hidden features. Apply Ahrena identity and make AI account configuration easier to find. The initial visual proposal is in [ahrena/design](ahrena/design/). It is a design preview, not a functional account screen or a tested build.
 
 Tauri migration and further account-continuity experiments remain separate work; this clean fork retains upstream runtime behavior.
 

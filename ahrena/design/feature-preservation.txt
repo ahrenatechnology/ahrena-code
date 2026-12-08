@@ -1,0 +1,18 @@
+Ahrena Code — feature preservation contract
+
+The user explicitly requires all T3 functionality. Branding must not remove, hide, replace, or silently disable existing product capabilities.
+
+Keep upstream implementation and entry points for:
+- Chat history, search, thread grouping, settling, snoozing, compaction, fork/continue, side chats.
+- Streaming, tool results, plans, approvals, questions, cancellation, attachments, voice, skills, slash commands and model selection.
+- Every provider supported by upstream, custom providers/ACP, instances, enable toggles, authentication methods, version updates, status refresh, model favorites, environment overrides, binaries, launch arguments, profile paths and usage settings.
+- Git, diffs, commits, branches, worktrees, issues, pull requests and source-control settings.
+- Browser, terminal, files, diff, linked items, devices and side-panel layouts.
+- Keyboard shortcuts, command palette, themes, accessibility and locales.
+- MCP, secrets, environments, remote connections, access permissions, scheduled work and supported desktop/web/mobile surfaces.
+
+Availability still depends on upstream integrations, credentials, plans and infrastructure. Preserving source does not establish entitlement to T3-hosted proprietary services, relay, app store distribution or managed account connections. Those must be audited before shipping Ahrena.
+
+Current evidence: application source is byte-identical to pinned upstream. Only README and ahrena brand/design documents differ. No behavioral implementation or runtime migration is included. Actions are disabled at repository administration level to prevent inherited upstream publishing jobs, not to remove product functionality.
+
+Visual proposal uses two representative viewport states. It is not an exhaustive inventory, functional UI, or evidence of production parity. Before a later implementation is accepted, compare every changed entry point against upstream and verify it in the real application.
