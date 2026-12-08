@@ -137,7 +137,6 @@ jobs:
       - name: Build Linux remote server archive
         if: runner.os == 'Linux'
         run: |
-          vp run --filter t3 build:bundle
           node apps/server/scripts/cli.ts build-exe
           mkdir -p "apps/server/dist/resource-monitor/linux-${{ matrix.arch }}"
           cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml
