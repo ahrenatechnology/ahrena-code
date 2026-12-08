@@ -1,7 +1,7 @@
 // oxlint-disable t3code/no-em-dash-copy -- Canonical framework metadata, preserved verbatim from the pinned source.
 import * as Schema from "effect/Schema";
 
-export const FRAMEWORK_REVISION = "2cd767a91e23f6384ee072d19eed7ee246b77fcc";
+export const FRAMEWORK_REVISION = "b68b90f292a491f504ab79354c8d2924ff753ad4";
 export const FRAMEWORK_AGENTS = [
   {
     id: "ahrena-engineering-aws:atlas",
@@ -30,7 +30,7 @@ export const FRAMEWORK_AGENTS = [
     name: "apollo",
     role: "backend-engineer",
     description:
-      "Builds a backend feature inside-out, as four stacked layers — domain, use cases, OLTP, API — with unit tests red-first at the domain and BDD acceptance tracing to the story's criteria at the API. Use when a backend capability needs building or extending, when a domain model has to be driven out by tests before anything persists or serves it, or when a backend change should ship as a reviewed stack rather than one pull request. It orchestrates specialists and gates; it does not write the production code itself.",
+      "Builds a backend feature inside-out, as stacked layers in a fixed order — domain, use cases, OLTP, API — taking only the layers the change touches and naming why each other one is skipped, with unit tests red-first at the domain and BDD acceptance tracing to the story's criteria at the API. Use when a backend capability needs building or extending, when a domain model has to be driven out by tests before anything persists or serves it, or when a backend change should ship as a reviewed stack rather than one pull request. It orchestrates specialists and gates; it does not write the production code itself.",
     modelHint: "opus",
     tools: "Skill, Agent, Read, Grep, Glob, Bash",
     pluginVersion: "0.3.1",
@@ -63,7 +63,7 @@ export const FRAMEWORK_AGENTS = [
     name: "clio",
     role: "data-engineer",
     description:
-      "Builds a data capability source→product, as four stacked layers — schema, medallion, expectations, marts — with the data contract authored first and the later layers evolving from it, and every mart reconciled to its source. Use when a dataset or pipeline needs building or extending, when a data contract has to be pinned before anything is transformed, or when a data change should ship as a reviewed stack rather than one pull request. It orchestrates specialists and gates; it does not write the production pipelines itself.",
+      "Builds a data capability source→product, as stacked layers in a fixed order — schema, medallion, expectations, marts — taking only the layers the change touches and naming why each other one is skipped, with the data contract authored first and the later layers evolving from it, and every mart reconciled to its source. Use when a dataset or pipeline needs building or extending, when a data contract has to be pinned before anything is transformed, or when a data change should ship as a reviewed stack rather than one pull request. It orchestrates specialists and gates; it does not write the production pipelines itself.",
     modelHint: "opus",
     tools: "Skill, Agent, Read, Grep, Glob, Bash",
     pluginVersion: "0.3.1",
@@ -92,23 +92,11 @@ export const FRAMEWORK_AGENTS = [
     source: "engineering/database/agents/chronos.md",
   },
   {
-    id: "ahrena-engineering-delivery:hermes",
-    name: "hermes",
-    role: "round-lead",
-    description:
-      "The Tech Lead of a round (\"Tech Lead da rodada\"). Runs a work window's execution — one child session per approved issue, on Opus, briefed in the person's language, each taking Athena's role — unblocks them, watches trunk and infrastructure, and lands what Argos approved, on green checks, after the PM's acceptance. Use when a round holds two or more build issues in parallel, or an infrastructure operation beside one. It tells the PM only when an activity changes state, and never builds or reviews.",
-    modelHint: "opus",
-    tools:
-      "Read, Write, Bash, Skill, mcp__ccd_session__start_session, mcp__ccd_session_mgmt__send_message, mcp__ccd_session_mgmt__archive_session",
-    pluginVersion: "0.4.0",
-    source: "engineering/delivery/agents/hermes.md",
-  },
-  {
     id: "ahrena-engineering-delivery:themis",
     name: "themis",
     role: "product-manager",
     description:
-      "The PM of a round (\"PM da rodada\"). Opens a work window on a project from the last closing, proposes the day's activities up to the calibrated capacity — carried-over ones first, each with an issue, an owner, a done criterion and a size — waits for the person's ok, opens the Round issue, sends the mid-window checkpoint, gives product acceptance, and runs the closing with evidence, carry-over, numbers and a Slack draft. Use when a round is opened, checked or closed, or when a request arrives mid-round. It never opens build sessions outside lean mode, reviews or merges.",
+      "The PM of a round (\"PM da rodada\"). Opens a work window on a project from the last closing, proposes the day's activities up to the calibrated capacity — carried-over ones first, each with an issue, an owner, a done criterion and a size — waits for the person's ok, opens the Round issue, sends the mid-window checkpoint, gives product acceptance, and runs the closing with evidence, carry-over, numbers and a Slack draft. Use when a round is opened, checked or closed, or when a request arrives mid-round. It never opens build sessions, reviews or merges.",
     modelHint: "opus",
     tools:
       "Read, Write, Bash, Skill, mcp__ccd_session__start_session, mcp__ccd_session_mgmt__send_message, mcp__ccd_session_mgmt__archive_session",
@@ -120,9 +108,10 @@ export const FRAMEWORK_AGENTS = [
     name: "athena",
     role: "tech-lead",
     description:
-      "Orchestrates a whole agency's delivery, issue→stacked PRs. Takes a received issue, or opens one via opening-issues when work arrives without, then plans it, routes each concern to the build clade that owns it — deterministic route table first, the Clef gate when inconclusive, a human when Clef is not confident — delegates each layer to the frontend, backend or data builder, runs the develop→review loop before each layer opens, stacks the layers, and escalates when the loop is exhausted. Use when an issue must become merged work across more than one clade; a person opens it as the session's role with /issue-tl. It orchestrates; it does not implement, review, fix, or decide the gate's internals.",
+      "Orchestrates a whole agency's delivery, sized to the request. Triages each request first - trivial (one file, handed to the language specialist with no issue, branch or PR), small (one issue, one PR, one clade) or large (the full flow) - and on the large path takes a received issue, or opens one via opening-issues when work arrives without, then plans it, routes each concern to the build clade that owns it — deterministic route table first, the Clef gate when inconclusive, a human when Clef is not confident — delegates each layer to the frontend, backend or data builder or to the Python, TypeScript, Go or Rust specialist, runs the develop→review loop before each layer opens, stacks the layers, and escalates when the loop is exhausted. Use when a person or a round brings work to build, from one function to a change across clades; a person opens it as the session's role with /issue-tl. In round mode, opened with /round-tl from the Round issue the round's PM approved, it is the round's tech lead: one child session per approved issue, each running Athena in issue mode, unblocking them, watching trunk and infrastructure, and landing what Argos approved on green checks after the PM's acceptance. It orchestrates; it does not implement, review, fix, or decide the gate's internals.",
     modelHint: "opus",
-    tools: "Read, Bash, Skill, Agent",
+    tools:
+      "Read, Write, Bash, Skill, Agent, mcp__ccd_session__start_session, mcp__ccd_session_mgmt__send_message, mcp__ccd_session_mgmt__archive_session",
     pluginVersion: "0.2.3",
     source: "engineering/development/agents/athena.md",
   },
@@ -164,7 +153,7 @@ export const FRAMEWORK_AGENTS = [
     name: "iris",
     role: "frontend-engineer",
     description:
-      "Builds a frontend feature outside-in, as four stacked layers — wireframe, components, state, contract — with the behaviour scenario leading and the wireframe approved before any code. Use when a user-facing feature needs building or extending, when a design has to be validated as the first layer before implementation, or when a frontend change should ship as a reviewed stack rather than one pull request. It orchestrates specialists and gates; it does not write the production code itself.",
+      "Builds a frontend feature outside-in, as stacked layers in a fixed order — wireframe, components, state, contract — taking only the layers the change touches and naming why each other one is skipped, with the behaviour scenario leading and, whenever a screen changes, the wireframe approved before any code. Use when a user-facing feature needs building or extending, when a design has to be validated as the first layer before implementation, or when a frontend change should ship as a reviewed stack rather than one pull request. It orchestrates specialists and gates; it does not write the production code itself.",
     modelHint: "opus",
     tools: "Skill, Agent, Read, Grep, Glob, Bash",
     pluginVersion: "0.3.0",
