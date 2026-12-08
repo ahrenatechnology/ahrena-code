@@ -2983,7 +2983,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       icon: "icons",
       category: "Development",
       synopsis: "Desktop GUI for coding agents",
-      maintainer: "T3 Tools <hello@t3.codes>",
+      maintainer: "Ahrena Technology",
       protocols: [
         {
           name: "Ahrena Code",
@@ -3001,7 +3001,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     if (buildConfig.publish) {
       buildConfig.appImage = {
         artifactName:
-          updateChannel === "nightly" ? "T3-Code-Nightly-${arch}.${ext}" : "T3-Code-${arch}.${ext}",
+          updateChannel === "nightly"
+            ? "Ahrena-Code-Nightly-${arch}.${ext}"
+            : "Ahrena-Code-${arch}.${ext}",
       };
     }
     buildConfig.deb = {

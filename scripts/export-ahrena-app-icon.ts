@@ -1,7 +1,6 @@
-import * as NodeFSP from "node:fs/promises";
 import sharp from "sharp";
 
-const source = await NodeFSP.readFile(new URL("../ahrena/brand/app-icon.svg", import.meta.url));
+const source = new URL("../ahrena/brand/app-icon.svg", import.meta.url).pathname;
 await sharp(source)
   .resize(1024, 1024)
   .png()

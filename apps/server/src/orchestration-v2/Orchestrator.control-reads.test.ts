@@ -3085,5 +3085,27 @@ it.effect(
       );
       assert.equal(rejected._tag, "Failure");
       assert.isNull((yield* projections.getThread(threadId)).agentSelection);
+      const finishedRun = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+      yield* projections.apply({
+        id: EventId.make("ahrena-completed"),
+        type: "run.updated",
+        threadId,
+        occurredAt: now,
+        payload: { ...finishedRun, status: "completed", completedAt: now },
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("ahrena-boundary"),
+        threadId,
+        agentSelection: DEFAULT_FRAMEWORK_AGENT,
+      });
+      const after = yield* projections.getThreadRecords(threadId, ["runs", "turnItems"]);
+      assert.equal(after.runs.length, 1);
+      assert.equal(after.runs[0]?.id, finishedRun.id);
+      assert.isTrue(
+        after.turnItems.some(
+          (item) => item.type === "system_notice" && item.message.includes("T3 → athena"),
+        ),
+      );
     }).pipe(Effect.provide(layerTest)),
 );

@@ -1,3 +1,4 @@
+import { FRAMEWORK_AGENTS } from "@t3tools/contracts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
@@ -6129,6 +6130,48 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       occurredAt: now,
       payload: updatedThread,
     });
+    if (agentSelectionChanged) {
+      const projection = yield* loadProjectionForCommand(command, ["runs", "turnItems"]);
+      const run = projection.runs.toSorted((a, b) => b.ordinal - a.ordinal)[0];
+      if (run) {
+        const roleName = (id: string | undefined) =>
+          FRAMEWORK_AGENTS.find((agent) => agent.id === id)?.name ?? "T3";
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          runId: run.id,
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`agent-selection:${command.commandId}`),
+            threadId: command.threadId,
+            runId: run.id,
+            nodeId: null,
+            providerThreadId: run.providerThreadId,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal:
+              Math.max(
+                0,
+                ...projection.turnItems
+                  .filter((item) => item.runId === run.id)
+                  .map((item) => item.ordinal),
+              ) + 1,
+            type: "system_notice",
+            status: "completed",
+            title: "Agent changed",
+            message: `${roleName(thread.agentSelection?.id)} → ${roleName(updatedThread.agentSelection?.id)}. Applies from the next turn; conversation history and files are preserved.`,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          },
+        });
+      }
+    }
     // Archiving ends the guest share, so its waiting files go too.
     yield* releaseGuestAttachments(command, thread.guestShare, updatedThread.guestShare, effects);
 

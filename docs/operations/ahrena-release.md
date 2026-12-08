@@ -4,7 +4,7 @@ The Ahrena fork reuses `scripts/build-desktop-artifact.ts` and the upstream CI d
 
 ## Scope
 
-Manual macOS arm64 candidate, version `0.1.16-rc.1` (proposed, not tagged). The workflow uploads a signed DMG and SHA256SUMS as a CI artifact. It does not publish a GitHub release, tag, npm package, website, or update feed. Merge/publication remains a separate action after validation.
+Manual candidates built only from `main`: macOS arm64/x64 signed DMGs, Linux arm64/x64 AppImage and DEB packages plus portable server archives, and Windows arm64/x64 unsigned installers. Every lane uploads SHA256SUMS with its artifacts. Windows signing is not configured and must not be described as verified. It does not publish a GitHub release, tag, npm package, website, or update feed. Publishing candidates requires successful CI and artifact verification; stable promotion remains separate.
 
 ## Prerequisites
 

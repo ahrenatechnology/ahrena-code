@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import { useGT } from "gt-react";
 import { CheckIcon, LibraryIcon, SearchIcon } from "lucide-react";
@@ -66,7 +67,9 @@ export function AgentShelf(props: {
   const draft = useFrameworkAgentDrafts((state) => state.selections[key]);
   const setDraft = useFrameworkAgentDrafts((state) => state.setSelection);
   const isDraft = typeof props.target === "string" || props.routeKind === "draft";
-  const supported = supportsFrameworkAgents(props.provider);
+  const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
+  const serverSupported = config?.frameworkCatalogRevision === FRAMEWORK_REVISION;
+  const supported = supportsFrameworkAgents(props.provider) && serverSupported;
   const projectDefault =
     props.projectId && defaults && Object.hasOwn(defaults, props.projectId)
       ? defaults[props.projectId]
@@ -313,7 +316,12 @@ export function AgentShelf(props: {
                 className="text-sm text-muted-foreground"
               >{gt`Finish or stop the current turn before changing the agent.`}</p>
             )}
-            {!supported && picked !== null && (
+            {!serverSupported && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {gt`Update Ahrena Code on this environment to use this agent catalog. The connected server cannot save these roles yet.`}
+              </p>
+            )}
+            {!supportsFrameworkAgents(props.provider) && picked !== null && (
               <p
                 role="status"
                 className="text-sm text-muted-foreground"

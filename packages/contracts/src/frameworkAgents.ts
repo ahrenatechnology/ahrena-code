@@ -1,5 +1,6 @@
 // oxlint-disable t3code/no-em-dash-copy -- Canonical framework metadata, preserved verbatim from the pinned source.
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 
 export const FRAMEWORK_REVISION = "b68b90f292a491f504ab79354c8d2924ff753ad4";
 export const FRAMEWORK_AGENTS = [
@@ -259,10 +260,38 @@ export const FRAMEWORK_AGENTS = [
     source: "foundation/agents/claudionor.md",
   },
 ] as const;
-export const FrameworkAgentSelection = Schema.Struct({
+const CurrentFrameworkAgentSelection = Schema.Struct({
   id: Schema.Literals(FRAMEWORK_AGENTS.map((agent) => agent.id)),
   revision: Schema.Literal(FRAMEWORK_REVISION),
 });
+const LegacyFrameworkAgentSelection = Schema.Struct({
+  id: Schema.Literals([
+    ...FRAMEWORK_AGENTS.map((agent) => agent.id),
+    "ahrena-engineering-delivery:hermes",
+  ]),
+  revision: Schema.Literal("2cd767a91e23f6384ee072d19eed7ee246b77fcc"),
+}).pipe(
+  Schema.decodeTo(
+    CurrentFrameworkAgentSelection,
+    SchemaTransformation.transform({
+      decode: (selection) => ({
+        id:
+          selection.id === "ahrena-engineering-delivery:hermes"
+            ? ("ahrena-engineering-development:athena" as const)
+            : selection.id,
+        revision: FRAMEWORK_REVISION,
+      }),
+      encode: (selection) => ({
+        ...selection,
+        revision: "2cd767a91e23f6384ee072d19eed7ee246b77fcc" as const,
+      }),
+    }),
+  ),
+);
+export const FrameworkAgentSelection = Schema.Union([
+  CurrentFrameworkAgentSelection,
+  LegacyFrameworkAgentSelection,
+]);
 export type FrameworkAgentSelection = typeof FrameworkAgentSelection.Type;
 export const DEFAULT_FRAMEWORK_AGENT: FrameworkAgentSelection = {
   id: "ahrena-engineering-development:athena",

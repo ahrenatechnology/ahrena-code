@@ -57,6 +57,14 @@ describe("framework runtime binding", () => {
     expect(() => decode({ ...DEFAULT_FRAMEWORK_AGENT, id: "../../user-profile" })).toThrow();
     expect(() => decode({ ...DEFAULT_FRAMEWORK_AGENT, revision: "main" })).toThrow();
   });
+  it("upgrades saved roles from the previous catalog without restoring retired Hermes", () => {
+    const decode = Schema.decodeUnknownSync(FrameworkAgentSelection);
+    const revision = "2cd767a91e23f6384ee072d19eed7ee246b77fcc";
+    expect(decode({ ...DEFAULT_FRAMEWORK_AGENT, revision })).toEqual(DEFAULT_FRAMEWORK_AGENT);
+    expect(decode({ id: "ahrena-engineering-delivery:hermes", revision })).toEqual(
+      DEFAULT_FRAMEWORK_AGENT,
+    );
+  });
   it("splits UTF-8 context without losing characters at Codex's per-entry cap", () => {
     const text = "Ação 🧡 ".repeat(1500);
     const chunks = splitFrameworkContext(text);

@@ -1,3 +1,4 @@
+import { FRAMEWORK_REVISION } from "@t3tools/contracts";
 import {
   AgentToolsListError,
   GitCommandError,
@@ -2473,6 +2474,7 @@ export const layerWsRpc = (
           auth,
           cwd: config.cwd,
           hostname: yield* HostProcess.Hostname,
+          frameworkCatalogRevision: FRAMEWORK_REVISION,
           keybindingsConfigPath: config.keybindingsConfigPath,
           keybindings: keybindingsConfig.keybindings,
           issues: keybindingsConfig.issues,

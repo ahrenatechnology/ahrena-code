@@ -13,9 +13,17 @@ concurrency:
   cancel-in-progress: false
 jobs:
   macos:
-    if: github.repository == 'ahrenatechnology/ahrena-code'
-    runs-on: macos-15
-    timeout-minutes: 60
+    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
     environment: release
     env:
       RELEASE_VERSION: ${{ inputs.version }}
@@ -54,21 +62,99 @@ jobs:
       - uses: ./.github/actions/setup-ci-deps
       - name: Build signed candidate with upstream packager
         run: |
-          node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 --build-version "$RELEASE_VERSION" --signed --keep-stage --output-dir release-candidate
+          node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch "${{ matrix.arch }}" --build-version "$RELEASE_VERSION" --signed --keep-stage --output-dir release-candidate
       - name: Verify signature and notarization
         run: |
           ditto -x -k release-candidate/*.zip "$RUNNER_TEMP/ahrena-verify"
           codesign --verify --deep --strict "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
           spctl --assess --type execute --verbose "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
           xcrun stapler validate "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
+      - name: Notarize and staple the distribution image
+        run: |
+          for image in release-candidate/*.dmg; do
+            xcrun notarytool submit "$image" --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+            xcrun stapler staple "$image"
+            xcrun stapler validate "$image"
+          done
       - name: Record artifact checksums
         run: |
           cd release-candidate
           shasum -a 256 ./*.dmg > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: ahrena-code-macos-arm64-candidate
+          name: ahrena-code-macos-${{ matrix.arch }}-candidate
           path: |
             release-candidate/*.dmg
             release-candidate/SHA256SUMS
+          if-no-files-found: error
+
+  desktop:
+    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            arch: x64
+            runner: ubuntu-24.04
+            target: AppImage
+          - platform: linux
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            target: AppImage
+          - platform: win
+            arch: x64
+            runner: windows-2025
+            target: nsis
+          - platform: win
+            arch: arm64
+            runner: windows-11-arm
+            target: nsis
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      T3CODE_DESKTOP_UPDATE_REPOSITORY: ahrenatechnology/ahrena-code
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Validate and stamp candidate version
+        run: |
+          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || exit 1
+          node --input-type=module -e 'import fs from "node:fs"; for (const path of ["package.json", "apps/server/package.json", "apps/desktop/package.json"]) { const pkg = JSON.parse(fs.readFileSync(path)); pkg.version = process.env.RELEASE_VERSION; fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + "\n"); }'
+      - uses: ./.github/actions/setup-ci-deps
+      - name: Install Linux build libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsecret-1-dev pkg-config patchelf libatomic1 imagemagick
+      - name: Build desktop candidate
+        run: node scripts/build-desktop-artifact.ts --platform "${{ matrix.platform }}" --target "${{ matrix.target }}" --arch "${{ matrix.arch }}" --build-version "$RELEASE_VERSION" --output-dir release-candidate
+      - name: Build Linux remote server archive
+        if: runner.os == 'Linux'
+        run: |
+          vp run --filter t3 build:bundle
+          node apps/server/scripts/cli.ts build-exe
+          mkdir -p "apps/server/dist/resource-monitor/linux-${{ matrix.arch }}"
+          cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml
+          cp native/resource-monitor/target/release/t3-resource-monitor "apps/server/dist/resource-monitor/linux-${{ matrix.arch }}/"
+          node scripts/build-cli-archive.ts --platform linux --arch "${{ matrix.arch }}" --version "$RELEASE_VERSION" --output-dir release-cli
+          node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "$RELEASE_VERSION"
+      - name: Record candidate checksums
+        run: |
+          node --input-type=module -e 'import fs from "node:fs"; import crypto from "node:crypto"; for (const dir of ["release-candidate", "release-cli"]) { if (!fs.existsSync(dir)) continue; const lines = fs.readdirSync(dir).filter(n => /\.(exe|deb|AppImage|tar\.gz)$/.test(n)).map(n => crypto.createHash("sha256").update(fs.readFileSync(dir + "/" + n)).digest("hex") + "  " + n); if (lines.length) fs.writeFileSync(dir + "/SHA256SUMS", lines.join("\n") + "\n"); }'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ahrena-code-${{ matrix.platform }}-${{ matrix.arch }}-candidate
+          path: |
+            release-candidate/*.exe
+            release-candidate/*.AppImage
+            release-candidate/*.deb
+            release-candidate/SHA256SUMS
+            release-cli/*.tar.gz
+            release-cli/SHA256SUMS
           if-no-files-found: error
