@@ -59,7 +59,7 @@ jobs:
       - name: Record artifact checksums
         run: |
           cd release-candidate
-          shasum -a 256 *.dmg > SHA256SUMS
+          shasum -a 256 ./*.dmg > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: ahrena-code-macos-arm64-candidate
