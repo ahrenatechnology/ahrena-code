@@ -13,6 +13,6 @@ Keep upstream implementation and entry points for:
 
 Availability still depends on upstream integrations, credentials, plans and infrastructure. Preserving source does not establish entitlement to T3-hosted proprietary services, relay, app store distribution or managed account connections. Those must be audited before shipping Ahrena.
 
-Current evidence: application source is byte-identical to pinned upstream. Only README and ahrena brand/design documents differ. No behavioral implementation or runtime migration is included. Actions are disabled at repository administration level to prevent inherited upstream publishing jobs, not to remove product functionality.
+Current evidence: branding is applied through existing components and stock palette tokens. Desktop application identity, storage paths and protocol are separated from T3. Provider implementations, chat orchestration and controls were not replaced. No runtime migration is included. The local macOS build starts successfully; this is not exhaustive validation of all upstream features. Actions are disabled at repository administration level to prevent inherited upstream publishing jobs, not to remove product functionality.
 
 Visual proposal uses two representative viewport states. It is not an exhaustive inventory, functional UI, or evidence of production parity. Before a later implementation is accepted, compare every changed entry point against upstream and verify it in the real application.

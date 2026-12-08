@@ -1050,12 +1050,13 @@ export function EnvironmentProviderSettings({
             <SharedTooltipTrigger
               render={
                 <Button
-                  size="icon-xs"
+                  size="xs"
                   variant="ghost-muted"
                   onClick={() => setIsAddInstanceDialogOpen(true)}
                   aria-label={gt`Add provider`}
                 >
                   <PlusIcon />
+                  <T>Add provider</T>
                 </Button>
               }
               label={
