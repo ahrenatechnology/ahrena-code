@@ -107,18 +107,23 @@ export function AgentShelf(props: {
       if (isDraft) {
         setDraft(key, selection);
         setOpen(false);
+        setSaving(false);
         return;
       }
-      if (typeof props.target === "string") return;
+      if (typeof props.target === "string") {
+        setSaving(false);
+        return;
+      }
       const result = await updateMetadata({
         environmentId: props.environmentId,
         input: { threadId: props.target.threadId, agentSelection: selection },
       });
       if (result._tag === "Success") setOpen(false);
       else setFeedback(gt`Could not save the agent. Try again.`);
-    } finally {
-      setSaving(false);
+    } catch {
+      setFeedback(gt`Could not save the agent. Try again.`);
     }
+    setSaving(false);
   };
   const makeDefault = async () => {
     if (blocked || !props.projectId) return;
@@ -134,9 +139,10 @@ export function AgentShelf(props: {
           ? gt`Default saved for new chats in this project.`
           : gt`Could not save the default. Try again.`,
       );
-    } finally {
-      setSaving(false);
+    } catch {
+      setFeedback(gt`Could not save the agent. Try again.`);
     }
+    setSaving(false);
   };
   const agents = FRAMEWORK_AGENTS.filter((agent) => {
     const match = `${agent.name} ${agent.role} ${agent.description}`
