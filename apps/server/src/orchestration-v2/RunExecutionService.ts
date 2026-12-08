@@ -1,3 +1,4 @@
+import { supportsFrameworkAgents } from "@t3tools/contracts";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -2335,51 +2336,65 @@ export const layer: Layer.Layer<
           input.message.text.trim().toLowerCase() === "/compact";
         const { message: _message, ...resumeInput } = turnInput;
         const startTurn =
-          input.resume === true
-            ? (input.session.resumeTurn?.({ ...resumeInput, messageId: input.message.messageId }) ??
-              Effect.fail(
+          input.appThread.agentSelection && !supportsFrameworkAgents(input.session.driver)
+            ? Effect.fail(
                 new ProviderAdapter.ProviderAdapterTurnStartError({
                   driver: input.session.driver,
                   threadId: input.run.threadId,
                   providerThreadId: input.providerThread.id,
                   runId: input.run.id,
-                  cause: new ProviderAdapter.ProviderResumeUnsupportedError({
-                    driver: input.session.driver,
-                    providerThreadId: input.providerThread.id,
-                  }),
+                  cause:
+                    "This provider does not support Ahrena framework roles yet. Select T3 compatibility or Claude/Codex in Agents.",
                 }),
-              ))
-            : compact
-              ? (input.session.compactThread?.(turnInput) ??
+              )
+            : input.resume === true
+              ? (input.session.resumeTurn?.({
+                  ...resumeInput,
+                  messageId: input.message.messageId,
+                }) ??
                 Effect.fail(
                   new ProviderAdapter.ProviderAdapterTurnStartError({
                     driver: input.session.driver,
                     threadId: input.run.threadId,
                     providerThreadId: input.providerThread.id,
                     runId: input.run.id,
-                    cause: new ProviderAdapter.ProviderCompactionUnsupportedError({
+                    cause: new ProviderAdapter.ProviderResumeUnsupportedError({
                       driver: input.session.driver,
                       providerThreadId: input.providerThread.id,
                     }),
                   }),
                 ))
-              : input.session
-                  .startTurn(turnInput)
-                  .pipe(
-                    Effect.catch((error) =>
-                      input.recoverLostNativeSession === undefined
-                        ? Effect.fail(error)
-                        : input
-                            .recoverLostNativeSession(turnInput, error)
-                            .pipe(
-                              Effect.flatMap((recovered) =>
-                                recovered === undefined
-                                  ? Effect.fail(error)
-                                  : Ref.set(latestProviderThread, recovered),
+              : compact
+                ? (input.session.compactThread?.(turnInput) ??
+                  Effect.fail(
+                    new ProviderAdapter.ProviderAdapterTurnStartError({
+                      driver: input.session.driver,
+                      threadId: input.run.threadId,
+                      providerThreadId: input.providerThread.id,
+                      runId: input.run.id,
+                      cause: new ProviderAdapter.ProviderCompactionUnsupportedError({
+                        driver: input.session.driver,
+                        providerThreadId: input.providerThread.id,
+                      }),
+                    }),
+                  ))
+                : input.session
+                    .startTurn(turnInput)
+                    .pipe(
+                      Effect.catch((error) =>
+                        input.recoverLostNativeSession === undefined
+                          ? Effect.fail(error)
+                          : input
+                              .recoverLostNativeSession(turnInput, error)
+                              .pipe(
+                                Effect.flatMap((recovered) =>
+                                  recovered === undefined
+                                    ? Effect.fail(error)
+                                    : Ref.set(latestProviderThread, recovered),
+                                ),
                               ),
-                            ),
-                    ),
-                  );
+                      ),
+                    );
         yield* Effect.andThen(shouldStart, startTurn).pipe(
           // Wait for acceptance so abandoned startup cannot leave a refresher
           // on the already-detached ingestion fiber.

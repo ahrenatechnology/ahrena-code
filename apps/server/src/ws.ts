@@ -2978,6 +2978,9 @@ export const layerWsRpc = (
                         ...(input.generateTitle === undefined
                           ? {}
                           : { generateTitle: input.generateTitle }),
+                        ...(input.agentSelection === undefined
+                          ? {}
+                          : { agentSelection: input.agentSelection }),
                         modelSelection: input.modelSelection,
                         runtimeMode: input.runtimeMode,
                         interactionMode: input.interactionMode,

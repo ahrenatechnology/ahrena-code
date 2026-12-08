@@ -8561,6 +8561,30 @@
   "bd43ef78050fc7b2": [["hours"], " 小时 ", ["minutes"], " 分钟"],
   "d982aa7a55f924d6": [["minutes"], " 分钟"],
   "288031dec53431e0": [["hours"], " 小时"],
+  "4cd909536116ff2c": "Could not save the agent. Try again.",
+  "c3a1fb001b6d4f4f": "Default saved for new chats in this project.",
+  "5560587d640f421a": "Could not save the default. Try again.",
+  "4f5a1e79b1b284e4": "Open agent shelf",
+  "ee4d104c54e60bd3": "智能体",
+  "dc0f5b94504234ff": "Agent shelf",
+  "06b79e2d14068d0f": "Choose who works in this chat. Your account, model and conversation stay in place.",
+  "bc783a36571eb2a4": "Search agents or specialties",
+  "86c2036168d9e90a": "Agent categories",
+  "cc61c0e08d01bcfe": "All",
+  "dc7a4e66f1716fa4": "Coordination",
+  "48187e5345465da2": "Specialists",
+  "e6da8b822fdd433e": "Available agents",
+  "c62baa2578778179": "No agents found.",
+  "c240db561b54b368": "T3 · compatibility",
+  "ad2fc3d632955060": "Original T3 behavior, with the native provider agents and tools.",
+  "28a0ed288fd8a532": "Selected agent",
+  "1c41847f7e7f821a": "Use the original T3 instructions without an Ahrena role.",
+  "9fe050727823d828": "The change applies to the next turn. History and files are preserved.",
+  "c90ca63d9e6f2d2f": "Versioned Ahrena Framework",
+  "67c7327c5b72ff59": "Finish or stop the current turn before changing the agent.",
+  "d355f07d31c81b6c": "Ahrena roles currently support Claude and Codex. Select T3 compatibility for this provider.",
+  "486f528f7f18cd83": "Make project default",
+  "fb2c81c51356627b": "Use in this chat",
   "f1a84eb2e1519fa6": [
     [
       "count",
@@ -10802,14 +10826,13 @@
     "？"
   ],
   "e4881cc289fa945c": "这会清除它在此设备上的配对、凭据和缓存的会话。",
-  "35c2f24fa0ec98a4": [
-    "它仍保留在你的 Ahrena Code Connect 账户中并占用主机名额。请在",
-    " ",
+  "59be6c05b308f14b": [
+    "It stays on your Ahrena Code Connect account and keeps its host space. Deregister it in ",
     {
       "i": 1,
       "v": "v"
     },
-    " 中注销以释放名额。"
+    " to free it."
   ],
   "966eb5c531911d4e": [
     "这不会更改你的 Ahrena Code Connect 账户。如需在那里注销，请使用",
@@ -12203,7 +12226,6 @@
   "c3d8d2c3bec5635f": "设置",
   "5efc72c86adec3f5": "此连接无法控制终端。",
   "441292fac46ad155": "此连接无法管理智能体。",
-  "ee4d104c54e60bd3": "智能体",
   "179565d65b7426ab": "添加更多智能体",
   "df94c015517e1027": "设置智能体",
   "1f8486f9b5a75976": "无法保存用量访问设置",
@@ -15048,14 +15070,14 @@
   "e1fcc4b74faaae02": "移除快捷键…",
   "efa55bbb1d3aa45e": "查看更改",
   "3e02b74615e20d82": "手动设置",
-  "ba100da862b33cfd": [
-    "在 Ahrena Code 中关闭截图即可停止。从 ",
+  "b669bba0a70725eb": [
+    "Turn capture off in Ahrena Code to stop it. Remove the shortcut from",
+    " ",
     {
       "i": 1,
       "v": "v"
     },
-    " ",
-    "中移除快捷键以释放按键。"
+    " to free up the keys."
   ],
   "4bf700ad94c0c486": "我已添加快捷键",
   "cfbbe439fd61d6dd": "要连接的 ChatGPT 账户",

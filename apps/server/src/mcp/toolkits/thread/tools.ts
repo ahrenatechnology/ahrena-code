@@ -8,6 +8,7 @@ import {
   OrchestrationV2ContextTransfer,
   TrimmedNonEmptyString,
   ModelSelection,
+  FrameworkAgentSelection,
   RuntimeMode,
   ProviderInteractionMode,
   RuntimeRequestId,
@@ -148,6 +149,7 @@ const PendingRequestTool = Tool.make("t3_pending_request", {
   .annotate(Tool.OpenWorld, true);
 
 const threadConfiguration = Schema.Struct({
+  agentSelection: Schema.optional(Schema.NullOr(FrameworkAgentSelection)),
   threadId: ThreadId,
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
@@ -156,10 +158,11 @@ const threadConfiguration = Schema.Struct({
 const ThreadConfigureTool = Tool.make("t3_thread_configure", {
   ...commandTool,
   description:
-    "Read a thread's provider, model, and modes, or set its provider, model, and options with `modelSelection`. Omit `threadId` for this thread. Permission modes stay. Values from `orchestrator_capabilities`.",
+    "Read a thread's provider, model, and modes, or set its provider, model, and options with `modelSelection`. Omit `threadId` for this thread. Permission modes stay. Values from `orchestrator_capabilities`. To change the Ahrena role only when the user asks, set `agentSelection` (null restores T3 compatibility), separately from modelSelection, between turns.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
+    agentSelection: Schema.optional(Schema.NullOr(FrameworkAgentSelection)),
     modelSelection: Schema.optional(ModelSelection),
   }),
   success: Schema.Union([threadConfiguration, OrchestrationV2DispatchCommandResult]),

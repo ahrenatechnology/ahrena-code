@@ -602,6 +602,14 @@ export function applyServerSettingsPatch(
           ),
         }
       : {}),
+    ...(patch.frameworkAgentDefaults !== undefined
+      ? {
+          frameworkAgentDefaults: {
+            ...current.frameworkAgentDefaults,
+            ...patch.frameworkAgentDefaults,
+          },
+        }
+      : {}),
     ...(patch.defaultModelSelection !== undefined
       ? { defaultModelSelection: patch.defaultModelSelection }
       : {}),

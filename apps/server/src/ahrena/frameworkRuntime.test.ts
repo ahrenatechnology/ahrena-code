@@ -1,0 +1,66 @@
+// @effect-diagnostics nodeBuiltinImport:off -- temporary filesystem integration fixture.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { describe, it, expect } from "vite-plus/test";
+import {
+  DEFAULT_FRAMEWORK_AGENT,
+  FRAMEWORK_REVISION,
+  FrameworkAgentSelection,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { frameworkInstructions, splitFrameworkContext } from "./frameworkRuntime.ts";
+import { FRAMEWORK_BUNDLE_SHA256 } from "./frameworkBundle.ts";
+
+describe("framework runtime binding", () => {
+  it("installs a pinned snapshot once across concurrent turns without altering the compatibility path", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "ahrena-framework-"));
+    try {
+      expect(await frameworkInstructions(undefined, root)).toBeUndefined();
+      const [first, second] = await Promise.all([
+        frameworkInstructions(DEFAULT_FRAMEWORK_AGENT, root),
+        frameworkInstructions(DEFAULT_FRAMEWORK_AGENT, root),
+      ]);
+      expect(first).toEqual(second);
+      expect(first).toContain("Athena");
+      expect(first).toContain("main session");
+      expect(first).toContain(FRAMEWORK_REVISION);
+      const installed = NodePath.join(
+        root,
+        "framework",
+        `${FRAMEWORK_REVISION}-${FRAMEWORK_BUNDLE_SHA256.slice(0, 12)}`,
+      );
+      expect(await NodeFSP.readFile(NodePath.join(installed, ".bundle-sha256"), "utf8")).toBe(
+        FRAMEWORK_BUNDLE_SHA256,
+      );
+      expect(
+        await NodeFSP.readFile(
+          NodePath.join(installed, "engineering/development/agents/athena.md"),
+          "utf8",
+        ),
+      ).toContain("Athena");
+      expect(await NodeFSP.readFile(NodePath.join(installed, "LICENSE"), "utf8")).toContain(
+        "Apache License",
+      );
+      const chunks = splitFrameworkContext(first!);
+      expect(chunks.join("")).toBe(first);
+      expect(chunks.every((chunk) => Buffer.byteLength(chunk) <= 3600)).toBe(true);
+      expect(await frameworkInstructions(null, root)).toContain(
+        "Previous Ahrena role selections no longer apply",
+      );
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+  it("rejects arbitrary roles and revisions at the wire boundary", () => {
+    const decode = Schema.decodeUnknownSync(FrameworkAgentSelection);
+    expect(() => decode({ ...DEFAULT_FRAMEWORK_AGENT, id: "../../user-profile" })).toThrow();
+    expect(() => decode({ ...DEFAULT_FRAMEWORK_AGENT, revision: "main" })).toThrow();
+  });
+  it("splits UTF-8 context without losing characters at Codex's per-entry cap", () => {
+    const text = "Ação 🧡 ".repeat(1500);
+    const chunks = splitFrameworkContext(text);
+    expect(chunks.join("")).toBe(text);
+    expect(chunks.every((chunk) => Buffer.byteLength(chunk) <= 3600)).toBe(true);
+  });
+});

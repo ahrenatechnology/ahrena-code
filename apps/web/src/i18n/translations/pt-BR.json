@@ -8579,7 +8579,7 @@
   "4bd6d5c945dae995": "Testar",
   "e31ab43e664b6759": "Lint",
   "6fe02f72ebeedc56": "Configurar",
-  "1a1f6c37865a03ce": "Build",
+  "1a1f6c37865a03ce": "Desenvolvimento",
   "b4126ac8b7bff51c": "Depurar",
   "d24bd290598ff8dc": "Esta conexão não pode alterar as ações do projeto.",
   "63e94a56d1d6fda2": "Esta conexão não pode alterar os atalhos de teclado.",
@@ -9386,6 +9386,30 @@
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "min"],
   "d982aa7a55f924d6": [["minutes"], "min"],
   "288031dec53431e0": [["hours"], "h"],
+  "4cd909536116ff2c": "Não foi possível salvar o agente. Tente novamente.",
+  "c3a1fb001b6d4f4f": "Padrão salvo para novos chats deste projeto.",
+  "5560587d640f421a": "Não foi possível salvar o padrão. Tente novamente.",
+  "4f5a1e79b1b284e4": "Abrir prateleira de agentes",
+  "ee4d104c54e60bd3": "Agentes",
+  "dc0f5b94504234ff": "Prateleira de agentes",
+  "06b79e2d14068d0f": "Escolha quem trabalha neste chat. Sua conta, modelo e conversa são mantidos.",
+  "bc783a36571eb2a4": "Buscar agentes ou especialidades",
+  "86c2036168d9e90a": "Categorias de agentes",
+  "cc61c0e08d01bcfe": "Todos",
+  "dc7a4e66f1716fa4": "Coordenação",
+  "48187e5345465da2": "Especialistas",
+  "e6da8b822fdd433e": "Agentes disponíveis",
+  "c62baa2578778179": "Nenhum agente encontrado.",
+  "c240db561b54b368": "T3 · compatibilidade",
+  "ad2fc3d632955060": "Comportamento original do T3, com agentes e ferramentas nativos do provedor.",
+  "28a0ed288fd8a532": "Agente selecionado",
+  "1c41847f7e7f821a": "Use as instruções originais do T3, sem um papel Ahrena.",
+  "9fe050727823d828": "A mudança vale para o próximo turno. Histórico e arquivos são preservados.",
+  "c90ca63d9e6f2d2f": "Ahrena Framework versionado",
+  "67c7327c5b72ff59": "Conclua ou pare o turno atual antes de trocar o agente.",
+  "d355f07d31c81b6c": "Os agentes Ahrena estão disponíveis em Claude e Codex. Selecione a compatibilidade T3 para este provedor.",
+  "486f528f7f18cd83": "Tornar padrão deste projeto",
+  "fb2c81c51356627b": "Usar neste chat",
   "f1a84eb2e1519fa6": [
     [
       "count",
@@ -11751,14 +11775,13 @@
     " deste dispositivo?"
   ],
   "e4881cc289fa945c": "Isso esquece o pareamento, as credenciais e as threads em cache dele aqui.",
-  "35c2f24fa0ec98a4": [
-    "Ele continua na sua conta do Ahrena Code Connect e mantém o espaço de host. Cancele o registro em",
-    " ",
+  "59be6c05b308f14b": [
+    "It stays on your Ahrena Code Connect account and keeps its host space. Deregister it in ",
     {
       "i": 1,
       "v": "v"
     },
-    " para liberá-lo."
+    " to free it."
   ],
   "966eb5c531911d4e": [
     "Isso não altera sua conta do Ahrena Code Connect. Para cancelar o registro lá, use",
@@ -12897,7 +12920,7 @@
   "bdb2f1444e74c895": "Vincular a issue a uma thread",
   "0b5fd614f5e2d41c": "Aberta",
   "aafd11c2573b140b": "Fechada",
-  "80934a4c6acdae70": "Todas",
+  "80934a4c6acdae70": "Todos",
   "c2e2e420465925fb": "Todos",
   "f73cafb0c66c7b0e": "Atribuídas a mim",
   "ad695bcabf50c396": "Abertas por mim",
@@ -13218,7 +13241,6 @@
   "c3d8d2c3bec5635f": "Configurar",
   "5efc72c86adec3f5": "Esta conexão não pode controlar terminais.",
   "441292fac46ad155": "Esta conexão não pode gerenciar agentes.",
-  "ee4d104c54e60bd3": "Agentes",
   "179565d65b7426ab": "Adicionar mais agentes",
   "df94c015517e1027": "Configurar um agente",
   "1f8486f9b5a75976": "Não foi possível salvar o acesso ao uso",
@@ -16249,14 +16271,14 @@
   "e1fcc4b74faaae02": "Remover atalho…",
   "efa55bbb1d3aa45e": "Revisar alterações",
   "3e02b74615e20d82": "Configuração manual",
-  "ba100da862b33cfd": [
-    "Desative a captura no Ahrena Code para pará-la. Remova o atalho de ",
+  "b669bba0a70725eb": [
+    "Turn capture off in Ahrena Code to stop it. Remove the shortcut from",
+    " ",
     {
       "i": 1,
       "v": "v"
     },
-    " ",
-    "para liberar as teclas."
+    " to free up the keys."
   ],
   "4bf700ad94c0c486": "Já adicionei o atalho",
   "cfbbe439fd61d6dd": "Conta do ChatGPT a conectar",
@@ -21115,7 +21137,7 @@
   "6c454ad3dfb0f8f3": "Raciocínio",
   "3b240ec4e6df5717": "Desativado",
   "a520461deea14bce": "Mínimo",
-  "9c53bd6985434b6b": "Build",
+  "9c53bd6985434b6b": "Desenvolvimento",
   "6ed51e90d2c55baf": "Plan",
   "9e38d44d094d1f21": ["A opção ", ["position"], " precisa de um ID."],
   "83a7ec0c25191300": [

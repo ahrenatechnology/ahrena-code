@@ -201,6 +201,8 @@ import {
   compileClaudeModelSelection,
   type CompiledClaudeModelSelection,
 } from "../../claudeModelOptions.ts";
+import { frameworkInstructions } from "../../ahrena/frameworkRuntime.ts";
+import { t3CodeOrchestrationSections } from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as ServerConfig from "../../config.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
@@ -2705,6 +2707,8 @@ export function makeClaudeQueryOptions(input: {
   readonly sdkSettings?: string | ClaudeSdkSettings;
   readonly environment?: NodeJS.ProcessEnv;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
+  readonly frameworkInstructions?: string | undefined;
+  readonly frameworkRole?: boolean;
   readonly agentFeedback?: AgentFeedbackMode;
   /** The thread's Ahrena Code MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
@@ -2872,13 +2876,16 @@ export function makeClaudeQueryOptions(input: {
         }) +
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
             ? ""
-            : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
+            : ((input.frameworkRole ?? Boolean(input.frameworkInstructions))
+                ? t3CodeOrchestrationSections(true, true).join("\n\n")
+                : T3_CODE_ORCHESTRATION_INSTRUCTIONS) +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
         ...launchAppendSystemPrompt,
+        ...(input.frameworkInstructions ? [input.frameworkInstructions] : []),
       ].join("\n\n"),
     },
     ...(deviceInstructions || input.onStop !== undefined
@@ -14816,15 +14823,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
           });
-          const openedQueryPolicyKey = claudeEffectiveQueryPolicyKey(
-            queryPolicy,
-            mcpOverrides,
-            turnInput.runtimePolicy.workspace,
-          );
-          const queryPolicyKeyWithoutWorkspace = claudeEffectiveQueryPolicyKey(
-            queryPolicy,
-            mcpOverrides,
-          );
+          const openedQueryPolicyKey =
+            claudeEffectiveQueryPolicyKey(
+              queryPolicy,
+              mcpOverrides,
+              turnInput.runtimePolicy.workspace,
+            ) +
+            ":" +
+            (turnInput.appThread.agentSelection?.id ?? "t3");
+          const queryPolicyKeyWithoutWorkspace =
+            claudeEffectiveQueryPolicyKey(queryPolicy, mcpOverrides) +
+            ":" +
+            (turnInput.appThread.agentSelection?.id ?? "t3");
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
           // Continuations keep the live process regardless of selection; one the process can
@@ -15045,7 +15055,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
+          const roleInstructions = yield* Effect.promise(() =>
+            frameworkInstructions(
+              turnInput.appThread.agentSelection,
+              attachmentsDir + "/../ahrena",
+            ),
+          );
           const queryOptions = makeClaudeQueryOptions({
+            frameworkInstructions: roleInstructions,
+            frameworkRole: turnInput.appThread.agentSelection != null,
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,

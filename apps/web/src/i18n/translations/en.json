@@ -9203,6 +9203,30 @@
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "m"],
   "d982aa7a55f924d6": [["minutes"], "m"],
   "288031dec53431e0": [["hours"], "h"],
+  "4cd909536116ff2c": "Could not save the agent. Try again.",
+  "c3a1fb001b6d4f4f": "Default saved for new chats in this project.",
+  "5560587d640f421a": "Could not save the default. Try again.",
+  "4f5a1e79b1b284e4": "Open agent shelf",
+  "ee4d104c54e60bd3": "Agents",
+  "dc0f5b94504234ff": "Agent shelf",
+  "06b79e2d14068d0f": "Choose who works in this chat. Your account, model and conversation stay in place.",
+  "bc783a36571eb2a4": "Search agents or specialties",
+  "86c2036168d9e90a": "Agent categories",
+  "cc61c0e08d01bcfe": "All",
+  "dc7a4e66f1716fa4": "Coordination",
+  "48187e5345465da2": "Specialists",
+  "e6da8b822fdd433e": "Available agents",
+  "c62baa2578778179": "No agents found.",
+  "c240db561b54b368": "T3 · compatibility",
+  "ad2fc3d632955060": "Original T3 behavior, with the native provider agents and tools.",
+  "28a0ed288fd8a532": "Selected agent",
+  "1c41847f7e7f821a": "Use the original T3 instructions without an Ahrena role.",
+  "9fe050727823d828": "The change applies to the next turn. History and files are preserved.",
+  "c90ca63d9e6f2d2f": "Versioned Ahrena Framework",
+  "67c7327c5b72ff59": "Finish or stop the current turn before changing the agent.",
+  "d355f07d31c81b6c": "Ahrena roles currently support Claude and Codex. Select T3 compatibility for this provider.",
+  "486f528f7f18cd83": "Make project default",
+  "fb2c81c51356627b": "Use in this chat",
   "f1a84eb2e1519fa6": [
     [
       "count",
@@ -11529,9 +11553,8 @@
     " from this device?"
   ],
   "e4881cc289fa945c": "This forgets its pairing, credentials, and cached threads here.",
-  "35c2f24fa0ec98a4": [
-    "It stays on your Ahrena Code Connect account and keeps its host space. Deregister it in",
-    " ",
+  "59be6c05b308f14b": [
+    "It stays on your Ahrena Code Connect account and keeps its host space. Deregister it in ",
     {
       "i": 1,
       "v": "v"
@@ -12969,7 +12992,6 @@
   "c3d8d2c3bec5635f": "Set up",
   "5efc72c86adec3f5": "This connection cannot control terminals.",
   "441292fac46ad155": "This connection cannot manage agents.",
-  "ee4d104c54e60bd3": "Agents",
   "179565d65b7426ab": "Add more agents",
   "df94c015517e1027": "Set up an agent",
   "1f8486f9b5a75976": "Could not save usage access",
@@ -16021,14 +16043,14 @@
   "e1fcc4b74faaae02": "Remove shortcut…",
   "efa55bbb1d3aa45e": "Review changes",
   "3e02b74615e20d82": "Manual setup",
-  "ba100da862b33cfd": [
-    "Turn capture off in Ahrena Code to stop it. Remove the shortcut from ",
+  "b669bba0a70725eb": [
+    "Turn capture off in Ahrena Code to stop it. Remove the shortcut from",
+    " ",
     {
       "i": 1,
       "v": "v"
     },
-    " ",
-    "to free up the keys."
+    " to free up the keys."
   ],
   "4bf700ad94c0c486": "I've added the shortcut",
   "cfbbe439fd61d6dd": "ChatGPT account to connect",

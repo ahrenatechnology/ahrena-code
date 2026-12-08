@@ -1,3 +1,4 @@
+import { readDraftAgent } from "../../frameworkAgentDrafts";
 import { msg, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -23,6 +24,7 @@ import type { ComposerHandleRef } from "../../composerHandleContext";
 import { releaseDraftAttachments } from "../../lib/attachmentUploadQueue";
 import type { buildMessageContext } from "../../lib/composerContextRecords";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { serverEnvironment } from "../../state/server";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -191,6 +193,15 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                   interactionMode: DEFAULT_INTERACTION_MODE,
                   bootstrap: {
                     createThread: {
+                      agentSelection: readDraftAgent(
+                        composerDraftTarget,
+                        environmentId,
+                        project.id,
+                        appAtomRegistry
+                          .get(serverEnvironment.providersValueAtom(environmentId))
+                          ?.find((provider) => provider.instanceId === target.selection.instanceId)
+                          ?.driver ?? "",
+                      ),
                       projectId: project.id,
                       title,
                       modelSelection: target.selection,

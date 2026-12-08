@@ -127,6 +127,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachmentStore.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
+import { frameworkInstructions, splitFrameworkContext } from "../../ahrena/frameworkRuntime.ts";
 import { ServerConfig } from "../../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
@@ -953,6 +954,8 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
     readonly modelSelection: ModelSelection;
     readonly models?: ReadonlyArray<ServerProviderModel>;
+    readonly frameworkInstructions?: string | undefined;
+    readonly frameworkRole?: boolean;
     readonly hasT3Mcp?: boolean;
     readonly agentFeedback?: AgentFeedbackMode;
     readonly browserToolsAvailable?: boolean;
@@ -1018,6 +1021,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               browser: input.browserToolsAvailable ?? true,
               device: input.deviceToolsAvailable ?? false,
               nativeSubagents: input.subscriptionSharing !== true,
+              frameworkRole: input.frameworkRole ?? input.frameworkInstructions !== undefined,
             },
           )
         : undefined;
@@ -1027,12 +1031,19 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
       workspaceInstructions === ""
         ? undefined
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
+    const frameworkContext = Object.fromEntries(
+      splitFrameworkContext(input.frameworkInstructions ?? "").map((value, index) => [
+        `ahrena_role_${String(index).padStart(3, "0")}`,
+        { kind: "application" as const, value },
+      ]),
+    );
     const additionalContext =
       t3Context === undefined &&
       workspaceContext === undefined &&
-      Object.keys(appContext).length === 0
+      Object.keys(appContext).length === 0 &&
+      Object.keys(frameworkContext).length === 0
         ? undefined
-        : { ...t3Context, ...workspaceContext, ...appContext };
+        : { ...t3Context, ...workspaceContext, ...appContext, ...frameworkContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
@@ -8461,7 +8472,15 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
             }
+            const roleInstructions = yield* Effect.promise(() =>
+              frameworkInstructions(
+                turnInput.appThread.agentSelection,
+                serverConfig.baseDir + "/ahrena",
+              ),
+            );
             const turnStartParams = yield* buildCodexTurnStartParams({
+              frameworkInstructions: roleInstructions,
+              frameworkRole: turnInput.appThread.agentSelection != null,
               cyberAccess: codexCyberAccess(models, turnInput.modelSelection.model),
               models,
               nativeThreadId: threadId,

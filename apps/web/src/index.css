@@ -2901,3 +2901,36 @@ code {
     --accent: #28282f;
   }
 }
+
+/* Ahrena agent shelf: extends the existing composer and dialog. */
+@utility ahrena-agent-trigger {
+  border-color: #f47720;
+}
+@utility ahrena-agent-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--card);
+  text-align: left;
+  cursor: pointer;
+  &:hover {
+    background: var(--accent);
+  }
+  &:focus-visible {
+    outline: 2px solid #f47720;
+    outline-offset: 2px;
+  }
+}
+@utility ahrena-agent-card-selected {
+  border-color: #f47720;
+  box-shadow: inset 0 0 0 1px #f47720;
+}
+@utility ahrena-agent-role {
+  color: #df285d;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+}

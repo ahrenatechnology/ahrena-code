@@ -1,0 +1,11 @@
+# Ahrena agents
+
+Open **Agents** beside the model picker in the chat composer. The button also shows the current agent. Search or filter the shelf, inspect a role, then choose **Use in this chat**. Finish or stop an active turn before changing roles.
+
+The role and the provider are separate selections. Choosing an agent preserves the chat, files, model, account and permission mode. The selected role is stored on the server with the chat. Changing the provider between Claude and Codex keeps that selection; the provider's existing context-handoff behavior still applies.
+
+New web and desktop drafts start with Athena on Claude and Codex. **Make project default** changes the default for future drafts on that project's server. Existing chats retain their original behavior until explicitly changed. **T3 · compatibility** restores the original provider instructions and native agents. Other providers currently require this compatibility option.
+
+The shelf uses a versioned Ahrena Framework snapshot. The selected agent's canonical instructions run in the main session; referenced skills and documents are read on demand from the app's private snapshot. This is a role binding over the existing T3 adapters, not a global plugin installation. It does not change logins, grant additional tool permissions, force the framework's model hint, or automatically run installation hooks. Delegation continues through the tools available to the selected provider.
+
+The same chat selection can be read or changed through `t3_thread_configure` using `agentSelection`. Make role and model changes separately, between turns, only on the user's request.

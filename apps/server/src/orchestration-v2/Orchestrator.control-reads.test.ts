@@ -2,6 +2,7 @@ import * as NodeSqlite from "node:sqlite";
 
 import { assert, it } from "@effect/vitest";
 import {
+  DEFAULT_FRAMEWORK_AGENT,
   CommandId,
   MessageId,
   EventId,
@@ -2998,4 +2999,91 @@ it.effect("refuses a live question answer keyed by an unknown question id", () =
     assert.equal((yield* projections.getRuntimeRequest(threadId, requestId))?.status, "pending");
     assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "persists an Ahrena role independently of model changes and restores T3 compatibility",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("thread:ahrena-role");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("ahrena-create"),
+        threadId,
+        projectId: ProjectId.make("project:ahrena"),
+        title: "Role continuity",
+        modelSelection,
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      assert.isUndefined((yield* projections.getThread(threadId)).agentSelection);
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("ahrena-select"),
+        threadId,
+        agentSelection: DEFAULT_FRAMEWORK_AGENT,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make("ahrena-model"),
+        threadId,
+        modelSelection: { ...modelSelection, model: "gpt-6" },
+      });
+      assert.deepEqual(
+        (yield* projections.getThread(threadId)).agentSelection,
+        DEFAULT_FRAMEWORK_AGENT,
+      );
+      assert.deepEqual(
+        (yield* projections.getThreadShell(threadId))?.agentSelection,
+        DEFAULT_FRAMEWORK_AGENT,
+      );
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("ahrena-compatibility"),
+        threadId,
+        agentSelection: null,
+      });
+      assert.isNull((yield* projections.getThreadShell(threadId))?.agentSelection);
+      assert.equal((yield* projections.getThread(threadId)).title, "Role continuity");
+      const now = yield* DateTime.now;
+      yield* projections.apply({
+        id: EventId.make("ahrena-active"),
+        type: "run.created",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: RunId.make("ahrena-run"),
+          threadId,
+          ordinal: 1,
+          providerInstanceId: instanceId,
+          modelSelection,
+          providerThreadId: ProviderThreadId.make("ahrena-provider"),
+          userMessageId: MessageId.make("ahrena-message"),
+          rootNodeId: NodeId.make("ahrena-node"),
+          activeAttemptId: RunAttemptId.make("ahrena-attempt"),
+          status: "running",
+          requestedAt: now,
+          startedAt: now,
+          completedAt: null,
+          checkpointId: null,
+          contextHandoffId: null,
+        },
+      });
+      const rejected = yield* Effect.exit(
+        orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("ahrena-busy"),
+          threadId,
+          agentSelection: DEFAULT_FRAMEWORK_AGENT,
+        }),
+      );
+      assert.equal(rejected._tag, "Failure");
+      assert.isNull((yield* projections.getThread(threadId)).agentSelection);
+    }).pipe(Effect.provide(layerTest)),
 );

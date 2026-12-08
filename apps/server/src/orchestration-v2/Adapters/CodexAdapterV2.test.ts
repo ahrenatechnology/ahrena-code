@@ -12720,3 +12720,54 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     );
   });
 });
+
+it.effect("binds an Ahrena role to Codex turns with bounded application context", () =>
+  Effect.gen(function* () {
+    const role = "Athena coordinates; builders implement. 🧡\n".repeat(160);
+    const params = yield* CodexAdapterV2.buildCodexTurnStartParams({
+      nativeThreadId: "role-resume",
+      codexInput: [{ type: "text", text: "Continue" }],
+      runtimePolicy: {
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        cwd: "/workspace",
+      },
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      hasT3Mcp: true,
+      frameworkInstructions: role,
+    });
+    const entries = Object.entries(params.additionalContext ?? {}).filter(([key]) =>
+      key.startsWith("ahrena_role_"),
+    );
+    assert.equal(entries.map(([, entry]) => entry.value).join(""), role);
+    assert.isTrue(
+      entries.every(
+        ([, entry]) => entry.kind === "application" && Buffer.byteLength(entry.value) <= 4000,
+      ),
+    );
+    assert.isFalse(
+      Object.values(params.additionalContext ?? {}).some((entry) =>
+        entry.value.includes("Fix small review findings yourself"),
+      ),
+    );
+    assert.equal(params.model, "gpt-5.4");
+    const compatibility = yield* CodexAdapterV2.buildCodexTurnStartParams({
+      nativeThreadId: "role-resume",
+      codexInput: [{ type: "text", text: "Continue" }],
+      runtimePolicy: {
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        cwd: "/workspace",
+      },
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      hasT3Mcp: true,
+      frameworkInstructions: "Previous Ahrena role selections no longer apply.",
+      frameworkRole: false,
+    });
+    assert.isTrue(
+      Object.values(compatibility.additionalContext ?? {}).some((entry) =>
+        entry.value.includes("Fix small review findings yourself"),
+      ),
+    );
+  }),
+);

@@ -9302,6 +9302,30 @@
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
   "d982aa7a55f924d6": [["minutes"], " min"],
   "288031dec53431e0": [["hours"], " h"],
+  "4cd909536116ff2c": "Could not save the agent. Try again.",
+  "c3a1fb001b6d4f4f": "Default saved for new chats in this project.",
+  "5560587d640f421a": "Could not save the default. Try again.",
+  "4f5a1e79b1b284e4": "Open agent shelf",
+  "ee4d104c54e60bd3": "Agenter",
+  "dc0f5b94504234ff": "Agent shelf",
+  "06b79e2d14068d0f": "Choose who works in this chat. Your account, model and conversation stay in place.",
+  "bc783a36571eb2a4": "Search agents or specialties",
+  "86c2036168d9e90a": "Agent categories",
+  "cc61c0e08d01bcfe": "All",
+  "dc7a4e66f1716fa4": "Coordination",
+  "48187e5345465da2": "Specialists",
+  "e6da8b822fdd433e": "Available agents",
+  "c62baa2578778179": "No agents found.",
+  "c240db561b54b368": "T3 · compatibility",
+  "ad2fc3d632955060": "Original T3 behavior, with the native provider agents and tools.",
+  "28a0ed288fd8a532": "Selected agent",
+  "1c41847f7e7f821a": "Use the original T3 instructions without an Ahrena role.",
+  "9fe050727823d828": "The change applies to the next turn. History and files are preserved.",
+  "c90ca63d9e6f2d2f": "Versioned Ahrena Framework",
+  "67c7327c5b72ff59": "Finish or stop the current turn before changing the agent.",
+  "d355f07d31c81b6c": "Ahrena roles currently support Claude and Codex. Select T3 compatibility for this provider.",
+  "486f528f7f18cd83": "Make project default",
+  "fb2c81c51356627b": "Use in this chat",
   "f1a84eb2e1519fa6": [
     [
       "count",
@@ -11667,14 +11691,13 @@
     " från den här enheten?"
   ],
   "e4881cc289fa945c": "Det här glömmer dess parkoppling, autentiseringsuppgifter och cachade trådar här.",
-  "35c2f24fa0ec98a4": [
-    "Den finns kvar på ditt Ahrena Code Connect-konto och behåller sin värdplats. Avregistrera den under",
-    " ",
+  "59be6c05b308f14b": [
+    "It stays on your Ahrena Code Connect account and keeps its host space. Deregister it in ",
     {
       "i": 1,
       "v": "v"
     },
-    " för att frigöra den."
+    " to free it."
   ],
   "966eb5c531911d4e": [
     "Det här ändrar inte ditt Ahrena Code Connect-konto. Använd",
@@ -13123,7 +13146,6 @@
   "c3d8d2c3bec5635f": "Konfigurera",
   "5efc72c86adec3f5": "Den här anslutningen kan inte styra terminaler.",
   "441292fac46ad155": "Den här anslutningen kan inte hantera agenter.",
-  "ee4d104c54e60bd3": "Agenter",
   "179565d65b7426ab": "Lägg till fler agenter",
   "df94c015517e1027": "Konfigurera en agent",
   "1f8486f9b5a75976": "Det gick inte att spara användningsåtkomsten",
@@ -16143,14 +16165,14 @@
   "e1fcc4b74faaae02": "Ta bort kortkommando…",
   "efa55bbb1d3aa45e": "Granska ändringar",
   "3e02b74615e20d82": "Manuell konfiguration",
-  "ba100da862b33cfd": [
-    "Stäng av inspelning i Ahrena Code för att stoppa den. Ta bort kortkommandot från ",
+  "b669bba0a70725eb": [
+    "Turn capture off in Ahrena Code to stop it. Remove the shortcut from",
+    " ",
     {
       "i": 1,
       "v": "v"
     },
-    " ",
-    "för att frigöra tangenterna."
+    " to free up the keys."
   ],
   "4bf700ad94c0c486": "Jag har lagt till kortkommandot",
   "cfbbe439fd61d6dd": "ChatGPT-konto att ansluta",

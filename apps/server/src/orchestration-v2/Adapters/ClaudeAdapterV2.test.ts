@@ -19501,3 +19501,47 @@ describe("ClaudeAdapterV2 query message stream", () => {
     }),
   );
 });
+
+it("binds an Ahrena role on resumed Claude queries without changing permissions or model", () => {
+  const base = {
+    modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+    nativeThreadId: "role-resume",
+    resume: true,
+    cwd: "/workspace",
+    permissionMode: "default" as const,
+    mcpServers: { "t3-code": { type: "http" as const, url: "http://127.0.0.1/mcp" } },
+  };
+  const original = ClaudeAdapterV2.makeClaudeQueryOptions(base);
+  const selected = ClaudeAdapterV2.makeClaudeQueryOptions({
+    ...base,
+    frameworkInstructions: "Athena coordinates; builders implement.",
+  });
+  assert.include(
+    (selected.systemPrompt as { append: string }).append,
+    "Athena coordinates; builders implement.",
+  );
+  assert.notInclude(
+    (selected.systemPrompt as { append: string }).append,
+    "Fix small review findings yourself",
+  );
+  assert.include(
+    (original.systemPrompt as { append: string }).append,
+    "Fix small review findings yourself",
+  );
+  assert.equal(selected.permissionMode, original.permissionMode);
+  assert.equal(selected.model, original.model);
+  assert.equal(selected.resume, original.resume);
+  const compatibility = ClaudeAdapterV2.makeClaudeQueryOptions({
+    ...base,
+    frameworkInstructions: "Previous Ahrena role selections no longer apply.",
+    frameworkRole: false,
+  });
+  assert.include(
+    (compatibility.systemPrompt as { append: string }).append,
+    "Fix small review findings yourself",
+  );
+  assert.include(
+    (compatibility.systemPrompt as { append: string }).append,
+    "Previous Ahrena role selections no longer apply.",
+  );
+});

@@ -1,0 +1,305 @@
+import { useState } from "react";
+import { useGT } from "gt-react";
+import { CheckIcon, LibraryIcon, SearchIcon } from "lucide-react";
+import {
+  DEFAULT_FRAMEWORK_AGENT,
+  FRAMEWORK_AGENTS,
+  FRAMEWORK_REVISION,
+  supportsFrameworkAgents,
+  type EnvironmentId,
+  type ProjectId,
+  type FrameworkAgentSelection,
+} from "@t3tools/contracts";
+import type { ChatComposerProps } from "./ChatComposer";
+import { agentDraftKey, useFrameworkAgentDrafts } from "../../frameworkAgentDrafts";
+import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { threadEnvironment } from "../../state/threads";
+import { serverEnvironment } from "../../state/server";
+import {
+  Dialog,
+  DialogPopup,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "../ui/dialog";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { InputGroup, InputGroupAddon } from "../ui/input-group";
+import { ComposerControl } from "./ComposerControl";
+import { cn } from "~/lib/utils";
+
+type AgentId = FrameworkAgentSelection["id"] | null;
+const nameOf = (id: AgentId) => {
+  const name = FRAMEWORK_AGENTS.find((agent) => agent.id === id)?.name;
+  return name ? name[0]!.toUpperCase() + name.slice(1) : "T3";
+};
+const selectionOf = (id: AgentId): FrameworkAgentSelection | null =>
+  id ? { id, revision: FRAMEWORK_REVISION } : null;
+
+export function AgentShelf(props: {
+  environmentId: EnvironmentId;
+  projectId: ProjectId | null;
+  thread: ChatComposerProps["activeThread"];
+  target: ChatComposerProps["composerDraftTarget"];
+  routeKind: ChatComposerProps["routeKind"];
+  provider: string;
+  busy: boolean;
+  compact: boolean;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<AgentId>(null);
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("all");
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const defaults = useEnvironmentSettings(
+    props.environmentId,
+    (settings) => settings.frameworkAgentDefaults,
+  );
+  const key = agentDraftKey(props.target);
+  const draft = useFrameworkAgentDrafts((state) => state.selections[key]);
+  const setDraft = useFrameworkAgentDrafts((state) => state.setSelection);
+  const isDraft = typeof props.target === "string" || props.routeKind === "draft";
+  const supported = supportsFrameworkAgents(props.provider);
+  const projectDefault =
+    props.projectId && defaults && Object.hasOwn(defaults, props.projectId)
+      ? defaults[props.projectId]
+      : undefined;
+  const current = isDraft
+    ? draft !== undefined
+      ? draft
+      : projectDefault !== undefined
+        ? projectDefault
+        : supported
+          ? DEFAULT_FRAMEWORK_AGENT
+          : null
+    : props.thread?.agentSelection;
+  const currentId = current?.id ?? null;
+  const selected = FRAMEWORK_AGENTS.find((agent) => agent.id === picked);
+  const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
+    label: "change agent",
+  });
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, "agent project default");
+  const blocked = saving || props.busy || (picked !== null && !supported);
+  const openShelf = () => {
+    setPicked(currentId);
+    setSearch("");
+    setCategory("all");
+    setFeedback(null);
+    setOpen(true);
+  };
+  const apply = async () => {
+    if (blocked) return;
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const selection = selectionOf(picked);
+      if (isDraft) {
+        setDraft(key, selection);
+        setOpen(false);
+        return;
+      }
+      if (typeof props.target === "string") return;
+      const result = await updateMetadata({
+        environmentId: props.environmentId,
+        input: { threadId: props.target.threadId, agentSelection: selection },
+      });
+      if (result._tag === "Success") setOpen(false);
+      else setFeedback(gt`Could not save the agent. Try again.`);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const makeDefault = async () => {
+    if (blocked || !props.projectId) return;
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const result = await updateSettings({
+        environmentId: props.environmentId,
+        input: { patch: { frameworkAgentDefaults: { [props.projectId]: selectionOf(picked) } } },
+      });
+      setFeedback(
+        result._tag === "Success"
+          ? gt`Default saved for new chats in this project.`
+          : gt`Could not save the default. Try again.`,
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+  const agents = FRAMEWORK_AGENTS.filter((agent) => {
+    const match = `${agent.name} ${agent.role} ${agent.description}`
+      .toLocaleLowerCase()
+      .includes(search.toLocaleLowerCase());
+    return (
+      match &&
+      (category === "all" ||
+        (category === "coordination"
+          ? /lead|manager|orchestrator/.test(agent.role)
+          : category === "build"
+            ? /engineer|implementer|author|designer/.test(agent.role)
+            : /specialist|guardian|devops|fixer/.test(agent.role)))
+    );
+  }).toSorted((a, b) =>
+    a.name === "athena" ? -1 : b.name === "athena" ? 1 : a.name.localeCompare(b.name),
+  );
+  return (
+    <>
+      <ComposerControl
+        size={props.compact ? "xs" : "sm"}
+        onClick={openShelf}
+        aria-label={gt`Open agent shelf`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        className="ahrena-agent-trigger"
+      >
+        <LibraryIcon aria-hidden="true" />
+        <span>{gt`Agents`}</span>
+        <span className="hidden max-w-24 truncate sm:inline">· {nameOf(currentId)}</span>
+      </ComposerControl>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogPopup className="w-[min(960px,calc(100vw-2rem))] max-w-none!">
+          <DialogHeader>
+            <DialogTitle>{gt`Agent shelf`}</DialogTitle>
+            <DialogDescription>{gt`Choose who works in this chat. Your account, model and conversation stay in place.`}</DialogDescription>
+          </DialogHeader>
+          <div className="flex min-h-0 flex-col gap-4 px-6 pb-4">
+            <InputGroup>
+              <InputGroupAddon>
+                <SearchIcon />
+              </InputGroupAddon>
+              <Input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder={gt`Search agents or specialties`}
+                aria-label={gt`Search agents or specialties`}
+              />
+            </InputGroup>
+            <div className="flex flex-wrap gap-2" aria-label={gt`Agent categories`}>
+              {(
+                [
+                  ["all", gt`All`],
+                  ["coordination", gt`Coordination`],
+                  ["build", gt`Build`],
+                  ["specialists", gt`Specialists`],
+                ] as const
+              ).map(([value, label]) => (
+                <Button
+                  key={value}
+                  size="sm"
+                  variant="outline"
+                  aria-pressed={category === value}
+                  onClick={() => setCategory(value)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+            <div className="grid min-h-0 gap-5 md:grid-cols-[minmax(0,1fr)_260px]">
+              <div
+                className="grid max-h-[44vh] content-start gap-3 overflow-y-auto p-0.5 sm:grid-cols-2"
+                role="group"
+                aria-label={gt`Available agents`}
+              >
+                {agents.map((agent) => (
+                  <button
+                    type="button"
+                    key={agent.id}
+                    className={cn(
+                      "ahrena-agent-card",
+                      picked === agent.id && "ahrena-agent-card-selected",
+                    )}
+                    aria-pressed={picked === agent.id}
+                    onClick={() => {
+                      setPicked(agent.id);
+                      setFeedback(null);
+                    }}
+                  >
+                    <span className="flex items-center justify-between gap-2">
+                      <strong>{nameOf(agent.id)}</strong>
+                      {picked === agent.id && <CheckIcon className="size-4 text-primary" />}
+                    </span>
+                    <span className="ahrena-agent-role">{agent.role.replaceAll("-", " ")}</span>
+                    <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                      {agent.description}
+                    </span>
+                  </button>
+                ))}
+                {agents.length === 0 && (
+                  <p className="col-span-full py-6 text-center text-sm text-muted-foreground">{gt`No agents found.`}</p>
+                )}
+                <button
+                  type="button"
+                  className={cn(
+                    "ahrena-agent-card sm:col-span-2",
+                    picked === null && "ahrena-agent-card-selected",
+                  )}
+                  aria-pressed={picked === null}
+                  onClick={() => {
+                    setPicked(null);
+                    setFeedback(null);
+                  }}
+                >
+                  <span className="flex items-center justify-between gap-2">
+                    <strong>{gt`T3 · compatibility`}</strong>
+                    {picked === null && <CheckIcon className="size-4 text-primary" />}
+                  </span>
+                  <span className="text-xs leading-relaxed text-muted-foreground">{gt`Original T3 behavior, with the native provider agents and tools.`}</span>
+                </button>
+              </div>
+              <aside className="min-w-0 space-y-3 rounded-xl border border-border p-4">
+                <p className="text-xs text-muted-foreground">{gt`Selected agent`}</p>
+                <h3 className="text-xl font-semibold">{nameOf(picked)}</h3>
+                {selected && (
+                  <p className="ahrena-agent-role">{selected.role.replaceAll("-", " ")}</p>
+                )}
+                <p className="max-h-36 overflow-y-auto text-sm leading-relaxed text-muted-foreground">
+                  {selected?.description ??
+                    gt`Use the original T3 instructions without an Ahrena role.`}
+                </p>
+                <p className="text-xs leading-relaxed text-muted-foreground">{gt`The change applies to the next turn. History and files are preserved.`}</p>
+                {selected && (
+                  <p className="text-xs text-muted-foreground">
+                    {gt`Versioned Ahrena Framework`} · {FRAMEWORK_REVISION.slice(0, 7)}
+                  </p>
+                )}
+              </aside>
+            </div>
+            {props.busy && (
+              <p
+                role="status"
+                className="text-sm text-muted-foreground"
+              >{gt`Finish or stop the current turn before changing the agent.`}</p>
+            )}
+            {!supported && picked !== null && (
+              <p
+                role="status"
+                className="text-sm text-muted-foreground"
+              >{gt`Ahrena roles currently support Claude and Codex. Select T3 compatibility for this provider.`}</p>
+            )}
+            {feedback && (
+              <p role="status" className="text-sm">
+                {feedback}
+              </p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={blocked || !props.projectId}
+              onClick={() => void makeDefault()}
+            >{gt`Make project default`}</Button>
+            <Button disabled={blocked} onClick={() => void apply()}>
+              {saving ? gt`Saving…` : gt`Use in this chat`}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+    </>
+  );
+}
