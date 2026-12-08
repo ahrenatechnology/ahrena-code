@@ -32,6 +32,8 @@ import { ComposerControl } from "./ComposerControl";
 import { cn } from "~/lib/utils";
 
 type AgentId = FrameworkAgentSelection["id"] | null;
+const portraitSrc = (name: string) => `${import.meta.env.BASE_URL}agents/${name}.jpg`;
+
 const nameOf = (id: AgentId) => {
   const name = FRAMEWORK_AGENTS.find((agent) => agent.id === id)?.name;
   return name ? name[0]!.toUpperCase() + name.slice(1) : "T3";
@@ -220,11 +222,24 @@ export function AgentShelf(props: {
                       setFeedback(null);
                     }}
                   >
-                    <span className="flex items-center justify-between gap-2">
-                      <strong>{nameOf(agent.id)}</strong>
-                      {picked === agent.id && <CheckIcon className="size-4 text-primary" />}
+                    <span className="flex items-center gap-3">
+                      <img
+                        src={portraitSrc(agent.name)}
+                        alt=""
+                        width={40}
+                        height={40}
+                        loading="lazy"
+                        decoding="async"
+                        className="size-10 shrink-0 rounded-lg object-cover"
+                      />
+                      <span className="flex min-w-0 flex-1 flex-col gap-1">
+                        <strong>{nameOf(agent.id)}</strong>
+                        <span className="ahrena-agent-role">{agent.role.replaceAll("-", " ")}</span>
+                      </span>
+                      {picked === agent.id && (
+                        <CheckIcon className="size-4 shrink-0 text-primary" />
+                      )}
                     </span>
-                    <span className="ahrena-agent-role">{agent.role.replaceAll("-", " ")}</span>
                     <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
                       {agent.description}
                     </span>
@@ -254,6 +269,16 @@ export function AgentShelf(props: {
               </div>
               <aside className="min-w-0 space-y-3 rounded-xl border border-border p-4">
                 <p className="text-xs text-muted-foreground">{gt`Selected agent`}</p>
+                {selected && (
+                  <img
+                    src={portraitSrc(selected.name)}
+                    alt=""
+                    width={96}
+                    height={96}
+                    decoding="async"
+                    className="size-24 rounded-xl object-cover"
+                  />
+                )}
                 <h3 className="text-xl font-semibold">{nameOf(picked)}</h3>
                 {selected && (
                   <p className="ahrena-agent-role">{selected.role.replaceAll("-", " ")}</p>
