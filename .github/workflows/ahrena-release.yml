@@ -53,9 +53,10 @@ jobs:
           node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 --build-version "$RELEASE_VERSION" --signed --keep-stage --output-dir release-candidate
       - name: Verify signature and notarization
         run: |
-          codesign --verify --deep --strict "release-candidate/mac-arm64/Ahrena Code.app"
-          spctl --assess --type execute --verbose "release-candidate/mac-arm64/Ahrena Code.app"
-          xcrun stapler validate "release-candidate/mac-arm64/Ahrena Code.app"
+          ditto -x -k release-candidate/*.zip "$RUNNER_TEMP/ahrena-verify"
+          codesign --verify --deep --strict "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
+          spctl --assess --type execute --verbose "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
+          xcrun stapler validate "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
       - name: Record artifact checksums
         run: |
           cd release-candidate
