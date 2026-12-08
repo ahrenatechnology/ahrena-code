@@ -1,7 +1,7 @@
 import { msg, select, part, type Msg } from "gt-i18n";
 
 /**
- * Whole sentences for each T3 MCP tool row, keyed by the tool's labels from
+ * Whole sentences for each Ahrena Code MCP tool row, keyed by the tool's labels from
  * `@t3tools/shared/t3McpToolPresentation`.
  */
 export interface T3ToolSentence {
@@ -604,29 +604,29 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
         msg`${select(
           { status },
           {
-            inProgress: "Creating T3 threads",
-            completed: "Created T3 threads",
-            failed: "Failed to create T3 threads",
-            declined: "Declined to create T3 threads",
-            stopped: "Stopped creating T3 threads",
-            other: "Creating T3 threads",
+            inProgress: "Creating Ahrena Code threads",
+            completed: "Created Ahrena Code threads",
+            failed: "Failed to create Ahrena Code threads",
+            declined: "Declined to create Ahrena Code threads",
+            stopped: "Stopped creating Ahrena Code threads",
+            other: "Creating Ahrena Code threads",
           },
         )}`,
     },
   ],
   [
-    "Start\nStarting\nStarted\na T3 thread",
+    "Start\nStarting\nStarted\na Ahrena Code thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Starting a T3 thread",
-            completed: "Started a T3 thread",
-            failed: "Failed to start a T3 thread",
-            declined: "Declined to start a T3 thread",
-            stopped: "Stopped starting a T3 thread",
-            other: "Starting a T3 thread",
+            inProgress: "Starting a Ahrena Code thread",
+            completed: "Started a Ahrena Code thread",
+            failed: "Failed to start a Ahrena Code thread",
+            declined: "Declined to start a Ahrena Code thread",
+            stopped: "Stopped starting a Ahrena Code thread",
+            other: "Starting a Ahrena Code thread",
           },
         )}`,
     },
@@ -638,63 +638,63 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
         msg`${select(
           { status },
           {
-            inProgress: "Listing T3 threads",
-            completed: "Listed T3 threads",
-            failed: "Failed to list T3 threads",
-            declined: "Declined to list T3 threads",
-            stopped: "Stopped listing T3 threads",
-            other: "Listing T3 threads",
+            inProgress: "Listing Ahrena Code threads",
+            completed: "Listed Ahrena Code threads",
+            failed: "Failed to list Ahrena Code threads",
+            declined: "Declined to list Ahrena Code threads",
+            stopped: "Stopped listing Ahrena Code threads",
+            other: "Listing Ahrena Code threads",
           },
         )}`,
     },
   ],
   [
-    "Read\nReading\nRead\na T3 thread",
+    "Read\nReading\nRead\na Ahrena Code thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Reading a T3 thread",
-            completed: "Read a T3 thread",
-            failed: "Failed to read a T3 thread",
-            declined: "Declined to read a T3 thread",
-            stopped: "Stopped reading a T3 thread",
-            other: "Reading a T3 thread",
+            inProgress: "Reading a Ahrena Code thread",
+            completed: "Read a Ahrena Code thread",
+            failed: "Failed to read a Ahrena Code thread",
+            declined: "Declined to read a Ahrena Code thread",
+            stopped: "Stopped reading a Ahrena Code thread",
+            other: "Reading a Ahrena Code thread",
           },
         )}`,
     },
   ],
   [
-    "Send\nSending\nSent\nto a T3 thread",
+    "Send\nSending\nSent\nto a Ahrena Code thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Sending to a T3 thread",
-            completed: "Sent to a T3 thread",
-            failed: "Failed to send to a T3 thread",
-            declined: "Declined to send to a T3 thread",
-            stopped: "Stopped sending to a T3 thread",
-            other: "Sending to a T3 thread",
+            inProgress: "Sending to a Ahrena Code thread",
+            completed: "Sent to a Ahrena Code thread",
+            failed: "Failed to send to a Ahrena Code thread",
+            declined: "Declined to send to a Ahrena Code thread",
+            stopped: "Stopped sending to a Ahrena Code thread",
+            other: "Sending to a Ahrena Code thread",
           },
         )}`,
     },
   ],
   [
-    "Wait\nWaiting\nWaited\nfor a T3 thread",
+    "Wait\nWaiting\nWaited\nfor a Ahrena Code thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Waiting for a T3 thread",
-            completed: "Waited for a T3 thread",
-            failed: "Failed to wait for a T3 thread",
-            declined: "Declined to wait for a T3 thread",
-            stopped: "Stopped waiting for a T3 thread",
-            other: "Waiting for a T3 thread",
+            inProgress: "Waiting for a Ahrena Code thread",
+            completed: "Waited for a Ahrena Code thread",
+            failed: "Failed to wait for a Ahrena Code thread",
+            declined: "Declined to wait for a Ahrena Code thread",
+            stopped: "Stopped waiting for a Ahrena Code thread",
+            other: "Waiting for a Ahrena Code thread",
           },
         )}`,
     },
@@ -734,18 +734,18 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Interrupt\nInterrupting\nRequested an interrupt of\na T3 thread",
+    "Interrupt\nInterrupting\nRequested an interrupt of\na Ahrena Code thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Interrupting a T3 thread",
-            completed: "Requested an interrupt of a T3 thread",
-            failed: "Failed to interrupt a T3 thread",
-            declined: "Declined to interrupt a T3 thread",
-            stopped: "Stopped interrupting a T3 thread",
-            other: "Interrupting a T3 thread",
+            inProgress: "Interrupting a Ahrena Code thread",
+            completed: "Requested an interrupt of a Ahrena Code thread",
+            failed: "Failed to interrupt a Ahrena Code thread",
+            declined: "Declined to interrupt a Ahrena Code thread",
+            stopped: "Stopped interrupting a Ahrena Code thread",
+            other: "Interrupting a Ahrena Code thread",
           },
         )}`,
     },
@@ -1539,12 +1539,12 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
         msg`${select(
           { status },
           {
-            inProgress: "Updating T3 thread metadata",
-            completed: "Updated T3 thread metadata",
-            failed: "Failed to update T3 thread metadata",
-            declined: "Declined to update T3 thread metadata",
-            stopped: "Stopped updating T3 thread metadata",
-            other: "Updating T3 thread metadata",
+            inProgress: "Updating Ahrena Code thread metadata",
+            completed: "Updated Ahrena Code thread metadata",
+            failed: "Failed to update Ahrena Code thread metadata",
+            declined: "Declined to update Ahrena Code thread metadata",
+            stopped: "Stopped updating Ahrena Code thread metadata",
+            other: "Updating Ahrena Code thread metadata",
           },
         )}`,
     },

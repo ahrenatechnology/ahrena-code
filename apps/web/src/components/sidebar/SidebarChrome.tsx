@@ -188,16 +188,18 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
 
 function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
   return (
-    <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
+    <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium tracking-tight">
       <T3Wordmark aria-hidden="true" className="size-6 shrink-0 self-center" />
       <span
         className={cn(
-          "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
+          "truncate leading-none",
           onBackdrop ? "text-white/70" : "text-muted-foreground",
         )}
       >
-        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
         {"Ahrena Code"}
+      </span>
+      <span className="rounded border border-ring/40 px-1 py-0.5 text-3xs leading-none font-semibold tracking-wide text-ring">
+        {"ALFA"}
       </span>
     </span>
   );

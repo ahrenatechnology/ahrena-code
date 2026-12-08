@@ -2857,6 +2857,9 @@ code {
 
 /* Ahrena stock palette; custom themes keep their existing overrides. */
 :root:not([data-theme-id]) {
+  --error: #df285d;
+  --error-foreground: #b81d4a;
+  --destructive: #df285d;
   --primary: #f47720;
   --primary-foreground: #17171b;
   --ring: #df285d;
@@ -2864,6 +2867,7 @@ code {
   --sidebar-primary-foreground: #17171b;
   --sidebar-ring: #df285d;
   @variant dark {
+    --error-foreground: #f57094;
     --background: #17171b;
     --app-chrome-background: #1e1e24;
     --foreground: #d7d7d9;
@@ -2883,5 +2887,17 @@ code {
     --sidebar-accent: #28282f;
     --sidebar-accent-foreground: #d7d7d9;
     --sidebar-border: #3a3a44;
+  }
+}
+
+/* Keep the stock sidebar aligned with Ahrena's chat canvas. */
+:root:not([data-theme-id]) [data-app-sidebar] {
+  @variant dark {
+    --background: #17171b;
+    --card: #17171b;
+    --sidebar: #17171b;
+    --sidebar-stage-fade: #17171b;
+    --muted: #28282f;
+    --accent: #28282f;
   }
 }
