@@ -5,8 +5,8 @@ export const BRAND_ASSET_PATHS = {
 
   productionIconComposerProject: "assets/prod/app-icon.icon",
   productionIosIconPng: "assets/prod/black-ios-1024.png",
-  productionMacIconPng: "ahrena/brand/generated/icon-1024.png",
-  productionLinuxIconPng: "ahrena/brand/generated/icon-1024.png",
+  productionMacIconPng: "ahrena/brand/generated/app-icon-1024.png",
+  productionLinuxIconPng: "ahrena/brand/generated/app-icon-1024.png",
   productionWindowsIconIco: "assets/prod/t3-black-windows.ico",
   productionWebFaviconIco: "ahrena/brand/generated/favicon.ico",
   productionWebFavicon16Png: "ahrena/brand/generated/icon-16.png",
