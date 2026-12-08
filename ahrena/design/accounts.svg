@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="940" viewBox="0 0 1440 940"><title>Ahrena Code — proposta de contas de IA</title><rect width="1440" height="940" fill="#101013"/>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif} .mono{font-family:Menlo,monospace}</style>
+<text x="30" y="31" font-size="14" fill="#f47720" font-weight="700" class="">AHRENA CODE</text>
+<text x="232" y="31" font-size="14" fill="#d7d7d9" font-weight="500" class="">02 / Configurações / Contas de IA</text>
+<text x="30" y="57" font-size="12" fill="#a6a6aa" font-weight="400" class="">Mesmo painel de providers do T3. Nomes de contas explícitos, ação de adicionar visível e detalhes técnicos recolhidos.</text>
+<rect x="24" y="78" width="1392" height="810" rx="12" fill="#17171b" stroke="#3a3a44"/>
+<circle cx="44" cy="96" r="5" fill="#e34948"/>
+<circle cx="63" cy="96" r="5" fill="#ffc30a"/>
+<circle cx="82" cy="96" r="5" fill="#1baf7a"/>
+<text x="650" y="101" font-size="12" fill="#a6a6aa" font-weight="400" class="">Ahrena Code</text>
+<path d="M24 114H1416" stroke="#3a3a44"/>
+<text x="30" y="918" font-size="12" fill="#a6a6aa" font-weight="400" class="">PROPOSTA VISUAL • Dados ilustrativos • Estrutura do T3 preservada • Não é captura de uma versão implementada</text>
+<rect x="25" y="115" width="246" height="772" rx="0" fill="#1e1e24"/>
+<g transform="translate(43 133)"><rect width="30" height="30" rx="8" fill="#f47720"/><path d="M8 22L15 7L22 22" fill="none" stroke="#17171b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 15.5H18L15 20.5Z" fill="#df285d"/></g>
+<text x="83" y="154" font-size="18" fill="#d7d7d9" font-weight="600" class="">Ahrena Code</text>
+<text x="44" y="204" font-size="13" fill="#a6a6aa" font-weight="400" class="">⌕  Buscar configuração</text>
+<text x="47" y="255" font-size="14" fill="#a6a6aa" font-weight="400" class="">Geral</text>
+<text x="47" y="295" font-size="14" fill="#a6a6aa" font-weight="400" class="">Aparência</text>
+<text x="47" y="335" font-size="14" fill="#a6a6aa" font-weight="400" class="">Chat</text>
+<text x="47" y="375" font-size="14" fill="#a6a6aa" font-weight="400" class="">Diffs e pull requests</text>
+<text x="47" y="415" font-size="14" fill="#a6a6aa" font-weight="400" class="">Atalhos</text>
+<text x="47" y="455" font-size="14" fill="#a6a6aa" font-weight="400" class="">Voz</text>
+<text x="47" y="505" font-size="10" fill="#a6a6aa" font-weight="600" class="">AGENTES</text>
+<rect x="36" y="522" width="222" height="38" rx="7" fill="#28282f"/>
+<rect x="36" y="529" width="3" height="24" rx="1" fill="#df285d"/>
+<text x="47" y="547" font-size="14" fill="#d7d7d9" font-weight="600" class="">Contas de IA</text>
+<text x="47" y="590" font-size="14" fill="#a6a6aa" font-weight="400" class="">Chats</text>
+<text x="47" y="630" font-size="14" fill="#a6a6aa" font-weight="400" class="">Navegador</text>
+<text x="47" y="670" font-size="14" fill="#a6a6aa" font-weight="400" class="">Dispositivos</text>
+<text x="47" y="710" font-size="14" fill="#a6a6aa" font-weight="400" class="">Tarefas agendadas</text>
+<text x="47" y="775" font-size="14" fill="#a6a6aa" font-weight="400" class="">Projetos</text>
+<text x="47" y="815" font-size="14" fill="#a6a6aa" font-weight="400" class="">Ambientes</text>
+<path d="M271 114L271 888" stroke="#3a3a44"/>
+<text x="297" y="150" font-size="14" fill="#d7d7d9" font-weight="500" class="">Configurações  /  Contas de IA</text>
+<text x="1370" y="150" font-size="22" fill="#a6a6aa" font-weight="400" class="">×</text>
+<path d="M271 173H1416" stroke="#3a3a44"/>
+<text x="315" y="210" font-size="12" fill="#a6a6aa" font-weight="400" class="">Aplicar a</text>
+<rect x="382" y="188" width="165" height="32" rx="7" fill="#28282f" stroke="#3a3a44"/>
+<text x="394" y="209" font-size="12" fill="#d7d7d9" font-weight="600" class="">Todos os projetos ⌄</text>
+<rect x="560" y="188" width="151" height="32" rx="7" fill="#28282f" stroke="#3a3a44"/>
+<text x="572" y="209" font-size="12" fill="#d7d7d9" font-weight="600" class="">Este Mac ⌄</text>
+<text x="315" y="271" font-size="22" fill="#d7d7d9" font-weight="600" class="">Contas de IA</text>
+<rect x="1211" y="245" width="167" height="32" rx="7" fill="#f47720"/>
+<text x="1223" y="266" font-size="12" fill="#17171b" font-weight="600" class="">＋ Adicionar conta</text>
+<text x="315" y="298" font-size="13" fill="#a6a6aa" font-weight="400" class="">Conecte suas contas e escolha qual usar em cada chat.</text>
+<rect x="315" y="324" width="1062" height="510" rx="10" fill="#17171b" stroke="#3a3a44"/>
+<rect x="316" y="325" width="322" height="508" rx="10" fill="#1e1e24"/>
+<path d="M638 324L638 834" stroke="#3a3a44"/>
+<rect x="316" y="325" width="321" height="91" rx="0" fill="#28282f"/>
+<rect x="316" y="340" width="3" height="61" rx="0" fill="#df285d"/>
+<text x="337" y="356" font-size="14" fill="#d7d7d9" font-weight="600" class="">Claude · Ahrena Team</text>
+<text x="337" y="382" font-size="12" fill="#a6a6aa" font-weight="400" class="">Conectada · assinatura Team</text>
+<path d="M330 415H625" stroke="#3a3a44"/>
+<text x="337" y="447" font-size="14" fill="#d7d7d9" font-weight="400" class="">Claude · Ahrena Ultra</text>
+<text x="337" y="473" font-size="12" fill="#a6a6aa" font-weight="400" class="">Conectada · assinatura Ultra</text>
+<path d="M330 506H625" stroke="#3a3a44"/>
+<text x="337" y="538" font-size="14" fill="#d7d7d9" font-weight="400" class="">Codex · Pessoal</text>
+<text x="337" y="564" font-size="12" fill="#a6a6aa" font-weight="400" class="">Conectada · ChatGPT</text>
+<path d="M330 597H625" stroke="#3a3a44"/>
+<text x="337" y="629" font-size="14" fill="#d7d7d9" font-weight="400" class="">Antigravity</text>
+<text x="337" y="655" font-size="12" fill="#a6a6aa" font-weight="400" class="">Conectar conta Google</text>
+<path d="M330 688H625" stroke="#3a3a44"/>
+<rect x="334" y="713" width="266" height="32" rx="7" fill="#28282f" stroke="#3a3a44"/>
+<text x="346" y="734" font-size="12" fill="#d7d7d9" font-weight="600" class="">＋ Adicionar outra conta</text>
+<text x="335" y="779" font-size="11" fill="#a6a6aa" font-weight="400" class="">Cada conta mantém seu próprio login.</text>
+<text x="665" y="363" font-size="18" fill="#d7d7d9" font-weight="600" class="">Claude · Ahrena Team</text>
+<text x="665" y="393" font-size="13" fill="#5ccca6" font-weight="400" class="">✓ Conectada</text>
+<text x="1193" y="363" font-size="12" fill="#a6a6aa" font-weight="400" class="">Claude Code</text>
+<path d="M664 416H1351" stroke="#3a3a44"/>
+<text x="665" y="451" font-size="13" fill="#d7d7d9" font-weight="400" class="">Nome da conta</text>
+<rect x="980" y="429" width="369" height="36" rx="6" fill="#1e1e24" stroke="#3a3a44"/>
+<text x="992" y="452" font-size="13" fill="#d7d7d9" font-weight="400" class="">Ahrena Team</text>
+<path d="M664 481H1351" stroke="#3a3a44"/>
+<text x="665" y="513" font-size="13" fill="#d7d7d9" font-weight="400" class="">Autenticação</text>
+<text x="980" y="513" font-size="13" fill="#d7d7d9" font-weight="400" class="">Assinatura Claude · Team</text>
+<path d="M664 537H1351" stroke="#3a3a44"/>
+<text x="665" y="573" font-size="13" fill="#d7d7d9" font-weight="400" class="">Franquia</text>
+<text x="980" y="573" font-size="13" fill="#f47720" font-weight="400" class="">Consultar uso da conta</text>
+<text x="665" y="596" font-size="11" fill="#a6a6aa" font-weight="400" class="">Informações fornecidas pelo serviço.</text>
+<path d="M664 620H1351" stroke="#3a3a44"/>
+<text x="665" y="654" font-size="13" fill="#d7d7d9" font-weight="500" class="">▸  Opções avançadas</text>
+<text x="686" y="677" font-size="11" fill="#a6a6aa" font-weight="400" class="">Diretório do perfil, binário e argumentos</text>
+<path d="M664 704H1351" stroke="#3a3a44"/>
+<rect x="665" y="730" width="181" height="32" rx="7" fill="#28282f" stroke="#3a3a44"/>
+<text x="677" y="751" font-size="12" fill="#d7d7d9" font-weight="600" class="">Verificar conexão</text>
+<rect x="1192" y="730" width="157" height="32" rx="7" fill="#28282f" stroke="#3a3a44"/>
+<text x="1204" y="751" font-size="12" fill="#d7d7d9" font-weight="600" class="">Gerenciar login</text>
+</svg>

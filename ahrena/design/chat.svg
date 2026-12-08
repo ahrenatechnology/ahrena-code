@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="940" viewBox="0 0 1440 940"><title>Ahrena Code — proposta do chat</title><rect width="1440" height="940" fill="#101013"/>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif} .mono{font-family:Menlo,monospace}</style>
+<text x="30" y="31" font-size="14" fill="#f47720" font-weight="700" class="">AHRENA CODE</text>
+<text x="232" y="31" font-size="14" fill="#d7d7d9" font-weight="500" class="">01 / Chat</text>
+<text x="30" y="57" font-size="12" fill="#a6a6aa" font-weight="400" class="">Marca Ahrena aplicada ao workspace existente: mesma navegação, conversa, ferramentas e painel lateral.</text>
+<rect x="24" y="78" width="1392" height="810" rx="12" fill="#17171b" stroke="#3a3a44"/>
+<circle cx="44" cy="96" r="5" fill="#e34948"/>
+<circle cx="63" cy="96" r="5" fill="#ffc30a"/>
+<circle cx="82" cy="96" r="5" fill="#1baf7a"/>
+<text x="650" y="101" font-size="12" fill="#a6a6aa" font-weight="400" class="">Ahrena Code</text>
+<path d="M24 114H1416" stroke="#3a3a44"/>
+<text x="30" y="918" font-size="12" fill="#a6a6aa" font-weight="400" class="">PROPOSTA VISUAL • Dados ilustrativos • Estrutura do T3 preservada • Não é captura de uma versão implementada</text>
+<rect x="25" y="115" width="246" height="772" rx="0" fill="#1e1e24"/>
+<path d="M271 114L271 888" stroke="#3a3a44"/>
+<g transform="translate(43 133)"><rect width="30" height="30" rx="8" fill="#f47720"/><path d="M8 22L15 7L22 22" fill="none" stroke="#17171b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 15.5H18L15 20.5Z" fill="#df285d"/></g>
+<text x="83" y="154" font-size="18" fill="#d7d7d9" font-weight="600" class="">Ahrena Code</text>
+<text x="44" y="204" font-size="14" fill="#a6a6aa" font-weight="400" class="">⌕  Buscar</text>
+<text x="215" y="204" font-size="20" fill="#a6a6aa" font-weight="400" class="">＋</text>
+<rect x="36" y="228" width="222" height="104" rx="8" fill="#28282f"/>
+<rect x="36" y="241" width="3" height="77" rx="1" fill="#df285d"/>
+<text x="50" y="250" font-size="12" fill="#a6a6aa" font-weight="400" class="">acme-web</text>
+<text x="50" y="277" font-size="14" fill="#d7d7d9" font-weight="500" class="">Ajustar total do carrinho</text>
+<text x="50" y="310" font-size="12" fill="#a6a6aa" font-weight="400" class="">Local · main</text>
+<text x="50" y="363" font-size="12" fill="#a6a6aa" font-weight="400" class="">acme-web</text>
+<text x="228" y="363" font-size="13" fill="#1baf7a" font-weight="400" class="">✓</text>
+<text x="50" y="388" font-size="13" fill="#d7d7d9" font-weight="400" class="">Adicionar Apple Pay</text>
+<text x="50" y="413" font-size="12" fill="#a6a6aa" font-weight="400" class="">Local</text>
+<text x="50" y="453" font-size="12" fill="#a6a6aa" font-weight="400" class="">acme-web</text>
+<text x="228" y="453" font-size="13" fill="#1baf7a" font-weight="400" class="">✓</text>
+<text x="50" y="478" font-size="13" fill="#d7d7d9" font-weight="400" class="">Testar cupons</text>
+<text x="50" y="503" font-size="12" fill="#a6a6aa" font-weight="400" class="">Local</text>
+<text x="50" y="543" font-size="12" fill="#a6a6aa" font-weight="400" class="">acme-web</text>
+<text x="228" y="543" font-size="13" fill="#1baf7a" font-weight="400" class="">✓</text>
+<text x="50" y="568" font-size="13" fill="#d7d7d9" font-weight="400" class="">Refatorar grade de produtos</text>
+<text x="50" y="593" font-size="12" fill="#a6a6aa" font-weight="400" class="">Local</text>
+<text x="44" y="785" font-size="13" fill="#a6a6aa" font-weight="400" class="">Concluídos</text>
+<text x="231" y="785" font-size="13" fill="#a6a6aa" font-weight="400" class="">4</text>
+<path d="M39 809H255" stroke="#3a3a44"/>
+<rect x="40" y="829" width="215" height="32" rx="7" fill="#28282f" stroke="#3a3a44"/>
+<text x="52" y="850" font-size="12" fill="#d7d7d9" font-weight="600" class="">⚙  Configurações</text>
+<text x="297" y="150" font-size="14" fill="#d7d7d9" font-weight="500" class="">acme-web  /  Ajustar total do carrinho</text>
+<text x="912" y="150" font-size="18" fill="#a6a6aa" font-weight="400" class="">☷</text>
+<path d="M271 173H971" stroke="#3a3a44"/>
+<rect x="548" y="200" width="392" height="44" rx="20" fill="#28282f"/>
+<text x="566" y="227" font-size="13" fill="#d7d7d9" font-weight="400" class="">Corrija o arredondamento do total do carrinho.</text>
+<text x="310" y="294" font-size="12" fill="#a6a6aa" font-weight="400" class="">Trabalhou por 3,1 s</text>
+<rect x="310" y="316" width="624" height="44" rx="8" fill="#1e1e24" stroke="#3a3a44"/>
+<text x="326" y="343" font-size="13" fill="#d7d7d9" font-weight="400" class="">✓  Leu cart.ts e cart.test.ts</text>
+<text x="869" y="343" font-size="11" fill="#a6a6aa" font-weight="400" class="">2 arquivos</text>
+<text x="310" y="399" font-size="16" fill="#d7d7d9" font-weight="400" class="">O total agora é arredondado uma única vez,</text>
+<text x="310" y="425" font-size="16" fill="#d7d7d9" font-weight="400" class="">depois da soma dos itens.</text>
+<text x="310" y="468" font-size="14" fill="#d7d7d9" font-weight="400" class="">Três itens de R$ 0,335 totalizam R$ 1,01.</text>
+<text x="310" y="510" font-size="14" fill="#d7d7d9" font-weight="400" class="">•  Arredondamento movido para depois da soma.</text>
+<text x="310" y="542" font-size="14" fill="#d7d7d9" font-weight="400" class="">•  Teste de regressão incluído para preços fracionados.</text>
+<text x="310" y="588" font-size="14" fill="#5ccca6" font-weight="400" class="">✓  Os 9 testes passaram.</text>
+<rect x="302" y="730" width="640" height="126" rx="14" fill="#1e1e24" stroke="#3a3a44"/>
+<text x="321" y="762" font-size="14" fill="#a6a6aa" font-weight="400" class="">Pergunte algo. @ arquivos, $ skills, / comandos</text>
+<text x="321" y="830" font-size="22" fill="#a6a6aa" font-weight="400" class="">＋</text>
+<rect x="541" y="805" width="317" height="32" rx="7" fill="#28282f"/>
+<text x="553" y="826" font-size="12" fill="#d7d7d9" font-weight="500" class="">Claude · Ahrena Team  /  Sonnet  ⌄</text>
+<rect x="882" y="804" width="40" height="32" rx="7" fill="#f47720"/>
+<text x="894" y="825" font-size="12" fill="#17171b" font-weight="600" class="">↑</text>
+<path d="M971 114L971 888" stroke="#3a3a44"/>
+<text x="993" y="150" font-size="20" fill="#a6a6aa" font-weight="400" class="">＋</text>
+<text x="1260" y="150" font-size="17" fill="#a6a6aa" font-weight="400" class="">⤢    ▤    ◫</text>
+<text x="1090" y="370" font-size="16" fill="#d7d7d9" font-weight="600" class="">Abrir um painel</text>
+<text x="1070" y="419" font-size="15" fill="#d7d7d9" font-weight="400" class="">Navegador</text>
+<rect x="1303" y="400" width="25" height="25" rx="5" fill="#28282f"/>
+<text x="1310" y="418" font-size="12" fill="#a6a6aa" font-weight="400" class="">B</text>
+<text x="1070" y="464" font-size="15" fill="#d7d7d9" font-weight="400" class="">Terminal</text>
+<rect x="1303" y="445" width="25" height="25" rx="5" fill="#28282f"/>
+<text x="1310" y="463" font-size="12" fill="#a6a6aa" font-weight="400" class="">T</text>
+<text x="1070" y="509" font-size="15" fill="#d7d7d9" font-weight="400" class="">Arquivos</text>
+<rect x="1303" y="490" width="25" height="25" rx="5" fill="#28282f"/>
+<text x="1310" y="508" font-size="12" fill="#a6a6aa" font-weight="400" class="">F</text>
+<text x="1070" y="554" font-size="15" fill="#d7d7d9" font-weight="400" class="">Diff</text>
+<rect x="1303" y="535" width="25" height="25" rx="5" fill="#28282f"/>
+<text x="1310" y="553" font-size="12" fill="#a6a6aa" font-weight="400" class="">D</text>
+<text x="1070" y="599" font-size="15" fill="#a6a6aa" font-weight="400" class="">Pull request</text>
+<rect x="1303" y="580" width="25" height="25" rx="5" fill="#28282f"/>
+<text x="1310" y="598" font-size="12" fill="#a6a6aa" font-weight="400" class="">P</text>
+<text x="1070" y="644" font-size="15" fill="#a6a6aa" font-weight="400" class="">Itens vinculados</text>
+<rect x="1303" y="625" width="25" height="25" rx="5" fill="#28282f"/>
+<text x="1310" y="643" font-size="12" fill="#a6a6aa" font-weight="400" class="">L</text>
+</svg>
