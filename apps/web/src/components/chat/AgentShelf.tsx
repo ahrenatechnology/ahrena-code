@@ -33,7 +33,7 @@ import { ComposerControl } from "./ComposerControl";
 import { cn } from "~/lib/utils";
 
 type AgentId = FrameworkAgentSelection["id"] | null;
-const portraitSrc = (name: string) => `${import.meta.env.BASE_URL}agents/${name}.jpg`;
+const portraitSrc = (name: string) => `${import.meta.env.BASE_URL}agents/cartoon/${name}.jpg`;
 
 const nameOf = (id: AgentId) => {
   const name = FRAMEWORK_AGENTS.find((agent) => agent.id === id)?.name;
