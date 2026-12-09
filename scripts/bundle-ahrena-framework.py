@@ -32,3 +32,5 @@ packed = base64.b64encode(gzip.compress(raw, mtime=0)).decode()
     + "export const FRAMEWORK_BUNDLE = " + json.dumps(packed) + ";\n"
 )
 print(f"Bundled {len(files)} files at {revision}; sha256={digest}")
+
+subprocess.run([sys.executable, str(repo / "scripts/export-agent-prompts.py")], check=True)

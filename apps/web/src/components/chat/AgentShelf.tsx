@@ -29,6 +29,7 @@ import {
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon } from "../ui/input-group";
+import { AgentPromptDialog } from "./AgentPromptDialog";
 import { ComposerControl } from "./ComposerControl";
 import { cn } from "~/lib/utils";
 
@@ -308,6 +309,13 @@ export function AgentShelf(props: {
                   {selected?.description ??
                     gt`Use the original T3 instructions without an Ahrena role.`}
                 </p>
+                {selected && (
+                  <AgentPromptDialog
+                    key={selected.id}
+                    name={selected.name}
+                    source={selected.source}
+                  />
+                )}
                 <p className="text-xs leading-relaxed text-muted-foreground">{gt`The change applies to the next turn. History and files are preserved.`}</p>
                 {selected && (
                   <p className="text-xs text-muted-foreground">
