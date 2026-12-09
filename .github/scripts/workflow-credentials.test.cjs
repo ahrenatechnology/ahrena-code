@@ -306,3 +306,74 @@ test("a release version bump rewrites only the version of each release manifest"
   );
   assert.throws(() => setReleaseVersion('{\n  "name": "x"\n}\n', "1.2.3"), /exactly one/);
 });
+
+test("PR sizing is read-only and its publisher never executes a PR checkout or artifact", () => {
+  const check = read("workflows/pr-size-check.yml");
+  const publisher = read("workflows/pr-size-publish.yml");
+  assert.match(check, /\n  pull_request:\n/);
+  assert.doesNotMatch(check, /pull_request_target|:\s*write|secrets\./);
+  assert.match(publisher, /\n  workflow_run:\n/);
+  assert.match(publisher, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
+  assert.doesNotMatch(
+    publisher,
+    /pull_request_target|secrets\.|download-artifact|restore-cache|head_sha|contents: write/,
+  );
+  assert.ok(!runsProjectCode(publisher), "publisher installs no PR-controlled dependencies");
+});
+
+test("PR metadata publication rejects unrelated runs and stale or foreign PR heads before reading their diff", async () => {
+  const { publish } = require("./pr-size.cjs");
+  const sha = "a".repeat(40);
+  const valid = {
+    event: "pull_request",
+    conclusion: "success",
+    path: ".github/workflows/pr-size-check.yml",
+    repository: { full_name: "example/app" },
+    head_sha: sha,
+  };
+  const context = {
+    repo: { owner: "example", repo: "app" },
+    payload: { workflow_run: { id: 99 } },
+  };
+  const core = { info() {} };
+  for (const override of [
+    { event: "push" },
+    { conclusion: "failure" },
+    { path: ".github/workflows/other.yml" },
+    { repository: { full_name: "attacker/app" } },
+  ]) {
+    await publish({
+      context,
+      core,
+      github: {
+        rest: { actions: { getWorkflowRun: async () => ({ data: { ...valid, ...override } }) } },
+        paginate: async () => assert.fail("untrusted run must not access PR metadata"),
+      },
+    });
+  }
+  for (const change of [
+    { head: { sha: "b".repeat(40) } },
+    { state: "closed" },
+    { base: { repo: { full_name: "attacker/app" } } },
+  ]) {
+    const pr = {
+      number: 7,
+      state: "open",
+      head: { sha },
+      base: { repo: { full_name: "example/app" } },
+      ...change,
+    };
+    await publish({
+      context,
+      core,
+      github: {
+        rest: {
+          actions: { getWorkflowRun: async () => ({ data: valid }) },
+          repos: { listPullRequestsAssociatedWithCommit() {} },
+          pulls: { get: async () => ({ data: pr }) },
+        },
+        paginate: async () => [{ number: 7 }],
+      },
+    });
+  }
+});
