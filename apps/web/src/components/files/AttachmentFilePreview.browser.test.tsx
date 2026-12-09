@@ -6,15 +6,18 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 // Prepare the real worker before tests; Vite's worker transform adds a large inline source map.
-const { refresh, assetUrlState, pdfOpens, pdfWorkerUrl } = await vi.hoisted(async () => {
-  const { default: source } = await import("pdfjs-dist/build/pdf.worker.min.mjs?raw");
-  return {
-    refresh: vi.fn<() => Promise<string | null>>(),
-    assetUrlState: vi.fn<() => import("~/assets/assetUrls").AssetUrlState>(),
-    pdfOpens: [] as Array<(task: import("pdfjs-dist").PDFDocumentLoadingTask) => void>,
-    pdfWorkerUrl: URL.createObjectURL(new Blob([source], { type: "text/javascript" })),
-  };
-});
+const { refresh, assetUrlState, pdfOpens, pdfWorkerUrl, diagramRenders } = await vi.hoisted(
+  async () => {
+    const { default: source } = await import("pdfjs-dist/build/pdf.worker.min.mjs?raw");
+    return {
+      diagramRenders: [] as Array<() => void>,
+      refresh: vi.fn<() => Promise<string | null>>(),
+      assetUrlState: vi.fn<() => import("~/assets/assetUrls").AssetUrlState>(),
+      pdfOpens: [] as Array<(task: import("pdfjs-dist").PDFDocumentLoadingTask) => void>,
+      pdfWorkerUrl: URL.createObjectURL(new Blob([source], { type: "text/javascript" })),
+    };
+  },
+);
 
 vi.mock(import("pdfjs-dist/build/pdf.worker.min.mjs?url"), () => ({
   default: pdfWorkerUrl,
@@ -42,6 +45,21 @@ vi.mock(import("./pdfDocument"), async (original) => {
       pdfOpens.shift()?.(task);
       return task;
     },
+  };
+});
+// Await the real renderer's completion instead of racing its cold lazy imports against waitFor.
+vi.mock(import("pele/lazy"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    mount: (container, source, options) =>
+      actual.mount(container, source, {
+        ...options,
+        onRender: (...args) => {
+          options?.onRender?.(...args);
+          diagramRenders.shift()?.();
+        },
+      }),
   };
 });
 // The real source view highlights through a worker pool; the text it receives is what matters here.
@@ -605,6 +623,8 @@ it.each(["archive"] as const)("reauthorizes and retries a failed %s attachment",
 });
 
 it("toggles a Mermaid attachment between diagram and source through the lazy preview", async () => {
+  const rendered = Promise.withResolvers<void>();
+  diagramRenders.push(() => rendered.resolve());
   const text = "flowchart LR\nA --> B";
   const file = new Blob([text], { type: "text/vnd.mermaid" });
   await using screen = await render(
@@ -615,9 +635,8 @@ it("toggles a Mermaid attachment between diagram and source through the lazy pre
       file={file}
     />,
   );
-  await vi.waitFor(() =>
-    expect(screen.container.querySelector("[data-markdown-mermaid] svg path")).not.toBeNull(),
-  );
+  await rendered.promise;
+  expect(screen.container.querySelector("[data-markdown-mermaid] svg path")).not.toBeNull();
   await screen.getByRole("button", { name: "Expand diagram" }).click();
   await vi.waitFor(() => {
     const image = document.querySelector<HTMLImageElement>('[role="dialog"] img');
@@ -628,10 +647,11 @@ it("toggles a Mermaid attachment between diagram and source through the lazy pre
   await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
   await screen.getByRole("button", { name: "Show Mermaid source" }).click();
   await vi.waitFor(() => expect(screen.container.querySelector("pre")?.textContent).toBe(text));
+  const rerendered = Promise.withResolvers<void>();
+  diagramRenders.push(() => rerendered.resolve());
   await screen.getByRole("button", { name: "Show rendered diagram" }).click();
-  await vi.waitFor(() =>
-    expect(screen.container.querySelector("[data-markdown-mermaid] svg path")).not.toBeNull(),
-  );
+  await rerendered.promise;
+  expect(screen.container.querySelector("[data-markdown-mermaid] svg path")).not.toBeNull();
   expect(screen.container.querySelector('[role="alert"]')).toBeNull();
 });
 
