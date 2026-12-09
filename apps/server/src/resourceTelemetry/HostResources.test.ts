@@ -633,14 +633,28 @@ describe("HostResources pressure on Linux", () => {
     Effect.gen(function* () {
       setup(0.98);
       const hostResources = yield* HostResources.HostResources;
-      const samples = yield* Stream.take(hostResources.pressure, 2).pipe(
+      const samples = yield* Stream.take(hostResources.pressure, 30).pipe(
         Stream.runCollect,
         Effect.forkScoped,
       );
-      yield* TestClock.adjust("6 seconds");
-      const [first, second] = yield* Fiber.join(samples);
+      yield* TestClock.adjust("150 seconds");
+      const collected = yield* Fiber.join(samples);
+      const [first, second] = collected;
       expect(first).toMatchObject({ cpu: "severe", memory: "none", disk: "none" });
       // One reading cannot tell CPU use; the next one, 15 s of CPU in 5 s, can.
+      expect(first?.telemetry).toEqual([
+        {
+          kind: "cpu",
+          metric: "cpu-wait",
+          threshold: 60,
+          points: [{ at: expect.any(Number), value: 75 }],
+        },
+      ]);
+      expect(second?.telemetry?.[0]?.points).toHaveLength(2);
+      const history = collected.at(-1)?.telemetry?.[0]?.points ?? [];
+      expect(history.length).toBeGreaterThan(2);
+      expect(history.length).toBeLessThanOrEqual(25);
+      expect(history.at(-1)!.at - history[0]!.at).toBeLessThanOrEqual(120_000);
       expect(first?.heaviestAgents).toEqual([]);
       expect(second?.heaviestAgents).toEqual([
         { threadId: "thread-1", agent: "claude", memoryBytes: 960 * MiB, cpuCores: 3 },
@@ -720,7 +734,9 @@ describe("HostResources pressure on macOS", () => {
       const hostResources = yield* HostResources.HostResources;
       const [first] = yield* Stream.take(hostResources.pressure, 1).pipe(Stream.runCollect);
       expect(first?.memory).toBe("severe");
-      const later = yield* Stream.take(hostResources.pressure, 2).pipe(
+      const later = yield* hostResources.pressure.pipe(
+        Stream.changesWith((a, b) => a.memory === b.memory),
+        Stream.take(2),
         Stream.runCollect,
         Effect.forkScoped,
       );
