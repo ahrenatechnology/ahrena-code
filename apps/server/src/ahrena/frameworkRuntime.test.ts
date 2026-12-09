@@ -10,7 +10,11 @@ import {
   FrameworkAgentSelection,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { frameworkInstructions, splitFrameworkContext } from "./frameworkRuntime.ts";
+import {
+  frameworkInstructions,
+  frameworkTurnText,
+  splitFrameworkContext,
+} from "./frameworkRuntime.ts";
 import { FRAMEWORK_BUNDLE_SHA256 } from "./frameworkBundle.ts";
 
 describe("framework runtime binding", () => {
@@ -77,4 +81,22 @@ describe("framework runtime binding", () => {
     expect(chunks.join("")).toBe(text);
     expect(chunks.every((chunk) => Buffer.byteLength(chunk) <= 3600)).toBe(true);
   });
+});
+
+it("binds specialists for arbitrary provider drivers without rewriting native commands or user text", () => {
+  for (const driver of ["antigravity", "opencode", "pi", "acp-custom", "future-provider"]) {
+    const text = frameworkTurnText(
+      driver,
+      "Canonical specialist: Themis. Delegate backlog analysis.",
+      "Analyze backlog",
+    );
+    expect(text).toContain("Canonical specialist: Themis");
+    expect(text).toContain("User request:\nAnalyze backlog");
+    expect(frameworkTurnText(driver, undefined, "Analyze backlog")).toBe("Analyze backlog");
+    expect(frameworkTurnText(driver, "instructions", "/compact")).toBe("/compact");
+  }
+  for (const driver of ["claudeAgent", "codex"])
+    expect(frameworkTurnText(driver, "native instructions", "Analyze backlog")).toBe(
+      "Analyze backlog",
+    );
 });

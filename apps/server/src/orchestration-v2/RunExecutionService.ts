@@ -2336,7 +2336,7 @@ export const layer: Layer.Layer<
           input.message.text.trim().toLowerCase() === "/compact";
         const { message: _message, ...resumeInput } = turnInput;
         const startTurn =
-          input.appThread.agentSelection && !supportsFrameworkAgents(input.session.driver)
+          input.appThread.agentSelection && !supportsFrameworkAgents(input.session.driver, true)
             ? Effect.fail(
                 new ProviderAdapter.ProviderAdapterTurnStartError({
                   driver: input.session.driver,
@@ -2344,7 +2344,7 @@ export const layer: Layer.Layer<
                   providerThreadId: input.providerThread.id,
                   runId: input.run.id,
                   cause:
-                    "This provider does not support Ahrena framework roles yet. Select T3 compatibility or Claude/Codex in Agents.",
+                    "This runtime does not support Ahrena framework roles. Select T3 compatibility.",
                 }),
               )
             : input.resume === true

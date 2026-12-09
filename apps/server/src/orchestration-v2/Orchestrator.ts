@@ -10781,7 +10781,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const auto = parentProjection.thread.agentSelection?.id === AHRENA_AUTO_ID;
       const role = FRAMEWORK_AGENTS.find((agent) => agent.id === command.agentSelection?.id);
       let autoState = parentProjection.thread.autoState;
-      if (command.agentSelection && !supportsFrameworkAgents(targetAdapter.driver)) {
+      if (command.agentSelection && !supportsFrameworkAgents(targetAdapter.driver, true)) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
@@ -10942,6 +10942,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId: command.parentThreadId,
           occurredAt: now,
           payload: { ...parentProjection.thread, autoState, updatedAt: now },
+        });
+        yield* emitEvent({
+          type: "turn-item.updated",
+          threadId: command.parentThreadId,
+          runId: parentRun.id,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`auto-specialist:${command.commandId}`),
+            threadId: command.parentThreadId,
+            runId: parentRun.id,
+            nodeId: null,
+            providerThreadId: parentRun.providerThreadId,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: taskTurnItem.ordinal + 1,
+            type: "system_notice",
+            status: "completed",
+            title: "Ahrena Auto · specialist selected",
+            message: `${previousRole} → ${role!.name} · ${role!.role}. ${command.title ?? command.task}`,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          },
         });
       }
 

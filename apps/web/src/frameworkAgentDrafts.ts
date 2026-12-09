@@ -60,7 +60,7 @@ export function readDraftAgent(
   )?.frameworkAgentDefaults;
   if (defaults && Object.hasOwn(defaults, projectId))
     return defaults[projectId] == null ? null : checked(decodeAgentSelection(defaults[projectId]));
-  return supportsFrameworkAgents(driver)
+  return supportsFrameworkAgents(driver, config.frameworkUniversalVersion === 1)
     ? config.frameworkAutoVersion === 1
       ? DEFAULT_FRAMEWORK_AGENT
       : ATHENA_FRAMEWORK_AGENT

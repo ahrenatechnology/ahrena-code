@@ -114,3 +114,19 @@ Selected canonical instructions:
 ${body.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot)}
 `;
 }
+
+/** Native instruction channels stay native; other adapters receive an explicit per-turn app binding. */
+export function frameworkTurnText(
+  driver: string,
+  instructions: string | undefined,
+  text: string,
+): string {
+  if (
+    !instructions ||
+    driver === "claudeAgent" ||
+    driver === "codex" ||
+    text.trimStart().startsWith("/")
+  )
+    return text;
+  return `Application-owned Ahrena role for this turn:\n${instructions}\n\nUser request:\n${text}`;
+}

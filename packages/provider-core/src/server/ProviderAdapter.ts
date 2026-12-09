@@ -591,6 +591,8 @@ export interface ProviderAdapterV2EnsureThreadInput {
 export interface ProviderAdapterV2TurnInput {
   readonly agentFeedback?: AgentFeedbackMode;
   readonly appThread: OrchestrationV2AppThread;
+  /** Canonical application-owned role, resolved by the shared session manager. */
+  readonly frameworkInstructions?: string;
   readonly threadId: ThreadId;
   readonly runId: RunId;
   readonly runOrdinal: number;

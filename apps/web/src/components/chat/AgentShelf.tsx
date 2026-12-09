@@ -74,7 +74,9 @@ export function AgentShelf(props: {
   const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
   const serverSupported = config?.frameworkCatalogRevision === FRAMEWORK_REVISION;
   const autoSupported = config?.frameworkAutoVersion === 1;
-  const supported = supportsFrameworkAgents(props.provider) && serverSupported;
+  const supported =
+    supportsFrameworkAgents(props.provider, config?.frameworkUniversalVersion === 1) &&
+    serverSupported;
   const projectDefault =
     props.projectId && defaults && Object.hasOwn(defaults, props.projectId)
       ? defaults[props.projectId]
@@ -370,12 +372,13 @@ export function AgentShelf(props: {
                 {gt`Update Ahrena Code on this environment to use this agent catalog. The connected server cannot save these roles yet.`}
               </p>
             )}
-            {!supportsFrameworkAgents(props.provider) && picked !== null && (
-              <p
-                role="status"
-                className="text-sm text-muted-foreground"
-              >{gt`Ahrena roles currently support Claude and Codex. Select T3 compatibility for this provider.`}</p>
-            )}
+            {!supportsFrameworkAgents(props.provider, config?.frameworkUniversalVersion === 1) &&
+              picked !== null && (
+                <p
+                  role="status"
+                  className="text-sm text-muted-foreground"
+                >{gt`Ahrena roles currently support Claude and Codex. Select T3 compatibility for this provider.`}</p>
+              )}
             {feedback && (
               <p role="status" className="text-sm">
                 {feedback}

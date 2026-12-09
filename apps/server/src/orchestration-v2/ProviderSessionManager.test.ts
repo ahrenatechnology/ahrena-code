@@ -5,6 +5,8 @@ import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   EnvironmentId,
+  DEFAULT_FRAMEWORK_AGENT,
+  ATHENA_FRAMEWORK_AGENT,
   MessageId,
   type ModelSelection,
   type OrchestrationV2AppThread,
@@ -5523,5 +5525,96 @@ it.effect(
         ),
         Effect.scoped,
       );
+    }),
+);
+
+it.effect.each([false, true])(
+  "Auto validates specialist handoff in the shared runtime (accepted=%s)",
+  (accepted) =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make(`auto-policy-${accepted}`);
+        const messageId = MessageId.make(`auto-policy-message-${accepted}`);
+        const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+        yield* eventSink.write({
+          events: [
+            {
+              ...created,
+              payload: {
+                ...created.payload,
+                agentSelection: DEFAULT_FRAMEWORK_AGENT,
+                autoState: accepted
+                  ? { activeAgent: ATHENA_FRAMEWORK_AGENT, sourceMessageId: messageId, handoffs: 1 }
+                  : null,
+              },
+            },
+          ],
+        });
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const runtime = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const subscriber = yield* runtime.subscribeEvents!;
+        const terminal = yield* subscriber.events.pipe(
+          Stream.filter((event) => event.type === "turn.terminal"),
+          Stream.runHead,
+          Effect.forkScoped,
+        );
+        const providerThread = makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId,
+          now,
+          nativeThreadId: `native-${threadId}`,
+        });
+        const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+        yield* runtime.resumeTurn!({
+          appThread: yield* projections.getThread(threadId),
+          threadId,
+          runId,
+          runOrdinal: 1,
+          providerTurnOrdinal: 1,
+          attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+          rootNodeId: idAllocator.derive.rootNode({ runId }),
+          providerThread,
+          modelSelection,
+          runtimePolicy,
+          messageId,
+        });
+        const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
+        assert.isDefined(queue);
+        yield* Queue.offer(queue!, {
+          type: "turn.terminal",
+          driver: CODEX_DRIVER,
+          providerThreadId: providerThread.id,
+          providerTurnId: idAllocator.derive.providerTurn({
+            driver: CODEX_DRIVER,
+            nativeTurnId: `auto-turn-${accepted}`,
+          }),
+          runOrdinal: 1,
+          status: "completed",
+          failure: null,
+          threadDisposition: "reusable",
+        });
+        const result = yield* Fiber.join(terminal);
+        assert.isTrue(Option.isSome(result));
+        if (Option.isSome(result)) {
+          assert.equal(result.value.status, accepted ? "completed" : "failed");
+          if (result.value.status === "failed")
+            assert.equal(result.value.failure.code, "ahrena_specialist_required");
+        }
+      }).pipe(Effect.provide(layerTest({ state })));
     }),
 );

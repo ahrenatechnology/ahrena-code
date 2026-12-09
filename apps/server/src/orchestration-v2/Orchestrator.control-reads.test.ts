@@ -3173,6 +3173,14 @@ it.effect(
       );
       assert.equal(first.thread.autoState?.handoffs, 1);
       assert.isTrue(
+        first.turnItems.some(
+          (item) =>
+            item.type === "system_notice" &&
+            item.title === "Ahrena Auto · specialist selected" &&
+            item.message.includes("athena"),
+        ),
+      );
+      assert.isTrue(
         child.messages.some(
           (message) =>
             message.text.includes("accepted API") && message.text.includes(parentThreadId),

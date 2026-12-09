@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  t3CodeOrchestrationSections,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
   t3AcpPromptWithInstructions,
@@ -74,4 +75,16 @@ describe("T3 device instructions", () => {
     assert.include(withProxy, "tool_call({ name, arguments })");
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
   });
+});
+
+it("requires canonical delegation in Auto without changing compatibility instructions", () => {
+  const auto = t3CodeOrchestrationSections(true, true, true).join("\n");
+  assert.include(auto, "Every work request requires a canonical specialist");
+  assert.include(auto, "Use Themis for unclear scope");
+  assert.notInclude(auto, "Ordinary coding tasks need no T3 tools");
+  assert.notInclude(auto, "use your native tool when the child");
+  assert.include(
+    t3CodeOrchestrationSections().join("\n"),
+    "Ordinary coding tasks need no T3 tools",
+  );
 });

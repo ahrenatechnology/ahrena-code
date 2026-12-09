@@ -19531,6 +19531,20 @@ it("binds an Ahrena role on resumed Claude queries without changing permissions 
   assert.equal(selected.permissionMode, original.permissionMode);
   assert.equal(selected.model, original.model);
   assert.equal(selected.resume, original.resume);
+  const auto = ClaudeAdapterV2.makeClaudeQueryOptions({
+    ...base,
+    frameworkInstructions: "Delegate work.",
+    frameworkRole: true,
+    frameworkAuto: true,
+  });
+  assert.include(
+    (auto.systemPrompt as { append: string }).append,
+    "Every work request requires a canonical specialist",
+  );
+  assert.notInclude(
+    (auto.systemPrompt as { append: string }).append,
+    "Ordinary coding tasks need no T3 tools",
+  );
   const compatibility = ClaudeAdapterV2.makeClaudeQueryOptions({
     ...base,
     frameworkInstructions: "Previous Ahrena role selections no longer apply.",

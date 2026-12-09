@@ -307,6 +307,10 @@ export const DEFAULT_FRAMEWORK_AGENT: FrameworkAgentSelection = {
   id: AHRENA_AUTO_ID,
   revision: FRAMEWORK_REVISION,
 };
-export function supportsFrameworkAgents(driver: string) {
-  return driver === "claudeAgent" || driver === "codex";
+export function supportsFrameworkAgents(driver: string, universalRuntime = false) {
+  return (
+    driver === "claudeAgent" ||
+    driver === "codex" ||
+    (universalRuntime && driver.length > 0 && driver !== "devReplay")
+  );
 }
