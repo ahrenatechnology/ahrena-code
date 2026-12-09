@@ -7,6 +7,7 @@ import type {
   HostPressureAgent,
   HostPressureLevel,
   HostPressureSevereSince,
+  HostPressureSeries,
   HostResourcesSnapshot,
 } from "@t3tools/contracts";
 import { CALM_HOST_PRESSURE, HOST_PRESSURE_KINDS, ThreadId } from "@t3tools/contracts";
@@ -278,6 +279,71 @@ export function nextPressureLevels(
       ? previous.disk
       : diskLevel(previous.disk, sample.diskFreeBytes, sample.diskTotalBytes);
   return { memory, cpu, io, disk };
+}
+
+function pressureSeries(
+  previous: ReadonlyArray<HostPressureSeries>,
+  sample: PressureSample,
+  now: number,
+): ReadonlyArray<HostPressureSeries> {
+  const hostMemoryCounts =
+    sample.agentsMemoryFull === null ||
+    sample.memoryAvailableShare === null ||
+    sample.memoryAvailableShare < SHORT_MEMORY_SHARE;
+  const memoryCandidates = [
+    { metric: "memory-level" as const, value: sample.darwinMemoryLevel, threshold: 4 },
+    {
+      metric: "memory-wait" as const,
+      value: hostMemoryCounts ? sample.memoryFull : null,
+      threshold: 10,
+    },
+    { metric: "agent-memory-wait" as const, value: sample.agentsMemoryFull, threshold: 20 },
+  ].filter((entry) => entry.value !== null);
+  const memory = memoryCandidates.sort(
+    (a, b) => (b.value ?? 0) / b.threshold - (a.value ?? 0) / a.threshold,
+  )[0];
+  const readings = [
+    {
+      kind: "memory" as const,
+      metric: memory?.metric ?? "memory-wait",
+      value: memory?.value ?? null,
+      threshold: memory?.threshold ?? 10,
+    },
+    {
+      kind: "cpu" as const,
+      metric: sample.cpuSome === null ? "cpu-load" : "cpu-wait",
+      value: sample.cpuSome ?? (sample.cpuIdle === null ? null : sample.loadPerCpu),
+      threshold: sample.cpuSome === null ? 3 : 60,
+    },
+    { kind: "io" as const, metric: "io-wait", value: sample.ioFull, threshold: 30 },
+    {
+      kind: "disk" as const,
+      metric: "disk-free",
+      value: sample.diskFreeBytes,
+      threshold: Math.min(5 * GiB, (sample.diskTotalBytes ?? 0) * 0.05),
+    },
+  ] satisfies ReadonlyArray<{
+    kind: HostPressureSeries["kind"];
+    metric: HostPressureSeries["metric"];
+    value: number | null;
+    threshold: number;
+  }>;
+  return readings.map((reading) => {
+    const before = previous.find((entry) => entry.kind === reading.kind);
+    // An unreadable probe leaves a gap, never a zero or a new measurement of the last value.
+    const metric = reading.value === null && before ? before.metric : reading.metric;
+    const threshold = reading.value === null && before ? before.threshold : reading.threshold;
+    const points =
+      before?.metric === metric && before.threshold === threshold
+        ? before.points.filter((point) => point.at > now - 120_000 && point.at < now).slice(-24)
+        : [];
+    return {
+      kind: reading.kind,
+      metric,
+      threshold,
+      points: [...points, { at: now, value: reading.value }],
+    };
+  });
 }
 
 const PRESSURE_INTERVAL = "5 seconds";
@@ -616,8 +682,10 @@ const make = Effect.fn("makeHostResources")(function* () {
   const nativeTelemetry = yield* NativeTelemetryClient.NativeTelemetryClient;
   const config = yield* Config.ServerConfig;
   const levels = yield* Ref.make(CALM);
+  const telemetry = yield* Ref.make<ReadonlyArray<HostPressureSeries>>([]);
   const severeSince = yield* Ref.make<HostPressureSevereSince>({});
   const lastSampledAt = yield* Ref.make<number | null>(null);
+  const lastDiskSource = yield* Ref.make<string | null>(null);
   const unreadSamples = yield* Ref.make({ memory: 0, cpu: 0, io: 0, disk: 0 });
   const lastHostCpu = yield* Ref.make<CpuReading | null>(null);
   const lastAgentCpu = yield* Ref.make<{
@@ -757,13 +825,13 @@ const make = Effect.fn("makeHostResources")(function* () {
     );
   };
 
-  const pickWorstDiskSpace = (
+  const pickWorstDiskSpace = <Volume extends { readonly free: number; readonly total: number }>(
     previous: HostPressureLevel,
-    volumes: ReadonlyArray<{ readonly free: number; readonly total: number } | null>,
+    volumes: ReadonlyArray<Volume | null>,
   ) => {
     const rank = (volume: { readonly free: number; readonly total: number }) =>
       RANK[diskLevel(previous, volume.free, volume.total)];
-    return volumes.reduce<{ readonly free: number; readonly total: number } | null>(
+    return volumes.reduce<Volume | null>(
       (chosen, volume) =>
         volume !== null &&
         (chosen === null ||
@@ -780,9 +848,16 @@ const make = Effect.fn("makeHostResources")(function* () {
   // The volume under the most pressure decides, so a severe small volume is not hidden by a larger one.
   const diskSpace = Effect.gen(function* () {
     const previous = (yield* Ref.get(levels)).disk;
-    const volumes = yield* Effect.forEach(t3DiskDirs, (dir) => readDiskSpace(dir), {
-      concurrency: MAX_IN_FLIGHT_PRIMARY_PROBES,
-    });
+    const volumes = yield* Effect.forEach(
+      t3DiskDirs,
+      (dir) =>
+        readDiskSpace(dir).pipe(
+          Effect.map((volume) => (volume === null ? null : { ...volume, source: dir })),
+        ),
+      {
+        concurrency: MAX_IN_FLIGHT_PRIMARY_PROBES,
+      },
+    );
     return pickWorstDiskSpace(previous, volumes);
   });
 
@@ -1017,6 +1092,17 @@ const make = Effect.fn("makeHostResources")(function* () {
     } satisfies PressureLevels;
     yield* Ref.set(levels, next);
     const now = yield* Clock.currentTimeMillis;
+    const previousDiskSource =
+      disk === null ? null : yield* Ref.getAndSet(lastDiskSource, disk.source);
+    const history = yield* Ref.updateAndGet(telemetry, (previous) =>
+      pressureSeries(
+        disk !== null && disk.source !== previousDiskSource
+          ? previous.filter((series) => series.kind !== "disk")
+          : previous,
+        sample,
+        now,
+      ),
+    );
     const sampledBefore = yield* Ref.getAndSet(lastSampledAt, now);
     const unwatched = sampledBefore === null || now - sampledBefore > EPISODE_GAP_MS;
     const since = yield* Ref.updateAndGet(severeSince, (previous) =>
@@ -1087,6 +1173,9 @@ const make = Effect.fn("makeHostResources")(function* () {
       diskFreeBytes: next.disk === "none" || disk === null ? null : roundCoarsely(disk.free),
       heaviestAgents: rankBy === null ? [] : heaviestAgents(agentUsage, rankBy),
       severeSince: since,
+      ...(HOST_PRESSURE_KINDS.some((kind) => next[kind] === "severe")
+        ? { telemetry: history.filter((series) => next[series.kind] === "severe") }
+        : {}),
     } satisfies HostPressure;
   });
 
