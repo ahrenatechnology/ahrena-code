@@ -2475,6 +2475,7 @@ export const layerWsRpc = (
           cwd: config.cwd,
           hostname: yield* HostProcess.Hostname,
           frameworkCatalogRevision: FRAMEWORK_REVISION,
+          frameworkAutoVersion: 1 as const,
           keybindingsConfigPath: config.keybindingsConfigPath,
           keybindings: keybindingsConfig.keybindings,
           issues: keybindingsConfig.issues,

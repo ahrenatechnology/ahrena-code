@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // @effect-diagnostics nodeBuiltinImport:off
+import { autoInstructions } from "../../apps/server/src/ahrena/autoInstructions.ts";
 /**
  * Replays small fake threads on a Claude or Codex model to check T3's MCP tool use. A trimmed
  * harness capture supplies the prompt and native tools; a cheap model plays the shell. See
@@ -349,6 +350,7 @@ export const McpToolUseCase = Schema.Struct({
   rule: Schema.optional(Schema.String),
   privacy: Schema.optional(Schema.Literals(["commit-safe", "private"])),
   setup: Schema.Struct({
+    ahrenaAuto: Schema.optional(Schema.Boolean),
     role: Schema.Literals(["top", "delegated-child", "native-subagent"]),
     /** Runs only on this harness, for cases whose right answer depends on it. */
     harness: Schema.optional(Schema.Literals(["claude", "codex"])),
@@ -3411,7 +3413,23 @@ const main = Effect.gen(function* () {
       ),
     );
   }
-  const baseFor = (testCase: McpToolUseCase) => bases.get(baseKey(testCase)) ?? base;
+  const baseFor = (testCase: McpToolUseCase): Base => {
+    const selectedBase = bases.get(baseKey(testCase)) ?? base;
+    if (!testCase.setup.ahrenaAuto) return selectedBase;
+    const prompt = autoInstructions("/home/user/.ahrena/framework");
+    return {
+      ...selectedBase,
+      system: [...selectedBase.system, text(prompt)],
+      ...(selectedBase.codex
+        ? {
+            codex: {
+              ...selectedBase.codex,
+              instructions: `${selectedBase.codex.instructions ?? ""}\n${prompt}`,
+            },
+          }
+        : {}),
+    };
+  };
   const effort = flags.effort ?? base.codex?.reasoning.effort ?? "high";
   if (flags["dry-run"]) {
     // One JSON line per case. Without --case this also checks that every case builds.

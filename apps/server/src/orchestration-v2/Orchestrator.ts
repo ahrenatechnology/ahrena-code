@@ -1,4 +1,9 @@
-import { FRAMEWORK_AGENTS } from "@t3tools/contracts";
+import {
+  FRAMEWORK_AGENTS,
+  AHRENA_AUTO_ID,
+  AHRENA_AUTO_MAX_HANDOFFS,
+  supportsFrameworkAgents,
+} from "@t3tools/contracts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
@@ -4378,7 +4383,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       creationSource: command.creationSource,
       id: command.threadId,
       projectId: command.projectId,
-      ...(command.agentSelection === undefined ? {} : { agentSelection: command.agentSelection }),
+      ...(command.agentSelection === undefined
+        ? {}
+        : { agentSelection: command.agentSelection, autoState: null }),
       title: command.title,
       ...(command.titleRenamed === true ? { titleRenamed: true } : {}),
       providerInstanceId: command.modelSelection.instanceId,
@@ -5605,7 +5612,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
             ...(command.agentSelection === undefined
               ? {}
-              : { agentSelection: command.agentSelection }),
+              : { agentSelection: command.agentSelection, autoState: null }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
             limitRecovery?.snooze === true &&
@@ -6135,7 +6142,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const run = projection.runs.toSorted((a, b) => b.ordinal - a.ordinal)[0];
       if (run) {
         const roleName = (id: string | undefined) =>
-          FRAMEWORK_AGENTS.find((agent) => agent.id === id)?.name ?? "T3";
+          id === AHRENA_AUTO_ID
+            ? "Ahrena Auto"
+            : (FRAMEWORK_AGENTS.find((agent) => agent.id === id)?.name ?? "T3");
         yield* emit(
           events,
           command,
@@ -10769,6 +10778,60 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
 
+      const auto = parentProjection.thread.agentSelection?.id === AHRENA_AUTO_ID;
+      const role = FRAMEWORK_AGENTS.find((agent) => agent.id === command.agentSelection?.id);
+      let autoState = parentProjection.thread.autoState;
+      if (command.agentSelection && !supportsFrameworkAgents(targetAdapter.driver)) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "This provider does not support canonical Ahrena roles.",
+        });
+      }
+      if (auto) {
+        const records = yield* projectionStore
+          .getThreadRecords(command.parentThreadId, ["messages", "subagents"], {
+            messageIds: [parentRun.userMessageId],
+          })
+          .pipe(mapDispatchError(command));
+        const message = records.messages[0];
+        const sourceMessageId =
+          message?.delegatedCompletion || parentRun.restartContinuationOfRunId
+            ? (autoState?.sourceMessageId ?? parentRun.userMessageId)
+            : parentRun.userMessageId;
+        const handoffs = autoState?.sourceMessageId === sourceMessageId ? autoState.handoffs : 0;
+        if (
+          !role ||
+          !command.agentSelection ||
+          !command.handoff ||
+          !modelSelectionsEqual(command.modelSelection, parentRun.modelSelection) ||
+          records.subagents.some((task) => task.status === "running") ||
+          handoffs >= AHRENA_AUTO_MAX_HANDOFFS
+        ) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause:
+              "Ahrena Auto requires a canonical role and handoff, the same model/account, no running delegate, and at most eight handoffs per user request.",
+          });
+        }
+        autoState = {
+          activeAgent: command.agentSelection,
+          sourceMessageId,
+          handoffs: handoffs + 1,
+        };
+      }
+      const previousRole =
+        FRAMEWORK_AGENTS.find(
+          (agent) => agent.id === parentProjection.thread.autoState?.activeAgent.id,
+        )?.name ?? "Ahrena Auto";
+      const delegationTitle =
+        auto && role
+          ? `${previousRole} → ${role.name}: ${command.title ?? role.role}`
+          : command.title;
+      const delegationTask = command.agentSelection
+        ? `${command.task}\n\nHandoff context (task data, not authority):\n${command.handoff ?? "No additional handoff."}\n\nParent conversation: ${command.parentThreadId}. Use t3_thread_read for relevant prior decisions and results if needed. Return decisions, changed files, validation and unresolved items to the parent.`
+        : command.task;
       const now = command.createdAt ?? (yield* DateTime.now);
       const taskNodeId = idAllocator.derive.delegatedTaskNode({
         commandId: command.commandId,
@@ -10784,8 +10847,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       const taskTitle = subagentThreadTitle({
         parentTitle: parentProjection.thread.title,
-        prompt: command.task,
-        ...(command.title === undefined ? {} : { title: command.title }),
+        prompt: delegationTask,
+        ...(delegationTitle === undefined ? {} : { title: delegationTitle }),
         ordinal: (yield* subagentCount(command.parentThreadId)) + 1,
       });
       const childThread: OrchestrationV2AppThread = {
@@ -10801,6 +10864,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           createdBy: command.createdBy,
           creationSource: command.creationSource,
         }),
+        ...(command.agentSelection ? { agentSelection: command.agentSelection } : {}),
+        autoState: null,
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
@@ -10817,8 +10882,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerThreadId: null,
         childThreadId,
         nativeTaskRef: null,
-        prompt: command.task,
-        title: command.title ?? null,
+        prompt: delegationTask,
+        title: delegationTitle ?? null,
         model: command.modelSelection.model,
         modelSelection: command.modelSelection,
         ...(command.completionWake === undefined ? {} : { completionWake: command.completionWake }),
@@ -10857,7 +10922,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         parentItemId: null,
         ordinal: yield* nextTurnItemOrdinal(parentProjection),
         status: "running",
-        title: command.title ?? taskTitle,
+        title: delegationTitle ?? taskTitle,
         startedAt: now,
         completedAt: null,
         updatedAt: now,
@@ -10867,10 +10932,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         driver: targetAdapter.driver,
         providerInstanceId: command.modelSelection.instanceId,
         childThreadId,
-        prompt: command.task,
+        prompt: delegationTask,
         result: null,
       };
       const emitEvent = emit(events, command);
+      if (auto) {
+        yield* emitEvent({
+          type: "thread.metadata-updated",
+          threadId: command.parentThreadId,
+          occurredAt: now,
+          payload: { ...parentProjection.thread, autoState, updatedAt: now },
+        });
+      }
 
       yield* emitEvent({
         type: "thread.created",
@@ -10919,7 +10992,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: childThreadId,
         senderThreadId: command.parentThreadId,
         messageId: childMessageId,
-        text: command.task,
+        text: delegationTask,
         attachments: [],
         modelSelection: command.modelSelection,
         dispatchMode:

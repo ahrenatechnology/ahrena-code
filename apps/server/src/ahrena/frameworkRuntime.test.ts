@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import { describe, it, expect } from "vite-plus/test";
 import {
   DEFAULT_FRAMEWORK_AGENT,
+  ATHENA_FRAMEWORK_AGENT,
   FRAMEWORK_REVISION,
   FrameworkAgentSelection,
 } from "@t3tools/contracts";
@@ -18,8 +19,8 @@ describe("framework runtime binding", () => {
     try {
       expect(await frameworkInstructions(undefined, root)).toBeUndefined();
       const [first, second] = await Promise.all([
-        frameworkInstructions(DEFAULT_FRAMEWORK_AGENT, root),
-        frameworkInstructions(DEFAULT_FRAMEWORK_AGENT, root),
+        frameworkInstructions(ATHENA_FRAMEWORK_AGENT, root),
+        frameworkInstructions(ATHENA_FRAMEWORK_AGENT, root),
       ]);
       expect(first).toEqual(second);
       expect(first).toContain("Athena");
@@ -45,6 +46,11 @@ describe("framework runtime binding", () => {
       const chunks = splitFrameworkContext(first!);
       expect(chunks.join("")).toBe(first);
       expect(chunks.every((chunk) => Buffer.byteLength(chunk) <= 3600)).toBe(true);
+      const auto = await frameworkInstructions(DEFAULT_FRAMEWORK_AGENT, root);
+      expect(auto).toContain("Ahrena Auto");
+      expect(auto).toContain("delegate_task");
+      expect(auto).toContain("handoff");
+      expect(auto).toContain("at most eight");
       expect(await frameworkInstructions(null, root)).toContain(
         "Previous Ahrena role selections no longer apply",
       );
@@ -60,9 +66,9 @@ describe("framework runtime binding", () => {
   it("upgrades saved roles from the previous catalog without restoring retired Hermes", () => {
     const decode = Schema.decodeUnknownSync(FrameworkAgentSelection);
     const revision = "2cd767a91e23f6384ee072d19eed7ee246b77fcc";
-    expect(decode({ ...DEFAULT_FRAMEWORK_AGENT, revision })).toEqual(DEFAULT_FRAMEWORK_AGENT);
+    expect(decode({ ...ATHENA_FRAMEWORK_AGENT, revision })).toEqual(ATHENA_FRAMEWORK_AGENT);
     expect(decode({ id: "ahrena-engineering-delivery:hermes", revision })).toEqual(
-      DEFAULT_FRAMEWORK_AGENT,
+      ATHENA_FRAMEWORK_AGENT,
     );
   });
   it("splits UTF-8 context without losing characters at Codex's per-entry cap", () => {

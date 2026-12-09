@@ -16,3 +16,6 @@ for source in re.findall(r'source: "([^"]+)"', metadata):
     body = re.sub(r'^---\r?\n[\s\S]*?\r?\n---\r?\n', '', files[source])
     (target / Path(source).with_suffix(".txt").name).write_text(body)
 print(f'Exported agent prompts from {revision}')
+
+auto = (repo / "apps/server/src/ahrena/autoInstructions.ts").read_text()
+(target / "auto.txt").write_text(re.search(r"AHRENA_AUTO_INSTRUCTIONS = `([\s\S]*?)`;", auto).group(1))

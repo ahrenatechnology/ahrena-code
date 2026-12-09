@@ -1,3 +1,4 @@
+import { FrameworkSpecialistSelection } from "./frameworkAgents.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
@@ -171,6 +172,8 @@ export type OrchestratorMcpTerminalDelegatedTaskStatus =
   typeof OrchestratorMcpTerminalDelegatedTaskStatus.Type;
 
 export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
+  agentSelection: Schema.optional(FrameworkSpecialistSelection),
+  handoff: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16000))),
   task: OrchestratorMcpPrompt,
   // Some providers send the whole target object as JSON text.
   target: Schema.optional(

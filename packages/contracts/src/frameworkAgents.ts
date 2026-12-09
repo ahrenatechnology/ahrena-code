@@ -260,7 +260,7 @@ export const FRAMEWORK_AGENTS = [
     source: "foundation/agents/claudionor.md",
   },
 ] as const;
-const CurrentFrameworkAgentSelection = Schema.Struct({
+export const FrameworkSpecialistSelection = Schema.Struct({
   id: Schema.Literals(FRAMEWORK_AGENTS.map((agent) => agent.id)),
   revision: Schema.Literal(FRAMEWORK_REVISION),
 });
@@ -272,7 +272,7 @@ const LegacyFrameworkAgentSelection = Schema.Struct({
   revision: Schema.Literal("2cd767a91e23f6384ee072d19eed7ee246b77fcc"),
 }).pipe(
   Schema.decodeTo(
-    CurrentFrameworkAgentSelection,
+    FrameworkSpecialistSelection,
     SchemaTransformation.transform({
       decode: (selection) => ({
         id:
@@ -288,13 +288,23 @@ const LegacyFrameworkAgentSelection = Schema.Struct({
     }),
   ),
 );
+export const AHRENA_AUTO_ID = "ahrena:auto" as const;
+export const AHRENA_AUTO_MAX_HANDOFFS = 8;
 export const FrameworkAgentSelection = Schema.Union([
-  CurrentFrameworkAgentSelection,
+  Schema.Struct({
+    id: Schema.Literal(AHRENA_AUTO_ID),
+    revision: Schema.Literal(FRAMEWORK_REVISION),
+  }),
+  FrameworkSpecialistSelection,
   LegacyFrameworkAgentSelection,
 ]);
 export type FrameworkAgentSelection = typeof FrameworkAgentSelection.Type;
-export const DEFAULT_FRAMEWORK_AGENT: FrameworkAgentSelection = {
+export const ATHENA_FRAMEWORK_AGENT = {
   id: "ahrena-engineering-development:athena",
+  revision: FRAMEWORK_REVISION,
+} as const;
+export const DEFAULT_FRAMEWORK_AGENT: FrameworkAgentSelection = {
+  id: AHRENA_AUTO_ID,
   revision: FRAMEWORK_REVISION,
 };
 export function supportsFrameworkAgents(driver: string) {

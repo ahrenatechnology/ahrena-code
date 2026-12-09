@@ -4,6 +4,8 @@ import { useGT } from "gt-react";
 import { CheckIcon, LibraryIcon, SearchIcon } from "lucide-react";
 import {
   DEFAULT_FRAMEWORK_AGENT,
+  ATHENA_FRAMEWORK_AGENT,
+  AHRENA_AUTO_ID,
   FRAMEWORK_AGENTS,
   FRAMEWORK_REVISION,
   supportsFrameworkAgents,
@@ -36,7 +38,8 @@ import { cn } from "~/lib/utils";
 type AgentId = FrameworkAgentSelection["id"] | null;
 const portraitSrc = (name: string) => `${import.meta.env.BASE_URL}agents/cartoon/${name}.jpg`;
 
-const nameOf = (id: AgentId) => {
+const nameOf = (id: AgentId, autoName = "") => {
+  if (id === AHRENA_AUTO_ID) return autoName;
   const name = FRAMEWORK_AGENTS.find((agent) => agent.id === id)?.name;
   return name ? name[0]!.toUpperCase() + name.slice(1) : "T3";
 };
@@ -70,6 +73,7 @@ export function AgentShelf(props: {
   const isDraft = typeof props.target === "string" || props.routeKind === "draft";
   const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
   const serverSupported = config?.frameworkCatalogRevision === FRAMEWORK_REVISION;
+  const autoSupported = config?.frameworkAutoVersion === 1;
   const supported = supportsFrameworkAgents(props.provider) && serverSupported;
   const projectDefault =
     props.projectId && defaults && Object.hasOwn(defaults, props.projectId)
@@ -81,17 +85,27 @@ export function AgentShelf(props: {
       : projectDefault !== undefined
         ? projectDefault
         : supported
-          ? DEFAULT_FRAMEWORK_AGENT
+          ? autoSupported
+            ? DEFAULT_FRAMEWORK_AGENT
+            : ATHENA_FRAMEWORK_AGENT
           : null
     : props.thread?.agentSelection;
   const currentId = current?.id ?? null;
-  const currentAgent = FRAMEWORK_AGENTS.find((agent) => agent.id === currentId);
+  const displayId =
+    currentId === AHRENA_AUTO_ID && !isDraft
+      ? (props.thread?.autoState?.activeAgent.id ?? AHRENA_AUTO_ID)
+      : currentId;
+  const currentAgent = FRAMEWORK_AGENTS.find((agent) => agent.id === displayId);
   const selected = FRAMEWORK_AGENTS.find((agent) => agent.id === picked);
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     label: "change agent",
   });
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, "agent project default");
-  const blocked = saving || props.busy || (picked !== null && !supported);
+  const blocked =
+    saving ||
+    props.busy ||
+    (picked !== null && !supported) ||
+    (picked === AHRENA_AUTO_ID && !autoSupported);
   const openShelf = () => {
     setPicked(currentId);
     setSearch("");
@@ -183,8 +197,8 @@ export function AgentShelf(props: {
         ) : (
           <LibraryIcon aria-hidden="true" />
         )}
-        <span>{gt`Agents`}</span>
-        <span className="hidden max-w-24 truncate sm:inline">· {nameOf(currentId)}</span>
+        <span>{currentId === AHRENA_AUTO_ID && currentAgent ? gt`Auto` : gt`Agents`}</span>
+        <span className="max-w-32 truncate">· {nameOf(displayId, gt`Ahrena Auto`)}</span>
       </ComposerControl>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogPopup className="w-[min(960px,calc(100vw-2rem))] max-w-none!">
@@ -230,6 +244,22 @@ export function AgentShelf(props: {
                 role="group"
                 aria-label={gt`Available agents`}
               >
+                <button
+                  type="button"
+                  className={cn(
+                    "ahrena-agent-card sm:col-span-2",
+                    picked === AHRENA_AUTO_ID && "ahrena-agent-card-selected",
+                  )}
+                  aria-pressed={picked === AHRENA_AUTO_ID}
+                  disabled={!supported || !autoSupported}
+                  onClick={() => {
+                    setPicked(AHRENA_AUTO_ID);
+                    setFeedback(null);
+                  }}
+                >
+                  <strong>{gt`Ahrena Auto`}</strong>
+                  <span className="text-xs leading-relaxed text-muted-foreground">{gt`Choose and delegate to the right agent for each step, preserving context.`}</span>
+                </button>
                 {agents.map((agent) => (
                   <button
                     type="button"
@@ -301,14 +331,19 @@ export function AgentShelf(props: {
                     className="size-24 rounded-xl object-cover"
                   />
                 )}
-                <h3 className="text-xl font-semibold">{nameOf(picked)}</h3>
+                <h3 className="text-xl font-semibold">{nameOf(picked, gt`Ahrena Auto`)}</h3>
                 {selected && (
                   <p className="ahrena-agent-role">{selected.role.replaceAll("-", " ")}</p>
                 )}
                 <p className="max-h-36 overflow-y-auto text-sm leading-relaxed text-muted-foreground">
-                  {selected?.description ??
-                    gt`Use the original T3 instructions without an Ahrena role.`}
+                  {picked === AHRENA_AUTO_ID
+                    ? gt`Choose and delegate to the right agent for each step, preserving context.`
+                    : (selected?.description ??
+                      gt`Use the original T3 instructions without an Ahrena role.`)}
                 </p>
+                {picked === AHRENA_AUTO_ID && (
+                  <AgentPromptDialog name="auto" source="Ahrena Auto · global instructions" />
+                )}
                 {selected && (
                   <AgentPromptDialog
                     key={selected.id}
