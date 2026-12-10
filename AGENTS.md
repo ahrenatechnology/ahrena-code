@@ -10,7 +10,7 @@ Ahrena Code is an independent fork of T3 Code. It's important we maintain the th
 
 ### 1. Open at the core
 
-T3 Code is truly open. We share our roadmap, we share how we think about things, and of course we share all our code. A large number of our users run forks (our MIT license covers source code only, not T3 Code's trademarks or branding; see [TRADEMARK.md](TRADEMARK.md)). We work in the open, and should strive to stay that way.
+Ahrena inherits the open-source foundation built by T3 Tools, Inc. and the T3 Code contributors. Preserve their copyright, license and authorship history. The MIT license covers the source code, not T3 Code's trademarks or branding; see [TRADEMARK.md](TRADEMARK.md). Distinguish inherited functionality from Ahrena's own changes.
 
 ### 2. Performance without compromise
 
@@ -18,17 +18,17 @@ Lots of apps have gotten bogged down with bad tech decisions and "slop". We have
 
 ### 3. Remote ready
 
-The architecture of Ahrena Code's websocket layer (`t3`) enables a lot of awesome remote features. These have become core to the product. Whether users are connecting directly over their local network, using Tailscale, or leaning in fully with Ahrena Connect (our tunnel solution, also in this repo), we need to make sure new features are properly supported.
+The architecture of Ahrena Code's websocket layer (`t3`) enables a lot of awesome remote features. These have become core to the product. Whether users are connecting directly over their local network, using Tailscale, or leaning in fully with the inherited Connect tunnel integration (service ownership depends on the configured deployment), we need to make sure new features are properly supported.
 
 ### 4. Multi-surface
 
 Ahrena Code has 3 key app surfaces: **web**, **desktop**, and **mobile**.
 
-**Web** is kind of two surfaces, as we have the public facing "app.t3.codes" as well as locally hosting the web app through the `t3` command. Both need to be supported by all new features where reasonable.
+**Web** supports a locally hosted client and remote connections. `app.t3.codes` is an upstream T3 service, not an Ahrena-operated deployment.
 
 **Desktop** is the main surface most users install first. It's a full Electron app that bundles the server runner as well. The desktop app can also be used as the host server, allowing remote connections from app.t3.codes or the mobile app.
 
-**Mobile** is a React Native app for both iOS and Android, available on the App Store and Google Play. The mobile app allows for connecting to any Ahrena Code server to control work remotely.
+**Mobile** is a React Native app for both iOS and Android, with upstream distributions on the App Store and Google Play. The inherited mobile clients connect to compatible servers to control work remotely. Official T3 store listings are not Ahrena distributions.
 
 ## Upstream design guidance from Theo
 

@@ -1,10 +1,18 @@
 # Ahrena Code
 
-A private, independent shadow fork of [Ahrena Code](https://github.com/pingdotgg/t3code), with Ahrena branding and clearer account settings.
+An independent, unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code), originally developed by T3 Tools, Inc. and its contributors. Ahrena maintains this distribution and its own adaptations.
 
 **Unofficial. Not affiliated with, endorsed by, or maintained by T3 Tools, Inc.**
 
 This repository preserves the upstream history and MIT copyright notice. A local macOS test build applies Ahrena branding. No public Ahrena release is available yet.
+
+## Attribution and Ahrena changes
+
+The coding-agent interface, provider integrations, remote capabilities and other inherited functionality originate in T3 Code. The original copyright, MIT license and Git authorship history remain intact. Ahrena branding does not transfer authorship of that work.
+
+Ahrena-specific work includes its distribution identity, account-setting adaptations, and agent coordination and chat-organization additions. Changes and their authors are recorded in Git; a feature appearing in this fork is not, by itself, an Ahrena contribution.
+
+T3-hosted services and third-party integrations retain their own ownership and terms. This fork does not operate the official T3 websites, packages or app-store listings.
 
 ## Fork structure
 
