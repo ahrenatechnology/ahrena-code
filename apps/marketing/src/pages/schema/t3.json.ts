@@ -1,8 +1,8 @@
 import type { APIRoute } from "astro";
 
-import { buildT3ProjectFileJsonSchema } from "@ahrena/shared/t3ProjectFile";
+import { buildAhrenaProjectFileJsonSchema } from "@ahrena/shared/ahrenaProjectFile";
 
 export const GET: APIRoute = () =>
-  new Response(`${JSON.stringify(buildT3ProjectFileJsonSchema(), null, 2)}\n`, {
+  new Response(`${JSON.stringify(buildAhrenaProjectFileJsonSchema(), null, 2)}\n`, {
     headers: { "Content-Type": "application/json" },
   });

@@ -1,6 +1,6 @@
 # Ahrena Code
 
-A private, independent shadow fork of [T3 Code](https://github.com/pingdotgg/t3code), with Ahrena branding and clearer account settings.
+A private, independent shadow fork of [Ahrena Code](https://github.com/pingdotgg/t3code), with Ahrena branding and clearer account settings.
 
 **Unofficial. Not affiliated with, endorsed by, or maintained by T3 Tools, Inc.**
 

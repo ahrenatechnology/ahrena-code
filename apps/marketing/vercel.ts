@@ -38,7 +38,7 @@ export const config: VercelConfig = {
     {
       source: "/mobile",
       has: [{ type: "header", key: "user-agent", value: ".*(iPhone|iPad|iPod).*" }],
-      destination: "https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824",
+      destination: "https://apps.apple.com/us/app/ahrena-code-remote-claude-more/id6787819824",
       permanent: false,
     },
     {
