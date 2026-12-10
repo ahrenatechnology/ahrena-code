@@ -1,6 +1,7 @@
 {
   "6f9d1de3bee6dba8": "Ahrena Code failed to start",
   "7a3c2e3101b48d69": "This Ahrena Code home is unavailable",
+  "b6b731cacf6565cc": "Ahrena Code is an unofficial fork of T3 Code, originally developed by T3 Tools, Inc. and its contributors. Not affiliated with or endorsed by T3 Tools, Inc.",
   "0d4569fb5cff90e0": "Checking for a newer version…",
   "be924a534cb8ecc5": ["Version ", ["version"], " is available. It can contain a fix."],
   "72dea87608e4858d": ["Update to ", ["version"]],

@@ -1,6 +1,7 @@
 {
   "6f9d1de3bee6dba8": "Ahrena Code 启动失败",
   "7a3c2e3101b48d69": "此 Ahrena Code 主目录不可用",
+  "b6b731cacf6565cc": "Ahrena Code 是 T3 Code 的非官方分支，原项目由 T3 Tools, Inc. 及其贡献者开发。与 T3 Tools, Inc. 无关联，也未获其认可。",
   "0d4569fb5cff90e0": "正在检查新版本…",
   "be924a534cb8ecc5": ["版本 ", ["version"], " 可用。它可能包含修复。"],
   "72dea87608e4858d": ["更新到 ", ["version"]],

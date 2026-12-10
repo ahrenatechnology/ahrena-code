@@ -37,20 +37,15 @@ export function AboutScreen() {
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const m = useMessages();
-  const isAndroid = Platform.OS === "android";
   return (
     <SettingsPage>
       <GroupedSection
         title={m(msg({ context: "settings section about this mobile app" })`App`)}
-        footer={
-          isAndroid
-            ? m(
-                msg`${{ product: "Ahrena Code" }} for Android, built on NitroUI. It shares ${{ package: "@t3tools/client-runtime" }} with the other clients.`,
-              )
-            : m(
-                msg`${{ product: "Ahrena Code" }} for iOS, built on NitroUI. It shares ${{ package: "@t3tools/client-runtime" }} with the other clients.`,
-              )
-        }
+        footer={m(
+          msg(
+            "Ahrena Code is an unofficial fork of T3 Code, originally developed by T3 Tools, Inc. and its contributors. Not affiliated with or endorsed by T3 Tools, Inc.",
+          ),
+        )}
       >
         <GroupedRow
           icon="info.circle"
@@ -89,7 +84,7 @@ export function AboutScreen() {
         />
         <GroupedRow
           icon="doc.text"
-          title={m(msg("Legal"))}
+          title={m(msg("T3 service policies"))}
           chevron
           onPress={() => navigation.push("Legal", undefined)}
         />
