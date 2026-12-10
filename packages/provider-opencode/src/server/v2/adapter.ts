@@ -447,7 +447,7 @@ export const t3McpServerName = Effect.fn("t3McpServerName")(function* (threadId:
   const digest = yield* crypto
     .digest(Digest.sha256, new TextEncoder().encode(threadId))
     .pipe(Effect.orDie);
-  return `ahrena-code-${Hex.encode(digest).slice(0, 16)}`;
+  return `ahrena-${Hex.encode(digest).slice(0, 16)}`;
 });
 
 /**
@@ -477,7 +477,7 @@ const mcpRules = (
   ...(mcpServerName === null
     ? []
     : [
-        { action: "ahrena-code-*", resource: "*", effect: "deny" as const },
+        { action: "ahrena-*", resource: "*", effect: "deny" as const },
         { action: `${mcpServerName}_*`, resource: "*", effect: "allow" as const },
       ]),
   // Registrations are shared per directory, so another thread's user servers

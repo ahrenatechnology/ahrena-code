@@ -115,6 +115,10 @@ const AHRENA_MCP_SERVER_ALIASES = new Set([
   "ahrena-code",
   "ahrena_code",
   "t3code",
+  "t3-code",
+  "t3_code",
+  "t3-code-direct",
+  "t3_code_direct",
   "ahrenacode",
   "ahrena-code-direct",
   "ahrena_code_direct",
@@ -559,19 +563,21 @@ function parseAhrenaMcpToolName(value: string): string | null {
   }
 
   const namespaceMatch =
-    /^(?<server>ahrena[-_]code[-_]direct|ahrena-code|ahrena_code|ahrenacode|t3code)(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(
+    /^(?<server>(?:ahrena|t3)[-_]code[-_]direct|ahrena-code|ahrena_code|ahrenacode|t3-code|t3_code|t3code)(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(
       label,
     );
   if (namespaceMatch?.groups) {
     return namespaceMatch.groups.tool ?? null;
   }
 
-  const prefixed = /^(?:mcp[-_]{1,2})?ahrena[-_ ]?code(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
+  const prefixed = /^(?:mcp[-_]{1,2})?(?:ahrena|t3)[-_ ]?code(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(
+    label,
+  );
   const candidate = prefixed?.groups?.tool ?? label;
   if (Object.hasOwn(AHRENA_MCP_TOOLS, canonicalAhrenaMcpToolName(candidate)))
     return canonicalAhrenaMcpToolName(candidate);
   // OpenCode 2 thread prefixes can contain underscores; choose the longest known tool-name suffix.
-  if (!/^ahrena-code-/i.test(label)) return null;
+  if (!/^(?:ahrena|ahrena-code|t3-code)-[0-9a-f]{16}_/i.test(label)) return null;
   let longest: string | null = null;
   for (const tool of Object.keys(AHRENA_MCP_TOOLS)) {
     if (label.endsWith(`_${tool}`) && tool.length > (longest?.length ?? 0)) longest = tool;

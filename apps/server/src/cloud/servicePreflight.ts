@@ -50,9 +50,9 @@ export function runServicePreflight(input: {
       // A stale `t3` earlier on PATH (an old npm/nvm global) makes `ahrena service install`
       // reinstall itself and report success, so name the exact install and the path check.
       reason: [
-        `The installed service launcher speaks protocol ${launcherProtocol}, but t3@${version} requires protocol ${SERVICE_LAUNCHER_PROTOCOL}.`,
-        `On the server machine, install this exact CLI: \`curl -fsSL https://t3.codes/install.sh | T3CODE_VERSION=${version} sh\`.`,
-        `Check that \`ahrena --version\` prints ${version} and that \`which -a t3\` lists no older t3 (such as an npm or nvm install) first, then run \`~/.local/bin/t3 service install\` (the installer's default path).`,
+        `The installed service launcher speaks protocol ${launcherProtocol}, but ahrena-code@${version} requires protocol ${SERVICE_LAUNCHER_PROTOCOL}.`,
+        `On the server machine, install this exact CLI: \`npm install --global ahrena-code@${version}\`.`,
+        `Check that \`ahrena --version\` prints ${version} and that \`which -a ahrena\` lists no older Ahrena CLI (such as an npm or nvm install) first, then run \`ahrena service install\` (using the newly installed CLI).`,
         "Updating the desktop app does not update this CLI, and `ahrena service update` only repairs the service with whichever CLI runs it.",
       ].join(" "),
     };
@@ -63,7 +63,7 @@ export function runServicePreflight(input: {
     return {
       status: "blocked",
       version,
-      reason: `Could not read this database to confirm t3@${version} supports it.`,
+      reason: `Could not read this database to confirm ahrena-code@${version} supports it.`,
     };
   }
   const newer = recorded
@@ -73,7 +73,7 @@ export function runServicePreflight(input: {
     return {
       status: "blocked",
       version,
-      reason: `This database has migrations that t3@${version} does not know: ${newer.join(", ")}. A newer build wrote them, and running t3@${version} on this database is not safe. Stay on the newer release, or wait for a release that includes these migrations.`,
+      reason: `This database has migrations that ahrena-code@${version} does not know: ${newer.join(", ")}. A newer build wrote them, and running ahrena-code@${version} on this database is not safe. Stay on the newer release, or wait for a release that includes these migrations.`,
     };
   }
 

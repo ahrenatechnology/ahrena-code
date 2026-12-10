@@ -1127,12 +1127,12 @@ function acpMcpFallbackInput(value: string | undefined): Record<string, unknown>
 
 // Known Ahrena inventory gates matches, so server-name separators can stay loose. Kiro titles "@ahrena-code/<tool>".
 const AHRENA_MCP_TITLE_CALL =
-  /^(?:@|mcp[-_]{1,2})?t3[-_ ]?code[-_.:/ ]{1,3}(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*)(?::.*)?$/i;
+  /^(?:@|mcp[-_]{1,2})?(?:ahrena|t3)[-_ ]?code[-_.:/ ]{1,3}(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*)(?::.*)?$/i;
 
 const AHRENA_MCP_COMMAND_CALL = /^\s*(?<program>mcp__[A-Za-z0-9_.-]+)(?<args>(?:\s[\s\S]*)?)$/;
 
 const AHRENA_MCP_TITLE_SUFFIX_CALL =
-  /^(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*?)(?: \(t3[-_ ]?code MCP Server\)(?::|$)|[-_.]t3[-_ ]?code$)/i;
+  /^(?<tool>[A-Za-z0-9][A-Za-z0-9_.-]*?)(?: \((?:ahrena|t3)[-_ ]?code MCP Server\)(?::|$)|[-_.](?:ahrena|t3)[-_ ]?code$)/i;
 
 /**
  * glm and Kimi use bare names. Kimi appends streamed JSON arguments. Require a
@@ -1150,7 +1150,10 @@ function unwrapAhrenaToolCallProxy(
   identity: AcpMcpToolCallIdentity,
   rawInput: Record<string, unknown> | undefined,
 ): AcpMcpToolCallIdentity {
-  if (!/^t3[-_ ]?code$/i.test(identity.server) || identity.tool !== AHRENA_MCP_TOOL_CALL_PROXY) {
+  if (
+    !/^(?:ahrena|t3)[-_ ]?code$/i.test(identity.server) ||
+    identity.tool !== AHRENA_MCP_TOOL_CALL_PROXY
+  ) {
     return identity;
   }
   // Native MCP wrappers pass `{ name, arguments }` directly; `is_mcp_tool_call` nests them under `arguments`.
@@ -1221,7 +1224,7 @@ export function extractMcpToolCallIdentity(
     : undefined;
   const metaServerId = typeof meta?.serverId === "string" ? meta.serverId.trim() : "";
   const metaToolName = typeof meta?.toolName === "string" ? meta.toolName.trim() : "";
-  if (/^t3[-_ ]?code$/i.test(metaServerId) && metaToolName.length > 0) {
+  if (/^(?:ahrena|t3)[-_ ]?code$/i.test(metaServerId) && metaToolName.length > 0) {
     if (
       metaToolName === AHRENA_MCP_TOOL_CALL_PROXY ||
       metaToolName.endsWith(`_${AHRENA_MCP_TOOL_CALL_PROXY}`) ||
@@ -1247,8 +1250,8 @@ export function extractMcpToolCallIdentity(
   const gooseExtension =
     typeof gooseToolCall?.extensionName === "string" ? gooseToolCall.extensionName.trim() : "";
   const assertsForeignOrigin =
-    (metaServerId.length > 0 && !/^t3[-_ ]?code$/i.test(metaServerId)) ||
-    (gooseExtension.length > 0 && !/^t3[-_ ]?code$/i.test(gooseExtension));
+    (metaServerId.length > 0 && !/^(?:ahrena|t3)[-_ ]?code$/i.test(metaServerId)) ||
+    (gooseExtension.length > 0 && !/^(?:ahrena|t3)[-_ ]?code$/i.test(gooseExtension));
   // goose metadata also tags built-ins; retain their command/file projections instead of classifying as MCP.
   if (assertsForeignOrigin) {
     if (metaServerId.length === 0 || metaToolName.length === 0) return undefined;
@@ -1290,12 +1293,12 @@ export function extractMcpToolCallIdentity(
     if (
       qualified?.[1] &&
       qualified[2] &&
-      /^editor_t3_?code_[0-9a-f]{8}$/.test(qualified[1]) &&
+      /^editor_(?:ahrena|t3)_?code_[0-9a-f]{8}$/.test(qualified[1]) &&
       AHRENA_MCP_TOOL_NAMES.has(qualified[2])
     ) {
       return { server: "ahrena-code", tool: qualified[2] };
     }
-    if (qualified?.[1] && qualified[2] && !/^t3[-_ ]?code$/i.test(qualified[1]))
+    if (qualified?.[1] && qualified[2] && !/^(?:ahrena|t3)[-_ ]?code$/i.test(qualified[1]))
       return { server: qualified[1], tool: qualified[2] };
     const name = ANTIGRAVITY_TOOL_TITLE.exec(trimmed)?.groups?.name ?? trimmed;
     const qualifiedMatch =

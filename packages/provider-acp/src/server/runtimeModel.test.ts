@@ -1019,8 +1019,10 @@ describe("extractMcpToolCallIdentity", () => {
     });
   });
 
-  it("recovers T3 identity across the registry agents' naming conventions", () => {
+  it("recovers Ahrena and legacy identity across the registry agents' naming conventions", () => {
     for (const title of [
+      "t3-code___delegate_task",
+      "mcp__t3_code__delegate_task",
       "ahrena-code___delegate_task",
       "ahrena-code-delegate_task",
       'mcp__ahrena_code__delegate_task: {"mode":"async"}',

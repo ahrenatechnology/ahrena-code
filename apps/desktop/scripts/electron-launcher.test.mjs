@@ -5,6 +5,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeVM from "node:vm";
 
+import { brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
+
 import { assert, it } from "vite-plus/test";
 
 // Supply inert imports so the real startup runs without launching Electron or signalling processes.
@@ -26,6 +28,7 @@ async function runDevElectronStartup({
       NodeFS: { watch: () => ({ close: () => undefined }) },
       NodeOS: { platform: () => "linux" },
       NodePath,
+      brandEnvironmentValue,
       desktopDir,
       resolveDevProtocolClient: () => null,
       resolveElectronLaunchCommand: (args) => ({ electronPath: "electron", args }),

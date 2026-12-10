@@ -3105,7 +3105,9 @@ it.effect(
       assert.equal(after.runs[0]?.id, finishedRun.id);
       assert.isTrue(
         after.turnItems.some(
-          (item) => item.type === "system_notice" && item.message.includes("T3 → Ahrena Auto"),
+          (item) =>
+            item.type === "system_notice" &&
+            item.message.includes("Ahrena compatibility → Ahrena Auto"),
         ),
       );
     }).pipe(Effect.provide(layerTest)),

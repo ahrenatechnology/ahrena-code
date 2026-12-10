@@ -160,19 +160,17 @@ describe("browse navigation", () => {
 });
 
 describe("browse entry filtering", () => {
-  const entries = ["my-t3code", "t3code", "cotton", "AhrenaCode-old", ".t3", "docs"].map(
-    (name) => ({
-      name,
-      fullPath: `~/code/${name}`,
-    }),
-  );
+  const entries = ["my-t3code", "t3code", "cotton", "T3Code-old", ".t3", "docs"].map((name) => ({
+    name,
+    fullPath: `~/code/${name}`,
+  }));
   const names = (query: string) =>
     filterFilesystemBrowseEntries(entries, query).visibleEntries.map((entry) => entry.name);
 
   it("matches substrings and subsequences, best match first", () => {
-    expect(names("code")).toEqual(["t3code", "AhrenaCode-old", "my-t3code"]);
-    expect(names("t3c")).toEqual(["t3code", "AhrenaCode-old", "my-t3code"]);
-    expect(names("tcd")).toEqual(["t3code", "AhrenaCode-old", "my-t3code"]);
+    expect(names("code")).toEqual(["t3code", "T3Code-old", "my-t3code"]);
+    expect(names("t3c")).toEqual(["t3code", "T3Code-old", "my-t3code"]);
+    expect(names("tcd")).toEqual(["t3code", "T3Code-old", "my-t3code"]);
     expect(names("xyz")).toEqual([]);
   });
 });

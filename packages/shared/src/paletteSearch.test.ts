@@ -202,18 +202,22 @@ describe("scoreThreadSearch", () => {
   it("ranks a title holding the words above the app's own branch prefix and project name", () => {
     const busy = { activityAt: NOW, opens: { openedAt: NOW, score: 6, picks: [] } };
     expect(
-      rankTitles("t3 connect", [
+      rankTitles("ahrena connect", [
         thread("Diagnose Connect provisioning failures", {
           ...busy,
           branch: "ahrena/diagnose-connect",
-          projectTitle: "t3code",
+          projectTitle: "ahrenacode",
         }),
-        thread("Ahrena Connect Tunnel Lifecycle Review", { projectTitle: "t3code" }),
+        thread("Ahrena Connect Tunnel Lifecycle Review", { projectTitle: "ahrenacode" }),
       ])[0],
     ).toBe("Ahrena Connect Tunnel Lifecycle Review");
     expect(
-      rankTitles("t3code", [
-        thread("Fix sidebar lag", { ...busy, projectTitle: "t3code", branch: "t3code/sidebar" }),
+      rankTitles("ahrena code", [
+        thread("Fix sidebar lag", {
+          ...busy,
+          projectTitle: "ahrenacode",
+          branch: "ahrenacode/sidebar",
+        }),
         thread("Ahrena Code vs Gemini Token Volume", { projectTitle: "slophouse" }),
       ])[0],
     ).toBe("Ahrena Code vs Gemini Token Volume");

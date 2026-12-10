@@ -96,8 +96,8 @@ const event = (
 const durable = { durable: { aggregateID: SESSION, seq: 1, version: 1 } };
 
 const mcpRules = [
-  { action: "ahrena-code-*", resource: "*", effect: "deny" },
-  { action: "ahrena-code-c26f2f1fb6fbbcc2_*", resource: "*", effect: "allow" },
+  { action: "ahrena-*", resource: "*", effect: "deny" },
+  { action: "ahrena-c26f2f1fb6fbbcc2_*", resource: "*", effect: "allow" },
   { action: "t3u-*", resource: "*", effect: "deny" },
 ];
 const t3Rules = [{ action: "*", resource: "*", effect: "allow" }, ...mcpRules];
@@ -3007,7 +3007,9 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
     (toolName) =>
       Effect.gen(function* () {
         const tool = { sessionID: SESSION, assistantMessageID: "msg_assistant", id: "call-wait" };
-        const name = toolName.startsWith("mcp__") ? toolName : `ahrena-code-web_${toolName}`;
+        const name = toolName.startsWith("mcp__")
+          ? toolName
+          : `ahrena-c26f2f1fb6fbbcc2_${toolName}`;
         const input =
           toolName !== "delegate_task"
             ? { html: "<p>Preview</p>" }
@@ -3303,7 +3305,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
     Effect.gen(function* () {
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       yield* Effect.addFinalizer(() => mcpSessions.clear(threadId));
-      const server = "ahrena-code-c26f2f1fb6fbbcc2";
+      const server = "ahrena-c26f2f1fb6fbbcc2";
       const pages = [
         { html: "<p>orbits</p>", title: "Orbits", height: 480 },
         { html: "<p>scale</p>", title: "Scale", height: 1490 },
@@ -3338,7 +3340,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
                 },
                 { tool: `${server}.html_render`, status: "completed", input: pages[0] },
                 {
-                  tool: "ahrena-code-thread_other.html_render",
+                  tool: "ahrena-thread_other.html_render",
                   status: "completed",
                   input: pages[1],
                 },
@@ -3372,7 +3374,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
     Effect.gen(function* () {
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       yield* Effect.addFinalizer(() => mcpSessions.clear(threadId));
-      const server = "ahrena-code-c26f2f1fb6fbbcc2";
+      const server = "ahrena-c26f2f1fb6fbbcc2";
       const messages = ["First mid-turn note", "Second mid-turn note"];
       yield* Effect.forEach(messages, (message) =>
         mcpSessions.recordToolResult(
@@ -3587,7 +3589,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         browserToolsAvailable: false,
       });
       yield* Effect.addFinalizer(() => mcpSessions.clear(threadId));
-      const server = "ahrena-code-c26f2f1fb6fbbcc2";
+      const server = "ahrena-c26f2f1fb6fbbcc2";
       const add = out("mcp.add", {
         server,
         "location[directory]": WORK,
@@ -3780,13 +3782,13 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       ];
       const names = yield* Effect.forEach(ids, t3McpServerName);
       for (const name of names) {
-        assert.match(name, /^ahrena-code-[0-9a-f]{16}$/);
+        assert.match(name, /^ahrena-[0-9a-f]{16}$/);
         for (const tool of AHRENA_MCP_TOOL_NAMES) assert.isAtMost(`${name}_${tool}`.length, 64);
       }
       assert.equal(new Set(names).size, ids.length);
       assert.deepEqual(yield* Effect.forEach(ids, t3McpServerName), names);
-      assert.equal(names[0], "ahrena-code-63abb5df2b188bdd");
-      assert.equal(yield* t3McpServerName(threadId), "ahrena-code-c26f2f1fb6fbbcc2");
+      assert.equal(names[0], "ahrena-63abb5df2b188bdd");
+      assert.equal(yield* t3McpServerName(threadId), "ahrena-c26f2f1fb6fbbcc2");
     }).pipe(Effect.provide(NodeCrypto.layer)),
   );
 
@@ -4826,8 +4828,8 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           sessionID: FORK,
           permissions: [
             { action: "*", resource: "*", effect: "allow" },
-            { action: "ahrena-code-*", resource: "*", effect: "deny" },
-            { action: "ahrena-code-7c81f4ba96860743_*", resource: "*", effect: "allow" },
+            { action: "ahrena-*", resource: "*", effect: "deny" },
+            { action: "ahrena-7c81f4ba96860743_*", resource: "*", effect: "allow" },
             { action: "t3u-*", resource: "*", effect: "deny" },
           ],
         }),
