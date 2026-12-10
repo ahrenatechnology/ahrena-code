@@ -15,18 +15,41 @@ import { startNativeCaptureFeedback } from "./NativeCaptureFeedback.ts";
 export { isKdeCaptureSession } from "./linuxCaptureSession.ts";
 
 export const KDE_CAPTURE_EXECUTABLE = "t3-kde-snap-shot";
-const DESKTOP_FILE = "com.t3tools.AhrenaCode.KdeCapture.desktop";
+const DESKTOP_FILE = "technology.ahrena.code.KdeCapture.desktop";
+const LEGACY_MARKER = "X-T3Code-Capture-Helper=true";
 const MARKER = "X-AhrenaCode-Capture-Helper=true";
 const decodeCapabilities = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ feedbackAvailable: Schema.optional(Schema.Boolean) })),
 );
 export type KdeCapturePaths = { readonly bundle: string; readonly dataHome: string };
 
-function kdeCapturePaths(paths: KdeCapturePaths) {
-  return {
-    executable: NodePath.join(paths.dataHome, "t3code", "kde-capture", KDE_CAPTURE_EXECUTABLE),
+async function kdeCapturePaths(paths: KdeCapturePaths) {
+  const canonical = {
+    executable: NodePath.join(paths.dataHome, "ahrena-code", "kde-capture", KDE_CAPTURE_EXECUTABLE),
     desktop: NodePath.join(paths.dataHome, "applications", DESKTOP_FILE),
   };
+  if (await regularFile(canonical.desktop)) return canonical;
+  // Reuse a recognized installation in place; never move a live helper or claim another app's entry.
+  for (const filename of [
+    "com.t3tools.T3Code.KdeCapture.desktop",
+    "com.t3tools.AhrenaCode.KdeCapture.desktop",
+  ]) {
+    const desktop = NodePath.join(paths.dataHome, "applications", filename);
+    const entry = await regularFile(desktop);
+    if (
+      entry &&
+      entry
+        .toString()
+        .split("\n")
+        .some((line) => line === MARKER || line === LEGACY_MARKER)
+    ) {
+      return {
+        executable: NodePath.join(paths.dataHome, "t3code", "kde-capture", KDE_CAPTURE_EXECUTABLE),
+        desktop,
+      };
+    }
+  }
+  return canonical;
 }
 
 function kdeCaptureDesktopEntry(executable: string): string {
@@ -103,7 +126,7 @@ export class KdeCaptureSetup {
 
   async state(): Promise<DesktopCaptureHelperState> {
     try {
-      const { executable, desktop } = kdeCapturePaths(this.paths);
+      const { executable, desktop } = await kdeCapturePaths(this.paths);
       const [installed, entry] = await Promise.all([regularFile(executable), regularFile(desktop)]);
       if (!installed || !entry)
         return {
@@ -138,9 +161,15 @@ export class KdeCaptureSetup {
   }
 
   async perform(action: "install-kde-helper" | "remove-kde-helper") {
-    const { executable, desktop } = kdeCapturePaths(this.paths);
+    const { executable, desktop } = await kdeCapturePaths(this.paths);
     const entry = await regularFile(desktop);
-    if (entry && !entry.toString().split("\n").includes(MARKER))
+    if (
+      entry &&
+      !entry
+        .toString()
+        .split("\n")
+        .some((line) => line === MARKER || line === LEGACY_MARKER)
+    )
       throw new Error(
         "Another desktop entry uses the capture helper's name. Rename it before continuing.",
       );
@@ -217,8 +246,8 @@ export async function captureKdeWindow(
 ): Promise<LinuxWindowSnapshot> {
   const state = await new KdeCaptureSetup(paths).state();
   if (state.status !== "ready") throw new CaptureSetupRequiredError({ state: state.message });
-  const { executable } = kdeCapturePaths(paths);
-  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-kde-capture-"));
+  const { executable } = await kdeCapturePaths(paths);
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "ahrena-kde-capture-"));
   let retained = false;
   const cleanup = () => NodeFSP.rm(directory, { recursive: true, force: true });
   try {
