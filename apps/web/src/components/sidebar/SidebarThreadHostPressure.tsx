@@ -28,8 +28,8 @@ function useThreadHostPressureNote(environmentId: EnvironmentId, threadId: Threa
   if (agent === null || !connected) return null;
   const usage = hostPressureAgentUsage(gt, agent, rankedBy);
   return rankedBy === "memory"
-    ? gt`Using ${{ usage }} while this machine is low on memory. Stopping it helps the rest.`
-    : gt`Using ${{ usage }} while this machine is overloaded. Stopping it helps the rest.`;
+    ? gt`${{ usage }} while this machine is low on memory. Consider stopping work you no longer need.`
+    : gt`Using ${{ usage }} while this machine has CPU pressure. Consider reducing concurrent work.`;
 }
 
 /** Marks a thread whose agent is among the heaviest on a machine short on memory or CPU. */

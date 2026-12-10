@@ -12,6 +12,8 @@ Configure the `release` GitHub environment with secrets `CSC_LINK`, `CSC_KEY_PAS
 
 The workflow fails before building when prerequisites are missing, then checks codesign, Gatekeeper assessment and notarization stapling after packaging. Never downgrade a failed signed candidate to an unsigned release.
 
+Local macOS updates follow the same signing requirements. The packager enables signing by default on macOS and rejects an explicit unsigned build. Keep `technology.ahrena.code` and the Ahrena Developer ID team stable across updates, including when replacing only `app.asar`: sign the complete bundle again with the same identity. Do not finish a local update with `codesign --sign -`; ad hoc signatures identify each build by its hash and macOS forgets microphone consent when that hash changes. Use `dev:desktop` for unsigned development, separate from the installed app. Migrating an existing ad hoc install to Developer ID may require consent once more; subsequent correctly signed updates retain that identity.
+
 ## Validation and promotion
 
 1. Review and merge the candidate workflow and selected application changes through PR; run required CI on that exact commit.
