@@ -2,6 +2,8 @@
 
 Ahrena Code sends lightweight product usage events and relay connection traces to keep the app reliable and fast. Prompts, responses, file contents, and credentials are never included (unless you explicitly approve an [agent feedback](#agent-feedback) card with conversation text attached).
 
+The default ingestion endpoint is the original upstream service at `ingest.t3.codes`, not an Ahrena-operated service. Agent feedback uses that configured analytics destination as well. Operators can configure `AHRENA_CODE_TELEMETRY_HOST` and `AHRENA_CODE_TELEMETRY_KEY`; the corresponding legacy `T3CODE_` inputs remain supported, with Ahrena names taking precedence. Renaming the app does not transfer ownership of the upstream endpoint or its policies.
+
 ## Product usage events
 
 The server sends usage events to `ingest.t3.codes` under a hashed random install ID (plus a hashed Ahrena Connect account ID when signed in, and random client device IDs). Events contain provider, catalog model name (non-catalog models report as custom), reasoning effort, permission mode, turn/request outcome, duration, release channel, and token counts.

@@ -415,9 +415,9 @@ const AGENT_FEEDBACK_MODE_LABELS: Record<AgentFeedbackMode, string> = {
   auto: msg("Automatic"),
 };
 const AGENT_FEEDBACK_MODE_DESCRIPTIONS: Record<AgentFeedbackMode, string> = {
-  off: msg("Agents send no feedback to the Ahrena Code team."),
+  off: msg("Agents send no feedback to the configured feedback service."),
   "on-request": msg(
-    "When you ask, agents show you a short report about Ahrena Code and send it to the Ahrena Code team if you approve.",
+    "When you ask, agents show you a short report about Ahrena Code and send it to the configured feedback service if you approve.",
   ),
   auto: msg(
     "Agents also report Ahrena Code problems they hit on their own, such as a Ahrena Code tool that failed.",
