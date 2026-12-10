@@ -39,7 +39,7 @@ export class HostResources extends Context.Service<
     /** The latest pressure, sampling once when nobody listens. */
     readonly readPressure: Effect.Effect<HostPressure>;
   }
->()("t3/resourceTelemetry/HostResources") {}
+>()("ahrena-code/resourceTelemetry/HostResources") {}
 
 // Linux CPU list syntax, as in Cpus_allowed_list: "0-3,8,10-11".
 function parseCpuList(list: string): ReadonlySet<number> | null {
@@ -328,7 +328,7 @@ const MAX_IN_FLIGHT_OPTIONAL_PROBES = 1;
 export interface DiscoveredMount {
   readonly mount: string;
   readonly label?: string;
-  readonly isT3Storage: boolean;
+  readonly isAhrenaStorage: boolean;
 }
 
 const LINUX_STORAGE_FS_TYPES = new Set([
@@ -487,7 +487,7 @@ export function parseLinuxMounts(
 
   return [...kept.values()].map((entry) => ({
     mount: entry.mount,
-    isT3Storage: t3Keys.has(entry.key),
+    isAhrenaStorage: t3Keys.has(entry.key),
   }));
 }
 
@@ -567,7 +567,7 @@ export function parseDarwinMounts(
     return {
       mount: entry.mount,
       ...(volumeName ? { label: volumeName } : {}),
-      isT3Storage: t3Keys.has(entry.key),
+      isAhrenaStorage: t3Keys.has(entry.key),
     };
   });
 }
@@ -596,7 +596,7 @@ function parseWindowsDrives(
     kept.set(letter, {
       mount: `${letter}:\\`,
       ...(rawLabel ? { label: rawLabel } : {}),
-      isT3Storage: t3Letters.has(letter),
+      isAhrenaStorage: t3Letters.has(letter),
     });
   }
   return [...kept.values()];
@@ -885,8 +885,8 @@ const make = Effect.fn("makeHostResources")(function* () {
     yield* Effect.gen(function* () {
       const discovered = yield* discoverMounts;
       mounts = [
-        ...discovered.filter((entry) => entry.isT3Storage),
-        ...discovered.filter((entry) => !entry.isT3Storage),
+        ...discovered.filter((entry) => entry.isAhrenaStorage),
+        ...discovered.filter((entry) => !entry.isAhrenaStorage),
       ].slice(0, MAX_REPORTED_DISKS);
       const optionalMounts = mounts
         .filter((entry) => !statsByPath.has(entry.mount))
@@ -913,11 +913,12 @@ const make = Effect.fn("makeHostResources")(function* () {
         ...(entry.label ? { label: entry.label } : {}),
         freeBytes: stats.free,
         totalBytes: stats.total,
-        ...(entry.isT3Storage ? { isT3Storage: true } : {}),
+        ...(entry.isAhrenaStorage ? { isAhrenaStorage: true } : {}),
       });
     }
     disks.sort((left, right) => {
-      const t3Delta = Number(right.isT3Storage === true) - Number(left.isT3Storage === true);
+      const t3Delta =
+        Number(right.isAhrenaStorage === true) - Number(left.isAhrenaStorage === true);
       if (t3Delta !== 0) return t3Delta;
       if (right.totalBytes !== left.totalBytes) return right.totalBytes - left.totalBytes;
       return left.mount.localeCompare(right.mount);

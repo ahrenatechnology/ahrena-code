@@ -82,7 +82,7 @@ export async function frameworkInstructions(
 ): Promise<string | undefined> {
   if (selection === undefined) return undefined;
   if (selection === null)
-    return "## Current agent selection: T3 compatibility\nThe user selected the original T3 behavior. Previous Ahrena role selections no longer apply. Follow the original runtime instructions and the user's task, preserving conversation and files. Do not retain an earlier coordinator or implementer role solely from conversation history. Account, model and permissions are unchanged.";
+    return "## Current agent selection: Ahrena compatibility\nThe user selected the standard Ahrena behavior. Previous Ahrena role selections no longer apply. Follow the original runtime instructions and the user's task, preserving conversation and files. Do not retain an earlier coordinator or implementer role solely from conversation history. Account, model and permissions are unchanged.";
   const agent = FRAMEWORK_AGENTS.find((candidate) => candidate.id === selection.id);
   if ((!agent && selection.id !== AHRENA_AUTO_ID) || selection.revision !== FRAMEWORK_REVISION)
     throw new Error("Unsupported framework agent revision");

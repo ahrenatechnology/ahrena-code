@@ -51,10 +51,7 @@ import {
 } from "@ahrena/contracts";
 import * as DateTime from "effect/DateTime";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
-import {
-  fromRunner,
-  decodeJsonReply,
-} from "@ahrena/provider-core/server/textGenerationOperations";
+import { fromRunner, decodeJsonReply } from "@ahrena/provider-core/server/textGenerationOperations";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -230,7 +227,7 @@ function runGit(
 class GitFixtureTemplates extends Context.Service<
   GitFixtureTemplates,
   { readonly repo: string; readonly bareRemote: string }
->()("t3/git/GitManager.test/GitFixtureTemplates") {}
+>()("ahrena-code/git/GitManager.test/GitFixtureTemplates") {}
 
 const layerGitFixtureTemplates = Layer.effect(
   GitFixtureTemplates,
@@ -4369,7 +4366,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
           title: "Private fix",
           url,
           baseRefName: "main",
-          headRefName: "t3/fix",
+          headRefName: "ahrena-code/fix",
           state: "open",
         },
       });
@@ -4410,11 +4407,11 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
           "remote.pingdotgg.fetch",
           "+refs/heads/*:refs/remotes/pingdotgg/*",
         ]);
-        yield* runGit(repoDir, ["checkout", "-b", "t3/private-fix"]);
+        yield* runGit(repoDir, ["checkout", "-b", "ahrena-code/private-fix"]);
         NodeFS.writeFileSync(NodePath.join(repoDir, "private.txt"), "private\n");
         yield* runGit(repoDir, ["add", "private.txt"]);
         yield* runGit(repoDir, ["commit", "-m", "Private fix"]);
-        yield* runGit(repoDir, ["push", "-u", "pingdotgg", "t3/private-fix"]);
+        yield* runGit(repoDir, ["push", "-u", "pingdotgg", "ahrena-code/private-fix"]);
         const url = "https://source.tanstack.com/@pingdotgg/t3code/pull/42";
         const source = createFakeSourceControlProvider({
           kind: "tanstack-source",
@@ -4424,7 +4421,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
               title: "Private fix",
               url,
               baseRefName: "main",
-              headRefName: "t3/private-fix",
+              headRefName: "ahrena-code/private-fix",
               state: "open",
               isCrossRepository: true,
               headRepositoryNameWithOwner: "pingdotgg/t3code.private",

@@ -23,6 +23,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the shared login shell probe runs synchronously through execFileSync.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
+import { brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
 
 function logPathHydrationWarning(message: string, error?: unknown): void {
   process.stderr.write(
@@ -90,8 +91,11 @@ function applyLoginShellEnvironment(
     env.JAVA_HOME = shellEnvironment.JAVA_HOME;
   }
   // A headless server (systemd, launchd) reads no profile, yet flags belong where users export them.
-  if (env.T3CODE_FEATURE_FLAGS === undefined && shellEnvironment.T3CODE_FEATURE_FLAGS) {
-    env.T3CODE_FEATURE_FLAGS = shellEnvironment.T3CODE_FEATURE_FLAGS;
+  if (
+    brandEnvironmentValue(env, "AHRENA_CODE_FEATURE_FLAGS") === undefined &&
+    brandEnvironmentValue(shellEnvironment, "AHRENA_CODE_FEATURE_FLAGS")
+  ) {
+    env.T3CODE_FEATURE_FLAGS = brandEnvironmentValue(shellEnvironment, "AHRENA_CODE_FEATURE_FLAGS");
   }
 }
 

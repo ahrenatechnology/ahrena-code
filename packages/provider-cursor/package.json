@@ -53,18 +53,18 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
-    "@cursor/sdk": "1.5.5",
     "@ahrena/contracts": "workspace:*",
     "@ahrena/provider-core": "workspace:*",
     "@ahrena/shared": "workspace:*",
+    "@cursor/sdk": "1.5.5",
     "effect": "catalog:",
     "jsonc-parser": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {
+    "@ahrena/provider-testing": "workspace:*",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@ahrena/provider-testing": "workspace:*",
     "@types/node": "catalog:",
     "vite-plus": "catalog:"
   }

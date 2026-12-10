@@ -46,10 +46,10 @@ import { HTML_RENDER_TOOL_NAME } from "@ahrena/shared/htmlRender";
 import { modelSelectionsEqual, trimMessageText } from "@ahrena/shared/model";
 import { looksLikeInterimNarration } from "@ahrena/shared/orchestrationV2Timeline";
 import { type SelfInvocation, selfInvocationArgs } from "@ahrena/shared/nodeRuntime";
-import { resolveT3McpToolId } from "@ahrena/shared/t3McpToolPresentation";
+import { resolveAhrenaMcpToolId } from "@ahrena/shared/ahrenaMcpToolPresentation";
 import {
   compactDynamicToolOutput,
-  compactT3McpToolOutput,
+  compactAhrenaMcpToolOutput,
   htmlRenderFromToolItem,
   mcpToolResultOutput,
   omitToolOutputImageData,
@@ -145,7 +145,7 @@ import {
 import * as AcpSessionRuntime from "./AcpSessionRuntime.ts";
 import {
   t3AcpPromptWithInstructions,
-  type T3AcpInstructionState,
+  type AhrenaAcpInstructionState,
 } from "@ahrena/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@ahrena/provider-core/server/runtimeInstructions";
 import * as IdAllocator from "@ahrena/provider-core/server/IdAllocator";
@@ -1206,11 +1206,11 @@ const ACP_MCP_CALL_LAUNCHER = [
   "@echo off",
   "setlocal EnableExtensions DisableDelayedExpansion",
   'set "ELECTRON_RUN_AS_NODE=1"',
-  "if not defined T3_ACP_MCP_ENTRYPOINT goto packaged",
-  '"%T3_ACP_MCP_NODE%" "%T3_ACP_MCP_ENTRYPOINT%" acp-mcp-call %*',
+  "if not defined AHRENA_ACP_MCP_ENTRYPOINT goto packaged",
+  '"%AHRENA_ACP_MCP_NODE%" "%AHRENA_ACP_MCP_ENTRYPOINT%" acp-mcp-call %*',
   "exit /b %errorlevel%",
   ":packaged",
-  '"%T3_ACP_MCP_NODE%" acp-mcp-call %*',
+  '"%AHRENA_ACP_MCP_NODE%" acp-mcp-call %*',
   "",
 ].join("\r\n");
 
@@ -1296,10 +1296,10 @@ export function acpMcpContext(
       env: [
         { name: "ELECTRON_RUN_AS_NODE", value: "1" },
         {
-          name: "T3_ACP_MCP_ENDPOINT",
+          name: "AHRENA_ACP_MCP_ENDPOINT",
           value: server.transport.type === "http" ? server.transport.url : "",
         },
-        { name: "T3_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
+        { name: "AHRENA_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
       ],
     })),
   ];
@@ -1307,27 +1307,30 @@ export function acpMcpContext(
   return {
     servers: [
       {
-        name: "t3-code",
+        name: "ahrena-code",
         command: self.command,
         args: [...selfInvocationArgs(self, ["acp-mcp-bridge"])],
         env: [
           { name: "ELECTRON_RUN_AS_NODE", value: "1" },
-          { name: "T3_ACP_MCP_ENDPOINT", value: session.endpoint },
-          { name: "T3_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
+          { name: "AHRENA_ACP_MCP_ENDPOINT", value: session.endpoint },
+          { name: "AHRENA_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
           ...(bridgeToolExposure === undefined
             ? []
-            : [{ name: "T3_ACP_MCP_TOOL_EXPOSURE", value: bridgeToolExposure }]),
+            : [{ name: "AHRENA_ACP_MCP_TOOL_EXPOSURE", value: bridgeToolExposure }]),
         ],
       },
       ...bridgedUserServers,
     ],
-    acpServers: [{ type: "acp", name: "t3-code", serverId: "t3-code" }, ...bridgedUserServers],
+    acpServers: [
+      { type: "acp", name: "ahrena-code", serverId: "ahrena-code" },
+      ...bridgedUserServers,
+    ],
     httpServers:
       mcpOverHttp === true
         ? [
             {
               type: "http",
-              name: "t3-code",
+              name: "ahrena-code",
               url: session.endpoint,
               headers: [
                 { name: "Authorization", value: session.authorizationHeader },
@@ -1348,11 +1351,11 @@ export function acpMcpContext(
       // the same variable (PortScanner.AGENT_THREAD_ENV; a string literal here
       // because this package cannot reach apps/server).
       T3CODE_THREAD_ID: session.threadId,
-      T3_ACP_MCP_ENDPOINT: session.endpoint,
-      T3_ACP_MCP_AUTHORIZATION: session.authorizationHeader,
-      T3_ACP_MCP_NODE: self.command,
-      ...(self.entrypoint === undefined ? {} : { T3_ACP_MCP_ENTRYPOINT: self.entrypoint }),
-      ...(callLauncher === undefined ? {} : { T3_ACP_MCP_CALL: callLauncher }),
+      AHRENA_ACP_MCP_ENDPOINT: session.endpoint,
+      AHRENA_ACP_MCP_AUTHORIZATION: session.authorizationHeader,
+      AHRENA_ACP_MCP_NODE: self.command,
+      ...(self.entrypoint === undefined ? {} : { AHRENA_ACP_MCP_ENTRYPOINT: self.entrypoint }),
+      ...(callLauncher === undefined ? {} : { AHRENA_ACP_MCP_CALL: callLauncher }),
     },
   };
 }
@@ -3051,7 +3054,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         const configuredRuntimeMode = yield* Ref.make<
           ProviderAdapter.ProviderAdapterV2RuntimePolicy["runtimeMode"] | null
         >(null);
-        const promptInstructionStates = yield* Ref.make(new Map<string, T3AcpInstructionState>());
+        const promptInstructionStates = yield* Ref.make(
+          new Map<string, AhrenaAcpInstructionState>(),
+        );
         const promptRuntimeInstructions = yield* Ref.make(new Map<string, string>());
         const deliveredAppContext = yield* Ref.make(new Map<string, ReadonlyMap<string, string>>());
         // Unique markers keep delayed prompt completions from clearing later compactions.
@@ -3767,7 +3772,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               elicitation: { form: {}, ...(flavor.onUrlElicitation ? { url: {} } : {}) },
               ...(flavor.clientCapabilitiesMeta ? { _meta: flavor.clientCapabilitiesMeta } : {}),
             },
-            clientInfo: { name: "t3-code", version: "0.0.0" },
+            clientInfo: { name: "ahrena-code", version: "0.0.0" },
             onTermination: (error) =>
               Effect.sync(() => agentRequests.clear()).pipe(Effect.andThen(onTermination(error))),
             ...(promptInactivityTimeoutMillis === undefined
@@ -6580,18 +6585,18 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             const input =
               mcpIdentity.input ?? unknownRecord(rawInputRecord?.arguments) ?? rawInputRecord ?? {};
             let output = rawOutput === undefined ? undefined : acpMcpToolCallOutput(rawOutput);
-            const resolvedT3Tool = resolveT3McpToolId(toolName);
-            const isHtmlRender = resolvedT3Tool === HTML_RENDER_TOOL_NAME;
+            const resolvedAhrenaTool = resolveAhrenaMcpToolId(toolName);
+            const isHtmlRender = resolvedAhrenaTool === HTML_RENDER_TOOL_NAME;
             const isError =
               compactDynamicToolOutput(output)?.isError === true ||
               compactDynamicToolOutput(rawOutputRecord?.result)?.isError === true;
             const callInputKey =
-              resolvedT3Tool !== null && !isHtmlRender
-                ? `${toolCall.toolCallId}\0${resolvedT3Tool}\0${McpProviderSessions.hashToolInput(input)}`
+              resolvedAhrenaTool !== null && !isHtmlRender
+                ? `${toolCall.toolCallId}\0${resolvedAhrenaTool}\0${McpProviderSessions.hashToolInput(input)}`
                 : undefined;
             if (
               status === "completed" &&
-              resolvedT3Tool !== null &&
+              resolvedAhrenaTool !== null &&
               callInputKey !== undefined &&
               isError
             ) {
@@ -6615,7 +6620,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               context.claimedToolResults.set(callInputKey, output);
             }
             if (
-              resolvedT3Tool !== null &&
+              resolvedAhrenaTool !== null &&
               (status === "failed" || (status === "completed" && isError))
             ) {
               // A failed call may have completed on T3's MCP server before the provider lost its result.
@@ -6628,7 +6633,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   );
                 }
               } else if (callInputKey !== undefined) {
-                const reportedError = compactT3McpToolOutput(resolvedT3Tool, output);
+                const reportedError = compactAhrenaMcpToolOutput(resolvedAhrenaTool, output);
                 context.blockedInputRecoveryKeys.add(callInputKey);
                 // Only drain when the failed call reported an explicit output to match;
                 // a bare failure without output must not consume a sibling's cached record.
@@ -6638,7 +6643,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 ) {
                   const drained = yield* mcpSessions.takeToolResult(
                     context.input.threadId,
-                    resolvedT3Tool,
+                    resolvedAhrenaTool,
                     input,
                     reportedError,
                   );
@@ -6669,11 +6674,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             }
             if (
               status === "completed" &&
-              resolvedT3Tool !== null &&
+              resolvedAhrenaTool !== null &&
               callInputKey !== undefined &&
               !isError
             ) {
-              const reportedOutput = compactT3McpToolOutput(resolvedT3Tool, output);
+              const reportedOutput = compactAhrenaMcpToolOutput(resolvedAhrenaTool, output);
               // ACP runtimes may omit or summarize MCP results, including across repeated or
               // interleaved in_progress updates. Claims are keyed by (callId, tool, inputHash).
               const claimedOutput = context.claimedToolResults.get(callInputKey);
@@ -6682,7 +6687,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 if (!context.drainedToolResultKeys.has(callInputKey)) {
                   const drained = yield* mcpSessions.takeToolResult(
                     context.input.threadId,
-                    resolvedT3Tool,
+                    resolvedAhrenaTool,
                     input,
                     reportedOutput,
                   );
@@ -6701,7 +6706,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   context.attemptedInputRecoveryKeys.add(callInputKey);
                   recoveredOutput = yield* mcpSessions.takeToolResult(
                     context.input.threadId,
-                    resolvedT3Tool,
+                    resolvedAhrenaTool,
                     input,
                     undefined,
                   );
@@ -10892,7 +10897,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 recorded?.failure ??
                   makeProviderFailure({
                     class: "provider_error",
-                    message: `${flavor.runtimeHarness ?? driver} sent nothing for ${minutes} ${minutes === 1 ? "minute" : "minutes"}, so T3 Code stopped the turn and restarted the agent. Send a message to continue.`,
+                    message: `${flavor.runtimeHarness ?? driver} sent nothing for ${minutes} ${minutes === 1 ? "minute" : "minutes"}, so Ahrena Code stopped the turn and restarted the agent. Send a message to continue.`,
                   }),
                 recorded === undefined
                   ? undefined
@@ -11019,10 +11024,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           const toolExposure = mcpToolExposureMode(flavor.deferMcpTools);
           const instructionState = {
             interactionMode: turnInput.runtimePolicy.interactionMode,
-            hasT3Mcp: mcpSession !== undefined,
+            hasAhrenaMcp: mcpSession !== undefined,
             hasDeviceTools: mcpSession?.capabilities?.has("device") === true,
             ...(toolExposure === undefined ? {} : { toolExposure }),
-          } satisfies T3AcpInstructionState;
+          } satisfies AhrenaAcpInstructionState;
           const userText =
             flavor.rewriteUserText === undefined
               ? turnInput.message.text
@@ -11064,7 +11069,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           });
           const sessionSetup = yield* Ref.get(activeSessionSetup);
           const runtimeInstructions = buildRuntimeInstructions({
-            agentFeedback: instructionState.hasT3Mcp ? (turnInput.agentFeedback ?? "off") : "off",
+            agentFeedback: instructionState.hasAhrenaMcp
+              ? (turnInput.agentFeedback ?? "off")
+              : "off",
             harness: flavor.runtimeHarness ?? driver,
             model: turnInput.modelSelection.model,
             runtimePolicy: turnInput.runtimePolicy,

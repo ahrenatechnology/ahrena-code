@@ -1,7 +1,11 @@
 import type { OrchestrationV2Run, OrchestrationV2TurnItem } from "@ahrena/contracts";
 import * as DateTime from "effect/DateTime";
 
-import { FEEDBACK_TRACE_TURNS, type FeedbackTrace, resolveT3ToolName } from "./FeedbackReport.ts";
+import {
+  FEEDBACK_TRACE_TURNS,
+  type FeedbackTrace,
+  resolveAhrenaToolName,
+} from "./FeedbackReport.ts";
 import { scrubFeedbackText } from "./scrubFeedback.ts";
 
 const MAX_ENTRIES = 80;
@@ -37,7 +41,7 @@ const toolName = (
   if (item.type === "command_execution") return "shell";
   if (item.type !== "dynamic_tool") return item.type;
   const name = item.toolName ?? "";
-  const t3 = resolveT3ToolName(name, t3Tools);
+  const t3 = resolveAhrenaToolName(name, t3Tools);
   if (t3 !== undefined) return t3;
   return namesBuiltIns &&
     item.toolSource?.kind !== "integration" &&
@@ -83,12 +87,12 @@ export const buildFeedbackTrace = (input: {
   const runs = started.slice(-window);
   const firstTextTurn = input.withText ? runs.length - input.turns + 1 : Infinity;
   const turnOf = new Map(runs.map((run, index) => [run.id, { turn: index + 1, run }] as const));
-  // The `t3_feedback` call making this report is still running; listed, it reads as a hung call.
+  // The `ahrena_feedback` call making this report is still running; listed, it reads as a hung call.
   const submitting = (item: OrchestrationV2TurnItem) =>
     item.runId === input.submittingRunId &&
     item.type === "dynamic_tool" &&
     outcome(item) === "unfinished" &&
-    resolveT3ToolName(item.toolName ?? "", input.t3Tools) === "t3_feedback";
+    resolveAhrenaToolName(item.toolName ?? "", input.t3Tools) === "ahrena_feedback";
   // Asked for more turns than the window holds, in a thread long enough to have them.
   let truncated = input.turns > window && started.length >= window;
   const entries = input.items

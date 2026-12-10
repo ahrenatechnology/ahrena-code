@@ -16,28 +16,22 @@ export const Architecture = Context.Reference<NodeJS.Architecture>(
   },
 );
 
-export const KernelRelease = Context.Reference<string>(
-  "@ahrena/shared/HostProcess/KernelRelease",
-  {
-    defaultValue: () => NodeOS.release(),
-  },
-);
+export const KernelRelease = Context.Reference<string>("@ahrena/shared/HostProcess/KernelRelease", {
+  defaultValue: () => NodeOS.release(),
+});
 
-export const LinuxLibc = Context.Reference<"gnu" | "musl">(
-  "@ahrena/shared/HostProcess/LinuxLibc",
-  {
-    defaultValue: () => {
-      try {
-        const report = process.report?.getReport() as
-          | { header?: { glibcVersionRuntime?: unknown } }
-          | undefined;
-        return typeof report?.header?.glibcVersionRuntime === "string" ? "gnu" : "musl";
-      } catch {
-        return "musl";
-      }
-    },
+export const LinuxLibc = Context.Reference<"gnu" | "musl">("@ahrena/shared/HostProcess/LinuxLibc", {
+  defaultValue: () => {
+    try {
+      const report = process.report?.getReport() as
+        | { header?: { glibcVersionRuntime?: unknown } }
+        | undefined;
+      return typeof report?.header?.glibcVersionRuntime === "string" ? "gnu" : "musl";
+    } catch {
+      return "musl";
+    }
   },
-);
+});
 
 /** The running glibc, such as `2.39`; undefined off glibc. */
 export const GlibcVersion = Context.Reference<string | undefined>(
@@ -71,12 +65,9 @@ export const Username = Context.Reference<string | null>("@ahrena/shared/HostPro
   },
 });
 
-export const HomeDirectory = Context.Reference<string>(
-  "@ahrena/shared/HostProcess/HomeDirectory",
-  {
-    defaultValue: () => NodeOS.homedir(),
-  },
-);
+export const HomeDirectory = Context.Reference<string>("@ahrena/shared/HostProcess/HomeDirectory", {
+  defaultValue: () => NodeOS.homedir(),
+});
 
 export const Environment = Context.Reference<NodeJS.ProcessEnv>(
   "@ahrena/shared/HostProcess/Environment",

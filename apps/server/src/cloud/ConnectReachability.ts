@@ -87,14 +87,14 @@ export function classifyReachability(
     fix: string,
     hint: string | null = null,
   ): Unreachable => ({ status: "unreachable", checkedAt, cause, reason, hint, fix });
-  const restart = "Restart Ahrena Code. If it stays, run `t3 connect` again.";
+  const restart = "Restart Ahrena Code. If it stays, run `ahrena connect` again.";
 
   if (!facts.managedTunnelConfigured) {
-    // A running server reads the link `t3 connect` stores only at startup.
+    // A running server reads the link `ahrena connect` stores only at startup.
     return fail(
       "not_linked",
       "The server has not set up a Ahrena Code Connect tunnel.",
-      "Run `t3 connect`, then restart Ahrena Code so it applies the link.",
+      "Run `ahrena connect`, then restart Ahrena Code so it applies the link.",
     );
   }
   if (connector === null) {
@@ -158,7 +158,7 @@ export function classifyReachability(
     return fail(
       "dns_failed",
       "The Ahrena Code Connect address no longer points to this machine's tunnel (Cloudflare error 1016). Ahrena Code Connect may have removed this environment.",
-      "Link this environment again. Turn Ahrena Code Connect off and on in Settings > Sharing & access, or run `t3 connect link` and then restart Ahrena Code.",
+      "Link this environment again. Turn Ahrena Code Connect off and on in Settings > Sharing & access, or run `ahrena connect link` and then restart Ahrena Code.",
     );
   }
   if (status !== null) {
@@ -253,7 +253,7 @@ export class ConnectReachability extends Context.Service<
     readonly check: Effect.Effect<EnvironmentConnectReachability>;
     readonly latest: Effect.Effect<Option.Option<EnvironmentConnectReachability>>;
   }
->()("t3/cloud/ConnectReachability") {}
+>()("ahrena-code/cloud/ConnectReachability") {}
 
 const make = Effect.gen(function* () {
   const runtime = yield* ManagedEndpointRuntime.CloudManagedEndpointRuntime;

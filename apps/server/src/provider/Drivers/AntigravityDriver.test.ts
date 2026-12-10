@@ -589,10 +589,10 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         const h = yield* makeHarness({
           environment: [
             { name: "T3CODE_THREAD_ID", value: "thread-antigravity-ambient" },
-            { name: "T3_ACP_MCP_ENDPOINT", value: "http://127.0.0.1:9/ambient" },
-            { name: "T3_ACP_MCP_AUTHORIZATION", value: "Bearer ambient-token" },
-            { name: "T3_ACP_MCP_NODE", value: "/ambient/node" },
-            { name: "T3_ACP_MCP_ENTRYPOINT", value: "/ambient/entrypoint.mjs" },
+            { name: "AHRENA_ACP_MCP_ENDPOINT", value: "http://127.0.0.1:9/ambient" },
+            { name: "AHRENA_ACP_MCP_AUTHORIZATION", value: "Bearer ambient-token" },
+            { name: "AHRENA_ACP_MCP_NODE", value: "/ambient/node" },
+            { name: "AHRENA_ACP_MCP_ENTRYPOINT", value: "/ambient/entrypoint.mjs" },
           ],
         });
         yield* h.refresh();
@@ -638,18 +638,18 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         expect(agentLaunches).toHaveLength(2);
         expect(agentLaunches[1]?.environment).toMatchObject({
           T3CODE_THREAD_ID: threadId,
-          T3_ACP_MCP_ENDPOINT: endpoint,
-          T3_ACP_MCP_AUTHORIZATION: "Bearer antigravity-thread-token",
-          T3_ACP_MCP_NODE: process.execPath,
-          T3_ACP_MCP_ENTRYPOINT: entrypoint,
+          AHRENA_ACP_MCP_ENDPOINT: endpoint,
+          AHRENA_ACP_MCP_AUTHORIZATION: "Bearer antigravity-thread-token",
+          AHRENA_ACP_MCP_NODE: process.execPath,
+          AHRENA_ACP_MCP_ENTRYPOINT: entrypoint,
         });
         // Model refresh and sign-in launches are not part of a thread.
         expect(agentLaunches[0]?.environment).toMatchObject({
           T3CODE_THREAD_ID: "thread-antigravity-ambient",
-          T3_ACP_MCP_ENDPOINT: "http://127.0.0.1:9/ambient",
-          T3_ACP_MCP_AUTHORIZATION: "Bearer ambient-token",
-          T3_ACP_MCP_NODE: "/ambient/node",
-          T3_ACP_MCP_ENTRYPOINT: "/ambient/entrypoint.mjs",
+          AHRENA_ACP_MCP_ENDPOINT: "http://127.0.0.1:9/ambient",
+          AHRENA_ACP_MCP_AUTHORIZATION: "Bearer ambient-token",
+          AHRENA_ACP_MCP_NODE: "/ambient/node",
+          AHRENA_ACP_MCP_ENTRYPOINT: "/ambient/entrypoint.mjs",
         });
         yield* h.assertClosed;
       }),
@@ -687,7 +687,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
               yield* session.ensureThread({ threadId, modelSelection, runtimePolicy });
             }),
           ).pipe(Effect.flip);
-          const message = `Antigravity ${agentVersion} does not work with this T3 Code release. Update the Antigravity executable at ${old.executablePath} to >=1.5.22 <2, then retry.`;
+          const message = `Antigravity ${agentVersion} does not work with this Ahrena Code release. Update the Antigravity executable at ${old.executablePath} to >=1.5.22 <2, then retry.`;
           expect(knownProviderFailureMessage(error)).toBe(message);
           expect((yield* h.refresh().pipe(Effect.flip)).detail).toBe(message);
           const methods = (yield* h.readRequests).map((request) => request.method);

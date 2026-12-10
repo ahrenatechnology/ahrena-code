@@ -1,3 +1,4 @@
+import { withLegacyBrandConfig } from "./brandEnvironment.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- FileSystem.remove cannot remove an empty directory nonrecursively.
 import * as NodeFSP from "node:fs/promises";
 import * as Cache from "effect/Cache";
@@ -148,7 +149,9 @@ const ACTIVATE_RETRY_COUNT = 40;
 const ACTIVATE_RETRY_DELAY = "250 millis";
 
 const trimmedString = (name: string) =>
-  Config.String(name).pipe(
+  withLegacyBrandConfig(Config.String(name.replace(/^T3CODE_/, "AHRENA_CODE_")), () =>
+    Config.String(name),
+  ).pipe(
     Config.option,
     Config.map(
       Option.flatMap((value) => {

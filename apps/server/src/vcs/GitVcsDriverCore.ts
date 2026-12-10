@@ -31,7 +31,8 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   GitCommandError,
   type GitCommandFailureReason,
-  T3_PROJECT_FILE_NAME,
+  AHRENA_PROJECT_FILE_NAME,
+  LEGACY_PROJECT_FILE_NAME,
   type ReviewBranchCommitsInput,
   type ReviewDiffChangeType,
   type ReviewDiffFileContentsInput,
@@ -49,7 +50,7 @@ import * as HostProcess from "@ahrena/shared/HostProcess";
 import { compactTraceAttributes } from "@ahrena/shared/observability";
 import { decodeJsonResult } from "@ahrena/shared/schemaJson";
 import { resolveSpawnCommand, runsGitWithoutConsole } from "@ahrena/shared/shell";
-import { parseT3ProjectFile } from "@ahrena/shared/t3ProjectFile";
+import { parseAhrenaProjectFile } from "@ahrena/shared/ahrenaProjectFile";
 import { resolveProjectFileBackedSetting } from "@ahrena/shared/projectSettings";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import { branchNameFromHeadRef } from "./gitRefs.ts";
@@ -2538,7 +2539,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }
     const repository = yield* resolveRepositoryPaths(cwd);
     if (repository?.worktreeRoot == null) return null;
-    // The cached branch outlives a checkout made outside T3 Code, so it is read fresh.
+    // The cached branch outlives a checkout made outside Ahrena Code, so it is read fresh.
     const currentBranch = needsCurrentBranch
       ? yield* readCurrentBranch("GitVcsDriver.review.currentBranch", cwd)
       : null;
@@ -2576,7 +2577,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       }),
     {
       capacity: 2_048,
-      // A remote added outside T3 Code must show on the next status read, so only a hit is kept.
+      // A remote added outside Ahrena Code must show on the next status read, so only a hit is kept.
       timeToLive: Exit.match({
         onSuccess: (exists) => (exists ? STATUS_ORIGIN_EXISTS_CACHE_TTL : Duration.zero),
         onFailure: () => Duration.zero,
@@ -8168,7 +8169,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         };
       }
 
-      // Both caches outlive a checkout made outside T3 Code, so this checkout's branch is read
+      // Both caches outlive a checkout made outside Ahrena Code, so this checkout's branch is read
       // on every call and replaces whatever the cached snapshot claims for it.
       const [snapshot, currentBranch] = yield* Effect.all(
         [
@@ -8180,7 +8181,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         { concurrency: 2 },
       );
       const { worktreeRoot } = repositoryPaths;
-      // The snapshot misses a branch created outside T3 Code until it refreshes. An unborn HEAD
+      // The snapshot misses a branch created outside Ahrena Code until it refreshes. An unborn HEAD
       // names a branch with no ref yet, so the ref must exist before it is listed.
       const currentBranchUnlisted =
         currentBranch !== null && !snapshot.localBranches.some((ref) => ref.name === currentBranch);
@@ -8197,7 +8198,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
               },
             ]
           : [];
-      // A refresh coalesces into a snapshot that still misses a branch created outside T3 Code
+      // A refresh coalesces into a snapshot that still misses a branch created outside Ahrena Code
       // without a checkout, so a refreshed query reads its exact name from Git.
       const queriedName = input.refresh === true ? input.query : undefined;
       const unlistedQueriedBranch: ReadonlyArray<VcsRef> =
@@ -8270,6 +8271,18 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     },
   );
 
+  const readProjectFileAtRef = Effect.fn("GitVcsDriver.readProjectFileAtRef")(function* (
+    cwd: string,
+    ref: string,
+  ) {
+    const read = (name: string) =>
+      executeGit("GitVcsDriver.createWorktree.readProjectFile", cwd, ["show", `${ref}:${name}`], {
+        allowNonZeroExit: true,
+      });
+    const canonical = yield* read(AHRENA_PROJECT_FILE_NAME);
+    return canonical.exitCode === 0 ? canonical : yield* read(LEGACY_PROJECT_FILE_NAME);
+  });
+
   // A new worktree has no files yet, so t3.json and its pattern file come from the ref itself.
   const readWorktreeSparsePatterns = Effect.fn("readWorktreeSparsePatterns")(function* (
     cwd: string,
@@ -8277,14 +8290,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   ) {
     // `git show` does not read a lone - as the previous checkout either.
     const ref = refName === "-" ? "@{-1}" : refName;
-    const projectFile = yield* executeGit(
-      "GitVcsDriver.createWorktree.readProjectFile",
-      cwd,
-      ["show", `${ref}:${T3_PROJECT_FILE_NAME}`],
-      { allowNonZeroExit: true },
-    );
+    const projectFile = yield* readProjectFileAtRef(cwd, ref);
     if (projectFile.exitCode !== 0) return null;
-    const file = parseT3ProjectFile(projectFile.stdout);
+    const file = parseAhrenaProjectFile(projectFile.stdout);
     if (file === null) {
       yield* Effect.logWarning("t3.json is invalid; checking out the full worktree", { cwd, ref });
       return null;
@@ -8469,15 +8477,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           options?.submodules != null
             ? null
             : // Read HEAD for the same reason: sparse patterns can leave t3.json out too.
-              yield* executeGit(
-                "GitVcsDriver.createWorktree.readProjectFile",
-                worktreePath,
-                ["show", `HEAD:${T3_PROJECT_FILE_NAME}`],
-                { allowNonZeroExit: true },
-              ).pipe(
+              yield* readProjectFileAtRef(worktreePath, "HEAD").pipe(
                 Effect.flatMap((result) => {
                   if (result.exitCode !== 0) return Effect.succeed(null);
-                  const file = parseT3ProjectFile(result.stdout);
+                  const file = parseAhrenaProjectFile(result.stdout);
                   return file === null
                     ? Effect.logWarning("t3.json is invalid; initializing submodules recursively", {
                         worktreePath,

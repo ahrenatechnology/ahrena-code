@@ -29,10 +29,10 @@
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
-    "@effect/platform-node": "catalog:",
     "@ahrena/contracts": "workspace:*",
     "@ahrena/provider-core": "workspace:*",
     "@ahrena/shared": "workspace:*",
+    "@effect/platform-node": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {

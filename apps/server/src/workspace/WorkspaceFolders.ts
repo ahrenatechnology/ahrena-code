@@ -14,8 +14,8 @@ import { expandHomePath } from "@ahrena/provider-core/server/pathExpansion";
 import { splitsSurrogatePair } from "@ahrena/shared/assistantCitations";
 import * as HostProcess from "@ahrena/shared/HostProcess";
 import { fromLenientJson } from "@ahrena/shared/schemaJson";
-import { T3_PROJECT_FILE_NAME } from "@ahrena/contracts";
-import { parseT3ProjectFile } from "@ahrena/shared/t3ProjectFile";
+import { AHRENA_PROJECT_FILE_NAME } from "@ahrena/contracts";
+import { parseAhrenaProjectFile } from "@ahrena/shared/ahrenaProjectFile";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -76,7 +76,7 @@ export class WorkspaceFolders extends Context.Service<
       input: WorkspaceScanFoldersInput,
     ) => Effect.Effect<WorkspaceScanFoldersResult, WorkspaceFoldersError>;
   }
->()("t3/workspace/WorkspaceFolders") {}
+>()("ahrena-code/workspace/WorkspaceFolders") {}
 
 const DETECTION_CONCURRENCY = 8;
 // What `ProjectTrackedFolder.name` allows.
@@ -344,8 +344,8 @@ export const discoverFolders = Effect.fn("WorkspaceFolders.discover")(function* 
   const { realPath, ownsHistory } = yield* folderProbes;
   const root = path.resolve(expandHomePath(workspaceRoot.trim(), yield* HostProcess.HomeDirectory));
   const ignored = (
-    parseT3ProjectFile(
-      yield* readRegularFile(path.join(root, T3_PROJECT_FILE_NAME)).pipe(
+    parseAhrenaProjectFile(
+      yield* readRegularFile(path.join(root, AHRENA_PROJECT_FILE_NAME)).pipe(
         Effect.orElseSucceed(() => ""),
       ),
     )?.ignoreRepositories ?? []

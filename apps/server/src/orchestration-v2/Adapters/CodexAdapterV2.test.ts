@@ -153,8 +153,8 @@ describe("CodexAdapterV2 assistant message streaming", () => {
 
 describe("CodexAdapterV2 runtime policy", () => {
   it.effect.each([false, true])(
-    "selects native collaboration modes without prompt overrides with hasT3Mcp=%s",
-    (hasT3Mcp) =>
+    "selects native collaboration modes without prompt overrides with hasAhrenaMcp=%s",
+    (hasAhrenaMcp) =>
       Effect.gen(function* () {
         for (const interactionMode of ["plan", "default"] as const) {
           for (const reasoningEffort of [undefined, "high"] as const) {
@@ -169,7 +169,7 @@ describe("CodexAdapterV2 runtime policy", () => {
                   ? {}
                   : { options: [{ id: "reasoningEffort", value: reasoningEffort }] }),
               },
-              ...(hasT3Mcp === undefined ? {} : { hasT3Mcp }),
+              ...(hasAhrenaMcp === undefined ? {} : { hasAhrenaMcp }),
             });
 
             assert.deepEqual(params.collaborationMode, {
@@ -182,7 +182,7 @@ describe("CodexAdapterV2 runtime policy", () => {
             assert.equal(params.effort, reasoningEffort);
             // Some Responses providers reject `detailed`; `auto` is the most detailed a model supports.
             assert.equal(params.summary, "auto");
-            assert.equal(params.additionalContext !== undefined, hasT3Mcp === true);
+            assert.equal(params.additionalContext !== undefined, hasAhrenaMcp === true);
           }
         }
       }),
@@ -247,7 +247,7 @@ describe("CodexAdapterV2 runtime policy", () => {
           codexInput: [{ type: "text", text: "test" }],
           runtimePolicy: { runtimeMode, interactionMode: "default", cwd: "/work/app", workspace },
           modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
-          hasT3Mcp: false,
+          hasAhrenaMcp: false,
         });
 
       const autoAcceptEdits = yield* build("auto-accept-edits");
@@ -257,10 +257,12 @@ describe("CodexAdapterV2 runtime policy", () => {
       });
       assert.deepEqual((yield* build("approval-required")).sandboxPolicy, { type: "readOnly" });
       assert.deepEqual((yield* build("full-access")).sandboxPolicy, { type: "dangerFullAccess" });
-      // The folder list reaches the model without T3 Code's MCP tools.
-      assert.deepEqual(Object.keys(autoAcceptEdits.additionalContext ?? {}), ["t3_code_workspace"]);
+      // The folder list reaches the model without Ahrena Code's MCP tools.
+      assert.deepEqual(Object.keys(autoAcceptEdits.additionalContext ?? {}), [
+        "ahrena_code_workspace",
+      ]);
       assert.include(
-        autoAcceptEdits.additionalContext?.["t3_code_workspace"]?.value,
+        autoAcceptEdits.additionalContext?.["ahrena_code_workspace"]?.value,
         "- api (Git repository): /work/api",
       );
     }),
@@ -286,14 +288,14 @@ describe("CodexAdapterV2 runtime policy", () => {
         codexInput: [{ type: "text", text: "what's on my list?" }],
         runtimePolicy: policy,
         modelSelection,
-        hasT3Mcp: true,
+        hasAhrenaMcp: true,
         appContext,
       });
       assert.deepEqual(withT3.additionalContext?.["mcp_app_todos_list_todos_item-1"], {
         kind: "untrusted",
         value: "Filtered to overdue",
       });
-      assert.isDefined(withT3.additionalContext?.["t3_code_runtime"]);
+      assert.isDefined(withT3.additionalContext?.["ahrena_code_runtime"]);
     }),
   );
 });
@@ -703,7 +705,7 @@ function codexReplayPreamble(input: {
       frame: {
         id: 1,
         result: {
-          userAgent: "T3 Code/0.156.1",
+          userAgent: "Ahrena Code/0.156.1",
           codexHome: "/tmp/codex-home",
           platformFamily: "unix",
           platformOs: "macos",
@@ -1236,7 +1238,8 @@ describe("CodexAdapterV2 session initialize", () => {
               frame: {
                 id: 1,
                 result: {
-                  userAgent: "T3 Code/0.144.3 (Mac OS 15.5.0; x86_64) unknown (T3 Code; 0.1.5)",
+                  userAgent:
+                    "Ahrena Code/0.144.3 (Mac OS 15.5.0; x86_64) unknown (Ahrena Code; 0.1.5)",
                   codexHome: "/tmp/codex-home",
                   platformFamily: "unix",
                   platformOs: "macos",
@@ -1260,7 +1263,7 @@ describe("CodexAdapterV2 session initialize", () => {
       assert.instanceOf(failure.cause, ProviderSetupError);
       assert.equal(
         failure.cause.message,
-        "Codex 0.144.3 does not work with this T3 Code release. Update Codex to >=0.159.0, then retry.",
+        "Codex 0.144.3 does not work with this Ahrena Code release. Update Codex to >=0.159.0, then retry.",
       );
     }).pipe(
       Effect.scoped,
@@ -1314,7 +1317,7 @@ describe("CodexAdapterV2 session initialize", () => {
   const requestWritten: CodexReplay.CodexAppServerReplayEntry = {
     type: "emit_inbound",
     label: "request-written",
-    frame: { method: "t3/test/requestWritten", params: {} },
+    frame: { method: "ahrena-code/test/requestWritten", params: {} },
   };
   const awaitRequestWritten =
     (written: Deferred.Deferred<void>) =>
@@ -1658,12 +1661,12 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     });
 
   it.effect.each([
-    { serverName: "t3-code", asked: true, expected: { own: true } },
-    // A server T3 Code did not register, or a request T3 Code did not make: named as ever.
+    { serverName: "ahrena-code", asked: true, expected: { own: true } },
+    // A server Ahrena Code did not register, or a request Ahrena Code did not make: named as ever.
     { serverName: "deploys", asked: true, expected: { own: false } },
-    { serverName: "t3-code", asked: false, expected: { own: false } },
+    { serverName: "ahrena-code", asked: false, expected: { own: false } },
   ] as const)(
-    "shows an approval from $serverName (asked by T3 Code: $asked) as T3 Code's own: $expected.own",
+    "shows an approval from $serverName (asked by Ahrena Code: $asked) as Ahrena Code's own: $expected.own",
     ({ serverName, asked, expected }) =>
       Effect.gen(function* () {
         const nativeThreadId = "own-approval-thread";
@@ -1761,8 +1764,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           decision: "accept",
         });
         yield* harness.firstTerminal;
-        // What the person answered in the app stays with the request T3 Code made, and with
-        // no other: a request under T3's server name that T3 Code did not make gets none.
+        // What the person answered in the app stays with the request Ahrena Code made, and with
+        // no other: a request under T3's server name that Ahrena Code did not make gets none.
         if (ownAsked !== undefined) {
           const kept = yield* sessions.takeApprovalRequest(harness.threadId, ownAsked);
           if (expected.own) assert.deepInclude(kept, { approved: true });
@@ -1782,7 +1785,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
   );
 
   it.effect.each(["default"] as const)(
-    "shows what T3 Code's own tool asks to the person in a Full access turn (%s mode)",
+    "shows what Ahrena Code's own tool asks to the person in a Full access turn (%s mode)",
     (interactionMode) =>
       Effect.gen(function* () {
         const nativeThreadId = "own-approval-full-access-thread";
@@ -1804,7 +1807,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                   params: {
                     threadId: nativeThreadId,
                     turnId: nativeTurnId,
-                    serverName: "t3-code",
+                    serverName: "ahrena-code",
                     mode: "form",
                     message,
                     requestedSchema: { type: "object", properties: {} },
@@ -1834,7 +1837,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           message,
           pushHooks,
         });
-        // Another call's request, answered while this one waits, leaves this one T3 Code's own.
+        // Another call's request, answered while this one waits, leaves this one Ahrena Code's own.
         const answered = yield* sessions.recordApprovalRequest(harness.threadId, {
           message: "Push docs and run this repository's hook file .husky/pre-push?",
         });
@@ -1857,7 +1860,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         const request = yield* Effect.raceFirst(
           Queue.take(pending),
           harness.firstTerminal.pipe(
-            Effect.andThen(Effect.die("T3 Code's own request was answered without the person")),
+            Effect.andThen(Effect.die("Ahrena Code's own request was answered without the person")),
           ),
         );
         const card = harness.events.findLast(
@@ -2785,20 +2788,20 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             "features.concurrent_reasoning_summaries": true,
             "shell_environment_policy.set.T3CODE_THREAD_ID": `thread-${scenario}`,
             "mcp_servers.envprobe.env.T3CODE_THREAD_ID": `thread-${scenario}`,
-            "mcp_servers.t3-code": {
+            "mcp_servers.ahrena-code": {
               url: "http://127.0.0.1:43123/mcp",
               tool_timeout_sec: 3_900,
               http_headers: { Authorization: "Bearer secret-codex-token" },
-              disabled_tools: ["t3_thread_wait", "delegate_task"],
+              disabled_tools: ["ahrena_thread_wait", "delegate_task"],
             },
-            "mcp_servers.t3-code-direct": {
+            "mcp_servers.ahrena-code-direct": {
               url: "http://127.0.0.1:43123/mcp",
               tool_timeout_sec: 3_900,
               http_headers: {
                 Authorization: "Bearer secret-codex-token",
                 "t3-direct-tools": "1",
               },
-              enabled_tools: ["t3_thread_wait", "delegate_task"],
+              enabled_tools: ["ahrena_thread_wait", "delegate_task"],
               omit_tools_from: ["code_mode", "deferred"],
             },
           },
@@ -2893,7 +2896,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           }),
       );
       const config = requests[0]?.config ?? {};
-      // One key per server, so launch-argument servers survive like with t3-code.
+      // One key per server, so launch-argument servers survive like with ahrena-code.
       assert.deepEqual(config["mcp_servers.linear"], {
         url: "https://mcp.linear.app/mcp",
         http_headers: { Authorization: "Bearer lin" },
@@ -3996,11 +3999,11 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         codexInput: [{ type: "text", text: "work" }],
         runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
         modelSelection,
-        hasT3Mcp: true,
+        hasAhrenaMcp: true,
         cyberAccess: { defaultProgram: "daybreakBlue" },
       });
       assert.include(
-        params.additionalContext?.t3_code_orchestration_01?.value ?? "",
+        params.additionalContext?.ahrena_code_orchestration_01?.value ?? "",
         "delegate_task",
       );
       const entries = codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: "work" });
@@ -4147,7 +4150,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         codexInput: [{ type: "text", text: "work" }],
         runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
         modelSelection: CODEX_TEST_MODEL_SELECTION,
-        hasT3Mcp: true,
+        hasAhrenaMcp: true,
       });
       const entries = codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: "work" }).map(
         (entry) =>
@@ -4157,7 +4160,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                 frame: {
                   id: 1,
                   result: {
-                    userAgent: "T3 Code/0.171.0",
+                    userAgent: "Ahrena Code/0.171.0",
                     codexHome: "/tmp/codex-home",
                     platformFamily: "unix",
                     platformOs: "macos",
@@ -4362,7 +4365,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                   item: {
                     type: itemType,
                     id,
-                    ...(itemType === "webSearch" ? { query: "T3 Code", action: null } : {}),
+                    ...(itemType === "webSearch" ? { query: "Ahrena Code", action: null } : {}),
                   },
                   ...timestamps,
                 },
@@ -4449,7 +4452,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         assert.equal(unfinished[0]?.id, unfinished[1]?.id);
         assert.deepEqual(unfinished[1]?.startedAt, DateTime.makeUnsafe(1782622443000));
         if (unfinished[1]?.type === "web_search") {
-          assert.deepEqual(unfinished[1].patterns, ["T3 Code"]);
+          assert.deepEqual(unfinished[1].patterns, ["Ahrena Code"]);
           assert.deepEqual(
             harness.events.flatMap((event) =>
               event.type === "node.updated" &&
@@ -9904,8 +9907,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             item: {
               type: "mcpToolCall",
               id: COMPLETED_WAIT_ITEM,
-              server: "t3-code",
-              tool: "t3_thread_wait",
+              server: "ahrena-code",
+              tool: "ahrena_thread_wait",
               status: "inProgress",
               arguments: { threadId: "thread:completed-wait", timeoutMs: 30000 },
             },
@@ -9924,8 +9927,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             item: {
               type: "mcpToolCall",
               id: COMPLETED_WAIT_ITEM,
-              server: "t3-code",
-              tool: "t3_thread_wait",
+              server: "ahrena-code",
+              tool: "ahrena_thread_wait",
               status: "completed",
               arguments: { threadId: "thread:completed-wait", timeoutMs: 30000 },
               result: { content: [{ type: "text", text: "idle" }] },
@@ -9945,8 +9948,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             item: {
               type: "mcpToolCall",
               id: ORPHAN_WAIT_ITEM,
-              server: "t3-code",
-              tool: "t3_thread_wait",
+              server: "ahrena-code",
+              tool: "ahrena_thread_wait",
               status: "inProgress",
               arguments: {
                 threadId:
@@ -11833,7 +11836,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               codexInput: [{ type: "text", text }],
               runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
               modelSelection: CODEX_TEST_MODEL_SELECTION,
-              hasT3Mcp: true,
+              hasAhrenaMcp: true,
             }),
             (params): CodexReplay.CodexAppServerReplayEntry => ({
               type: "expect_outbound",
@@ -12733,7 +12736,7 @@ it.effect("binds an Ahrena role to Codex turns with bounded application context"
         cwd: "/workspace",
       },
       modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
-      hasT3Mcp: true,
+      hasAhrenaMcp: true,
       frameworkInstructions: role,
     });
     const entries = Object.entries(params.additionalContext ?? {}).filter(([key]) =>
@@ -12760,7 +12763,7 @@ it.effect("binds an Ahrena role to Codex turns with bounded application context"
         cwd: "/workspace",
       },
       modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
-      hasT3Mcp: true,
+      hasAhrenaMcp: true,
       frameworkInstructions: "Previous Ahrena role selections no longer apply.",
       frameworkRole: false,
     });

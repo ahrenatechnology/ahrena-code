@@ -71,7 +71,7 @@ function recoveryHint(error: RelayProtectedError): string {
     case "RelayEnvironmentLinkLimitExceededError":
       return "Unlink an unused environment in Ahrena Code Connect, then restart Ahrena Code on this machine.";
     case "RelayAuthInvalidError":
-      return "Run `t3 connect login` to check this machine's authorization. If the stored credential was revoked, sign out with `t3 connect logout`, then run `t3 connect` again. Restart Ahrena Code after signing in.";
+      return "Run `ahrena connect login` to check this machine's authorization. If the stored credential was revoked, sign out with `ahrena connect logout`, then run `ahrena connect` again. Restart Ahrena Code after signing in.";
     case "RelayEnvironmentLinkProofInvalidError":
       if (error.reason === "environment_key_mismatch") {
         return "Ahrena Code Connect already has this environment linked with a different key. Unlink it in Ahrena Code Connect, then restart Ahrena Code on this machine.";

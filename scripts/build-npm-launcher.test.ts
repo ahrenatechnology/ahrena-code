@@ -131,9 +131,12 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
         const manifest = yield* decodeManifest(
           yield* fs.readFileString(path.join(output.packageDir, "package.json")),
         );
-        assert.equal(manifest.name, "t3");
+        assert.equal(manifest.name, "ahrena-code");
         assert.equal(manifest.version, VERSION);
-        assert.deepStrictEqual(manifest.bin, { t3: "./bin/t3.mjs" });
+        assert.deepStrictEqual(manifest.bin, {
+          ahrena: "./bin/ahrena.mjs",
+          t3: "./bin/ahrena.mjs",
+        });
         assert.isUndefined(manifest.dependencies);
         assert.isUndefined(manifest.optionalDependencies);
         assert.isAbove(npmReleaseDatabaseMigration(manifest) ?? 0, 0);
@@ -157,7 +160,7 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
           T3CODE_TEST_CALLS: path.join(root, "calls"),
           T3CODE_RELEASE_BASE_URL: release.baseUrl,
         };
-        const launcher = path.join(packageDir, "bin/t3.mjs");
+        const launcher = path.join(packageDir, "bin/ahrena.mjs");
         const first = yield* run(process.execPath, [launcher, "serve", "a b"], {
           cwd: root,
           env,
@@ -180,7 +183,15 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
         );
 
         const requestsAfterFirst = release.requests.length;
-        const second = yield* run(process.execPath, [launcher, "--version"], { cwd: root, env });
+        const second = yield* run(process.execPath, [launcher, "--version"], {
+          cwd: root,
+          env: {
+            ...env,
+            AHRENA_CODE_HOME: home,
+            T3CODE_HOME: path.join(root, "ignored-legacy-home"),
+          },
+        });
+        assert.isFalse(yield* fs.exists(path.join(root, "ignored-legacy-home")));
         assert.equal(second.exitCode, 0);
         assert.equal(release.requests.length, requestsAfterFirst);
         assert.deepStrictEqual(

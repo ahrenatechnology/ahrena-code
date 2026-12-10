@@ -30,6 +30,7 @@ import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
 import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
 import { isServerOwnershipHeld } from "../serverOwnership.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
+import { withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
 
 const modeFlag = Flag.Literals("mode", ServerConfig.RuntimeMode.literals).pipe(
   Flag.withDescription("Runtime mode. `desktop` keeps loopback defaults unless overridden."),
@@ -95,53 +96,70 @@ const lanFlag = Flag.Boolean("lan").pipe(
   Flag.optional,
 );
 
-export const traceFileConfig = Config.String("T3CODE_TRACE_FILE").pipe(
-  Config.option,
-  Config.map(Option.getOrUndefined),
-);
-export const traceMaxFilesConfig = Config.Int("T3CODE_TRACE_MAX_FILES").pipe(
-  Config.withDefault(10),
-);
+export const traceFileConfig = withLegacyBrandConfig(Config.String("AHRENA_CODE_TRACE_FILE"), () =>
+  Config.String("T3CODE_TRACE_FILE"),
+).pipe(Config.option, Config.map(Option.getOrUndefined));
+export const traceMaxFilesConfig = withLegacyBrandConfig(
+  Config.Int("AHRENA_CODE_TRACE_MAX_FILES"),
+  () => Config.Int("T3CODE_TRACE_MAX_FILES"),
+).pipe(Config.withDefault(10));
 
 const EnvServerConfig = Config.all({
-  logLevel: Config.LogLevel("T3CODE_LOG_LEVEL").pipe(Config.withDefault("Info")),
-  traceMinLevel: Config.LogLevel("T3CODE_TRACE_MIN_LEVEL").pipe(Config.withDefault("Info")),
-  traceTimingEnabled: Config.Boolean("T3CODE_TRACE_TIMING_ENABLED").pipe(Config.withDefault(true)),
+  logLevel: withLegacyBrandConfig(Config.LogLevel("AHRENA_CODE_LOG_LEVEL"), () =>
+    Config.LogLevel("T3CODE_LOG_LEVEL"),
+  ).pipe(Config.withDefault("Info")),
+  traceMinLevel: withLegacyBrandConfig(Config.LogLevel("AHRENA_CODE_TRACE_MIN_LEVEL"), () =>
+    Config.LogLevel("T3CODE_TRACE_MIN_LEVEL"),
+  ).pipe(Config.withDefault("Info")),
+  traceTimingEnabled: withLegacyBrandConfig(
+    Config.Boolean("AHRENA_CODE_TRACE_TIMING_ENABLED"),
+    () => Config.Boolean("T3CODE_TRACE_TIMING_ENABLED"),
+  ).pipe(Config.withDefault(true)),
   traceFile: traceFileConfig,
-  traceMaxBytes: Config.Int("T3CODE_TRACE_MAX_BYTES").pipe(Config.withDefault(10 * 1024 * 1024)),
+  traceMaxBytes: withLegacyBrandConfig(Config.Int("AHRENA_CODE_TRACE_MAX_BYTES"), () =>
+    Config.Int("T3CODE_TRACE_MAX_BYTES"),
+  ).pipe(Config.withDefault(10 * 1024 * 1024)),
   traceMaxFiles: traceMaxFilesConfig,
-  traceBatchWindowMs: Config.Int("T3CODE_TRACE_BATCH_WINDOW_MS").pipe(Config.withDefault(1_000)),
-  otlpTracesUrl: Config.String("T3CODE_OTLP_TRACES_URL").pipe(
-    Config.option,
-    Config.map(Option.getOrUndefined),
-  ),
-  otlpMetricsUrl: Config.String("T3CODE_OTLP_METRICS_URL").pipe(
-    Config.option,
-    Config.map(Option.getOrUndefined),
-  ),
-  otlpLogsUrl: Config.String("T3CODE_OTLP_LOGS_URL").pipe(
-    Config.option,
-    Config.map(Option.getOrUndefined),
-  ),
-  otlpExportIntervalMs: Config.Int("T3CODE_OTLP_EXPORT_INTERVAL_MS").pipe(
-    Config.withDefault(10_000),
-  ),
-  otlpHeaders: Config.schema(OtlpHeadersFromString, "T3CODE_OTLP_HEADERS").pipe(
-    Config.option,
-    Config.map(Option.getOrUndefined),
-  ),
-  otlpProtocol: Config.schema(OtlpProtocol, "T3CODE_OTLP_PROTOCOL").pipe(
-    Config.withDefault("http/json"),
-  ),
-  mode: Config.schema(ServerConfig.RuntimeMode, "T3CODE_MODE").pipe(
-    Config.option,
-    Config.map(Option.getOrUndefined),
-  ),
-  port: Config.Port("T3CODE_PORT").pipe(Config.option, Config.map(Option.getOrUndefined)),
-  host: Config.String("T3CODE_HOST").pipe(Config.option, Config.map(Option.getOrUndefined)),
-  t3Home: Config.String("T3CODE_HOME").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  traceBatchWindowMs: withLegacyBrandConfig(Config.Int("AHRENA_CODE_TRACE_BATCH_WINDOW_MS"), () =>
+    Config.Int("T3CODE_TRACE_BATCH_WINDOW_MS"),
+  ).pipe(Config.withDefault(1_000)),
+  otlpTracesUrl: withLegacyBrandConfig(Config.String("AHRENA_CODE_OTLP_TRACES_URL"), () =>
+    Config.String("T3CODE_OTLP_TRACES_URL"),
+  ).pipe(Config.option, Config.map(Option.getOrUndefined)),
+  otlpMetricsUrl: withLegacyBrandConfig(Config.String("AHRENA_CODE_OTLP_METRICS_URL"), () =>
+    Config.String("T3CODE_OTLP_METRICS_URL"),
+  ).pipe(Config.option, Config.map(Option.getOrUndefined)),
+  otlpLogsUrl: withLegacyBrandConfig(Config.String("AHRENA_CODE_OTLP_LOGS_URL"), () =>
+    Config.String("T3CODE_OTLP_LOGS_URL"),
+  ).pipe(Config.option, Config.map(Option.getOrUndefined)),
+  otlpExportIntervalMs: withLegacyBrandConfig(
+    Config.Int("AHRENA_CODE_OTLP_EXPORT_INTERVAL_MS"),
+    () => Config.Int("T3CODE_OTLP_EXPORT_INTERVAL_MS"),
+  ).pipe(Config.withDefault(10_000)),
+  otlpHeaders: withLegacyBrandConfig(
+    Config.schema(OtlpHeadersFromString, "AHRENA_CODE_OTLP_HEADERS"),
+    () => Config.schema(OtlpHeadersFromString, "T3CODE_OTLP_HEADERS"),
+  ).pipe(Config.option, Config.map(Option.getOrUndefined)),
+  otlpProtocol: withLegacyBrandConfig(
+    Config.schema(OtlpProtocol, "AHRENA_CODE_OTLP_PROTOCOL"),
+    () => Config.schema(OtlpProtocol, "T3CODE_OTLP_PROTOCOL"),
+  ).pipe(Config.withDefault("http/json")),
+  mode: withLegacyBrandConfig(Config.schema(ServerConfig.RuntimeMode, "AHRENA_CODE_MODE"), () =>
+    Config.schema(ServerConfig.RuntimeMode, "T3CODE_MODE"),
+  ).pipe(Config.option, Config.map(Option.getOrUndefined)),
+  port: withLegacyBrandConfig(Config.Port("AHRENA_CODE_PORT"), () =>
+    Config.Port("T3CODE_PORT"),
+  ).pipe(Config.option, Config.map(Option.getOrUndefined)),
+  host: withLegacyBrandConfig(Config.String("AHRENA_CODE_HOST"), () =>
+    Config.String("T3CODE_HOST"),
+  ).pipe(Config.option, Config.map(Option.getOrUndefined)),
+  t3Home: withLegacyBrandConfig(Config.String("AHRENA_CODE_HOME"), () =>
+    Config.String("T3CODE_HOME"),
+  ).pipe(Config.option, Config.map(Option.getOrUndefined)),
   devUrl: Config.URL("VITE_DEV_SERVER_URL").pipe(Config.option, Config.map(Option.getOrUndefined)),
-  devAllowedOrigins: Config.String("T3CODE_DEV_ALLOWED_ORIGINS").pipe(
+  devAllowedOrigins: withLegacyBrandConfig(Config.String("AHRENA_CODE_DEV_ALLOWED_ORIGINS"), () =>
+    Config.String("T3CODE_DEV_ALLOWED_ORIGINS"),
+  ).pipe(
     Config.withDefault(""),
     Config.map((value) =>
       value
@@ -150,34 +168,34 @@ const EnvServerConfig = Config.all({
         .filter((entry) => entry.length > 0),
     ),
   ),
-  noBrowser: Config.Boolean("T3CODE_NO_BROWSER").pipe(
-    Config.option,
-    Config.map(Option.getOrUndefined),
-  ),
-  bootstrapFd: Config.Int("T3CODE_BOOTSTRAP_FD").pipe(
-    Config.option,
-    Config.map(Option.getOrUndefined),
-  ),
-  autoBootstrapProjectFromCwd: Config.Boolean("T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD").pipe(
-    Config.option,
-    Config.map(Option.getOrUndefined),
-  ),
-  logWebSocketEvents: Config.Boolean("T3CODE_LOG_WS_EVENTS").pipe(
-    Config.option,
-    Config.map(Option.getOrUndefined),
-  ),
-  tailscaleServeEnabled: Config.Boolean("T3CODE_TAILSCALE_SERVE").pipe(
-    Config.option,
-    Config.map(Option.getOrUndefined),
-  ),
-  tailscaleServePort: Config.Port("T3CODE_TAILSCALE_SERVE_PORT").pipe(
-    Config.option,
-    Config.map(Option.getOrUndefined),
-  ),
-  lan: Config.Boolean("T3CODE_LAN").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  noBrowser: withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_NO_BROWSER"), () =>
+    Config.Boolean("T3CODE_NO_BROWSER"),
+  ).pipe(Config.option, Config.map(Option.getOrUndefined)),
+  bootstrapFd: withLegacyBrandConfig(Config.Int("AHRENA_CODE_BOOTSTRAP_FD"), () =>
+    Config.Int("T3CODE_BOOTSTRAP_FD"),
+  ).pipe(Config.option, Config.map(Option.getOrUndefined)),
+  autoBootstrapProjectFromCwd: withLegacyBrandConfig(
+    Config.Boolean("AHRENA_CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD"),
+    () => Config.Boolean("T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD"),
+  ).pipe(Config.option, Config.map(Option.getOrUndefined)),
+  logWebSocketEvents: withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_LOG_WS_EVENTS"), () =>
+    Config.Boolean("T3CODE_LOG_WS_EVENTS"),
+  ).pipe(Config.option, Config.map(Option.getOrUndefined)),
+  tailscaleServeEnabled: withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_TAILSCALE_SERVE"), () =>
+    Config.Boolean("T3CODE_TAILSCALE_SERVE"),
+  ).pipe(Config.option, Config.map(Option.getOrUndefined)),
+  tailscaleServePort: withLegacyBrandConfig(Config.Port("AHRENA_CODE_TAILSCALE_SERVE_PORT"), () =>
+    Config.Port("T3CODE_TAILSCALE_SERVE_PORT"),
+  ).pipe(Config.option, Config.map(Option.getOrUndefined)),
+  lan: withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_LAN"), () =>
+    Config.Boolean("T3CODE_LAN"),
+  ).pipe(Config.option, Config.map(Option.getOrUndefined)),
 });
 
-const DevAuthTokenConfig = Config.Redacted("T3CODE_DEV_AUTH_TOKEN").pipe(
+const DevAuthTokenConfig = withLegacyBrandConfig(
+  Config.Redacted("AHRENA_CODE_DEV_AUTH_TOKEN"),
+  () => Config.Redacted("T3CODE_DEV_AUTH_TOKEN"),
+).pipe(
   Config.map((token) => Redacted.make(Redacted.value(token).trim())),
   Config.mapEffect((token) =>
     Redacted.value(token).length === 0 || Redacted.value(token).length >= 32
@@ -335,7 +353,10 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   ).pipe(Option.filter((value) => value.trim().length > 0));
   const baseDir = yield* resolveBaseDir(
     Option.getOrUndefined(
-      resolveOptionPrecedence(explicitBaseDir, Option.fromUndefinedOr(bootstrap?.t3Home)),
+      resolveOptionPrecedence(
+        explicitBaseDir,
+        Option.fromUndefinedOr(bootstrap?.ahrenaHome ?? bootstrap?.t3Home),
+      ),
     ),
   );
   const rawCwd = Option.isSome(normalizedFlags.cwd)
@@ -359,7 +380,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
       (runtime.value.ownerId === undefined ||
         isServerOwnershipHeld(derivedPaths.serverRuntimeStatePath))
     ) {
-      // Bare `t3 pair` prefers a linked worktree's `.t3`, so always name this home.
+      // Bare `ahrena pair` prefers a linked worktree's `.t3`, so always name this home.
       const { command: pairCommand } = yield* resolveHostCliCommand("pair", [
         "--base-dir",
         baseDir,
@@ -445,7 +466,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     }),
   );
   // Private networks only, so clients learn a LAN address and prefer it over
-  // Ahrena Code Connect. `t3 service install` writes T3CODE_LAN=false for a new
+  // Ahrena Code Connect. `ahrena service install` writes T3CODE_LAN=false for a new
   // service; one installed before T3CODE_LAN existed keeps listening.
   const lan = resolveOptionPrecedence(normalizedFlags.lan, Option.fromUndefinedOr(env.lan));
   const privateNetworkOnly =

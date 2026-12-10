@@ -6,6 +6,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
 
 interface ResolveServerEnvironmentLabelInput {
   readonly cwdBaseName: string;
@@ -194,7 +195,9 @@ const isWsl = Effect.fn("isWsl")(function* () {
 });
 
 // Names this environment instead of the machine, e.g. for staged demos and scenario captures.
-const labelOverride = Config.String("T3CODE_ENVIRONMENT_LABEL").pipe(
+const labelOverride = withLegacyBrandConfig(Config.String("AHRENA_CODE_ENVIRONMENT_LABEL"), () =>
+  Config.String("T3CODE_ENVIRONMENT_LABEL"),
+).pipe(
   Config.option,
   Config.map(Option.flatMap((label) => Option.fromNullishOr(normalizeLabel(label)))),
 );

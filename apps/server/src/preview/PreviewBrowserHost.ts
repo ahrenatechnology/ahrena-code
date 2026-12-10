@@ -4,6 +4,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
 
 export const SETUP_SUBCOMMAND = "browser setup";
 
@@ -12,14 +13,14 @@ export const NO_SANDBOX_SIGNATURE = "No usable sandbox";
 const ROOT_SANDBOX_SIGNATURE = "Running as root without --no-sandbox";
 
 export const sandboxDisabled = (env: Readonly<Record<string, string | undefined>>) =>
-  env.T3CODE_SERVER_BROWSER_SANDBOX === "0";
+  brandEnvironmentValue(env, "AHRENA_CODE_SERVER_BROWSER_SANDBOX") === "0";
 
 /** Set on Ubuntu 23.10+: unprivileged user namespaces need an AppArmor profile. */
 const USERNS_RESTRICTION = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
 export const APPARMOR_PROFILE_PATH = "/etc/apparmor.d/t3-chrome-headless-shell";
 
 /** Match Ubuntu's Chrome profile; unconfined adds nothing beyond userns. */
-export const APPARMOR_PROFILE = `# Written by \`t3 browser setup\`: lets Ahrena Code's headless browser use Chrome's sandbox.
+export const APPARMOR_PROFILE = `# Written by \`ahrena browser setup\`: lets Ahrena Code's headless browser use Chrome's sandbox.
 abi <abi/4.0>,
 include <tunables/global>
 
@@ -75,7 +76,7 @@ export class PreviewBrowserRootError extends Schema.TaggedError<PreviewBrowserRo
   {},
 ) {
   override get message(): string {
-    return "Ahrena Code server is running as root; Chrome's sandbox cannot start. Run Ahrena Code as a nonroot user. Otherwise set `T3CODE_SERVER_BROWSER_SANDBOX=0` in the Ahrena Code server's environment and restart the server; this disables Chrome's sandbox. Manual: `T3CODE_SERVER_BROWSER_SANDBOX=0 t3 serve`. Systemd: add `Environment=T3CODE_SERVER_BROWSER_SANDBOX=0` under `[Service]`, reload systemd, then restart the service. `t3 browser setup` cannot fix root sandboxing.";
+    return "Ahrena Code server is running as root; Chrome's sandbox cannot start. Run Ahrena Code as a nonroot user. Otherwise set `T3CODE_SERVER_BROWSER_SANDBOX=0` in the Ahrena Code server's environment and restart the server; this disables Chrome's sandbox. Manual: `T3CODE_SERVER_BROWSER_SANDBOX=0 t3 serve`. Systemd: add `Environment=T3CODE_SERVER_BROWSER_SANDBOX=0` under `[Service]`, reload systemd, then restart the service. `ahrena browser setup` cannot fix root sandboxing.";
   }
 }
 

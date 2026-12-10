@@ -605,6 +605,32 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
           }),
         );
 
+      expect(
+        yield* resolveHost({
+          connected: false,
+          env: { AHRENA_CODE_HOST: "127.0.0.2", T3CODE_HOST: "127.0.0.3" },
+        }),
+      ).toEqual({
+        host: "127.0.0.2",
+        privateNetworkOnly: undefined,
+      });
+      expect(
+        yield* resolveHost({
+          connected: false,
+          env: { AHRENA_CODE_LAN: "false", T3CODE_LAN: "true" },
+        }),
+      ).toEqual({
+        host: undefined,
+        privateNetworkOnly: undefined,
+      });
+      expect(
+        (yield* Effect.result(
+          resolveHost({
+            connected: false,
+            env: { AHRENA_CODE_LAN: "invalid", T3CODE_LAN: "true" },
+          }),
+        ))._tag,
+      ).toBe("Failure");
       // A service installed before T3CODE_LAN existed.
       expect(yield* resolveHost({ connected: true })).toEqual({
         host: "0.0.0.0",
@@ -624,7 +650,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         privateNetworkOnly: true,
       });
       // Without the launcher's IPC channel the context was inherited, e.g. by
-      // `t3 serve` started from an agent inside the service.
+      // `ahrena serve` started from an agent inside the service.
       expect(yield* resolveHost({ connected: false })).toEqual({
         host: undefined,
         privateNetworkOnly: undefined,

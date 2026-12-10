@@ -363,7 +363,7 @@ function formatAlertBox(text: string): string {
 }
 
 /**
- * Waits for the server that `t3 connect` just started to prove other devices
+ * Waits for the server that `ahrena connect` just started to prove other devices
  * can reach it, so a broken tunnel fails setup instead of looking green.
  */
 export const waitForReachability = Effect.fn("cloud.cli.wait_for_reachability")(function* () {
@@ -383,7 +383,7 @@ export const waitForReachability = Effect.fn("cloud.cli.wait_for_reachability")(
   yield* Console.error(
     formatAlertBox(
       last === null
-        ? "✕ Could not check Ahrena Code Connect\n  The Ahrena Code server on this machine did not answer.\n  Fix: run `t3 service status`, then `t3 connect status`."
+        ? "✕ Could not check Ahrena Code Connect\n  The Ahrena Code server on this machine did not answer.\n  Fix: run `ahrena service status`, then `ahrena connect status`."
         : formatReachabilityFailure(last),
     ),
   );
@@ -476,11 +476,11 @@ const reportCloudDisconnectResults = Effect.fn("cloud.cli.report_disconnect_resu
       yield* Console.warn(
         input.clearAuthorization
           ? "Could not revoke the relay-side environment record before signing out.\nThe stored CLI authorization was still removed locally."
-          : "Could not revoke the relay-side environment record yet.\nRun `t3 connect unlink` again when the relay is reachable, or deregister it from the Ahrena Code Connect page of your Ahrena Code account.",
+          : "Could not revoke the relay-side environment record yet.\nRun `ahrena connect unlink` again when the relay is reachable, or deregister it from the Ahrena Code Connect page of your Ahrena Code account.",
       );
     } else if (input.relayResult.value.status === "not-authenticated") {
       yield* Console.warn(
-        "The relay-side environment record was not revoked.\nDeregister it from the Ahrena Code Connect page of your Ahrena Code account, or run `t3 connect login` and retry.",
+        "The relay-side environment record was not revoked.\nDeregister it from the Ahrena Code Connect page of your Ahrena Code account, or run `ahrena connect login` and retry.",
       );
     } else if (input.relayResult.value.status === "revoked") {
       yield* Console.log("Revoked the relay-side environment record.");
@@ -521,7 +521,7 @@ export const disconnectCloud = Effect.fn("cloud.cli.disconnect")(function* (opti
 
   if (options.clearAuthorization) {
     yield* Console.log(
-      "Signed out of Ahrena Code Connect locally.\nThe background service is managed separately with `t3 service`.",
+      "Signed out of Ahrena Code Connect locally.\nThe background service is managed separately with `ahrena service`.",
     );
   }
   return liveResult;
@@ -588,7 +588,7 @@ function formatRelayClientReady(version: string): string {
 const linkEnvironmentForConnect = Effect.fn("cloud.cli.link_environment")(function* (options: {
   readonly headless: boolean;
   readonly publishOnly?: boolean;
-  /** For `t3 up`, where the user already chose Ahrena Code Connect: install it quietly, without asking. */
+  /** For `ahrena up`, where the user already chose Ahrena Code Connect: install it quietly, without asking. */
   readonly installRelayClient?: boolean;
 }) {
   const publishOnly = options.publishOnly ?? false;
@@ -837,7 +837,7 @@ const connectLogoutCommand = Command.make("logout", {
   ),
 );
 
-// `t3 connect` itself is `t3 up --connect`, in up.ts.
+// `ahrena connect` itself is `ahrena up --connect`, in up.ts.
 export const connectSubcommands = [
   connectLoginCommand,
   connectLinkCommand,

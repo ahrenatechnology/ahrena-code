@@ -798,7 +798,7 @@ describe("Antigravity served reads", () => {
           update: {
             sessionUpdate: "tool_call",
             toolCallId: "call_t3_send",
-            title: "Run mcp_t3-code_send_to_user",
+            title: "Run mcp_ahrena-code_send_to_user",
             kind: "other",
             status: "in_progress",
             rawInput: { message: "Hello", toolSummary: "Send greeting" },
@@ -808,14 +808,14 @@ describe("Antigravity served reads", () => {
     );
     expect(t3Call.data.rawInput).toEqual({ message: "Hello" });
 
-    const proxiedT3Call = normalizeAntigravityToolCall(
+    const proxiedAhrenaCall = normalizeAntigravityToolCall(
       parseToolUpdate(
         normalizeAntigravitySessionUpdate({
           sessionId: "session-1",
           update: {
             sessionUpdate: "tool_call",
             toolCallId: "call_t3_proxy_send",
-            title: "Run mcp_t3-code_tool_call",
+            title: "Run mcp_ahrena-code_tool_call",
             kind: "other",
             status: "in_progress",
             rawInput: {
@@ -827,12 +827,12 @@ describe("Antigravity served reads", () => {
         }),
       ).toolCall,
     );
-    expect(proxiedT3Call.data.rawInput).toEqual({
+    expect(proxiedAhrenaCall.data.rawInput).toEqual({
       name: "send_to_user",
       arguments: { message: "Hello" },
     });
 
-    const callMcpProxiedT3Call = normalizeAntigravityToolCall(
+    const callMcpProxiedAhrenaCall = normalizeAntigravityToolCall(
       parseToolUpdate(
         normalizeAntigravitySessionUpdate({
           sessionId: "session-1",
@@ -843,7 +843,7 @@ describe("Antigravity served reads", () => {
             kind: "execute",
             status: "in_progress",
             rawInput: {
-              ServerName: "t3-code",
+              ServerName: "ahrena-code",
               ToolName: "tool_call",
               Arguments: {
                 name: "send_to_user",
@@ -855,8 +855,8 @@ describe("Antigravity served reads", () => {
         }),
       ).toolCall,
     );
-    expect(callMcpProxiedT3Call.data.rawInput).toEqual({
-      ServerName: "t3-code",
+    expect(callMcpProxiedAhrenaCall.data.rawInput).toEqual({
+      ServerName: "ahrena-code",
       ToolName: "tool_call",
       Arguments: {
         name: "send_to_user",

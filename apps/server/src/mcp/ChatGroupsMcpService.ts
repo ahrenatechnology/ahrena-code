@@ -24,7 +24,7 @@ export class ChatGroupsMcpService extends Context.Service<
       mutation: Mutation,
     ) => Effect.Effect<typeof ChatGroupListResult.Type, OrchestratorMcpFailure>;
   }
->()("t3/mcp/ChatGroupsMcpService") {}
+>()("ahrena-code/mcp/ChatGroupsMcpService") {}
 const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const threads = yield* ThreadManagementService.ThreadManagementService;

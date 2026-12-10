@@ -324,7 +324,7 @@ const makeLaptop = (
                 call: (scope, tool, environmentId, input) =>
                   peer.call(scope, tool, environmentId, input).pipe(
                     Effect.tap(() =>
-                      tool.name === "t3_thread_import"
+                      tool.name === "ahrena_thread_import"
                         ? Ref.getAndUpdate(lostImportReplies, (count) =>
                             Math.max(0, count - 1),
                           ).pipe(
@@ -737,8 +737,8 @@ it.live("a worktree thread is held to its own task folder's repositories", () =>
       const taskRoot = path.join(root, "task");
       const taskApp = path.join(taskRoot, "app");
       const taskLib = path.join(taskRoot, "lib");
-      yield* git(laptopRepo, ["worktree", "add", "--quiet", "-b", "t3/task", taskApp]);
-      yield* git(laptopLib, ["worktree", "add", "--quiet", "-b", "t3/task", taskLib]);
+      yield* git(laptopRepo, ["worktree", "add", "--quiet", "-b", "ahrena-code/task", taskApp]);
+      yield* git(laptopLib, ["worktree", "add", "--quiet", "-b", "ahrena-code/task", taskLib]);
       const taskFolder: TaskFolder = {
         root: taskRoot,
         projectId: ProjectId.make("project:laptop"),

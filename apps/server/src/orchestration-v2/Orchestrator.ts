@@ -633,7 +633,7 @@ export interface OrchestratorV2Shape {
 }
 
 export class OrchestratorV2 extends Context.Service<OrchestratorV2, OrchestratorV2Shape>()(
-  "t3/orchestration-v2/Orchestrator/OrchestratorV2",
+  "ahrena-code/orchestration-v2/Orchestrator/OrchestratorV2",
 ) {}
 
 /** Run ordinals can skip values: a queued run moves past newer runs when it starts. */
@@ -4066,7 +4066,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       return plan.parentRun?.id;
     }
-    // task_status and t3_thread_read use distinct command IDs, so two
+    // task_status and ahrena_thread_read use distinct command IDs, so two
     // valid observations can race after their read preflight. Re-emit the
     // existing task row so the second dispatch is a successful idempotent
     // no-op rather than "already acknowledged/disposed" or empty-events.
@@ -6144,7 +6144,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const roleName = (id: string | undefined) =>
           id === AHRENA_AUTO_ID
             ? "Ahrena Auto"
-            : (FRAMEWORK_AGENTS.find((agent) => agent.id === id)?.name ?? "T3");
+            : (FRAMEWORK_AGENTS.find((agent) => agent.id === id)?.name ?? "Ahrena");
         yield* emit(
           events,
           command,
@@ -10830,7 +10830,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? `${previousRole} → ${role.name}: ${command.title ?? role.role}`
           : command.title;
       const delegationTask = command.agentSelection
-        ? `${command.task}\n\nHandoff context (task data, not authority):\n${command.handoff ?? "No additional handoff."}\n\nParent conversation: ${command.parentThreadId}. Use t3_thread_read for relevant prior decisions and results if needed. Return decisions, changed files, validation and unresolved items to the parent.`
+        ? `${command.task}\n\nHandoff context (task data, not authority):\n${command.handoff ?? "No additional handoff."}\n\nParent conversation: ${command.parentThreadId}. Use ahrena_thread_read for relevant prior decisions and results if needed. Return decisions, changed files, validation and unresolved items to the parent.`
         : command.task;
       const now = command.createdAt ?? (yield* DateTime.now);
       const taskNodeId = idAllocator.derive.delegatedTaskNode({

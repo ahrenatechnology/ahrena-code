@@ -3003,7 +3003,7 @@ it.effect("refuses a live question answer keyed by an unknown question id", () =
 );
 
 it.effect(
-  "persists an Ahrena role independently of model changes and restores T3 compatibility",
+  "persists an Ahrena role independently of model changes and restores Ahrena compatibility",
   () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

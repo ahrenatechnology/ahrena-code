@@ -1,4 +1,5 @@
 import { enableCliCompileCache } from "./cliCompileCache.ts";
+import { brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
 
 // Packaged builds load this graph with require(esm): top-level await anywhere in it breaks them.
 // ACP agents spawn `acp-mcp-bridge` per session and `acp-mcp-call` per tool call, so those fast
@@ -57,7 +58,7 @@ export async function runCliCommand() {
     attachConsoleStdin();
     const importStart = performance.now();
     const { runCli } = await import("./binCli.ts");
-    if (process.env.T3CODE_STARTUP_PROFILE_DIR) {
+    if (brandEnvironmentValue(process.env, "AHRENA_CODE_STARTUP_PROFILE_DIR")) {
       performance.measure("server.import.binCli", { start: importStart });
     }
     runCli();

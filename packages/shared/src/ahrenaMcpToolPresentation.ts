@@ -1,11 +1,11 @@
-export type T3McpToolLogo = "t3-code";
+export type AhrenaMcpToolLogo = "ahrena-code";
 
-export interface T3McpToolPresentation {
+export interface AhrenaMcpToolPresentation {
   readonly displayName: string;
-  readonly logo: T3McpToolLogo;
+  readonly logo: AhrenaMcpToolLogo;
 }
 
-export type T3McpToolSummaryAction =
+export type AhrenaMcpToolSummaryAction =
   | "capabilities"
   | "delegate"
   | "task-status"
@@ -94,29 +94,30 @@ export type T3McpToolSummaryAction =
   | "html-render"
   | "send-to-user";
 
-export interface T3McpToolDefinition {
+export interface AhrenaMcpToolDefinition {
   readonly displayName: string;
   readonly labels: readonly [action: string, running: string, completed: string, detail: string];
-  readonly icon: "t3-code" | "browser" | "device" | "pull-request";
-  readonly summaryAction: T3McpToolSummaryAction;
+  readonly icon: "ahrena-code" | "browser" | "device" | "pull-request";
+  readonly summaryAction: AhrenaMcpToolSummaryAction;
 }
 
 function tool(
-  labels: T3McpToolDefinition["labels"],
-  summaryAction: T3McpToolSummaryAction,
-  icon: T3McpToolDefinition["icon"] = "t3-code",
+  labels: AhrenaMcpToolDefinition["labels"],
+  summaryAction: AhrenaMcpToolSummaryAction,
+  icon: AhrenaMcpToolDefinition["icon"] = "ahrena-code",
   displayName = `${labels[0]} ${labels[3]}`,
-): T3McpToolDefinition {
+): AhrenaMcpToolDefinition {
   return { displayName, labels, icon, summaryAction };
 }
 
-// Codex registers "t3-code-direct" for Ahrena Code tools kept out of Code Mode.
-const T3_MCP_SERVER_ALIASES = new Set([
-  "t3-code",
-  "t3_code",
+// Codex registers "ahrena-code-direct" for Ahrena Code tools kept out of Code Mode.
+const AHRENA_MCP_SERVER_ALIASES = new Set([
+  "ahrena-code",
+  "ahrena_code",
   "t3code",
-  "t3-code-direct",
-  "t3_code_direct",
+  "ahrenacode",
+  "ahrena-code-direct",
+  "ahrena_code_direct",
 ]);
 
 // `server: null` removes the server, so that call reads as a removal.
@@ -131,7 +132,7 @@ const PULL_REQUEST_SEARCH = tool(
   "pull-request",
 );
 
-const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
+const AHRENA_MCP_TOOLS: Readonly<Record<string, AhrenaMcpToolDefinition>> = {
   link_pull_request: tool(
     ["Link", "Linking", "Linked", "a pull request"],
     "link-pr",
@@ -243,28 +244,37 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   ),
   request_secret: tool(["Ask for", "Asking for", "Asked for", "a secret"], "secret-request"),
   create_threads: tool(["Create", "Creating", "Created", "Ahrena Code threads"], "thread-create"),
-  t3_thread_start: tool(["Start", "Starting", "Started", "a Ahrena Code thread"], "thread-create"),
-  t3_thread_list: tool(["List", "Listing", "Listed", "Ahrena Code threads"], "thread-list"),
-  t3_thread_read: tool(["Read", "Reading", "Read", "a Ahrena Code thread"], "thread-read"),
-  t3_thread_send: tool(["Send", "Sending", "Sent", "to a Ahrena Code thread"], "thread-send"),
-  t3_thread_wait: tool(["Wait", "Waiting", "Waited", "for a Ahrena Code thread"], "thread-wait"),
-  t3_workflow_stop: tool(
+  ahrena_thread_start: tool(
+    ["Start", "Starting", "Started", "a Ahrena Code thread"],
+    "thread-create",
+  ),
+  ahrena_thread_list: tool(["List", "Listing", "Listed", "Ahrena Code threads"], "thread-list"),
+  ahrena_thread_read: tool(["Read", "Reading", "Read", "a Ahrena Code thread"], "thread-read"),
+  ahrena_thread_send: tool(["Send", "Sending", "Sent", "to a Ahrena Code thread"], "thread-send"),
+  ahrena_thread_wait: tool(
+    ["Wait", "Waiting", "Waited", "for a Ahrena Code thread"],
+    "thread-wait",
+  ),
+  ahrena_workflow_stop: tool(
     ["Stop", "Stopping", "Requested a stop for", "a workflow"],
     "workflow-stop",
   ),
-  t3_background_wait: tool(
+  ahrena_background_wait: tool(
     ["Update", "Updating", "Updated", "background waits"],
     "background-wait",
   ),
-  t3_thread_interrupt: tool(
+  ahrena_thread_interrupt: tool(
     ["Interrupt", "Interrupting", "Requested an interrupt of", "a Ahrena Code thread"],
     "thread-interrupt",
   ),
-  t3_worktree_handoff: tool(
+  ahrena_worktree_handoff: tool(
     ["Hand off", "Handing off", "Handed off", "thread to a git worktree"],
     "worktree-handoff",
   ),
-  t3_worktree_status: tool(["Get", "Getting", "Got", "thread worktree status"], "worktree-status"),
+  ahrena_worktree_status: tool(
+    ["Get", "Getting", "Got", "thread worktree status"],
+    "worktree-status",
+  ),
   preview_status: tool(["Get", "Getting", "Got", "preview browser status"], "browser", "browser"),
   preview_open: tool(
     ["Open", "Opening", "Opened", "a page in the preview browser"],
@@ -370,114 +380,150 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     ["Run", "Running", "Requested a run of", "a scheduled task"],
     "schedule-run",
   ),
-  t3_queue: tool(["Manage", "Managing", "Managed", "queued messages"], "queue-edit"),
-  t3_pending_request: tool(
+  ahrena_queue: tool(["Manage", "Managing", "Managed", "queued messages"], "queue-edit"),
+  ahrena_pending_request: tool(
     ["Handle", "Handling", "Handled", "pending questions"],
     "question-respond",
   ),
-  t3_workflow: tool(["Use", "Using", "Used", "workflow runs"], "thread-send"),
-  t3_submit_output: tool(["Submit", "Submitting", "Submitted", "the result"], "thread-send"),
-  t3_queue_list: tool(["List", "Listing", "Listed", "queued messages"], "queue-list"),
-  t3_queue_read: tool(["Read", "Reading", "Read", "a queued message"], "queue-read"),
-  t3_queue_edit: tool(["Edit", "Editing", "Edited", "a queued message"], "queue-edit"),
-  t3_queue_cancel: tool(
+  ahrena_workflow: tool(["Use", "Using", "Used", "workflow runs"], "thread-send"),
+  ahrena_submit_output: tool(["Submit", "Submitting", "Submitted", "the result"], "thread-send"),
+  ahrena_queue_list: tool(["List", "Listing", "Listed", "queued messages"], "queue-list"),
+  ahrena_queue_read: tool(["Read", "Reading", "Read", "a queued message"], "queue-read"),
+  ahrena_queue_edit: tool(["Edit", "Editing", "Edited", "a queued message"], "queue-edit"),
+  ahrena_queue_cancel: tool(
     ["Cancel", "Canceling", "Requested cancellation of", "a queued run"],
     "queue-cancel",
   ),
-  t3_queue_reorder: tool(["Reorder", "Reordering", "Reordered", "a queued run"], "queue-reorder"),
-  t3_queue_promote_to_steer: tool(
+  ahrena_queue_reorder: tool(
+    ["Reorder", "Reordering", "Reordered", "a queued run"],
+    "queue-reorder",
+  ),
+  ahrena_queue_promote_to_steer: tool(
     ["Steer with", "Steering with", "Requested steering with", "a queued message"],
     "queue-steer",
   ),
-  t3_pending_request_list: tool(
+  ahrena_pending_request_list: tool(
     ["List", "Listing", "Listed", "pending questions"],
     "question-list",
   ),
-  t3_pending_request_read: tool(["Read", "Reading", "Read", "pending questions"], "question-read"),
-  t3_pending_request_respond: tool(
+  ahrena_pending_request_read: tool(
+    ["Read", "Reading", "Read", "pending questions"],
+    "question-read",
+  ),
+  ahrena_pending_request_respond: tool(
     ["Answer", "Answering", "Answered", "pending questions"],
     "question-respond",
   ),
-  t3_thread_configuration: tool(
+  ahrena_thread_configuration: tool(
     ["Read", "Reading", "Read", "thread configuration"],
     "thread-configuration",
   ),
-  t3_thread_configure: tool(["Use", "Using", "Used", "thread model settings"], "thread-configure"),
-  t3_thread_transfer: tool(["Use", "Using", "Used", "thread transfers"], "thread-fork"),
-  t3_thread_fork: tool(["Fork", "Forking", "Requested a fork of", "this thread"], "thread-fork"),
-  t3_thread_merge_back: tool(
+  ahrena_thread_configure: tool(
+    ["Use", "Using", "Used", "thread model settings"],
+    "thread-configure",
+  ),
+  ahrena_thread_transfer: tool(["Use", "Using", "Used", "thread transfers"], "thread-fork"),
+  ahrena_thread_fork: tool(
+    ["Fork", "Forking", "Requested a fork of", "this thread"],
+    "thread-fork",
+  ),
+  ahrena_thread_merge_back: tool(
     ["Merge", "Merging", "Requested a merge of", "thread context"],
     "thread-merge",
   ),
-  t3_thread_search: tool(["Search", "Searching", "Searched", "thread content"], "thread-search"),
-  t3_thread_transfers: tool(["Read", "Reading", "Read", "thread transfers"], "thread-transfers"),
-  t3_thread_organize: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
-  t3_thread_update: tool(
+  ahrena_thread_search: tool(
+    ["Search", "Searching", "Searched", "thread content"],
+    "thread-search",
+  ),
+  ahrena_thread_transfers: tool(
+    ["Read", "Reading", "Read", "thread transfers"],
+    "thread-transfers",
+  ),
+  ahrena_thread_organize: tool(
+    ["Organize", "Organizing", "Organized", "a thread"],
+    "thread-organize",
+  ),
+  ahrena_thread_update: tool(
     ["Update", "Updating", "Updated", "Ahrena Code thread metadata"],
     "thread-update",
   ),
-  t3_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
-  t3_preview_list: tool(["List", "Listing", "Listed", "preview tabs"], "browser", "browser"),
-  t3_preview_close: tool(["Close", "Closing", "Closed", "a preview tab"], "browser", "browser"),
-  t3_environment_read: tool(
+  ahrena_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
+  ahrena_preview_list: tool(["List", "Listing", "Listed", "preview tabs"], "browser", "browser"),
+  ahrena_preview_close: tool(["Close", "Closing", "Closed", "a preview tab"], "browser", "browser"),
+  ahrena_environment_read: tool(
     ["Read", "Reading", "Read", "environment preferences"],
     "environment-read",
   ),
-  t3_thread_handoff: tool(
+  ahrena_thread_handoff: tool(
     ["Ask", "Asking", "Asked", "to move this thread to another environment"],
     "thread-update",
   ),
-  t3_environment_links: tool(
+  ahrena_environment_links: tool(
     ["List", "Listing", "Listed", "linked environments"],
     "environment-links",
   ),
-  t3_environment_link: tool(
+  ahrena_environment_link: tool(
     ["Ask to link", "Asking to link", "Asked to link", "an environment"],
     "environment-link",
   ),
-  t3_environment_unlink: tool(
+  ahrena_environment_unlink: tool(
     ["Forget", "Forgetting", "Forgot", "a linked environment"],
     "environment-unlink",
   ),
-  t3_environment_preferences_update: tool(
+  ahrena_environment_preferences_update: tool(
     ["Update", "Updating", "Updated", "environment preferences"],
     "environment-update",
   ),
-  t3_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
-  t3_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
-  t3_mcp_servers_read: tool(["List", "Listing", "Listed", "MCP servers"], "mcp-server-list"),
-  t3_mcp_server_update: tool(
+  ahrena_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
+  ahrena_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
+  ahrena_mcp_servers_read: tool(["List", "Listing", "Listed", "MCP servers"], "mcp-server-list"),
+  ahrena_mcp_server_update: tool(
     ["Set up", "Setting up", "Set up", "an MCP server"],
     "mcp-server-update",
   ),
-  t3_thread_launch: tool(["Launch", "Launching", "Launched", "a project thread"], "thread-create"),
-  t3_thread_import: tool(
+  ahrena_thread_launch: tool(
+    ["Launch", "Launching", "Launched", "a project thread"],
+    "thread-create",
+  ),
+  ahrena_thread_import: tool(
     ["Import", "Importing", "Imported", "a thread from another environment"],
     "thread-create",
   ),
-  t3_project_list: tool(["List", "Listing", "Listed", "projects"], "project-list"),
-  t3_project_read: tool(["Read", "Reading", "Read", "a project"], "project-read"),
-  t3_project_create: tool(["Register", "Registering", "Registered", "a project"], "project-create"),
-  t3_project_update: tool(["Update", "Updating", "Updated", "a project"], "project-update"),
-  t3_project_delete: tool(["Delete", "Deleting", "Deleted", "a project"], "project-delete"),
-  t3_project_clone: tool(["Clone", "Cloning", "Cloned", "a repository"], "project-clone"),
-  t3_attachment_prepare_upload: tool(
+  ahrena_project_list: tool(["List", "Listing", "Listed", "projects"], "project-list"),
+  ahrena_project_read: tool(["Read", "Reading", "Read", "a project"], "project-read"),
+  ahrena_project_create: tool(
+    ["Register", "Registering", "Registered", "a project"],
+    "project-create",
+  ),
+  ahrena_project_update: tool(["Update", "Updating", "Updated", "a project"], "project-update"),
+  ahrena_project_delete: tool(["Delete", "Deleting", "Deleted", "a project"], "project-delete"),
+  ahrena_project_clone: tool(["Clone", "Cloning", "Cloned", "a repository"], "project-clone"),
+  ahrena_attachment_prepare_upload: tool(
     ["Prepare", "Preparing", "Prepared", "an attachment upload"],
     "attachment-prepare",
   ),
-  t3_attachment_discard: tool(
+  ahrena_attachment_discard: tool(
     ["Discard", "Discarding", "Discarded", "a pending attachment"],
     "attachment-discard",
   ),
-  t3_thread_send_attachments: tool(["Send", "Sending", "Sent", "attachments"], "attachment-send"),
+  ahrena_thread_send_attachments: tool(
+    ["Send", "Sending", "Sent", "attachments"],
+    "attachment-send",
+  ),
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
 };
 
-export const T3_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(T3_MCP_TOOLS));
+/** Only known first-party names are normalized; external MCP names are never rewritten. */
+export function canonicalAhrenaMcpToolName(name: string): string {
+  const candidate = name.startsWith("t3_") ? `ahrena_${name.slice(3)}` : name;
+  return Object.hasOwn(AHRENA_MCP_TOOLS, candidate) ? candidate : name;
+}
 
-function normalizeT3McpToolLabel(value: string): string {
+export const AHRENA_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(AHRENA_MCP_TOOLS));
+
+function normalizeAhrenaMcpToolLabel(value: string): string {
   return value.replace(/\s+(?:complete|completed)\s*$/i, "").trim();
 }
 
@@ -487,52 +533,56 @@ const toolNameCache = new Map<string, string | null>();
 const TOOL_NAME_CACHE_LIMIT = 10_000;
 const TOOL_NAME_CACHE_MAX_KEY_LENGTH = 256;
 
-function resolveT3McpToolName(value: string): string | null {
-  if (value.length > TOOL_NAME_CACHE_MAX_KEY_LENGTH) return parseT3McpToolName(value);
+function resolveAhrenaMcpToolName(value: string): string | null {
+  if (value.length > TOOL_NAME_CACHE_MAX_KEY_LENGTH) return parseAhrenaMcpToolName(value);
   const cached = toolNameCache.get(value);
   if (cached !== undefined) return cached;
-  const name = parseT3McpToolName(value);
+  const name = parseAhrenaMcpToolName(value);
   if (toolNameCache.size >= TOOL_NAME_CACHE_LIMIT) toolNameCache.clear();
   toolNameCache.set(value, name);
   return name;
 }
 
 // ACP tool prefixes vary; match loosely but require a known display-name entry.
-function parseT3McpToolName(value: string): string | null {
-  const label = normalizeT3McpToolLabel(value);
+function parseAhrenaMcpToolName(value: string): string | null {
+  const label = normalizeAhrenaMcpToolLabel(value)
+    .replace(/^(mcp__)?t3([-_]code(?:[-_]direct)?)(?=__|[.:/]|\s|$)/i, "$1ahrena$2")
+    .replace(/^(mcp[-_]{1,2})?t3([-_ ]?code)(?=__|[-_.:/ ])/i, "$1ahrena$2");
   const mcpMatch = /^mcp__(?<server>.+?)__(?<tool>.+)$/i.exec(label);
   if (mcpMatch?.groups) {
     const { server, tool } = mcpMatch.groups;
     return server !== undefined &&
       tool !== undefined &&
-      T3_MCP_SERVER_ALIASES.has(server.toLowerCase())
+      AHRENA_MCP_SERVER_ALIASES.has(server.toLowerCase())
       ? tool
       : null;
   }
 
   const namespaceMatch =
-    /^(?<server>t3[-_]code[-_]direct|t3-code|t3_code|t3code)(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(
+    /^(?<server>ahrena[-_]code[-_]direct|ahrena-code|ahrena_code|ahrenacode|t3code)(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(
       label,
     );
   if (namespaceMatch?.groups) {
     return namespaceMatch.groups.tool ?? null;
   }
 
-  const prefixed = /^(?:mcp[-_]{1,2})?t3[-_ ]?code(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
+  const prefixed = /^(?:mcp[-_]{1,2})?ahrena[-_ ]?code(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
   const candidate = prefixed?.groups?.tool ?? label;
-  if (Object.hasOwn(T3_MCP_TOOLS, candidate)) return candidate;
+  if (Object.hasOwn(AHRENA_MCP_TOOLS, canonicalAhrenaMcpToolName(candidate)))
+    return canonicalAhrenaMcpToolName(candidate);
   // OpenCode 2 thread prefixes can contain underscores; choose the longest known tool-name suffix.
-  if (!/^t3-code-/i.test(label)) return null;
+  if (!/^ahrena-code-/i.test(label)) return null;
   let longest: string | null = null;
-  for (const tool of Object.keys(T3_MCP_TOOLS)) {
+  for (const tool of Object.keys(AHRENA_MCP_TOOLS)) {
     if (label.endsWith(`_${tool}`) && tool.length > (longest?.length ?? 0)) longest = tool;
   }
   return longest;
 }
 
-export function resolveT3McpToolId(toolName: string | null | undefined): string | null {
-  const name = toolName == null ? null : resolveT3McpToolName(toolName);
-  return name !== null && Object.hasOwn(T3_MCP_TOOLS, name) ? name : null;
+export function resolveAhrenaMcpToolId(toolName: string | null | undefined): string | null {
+  const parsed = toolName == null ? null : resolveAhrenaMcpToolName(toolName);
+  const name = parsed === null ? null : canonicalAhrenaMcpToolName(parsed);
+  return name !== null && Object.hasOwn(AHRENA_MCP_TOOLS, name) ? name : null;
 }
 
 type SummaryInput = Readonly<Record<string, unknown>>;
@@ -543,59 +593,62 @@ const asSummaryInput = (input: unknown): SummaryInput | undefined =>
 /** Action tools present each call as the single-purpose tool its action replaced. */
 const ACTION_TOOLS: Readonly<Record<string, (action: string) => string | undefined>> = {
   preview_act: (action) => `preview_${action}`,
-  t3_queue: (action) => `t3_queue_${action}`,
-  t3_pending_request: (action) => `t3_pending_request_${action}`,
-  t3_thread_transfer: (action) =>
-    ({ fork: "t3_thread_fork", merge_back: "t3_thread_merge_back", status: "t3_thread_transfers" })[
-      action
-    ],
+  ahrena_queue: (action) => `ahrena_queue_${action}`,
+  ahrena_pending_request: (action) => `ahrena_pending_request_${action}`,
+  ahrena_thread_transfer: (action) =>
+    ({
+      fork: "ahrena_thread_fork",
+      merge_back: "ahrena_thread_merge_back",
+      status: "ahrena_thread_transfers",
+    })[action],
 };
 
 /** Pass the call's input so an action tool resolves to the labels and summary of its action. */
-export function resolveT3McpToolDefinition(
+export function resolveAhrenaMcpToolDefinition(
   toolName: string | null | undefined,
   input?: unknown,
-): T3McpToolDefinition | null {
-  const name = toolName == null ? null : resolveT3McpToolName(toolName);
-  if (name === null || !Object.hasOwn(T3_MCP_TOOLS, name)) return null;
+): AhrenaMcpToolDefinition | null {
+  const parsed = toolName == null ? null : resolveAhrenaMcpToolName(toolName);
+  const name = parsed === null ? null : canonicalAhrenaMcpToolName(parsed);
+  if (name === null || !Object.hasOwn(AHRENA_MCP_TOOLS, name)) return null;
   const fields = asSummaryInput(input);
   if (name === "pull_request_list") {
     const query = fields?.query ?? asSummaryInput(fields?.args)?.query;
     if (typeof query === "string" && query.trim() !== "") return PULL_REQUEST_SEARCH;
   }
-  if (name === "t3_mcp_server_update" && fields?.server === null) return MCP_SERVER_REMOVE;
+  if (name === "ahrena_mcp_server_update" && fields?.server === null) return MCP_SERVER_REMOVE;
   const action = fields?.action;
   const actionTool = typeof action === "string" ? ACTION_TOOLS[name]?.(action) : undefined;
-  return actionTool !== undefined && Object.hasOwn(T3_MCP_TOOLS, actionTool)
-    ? T3_MCP_TOOLS[actionTool]!
-    : T3_MCP_TOOLS[name]!;
+  return actionTool !== undefined && Object.hasOwn(AHRENA_MCP_TOOLS, actionTool)
+    ? AHRENA_MCP_TOOLS[actionTool]!
+    : AHRENA_MCP_TOOLS[name]!;
 }
 
 /** Tools whose summary depends on which fields a call sets. */
 const ACTION_SUMMARIES: Readonly<
-  Record<string, (input: SummaryInput) => T3McpToolSummaryAction | undefined>
+  Record<string, (input: SummaryInput) => AhrenaMcpToolSummaryAction | undefined>
 > = {
-  t3_thread_configure: ({ modelSelection }) =>
+  ahrena_thread_configure: ({ modelSelection }) =>
     modelSelection === undefined ? "thread-configuration" : "thread-configure",
   schedule_task: ({ scheduledTaskId }) =>
     scheduledTaskId === undefined ? "schedule-create" : "schedule-update",
 };
 
-export function resolveT3McpSummaryAction(
+export function resolveAhrenaMcpSummaryAction(
   toolName: string | null | undefined,
   input: unknown,
-): T3McpToolSummaryAction | null {
-  const definition = resolveT3McpToolDefinition(toolName, input);
+): AhrenaMcpToolSummaryAction | null {
+  const definition = resolveAhrenaMcpToolDefinition(toolName, input);
   if (definition === null) return null;
-  const summarize = ACTION_SUMMARIES[resolveT3McpToolName(toolName!) ?? ""];
+  const summarize = ACTION_SUMMARIES[resolveAhrenaMcpToolName(toolName!) ?? ""];
   const fields = asSummaryInput(input);
   return (fields && summarize?.(fields)) ?? definition.summaryAction;
 }
 
-export function resolveT3McpToolPresentation(
+export function resolveAhrenaMcpToolPresentation(
   toolName: string | null | undefined,
   input?: unknown,
-): T3McpToolPresentation | null {
-  const definition = resolveT3McpToolDefinition(toolName, input);
-  return definition === null ? null : { displayName: definition.displayName, logo: "t3-code" };
+): AhrenaMcpToolPresentation | null {
+  const definition = resolveAhrenaMcpToolDefinition(toolName, input);
+  return definition === null ? null : { displayName: definition.displayName, logo: "ahrena-code" };
 }

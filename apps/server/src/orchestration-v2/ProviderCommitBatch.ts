@@ -11,6 +11,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import { withoutParentSpan } from "../serverActivation.ts";
+import { withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
 
 const MAX_EVENTS = 64;
 const MAX_BYTES = 1024 * 1024;
@@ -22,10 +23,10 @@ const STARVATION_MILLIS = 30_000;
 const MAX_QUEUED = 4 * MAX_EVENTS;
 const encodeQueue = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-export const enabled = Config.Boolean("T3CODE_PROVIDER_COMMIT_BATCHING").pipe(
-  Config.withDefault(true),
-  Effect.orDie,
-);
+export const enabled = withLegacyBrandConfig(
+  Config.Boolean("AHRENA_CODE_PROVIDER_COMMIT_BATCHING"),
+  () => Config.Boolean("T3CODE_PROVIDER_COMMIT_BATCHING"),
+).pipe(Config.withDefault(true), Effect.orDie);
 
 type Snapshot =
   | {
@@ -145,7 +146,7 @@ function coalesce(jobs: ReadonlyArray<Job>): Array<Unit> {
 }
 
 const CurrentWorker = Context.Reference<number | undefined>(
-  "t3/ProviderCommitBatch/CurrentWorker",
+  "ahrena-code/ProviderCommitBatch/CurrentWorker",
   {
     defaultValue: () => undefined,
   },

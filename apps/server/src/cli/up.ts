@@ -35,6 +35,7 @@ import {
 } from "./connectRequest.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
 import * as CliService from "./service.ts";
+import { withLegacyBrandConfig, brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
 
 type Route = "connect" | "lan";
 type Routes = Readonly<Record<Route, boolean>>;
@@ -44,7 +45,7 @@ interface Setup {
   readonly service: BootService.BootServiceStatus;
   /** Null in builds without Ahrena Code Connect. Off when Ahrena Code Connect revoked the link. */
   readonly connect: boolean | null;
-  /** Ahrena Code Connect revoked the link; `t3 connect` links again. */
+  /** Ahrena Code Connect revoked the link; `ahrena connect` links again. */
   readonly connectRevoked: boolean;
   readonly lan: boolean;
   /** An installed service with no T3CODE_LAN or T3CODE_HOST keeps the old default: on. */
@@ -70,7 +71,9 @@ const readSetup = Effect.fn("cli.up.read_setup")(function* () {
   const service = yield* (yield* BootService.BootService).status;
   const { entries } = yield* CliService.readServiceEnv(baseDir);
   // Parsed as the server parses it.
-  const lan = yield* Config.Boolean("T3CODE_LAN")
+  const lan = yield* withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_LAN"), () =>
+    Config.Boolean("T3CODE_LAN"),
+  )
     .pipe(Config.option)
     .parse(ConfigProvider.fromEnv({ env: entries }));
   const secrets = yield* ServerSecretStore.ServerSecretStore;
@@ -91,13 +94,16 @@ const readSetup = Effect.fn("cli.up.read_setup")(function* () {
     connect,
     connectRevoked,
     lan: Option.getOrElse(lan, () => servesThisHome),
-    lanFromOldDefault: Option.isNone(lan) && servesThisHome && entries.T3CODE_HOST === undefined,
-    host: entries.T3CODE_HOST,
+    lanFromOldDefault:
+      Option.isNone(lan) &&
+      servesThisHome &&
+      brandEnvironmentValue(entries, "AHRENA_CODE_HOST") === undefined,
+    host: brandEnvironmentValue(entries, "AHRENA_CODE_HOST"),
   } satisfies Setup;
 });
 
 /**
- * The routes `t3 up` starts from. With no route flag it asks about every
+ * The routes `ahrena up` starts from. With no route flag it asks about every
  * route, starting a machine with no service from Ahrena Code Connect. Any route flag
  * means it asks nothing and keeps the routes not named as they are.
  */
@@ -282,7 +288,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
       cause: "routes",
       userMessage: `No terminal. Choose access with ${
         before.connect === null ? "--lan" : "--connect or --lan"
-      }, or use --yes for the default. See \`t3 up --help\`.`,
+      }, or use --yes for the default. See \`ahrena up --help\`.`,
     });
   }
   if (routes.connect && !current.connect) yield* requireConnectAllowed;
@@ -342,8 +348,11 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     !routes.connect && (current.connect || before.connectRevoked)
       ? (yield* disconnectCloud({ clearAuthorization: false })).status === "failed"
       : false;
-  const previousLan = (yield* CliService.readServiceEnv(baseDir)).entries.T3CODE_LAN;
-  // Also with no service manager: the file records the choice that `t3 status` shows.
+  const previousLan = brandEnvironmentValue(
+    (yield* CliService.readServiceEnv(baseDir)).entries,
+    "AHRENA_CODE_LAN",
+  );
+  // Also with no service manager: the file records the choice that `ahrena status` shows.
   yield* CliService.writeServiceEnv(baseDir, { T3CODE_LAN: String(routes.lan) });
   // When the service step fails, an installed service still runs with the old
   // value, so the file goes back to match it.
@@ -379,7 +388,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
     ]);
     yield* Console.log(`${reason} Keep this command running:\n  ${command}`);
     // A host wins over --lan and --no-lan, as it does in service.env.
-    const shellHost = (yield* HostProcess.Environment).T3CODE_HOST;
+    const shellHost = brandEnvironmentValue(yield* HostProcess.Environment, "AHRENA_CODE_HOST");
     if (shellHost !== undefined) {
       yield* Console.warn(
         `T3CODE_HOST=${shellHost} in this shell overrides that choice. Unset it before you run the command.`,
@@ -440,7 +449,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
         }
         if (outcome === "skipped") {
           yield* Console.log(
-            "The installed service was not restarted. Run `t3 service status` to see why.",
+            "The installed service was not restarted. Run `ahrena service status` to see why.",
           );
         }
         started = outcome === "restarted";
@@ -506,7 +515,7 @@ export const connectCommand = Command.make("connect", {
   ...hostRequestFlags,
 }).pipe(
   Command.withDescription(
-    "Set up Ahrena Code Connect for this machine. Same as `t3 up --connect`. With --for, ask a signed-in device to add it instead of signing in here.",
+    "Set up Ahrena Code Connect for this machine. Same as `ahrena up --connect`. With --for, ask a signed-in device to add it instead of signing in here.",
   ),
   Command.withExamples([
     { command: "t3 connect", description: "Sign in here and turn on Ahrena Code Connect." },
@@ -546,7 +555,7 @@ export const connectCommand = Command.make("connect", {
   Command.withSubcommands([...connectSubcommands, connectRequestCommand]),
 );
 
-/** `t3 status --json`, for scripts and agents. */
+/** `ahrena status --json`, for scripts and agents. */
 const setupJson = (setup: Setup) =>
   JSON.stringify(
     {

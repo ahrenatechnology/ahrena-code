@@ -17,19 +17,19 @@ import {
 
 describe("normalizeGitRemoteUrl", () => {
   it("canonicalizes equivalent GitHub remotes across protocol variants", () => {
-    expect(normalizeGitRemoteUrl("git@github.com:T3Tools/T3Code.git")).toBe(
+    expect(normalizeGitRemoteUrl("git@github.com:AhrenaTools/AhrenaCode.git")).toBe(
       "github.com/t3tools/t3code",
     );
-    expect(normalizeGitRemoteUrl("https://github.com/T3Tools/T3Code.git")).toBe(
+    expect(normalizeGitRemoteUrl("https://github.com/AhrenaTools/AhrenaCode.git")).toBe(
       "github.com/t3tools/t3code",
     );
-    expect(normalizeGitRemoteUrl("ssh://git@github.com/T3Tools/T3Code")).toBe(
+    expect(normalizeGitRemoteUrl("ssh://git@github.com/AhrenaTools/AhrenaCode")).toBe(
       "github.com/t3tools/t3code",
     );
-    expect(normalizeGitRemoteUrl("https://github.com/T3Tools/T3Code.git?view=compact")).toBe(
-      "github.com/t3tools/t3code",
-    );
-    expect(normalizeGitRemoteUrl("https://github.com/T3Tools/T3Code.git#section")).toBe(
+    expect(
+      normalizeGitRemoteUrl("https://github.com/AhrenaTools/AhrenaCode.git?view=compact"),
+    ).toBe("github.com/t3tools/t3code");
+    expect(normalizeGitRemoteUrl("https://github.com/AhrenaTools/AhrenaCode.git#section")).toBe(
       "github.com/t3tools/t3code",
     );
     expect(normalizeGitRemoteUrl("https://code.example.test/team/%C3%84pp.git")).toBe(
@@ -41,10 +41,10 @@ describe("normalizeGitRemoteUrl", () => {
   });
 
   it("preserves nested group paths for providers like GitLab", () => {
-    expect(normalizeGitRemoteUrl("git@gitlab.com:T3Tools/platform/T3Code.git")).toBe(
+    expect(normalizeGitRemoteUrl("git@gitlab.com:AhrenaTools/platform/AhrenaCode.git")).toBe(
       "gitlab.com/t3tools/platform/t3code",
     );
-    expect(normalizeGitRemoteUrl("https://gitlab.com/T3Tools/platform/T3Code.git")).toBe(
+    expect(normalizeGitRemoteUrl("https://gitlab.com/AhrenaTools/platform/AhrenaCode.git")).toBe(
       "gitlab.com/t3tools/platform/t3code",
     );
   });

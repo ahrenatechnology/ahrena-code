@@ -1,3 +1,4 @@
+import { withLegacyBrandConfig } from "./brandEnvironment.ts";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Data from "effect/Data";
@@ -64,7 +65,9 @@ const flag = (
   ).pipe(
     Config.map((value): Flag => ({ value: truthy.includes(value) })),
     Config.orElse(() =>
-      Config.String(name).pipe(
+      withLegacyBrandConfig(Config.String(name.replace(/^T3CODE_/, "AHRENA_CODE_")), () =>
+        Config.String(name),
+      ).pipe(
         Config.map((raw): Flag => {
           const value = raw.trim();
           return value === ""
@@ -115,7 +118,9 @@ const readOrWarn = <A>(
   parse: (raw: string) => Option.Option<A>,
   warning: string,
 ): Config.Config<Setting<A>> =>
-  Config.String(name).pipe(
+  withLegacyBrandConfig(Config.String(name.replace(/^T3CODE_/, "AHRENA_CODE_")), () =>
+    Config.String(name),
+  ).pipe(
     Config.option,
     Config.map((option): Setting<A> => {
       const raw = blankAsUnset(Option.getOrUndefined(option));
@@ -162,7 +167,9 @@ const EXPORTERS: ReadonlySet<string> = new Set<Exporter>(["otlp", "none"]);
 const isExporter = (entry: string): entry is Exporter => EXPORTERS.has(entry);
 
 const exporter = (name: string): Config.Config<Setting<Exporter>> =>
-  Config.String(name).pipe(
+  withLegacyBrandConfig(Config.String(name.replace(/^T3CODE_/, "AHRENA_CODE_")), () =>
+    Config.String(name),
+  ).pipe(
     Config.option,
     Config.map((option): Setting<Exporter> => {
       const entries = (Option.getOrUndefined(option) ?? "")

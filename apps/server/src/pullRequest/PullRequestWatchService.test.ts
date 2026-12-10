@@ -36,12 +36,12 @@ function makeProject(
     locator: {
       source: "git-remote",
       remoteName: "origin",
-      remoteUrl: "git@github.com:T3Tools/T3Code.git",
+      remoteUrl: "git@github.com:AhrenaTools/AhrenaCode.git",
     },
     provider: SourceControlProviderKind.make("github"),
-    displayName: "T3Tools/T3Code",
-    owner: "T3Tools",
-    name: "T3Code",
+    displayName: "AhrenaTools/AhrenaCode",
+    owner: "AhrenaTools",
+    name: "AhrenaCode",
   },
 ): OrchestrationProjectShell {
   return {
