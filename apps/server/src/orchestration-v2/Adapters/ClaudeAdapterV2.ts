@@ -3014,6 +3014,7 @@ export const CLAUDE_READ_ONLY_AHRENA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
   "mcp__ahrena-code__ahrena_preview_list",
   "mcp__ahrena-code__ahrena_environment_read",
   "mcp__ahrena-code__ahrena_environment_links",
+  "mcp__ahrena-code__ahrena_groups_list",
   "mcp__ahrena-code__ahrena_mcp_servers_read",
   "mcp__ahrena-code__ahrena_theme_read",
   "mcp__ahrena-code__html_preview",

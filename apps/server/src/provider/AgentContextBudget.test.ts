@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { canonicalAhrenaMcpToolName } from "@ahrena/shared/ahrenaMcpToolPresentation";
 import { ProviderInstanceId } from "@ahrena/contracts";
 import { McpProviderSessions } from "@ahrena/provider-core/server/McpProviderSessions";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
@@ -154,6 +155,7 @@ it.effect(
     Effect.gen(function* () {
       const mcp = yield* McpServer.McpServer;
       const alwaysLoad = mcp.tools
+        .filter(({ tool }) => canonicalAhrenaMcpToolName(tool.name) === tool.name)
         .filter(({ tool }) => tool._meta?.["anthropic/alwaysLoad"] !== undefined)
         .map(({ tool }) => [tool.name, tool._meta]);
       expect(alwaysLoad).toEqual([
@@ -176,6 +178,7 @@ it.effect("agent context matches the committed budget", () =>
       mcpToolListJsonBytes: utf8Bytes(
         JSON.stringify(
           mcp.tools
+            .filter(({ tool }) => canonicalAhrenaMcpToolName(tool.name) === tool.name)
             // No agent in a thread is offered these, so they cost no agent any context.
             .filter(({ annotations }) => {
               const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);

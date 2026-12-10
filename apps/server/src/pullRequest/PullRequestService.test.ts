@@ -744,7 +744,7 @@ it.effect("reads a repository once when several worktrees share it", () =>
           id: "p2",
           title: "t3code worktree",
           workspaceRoot: "/b",
-          repository: "PingDotGG/AhrenaCode",
+          repository: "PingDotGG/T3Code",
         }),
       ],
       providers: [
