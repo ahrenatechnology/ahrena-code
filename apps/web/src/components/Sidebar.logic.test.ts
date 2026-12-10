@@ -1,3 +1,4 @@
+import { chatStatus, groupChats, moveChatsToGroup } from "../sidebarChatGroups";
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
@@ -832,5 +833,44 @@ describe("resolveScopedNewThreadProjectRef", () => {
         viewed: { environmentId: "env-remote", projectId: "api-remote" },
       }),
     ).toBe(remote);
+  });
+});
+
+describe("chat group organization", () => {
+  it("keeps equal thread ids on different environments separate and removes only membership", () => {
+    const first = makeThreadFixture({
+      id: ThreadId.make("same"),
+      environmentId: EnvironmentId.make("local"),
+    });
+    const second = makeThreadFixture({
+      id: ThreadId.make("same"),
+      environmentId: EnvironmentId.make("remote"),
+    });
+    const key = scopedThreadKey(scopeThreadRef(first.environmentId, first.id));
+    const groups = moveChatsToGroup(
+      [{ id: "platform", name: "Platform", threadKeys: [], collapsed: true }],
+      [key, key],
+      "platform",
+    );
+    const entries = groupChats(groups, [first, second], "all", "2026-12-10T12:00:00Z");
+    expect(entries[0]?.threads).toEqual([first]);
+    expect(entries[1]?.threads).toEqual([second]);
+    expect(groups[0]?.threadKeys).toEqual([key]);
+    expect(moveChatsToGroup(groups, [key], null)[0]?.threadKeys).toEqual([]);
+    expect(groupChats([], [first, second], "all", "2026-12-10T12:00:00Z")[0]?.threads).toEqual([
+      first,
+      second,
+    ]);
+  });
+  it("keeps an approval visible ahead of a snooze and lets elapsed snoozes return", () => {
+    const snoozed = makeThreadFixture({
+      snoozedUntil: "2026-12-10T13:00:00Z",
+      snoozedAt: "2026-12-10T11:00:00Z",
+    });
+    expect(chatStatus(snoozed, "2026-12-10T12:00:00Z")).toBe("snoozed");
+    expect(chatStatus(snoozed, "2026-12-10T14:00:00Z")).toBe("idle");
+    expect(chatStatus({ ...snoozed, hasPendingApprovals: true }, "2026-12-10T12:00:00Z")).toBe(
+      "attention",
+    );
   });
 });

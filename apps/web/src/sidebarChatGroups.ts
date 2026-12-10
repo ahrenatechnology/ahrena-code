@@ -1,0 +1,63 @@
+import type { ClientSettings } from "@t3tools/contracts/settings";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+
+export type ChatGroup = ClientSettings["sidebarChatGroups"][number];
+export type ChatStatus = "attention" | "working" | "snoozed" | "settled" | "idle" | "problem";
+export type ChatStatusFilter = "all" | ChatStatus;
+const chatKey = (thread: EnvironmentThreadShell) =>
+  scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+
+export function chatStatus(thread: EnvironmentThreadShell, now: string): ChatStatus {
+  const status = resolveThreadListStatus(thread);
+  if (status === "approval" || status === "input" || status === "request") return "attention";
+  if (effectiveSnoozed(thread, { now })) return "snoozed";
+  if (status === "working" || status === "preparing" || status === "waiting") return "working";
+  if (thread.settledOverride === "settled") return "settled";
+  if (status === "failed" || status === "limited" || status === "offline") return "problem";
+  return "idle";
+}
+
+export function moveChatsToGroup(
+  groups: readonly ChatGroup[],
+  keys: readonly string[],
+  target: string | null,
+): ChatGroup[] {
+  if (target !== null && !groups.some((group) => group.id === target)) return [...groups];
+  const moving = new Set(keys);
+  return groups.map((group) => ({
+    ...group,
+    threadKeys: [
+      ...group.threadKeys.filter((key) => !moving.has(key)),
+      ...(group.id === target ? [...moving] : []),
+    ],
+    collapsed: group.id === target ? false : group.collapsed,
+  }));
+}
+
+export function groupChats(
+  groups: readonly ChatGroup[],
+  threads: readonly EnvironmentThreadShell[],
+  filter: ChatStatusFilter,
+  now: string,
+) {
+  const assigned = new Set<string>();
+  return [...groups, { id: "", name: "", collapsed: false, threadKeys: [] }]
+    .map((group) => {
+      const keys = new Set(group.threadKeys);
+      const members = threads.filter((thread) => {
+        const key = chatKey(thread);
+        if (assigned.has(key) || (group.id !== "" && !keys.has(key))) return false;
+        assigned.add(key);
+        return true;
+      });
+      return {
+        group,
+        members,
+        threads: members.filter((thread) => filter === "all" || chatStatus(thread, now) === filter),
+      };
+    })
+    .filter((entry) => filter === "all" || entry.threads.length > 0);
+}

@@ -16,7 +16,8 @@ import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import * as shelfHooks from "../state/olderSettledShelf";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
-  DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_CLIENT_SETTINGS as BASE_CLIENT_SETTINGS,
+  ATHENA_FRAMEWORK_AGENT,
   EnvironmentId,
   IssueTrackerKind,
   ProjectId,
@@ -92,6 +93,8 @@ vi.mock("./sidebar/SidebarChrome", () => ({
   SidebarChromeHeader: () => null,
   SidebarChromeFooter: () => null,
 }));
+
+const DEFAULT_CLIENT_SETTINGS = { ...BASE_CLIENT_SETTINGS, sidebarChatGroupsEnabled: false };
 
 function project(id: string): Project {
   return {
@@ -460,6 +463,10 @@ describe("sidebar thread click", () => {
 
 describe("sidebar settled pagination", () => {
   it("retries a failed page without revealing another one", async () => {
+    using settings = new DisposableStack();
+    const previousSettings = getClientSettings();
+    settings.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
     // Threads below `loaded` are listed; a page past them fails while `failing` is set.
     let loaded = 0;
     let failing = false;
@@ -1074,5 +1081,58 @@ describe("sidebar thread card layout", () => {
     expect(badge).not.toBeNull();
     expect(badge?.textContent).toBe("4");
     expect(withoutBadgeRow.querySelector('[role="img"][aria-label*="subagent"]')).toBeNull();
+  });
+});
+
+describe("Ahrena chat groups", () => {
+  it("filters inside groups and shows the coordinating agent without changing conversations", async () => {
+    const proj = project("platform");
+    const idle = { ...threadShell(proj.id, 1), agentSelection: ATHENA_FRAMEWORK_AGENT };
+    const waiting = { ...threadShell(proj.id, 2), hasPendingUserInput: true };
+    __setClientSettingsForTests({
+      ...BASE_CLIENT_SETTINGS,
+      sidebarChatGroups: [
+        {
+          id: "platform",
+          name: "Platform",
+          collapsed: false,
+          threadKeys: [
+            scopedThreadKey(scopeThreadRef(idle.environmentId, idle.id)),
+            scopedThreadKey(scopeThreadRef(waiting.environmentId, waiting.id)),
+          ],
+        },
+      ],
+    });
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([idle, waiting]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: scopeProjectRef(proj.environmentId, proj.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    await expect.element(screen.getByRole("tab", { name: /Needs you/ })).toBeVisible();
+    await screen.getByRole("tab", { name: /Needs you/ }).click();
+    await expect.element(screen.getByText(waiting.title, { exact: true })).toBeVisible();
+    expect(
+      screen.container.querySelector(
+        `[data-thread-item="${scopedThreadKey(scopeThreadRef(idle.environmentId, idle.id))}"]`,
+      ),
+    ).toBeNull();
+    await expect.element(screen.getByRole("button", { name: /Platform/ }).first()).toBeVisible();
+    expect(screen.container.querySelector('[aria-label^="Coordinating agent:"]')).not.toBeNull();
+    expect(getClientSettings().sidebarChatGroups[0]?.threadKeys).toHaveLength(2);
+    await screen.getByRole("tab", { name: /^All/ }).click();
+    await expect.element(screen.getByText(idle.title, { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Athena", { exact: true })).toBeVisible();
   });
 });
