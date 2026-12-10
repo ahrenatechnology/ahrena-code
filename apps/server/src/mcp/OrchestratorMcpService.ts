@@ -2021,7 +2021,10 @@ const make = Effect.gen(function* () {
     acknowledgementOperation = "task-status-acknowledge",
   ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
     yield* requireCapability(scope);
-    const task = (yield* loadTasks(scope.thread.threadId, [taskId])).find(
+    const parentRecords = yield* loadThreadRecords(scope.thread.threadId, ["subagents"], {
+      subagentIds: [taskId],
+    });
+    const task = parentRecords.subagents.find(
       (candidate) =>
         candidate.id === taskId &&
         candidate.origin === "app_owned" &&
@@ -2210,13 +2213,13 @@ const make = Effect.gen(function* () {
           : pendingTaskApproval(childControls, task.id, childRun),
       waitTimedOut,
     } satisfies OrchestratorMcpDelegateTaskResult;
-    const autoParent = yield* loadCallerRecords(scope.thread.threadId, ["runs"]);
     if (
-      autoParent.thread.agentSelection?.id === AHRENA_AUTO_ID &&
-      autoParent.thread.autoState &&
+      parentRecords.thread.agentSelection?.id === AHRENA_AUTO_ID &&
+      parentRecords.thread.autoState &&
       childControls.thread.agentSelection &&
       childControls.thread.agentSelection.id !== AHRENA_AUTO_ID
     ) {
+      const autoParent = yield* loadCallerRecords(scope.thread.threadId, ["runs"]);
       const observingRun = ThreadManagementService.latestActiveRun({
         runs: autoParent.runs.filter(
           (run) => run.providerInstanceId === scope.thread.providerInstanceId,
