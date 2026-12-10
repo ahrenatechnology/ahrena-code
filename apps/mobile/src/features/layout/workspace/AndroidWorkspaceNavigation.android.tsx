@@ -73,7 +73,7 @@ const TAB_TITLES = {
   settings: msg("Settings"),
 };
 
-const NativeNavigation = requireNativeView<NativeNavigationProps>("AhrenaWorkspaceNavigation");
+const NativeNavigation = requireNativeView<NativeNavigationProps>("T3WorkspaceNavigation");
 
 function nativeColor(value: string) {
   const color = processColor(value);

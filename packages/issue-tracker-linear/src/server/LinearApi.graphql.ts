@@ -190,7 +190,7 @@ export const Organization = Schema.Struct({
 export interface Organization extends Schema.Struct.Type<typeof Organization.fields> {}
 
 /** A team is the primary organizational unit in Linear. Issues belong to teams, and each team has its own workflow states, cycles, labels, and settings. Teams can be public (visible to all workspace members), private (visible only to team members), or restricted (visible only within an enclosing private-team boundary). Teams can also have sub-teams that inherit settings from their parent. */
-export const AhrenaViewerTeamsNodesTeam = Schema.Struct({
+export const T3ViewerTeamsNodesTeam = Schema.Struct({
   /** The unique identifier of the entity. */
   id: Shared.ID,
   /** The team's unique key, used as a prefix in issue identifiers (e.g., 'ENG' in 'ENG-123') and in URLs. */
@@ -198,15 +198,15 @@ export const AhrenaViewerTeamsNodesTeam = Schema.Struct({
   /** The team's name. */
   name: Schema.String
 })
-export interface AhrenaViewerTeamsNodesTeam extends Schema.Struct.Type<typeof AhrenaViewerTeamsNodesTeam.fields> {}
+export interface T3ViewerTeamsNodesTeam extends Schema.Struct.Type<typeof T3ViewerTeamsNodesTeam.fields> {}
 
-export const AhrenaViewerTeamsTeamConnection = Schema.Struct({
-  nodes: Schema.Array(AhrenaViewerTeamsNodesTeam)
+export const T3ViewerTeamsTeamConnection = Schema.Struct({
+  nodes: Schema.Array(T3ViewerTeamsNodesTeam)
 })
-export interface AhrenaViewerTeamsTeamConnection extends Schema.Struct.Type<typeof AhrenaViewerTeamsTeamConnection.fields> {}
+export interface T3ViewerTeamsTeamConnection extends Schema.Struct.Type<typeof T3ViewerTeamsTeamConnection.fields> {}
 
-/** `query AhrenaViewer` */
-export const AhrenaViewer = GraphQL.query("AhrenaViewer", {
+/** `query T3Viewer` */
+export const T3Viewer = GraphQL.query("T3Viewer", {
   document: {
     variables: [],
     selections: [
@@ -224,12 +224,12 @@ export const AhrenaViewer = GraphQL.query("AhrenaViewer", {
     /** The authenticated user's workspace. */
     organization: Organization,
     /** All teams whose issues the user can access. This includes public teams and private teams the user is a member of. This may differ from `administrableTeams`, which returns teams whose settings the user can change but whose issues they don't necessarily have access to. */
-    teams: AhrenaViewerTeamsTeamConnection
+    teams: T3ViewerTeamsTeamConnection
   })
 })
-export declare namespace AhrenaViewer {
-  export type Variables = typeof AhrenaViewer.variables.Type
-  export type Result = typeof AhrenaViewer.result.Type
+export declare namespace T3Viewer {
+  export type Variables = typeof T3Viewer.variables.Type
+  export type Result = typeof T3Viewer.result.Type
 }
 
 export const IssueConnection = Schema.Struct({
@@ -238,8 +238,8 @@ export const IssueConnection = Schema.Struct({
 })
 export interface IssueConnection extends Schema.Struct.Type<typeof IssueConnection.fields> {}
 
-/** `query AhrenaIssues` */
-export const AhrenaIssues = GraphQL.query("AhrenaIssues", {
+/** `query T3Issues` */
+export const T3Issues = GraphQL.query("T3Issues", {
   document: {
     variables: [
       { name: "first", body: "Int!" },
@@ -270,9 +270,9 @@ export const AhrenaIssues = GraphQL.query("AhrenaIssues", {
     issues: IssueConnection
   })
 })
-export declare namespace AhrenaIssues {
-  export type Variables = typeof AhrenaIssues.variables.Type
-  export type Result = typeof AhrenaIssues.result.Type
+export declare namespace T3Issues {
+  export type Variables = typeof T3Issues.variables.Type
+  export type Result = typeof T3Issues.result.Type
 }
 
 export const TeamStatesWorkflowStateConnection = Schema.Struct({
@@ -348,7 +348,7 @@ export const IssueHistoryConnection = Schema.Struct({
 export interface IssueHistoryConnection extends Schema.Struct.Type<typeof IssueHistoryConnection.fields> {}
 
 /** An issue is the core work item in Linear. Issues belong to a team, have a workflow status, can be assigned to users, carry a priority level, and can be organized into projects and cycles. Issues support sub-issues (parent-child hierarchy up to 10 levels deep), labels, due dates, estimates, and SLA tracking. They can also be linked to other issues via relations, attached to releases, and tracked through their full history of changes. */
-export const AhrenaIssueIssueIssue = Schema.Struct({
+export const T3IssueIssueIssue = Schema.Struct({
   /** The unique identifier of the entity. */
   id: Shared.ID,
   /** Issue's human readable identifier (e.g. ENG-123). */
@@ -393,10 +393,10 @@ export const AhrenaIssueIssueIssue = Schema.Struct({
   /** History entries associated with the issue. */
   history: IssueHistoryConnection
 })
-export interface AhrenaIssueIssueIssue extends Schema.Struct.Type<typeof AhrenaIssueIssueIssue.fields> {}
+export interface T3IssueIssueIssue extends Schema.Struct.Type<typeof T3IssueIssueIssue.fields> {}
 
-/** `query AhrenaIssue` */
-export const AhrenaIssue = GraphQL.query("AhrenaIssue", {
+/** `query T3Issue` */
+export const T3Issue = GraphQL.query("T3Issue", {
   document: {
     variables: [
       { name: "id", body: "String!" },
@@ -422,23 +422,23 @@ export const AhrenaIssue = GraphQL.query("AhrenaIssue", {
   },
   result: Schema.Struct({
     /** One specific issue, looked up by its unique identifier. */
-    issue: AhrenaIssueIssueIssue
+    issue: T3IssueIssueIssue
   })
 })
-export declare namespace AhrenaIssue {
-  export type Variables = typeof AhrenaIssue.variables.Type
-  export type Result = typeof AhrenaIssue.result.Type
+export declare namespace T3Issue {
+  export type Variables = typeof T3Issue.variables.Type
+  export type Result = typeof T3Issue.result.Type
 }
 
 /** An issue is the core work item in Linear. Issues belong to a team, have a workflow status, can be assigned to users, carry a priority level, and can be organized into projects and cycles. Issues support sub-issues (parent-child hierarchy up to 10 levels deep), labels, due dates, estimates, and SLA tracking. They can also be linked to other issues via relations, attached to releases, and tracked through their full history of changes. */
-export const AhrenaCommentsIssueIssue = Schema.Struct({
+export const T3CommentsIssueIssue = Schema.Struct({
   /** Comments associated with the issue, including inline comments on the issue's description. */
   comments: CommentConnection
 })
-export interface AhrenaCommentsIssueIssue extends Schema.Struct.Type<typeof AhrenaCommentsIssueIssue.fields> {}
+export interface T3CommentsIssueIssue extends Schema.Struct.Type<typeof T3CommentsIssueIssue.fields> {}
 
-/** `query AhrenaComments` */
-export const AhrenaComments = GraphQL.query("AhrenaComments", {
+/** `query T3Comments` */
+export const T3Comments = GraphQL.query("T3Comments", {
   document: {
     variables: [
       { name: "id", body: "String!" },
@@ -463,12 +463,12 @@ export const AhrenaComments = GraphQL.query("AhrenaComments", {
   },
   result: Schema.Struct({
     /** One specific issue, looked up by its unique identifier. */
-    issue: AhrenaCommentsIssueIssue
+    issue: T3CommentsIssueIssue
   })
 })
-export declare namespace AhrenaComments {
-  export type Variables = typeof AhrenaComments.variables.Type
-  export type Result = typeof AhrenaComments.result.Type
+export declare namespace T3Comments {
+  export type Variables = typeof T3Comments.variables.Type
+  export type Result = typeof T3Comments.result.Type
 }
 
 export const NodesStatesWorkflowStateConnection = Schema.Struct({
@@ -514,7 +514,7 @@ export const TemplateConnection = Schema.Struct({
 export interface TemplateConnection extends Schema.Struct.Type<typeof TemplateConnection.fields> {}
 
 /** A team is the primary organizational unit in Linear. Issues belong to teams, and each team has its own workflow states, cycles, labels, and settings. Teams can be public (visible to all workspace members), private (visible only to team members), or restricted (visible only within an enclosing private-team boundary). Teams can also have sub-teams that inherit settings from their parent. */
-export const AhrenaTeamTeamsNodesTeam = Schema.Struct({
+export const T3TeamTeamsNodesTeam = Schema.Struct({
   /** The unique identifier of the entity. */
   id: Shared.ID,
   /** The team's unique key, used as a prefix in issue identifiers (e.g., 'ENG' in 'ENG-123') and in URLs. */
@@ -530,15 +530,15 @@ export const AhrenaTeamTeamsNodesTeam = Schema.Struct({
   /** Templates associated with the team. */
   templates: TemplateConnection
 })
-export interface AhrenaTeamTeamsNodesTeam extends Schema.Struct.Type<typeof AhrenaTeamTeamsNodesTeam.fields> {}
+export interface T3TeamTeamsNodesTeam extends Schema.Struct.Type<typeof T3TeamTeamsNodesTeam.fields> {}
 
-export const AhrenaTeamTeamsTeamConnection = Schema.Struct({
-  nodes: Schema.Array(AhrenaTeamTeamsNodesTeam)
+export const T3TeamTeamsTeamConnection = Schema.Struct({
+  nodes: Schema.Array(T3TeamTeamsNodesTeam)
 })
-export interface AhrenaTeamTeamsTeamConnection extends Schema.Struct.Type<typeof AhrenaTeamTeamsTeamConnection.fields> {}
+export interface T3TeamTeamsTeamConnection extends Schema.Struct.Type<typeof T3TeamTeamsTeamConnection.fields> {}
 
-/** `query AhrenaTeam` */
-export const AhrenaTeam = GraphQL.query("AhrenaTeam", {
+/** `query T3Team` */
+export const T3Team = GraphQL.query("T3Team", {
   document: {
     variables: [
       { name: "key", body: "String!" }
@@ -560,14 +560,14 @@ export const AhrenaTeam = GraphQL.query("AhrenaTeam", {
   },
   result: Schema.Struct({
     /** All teams whose issues the user can access. This includes public teams and private teams the user is a member of. This may differ from `administrableTeams`, which returns teams whose settings the user can change but whose issues they don't necessarily have access to. */
-    teams: AhrenaTeamTeamsTeamConnection,
+    teams: T3TeamTeamsTeamConnection,
     /** All issue labels. Returns a paginated list of labels visible to the authenticated user, including both workspace-level and team-scoped labels. */
     issueLabels: NodesLabelsIssueLabelConnection
   })
 })
-export declare namespace AhrenaTeam {
-  export type Variables = typeof AhrenaTeam.variables.Type
-  export type Result = typeof AhrenaTeam.result.Type
+export declare namespace T3Team {
+  export type Variables = typeof T3Team.variables.Type
+  export type Result = typeof T3Team.result.Type
 }
 
 /** An issue is the core work item in Linear. Issues belong to a team, have a workflow status, can be assigned to users, carry a priority level, and can be organized into projects and cycles. Issues support sub-issues (parent-child hierarchy up to 10 levels deep), labels, due dates, estimates, and SLA tracking. They can also be linked to other issues via relations, attached to releases, and tracked through their full history of changes. */
@@ -588,8 +588,8 @@ export const IssueCreateIssuePayload = Schema.Struct({
 })
 export interface IssueCreateIssuePayload extends Schema.Struct.Type<typeof IssueCreateIssuePayload.fields> {}
 
-/** `mutation AhrenaIssueCreate` */
-export const AhrenaIssueCreate = GraphQL.mutation("AhrenaIssueCreate", {
+/** `mutation T3IssueCreate` */
+export const T3IssueCreate = GraphQL.mutation("T3IssueCreate", {
   document: {
     variables: [
       { name: "input", body: "IssueCreateInput!" }
@@ -607,9 +607,9 @@ export const AhrenaIssueCreate = GraphQL.mutation("AhrenaIssueCreate", {
     issueCreate: IssueCreateIssuePayload
   })
 })
-export declare namespace AhrenaIssueCreate {
-  export type Variables = typeof AhrenaIssueCreate.variables.Type
-  export type Result = typeof AhrenaIssueCreate.result.Type
+export declare namespace T3IssueCreate {
+  export type Variables = typeof T3IssueCreate.variables.Type
+  export type Result = typeof T3IssueCreate.result.Type
 }
 
 /** The result of an issue mutation, containing the created or updated issue and a success indicator. */
@@ -619,8 +619,8 @@ export const IssueUpdateIssuePayload = Schema.Struct({
 })
 export interface IssueUpdateIssuePayload extends Schema.Struct.Type<typeof IssueUpdateIssuePayload.fields> {}
 
-/** `mutation AhrenaIssueUpdate` */
-export const AhrenaIssueUpdate = GraphQL.mutation("AhrenaIssueUpdate", {
+/** `mutation T3IssueUpdate` */
+export const T3IssueUpdate = GraphQL.mutation("T3IssueUpdate", {
   document: {
     variables: [
       { name: "id", body: "String!" },
@@ -640,9 +640,9 @@ export const AhrenaIssueUpdate = GraphQL.mutation("AhrenaIssueUpdate", {
     issueUpdate: IssueUpdateIssuePayload
   })
 })
-export declare namespace AhrenaIssueUpdate {
-  export type Variables = typeof AhrenaIssueUpdate.variables.Type
-  export type Result = typeof AhrenaIssueUpdate.result.Type
+export declare namespace T3IssueUpdate {
+  export type Variables = typeof T3IssueUpdate.variables.Type
+  export type Result = typeof T3IssueUpdate.result.Type
 }
 
 /** The result of a comment mutation. */
@@ -652,8 +652,8 @@ export const CommentPayload = Schema.Struct({
 })
 export interface CommentPayload extends Schema.Struct.Type<typeof CommentPayload.fields> {}
 
-/** `mutation AhrenaCommentCreate` */
-export const AhrenaCommentCreate = GraphQL.mutation("AhrenaCommentCreate", {
+/** `mutation T3CommentCreate` */
+export const T3CommentCreate = GraphQL.mutation("T3CommentCreate", {
   document: {
     variables: [
       { name: "input", body: "CommentCreateInput!" }
@@ -671,9 +671,9 @@ export const AhrenaCommentCreate = GraphQL.mutation("AhrenaCommentCreate", {
     commentCreate: CommentPayload
   })
 })
-export declare namespace AhrenaCommentCreate {
-  export type Variables = typeof AhrenaCommentCreate.variables.Type
-  export type Result = typeof AhrenaCommentCreate.result.Type
+export declare namespace T3CommentCreate {
+  export type Variables = typeof T3CommentCreate.variables.Type
+  export type Result = typeof T3CommentCreate.result.Type
 }
 
 /** The result of a reaction mutation. */
@@ -683,8 +683,8 @@ export const ReactionPayload = Schema.Struct({
 })
 export interface ReactionPayload extends Schema.Struct.Type<typeof ReactionPayload.fields> {}
 
-/** `mutation AhrenaReactionCreate` */
-export const AhrenaReactionCreate = GraphQL.mutation("AhrenaReactionCreate", {
+/** `mutation T3ReactionCreate` */
+export const T3ReactionCreate = GraphQL.mutation("T3ReactionCreate", {
   document: {
     variables: [
       { name: "input", body: "ReactionCreateInput!" }
@@ -702,9 +702,9 @@ export const AhrenaReactionCreate = GraphQL.mutation("AhrenaReactionCreate", {
     reactionCreate: ReactionPayload
   })
 })
-export declare namespace AhrenaReactionCreate {
-  export type Variables = typeof AhrenaReactionCreate.variables.Type
-  export type Result = typeof AhrenaReactionCreate.result.Type
+export declare namespace T3ReactionCreate {
+  export type Variables = typeof T3ReactionCreate.variables.Type
+  export type Result = typeof T3ReactionCreate.result.Type
 }
 
 /** A generic payload return from entity deletion mutations. */
@@ -714,8 +714,8 @@ export const DeletePayload = Schema.Struct({
 })
 export interface DeletePayload extends Schema.Struct.Type<typeof DeletePayload.fields> {}
 
-/** `mutation AhrenaReactionDelete` */
-export const AhrenaReactionDelete = GraphQL.mutation("AhrenaReactionDelete", {
+/** `mutation T3ReactionDelete` */
+export const T3ReactionDelete = GraphQL.mutation("T3ReactionDelete", {
   document: {
     variables: [
       { name: "id", body: "String!" }
@@ -733,20 +733,20 @@ export const AhrenaReactionDelete = GraphQL.mutation("AhrenaReactionDelete", {
     reactionDelete: DeletePayload
   })
 })
-export declare namespace AhrenaReactionDelete {
-  export type Variables = typeof AhrenaReactionDelete.variables.Type
-  export type Result = typeof AhrenaReactionDelete.result.Type
+export declare namespace T3ReactionDelete {
+  export type Variables = typeof T3ReactionDelete.variables.Type
+  export type Result = typeof T3ReactionDelete.result.Type
 }
 
 /** An issue is the core work item in Linear. Issues belong to a team, have a workflow status, can be assigned to users, carry a priority level, and can be organized into projects and cycles. Issues support sub-issues (parent-child hierarchy up to 10 levels deep), labels, due dates, estimates, and SLA tracking. They can also be linked to other issues via relations, attached to releases, and tracked through their full history of changes. */
-export const AhrenaIssueReactionsIssueIssue = Schema.Struct({
+export const T3IssueReactionsIssueIssue = Schema.Struct({
   /** Reactions associated with the issue. */
   reactions: Schema.Array(LinearReaction)
 })
-export interface AhrenaIssueReactionsIssueIssue extends Schema.Struct.Type<typeof AhrenaIssueReactionsIssueIssue.fields> {}
+export interface T3IssueReactionsIssueIssue extends Schema.Struct.Type<typeof T3IssueReactionsIssueIssue.fields> {}
 
-/** `query AhrenaIssueReactions` */
-export const AhrenaIssueReactions = GraphQL.query("AhrenaIssueReactions", {
+/** `query T3IssueReactions` */
+export const T3IssueReactions = GraphQL.query("T3IssueReactions", {
   document: {
     variables: [
       { name: "id", body: "String!" }
@@ -764,12 +764,12 @@ export const AhrenaIssueReactions = GraphQL.query("AhrenaIssueReactions", {
   },
   result: Schema.Struct({
     /** One specific issue, looked up by its unique identifier. */
-    issue: AhrenaIssueReactionsIssueIssue
+    issue: T3IssueReactionsIssueIssue
   })
 })
-export declare namespace AhrenaIssueReactions {
-  export type Variables = typeof AhrenaIssueReactions.variables.Type
-  export type Result = typeof AhrenaIssueReactions.result.Type
+export declare namespace T3IssueReactions {
+  export type Variables = typeof T3IssueReactions.variables.Type
+  export type Result = typeof T3IssueReactions.result.Type
 }
 
 /** An issue is the core work item in Linear. Issues belong to a team, have a workflow status, can be assigned to users, carry a priority level, and can be organized into projects and cycles. Issues support sub-issues (parent-child hierarchy up to 10 levels deep), labels, due dates, estimates, and SLA tracking. They can also be linked to other issues via relations, attached to releases, and tracked through their full history of changes. */
@@ -788,8 +788,8 @@ export const Comment = Schema.Struct({
 })
 export interface Comment extends Schema.Struct.Type<typeof Comment.fields> {}
 
-/** `query AhrenaCommentReactions` */
-export const AhrenaCommentReactions = GraphQL.query("AhrenaCommentReactions", {
+/** `query T3CommentReactions` */
+export const T3CommentReactions = GraphQL.query("T3CommentReactions", {
   document: {
     variables: [
       { name: "id", body: "String!" }
@@ -810,10 +810,10 @@ export const AhrenaCommentReactions = GraphQL.query("AhrenaCommentReactions", {
     comment: Comment
   })
 })
-export declare namespace AhrenaCommentReactions {
-  export type Variables = typeof AhrenaCommentReactions.variables.Type
-  export type Result = typeof AhrenaCommentReactions.result.Type
+export declare namespace T3CommentReactions {
+  export type Variables = typeof T3CommentReactions.variables.Type
+  export type Result = typeof T3CommentReactions.result.Type
 }
 
 /** Every operation in LinearApi.graphql. */
-export const LinearApiGraphQLGroup = GraphQLGroup.make(AhrenaViewer, AhrenaIssues, AhrenaIssue, AhrenaComments, AhrenaTeam, AhrenaIssueCreate, AhrenaIssueUpdate, AhrenaCommentCreate, AhrenaReactionCreate, AhrenaReactionDelete, AhrenaIssueReactions, AhrenaCommentReactions)
+export const LinearApiGraphQLGroup = GraphQLGroup.make(T3Viewer, T3Issues, T3Issue, T3Comments, T3Team, T3IssueCreate, T3IssueUpdate, T3CommentCreate, T3ReactionCreate, T3ReactionDelete, T3IssueReactions, T3CommentReactions)

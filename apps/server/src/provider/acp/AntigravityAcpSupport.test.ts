@@ -15,7 +15,7 @@ import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import {
   applyAntigravityAcpModelSelection,
   antigravityPermissionDisposition,
-  antigravityServesAhrenaCode,
+  antigravityServesT3Code,
   antigravitySessionMeta,
   antigravitySessionMode,
   buildAntigravityPrompt,
@@ -58,13 +58,13 @@ function makeModelRuntime(
   };
 }
 
-describe("antigravityServesAhrenaCode", () => {
+describe("antigravityServesT3Code", () => {
   // The model manifest accepts the same `v` and `agy_acp_server_` prefixes.
   it.each([
     ["1.5.0", false],
     ["1.5.1", true],
   ] as const)("%s → %s", (version, serves) => {
-    expect(antigravityServesAhrenaCode(version)).toBe(serves);
+    expect(antigravityServesT3Code(version)).toBe(serves);
   });
 });
 

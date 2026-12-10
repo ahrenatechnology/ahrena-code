@@ -34,7 +34,7 @@ const updateWriter = Effect.fn("TaskCache.manageWriter")(function* (
           `${import.meta.dirname}/../node_modules/alchemy/bin/cli.js`,
           "state",
           "read",
-          "AhrenaTaskCache/prod/output",
+          "T3TaskCache/prod/output",
           "--backend",
           "cloudflare",
           "--no-input",

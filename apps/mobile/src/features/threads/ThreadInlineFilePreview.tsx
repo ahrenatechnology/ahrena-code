@@ -97,7 +97,7 @@ function InlineAudio(
   };
   useMediaAudioSessionHold(status.playing);
   const fullscreenVideoOpen = useFullscreenVideoOpen();
-  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- drops the play request on fullscreen video, finish or error, and pauses the player for fullscreen
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the play request on fullscreen video, finish or error, and pauses the player for fullscreen
   useEffect(() => {
     if (fullscreenVideoOpen || status.didJustFinish || status.error) {
       // oxlint-disable-next-line react/set-state-in-effect -- Native completion and fullscreen takeover invalidate the pending playback request.
@@ -113,7 +113,7 @@ function InlineAudio(
     requestPlayback,
     onPlaybackActivityChange,
   ]);
-  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- subscribes to AppState to pause audio in the background and releases the audio session on cleanup
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to AppState to pause audio in the background and releases the audio session on cleanup
   useEffect(() => {
     active.current = true;
     const subscription = AppState.addEventListener("change", (state) => {

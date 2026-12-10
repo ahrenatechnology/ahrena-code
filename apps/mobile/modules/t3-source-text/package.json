@@ -8,7 +8,7 @@
     "index.ts",
     "LICENSE",
     "UPSTREAM.md",
-    "AhrenaSourceText.podspec",
+    "T3SourceText.podspec",
     "react-native.config.js"
   ],
   "main": "./index.ts",
@@ -19,13 +19,13 @@
     "react-native": "*"
   },
   "codegenConfig": {
-    "name": "AhrenaSourceTextSpec",
+    "name": "T3SourceTextSpec",
     "type": "components",
     "jsSrcsDir": "src",
     "ios": {
       "componentProvider": {
-        "AhrenaSourceText": "AhrenaSourceText",
-        "AhrenaSourceTextRun": "AhrenaSourceTextRun"
+        "T3SourceText": "T3SourceText",
+        "T3SourceTextRun": "T3SourceTextRun"
       }
     },
     "outputDir": {

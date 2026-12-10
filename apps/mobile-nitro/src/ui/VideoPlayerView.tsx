@@ -1,4 +1,4 @@
-import { VideoPlayerView as NativeVideoPlayerView } from "app-ahrenauikit";
+import { VideoPlayerView as NativeVideoPlayerView } from "app-t3uikit";
 import { useLayoutEffect, useRef, useState } from "react";
 import { registerView, type SharedViewProps, viewPropsSetters } from "nitro-ui-renderer";
 

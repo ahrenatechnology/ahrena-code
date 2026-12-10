@@ -1,4 +1,4 @@
-import { AhrenaWebSocket } from "app-ahrenaplatform";
+import { T3WebSocket } from "app-t3platform";
 import * as Layer from "effect/Layer";
 import * as Socket from "effect/socket/Socket";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts";
@@ -8,7 +8,7 @@ import { markStartupPhase, startupTraceIsActive } from "./startupTrace.ts";
 import { makeConstructor, type NativeSocket } from "./webSocketConnection.ts";
 
 function openHeaderSocket(url: string, headers: Readonly<Record<string, string>>): NativeSocket {
-  const socket = new AhrenaWebSocket(url, { ...headers });
+  const socket = new T3WebSocket(url, { ...headers });
   return {
     send: (data) => socket.send(data),
     close: () => socket.close(),

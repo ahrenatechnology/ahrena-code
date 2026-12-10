@@ -26,7 +26,7 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 
 /** Machines asking to join this account through `ahrena connect --for`. Hidden when there are none. */
-export function AhrenaConnectHostRequests() {
+export function T3ConnectHostRequests() {
   const gt = useGT();
   const m = useMessages();
   const now = Date.parse(`${useNowMinute()}:00.000Z`);

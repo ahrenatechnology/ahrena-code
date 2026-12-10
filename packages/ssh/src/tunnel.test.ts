@@ -119,14 +119,14 @@ describe("ssh tunnel scripts", () => {
       "v1.2.3",
     ]) {
       assert.throws(
-        () => SshTunnel.buildRemoteAhrenaRunnerScript({ archiveVersion }),
+        () => SshTunnel.buildRemoteT3RunnerScript({ archiveVersion }),
         SshTunnel.SshInvalidArchiveVersionError,
         undefined,
         archiveVersion,
       );
     }
     assert.include(
-      SshTunnel.buildRemoteAhrenaRunnerScript(ARCHIVE),
+      SshTunnel.buildRemoteT3RunnerScript(ARCHIVE),
       "AHRENA_ARCHIVE_VERSION='1.2.3-preview.20260911.4'",
     );
   });
@@ -146,7 +146,7 @@ describe("ssh tunnel scripts", () => {
       const runner = NodePath.join(root, "run-t3.sh");
       NodeFS.writeFileSync(
         runner,
-        SshTunnel.buildRemoteAhrenaRunnerScript({
+        SshTunnel.buildRemoteT3RunnerScript({
           ...ARCHIVE,
           releaseBaseUrl: "https://mirror-user:mirror-secret@mirror.example/t3",
         }),
@@ -186,7 +186,7 @@ describe("ssh tunnel scripts", () => {
           { mode: 0o755 },
         );
         const runner = NodePath.join(root, "run-t3.sh");
-        NodeFS.writeFileSync(runner, SshTunnel.buildRemoteAhrenaRunnerScript(ARCHIVE));
+        NodeFS.writeFileSync(runner, SshTunnel.buildRemoteT3RunnerScript(ARCHIVE));
         const result = NodeChildProcess.spawnSync("sh", [runner, "serve"], {
           encoding: "utf8",
           env: { HOME: NodePath.join(root, "home"), PATH: `${bin}:${process.env.PATH ?? ""}` },

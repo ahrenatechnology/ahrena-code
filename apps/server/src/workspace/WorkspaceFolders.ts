@@ -14,8 +14,8 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
-import { resolveProjectFilePath } from "../project/AhrenaProjectFileLoader.ts";
-import { parseAhrenaProjectFile } from "@t3tools/shared/ahrenaProjectFile";
+import { resolveProjectFilePath } from "../project/T3ProjectFileLoader.ts";
+import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -344,7 +344,7 @@ export const discoverFolders = Effect.fn("WorkspaceFolders.discover")(function* 
   const { realPath, ownsHistory } = yield* folderProbes;
   const root = path.resolve(expandHomePath(workspaceRoot.trim(), yield* HostProcess.HomeDirectory));
   const ignored = (
-    parseAhrenaProjectFile(
+    parseT3ProjectFile(
       yield* readRegularFile(
         yield* resolveProjectFilePath(yield* FileSystem.FileSystem, root),
       ).pipe(Effect.orElseSucceed(() => "")),

@@ -8,7 +8,7 @@ import { formatComposerContextReference } from "@t3tools/shared/composerContextR
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 
-import { ahrenaPlatform } from "../platform/native.ts";
+import { t3Platform } from "../platform/native.ts";
 import { appAtomRegistry } from "./registry.ts";
 
 /**
@@ -46,7 +46,7 @@ let writes: Promise<void> = Promise.resolve();
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 function load() {
-  loading ??= ahrenaPlatform()
+  loading ??= t3Platform()
     .readCacheFile(DRAFTS_FILE)
     .catch(() => undefined)
     .then((raw) => {
@@ -88,7 +88,7 @@ function scheduleSave() {
                 ],
           ),
         );
-        return ahrenaPlatform().writeCacheFile(DRAFTS_FILE, encodeDocument({ version: 1, drafts }));
+        return t3Platform().writeCacheFile(DRAFTS_FILE, encodeDocument({ version: 1, drafts }));
       })
       // A failed write leaves the draft in memory; the next edit writes again.
       .catch(() => undefined);

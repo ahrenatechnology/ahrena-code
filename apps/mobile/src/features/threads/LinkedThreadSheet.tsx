@@ -394,7 +394,7 @@ export function LinkedThreadView(props: {
   const historyHasMore = view?.thread.historyCursor != null;
   const historyLoading = view?.history.loading ?? false;
   const historyLeadingItemId = view?.thread.historyCursor ?? feed[0]?.id ?? null;
-  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- syncs the imperative scroll history auto-loader with linked thread history changes
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs the imperative scroll history auto-loader with linked thread history changes
   useEffect(
     () =>
       syncLinkedHistoryEffect({
@@ -411,7 +411,7 @@ export function LinkedThreadView(props: {
   const connectState = connection.state;
   const openThread = useOpenLinkedThread();
   const shown = useRef(true);
-  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- records unmount, so a connect that resolves after the view is gone navigates nowhere
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records unmount, so a connect that resolves after the view is gone navigates nowhere
   useEffect(() => {
     shown.current = true;
     return () => {

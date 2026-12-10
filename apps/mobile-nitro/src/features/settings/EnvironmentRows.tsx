@@ -48,7 +48,7 @@ import {
   environmentStatusText,
   phaseColor,
 } from "./environmentStatus.ts";
-import { openAccount } from "./AhrenaConnectProfilePage.tsx";
+import { openAccount } from "./T3ConnectProfilePage.tsx";
 
 export const MACHINE_SYMBOLS: Record<EnvironmentMachineKind, string> = {
   server: "server.rack",
@@ -776,7 +776,7 @@ export function CloudEnvironmentRows(props: {
     <View layout={{ gap: 12, paddingTop: showHeader ? 20 : 0 }}>
       {showHeader ? (
         <Text fontSize={14} fontWeight="bold" color={theme.secondary} layout={{ paddingLeft: 4 }}>
-          {/* oxlint-disable-next-line ahrena/no-untranslated-copy -- product name */}
+          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product name */}
           AHRENA CONNECT
         </Text>
       ) : null}

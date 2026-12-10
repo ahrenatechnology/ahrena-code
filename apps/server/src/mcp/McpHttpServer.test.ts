@@ -2255,7 +2255,7 @@ it.effect("leaves similarly prefixed external tools unchanged outside the intern
       internal,
       Effect.gen(function* () {
         const server = yield* McpServer.McpServer;
-        // oxlint-disable-next-line ahrena/no-raw-mcp-registration -- Mock-only registration verifies the external-tool boundary; no HTTP handler is exposed.
+        // oxlint-disable-next-line t3code/no-raw-mcp-registration -- Mock-only registration verifies the external-tool boundary; no HTTP handler is exposed.
         yield* server.addTool({
           tool: external,
           annotations: Context.empty(),

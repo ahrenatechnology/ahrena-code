@@ -10,7 +10,7 @@ import { Platform } from "nitro-ui-core";
 
 import { m as mNow } from "../../i18n/messages.ts";
 import { openNewChatWithDraft } from "../../navigation/rootNavigation.ts";
-import { ahrenaPlatform } from "../../platform/native.ts";
+import { t3Platform } from "../../platform/native.ts";
 import { setComposerDraftText } from "../../state/composerDrafts.ts";
 import { beginNewChat, newChatDraftAtom, selectNewChatProject } from "../../state/newChat.ts";
 import { projectEnvironment } from "../../state/projects.ts";
@@ -21,11 +21,11 @@ import { copyText, showAlert } from "../../ui/uikit.ts";
 const CLI_COMMAND = "npx t3 triage";
 
 function nitroClientMetadata(): AuthClientPresentationMetadata {
-  const build = ahrenaPlatform().getAppBuild();
+  const build = t3Platform().getAppBuild();
   const osMajorVersion = Number.parseInt(build.systemVersion.split(".")[0] ?? "", 10);
   const deviceModel = build.deviceName.trim();
   return {
-    // oxlint-disable-next-line ahrena/no-untranslated-copy -- product name
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
     label: "Ahrena Code Mobile",
     deviceType: "mobile",
     ...(Platform.OS === "ios"

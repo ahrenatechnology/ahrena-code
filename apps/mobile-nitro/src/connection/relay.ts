@@ -5,12 +5,12 @@ import * as Layer from "effect/Layer";
 
 import { RELAY_URL } from "../cloud/config.ts";
 import { makeLoadOrCreateProofKey } from "../cloud/dpop.ts";
-import { ahrenaPlatform } from "../platform/native.ts";
+import { t3Platform } from "../platform/native.ts";
 
 // The Keychain-backed key reports as "expo-secure-store", the only native store the contract names.
 const layerDpopSigner = DpopProof.layerSigner({
   keyStore: "expo-secure-store",
-  loadOrCreateKey: Effect.suspend(() => makeLoadOrCreateProofKey(ahrenaPlatform())),
+  loadOrCreateKey: Effect.suspend(() => makeLoadOrCreateProofKey(t3Platform())),
 });
 
 export const layer = ManagedRelay.layer({

@@ -1,4 +1,4 @@
-import { MenuButton, type NavigationFilter } from "app-ahrenauikit";
+import { MenuButton, type NavigationFilter } from "app-t3uikit";
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { registerView, type SharedViewProps, viewPropsSetters } from "nitro-ui-renderer";
 

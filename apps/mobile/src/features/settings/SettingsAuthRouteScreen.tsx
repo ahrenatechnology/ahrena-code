@@ -9,14 +9,14 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
-import { AhrenaConnectProfilePage } from "../cloud/AhrenaConnectProfilePage";
+import { T3ConnectProfilePage } from "../cloud/T3ConnectProfilePage";
 
 const USER_PROFILE_CUSTOM_PAGES = [
   {
     path: "t3-connect",
     label: "Ahrena Connect",
     icon: "globe",
-    content: <AhrenaConnectProfilePage />,
+    content: <T3ConnectProfilePage />,
   },
 ] satisfies UserProfileCustomPage[];
 
@@ -36,7 +36,7 @@ function ConfiguredSettingsAuthRouteScreen() {
 
   // Clerk reports sign-out only through its auth store (the native profile view
   // and the Ahrena Connect page can both sign out), so this follows that store.
-  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- pops the navigator when Clerk's auth store reports a sign-out from the profile view or Connect page
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pops the navigator when Clerk's auth store reports a sign-out from the profile view or Connect page
   useEffect(() => {
     if (hasBeenSignedIn && isLoaded && isSignedIn === false) {
       navigation.goBack();

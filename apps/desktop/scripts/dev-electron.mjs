@@ -54,7 +54,7 @@ const remoteDebuggingPort = brandEnvironmentValue(
   process.env,
   "AHRENA_CODE_DESKTOP_REMOTE_DEBUGGING_PORT",
 )?.trim();
-// oxlint-disable-next-line ahrena/no-global-process-runtime -- Standalone dev script has no Effect runtime.
+// oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone dev script has no Effect runtime.
 const hostPlatform = NodeOS.platform();
 const parentPid = process.ppid;
 const parentWatchIntervalMs = 1_000;

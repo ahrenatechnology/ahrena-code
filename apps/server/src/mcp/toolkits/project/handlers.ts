@@ -1,4 +1,4 @@
-import { resolveProjectFilePath } from "../../../project/AhrenaProjectFileLoader.ts";
+import { resolveProjectFilePath } from "../../../project/T3ProjectFileLoader.ts";
 import {
   CommandId,
   linkOriginIsFenced,
@@ -40,7 +40,7 @@ import {
   resolveProjectSettings,
 } from "@t3tools/shared/projectSettings";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
-import { parseAhrenaProjectFile } from "@t3tools/shared/ahrenaProjectFile";
+import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import {
   providerOptionDescriptors,
   refuseAgentModePick,
@@ -135,7 +135,7 @@ const projectFileThreadEnvMode = Effect.fn("mcp.projectFileThreadEnvMode")(funct
   return resolveProjectFileBackedSetting(
     "defaultThreadEnvMode",
     null,
-    contents === null ? null : parseAhrenaProjectFile(contents),
+    contents === null ? null : parseT3ProjectFile(contents),
   ).value;
 });
 

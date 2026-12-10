@@ -59,7 +59,7 @@ export function t3ConnectMcpUrl(input: {
 }
 
 /** Where Ahrena Connect can be turned on for an environment: from here, only by policy, or on its host. */
-export type AhrenaConnectTurnOn =
+export type T3ConnectTurnOn =
   | { readonly kind: "here" }
   | { readonly kind: "policy"; readonly reason: string }
   | { readonly kind: "on-host" };
@@ -68,13 +68,13 @@ export type AhrenaConnectTurnOn =
  * Settings and the MCP wizard share this, so a Turn on control shows only where linking works.
  * `linkableHere` is the environment's own answer for this session (its link state).
  */
-export function resolveAhrenaConnectTurnOn(input: {
+export function resolveT3ConnectTurnOn(input: {
   readonly linkableHere: boolean;
   readonly cloudConfigured: boolean;
   readonly canReadRelay: boolean;
   readonly canWriteRelay: boolean;
   readonly connectDenial: string | undefined;
-}): AhrenaConnectTurnOn {
+}): T3ConnectTurnOn {
   if (input.connectDenial !== undefined) return { kind: "policy", reason: input.connectDenial };
   return input.linkableHere && input.cloudConfigured && input.canReadRelay && input.canWriteRelay
     ? { kind: "here" }

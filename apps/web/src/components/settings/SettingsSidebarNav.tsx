@@ -82,14 +82,14 @@ const SnapShotIcon = createLucideIcon("snap-shot", [
   ["circle", { cx: "12", cy: "12", r: "1.5", key: "lens" }],
 ]);
 
-const AhrenaConnectSidebarSignIn = lazy(() =>
-  import("../clerk/AhrenaConnectSidebarSignIn").then((module) => ({
-    default: module.AhrenaConnectSidebarSignIn,
+const T3ConnectSidebarSignIn = lazy(() =>
+  import("../clerk/T3ConnectSidebarSignIn").then((module) => ({
+    default: module.T3ConnectSidebarSignIn,
   })),
 );
-const AhrenaConnectSidebarAvatar = lazy(() =>
-  import("../clerk/AhrenaConnectSidebarSignIn").then((module) => ({
-    default: module.AhrenaConnectSidebarAvatar,
+const T3ConnectSidebarAvatar = lazy(() =>
+  import("../clerk/T3ConnectSidebarSignIn").then((module) => ({
+    default: module.T3ConnectSidebarAvatar,
   })),
 );
 
@@ -166,7 +166,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     setActiveResultIndex(maxResultIndex);
   }
 
-  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- window keydown listener for the find and slash search shortcuts
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener for the find and slash search shortcuts
   useEffect(() => {
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
@@ -206,7 +206,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- focuses the search input DOM node after the compact search opens
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the search input DOM node after the compact search opens
   useEffect(() => {
     if (compactSearchOpen) searchInputRef.current?.focus();
   }, [compactSearchOpen]);
@@ -470,10 +470,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       </SidebarContent>
       <SidebarFooter className="max-md:hidden">
         <Suspense fallback={null}>
-          <AhrenaConnectSidebarSignIn />
+          <T3ConnectSidebarSignIn />
         </Suspense>
         <Suspense fallback={null}>
-          <AhrenaConnectSidebarAvatar />
+          <T3ConnectSidebarAvatar />
         </Suspense>
       </SidebarFooter>
     </nav>

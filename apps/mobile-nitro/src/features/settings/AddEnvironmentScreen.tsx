@@ -9,7 +9,7 @@ import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, TextInput, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
-import { ahrenaPlatform } from "../../platform/native.ts";
+import { t3Platform } from "../../platform/native.ts";
 import type { SettingsRoutes } from "../../routes.ts";
 import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
 import { connectPairingUrl, environmentPresentations } from "../../state/environments.ts";
@@ -24,7 +24,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { dismissKeyboard, showAlert } from "../../ui/uikit.ts";
 import { CloudEnvironmentRows } from "./EnvironmentRows.tsx";
 import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing.ts";
-import { openAccount } from "./AhrenaConnectProfilePage.tsx";
+import { openAccount } from "./T3ConnectProfilePage.tsx";
 
 const SCAN_CARD_HEIGHT = 250;
 const SCAN_RETICLE_SIZE = 150;
@@ -98,7 +98,7 @@ export function AddEnvironmentScreen() {
       mNow(msg("Camera access was denied for this app. Open Settings to enable it.")),
       [{ title: mNow(msg("Cancel")), style: "cancel" }, { title: mNow(msg("Open Settings")) }],
     );
-    if (choice === 1) ahrenaPlatform().openAppSettings();
+    if (choice === 1) t3Platform().openAppSettings();
   };
 
   const onScan = (data: string) => {
@@ -268,7 +268,7 @@ export function AddEnvironmentScreen() {
           </Text>
         </View>
 
-        <AhrenaConnectSection key="connect" />
+        <T3ConnectSection key="connect" />
       </ScrollPage>
     </View>
   );
@@ -306,7 +306,7 @@ function PairingInputRow(props: {
 }
 
 /** "Or use the managed relay": the account's linked machines, or sign-in. */
-function AhrenaConnectSection() {
+function T3ConnectSection() {
   const theme = useTheme();
   const m = useMessages();
   const signedIn = useAtomValue(cloudAccountAtom) !== null;

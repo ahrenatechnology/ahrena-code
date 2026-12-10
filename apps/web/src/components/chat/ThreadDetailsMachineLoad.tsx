@@ -127,7 +127,7 @@ function DiskTooltip({
             <div key={disk.mount} className="col-span-3 grid grid-cols-subgrid items-baseline">
               <span className="flex min-w-0 items-baseline gap-1.5">
                 <span className="truncate text-foreground">{disk.displayName}</span>
-                {disk.isAhrenaStorage ? (
+                {disk.isT3Storage ? (
                   <span className="shrink-0 text-3xs text-muted-foreground">{APP_BASE_NAME}</span>
                 ) : null}
               </span>

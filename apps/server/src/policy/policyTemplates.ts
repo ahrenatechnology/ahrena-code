@@ -232,7 +232,7 @@ const admxElement = (element: Element) => {
 export function windowsAdmx(): string {
   const body = policies().map((policy) => {
     const head = `<policy name="${policy.id}" class="Machine" displayName="$(string.${policy.id})" explainText="$(string.${policy.id}_Help)" key="${ADMX_KEY}"`;
-    const common = `<parentCategory ref="AhrenaCode" />\n      <supportedOn ref="SUPPORTED_AhrenaCode" />`;
+    const common = `<parentCategory ref="AhrenaCode" />\n      <supportedOn ref="SUPPORTED_T3Code" />`;
     if (policy.toggle !== undefined) {
       return `    ${head} valueName="${policy.toggle}">
       ${common}
@@ -251,12 +251,12 @@ export function windowsAdmx(): string {
   return `<?xml version="1.0" encoding="utf-8"?>
 <policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
   <policyNamespaces>
-    <target prefix="t3code" namespace="AhrenaTools.Policies.AhrenaCode" />
+    <target prefix="t3code" namespace="T3Tools.Policies.AhrenaCode" />
   </policyNamespaces>
   <resources minRequiredRevision="1.0" />
   <supportedOn>
     <definitions>
-      <definition name="SUPPORTED_AhrenaCode" displayName="$(string.SUPPORTED_AhrenaCode)" />
+      <definition name="SUPPORTED_T3Code" displayName="$(string.SUPPORTED_T3Code)" />
     </definitions>
   </supportedOn>
   <categories>
@@ -285,7 +285,7 @@ const presentationElement = (element: Element) => {
 export function windowsAdml(): string {
   const strings: Array<readonly [string, string]> = [
     ["AhrenaCode", "Ahrena Code"],
-    ["SUPPORTED_AhrenaCode", "Ahrena Code with managed policy support"],
+    ["SUPPORTED_T3Code", "Ahrena Code with managed policy support"],
   ];
   const presentations: Array<string> = [];
   for (const policy of policies()) {

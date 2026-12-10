@@ -106,7 +106,7 @@ export const HostDiskSnapshot = Schema.Struct({
   freeBytes: NonNegativeInt,
   totalBytes: NonNegativeInt,
   /** True when Ahrena Code keeps its data or worktrees on this volume. */
-  isAhrenaStorage: Schema.optionalKey(Schema.Boolean),
+  isT3Storage: Schema.optionalKey(Schema.Boolean),
 });
 export type HostDiskSnapshot = typeof HostDiskSnapshot.Type;
 

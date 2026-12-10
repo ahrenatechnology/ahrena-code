@@ -1,5 +1,5 @@
 import { AgentFeedbackKind, AgentFeedbackTrace } from "@t3tools/contracts";
-import { resolveAhrenaMcpToolId } from "@t3tools/shared/ahrenaMcpToolPresentation";
+import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
@@ -226,8 +226,8 @@ const AHRENA_PREFIX =
   /^(?:mcp__(?:ahrena|t3)[-_]?code(?:[-_]direct)?__|(?:ahrena|t3)[-_]?code(?:[-_]direct)?[.:/])/iu;
 
 /** The bare name of a registered Ahrena Code tool however a provider prefixed it, else undefined. */
-export const resolveAhrenaToolName = (name: string, toolNames: ReadonlyArray<string>) => {
-  const tool = resolveAhrenaMcpToolId(name) ?? name.replace(AHRENA_PREFIX, "");
+export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>) => {
+  const tool = resolveT3McpToolId(name) ?? name.replace(AHRENA_PREFIX, "");
   if (toolNames.includes(tool)) return tool;
   // OpenCode 2 prefixes tools with `ahrena-code-<thread>_`, underscores and all: the longest name wins.
   if (!/^ahrena-code-/iu.test(name)) return undefined;
@@ -244,5 +244,5 @@ export const resolveAhrenaToolName = (name: string, toolNames: ReadonlyArray<str
 export const resolveFeedbackSubject = (value: string, toolNames: ReadonlyArray<string>) => {
   const subject = value.trim().replace(/^t3(?= |$)/, "ahrena");
   if (AHRENA_CLI_COMMANDS.includes(subject)) return subject;
-  return resolveAhrenaToolName(subject, toolNames) ?? "general";
+  return resolveT3ToolName(subject, toolNames) ?? "general";
 };

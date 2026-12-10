@@ -50,7 +50,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compactTraceAttributes } from "@t3tools/shared/observability";
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 import { resolveSpawnCommand, runsGitWithoutConsole } from "@t3tools/shared/shell";
-import { parseAhrenaProjectFile } from "@t3tools/shared/ahrenaProjectFile";
+import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import { branchNameFromHeadRef } from "./gitRefs.ts";
@@ -8292,7 +8292,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const ref = refName === "-" ? "@{-1}" : refName;
     const projectFile = yield* readProjectFileAtRef(cwd, ref);
     if (projectFile.exitCode !== 0) return null;
-    const file = parseAhrenaProjectFile(projectFile.stdout);
+    const file = parseT3ProjectFile(projectFile.stdout);
     if (file === null) {
       yield* Effect.logWarning("t3.json is invalid; checking out the full worktree", { cwd, ref });
       return null;
@@ -8480,7 +8480,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
               yield* readProjectFileAtRef(worktreePath, "HEAD").pipe(
                 Effect.flatMap((result) => {
                   if (result.exitCode !== 0) return Effect.succeed(null);
-                  const file = parseAhrenaProjectFile(result.stdout);
+                  const file = parseT3ProjectFile(result.stdout);
                   return file === null
                     ? Effect.logWarning("t3.json is invalid; initializing submodules recursively", {
                         worktreePath,

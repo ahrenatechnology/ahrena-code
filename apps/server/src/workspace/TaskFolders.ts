@@ -1,4 +1,4 @@
-import { resolveProjectFilePath } from "../project/AhrenaProjectFileLoader.ts";
+import { resolveProjectFilePath } from "../project/T3ProjectFileLoader.ts";
 import {
   GitCommandError,
   isRuntimeModeAbove,
@@ -26,7 +26,7 @@ import { flattenTemporaryWorktreeBranchName, isTemporaryWorktreeBranch } from "@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { parseAhrenaProjectFile } from "@t3tools/shared/ahrenaProjectFile";
+import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -430,7 +430,7 @@ const make = Effect.gen(function* () {
   const projectFile = (projectRoot: string) =>
     resolveProjectFilePath(fileSystem, projectRoot).pipe(
       Effect.flatMap((filePath) => fileSystem.readFileString(filePath)),
-      Effect.map(parseAhrenaProjectFile),
+      Effect.map(parseT3ProjectFile),
       Effect.orElseSucceed(() => null),
     );
   const worktreeLayout = (projectRoot: string) =>

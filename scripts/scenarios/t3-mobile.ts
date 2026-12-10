@@ -9,12 +9,12 @@ import * as Schema from "effect/Schema";
 
 import { APP_DIR, MOBILE, MOBILE_T3_HOME } from "../e2e.config.ts";
 import { run, ScenarioError } from "./shell.ts";
-import { makeState, runPromise, type AhrenaState } from "./t3.ts";
+import { makeState, runPromise, type T3State } from "./t3.ts";
 
 const APP_ID = "com.t3tools.t3code.dev";
 const SCHEME = "t3code-dev";
 
-export interface MobileT3 extends AhrenaState {
+export interface MobileT3 extends T3State {
   /** Installs the dev client if the device lacks it, loads it from Metro, and pairs it. */
   readonly open: () => Promise<void>;
 }

@@ -11,7 +11,7 @@ import type {
   ModelSelection,
   ProjectId,
   RuntimeMode,
-  ServerConfig as AhrenaServerConfig,
+  ServerConfig as T3ServerConfig,
 } from "@t3tools/contracts";
 import {
   isManagedDriverAllowed,
@@ -56,11 +56,11 @@ export type ModelOption = {
   readonly capabilities: ModelCapabilities | null;
   readonly selection: ModelSelection;
   readonly providerUpdateRequired?: ProviderUpdateRequired;
-  readonly providerSubProviders?: AhrenaServerConfig["providers"][number]["subProviders"];
+  readonly providerSubProviders?: T3ServerConfig["providers"][number]["subProviders"];
 };
 
 type ProviderUpdateRequired = Pick<
-  AhrenaServerConfig["providers"][number],
+  T3ServerConfig["providers"][number],
   "driver" | "updateRequiredModels" | "versionAdvisory"
 >;
 
@@ -85,7 +85,7 @@ function providerDisplayLabel(provider: {
 }
 
 function isProviderEnabledForProject(
-  config: AhrenaServerConfig | null | undefined,
+  config: T3ServerConfig | null | undefined,
   provider:
     | { readonly instanceId: ModelSelection["instanceId"]; readonly enabled: boolean }
     | undefined,
@@ -100,7 +100,7 @@ function isProviderEnabledForProject(
 }
 
 function isProjectDisabledOverride(
-  config: AhrenaServerConfig | null | undefined,
+  config: T3ServerConfig | null | undefined,
   instanceId: ModelSelection["instanceId"],
   projectId: ProjectId | null,
 ): boolean {
@@ -114,7 +114,7 @@ function isProjectDisabledOverride(
 }
 
 function isDisabledForProject(
-  config: AhrenaServerConfig | null | undefined,
+  config: T3ServerConfig | null | undefined,
   provider:
     | { readonly instanceId: ModelSelection["instanceId"]; readonly enabled: boolean }
     | undefined,
@@ -128,7 +128,7 @@ function isDisabledForProject(
 }
 
 function selectionDriver(
-  config: AhrenaServerConfig | null | undefined,
+  config: T3ServerConfig | null | undefined,
   instanceId: ModelSelection["instanceId"],
 ): string | undefined {
   return (
@@ -138,10 +138,7 @@ function selectionDriver(
 }
 
 /** Whether the environment's managed policy leaves this driver out; the server refuses its turns. */
-function isDriverDisallowed(
-  config: AhrenaServerConfig | null | undefined,
-  driver: string | undefined,
-) {
+function isDriverDisallowed(config: T3ServerConfig | null | undefined, driver: string | undefined) {
   // Most environments have no policy, and the driver kind check runs a schema per provider.
   const policy = config?.managedPolicy;
   return (
@@ -177,13 +174,13 @@ function normalizeSelectionOptions(
       };
 }
 
-const configsForCwd = new WeakMap<AhrenaServerConfig, Map<string | null, AhrenaServerConfig>>();
+const configsForCwd = new WeakMap<T3ServerConfig, Map<string | null, T3ServerConfig>>();
 
 /**
  * The config as a project at `cwd` sees it, with that project's own provider models. The same
  * config and cwd give the same object, so options built from it stay cached.
  */
-export function serverConfigForCwd<C extends AhrenaServerConfig | null | undefined>(
+export function serverConfigForCwd<C extends T3ServerConfig | null | undefined>(
   config: C,
   cwd: string | null,
 ): C {
@@ -204,7 +201,7 @@ export function serverConfigForCwd<C extends AhrenaServerConfig | null | undefin
 
 /** A saved selection can name a model by an alias, such as Antigravity's default. */
 function findSelectedModel(
-  provider: AhrenaServerConfig["providers"][number] | undefined,
+  provider: T3ServerConfig["providers"][number] | undefined,
   model: string,
 ) {
   return (
@@ -215,7 +212,7 @@ function findSelectedModel(
 
 /** Require explicit projectId or null so omissions cannot bypass project provider disablement. */
 export function isModelSelectionUnavailable(
-  config: AhrenaServerConfig | null | undefined,
+  config: T3ServerConfig | null | undefined,
   selection: ModelSelection | null | undefined,
   projectId: ProjectId | null,
 ): boolean {
@@ -244,7 +241,7 @@ export function isModelSelectionUnavailable(
 }
 
 export function describeUnavailableModelSelection(
-  config: AhrenaServerConfig | null | undefined,
+  config: T3ServerConfig | null | undefined,
   selection: ModelSelection,
   projectId: ProjectId | null,
 ): { readonly title: string; readonly detail: string } {
@@ -281,7 +278,7 @@ export function describeUnavailableModelSelection(
 }
 
 export function resolveSelectableModelSelection(
-  config: AhrenaServerConfig | null | undefined,
+  config: T3ServerConfig | null | undefined,
   selection: ModelSelection | null,
   projectId: ProjectId | null,
 ): ModelSelection | null {
@@ -305,7 +302,7 @@ export function resolveSelectableModelSelection(
 }
 
 export function resolveDefaultableModelSelection(
-  config: AhrenaServerConfig | null | undefined,
+  config: T3ServerConfig | null | undefined,
   selection: ModelSelection | null,
   projectId: ProjectId | null,
 ): ModelSelection | null {
@@ -352,13 +349,10 @@ export function withStoredThreadModelOptions(
 
 // A config is replaced, never changed, when the server pushes one. Thread screens, drafts and
 // settings each rebuild options for every model it offers, hundreds with some providers.
-const modelOptionsCache = new WeakMap<
-  AhrenaServerConfig,
-  Map<string, ReadonlyArray<ModelOption>>
->();
+const modelOptionsCache = new WeakMap<T3ServerConfig, Map<string, ReadonlyArray<ModelOption>>>();
 
 export function buildModelOptions(
-  config: AhrenaServerConfig | null | undefined,
+  config: T3ServerConfig | null | undefined,
   fallbackModelSelection: ModelSelection | null,
   providerInstanceId: ModelSelection["instanceId"] | undefined,
   projectId: ProjectId | null,
@@ -399,7 +393,7 @@ export function buildModelOptions(
 }
 
 function computeModelOptions(
-  config: AhrenaServerConfig | null | undefined,
+  config: T3ServerConfig | null | undefined,
   fallbackModelSelection: ModelSelection | null,
   providerInstanceId: ModelSelection["instanceId"] | undefined,
   projectId: ProjectId | null,
@@ -409,7 +403,7 @@ function computeModelOptions(
   const lockedProvider = config?.providers.find(
     (provider) => provider.instanceId === providerInstanceId,
   );
-  const matchesLockedProvider = (provider: AhrenaServerConfig["providers"][number]) => {
+  const matchesLockedProvider = (provider: T3ServerConfig["providers"][number]) => {
     if (providerInstanceId === undefined || provider.instanceId === providerInstanceId) return true;
     if (!lockedProvider || provider.driver !== lockedProvider.driver) return false;
     const groupKey = lockedProvider.continuation?.groupKey;

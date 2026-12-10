@@ -38,7 +38,7 @@ import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navi
 import { Text, TextInput, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { ahrenaPlatform } from "../../platform/native.ts";
+import { t3Platform } from "../../platform/native.ts";
 import type { SettingsRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
@@ -528,7 +528,7 @@ export function VoiceScreen() {
                   .requestMicrophonePermission()
                   .then(() => setPermission(readMicPermission()));
               } else {
-                ahrenaPlatform().openAppSettings();
+                t3Platform().openAppSettings();
               }
             }}
           />

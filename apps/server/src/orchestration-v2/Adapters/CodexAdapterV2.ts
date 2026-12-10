@@ -958,7 +958,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly frameworkInstructions?: string | undefined;
     readonly frameworkRole?: boolean;
     readonly frameworkAuto?: boolean;
-    readonly hasAhrenaMcp?: boolean;
+    readonly hasT3Mcp?: boolean;
     readonly agentFeedback?: AgentFeedbackMode;
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
@@ -1012,7 +1012,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
       ]),
     );
     const t3Context =
-      input.hasAhrenaMcp === true
+      input.hasT3Mcp === true
         ? buildCodexAdditionalContext(
             {
               model: input.modelSelection.model,
@@ -1758,7 +1758,7 @@ export const CODEX_THREAD_CONFIG = {
 const CODEX_AHRENA_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
 const CODEX_AHRENA_MCP_SERVER = "ahrena-code";
 // Holds Ahrena Code tools Codex must call directly, never from Code Mode. Calls arrive as
-// `ahrena-code-direct.<tool>`; ahrenaMcpToolPresentation.ts must keep resolving that form.
+// `ahrena-code-direct.<tool>`; t3McpToolPresentation.ts must keep resolving that form.
 const CODEX_T3_DIRECT_MCP_SERVER = "ahrena-code-direct";
 // The names this adapter registers Ahrena Code's MCP server under, and so the ones Codex gives for it.
 const CODEX_AHRENA_MCP_SERVERS: ReadonlySet<string> = new Set([
@@ -8493,7 +8493,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               codexInput,
               runtimePolicy: turnInput.runtimePolicy,
               modelSelection: turnInput.modelSelection,
-              hasAhrenaMcp: mcpSession !== undefined,
+              hasT3Mcp: mcpSession !== undefined,
               agentFeedback: turnInput.agentFeedback ?? "off",
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,

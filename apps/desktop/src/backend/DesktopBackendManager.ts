@@ -106,7 +106,7 @@ export interface DesktopBackendStartConfig extends BackendProcessContext {
   };
   readonly runningDistro?: string;
   readonly wslRuntimeId?: string;
-  readonly wslAhrenaHome?: string | null;
+  readonly wslT3Home?: string | null;
 }
 
 export interface PreflightFailure {
@@ -1118,7 +1118,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
               yield* wslEnvironment.pruneRuntimes(
                 config.value.runningDistro,
                 config.value.wslRuntimeId,
-                config.value.wslAhrenaHome ?? null,
+                config.value.wslT3Home ?? null,
               );
             }
           }),

@@ -446,7 +446,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const labelOnly = item !== undefined && inspectorRepeatsLabel(item, previewText);
   const labelRef = useRef<HTMLSpanElement>(null);
   const [labelCutOff, setLabelCutOff] = useState(false);
-  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- only layout knows whether the collapsed label fits
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only layout knows whether the collapsed label fits
   useLayoutEffect(() => {
     const label = labelRef.current;
     if (!label || !labelOnly || expanded || !previewText) return;

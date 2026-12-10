@@ -18,7 +18,7 @@ import {
   resolveModelFavoriteSlug,
   resolveModelPreferences,
 } from "@t3tools/shared/serverSettings";
-import { AhrenaUIKit } from "app-ahrenauikit";
+import { T3UIKit } from "app-t3uikit";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import {
@@ -1091,8 +1091,8 @@ function ModelPickerContent() {
   );
 }
 
-let native: AhrenaUIKit | undefined;
-const uikit = () => (native ??= new AhrenaUIKit());
+let native: T3UIKit | undefined;
+const uikit = () => (native ??= new T3UIKit());
 let sheet: ViewController | undefined;
 
 const confirmModelSheet = () => sheetActions?.current.confirm();

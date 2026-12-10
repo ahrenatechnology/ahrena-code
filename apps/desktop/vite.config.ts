@@ -19,12 +19,12 @@ const shouldLaunchElectronAfterPack =
 // tsdown runs onSuccess through a shell. dash forks instead of exec'ing the last command, which
 // would leave an `sh` between `vp pack` and the supervisor and hide `vp pack` dying from it.
 const devElectronCommand =
-  // oxlint-disable-next-line ahrena/no-global-process-runtime -- Build config has no Effect runtime.
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- Build config has no Effect runtime.
   NodeOS.platform() === "win32"
     ? "node scripts/dev-electron.mjs"
     : "exec node scripts/dev-electron.mjs";
 const publicConfigDefine = {
-  __AHRENA_CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(
+  __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(
     brandEnvironmentValue(repoEnv, "AHRENA_CODE_CLERK_PUBLISHABLE_KEY")?.trim() ?? "",
   ),
 };

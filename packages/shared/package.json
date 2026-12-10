@@ -237,9 +237,9 @@
       "types": "./src/projectSettings.ts",
       "import": "./src/projectSettings.ts"
     },
-    "./ahrenaProjectFile": {
-      "types": "./src/ahrenaProjectFile.ts",
-      "import": "./src/ahrenaProjectFile.ts"
+    "./t3ProjectFile": {
+      "types": "./src/t3ProjectFile.ts",
+      "import": "./src/t3ProjectFile.ts"
     },
     "./orchestrationTiming": {
       "types": "./src/orchestrationTiming.ts",
@@ -517,13 +517,13 @@
       "types": "./src/orchestrationV2Timeline.ts",
       "import": "./src/orchestrationV2Timeline.ts"
     },
-    "./ahrenaMcpToolPresentation": {
-      "types": "./src/ahrenaMcpToolPresentation.ts",
-      "import": "./src/ahrenaMcpToolPresentation.ts"
+    "./t3McpToolPresentation": {
+      "types": "./src/t3McpToolPresentation.ts",
+      "import": "./src/t3McpToolPresentation.ts"
     },
-    "./ahrenaMcpToolPresentationCopy": {
-      "types": "./src/ahrenaMcpToolPresentationCopy.ts",
-      "import": "./src/ahrenaMcpToolPresentationCopy.ts"
+    "./t3McpToolPresentationCopy": {
+      "types": "./src/t3McpToolPresentationCopy.ts",
+      "import": "./src/t3McpToolPresentationCopy.ts"
     },
     "./Array": {
       "types": "./src/Array.ts",

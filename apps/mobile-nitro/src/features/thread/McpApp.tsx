@@ -28,7 +28,7 @@ import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navi
 import { type EdgeInsets, Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
-import { randomUUID, ahrenaPlatform } from "../../platform/native.ts";
+import { randomUUID, t3Platform } from "../../platform/native.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { useAssetUrlState } from "../../state/assets.ts";
 import { mcpAppEnvironment } from "../../state/mcpApps.ts";
@@ -85,7 +85,7 @@ function storedToolCall(
 }
 
 function hostVersion(): string {
-  return ahrenaPlatform().getAppBuild().version || "0.0.0";
+  return t3Platform().getAppBuild().version || "0.0.0";
 }
 
 function CenteredNote(props: { readonly text: string; readonly bordered?: boolean }) {
@@ -357,7 +357,7 @@ export function McpAppFrame(props: {
           throw declined();
         }
         requireCurrentDocument();
-        if (!(await ahrenaPlatform().openURL(url))) {
+        if (!(await t3Platform().openURL(url))) {
           throw new McpAppHostRefusal({ message: "The link could not be opened." });
         }
       },

@@ -533,7 +533,7 @@ function openImageInPreview(
   }
 }
 
-/** Resolves one inline/nested host image URL inside a list, blockquote, or table for AhrenaMarkdownView. */
+/** Resolves one inline/nested host image URL inside a list, blockquote, or table for T3MarkdownView. */
 function InlineImageAssetResolver(props: {
   readonly environmentId: EnvironmentId;
   readonly href: string;

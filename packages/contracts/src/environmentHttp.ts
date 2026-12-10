@@ -548,11 +548,10 @@ const T3_CONNECT_TROUBLESHOOTING_SECTIONS = [
   "the-host-runs-an-older-ahrena-code",
   "t3-connect-returned-an-error",
 ] as const;
-export type AhrenaConnectTroubleshootingSection =
-  (typeof T3_CONNECT_TROUBLESHOOTING_SECTIONS)[number];
+export type T3ConnectTroubleshootingSection = (typeof T3_CONNECT_TROUBLESHOOTING_SECTIONS)[number];
 
 /** Clients, the CLI, and server logs link here as "More info". */
-export function t3ConnectTroubleshootingUrl(section: AhrenaConnectTroubleshootingSection): string {
+export function t3ConnectTroubleshootingUrl(section: T3ConnectTroubleshootingSection): string {
   return `https://github.com/pingdotgg/t3code/blob/main/docs/user/t3-connect-troubleshooting.md#${section}`;
 }
 
@@ -566,7 +565,7 @@ const REACHABILITY_SECTION = {
   unexpected_response: "the-tunnel-works-but-ahrena-code-does-not-answer",
   dns_failed: "the-t3-connect-address-does-not-resolve-or-answer",
   timeout: "the-t3-connect-address-does-not-resolve-or-answer",
-} satisfies Record<EnvironmentConnectReachabilityCause, AhrenaConnectTroubleshootingSection>;
+} satisfies Record<EnvironmentConnectReachabilityCause, T3ConnectTroubleshootingSection>;
 
 export function connectReachabilityHelpUrl(cause: EnvironmentConnectReachabilityCause): string {
   return t3ConnectTroubleshootingUrl(REACHABILITY_SECTION[cause]);

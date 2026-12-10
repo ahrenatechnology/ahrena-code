@@ -1,15 +1,15 @@
 included:
   - ios/AhrenaCode
-  - modules/ahrena-composer-editor/ios
-  - modules/ahrena-native-controls/ios
-  - modules/ahrena-terminal/ios
+  - modules/t3-composer-editor/ios
+  - modules/t3-native-controls/ios
+  - modules/t3-terminal/ios
   - modules/t3-review-diff/ios
   - modules/t3-voice-transcription/ios
 
 excluded:
   - ios/Pods
   - ios/build
-  - modules/ahrena-terminal/Vendor
+  - modules/t3-terminal/Vendor
 
 reporter: xcode
 

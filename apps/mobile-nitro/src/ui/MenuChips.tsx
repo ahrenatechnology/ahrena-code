@@ -1,4 +1,4 @@
-import type { NavigationFilter } from "app-ahrenauikit";
+import type { NavigationFilter } from "app-t3uikit";
 import {
   Children,
   cloneElement,

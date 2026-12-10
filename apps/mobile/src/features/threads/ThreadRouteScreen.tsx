@@ -407,7 +407,7 @@ function UnavailableThreadDraftRedirect(props: { readonly environmentId: Environ
     );
   });
   // A route under another screen waits until it is shown again: replace acts on the focused route.
-  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- replaces this route with a new draft thread route once it is focused
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- replaces this route with a new draft thread route once it is focused
   useEffect(() => {
     if (isFocused) openDraft();
   }, [isFocused]);
@@ -427,7 +427,7 @@ function ReopenedThreadClose(props: {
     forgetWorkspaceThread(props.environmentId, props.threadId);
     goBack();
   });
-  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- leaves this route for the list on mount: the workspace reopened the chat by itself and it is gone
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaves this route for the list on mount: the workspace reopened the chat by itself and it is gone
   useEffect(() => {
     close();
   }, []);
@@ -855,7 +855,7 @@ function ThreadRouteContent(
     return mode === "files" && selectedThreadCwd === null ? null : mode;
   })();
   const revealPreview = useEffectEvent(() => showInspector());
-  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- opens the workspace navigator's inspector pane when route params bring a preview target
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the workspace navigator's inspector pane when route params bring a preview target
   useEffect(() => {
     if (previewTarget) revealPreview();
   }, [previewTarget]);

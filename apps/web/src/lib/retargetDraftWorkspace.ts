@@ -1,7 +1,7 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   type ScopedProjectRef,
-  type AhrenaProjectFile,
+  type T3ProjectFile,
 } from "@t3tools/contracts";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
@@ -10,7 +10,7 @@ import { readProject, readThreadShells } from "../state/entities";
 import { readEnvironment } from "../state/environments";
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
 import { resolveNewDraftStartFromOrigin } from "./chatThreadActions";
-import { peekAhrenaProjectFile, readAhrenaProjectFile } from "./ahrenaProjectFileDefaults";
+import { peekT3ProjectFile, readT3ProjectFile } from "./t3ProjectFileDefaults";
 
 function readWorkspaceContext(projectRef: ScopedProjectRef) {
   const project = readProject(projectRef);
@@ -20,17 +20,17 @@ function readWorkspaceContext(projectRef: ScopedProjectRef) {
 
 async function newThreadWorkspace(projectRef: ScopedProjectRef, signal: AbortSignal) {
   let { project, serverConfig, settings } = readWorkspaceContext(projectRef);
-  let projectFile: AhrenaProjectFile | null = null;
+  let projectFile: T3ProjectFile | null = null;
   const workspaceRoot = project?.workspaceRoot;
   if (
     workspaceRoot &&
     resolveProjectSettings(settings, projectRef.projectId, project).settings
       .defaultThreadEnvMode === null
   ) {
-    const cached = peekAhrenaProjectFile(projectRef.environmentId, workspaceRoot);
+    const cached = peekT3ProjectFile(projectRef.environmentId, workspaceRoot);
     if (cached === undefined) {
       // A paired project can appear before its connection summary reports connected.
-      projectFile = await readAhrenaProjectFile(projectRef.environmentId, workspaceRoot, signal);
+      projectFile = await readT3ProjectFile(projectRef.environmentId, workspaceRoot, signal);
       ({ project, serverConfig, settings } = readWorkspaceContext(projectRef));
     } else {
       projectFile = cached;

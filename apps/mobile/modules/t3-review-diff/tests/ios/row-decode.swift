@@ -43,7 +43,7 @@ private extension ReviewDiffContentView {
   }
 }
 
-private extension AhrenaReviewDiffView {
+private extension T3ReviewDiffView {
   // One worker/main round decodes, the next prepares and publishes geometry.
   func afterRowPipeline(_ completion: @escaping () -> Void) {
     Self.afterRowPipeline(on: payloadDecodeQueue, completion)
@@ -92,7 +92,7 @@ private func rowDecodePayload(_ file: String) -> String {
   return String(data: try! JSONSerialization.data(withJSONObject: objects), encoding: .utf8)!
 }
 
-private extension AhrenaReviewDiffView {
+private extension T3ReviewDiffView {
   static func runQueuedRowDecodeCase(_ index: Int) {
     let names = ["A to B", "reset", "reset then B", "unchanged reset key", "current success", "current error", "obsolete error"]
     guard index < names.count else {
@@ -100,7 +100,7 @@ private extension AhrenaReviewDiffView {
       return
     }
     rowDecodeProbe.reset()
-    let view = AhrenaReviewDiffView()
+    let view = T3ReviewDiffView()
     view.bounds = CGRect(x: 0, y: 0, width: 390, height: 844)
     view.layoutSubviews()
     view.setContentResetKey("section-a")
@@ -164,7 +164,7 @@ private extension AhrenaReviewDiffView {
 
   static func runReleasedRowDecodeCase() {
     rowDecodeProbe.reset()
-    var view: AhrenaReviewDiffView? = AhrenaReviewDiffView()
+    var view: T3ReviewDiffView? = T3ReviewDiffView()
     let isReleased = { [weak view] in view == nil }
     let queue = view!.payloadDecodeQueue
     queue.suspend()
@@ -172,7 +172,7 @@ private extension AhrenaReviewDiffView {
     view = nil
     check(isReleased(), "Queued row work must not retain the view")
     queue.resume()
-    AhrenaReviewDiffView.afterRowPipeline(on: queue) {
+    T3ReviewDiffView.afterRowPipeline(on: queue) {
       check(rowDecodeProbe.count == 0, "Release before worker resume must skip decoding")
       print("Passed release before worker resume, decoder entries=0")
       runRunningRowDecodeCase(invalid: false)
@@ -180,7 +180,7 @@ private extension AhrenaReviewDiffView {
   }
 
   static func runRunningRowDecodeCase(invalid: Bool) {
-    let view = AhrenaReviewDiffView()
+    let view = T3ReviewDiffView()
     let release = DispatchSemaphore(value: 0)
     let b = rowDecodePayload("current")
     var publications = 0
@@ -211,7 +211,7 @@ private extension AhrenaReviewDiffView {
   }
 
   static func runReleasedRunningRowDecodeCase() {
-    var view: AhrenaReviewDiffView? = AhrenaReviewDiffView()
+    var view: T3ReviewDiffView? = T3ReviewDiffView()
     let isReleased = { [weak view] in view == nil }
     let queue = view!.payloadDecodeQueue
     let release = DispatchSemaphore(value: 0)
@@ -238,7 +238,7 @@ private extension AhrenaReviewDiffView {
   }
 
   static func runAdditiveTokenPatchCase() {
-    let view = AhrenaReviewDiffView()
+    let view = T3ReviewDiffView()
     view.setTokensResetKey("tokens")
     view.payloadDecodeQueue.suspend()
     var acknowledgements: [Bool] = []
@@ -252,11 +252,11 @@ private extension AhrenaReviewDiffView {
       check(acknowledgements == [true, true], "Every additive token patch must be acknowledged")
       check(Set(view.contentView.tokensByRowId.keys) == Set(["one", "two"]), "Token patches must never coalesce")
       print("Passed additive token patches and acknowledgements; all 12 row/payload lifecycle cases passed")
-      AhrenaReviewDiffView.runQueuedTokenDecodeCase(0)
+      T3ReviewDiffView.runQueuedTokenDecodeCase(0)
     }
   }
 }
 
 private func runRowDecodeTests() {
-  AhrenaReviewDiffView.runQueuedRowDecodeCase(0)
+  T3ReviewDiffView.runQueuedRowDecodeCase(0)
 }

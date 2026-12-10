@@ -5,7 +5,7 @@ group = 'com.t3tools.reviewdiff'
 version = '0.0.0'
 
 android {
-  namespace 'expo.modules.ahrenareviewdiff'
+  namespace 'expo.modules.t3reviewdiff'
   compileSdk rootProject.ext.compileSdkVersion
 
   testOptions {

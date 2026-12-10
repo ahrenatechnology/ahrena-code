@@ -1,4 +1,4 @@
-// oxlint-disable ahrena/no-em-dash-copy -- Canonical framework metadata, preserved verbatim from the pinned source.
+// oxlint-disable t3code/no-em-dash-copy -- Canonical framework metadata, preserved verbatim from the pinned source.
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 

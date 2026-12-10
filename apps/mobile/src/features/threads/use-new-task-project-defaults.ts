@@ -4,7 +4,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ProjectReadFileResult } from "@t3tools/contracts";
 import { DEFAULT_SERVER_SETTINGS, AHRENA_PROJECT_FILE_NAME } from "@t3tools/contracts";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { parseAhrenaProjectFile } from "@t3tools/shared/ahrenaProjectFile";
+import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 
 import { m } from "../../i18n/messages";
 import { useEnvironmentServerConfig } from "../../state/entities";
@@ -39,7 +39,7 @@ export function useNewTaskProjectDefaults(project: EnvironmentProject | null) {
     m,
   );
   const fileAccessPending = hasWorkspace && fileAccess.isPending;
-  const ahrenaProjectFileQuery = useEnvironmentQuery(
+  const t3ProjectFileQuery = useEnvironmentQuery(
     fileAccess.canReadFiles && hasWorkspace
       ? projectEnvironment.readFile({
           environmentId: project.environmentId,
@@ -51,18 +51,16 @@ export function useNewTaskProjectDefaults(project: EnvironmentProject | null) {
         })
       : null,
   );
-  const ahrenaProjectFileData = ahrenaProjectFileQuery.data as ProjectReadFileResult | null;
-  const ahrenaProjectFile =
-    ahrenaProjectFileData === null ||
-    ahrenaProjectFileData.exists === false ||
-    ahrenaProjectFileData.truncated
+  const t3ProjectFileData = t3ProjectFileQuery.data as ProjectReadFileResult | null;
+  const t3ProjectFile =
+    t3ProjectFileData === null || t3ProjectFileData.exists === false || t3ProjectFileData.truncated
       ? null
-      : parseAhrenaProjectFile(ahrenaProjectFileData.contents);
+      : parseT3ProjectFile(t3ProjectFileData.contents);
   const projectSettings = resolveProjectSettings(
     serverConfig?.settings ?? DEFAULT_SERVER_SETTINGS,
     project?.id ?? null,
     project,
-    ahrenaProjectFile,
+    t3ProjectFile,
   );
   const projectHasThreads = useProjectHasThreads(project);
   const defaultWorkspaceMode = isScratch
@@ -76,7 +74,7 @@ export function useNewTaskProjectDefaults(project: EnvironmentProject | null) {
   // While t3.json loads, the environment default is provisional; t3.json may replace it.
   const defaultWorkspaceModeSettled =
     projectSettings.sources.defaultThreadEnvMode !== "environment" ||
-    (!ahrenaProjectFileQuery.isPending && !fileAccessPending);
+    (!t3ProjectFileQuery.isPending && !fileAccessPending);
   return {
     serverConfig,
     isScratch,

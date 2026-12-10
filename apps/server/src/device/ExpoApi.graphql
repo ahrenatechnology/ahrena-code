@@ -1,4 +1,4 @@
-query AhrenaExpoViewer {
+query T3ExpoViewer {
   meActor {
     __typename
     ... on UserActor {
@@ -21,7 +21,7 @@ query AhrenaExpoViewer {
   }
 }
 
-mutation AhrenaCreateEasSimulatorSession($input: CreateDeviceRunSessionInput!) {
+mutation T3CreateEasSimulatorSession($input: CreateDeviceRunSessionInput!) {
   deviceRunSession {
     createDeviceRunSession(deviceRunSessionInput: $input) {
       id
@@ -29,7 +29,7 @@ mutation AhrenaCreateEasSimulatorSession($input: CreateDeviceRunSessionInput!) {
   }
 }
 
-query AhrenaEasSimulatorSession($id: ID!) {
+query T3EasSimulatorSession($id: ID!) {
   deviceRunSessions {
     byId(deviceRunSessionId: $id) {
       id
@@ -46,7 +46,7 @@ query AhrenaEasSimulatorSession($id: ID!) {
   }
 }
 
-query AhrenaActiveEasSimulatorSessions($appId: String!, $filter: DeviceRunSessionFilterInput) {
+query T3ActiveEasSimulatorSessions($appId: String!, $filter: DeviceRunSessionFilterInput) {
   app {
     byId(appId: $appId) {
       deviceRunSessionsPaginated(first: 50, filter: $filter) {
@@ -62,7 +62,7 @@ query AhrenaActiveEasSimulatorSessions($appId: String!, $filter: DeviceRunSessio
   }
 }
 
-mutation AhrenaStopEasSimulatorSession($id: ID!) {
+mutation T3StopEasSimulatorSession($id: ID!) {
   deviceRunSession {
     ensureDeviceRunSessionStopped(deviceRunSessionId: $id) {
       id

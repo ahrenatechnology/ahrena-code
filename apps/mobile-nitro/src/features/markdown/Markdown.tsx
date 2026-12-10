@@ -1,4 +1,4 @@
-import { AhrenaMarkdownView } from "app-t3markdown";
+import { T3MarkdownView } from "app-t3markdown";
 import { memo, type ReactNode, useCallback, useContext } from "react";
 import {
   registerView,
@@ -34,11 +34,11 @@ interface NativeMarkdownProps extends SharedViewProps {
 
 declare module "nitro-ui-renderer" {
   interface ViewDefinitionMap {
-    AhrenaMarkdownView: { view: AhrenaMarkdownView; props: NativeMarkdownProps };
+    T3MarkdownView: { view: T3MarkdownView; props: NativeMarkdownProps };
   }
 }
 
-const NativeMarkdown = registerView("AhrenaMarkdownView", () => new AhrenaMarkdownView(), {
+const NativeMarkdown = registerView("T3MarkdownView", () => new T3MarkdownView(), {
   ...viewPropsSetters,
   styleJson: (view, styleJson) => {
     view.styleJson = styleJson ?? "";
@@ -66,7 +66,7 @@ const NativeMarkdown = registerView("AhrenaMarkdownView", () => new AhrenaMarkdo
   },
 });
 
-let prewarmHost: AhrenaMarkdownView | null = null;
+let prewarmHost: T3MarkdownView | null = null;
 
 /** Pre-parses and pre-lays out non-streaming markdown off the scroll critical path. */
 export function prewarmMarkdown(
@@ -76,7 +76,7 @@ export function prewarmMarkdown(
   options?: { readonly splitImages?: boolean; readonly width?: number },
 ): void {
   if (text.trim().length === 0) return;
-  prewarmHost ??= new AhrenaMarkdownView();
+  prewarmHost ??= new T3MarkdownView();
   const typography = appAtomRegistry.get(appearanceTypographyAtom);
   const styleJson = markdownStyleJson(theme, m, typography);
   const fileColor = fileLinkColor(theme);
@@ -207,7 +207,7 @@ const MarkdownText = memo(function MarkdownText(props: {
     props;
   const imagePress = onImagePress ?? onLinkPress;
   const bind = useCallback(
-    (view: AhrenaMarkdownView | null) => {
+    (view: T3MarkdownView | null) => {
       if (view === null) return;
       // An image loading changes the height outside a commit, so the view asks for a layout pass.
       if (requestLayout !== undefined) view.setOnLayoutInvalidated(requestLayout);

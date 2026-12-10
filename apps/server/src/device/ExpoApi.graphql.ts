@@ -64,8 +64,8 @@ export const ActorOther = Schema.Struct({
 })
 export interface ActorOther extends Schema.Struct.Type<typeof ActorOther.fields> {}
 
-/** `query AhrenaExpoViewer` */
-export const AhrenaExpoViewer = GraphQL.query("AhrenaExpoViewer", {
+/** `query T3ExpoViewer` */
+export const T3ExpoViewer = GraphQL.query("T3ExpoViewer", {
   document: {
     variables: [],
     selections: [
@@ -86,9 +86,9 @@ export const AhrenaExpoViewer = GraphQL.query("AhrenaExpoViewer", {
     ]))
   })
 })
-export declare namespace AhrenaExpoViewer {
-  export type Variables = typeof AhrenaExpoViewer.variables.Type
-  export type Result = typeof AhrenaExpoViewer.result.Type
+export declare namespace T3ExpoViewer {
+  export type Variables = typeof T3ExpoViewer.variables.Type
+  export type Result = typeof T3ExpoViewer.result.Type
 }
 
 export const CreateDeviceRunSessionDeviceRunSession = Schema.Struct({
@@ -96,14 +96,14 @@ export const CreateDeviceRunSessionDeviceRunSession = Schema.Struct({
 })
 export interface CreateDeviceRunSessionDeviceRunSession extends Schema.Struct.Type<typeof CreateDeviceRunSessionDeviceRunSession.fields> {}
 
-export const AhrenaCreateEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutation = Schema.Struct({
+export const T3CreateEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutation = Schema.Struct({
   /** Create a device run session */
   createDeviceRunSession: CreateDeviceRunSessionDeviceRunSession
 })
-export interface AhrenaCreateEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutation extends Schema.Struct.Type<typeof AhrenaCreateEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutation.fields> {}
+export interface T3CreateEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutation extends Schema.Struct.Type<typeof T3CreateEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutation.fields> {}
 
-/** `mutation AhrenaCreateEasSimulatorSession` */
-export const AhrenaCreateEasSimulatorSession = GraphQL.mutation("AhrenaCreateEasSimulatorSession", {
+/** `mutation T3CreateEasSimulatorSession` */
+export const T3CreateEasSimulatorSession = GraphQL.mutation("T3CreateEasSimulatorSession", {
   document: {
     variables: [
       { name: "input", body: "CreateDeviceRunSessionInput!" }
@@ -118,12 +118,12 @@ export const AhrenaCreateEasSimulatorSession = GraphQL.mutation("AhrenaCreateEas
   },
   result: Schema.Struct({
     /** Mutations that create, stop, update, and delete device run sessions */
-    deviceRunSession: AhrenaCreateEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutation
+    deviceRunSession: T3CreateEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutation
   })
 })
-export declare namespace AhrenaCreateEasSimulatorSession {
-  export type Variables = typeof AhrenaCreateEasSimulatorSession.variables.Type
-  export type Result = typeof AhrenaCreateEasSimulatorSession.result.Type
+export declare namespace T3CreateEasSimulatorSession {
+  export type Variables = typeof T3CreateEasSimulatorSession.variables.Type
+  export type Result = typeof T3CreateEasSimulatorSession.result.Type
 }
 
 export const AgentDeviceRunSessionRemoteConfig = Schema.Struct({
@@ -157,8 +157,8 @@ export const DeviceRunSessionQuery = Schema.Struct({
 })
 export interface DeviceRunSessionQuery extends Schema.Struct.Type<typeof DeviceRunSessionQuery.fields> {}
 
-/** `query AhrenaEasSimulatorSession` */
-export const AhrenaEasSimulatorSession = GraphQL.query("AhrenaEasSimulatorSession", {
+/** `query T3EasSimulatorSession` */
+export const T3EasSimulatorSession = GraphQL.query("T3EasSimulatorSession", {
   document: {
     variables: [
       { name: "id", body: "ID!" }
@@ -175,9 +175,9 @@ export const AhrenaEasSimulatorSession = GraphQL.query("AhrenaEasSimulatorSessio
     deviceRunSessions: DeviceRunSessionQuery
   })
 })
-export declare namespace AhrenaEasSimulatorSession {
-  export type Variables = typeof AhrenaEasSimulatorSession.variables.Type
-  export type Result = typeof AhrenaEasSimulatorSession.result.Type
+export declare namespace T3EasSimulatorSession {
+  export type Variables = typeof T3EasSimulatorSession.variables.Type
+  export type Result = typeof T3EasSimulatorSession.result.Type
 }
 
 export const NodeDeviceRunSession = Schema.Struct({
@@ -213,8 +213,8 @@ export const AppQuery = Schema.Struct({
 })
 export interface AppQuery extends Schema.Struct.Type<typeof AppQuery.fields> {}
 
-/** `query AhrenaActiveEasSimulatorSessions` */
-export const AhrenaActiveEasSimulatorSessions = GraphQL.query("AhrenaActiveEasSimulatorSessions", {
+/** `query T3ActiveEasSimulatorSessions` */
+export const T3ActiveEasSimulatorSessions = GraphQL.query("T3ActiveEasSimulatorSessions", {
   document: {
     variables: [
       { name: "appId", body: "String!" },
@@ -233,9 +233,9 @@ export const AhrenaActiveEasSimulatorSessions = GraphQL.query("AhrenaActiveEasSi
     app: AppQuery
   })
 })
-export declare namespace AhrenaActiveEasSimulatorSessions {
-  export type Variables = typeof AhrenaActiveEasSimulatorSessions.variables.Type
-  export type Result = typeof AhrenaActiveEasSimulatorSessions.result.Type
+export declare namespace T3ActiveEasSimulatorSessions {
+  export type Variables = typeof T3ActiveEasSimulatorSessions.variables.Type
+  export type Result = typeof T3ActiveEasSimulatorSessions.result.Type
 }
 
 export const EnsureDeviceRunSessionStoppedDeviceRunSession = Schema.Struct({
@@ -244,7 +244,7 @@ export const EnsureDeviceRunSessionStoppedDeviceRunSession = Schema.Struct({
 })
 export interface EnsureDeviceRunSessionStoppedDeviceRunSession extends Schema.Struct.Type<typeof EnsureDeviceRunSessionStoppedDeviceRunSession.fields> {}
 
-export const AhrenaStopEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutation = Schema.Struct({
+export const T3StopEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutation = Schema.Struct({
   /**
    * Ensure a device run session is stopped. Idempotent: if the session has already
    * finished, the existing session is returned unchanged (an ERRORED session stays
@@ -252,10 +252,10 @@ export const AhrenaStopEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutati
    */
   ensureDeviceRunSessionStopped: EnsureDeviceRunSessionStoppedDeviceRunSession
 })
-export interface AhrenaStopEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutation extends Schema.Struct.Type<typeof AhrenaStopEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutation.fields> {}
+export interface T3StopEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutation extends Schema.Struct.Type<typeof T3StopEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutation.fields> {}
 
-/** `mutation AhrenaStopEasSimulatorSession` */
-export const AhrenaStopEasSimulatorSession = GraphQL.mutation("AhrenaStopEasSimulatorSession", {
+/** `mutation T3StopEasSimulatorSession` */
+export const T3StopEasSimulatorSession = GraphQL.mutation("T3StopEasSimulatorSession", {
   document: {
     variables: [
       { name: "id", body: "ID!" }
@@ -270,13 +270,13 @@ export const AhrenaStopEasSimulatorSession = GraphQL.mutation("AhrenaStopEasSimu
   },
   result: Schema.Struct({
     /** Mutations that create, stop, update, and delete device run sessions */
-    deviceRunSession: AhrenaStopEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutation
+    deviceRunSession: T3StopEasSimulatorSessionDeviceRunSessionDeviceRunSessionMutation
   })
 })
-export declare namespace AhrenaStopEasSimulatorSession {
-  export type Variables = typeof AhrenaStopEasSimulatorSession.variables.Type
-  export type Result = typeof AhrenaStopEasSimulatorSession.result.Type
+export declare namespace T3StopEasSimulatorSession {
+  export type Variables = typeof T3StopEasSimulatorSession.variables.Type
+  export type Result = typeof T3StopEasSimulatorSession.result.Type
 }
 
 /** Every operation in ExpoApi.graphql. */
-export const ExpoApiGraphQLGroup = GraphQLGroup.make(AhrenaExpoViewer, AhrenaCreateEasSimulatorSession, AhrenaEasSimulatorSession, AhrenaActiveEasSimulatorSessions, AhrenaStopEasSimulatorSession)
+export const ExpoApiGraphQLGroup = GraphQLGroup.make(T3ExpoViewer, T3CreateEasSimulatorSession, T3EasSimulatorSession, T3ActiveEasSimulatorSessions, T3StopEasSimulatorSession)

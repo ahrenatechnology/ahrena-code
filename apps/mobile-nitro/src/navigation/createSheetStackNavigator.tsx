@@ -1,4 +1,4 @@
-import { ModalScreen } from "app-ahrenauikit";
+import { ModalScreen } from "app-t3uikit";
 import {
   type ReactNode,
   useCallback,

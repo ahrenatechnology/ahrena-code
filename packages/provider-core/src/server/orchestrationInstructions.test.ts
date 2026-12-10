@@ -18,7 +18,7 @@ describe("Ahrena device instructions", () => {
     const firstRun = (hasDeviceTools: boolean) =>
       t3OrchestrationPrompt({
         prompt: "Check the login screen.",
-        hasAhrenaMcp: true,
+        hasT3Mcp: true,
         hasDeviceTools,
         orchestrationDelivered: false,
         deviceInstructionsDelivered: false,
@@ -29,7 +29,7 @@ describe("Ahrena device instructions", () => {
     const laterRun = (deviceInstructionsDelivered: boolean) =>
       t3OrchestrationPrompt({
         prompt: "Check the login screen.",
-        hasAhrenaMcp: true,
+        hasT3Mcp: true,
         hasDeviceTools: true,
         orchestrationDelivered: true,
         deviceInstructionsDelivered,
@@ -42,7 +42,7 @@ describe("Ahrena device instructions", () => {
     const providerRun = (providerInstructionsDelivered: boolean) =>
       t3OrchestrationPrompt({
         prompt: "Check the login screen.",
-        hasAhrenaMcp: true,
+        hasT3Mcp: true,
         hasDeviceTools: false,
         orchestrationDelivered: true,
         deviceInstructionsDelivered: false,
@@ -57,7 +57,7 @@ describe("Ahrena device instructions", () => {
   it("reach ACP agents again when device access changes mid-thread", () => {
     const state = {
       interactionMode: "default",
-      hasAhrenaMcp: true,
+      hasT3Mcp: true,
       hasDeviceTools: false,
     } as const;
     const withDevices = t3AcpPromptWithInstructions({

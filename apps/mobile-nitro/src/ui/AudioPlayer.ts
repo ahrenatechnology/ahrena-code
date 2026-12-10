@@ -1,4 +1,4 @@
-import { AudioPlayer, type AudioPlayerStatus } from "app-ahrenauikit";
+import { AudioPlayer, type AudioPlayerStatus } from "app-t3uikit";
 
 export type { AudioPlayerStatus };
 

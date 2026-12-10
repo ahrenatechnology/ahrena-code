@@ -226,7 +226,7 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
     if (!textbox?.contains(document.activeElement)) drawer.focus({ preventScroll: true });
   });
 
-  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- moves initial focus when opened from outside the composer and subscribes capture-phase listeners
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves initial focus when opened from outside the composer and subscribes capture-phase listeners
   useEffect(() => {
     focusOnOpen();
     const onPointerDown = (event: PointerEvent) => closeOnOutsidePointer(event);

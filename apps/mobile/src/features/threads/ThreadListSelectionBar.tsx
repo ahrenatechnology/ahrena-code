@@ -122,7 +122,7 @@ export function useThreadListSelection(input: {
     : EMPTY_THREADS;
   const allVisibleSelected = areAllVisibleThreadsSelected(effectiveSelection, visibleKeys);
 
-  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- persists selection pruning to parent-owned state when threads leave the visible list (e.g. shelf collapse)
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists selection pruning to parent-owned state when threads leave the visible list (e.g. shelf collapse)
   useEffect(() => {
     if (!active || effectiveSelection === selection) return;
     onSelectionChange((current) => pruneThreadSelection(current, visibleKeySet));

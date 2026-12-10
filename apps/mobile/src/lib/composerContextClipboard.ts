@@ -60,7 +60,7 @@ const nativeClipboard = () =>
       fragment: string,
       expectedText?: string,
     ) => Promise<void>;
-  }>("AhrenaComposerEditor");
+  }>("T3ComposerEditor");
 
 export function writeComposerContextClipboard(
   text: string,

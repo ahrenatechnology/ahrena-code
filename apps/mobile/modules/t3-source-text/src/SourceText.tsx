@@ -1,7 +1,7 @@
 import React, { type ComponentRef, type Ref } from "react";
 import { Platform, StyleSheet, Text, type TextProps, type TextStyle } from "react-native";
-import AhrenaSourceTextRunNativeComponent from "./AhrenaSourceTextRunNativeComponent";
-import AhrenaSourceTextNativeComponent from "./AhrenaSourceTextNativeComponent";
+import T3SourceTextRunNativeComponent from "./T3SourceTextRunNativeComponent";
+import T3SourceTextNativeComponent from "./T3SourceTextNativeComponent";
 import { flattenStyles } from "./util";
 
 const TextAncestorContext = React.createContext<[boolean, TextStyle]>([false, {}]);
@@ -36,7 +36,7 @@ export function SourceText({ style, children, nativeTextRef, ...props }: SourceT
         if (React.isValidElement(child)) return child;
         if (typeof child !== "string" && typeof child !== "number") return null;
         return (
-          <AhrenaSourceTextRunNativeComponent
+          <T3SourceTextRunNativeComponent
             key={index}
             style={flattenedStyle}
             {...flattenedStyle}
@@ -50,14 +50,9 @@ export function SourceText({ style, children, nativeTextRef, ...props }: SourceT
   }
   return (
     <TextAncestorContext.Provider value={contextValue}>
-      <AhrenaSourceTextNativeComponent
-        allowFontScaling
-        selectable
-        {...props}
-        style={flattenedStyle}
-      >
+      <T3SourceTextNativeComponent allowFontScaling selectable {...props} style={flattenedStyle}>
         {runs}
-      </AhrenaSourceTextNativeComponent>
+      </T3SourceTextNativeComponent>
     </TextAncestorContext.Provider>
   );
 }

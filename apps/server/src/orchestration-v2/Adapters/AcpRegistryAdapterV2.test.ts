@@ -1663,7 +1663,7 @@ describe("AcpRegistryAdapterV2", () => {
                     prompt: "test prompt",
                     state: {
                       interactionMode: "default",
-                      hasAhrenaMcp: false,
+                      hasT3Mcp: false,
                       hasDeviceTools: false,
                     },
                   })

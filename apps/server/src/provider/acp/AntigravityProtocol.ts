@@ -4,7 +4,7 @@ import type {
   UserInputQuestion,
 } from "@t3tools/contracts";
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
-import { resolveAhrenaMcpToolId } from "@t3tools/shared/ahrenaMcpToolPresentation";
+import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import {
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
   MAX_TOOL_OUTPUT_IMAGES,
@@ -524,7 +524,7 @@ function stripAntigravityToolSummary(value: unknown): unknown {
  * arguments it received, so the summary is dropped before the shared adapter matches them.
  * Untitled updates cannot be identified and are stripped too; titled non-Ahrena calls keep it.
  */
-function withoutAhrenaMcpToolSummary(
+function withoutT3McpToolSummary(
   update: Extract<
     EffectAcpSchema.SessionNotification["update"],
     { readonly sessionUpdate: "tool_call" | "tool_call_update" }
@@ -544,7 +544,7 @@ function withoutAhrenaMcpToolSummary(
     });
     if (
       identity === undefined ||
-      resolveAhrenaMcpToolId(`${identity.server}.${identity.tool}`) === null
+      resolveT3McpToolId(`${identity.server}.${identity.tool}`) === null
     ) {
       return rawInput;
     }
@@ -609,7 +609,7 @@ export function normalizeAntigravitySessionUpdate(
         ? {
             rawInput: withSentRawInputPaths(
               update.rawInput,
-              sanitizeAntigravityToolPayload(withoutAhrenaMcpToolSummary(update)),
+              sanitizeAntigravityToolPayload(withoutT3McpToolSummary(update)),
             ),
           }
         : {}),

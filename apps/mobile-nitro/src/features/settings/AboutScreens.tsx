@@ -12,7 +12,7 @@ import { Text, View } from "nitro-ui-renderer";
 import type { SettingsRoutes } from "../../routes.ts";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { environmentCacheSize } from "../../connection/cache.ts";
-import { openUrl, ahrenaPlatform } from "../../platform/native.ts";
+import { openUrl, t3Platform } from "../../platform/native.ts";
 import { clearEnvironmentCaches } from "../../state/clientCache.ts";
 import { environmentCatalog, environmentPresentations } from "../../state/environments.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
@@ -55,18 +55,18 @@ export function AboutScreen() {
         <GroupedRow
           icon="info.circle"
           title={m(msg("Version"))}
-          detail={ahrenaPlatform().appVersion()}
+          detail={t3Platform().appVersion()}
         />
         <GroupedRow
           icon="atom"
           title={m(msg("Renderer"))}
-          // oxlint-disable-next-line ahrena/no-untranslated-copy -- framework name and version
+          // oxlint-disable-next-line t3code/no-untranslated-copy -- framework name and version
           detail="Nitro UI 0.4.0"
         />
         <GroupedRow
           icon="cpu"
           title={m(msg("JavaScript engine"))}
-          // oxlint-disable-next-line ahrena/no-untranslated-copy -- engine name
+          // oxlint-disable-next-line t3code/no-untranslated-copy -- engine name
           detail="Hermes"
         />
         <GroupedRow
@@ -475,7 +475,7 @@ export function LegalScreen() {
 }
 
 function appIdentity() {
-  const version = ahrenaPlatform().appVersion();
+  const version = t3Platform().appVersion();
   const match = version.match(/^([^(]+?)(?:\s*\(([^)]+)\))?$/);
   return {
     version: match?.[1]?.trim() || version || "0.0.0",

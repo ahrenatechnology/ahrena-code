@@ -33,7 +33,7 @@ import {
 } from "@t3tools/provider-acp/server/clientPolicy";
 import type { AcpSessionModeState } from "@t3tools/provider-acp/server/runtimeModel";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
-import { AHRENA_MCP_TOOL_NAMES } from "@t3tools/shared/ahrenaMcpToolPresentation";
+import { AHRENA_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
 import packageJson from "../../../package.json" with { type: "json" };
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
 import { normalizeAntigravitySessionUpdate } from "./AntigravityProtocol.ts";
@@ -87,7 +87,7 @@ export const antigravitySteersWithPrompt = (
 };
 
 /** Whether a runtime that reported its version serves Ahrena Code, not only allowlisted editors. */
-export const antigravityServesAhrenaCode = (version: string) => {
+export const antigravityServesT3Code = (version: string) => {
   const parsed = parseAntigravityVersion(version);
   return parsed === undefined || compareVersions(parsed, OPEN_MODEL_ACCESS_RELEASE) >= 0;
 };
@@ -194,7 +194,7 @@ const ANTIGRAVITY_AHRENA_MCP_TITLE = /^Run mcp_ahrena-code_(?<tool>[A-Za-z0-9_]+
 // rawInput is the tool's own arguments.
 const ANTIGRAVITY_PROXIED_MCP_TITLE = /^MCP Tool (?<tool>[A-Za-z0-9_]+)\??$/;
 
-const isAntigravityAhrenaMcpTool = (
+const isAntigravityT3McpTool = (
   tool: string,
   toolArgs: Record<string, unknown> | undefined,
 ): boolean => {
@@ -209,7 +209,7 @@ const isAntigravityAhrenaMcpTool = (
   );
 };
 
-function isAntigravityAhrenaMcpRequest(request: EffectAcpSchema.RequestPermissionRequest): boolean {
+function isAntigravityT3McpRequest(request: EffectAcpSchema.RequestPermissionRequest): boolean {
   const title = request.toolCall.title?.trim() ?? "";
   const rawInput = unknownRecord(request.toolCall.rawInput);
   const proxiedTool = ANTIGRAVITY_PROXIED_MCP_TITLE.exec(title)?.groups?.tool;
@@ -217,12 +217,12 @@ function isAntigravityAhrenaMcpRequest(request: EffectAcpSchema.RequestPermissio
     return (
       rawInput?.ServerName === "ahrena-code" &&
       rawInput.ToolName === proxiedTool &&
-      isAntigravityAhrenaMcpTool(proxiedTool, unknownRecord(rawInput.Arguments))
+      isAntigravityT3McpTool(proxiedTool, unknownRecord(rawInput.Arguments))
     );
   }
   if (typeof rawInput?.CommandLine === "string") return false;
   const tool = ANTIGRAVITY_AHRENA_MCP_TITLE.exec(title)?.groups?.tool;
-  return tool !== undefined && isAntigravityAhrenaMcpTool(tool, rawInput);
+  return tool !== undefined && isAntigravityT3McpTool(tool, rawInput);
 }
 
 export function antigravityPermissionDisposition(
@@ -235,7 +235,7 @@ export function antigravityPermissionDisposition(
   if (
     (policy.runtimeMode === "auto" || policy.runtimeMode === "auto-accept-edits") &&
     (policy.approvalPolicy === undefined || policy.approvalPolicy === "never") &&
-    isAntigravityAhrenaMcpRequest(request)
+    isAntigravityT3McpRequest(request)
   ) {
     return "allow";
   }

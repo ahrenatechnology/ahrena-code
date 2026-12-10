@@ -10,7 +10,7 @@ import type {
 import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
 import * as Predicate from "effect/Predicate";
 
-import { resolveAhrenaMcpToolId } from "./ahrenaMcpToolPresentation.ts";
+import { resolveT3McpToolId } from "./t3McpToolPresentation.ts";
 
 const BACKGROUND_TURN_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>([
   "command_execution",
@@ -71,7 +71,7 @@ export function deriveBlockedOnThreadWait(input: {
       continue;
     }
     if (item.type !== "dynamic_tool") return false;
-    const tool = resolveAhrenaMcpToolId(item.toolName);
+    const tool = resolveT3McpToolId(item.toolName);
     if (
       tool !== "ahrena_thread_wait" &&
       !(

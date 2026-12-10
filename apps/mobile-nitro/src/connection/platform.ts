@@ -16,7 +16,7 @@ import * as Stream from "effect/Stream";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
 
-import type { NetworkPath } from "app-ahrenaplatform";
+import type { NetworkPath } from "app-t3platform";
 
 import { m as mNow } from "../i18n/messages.ts";
 import {
@@ -176,7 +176,7 @@ const layerCapabilities = Layer.succeedContext(
       ClientCapabilities.ClientPresentation,
       ClientCapabilities.ClientPresentation.of({
         metadata: {
-          // oxlint-disable-next-line ahrena/no-untranslated-copy -- product name, stored by the server
+          // oxlint-disable-next-line t3code/no-untranslated-copy -- product name, stored by the server
           label: "Ahrena Code Nitro",
           deviceType: "mobile",
           os: Platform.OS === "android" ? "Android" : "iOS",

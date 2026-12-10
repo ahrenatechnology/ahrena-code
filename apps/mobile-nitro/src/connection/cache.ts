@@ -16,7 +16,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { ahrenaPlatform } from "../platform/native.ts";
+import { t3Platform } from "../platform/native.ts";
 import { isListScrolling, waitForScrollIdle } from "../ui/uikit.ts";
 import { createEnvironmentQueryStore } from "./queryCache.ts";
 
@@ -94,8 +94,8 @@ const paths = {
 };
 
 const sharedQueryStore = createEnvironmentQueryStore({
-  readFile: (path) => ahrenaPlatform().readCacheFile(path),
-  writeFile: (path, contents) => ahrenaPlatform().writeCacheFile(path, contents),
+  readFile: (path) => t3Platform().readCacheFile(path),
+  writeFile: (path, contents) => t3Platform().writeCacheFile(path, contents),
   waitUntilIdle: waitUntilScrollIdle,
 });
 
@@ -103,23 +103,23 @@ export const queryStoreLayer = Layer.succeed(EnvironmentQueryStore, sharedQueryS
 
 /** Bytes the environment's cached files take on disk; 0 when it has none or the read fails. */
 export const environmentCacheSize = (environmentId: EnvironmentId): Promise<number> =>
-  ahrenaPlatform()
+  t3Platform()
     .cacheFilesSize(paths.environment(environmentId))
     .catch(() => 0);
 
 const read = (path: string, operation: Operation) =>
   Effect.tryPromise({
-    try: () => ahrenaPlatform().readCacheFile(path),
+    try: () => t3Platform().readCacheFile(path),
     catch: persistenceError(operation),
   });
 const write = (path: string, contents: string, operation: Operation) =>
   Effect.tryPromise({
-    try: () => ahrenaPlatform().writeCacheFile(path, contents),
+    try: () => t3Platform().writeCacheFile(path, contents),
     catch: persistenceError(operation),
   });
 const remove = (path: string, operation: Operation) =>
   Effect.tryPromise({
-    try: () => ahrenaPlatform().removeCacheFiles(path),
+    try: () => t3Platform().removeCacheFiles(path),
     catch: persistenceError(operation),
   });
 

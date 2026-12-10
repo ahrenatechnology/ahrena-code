@@ -1,5 +1,5 @@
 {
   "platforms": ["apple", "android"],
-  "apple": { "modules": ["AhrenaPreviewTunnelModule"] },
-  "android": { "modules": ["expo.modules.t3previewtunnel.AhrenaPreviewTunnelModule"] }
+  "apple": { "modules": ["T3PreviewTunnelModule"] },
+  "android": { "modules": ["expo.modules.t3previewtunnel.T3PreviewTunnelModule"] }
 }

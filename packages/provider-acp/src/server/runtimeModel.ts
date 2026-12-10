@@ -10,7 +10,7 @@ import {
   deriveToolActivityPresentation,
   mergeToolActivityData,
 } from "@t3tools/shared/toolActivity";
-import { AHRENA_MCP_TOOL_NAMES } from "@t3tools/shared/ahrenaMcpToolPresentation";
+import { AHRENA_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
 import {
   acpChangedPathsOfToolCall,
   mergeAcpChangedPaths,
@@ -1149,7 +1149,7 @@ const ANTIGRAVITY_TOOL_TITLE = /^Run(?:ning)? (?<name>[^\s?]+)\??$/;
 
 const AHRENA_MCP_TOOL_CALL_PROXY = "tool_call";
 
-function unwrapAhrenaToolCallProxy(
+function unwrapT3ToolCallProxy(
   identity: AcpMcpToolCallIdentity,
   rawInput: Record<string, unknown> | undefined,
 ): AcpMcpToolCallIdentity {
@@ -1194,7 +1194,7 @@ export function extractMcpToolCallIdentity(
   const server = typeof rawInput?.server === "string" ? rawInput.server.trim() : "";
   const tool = typeof rawInput?.tool === "string" ? rawInput.tool.trim() : "";
   if (meta?.is_mcp_tool_call === true && server.length > 0 && tool.length > 0) {
-    return unwrapAhrenaToolCallProxy({ server, tool }, rawInput);
+    return unwrapT3ToolCallProxy({ server, tool }, rawInput);
   }
   // Antigravity reaches MCP tools its context budget left out through call_mcp_tool, an execute
   // call titled "MCP Tool <tool>" whose rawInput names the server, tool, and arguments.
@@ -1202,7 +1202,7 @@ export function extractMcpToolCallIdentity(
   const proxiedTool = typeof rawInput?.ToolName === "string" ? rawInput.ToolName.trim() : "";
   if (proxiedServer.length > 0 && proxiedTool.length > 0) {
     const input = isRecord(rawInput?.Arguments) ? rawInput.Arguments : undefined;
-    return unwrapAhrenaToolCallProxy(
+    return unwrapT3ToolCallProxy(
       { server: proxiedServer, tool: proxiedTool, ...(input === undefined ? {} : { input }) },
       input,
     );
@@ -1233,7 +1233,7 @@ export function extractMcpToolCallIdentity(
       metaToolName.endsWith(`_${AHRENA_MCP_TOOL_CALL_PROXY}`) ||
       metaToolName.endsWith(`.${AHRENA_MCP_TOOL_CALL_PROXY}`)
     ) {
-      return unwrapAhrenaToolCallProxy(
+      return unwrapT3ToolCallProxy(
         { server: "ahrena-code", tool: AHRENA_MCP_TOOL_CALL_PROXY },
         rawInput,
       );
@@ -1307,7 +1307,7 @@ export function extractMcpToolCallIdentity(
     const qualifiedMatch =
       AHRENA_MCP_TITLE_CALL.exec(name) ?? AHRENA_MCP_TITLE_SUFFIX_CALL.exec(name);
     if (qualifiedMatch?.groups?.tool === AHRENA_MCP_TOOL_CALL_PROXY) {
-      return unwrapAhrenaToolCallProxy(
+      return unwrapT3ToolCallProxy(
         { server: "ahrena-code", tool: AHRENA_MCP_TOOL_CALL_PROXY },
         rawInput,
       );
@@ -1328,7 +1328,7 @@ export function extractMcpToolCallIdentity(
     const match = ACP_MCP_FALLBACK_CALL.exec(command);
     if (match?.[1] !== undefined) {
       const input = acpMcpFallbackInput(match[2]);
-      return unwrapAhrenaToolCallProxy(
+      return unwrapT3ToolCallProxy(
         { server: "ahrena-code", tool: match[1], ...(input === undefined ? {} : { input }) },
         input,
       );

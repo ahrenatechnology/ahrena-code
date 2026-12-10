@@ -808,7 +808,7 @@ describe("Antigravity served reads", () => {
     );
     expect(t3Call.data.rawInput).toEqual({ message: "Hello" });
 
-    const proxiedAhrenaCall = normalizeAntigravityToolCall(
+    const proxiedT3Call = normalizeAntigravityToolCall(
       parseToolUpdate(
         normalizeAntigravitySessionUpdate({
           sessionId: "session-1",
@@ -827,12 +827,12 @@ describe("Antigravity served reads", () => {
         }),
       ).toolCall,
     );
-    expect(proxiedAhrenaCall.data.rawInput).toEqual({
+    expect(proxiedT3Call.data.rawInput).toEqual({
       name: "send_to_user",
       arguments: { message: "Hello" },
     });
 
-    const callMcpProxiedAhrenaCall = normalizeAntigravityToolCall(
+    const callMcpProxiedT3Call = normalizeAntigravityToolCall(
       parseToolUpdate(
         normalizeAntigravitySessionUpdate({
           sessionId: "session-1",
@@ -855,7 +855,7 @@ describe("Antigravity served reads", () => {
         }),
       ).toolCall,
     );
-    expect(callMcpProxiedAhrenaCall.data.rawInput).toEqual({
+    expect(callMcpProxiedT3Call.data.rawInput).toEqual({
       ServerName: "ahrena-code",
       ToolName: "tool_call",
       Arguments: {

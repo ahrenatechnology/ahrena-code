@@ -14,8 +14,8 @@ import {
   buildMessages,
   makeSample,
   McpToolUseCase,
-  ahrenaSubagentContext,
-  ahrenaSystemAppend,
+  t3SubagentContext,
+  t3SystemAppend,
 } from "./run.ts";
 
 const MAC = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -93,15 +93,15 @@ it.effect("answers device calls with Ahrena's handlers over the case's world", (
 
 it.effect("gives a native subagent Ahrena's SubagentStart context instead of Ahrena's append", () =>
   Effect.gen(function* () {
-    const subagentContext = yield* Effect.promise(() => ahrenaSubagentContext(model));
+    const subagentContext = yield* Effect.promise(() => t3SubagentContext(model));
     const native = {
       ...buildBase(capture, { model, keepUserInstructions: false, nativeSubagent: true }),
       subagentContext,
     };
     const system = (blocks: typeof base.system) =>
       blocks.map((block) => String(block.text)).join("");
-    assert.include(system(base.system), ahrenaSystemAppend(model));
-    assert.notInclude(system(native.system), ahrenaSystemAppend(model));
+    assert.include(system(base.system), t3SystemAppend(model));
+    assert.notInclude(system(native.system), t3SystemAppend(model));
     const testCase = deviceCase({ role: "native-subagent" });
     const shown = (sample: typeof native) =>
       buildMessages(makeSample(testCase, sample))[0]?.content.map((block) => String(block.text));

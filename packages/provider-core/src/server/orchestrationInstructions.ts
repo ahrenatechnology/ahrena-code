@@ -85,9 +85,9 @@ const AHRENA_CODE_ACP_PLAN_MODE_INSTRUCTIONS = `## Ahrena Code interaction mode:
 
 Investigate with read-only actions and do not edit files or otherwise execute the implementation. Resolve discoverable facts before asking questions. When the requirements are decision complete, return a concrete implementation plan and do not start implementing it. Treat this mode as active until Ahrena Code supplies a different interaction-mode instruction.`;
 
-export interface AhrenaAcpInstructionState {
+export interface T3AcpInstructionState {
   readonly interactionMode: ProviderInteractionMode;
-  readonly hasAhrenaMcp: boolean;
+  readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
@@ -95,14 +95,14 @@ export interface AhrenaAcpInstructionState {
 /** ACP lacks system/developer fields; inject context on first prompt and tool/mode changes. */
 export function t3AcpPromptWithInstructions(input: {
   readonly prompt: string;
-  readonly state: AhrenaAcpInstructionState;
-  readonly previousState?: AhrenaAcpInstructionState;
+  readonly state: T3AcpInstructionState;
+  readonly previousState?: T3AcpInstructionState;
 }): string {
   // Native slash commands must remain at the start of the prompt.
   if (input.prompt.trimStart().startsWith("/")) return input.prompt;
   if (
     input.previousState?.interactionMode === input.state.interactionMode &&
-    input.previousState.hasAhrenaMcp === input.state.hasAhrenaMcp &&
+    input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
     input.previousState.toolExposure === input.state.toolExposure
   ) {
@@ -112,7 +112,7 @@ export function t3AcpPromptWithInstructions(input: {
     input.state.interactionMode === "plan"
       ? AHRENA_CODE_ACP_PLAN_MODE_INSTRUCTIONS
       : AHRENA_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
-    ...(input.state.hasAhrenaMcp
+    ...(input.state.hasT3Mcp
       ? [
           AHRENA_CODE_BROWSER_TOOL_INSTRUCTIONS.trim(),
           ...(input.state.hasDeviceTools ? [AHRENA_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
@@ -132,14 +132,14 @@ const orchestrationInstructions = (hasDeviceTools: boolean) =>
     ? `${AHRENA_CODE_ORCHESTRATION_INSTRUCTIONS}\n${AHRENA_CODE_DEVICE_TOOL_INSTRUCTIONS}\n`
     : AHRENA_CODE_ORCHESTRATION_INSTRUCTIONS;
 
-function prependAhrenaOrchestrationInstructions(prompt: string, instructions: string): string {
+function prependT3OrchestrationInstructions(prompt: string, instructions: string): string {
   return `<ahrena_code_orchestration_instructions>${instructions.trim()}</ahrena_code_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
 }
 
 /** For providers whose instructions ride on the prompt, so a compacted conversation loses them. */
 export function t3OrchestrationPrompt(input: {
   readonly prompt: string;
-  readonly hasAhrenaMcp: boolean;
+  readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
   readonly orchestrationDelivered: boolean;
   readonly deviceInstructionsDelivered: boolean;
@@ -147,7 +147,7 @@ export function t3OrchestrationPrompt(input: {
   readonly providerInstructions?: string;
   readonly providerInstructionsDelivered?: boolean;
 }): string {
-  if (!input.hasAhrenaMcp) return input.prompt;
+  if (!input.hasT3Mcp) return input.prompt;
   const instructions = [
     !input.orchestrationDelivered
       ? orchestrationInstructions(input.hasDeviceTools)
@@ -158,12 +158,12 @@ export function t3OrchestrationPrompt(input: {
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0
     ? input.prompt
-    : prependAhrenaOrchestrationInstructions(input.prompt, instructions.join("\n\n"));
+    : prependT3OrchestrationInstructions(input.prompt, instructions.join("\n\n"));
 }
 
 export function t3OrchestrationSystemPrompt(
-  hasAhrenaMcp: boolean,
+  hasT3Mcp: boolean,
   hasDeviceTools: boolean,
 ): string | undefined {
-  return hasAhrenaMcp ? orchestrationInstructions(hasDeviceTools) : undefined;
+  return hasT3Mcp ? orchestrationInstructions(hasDeviceTools) : undefined;
 }

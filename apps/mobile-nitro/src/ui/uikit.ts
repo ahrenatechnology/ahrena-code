@@ -1,4 +1,4 @@
-import { type ImageViewerItem, AhrenaUIKit } from "app-ahrenauikit";
+import { type ImageViewerItem, T3UIKit } from "app-t3uikit";
 import * as Base64 from "effect/encoding/Base64";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
@@ -6,20 +6,20 @@ import { Platform } from "nitro-ui-core";
 import { m } from "../i18n/messages.ts";
 import { copyText as copyPlatformText } from "../platform/native.ts";
 
-let native: AhrenaUIKit | undefined;
+let native: T3UIKit | undefined;
 
 export function dismissKeyboard(): void {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   native.dismiss();
 }
 
 export function isListScrolling(): boolean {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   return native.isListScrolling();
 }
 
 export function waitForScrollIdle(): Promise<void> {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   return native.waitForScrollIdle();
 }
 
@@ -28,30 +28,30 @@ export function chooseOption(
   title: string,
   options: ReadonlyArray<{ readonly title: string; readonly selected: boolean }>,
 ): Promise<number> {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   return native.chooseOption(title, [...options]);
 }
 
-/** See AhrenaUIKit.setAlertButtonTitles. */
+/** See T3UIKit.setAlertButtonTitles. */
 export function setAlertButtonTitles(cancel: string, ok: string): void {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   native.setAlertButtonTitles(cancel, ok);
 }
 
-/** See AhrenaUIKit.installComposeTab: the compose button that floats beside the tab bar. */
+/** See T3UIKit.installComposeTab: the compose button that floats beside the tab bar. */
 export function installComposeTab(
   title: string,
   systemImage: string,
   selectedSystemImages: ReadonlyArray<string>,
   onPress: () => void,
 ): void {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   native.installComposeTab(title, systemImage, [...selectedSystemImages], onPress);
 }
 
-/** See AhrenaUIKit.rasterizeSvg: PNG bytes for SVG source, which Nitro's Image cannot decode. */
+/** See T3UIKit.rasterizeSvg: PNG bytes for SVG source, which Nitro's Image cannot decode. */
 export function rasterizeSvg(svg: string, pixelSize: number): Promise<ArrayBuffer> {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   return native.rasterizeSvg(svg, pixelSize);
 }
 
@@ -61,7 +61,7 @@ export function presentImageViewer(
   selectedIndex: number,
   onDismiss: () => void,
 ): void {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   const position = "{position}";
   const total = "{total}";
   native.presentImageViewer(
@@ -84,13 +84,13 @@ export function presentImageViewer(
 
 /** Delivers the open gallery a URL that was still resolving; an empty one marks the page failed. */
 export function updateImageViewer(index: number, url: string): void {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   native.updateImageViewer(index, url);
 }
 
 /** A video's first frame as JPEG bytes, for an inline player's poster. */
 export function videoPoster(url: string, maxEdge: number): Promise<ArrayBuffer> {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   return native.videoPoster(url, maxEdge);
 }
 
@@ -105,7 +105,7 @@ export function showAlert(
   message: string,
   actions: ReadonlyArray<AlertAction> = [],
 ): Promise<number> {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   return native.alert(
     title,
     message,
@@ -139,7 +139,7 @@ export function confirm(input: {
   readonly confirmText: string;
   readonly destructive?: boolean;
 }): Promise<boolean> {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   return native.confirm(input.title, input.message, input.confirmText, input.destructive ?? false);
 }
 
@@ -149,12 +149,12 @@ export function prompt(input: {
   readonly initialValue: string;
   readonly confirmText: string;
 }): Promise<string | undefined> {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   return native.prompt(input.title, input.initialValue, input.confirmText);
 }
 
 /**
- * See AhrenaUIKit.promptSecrets: masked fields kept out of autofill and password saving. Resolves the
+ * See T3UIKit.promptSecrets: masked fields kept out of autofill and password saving. Resolves the
  * values in field order, or undefined when cancelled. Send them on and drop them; never store them.
  */
 export async function promptSecrets(input: {
@@ -167,7 +167,7 @@ export async function promptSecrets(input: {
   }>;
   readonly confirmText: string;
 }): Promise<ReadonlyArray<string> | undefined> {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   return native.promptSecrets(input.title, input.message, [...input.fields], input.confirmText);
 }
 
@@ -197,7 +197,7 @@ export function pickDate(input: {
   readonly initial: Date;
   readonly minimum: Date;
 }): Promise<string | undefined> {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   return native.pickDate(
     input.title,
     input.confirmText,
@@ -208,14 +208,14 @@ export function pickDate(input: {
 
 let toastToken = 0;
 
-/** See AhrenaUIKit.showToast. Returns a disposer that hides the toast only if it is still current. */
+/** See T3UIKit.showToast. Returns a disposer that hides the toast only if it is still current. */
 export function showToast(input: {
   readonly message: string;
   readonly actionTitle: string;
   readonly onAction: () => void;
   readonly onDismiss: () => void;
 }): () => void {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   const token = ++toastToken;
   native.showToast(
     input.message,
@@ -236,58 +236,58 @@ export function showToast(input: {
 
 export function hideToast(): void {
   toastToken += 1;
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   native.hideToast();
 }
 
-/** See AhrenaUIKit.preloadSymbols. */
+/** See T3UIKit.preloadSymbols. */
 export function preloadSymbols(
   symbols: ReadonlyArray<{ readonly name: string; readonly size: number; readonly color: string }>,
 ): void {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   native.preloadSymbols([...symbols]);
 }
 
-/** See AhrenaUIKit's frame hitch recording: dropped frames and the list binds inside them. */
+/** See T3UIKit's frame hitch recording: dropped frames and the list binds inside them. */
 export const hitchRecorder = {
-  isOn: (): boolean => (native ??= new AhrenaUIKit()).isHitchRecording(),
-  set: (enabled: boolean): void => (native ??= new AhrenaUIKit()).setHitchRecording(enabled),
-  report: (): string => (native ??= new AhrenaUIKit()).hitchReport(),
-  clear: (): void => (native ??= new AhrenaUIKit()).clearHitches(),
+  isOn: (): boolean => (native ??= new T3UIKit()).isHitchRecording(),
+  set: (enabled: boolean): void => (native ??= new T3UIKit()).setHitchRecording(enabled),
+  report: (): string => (native ??= new T3UIKit()).hitchReport(),
+  clear: (): void => (native ??= new T3UIKit()).clearHitches(),
 };
 
 export function impactHaptic(): void {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   native.impactHaptic();
 }
 
-/** See AhrenaUIKit.setFocusedTextSelection: places the focused input's caret after a `setText`. */
+/** See T3UIKit.setFocusedTextSelection: places the focused input's caret after a `setText`. */
 export function setFocusedTextSelection(start: number, end: number = start): void {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   native.setFocusedTextSelection(start, end);
 }
 
-/** See AhrenaUIKit.setComposeTabHidden: hides the floating tab bar while a tab has a screen pushed. */
+/** See T3UIKit.setComposeTabHidden: hides the floating tab bar while a tab has a screen pushed. */
 export function setComposeTabHidden(hidden: boolean): void {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   native.setComposeTabHidden(hidden);
 }
 
-/** See AhrenaUIKit.setAndroidNavigationStyle: syncs the native chrome palette. */
+/** See T3UIKit.setAndroidNavigationStyle: syncs the native chrome palette. */
 export function setAndroidNavigationStyle(style: string): void {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   native.setAndroidNavigationStyle(style);
 }
 
-/** See AhrenaUIKit.chromePosture. */
+/** See T3UIKit.chromePosture. */
 export function getChromePosture(): string {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   return native.chromePosture();
 }
 
-/** See AhrenaUIKit.setOnChromePostureChanged. */
+/** See T3UIKit.setOnChromePostureChanged. */
 export function setOnChromePostureChanged(listener: ((posture: string) => void) | undefined): void {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   native.setOnChromePostureChanged(listener);
 }
 
@@ -298,7 +298,7 @@ export function confirmAction(input: {
   readonly actionTitle: string;
   readonly destructive?: boolean;
 }): Promise<boolean> {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   return native.confirm(
     input.title,
     input.message ?? "",
@@ -314,13 +314,13 @@ export function copyText(text: string): void {
 
 /** The system share sheet for a link. */
 export function shareUrl(url: string): void {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   native.shareURL(url);
 }
 
 /** The system share sheet for bytes as a file; resolves whether the user shared or saved it. */
 export function shareFile(bytes: Uint8Array, fileName: string): Promise<boolean> {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   return native.shareFile(Base64.encode(bytes), fileName);
 }
 
@@ -350,20 +350,20 @@ export function saveToMediaLibrary(
   name: string,
   toastMessage = "",
 ): Promise<void> {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   return native.saveToMediaLibrary(url, baseMimeType(mimeType), name, toastMessage);
 }
 
-/** See AhrenaUIKit.setHardwareKeyboardCommands. */
+/** See T3UIKit.setHardwareKeyboardCommands. */
 export function setHardwareKeyboardCommands(
   enabledCommands: ReadonlyArray<string>,
   onCommand: ((command: string) => void) | undefined,
 ): void {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   native.setHardwareKeyboardCommands([...enabledCommands], onCommand);
 }
 
-/** See AhrenaUIKit.showVoicePill. */
+/** See T3UIKit.showVoicePill. */
 export function showVoicePill(input: {
   readonly phase: string;
   readonly label: string;
@@ -374,7 +374,7 @@ export function showVoicePill(input: {
   readonly onStop: () => void;
   readonly onRetry: () => void;
 }): void {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   native.showVoicePill(
     input.phase,
     input.label,
@@ -387,8 +387,8 @@ export function showVoicePill(input: {
   );
 }
 
-/** See AhrenaUIKit.hideVoicePill. */
+/** See T3UIKit.hideVoicePill. */
 export function hideVoicePill(): void {
-  native ??= new AhrenaUIKit();
+  native ??= new T3UIKit();
   native.hideVoicePill();
 }

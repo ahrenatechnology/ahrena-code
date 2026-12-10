@@ -75,9 +75,9 @@ vi.mock(import("../clerk/clerkLoadFailure"), async (original) => ({
   ...(await original()),
   useClerkLoadFailed: () => false,
 }));
-vi.mock(import("../clerk/useAhrenaConnectAuthPrompt"), async (original) => ({
+vi.mock(import("../clerk/useT3ConnectAuthPrompt"), async (original) => ({
   ...(await original()),
-  useAhrenaConnectAuthPrompt: (() => ({ openAuthPrompt: () => {} })) as never,
+  useT3ConnectAuthPrompt: (() => ({ openAuthPrompt: () => {} })) as never,
 }));
 vi.mock(import("../../cloud/cloudLinkState"), async (original) => {
   const { useAtomValue } = await import("@effect/atom-react");

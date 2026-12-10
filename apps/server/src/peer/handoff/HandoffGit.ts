@@ -7,7 +7,7 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings";
-import { parseAhrenaProjectFile } from "@t3tools/shared/ahrenaProjectFile";
+import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -1197,7 +1197,7 @@ const make = Effect.gen(function* () {
               ),
               Effect.map((result) =>
                 result.exitCode === 0 && !result.stdoutTruncated
-                  ? parseAhrenaProjectFile(result.stdout)
+                  ? parseT3ProjectFile(result.stdout)
                   : null,
               ),
               Effect.orElseSucceed(() => null),

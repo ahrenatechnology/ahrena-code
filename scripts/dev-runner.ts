@@ -5,7 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@t3tools/shared/Net";
-import { resolveGitWorktreePath, resolveWorktreeAhrenaHome } from "@t3tools/shared/devHome";
+import { resolveGitWorktreePath, resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Config from "effect/Config";
@@ -810,11 +810,11 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
   // A dev server started inside a worktree defaults to that worktree's own
   // (gitignored) `.t3` — see @t3tools/shared/devHome for why this must
   // outrank an ambient T3CODE_HOME. `--home-dir` still wins.
-  const worktreeHome = yield* resolveWorktreeAhrenaHome(yield* HostProcess.WorkingDirectory);
+  const worktreeHome = yield* resolveWorktreeT3Home(yield* HostProcess.WorkingDirectory);
   // Trim before choosing: `--home-dir ""` is not a selection, and treating it
   // as one would skip the worktree default and land on the shared home —
   // exactly the outcome this precedence exists to prevent.
-  const resolvedAhrenaHome =
+  const resolvedT3Home =
     (input.t3Home?.trim() || undefined) ??
     worktreeHome ??
     (brandEnvironmentValue(hostEnvironment, "AHRENA_CODE_HOME")?.trim() || undefined);
@@ -823,7 +823,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     baseEnv: hostEnvironment,
     serverOffset,
     webOffset,
-    t3Home: resolvedAhrenaHome,
+    t3Home: resolvedT3Home,
     browser: input.browser,
     autoBootstrapProjectFromCwd: input.autoBootstrapProjectFromCwd,
     logWebSocketEvents: input.logWebSocketEvents,
@@ -852,9 +852,9 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
   // Same state directory as the server's deriveServerPaths, so `dev:web` (no server) skips it.
   if (input.mode !== "dev:web") {
     const path = yield* Path.Path;
-    const ahrenaHome = brandEnvironmentValue(env, "AHRENA_CODE_HOME");
+    const t3Home = brandEnvironmentValue(env, "AHRENA_CODE_HOME");
     yield* acquireDevRunnerLock(
-      ahrenaHome ? path.join(ahrenaHome, "userdata") : path.join(baseDir, "dev"),
+      t3Home ? path.join(t3Home, "userdata") : path.join(baseDir, "dev"),
       `pid ${String(process.pid)}, ${input.mode}, server port ${String(brandEnvironmentValue(env, "AHRENA_CODE_PORT"))}, web port ${String(env.PORT)}`,
     );
   }

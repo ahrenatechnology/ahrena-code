@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   commandIndicatesFailure,
   compactDynamicToolOutput,
-  compactAhrenaMcpToolOutput,
+  compactT3McpToolOutput,
   mcpToolResultOutput,
   SEND_TO_USER_MAX_LENGTH,
   sentMessageFromToolItem,
@@ -36,21 +36,21 @@ describe("compactDynamicToolOutput", () => {
     // OpenCode 2 Code Mode reports a script's nested send_to_user call as one `execute` item.
     const output = JSON.stringify({ sentMessage: "Draft", message: "Shown to the user." });
     expect(sentMessageFromToolItem({ toolName: "execute", output })).toBe("Draft");
-    expect(compactAhrenaMcpToolOutput("ahrena-code.send_to_user", output)).toEqual({
+    expect(compactT3McpToolOutput("ahrena-code.send_to_user", output)).toEqual({
       sentMessage: "Draft",
     });
     expect(
-      compactAhrenaMcpToolOutput("ahrena-code.preview_recording_stop", {
+      compactT3McpToolOutput("ahrena-code.preview_recording_stop", {
         structuredContent: { id: "thread-rec-1", path: "/tmp/rec.webm" },
       }),
     ).toEqual({ id: "thread-rec-1" });
     expect(
-      compactAhrenaMcpToolOutput("ahrena-code.preview_recording_stop", {
+      compactT3McpToolOutput("ahrena-code.preview_recording_stop", {
         isError: true,
         id: "ignored",
       }),
     ).toEqual({ isError: true });
-    expect(compactAhrenaMcpToolOutput("other.send_to_user", output)).toBeUndefined();
+    expect(compactT3McpToolOutput("other.send_to_user", output)).toBeUndefined();
   });
 
   it("keeps explicit envelope failure while dropping error text and arbitrary output", () => {

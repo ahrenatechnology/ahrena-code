@@ -11,11 +11,11 @@ import {
 } from "@t3tools/contracts";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import {
-  resolveAhrenaMcpSummaryAction,
-  resolveAhrenaMcpToolDefinition,
-  type AhrenaMcpToolDefinition,
-  type AhrenaMcpToolSummaryAction,
-} from "@t3tools/shared/ahrenaMcpToolPresentation";
+  resolveT3McpSummaryAction,
+  resolveT3McpToolDefinition,
+  type T3McpToolDefinition,
+  type T3McpToolSummaryAction,
+} from "@t3tools/shared/t3McpToolPresentation";
 import { classifyMarkdownImageSource } from "@t3tools/client-runtime/markdown-images";
 import { resolveMediaSource } from "@t3tools/client-runtime/media-source";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -29,10 +29,10 @@ import {
 import { toolOutputIndicatesFailure } from "@t3tools/shared/toolOutput";
 
 import {
-  summarizeAhrenaToolCalls,
+  summarizeT3ToolCalls,
   t3ToolOutcomeLabel,
   t3ToolResultIndicatesFailure,
-  type AhrenaToolSummaryCall,
+  type T3ToolSummaryCall,
 } from "@t3tools/client-runtime/t3ToolSummary";
 import { mFallback, msg, plural, part } from "gt-i18n";
 import { t3ToolSentence } from "./t3ToolSentences.ts";
@@ -153,7 +153,7 @@ function workEntryToolName(
     return `${data.server}.${data.tool}`;
   }
   if (typeof data?.toolName === "string") return data.toolName;
-  return resolveAhrenaMcpToolDefinition(entry.toolTitle) ? entry.toolTitle : entry.label;
+  return resolveT3McpToolDefinition(entry.toolTitle) ? entry.toolTitle : entry.label;
 }
 
 function workEntryToolInput(
@@ -186,8 +186,8 @@ function t3ToolStatusKey(status: string | undefined) {
     : "other";
 }
 
-function resolveAhrenaMcpToolPresentation(
-  definition: AhrenaMcpToolDefinition | null,
+function resolveT3McpToolPresentation(
+  definition: T3McpToolDefinition | null,
   status: string | undefined,
   data: unknown,
   resolve: M,
@@ -307,14 +307,14 @@ export function resolveWorkEntryToolPresentation(
   fallbackStatus?: "inProgress" | "completed",
   resolve: M = mFallback,
 ) {
-  const definition = resolveAhrenaMcpToolDefinition(
+  const definition = resolveT3McpToolDefinition(
     workEntryToolName(entry),
     workEntryToolInput(entry),
   );
   const output = workEntryToolOutput(entry);
   const failed = definition !== null && t3ToolResultIndicatesFailure(output);
   const status = entry.toolLifecycleStatus ?? fallbackStatus;
-  const presentation = resolveAhrenaMcpToolPresentation(
+  const presentation = resolveT3McpToolPresentation(
     definition,
     failed ? "failed" : status,
     entry.toolData,
@@ -360,7 +360,7 @@ function workEntryIndicatesToolFailureFromOutput(
   // "that exit code 2 is expected" as a failed tool.
   if (!workLogEntryIsToolLike(entry) || entry.itemType === "reasoning") return false;
   if (
-    resolveAhrenaMcpToolDefinition(workEntryToolName(entry)) &&
+    resolveT3McpToolDefinition(workEntryToolName(entry)) &&
     t3ToolResultIndicatesFailure(workEntryToolOutput(entry))
   ) {
     return true;
@@ -771,7 +771,7 @@ function joinClauses(items: ReadonlyArray<string>, resolve: M): string {
   return resolve(msg`${{ items: items.slice(0, -1).join(", ") }}, and ${{ last: items.at(-1)! }}`);
 }
 
-function t3ToolSummaryCall(entry: WorkLogPresentationEntry): AhrenaToolSummaryCall {
+function t3ToolSummaryCall(entry: WorkLogPresentationEntry): T3ToolSummaryCall {
   return {
     input: workEntryToolInput(entry),
     output: workEntryToolOutput(entry),
@@ -786,7 +786,7 @@ function t3ToolSummaryCall(entry: WorkLogPresentationEntry): AhrenaToolSummaryCa
   };
 }
 
-function summaryActionPriority(action: ToolGroupAction | AhrenaMcpToolSummaryAction): number {
+function summaryActionPriority(action: ToolGroupAction | T3McpToolSummaryAction): number {
   switch (action) {
     case "command":
     case "edit":
@@ -859,16 +859,16 @@ export function summarizeToolGroup(
   }
   entries = summarizedSteps(toolEntries);
   const groups = new Map<
-    ToolGroupAction | AhrenaMcpToolSummaryAction,
+    ToolGroupAction | T3McpToolSummaryAction,
     {
       action: ToolGroupAction;
-      t3Action: AhrenaMcpToolSummaryAction | null;
+      t3Action: T3McpToolSummaryAction | null;
       entries: WorkLogPresentationEntry[];
     }
   >();
   const sources = new Map<string, ToolActivitySource>();
   for (const entry of entries) {
-    const t3Action = resolveAhrenaMcpSummaryAction(
+    const t3Action = resolveT3McpSummaryAction(
       workEntryToolName(entry),
       t3ToolSummaryCall(entry).input,
     );
@@ -887,7 +887,7 @@ export function summarizeToolGroup(
     count: group.entries.length,
     priority: summaryActionPriority(action),
     ...(group.t3Action
-      ? summarizeAhrenaToolCalls(group.t3Action, group.entries.map(t3ToolSummaryCall), resolve)
+      ? summarizeT3ToolCalls(group.t3Action, group.entries.map(t3ToolSummaryCall), resolve)
       : {
           label: toolGroupActionLabel(
             group.action,
@@ -924,7 +924,7 @@ export function summarizeToolGroup(
   const sourcedCount = entries.filter(
     (entry) =>
       entry.toolSource !== undefined &&
-      resolveAhrenaMcpToolDefinition(workEntryToolName(entry)) === null,
+      resolveT3McpToolDefinition(workEntryToolName(entry)) === null,
   ).length;
   const remainingCount =
     entries.length - sourcedCount - selected.reduce((count, group) => count + group.count, 0);

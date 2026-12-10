@@ -48,10 +48,7 @@ import {
   parseAntigravityCliRelease,
   type AntigravityCliReleaseAsset,
 } from "./antigravityCliRelease.ts";
-import {
-  antigravityServesAhrenaCode,
-  makeAntigravityAcpRuntime,
-} from "./acp/AntigravityAcpSupport.ts";
+import { antigravityServesT3Code, makeAntigravityAcpRuntime } from "./acp/AntigravityAcpSupport.ts";
 import {
   buildAntigravityAcpSpawnInput,
   prepareAntigravityProfile,
@@ -728,7 +725,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
 
   const isCompatiblePathVersion = Effect.fn("AntigravityInstallation.isCompatiblePathVersion")(
     function* (version: string) {
-      return !(yield* isWithdrawn(version)) && antigravityServesAhrenaCode(version);
+      return !(yield* isWithdrawn(version)) && antigravityServesT3Code(version);
     },
   );
 

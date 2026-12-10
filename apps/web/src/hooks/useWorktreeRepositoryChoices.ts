@@ -59,7 +59,7 @@ export function useWorktreeRepositoryChoices(
         projectRoot: project.workspaceRoot,
       }).length === 0);
   const refreshFolders = useEffectEvent(folders.refresh);
-  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- subscribes to the window's return to re-read folders changed outside the app
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the window's return to re-read folders changed outside the app
   useEffect(() => {
     if (!awaitsChoice) return;
     let timer: ReturnType<typeof setTimeout> | undefined;

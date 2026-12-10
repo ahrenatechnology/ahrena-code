@@ -1,9 +1,9 @@
 import {
   type EnvironmentId,
   AHRENA_PROJECT_FILE_NAME,
-  type AhrenaProjectFile,
+  type T3ProjectFile,
 } from "@t3tools/contracts";
-import { parseAhrenaProjectFile } from "@t3tools/shared/ahrenaProjectFile";
+import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
@@ -35,7 +35,7 @@ type ProjectFileMember = readonly [
 const memberProjectFilesAtom = Atom.family((membersKey: string) => {
   const members = JSON.parse(membersKey) as ReadonlyArray<ProjectFileMember>;
   return Atom.make((get) => {
-    const files = new Map<string, AhrenaProjectFile | null>();
+    const files = new Map<string, T3ProjectFile | null>();
     for (const [environmentId, workspaceRoot, physicalProjectKey] of members) {
       const result = get(
         getProjectFileQueryAtom(environmentId, workspaceRoot, AHRENA_PROJECT_FILE_NAME),
@@ -48,7 +48,7 @@ const memberProjectFilesAtom = Atom.family((membersKey: string) => {
         physicalProjectKey,
         data === null || data.exists === false || data.truncated
           ? null
-          : parseAhrenaProjectFile(data.contents),
+          : parseT3ProjectFile(data.contents),
       );
     }
     return files;

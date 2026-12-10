@@ -20,7 +20,7 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { RelayHostRequest } from "@t3tools/contracts/relay";
 import { useAtomValue } from "@effect/atom-react";
-import { AhrenaClerk } from "app-t3clerk";
+import { T3Clerk } from "app-t3clerk";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import type { ViewController } from "nitro-ui-renderer";
@@ -111,8 +111,8 @@ export function useManagedRelayHostRequests() {
   };
 }
 
-let clerk: AhrenaClerk | undefined;
-const nativeClerk = () => (clerk ??= new AhrenaClerk());
+let clerk: T3Clerk | undefined;
+const nativeClerk = () => (clerk ??= new T3Clerk());
 
 let started: Promise<void> | undefined;
 let retryOnActiveInstalled = false;

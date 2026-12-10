@@ -91,7 +91,7 @@ fragment LinearPageInfo on PageInfo {
   endCursor
 }
 
-query AhrenaViewer {
+query T3Viewer {
   viewer {
     ...LinearUser
   }
@@ -107,12 +107,7 @@ query AhrenaViewer {
   }
 }
 
-query AhrenaIssues(
-  $first: Int!
-  $after: String
-  $filter: IssueFilter!
-  $orderBy: PaginationOrderBy!
-) {
+query T3Issues($first: Int!, $after: String, $filter: IssueFilter!, $orderBy: PaginationOrderBy!) {
   issues(first: $first, after: $after, filter: $filter, orderBy: $orderBy) {
     nodes {
       ...LinearIssue
@@ -123,7 +118,7 @@ query AhrenaIssues(
   }
 }
 
-query AhrenaIssue($id: String!, $comments: Int!) {
+query T3Issue($id: String!, $comments: Int!) {
   issue(id: $id) {
     ...LinearIssue
     description
@@ -188,7 +183,7 @@ query AhrenaIssue($id: String!, $comments: Int!) {
   }
 }
 
-query AhrenaComments($id: String!, $first: Int!, $after: String) {
+query T3Comments($id: String!, $first: Int!, $after: String) {
   issue(id: $id) {
     comments(first: $first, after: $after, orderBy: createdAt) {
       nodes {
@@ -201,7 +196,7 @@ query AhrenaComments($id: String!, $first: Int!, $after: String) {
   }
 }
 
-query AhrenaTeam($key: String!) {
+query T3Team($key: String!) {
   teams(first: 1, filter: { key: { eq: $key } }) {
     nodes {
       id
@@ -254,7 +249,7 @@ query AhrenaTeam($key: String!) {
   }
 }
 
-mutation AhrenaIssueCreate($input: IssueCreateInput!) {
+mutation T3IssueCreate($input: IssueCreateInput!) {
   issueCreate(input: $input) {
     success
     issue {
@@ -264,31 +259,31 @@ mutation AhrenaIssueCreate($input: IssueCreateInput!) {
   }
 }
 
-mutation AhrenaIssueUpdate($id: String!, $input: IssueUpdateInput!) {
+mutation T3IssueUpdate($id: String!, $input: IssueUpdateInput!) {
   issueUpdate(id: $id, input: $input) {
     success
   }
 }
 
-mutation AhrenaCommentCreate($input: CommentCreateInput!) {
+mutation T3CommentCreate($input: CommentCreateInput!) {
   commentCreate(input: $input) {
     success
   }
 }
 
-mutation AhrenaReactionCreate($input: ReactionCreateInput!) {
+mutation T3ReactionCreate($input: ReactionCreateInput!) {
   reactionCreate(input: $input) {
     success
   }
 }
 
-mutation AhrenaReactionDelete($id: String!) {
+mutation T3ReactionDelete($id: String!) {
   reactionDelete(id: $id) {
     success
   }
 }
 
-query AhrenaIssueReactions($id: String!) {
+query T3IssueReactions($id: String!) {
   issue(id: $id) {
     reactions {
       ...LinearReaction
@@ -296,7 +291,7 @@ query AhrenaIssueReactions($id: String!) {
   }
 }
 
-query AhrenaCommentReactions($id: String!) {
+query T3CommentReactions($id: String!) {
   comment(id: $id) {
     issue {
       id

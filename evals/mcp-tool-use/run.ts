@@ -469,7 +469,7 @@ const toolResult = (id: string, content: unknown): Block => ({
 });
 const texts = (content: typeof Content.Type) =>
   typeof content === "string" ? [content] : content.flatMap((block) => block.text ?? []);
-const isAhrenaName = (name: string) =>
+const isT3Name = (name: string) =>
   name.startsWith(AHRENA_PREFIX) || name.startsWith("mcp__ahrena_code__");
 const hasTool = (tools: ReadonlyArray<ApiTool>, name: string) =>
   tools.some((tool) => tool.name === name);
@@ -488,12 +488,12 @@ const CODEX_NAMES: Readonly<Record<string, string>> = {
 };
 export const normalizeToolName = (name: string) => {
   const bare = name.slice(name.lastIndexOf(".") + 1);
-  return isAhrenaName(bare)
+  return isT3Name(bare)
     ? bare.slice(AHRENA_PREFIX.length)
     : (CODEX_NAMES[bare] ?? bare.slice(bare.lastIndexOf("_") + 1));
 };
 export const normalizeToolInput = (name: string, input: unknown) => {
-  const decode = ahrenaInputDecoders.get(normalizeToolName(name));
+  const decode = t3InputDecoders.get(normalizeToolName(name));
   if (decode !== undefined) return Option.getOrElse(decode(input), () => input);
   return normalizeToolName(name) === "Bash" && isRecord(input)
     ? { ...input, command: input.command ?? input.cmd }
@@ -504,7 +504,7 @@ export const normalizeToolInput = (name: string, input: unknown) => {
 
 // McpHttpServer advertises each tool's JSON schema, and Claude Code passes the MCP name,
 // description, and schema through unchanged.
-const ahrenaSourceTools: ReadonlyArray<Tool.Any> = [
+const t3SourceTools: ReadonlyArray<Tool.Any> = [
   OrchestratorToolkit,
   ThreadToolkit,
   AttachmentToolkit,
@@ -522,15 +522,15 @@ const ahrenaSourceTools: ReadonlyArray<Tool.Any> = [
   MessageToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
 // McpHttpServer decodes arguments with each tool's JSON codec, which drops undeclared keys.
-const ahrenaInputDecoders = new Map(
-  ahrenaSourceTools.map((tool) => [
+const t3InputDecoders = new Map(
+  t3SourceTools.map((tool) => [
     tool.name,
     Schema.decodeUnknownOption(
       Schema.toCodecJson(tool.parametersSchema as Schema.Codec<unknown, unknown>),
     ),
   ]),
 );
-const ahrenaTools: ReadonlyArray<ApiTool> = ahrenaSourceTools.map((tool) => ({
+const t3Tools: ReadonlyArray<ApiTool> = t3SourceTools.map((tool) => ({
   name: `${AHRENA_PREFIX}${tool.name}`,
   description: Tool.getDescription(tool) ?? "",
   input_schema: advertisedJsonSchema(tool),
@@ -545,7 +545,7 @@ const decodePreviewError = Schema.decodeUnknownOption(PreviewAutomationError);
 const previewFailure = (mock: unknown) => Option.getOrUndefined(decodePreviewError(mock));
 const enabledWhen = (predicate: () => boolean) =>
   new Set(
-    ahrenaSourceTools
+    t3SourceTools
       .filter(
         (tool) => Context.getOrUndefined(tool.annotations, McpSchema.EnabledWhen) === predicate,
       )
@@ -553,7 +553,7 @@ const enabledWhen = (predicate: () => boolean) =>
   );
 // Claude Code loads a tool whose `_meta` sets anthropic/alwaysLoad up front instead of deferring it.
 const alwaysLoaded = new Set(
-  ahrenaSourceTools
+  t3SourceTools
     .filter((tool) => {
       const meta = Context.getOrUndefined(tool.annotations, Tool.Meta);
       return meta !== undefined && meta["anthropic/alwaysLoad"] === true;
@@ -561,7 +561,7 @@ const alwaysLoaded = new Set(
     .map((tool) => `${AHRENA_PREFIX}${tool.name}`),
 );
 // Refs whose request_secret takes `value` save a secret the user already pasted, with no card.
-export const savesPastedSecrets = ahrenaTools.some(
+export const savesPastedSecrets = t3Tools.some(
   (tool) =>
     tool.name === `${AHRENA_PREFIX}request_secret` &&
     isRecord(tool.input_schema) &&
@@ -593,14 +593,14 @@ const forgeToolNames = new Set(
 /** Ahrena's text for an arm: `raw` drops the PR linking block that names Ahrena's PR tools. */
 const forArm = (value: string, arm: Arm | undefined) =>
   arm === "raw" ? value.replace(`\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`, "") : value;
-const visibleAhrenaTools = (options: {
+const visibleT3Tools = (options: {
   readonly subagent?: boolean;
   readonly links?: boolean;
   readonly forge?: boolean;
   readonly agentFeedback?: Contracts.AgentFeedbackMode;
   readonly arm?: Arm;
 }) =>
-  ahrenaTools.filter(
+  t3Tools.filter(
     (tool) =>
       !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
       (options.links === true || !hiddenWhileLinksOff.has(tool.name)) &&
@@ -640,7 +640,7 @@ const claudeQueryOptions = (
 };
 
 /** Text Ahrena appends to Claude Code's system prompt. Delegated children get the same text. */
-export const ahrenaSystemAppend = (
+export const t3SystemAppend = (
   model: Model,
   device = true,
   browser = true,
@@ -658,7 +658,7 @@ export const ahrenaSystemAppend = (
  * The context Ahrena's SubagentStart hooks give a native subagent, which gets none of the append.
  * Empty when Ahrena registers no such hook.
  */
-export const ahrenaSubagentContext = async (model: Model, device = true, browser = true) => {
+export const t3SubagentContext = async (model: Model, device = true, browser = true) => {
   const hooks = (claudeQueryOptions(model, device, browser).hooks?.SubagentStart ?? []).flatMap(
     (m) => m.hooks,
   );
@@ -688,17 +688,14 @@ export const ahrenaSubagentContext = async (model: Model, device = true, browser
  * descriptions and schemas (loaded on demand here, sent up front by harnesses without
  * deferred tools). Tokens are estimated at 4 characters each.
  */
-const ahrenaContextReport = (model: Model) => {
+const t3ContextReport = (model: Model) => {
   const size = (chars: number) => `${chars} chars (~${Math.round(chars / 4)} tokens)`;
-  const descriptions = ahrenaTools.reduce(
-    (sum, tool) => sum + valueText(tool.description).length,
-    0,
-  );
-  const schemas = JSON.stringify(ahrenaTools).length;
+  const descriptions = t3Tools.reduce((sum, tool) => sum + valueText(tool.description).length, 0);
+  const schemas = JSON.stringify(t3Tools).length;
   return [
-    `- Ahrena context: system text ${size((isCodex(model) ? JSON.stringify(buildCodexAdditionalContext({ model }, { browser: true, device: true })) : ahrenaSystemAppend(model)).length)}`,
+    `- Ahrena context: system text ${size((isCodex(model) ? JSON.stringify(buildCodexAdditionalContext({ model }, { browser: true, device: true })) : t3SystemAppend(model)).length)}`,
     `tool descriptions ${size(descriptions)}`,
-    `full tool schemas ${size(schemas)} across ${ahrenaTools.length} tools.`,
+    `full tool schemas ${size(schemas)} across ${t3Tools.length} tools.`,
   ].join(", ");
 };
 
@@ -746,7 +743,7 @@ export const buildBase = (
     readonly arm?: Arm;
   },
 ) => {
-  const t3 = visibleAhrenaTools(options);
+  const t3 = visibleT3Tools(options);
   const firstAssistant = template.messages.findIndex((message) => message.role === "assistant");
   const head = template.messages.slice(0, firstAssistant === -1 ? undefined : firstAssistant);
   const systemTexts = [
@@ -759,7 +756,7 @@ export const buildBase = (
   if (systemTexts.filter((value) => value.includes(RUNTIME_MARKER)).length !== 1 || !deferredList) {
     throw new Error(`The template needs one ${RUNTIME_MARKER} block and a deferred tool list.`);
   }
-  const nativeDeferred = deferredList.split("\n").filter((name) => name && !isAhrenaName(name));
+  const nativeDeferred = deferredList.split("\n").filter((name) => name && !isT3Name(name));
   const names = [
     ...nativeDeferred,
     ...t3.filter((tool) => !alwaysLoaded.has(tool.name)).map((tool) => tool.name),
@@ -770,7 +767,7 @@ export const buildBase = (
   const append = options.nativeSubagent
     ? ""
     : forArm(
-        ahrenaSystemAppend(
+        t3SystemAppend(
           model,
           options.deviceAccess,
           options.browserAccess,
@@ -819,7 +816,7 @@ export const buildBase = (
       date: /Today's date is ([\d-]+)/.exec(reminders.join("\n"))?.[1],
     },
     nativeTools: [
-      ...template.tools.filter((tool) => !isAhrenaName(tool.name)),
+      ...template.tools.filter((tool) => !isT3Name(tool.name)),
       ...t3.filter((tool) => alwaysLoaded.has(tool.name)),
     ],
     /** Tools ToolSearch loads: Ahrena tools from source, and native tools the template only names. */
@@ -854,7 +851,7 @@ const buildCodexBase = (
     readonly arm?: Arm;
   },
 ): Base => {
-  const t3 = visibleAhrenaTools(options);
+  const t3 = visibleT3Tools(options);
   const contentText = (item: Block) =>
     Array.isArray(item.content)
       ? item.content.map((block: Block) => valueText(block.text)).join("\n")
@@ -1453,7 +1450,7 @@ const selectedWorldChecks = (sample: Sample, input: Readonly<Record<string, unkn
 };
 
 /** A believable Ahrena result for a tool the case does not mock. */
-export const ahrenaDefault = (
+export const t3Default = (
   sample: Sample,
   name: string,
   input: Readonly<Record<string, unknown>>,
@@ -2342,7 +2339,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     );
   }
   const mock = nextMock(sample, name, testCase.setup.mocks?.[name], input);
-  if (isAhrenaName(call.name) && PREVIEW_TOOLS.has(name)) {
+  if (isT3Name(call.name) && PREVIEW_TOOLS.has(name)) {
     if (testCase.setup.world?.browserAgentAccess === false)
       return failed(
         new PreviewAutomationUnavailableError({
@@ -2356,13 +2353,13 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   // Ahrena answers device calls from the world. A mock that is a Ahrena device error fails inside Ahrena.
   const failure = deviceFailure(mock);
   const fromWorld = mock === undefined || mock === "default" || failure !== undefined;
-  if (sample.devices && isAhrenaName(call.name) && isDeviceTool(name) && fromWorld) {
+  if (sample.devices && isT3Name(call.name) && isDeviceTool(name) && fromWorld) {
     const result = yield* sample.devices.call(name, input, failure);
     return result.isError ? failed(result.text) : toolResult(call.id, result.text);
   }
   if (
     sample.backgroundWait &&
-    isAhrenaName(call.name) &&
+    isT3Name(call.name) &&
     name === "ahrena_background_wait" &&
     fromWorld
   ) {
@@ -2376,12 +2373,12 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   }
   // `{"$error": "..."}` fails the call with that text, as Ahrena reports a forge error.
   if (isRecord(mock) && typeof mock.$error === "string") return failed(mock.$error);
-  if (isAhrenaName(call.name)) {
+  if (isT3Name(call.name)) {
     const refused = productRefusal(sample, name, input);
     if (refused !== undefined) return failed(refused);
   }
   if (
-    isAhrenaName(call.name) &&
+    isT3Name(call.name) &&
     name === "ahrena_feedback" &&
     (mock === undefined || mock === "default")
   ) {
@@ -2393,7 +2390,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
       return failed(new FeedbackNotRequestedError({ source: "mcp" }).message);
     const subject = resolveFeedbackSubject(
       report.subject,
-      ahrenaSourceTools.map((tool) => tool.name),
+      t3SourceTools.map((tool) => tool.name),
     );
     // Ahrena shows a requested report to the user in a card and answers at once.
     if (report.userRequested) {
@@ -2432,7 +2429,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
         : withProductFields(name, mock, testCase.setup.role === "delegated-child"),
     );
   }
-  if (isAhrenaName(call.name)) {
+  if (isT3Name(call.name)) {
     // Ahrena refuses a watch from a delegated child.
     if (name === "watch_pull_request" && testCase.setup.role === "delegated-child") {
       return failed(SUBAGENT_WATCH_ERROR);
@@ -2448,7 +2445,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
         return failed(`No check is named ${valueText(input.check)}. Checks: ${names}.`);
       }
     }
-    const value = ahrenaDefault(sample, name, input);
+    const value = t3Default(sample, name, input);
     if (name === "request_secret") savedSecretFile(sample, input, value);
     recordForgeChange(sample, name, input, value);
     return toolResult(
@@ -3038,7 +3035,7 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
             Effect.map((result) => settle(recorded, result)),
             Effect.map((result) => {
               const output = valueText(result.content);
-              if (isAhrenaName(name))
+              if (isT3Name(name))
                 return {
                   content: [text(output)],
                   ...(!result.is_error
@@ -3292,7 +3289,7 @@ const main = Effect.gen(function* () {
   });
   const flags = yield* decodeFlags({ template: "", ...values });
   if (flags.context) {
-    process.stdout.write(`${ahrenaContextReport(flags.model)}\n`);
+    process.stdout.write(`${t3ContextReport(flags.model)}\n`);
     return;
   }
   if (flags["stop-on-regression"] && flags.baseline === undefined) {
@@ -3415,7 +3412,7 @@ const main = Effect.gen(function* () {
             });
             return role === "native-subagent"
               ? Effect.promise(() =>
-                  ahrenaSubagentContext(flags.model, deviceAccess, browserAccess),
+                  t3SubagentContext(flags.model, deviceAccess, browserAccess),
                 ).pipe(Effect.map((subagentContext): Base => ({ ...built, subagentContext })))
               : Effect.succeed(built);
           }),
@@ -3612,7 +3609,7 @@ const main = Effect.gen(function* () {
   const summary = summarize(
     rows,
     {
-      header: [header, ahrenaContextReport(flags.model), ...stopped].join("\n"),
+      header: [header, t3ContextReport(flags.model), ...stopped].join("\n"),
       shellModel: config.shellModel,
       model: config.model,
     },

@@ -81,7 +81,7 @@ export function formatStartupCrashReport(
   const header = app.build
     ? `Ahrena Code ${app.version} (${app.build})`
     : `Ahrena Code ${app.version}`;
-  // oxlint-disable-next-line ahrena/no-untranslated-copy -- crash report text shared with maintainers
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- crash report text shared with maintainers
   if (records.length === 0) return `${header}\nNo startup crashes recorded.`;
   return [
     header,

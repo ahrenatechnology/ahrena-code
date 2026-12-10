@@ -39,11 +39,11 @@ import {
 } from "./presentation.ts";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import {
-  resolveAhrenaMcpToolDefinition,
-  type AhrenaMcpToolLogo,
-  type AhrenaMcpToolPresentation,
-} from "@t3tools/shared/ahrenaMcpToolPresentation";
-import { resolveAhrenaMcpToolPresentation } from "@t3tools/shared/ahrenaMcpToolPresentationCopy";
+  resolveT3McpToolDefinition,
+  type T3McpToolLogo,
+  type T3McpToolPresentation,
+} from "@t3tools/shared/t3McpToolPresentation";
+import { resolveT3McpToolPresentation } from "@t3tools/shared/t3McpToolPresentationCopy";
 import type {
   ChatAttachment,
   MessageId,
@@ -121,7 +121,7 @@ export interface ThreadFeedActivity {
     | "warning"
     | "wrench"
     | "zap";
-  readonly logo: AhrenaMcpToolLogo | null;
+  readonly logo: T3McpToolLogo | null;
   readonly toolLike: boolean;
   readonly prominent: boolean;
   readonly status: "success" | "failure" | "neutral" | null;
@@ -654,19 +654,19 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
 function itemToolPresentation(
   item: OrchestrationV2TurnItem,
   resolve: M,
-): AhrenaMcpToolPresentation | null {
+): T3McpToolPresentation | null {
   if (item.type !== "dynamic_tool") {
     return null;
   }
   return (
-    resolveAhrenaMcpToolPresentation(item.toolName, item.input, resolve) ??
-    resolveAhrenaMcpToolPresentation(item.title, item.input, resolve)
+    resolveT3McpToolPresentation(item.toolName, item.input, resolve) ??
+    resolveT3McpToolPresentation(item.title, item.input, resolve)
   );
 }
 
 function itemSummary(
   item: OrchestrationV2TurnItem,
-  toolPresentation: AhrenaMcpToolPresentation | null,
+  toolPresentation: T3McpToolPresentation | null,
   resolve: M,
 ): string {
   if (item.type === "notification") return item.summary;
@@ -1215,7 +1215,7 @@ function groupAdjacentActivities(
         item.type === "dynamic_tool" &&
         item.runId !== null &&
         (item.status === "running" || item.status === "completed") &&
-        resolveAhrenaMcpToolDefinition(item.toolName)?.summaryAction === "delegate" &&
+        resolveT3McpToolDefinition(item.toolName)?.summaryAction === "delegate" &&
         !workEntryDisplayIndicatesToolFailure(entry.activity.workEntry)
       ) {
         const output = compactDynamicToolOutput(item.output);

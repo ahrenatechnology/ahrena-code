@@ -2,7 +2,7 @@ module.exports = {
   dependency: {
     platforms: {
       ios: {
-        podspecPath: "AhrenaSourceText.podspec",
+        podspecPath: "T3SourceText.podspec",
       },
       android: null,
     },

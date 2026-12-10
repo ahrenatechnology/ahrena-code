@@ -97,7 +97,7 @@ export const readManagedPolicyFile = Effect.fn("readManagedPolicyFile")(function
 /** Where a configuration profile's managed preferences land on macOS. */
 export const MACOS_MANAGED_PREFERENCES_PATH =
   "/Library/Managed Preferences/com.t3tools.t3code.plist";
-const WINDOWS_POLICY_SUBKEY = "SOFTWARE\\Policies\\AhrenaTools\\AhrenaCode";
+const WINDOWS_POLICY_SUBKEY = "SOFTWARE\\Policies\\T3Tools\\AhrenaCode";
 /**
  * The registry key Group Policy and Intune write to on Windows. It holds either the Group Policy
  * template's values, one per control, or a `Policy` string with the whole policy as JSON.

@@ -1396,7 +1396,7 @@ function WebhookFilterRows(props: {
           {filter.op === "exists" ? null : (
             <FormField
               label={filter.op === "in" ? m(msg("Values, comma-separated")) : m(msg("Value"))}
-              // oxlint-disable-next-line ahrena/no-untranslated-copy -- webhook action values
+              // oxlint-disable-next-line t3code/no-untranslated-copy -- webhook action values
               placeholder={filter.op === "in" ? "opened, reopened" : "opened"}
               defaultValue={filter.value}
               disabled={props.disabled}

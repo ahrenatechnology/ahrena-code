@@ -1,6 +1,6 @@
 import {
   t3ConnectTroubleshootingUrl,
-  type AhrenaConnectTroubleshootingSection,
+  type T3ConnectTroubleshootingSection,
 } from "@t3tools/contracts";
 import type { RelayEnvironmentStatusResponse } from "@t3tools/contracts/relay";
 import * as DateTime from "effect/DateTime";
@@ -286,7 +286,7 @@ function steps(
 function helpSection(
   located: Located,
   failure: ConnectionAttemptError | null,
-): AhrenaConnectTroubleshootingSection {
+): T3ConnectTroubleshootingSection {
   switch (located.cause) {
     case "offline":
       return "this-device-cant-reach-t3-connect";
