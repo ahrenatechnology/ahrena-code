@@ -11,6 +11,7 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Path from "effect/Path";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
@@ -21,6 +22,7 @@ import {
   BuildCommandFailedError,
   readWorkspaceConfig,
   createBuildConfig,
+  resolveBuildOptions,
   DESKTOP_FILE_EXCLUSIONS,
   packWindowsServerAsar,
   renderMacPasskeyEntitlements,
@@ -234,6 +236,52 @@ const makeLinuxPackagedAppFixture = Effect.fn("test.makeLinuxPackagedAppFixture"
 );
 
 it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
+  it.effect("requires stable signing for macOS packages, including local updates", () =>
+    Effect.gen(function* () {
+      const resolve = (
+        platform: "mac" | "linux" | "win",
+        signed = Option.none<boolean>(),
+        env: Record<string, string> = {},
+      ) =>
+        resolveBuildOptions({
+          platform: Option.some(platform),
+          target: Option.none(),
+          arch: Option.some("arm64"),
+          buildVersion: Option.none(),
+          outputDir: Option.none(),
+          skipBuild: Option.none(),
+          keepStage: Option.none(),
+          signed,
+          verbose: Option.none(),
+          mockUpdates: Option.none(),
+          mockUpdateServerPort: Option.none(),
+          wslRuntime: Option.none(),
+        }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))));
+
+      assert.equal((yield* resolve("mac")).signed, true);
+      assert.equal((yield* resolve("linux")).signed, false);
+      assert.equal((yield* resolve("win")).signed, false);
+      assert.equal((yield* resolve("win", Option.some(true))).signed, true);
+      const cliFailure = yield* Effect.flip(resolve("mac", Option.some(false)));
+      assert.equal(cliFailure._tag, "UnsignedMacDesktopBuildError");
+      const envFailure = yield* Effect.flip(
+        resolve("mac", Option.none(), { T3CODE_DESKTOP_SIGNED: "false" }),
+      );
+      assert.equal(envFailure._tag, "UnsignedMacDesktopBuildError");
+      const config = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "0.1.16",
+        true,
+        false,
+        undefined,
+        undefined,
+      );
+      assert.equal(config.forceCodeSigning, true);
+      assert.equal(config.appId, "technology.ahrena.code");
+    }),
+  );
+
   it.effect(
     "builds web, server and desktop with the resolved version, restores changed manifests and preserves edits to matching ones",
     () =>
