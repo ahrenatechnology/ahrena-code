@@ -1,5 +1,7 @@
 import {
   EnvironmentId,
+  ATHENA_FRAMEWORK_AGENT,
+  DEFAULT_FRAMEWORK_AGENT,
   MessageId,
   NodeId,
   ProviderDriverKind,
@@ -25,6 +27,22 @@ import { derivePendingThreadRequests } from "./threadRequests.ts";
 const environmentId = EnvironmentId.make("environment-v2");
 
 describe("V2 client presentation", () => {
+  it("preserves the accepted Auto specialist for the composer after reconnect", () => {
+    const autoState = {
+      activeAgent: ATHENA_FRAMEWORK_AGENT,
+      sourceMessageId: MessageId.make("auto-user"),
+      handoffs: 2,
+    };
+    const shown = presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      agentSelection: DEFAULT_FRAMEWORK_AGENT,
+      autoState,
+    });
+    expect(shown.agentSelection).toEqual(DEFAULT_FRAMEWORK_AGENT);
+    expect(shown.autoState).toEqual(autoState);
+    expect(presentThreadShell(environmentId, v2ThreadShell).autoState).toBeNull();
+  });
+
   it("changes the shown working duration exactly when its label changes", () => {
     let changes = 0;
     for (let ms = -1_000; ms <= 2 * 60 * 60 * 1_000; ms += 250) {

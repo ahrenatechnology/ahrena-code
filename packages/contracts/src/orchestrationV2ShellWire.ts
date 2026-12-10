@@ -59,6 +59,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   title: "keep",
   providerInstanceId: "derived",
   agentSelection: "keep",
+  autoState: "keep",
   modelSelection: "keep",
   runtimeMode: { default: "full-access" },
   interactionMode: { default: "default" },

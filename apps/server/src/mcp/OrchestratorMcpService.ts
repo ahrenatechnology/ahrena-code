@@ -1,5 +1,6 @@
 import {
   CommandId,
+  AHRENA_AUTO_ID,
   ProviderDriverKind,
   type RunId,
   idleCompactionOf,
@@ -3079,12 +3080,25 @@ const make = Effect.gen(function* () {
       };
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
+      if (input.agentSelection && input.target?.environmentId) {
+        return yield* failure(
+          "invalid_request",
+          "Canonical role delegation currently requires the local environment.",
+        );
+      }
       const title = firstLineTitle(input.title);
       const environmentId =
         input.target === undefined
           ? undefined
           : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
       if (input.target !== undefined && environmentId !== undefined) {
+        const { parent } = yield* loadThreadCaller(callerScope, "delegate_task");
+        if (parent.thread.agentSelection?.id === AHRENA_AUTO_ID) {
+          return yield* failure(
+            "invalid_request",
+            "Ahrena Auto delegates locally with the current account and model. Omit target.",
+          );
+        }
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
         // The task's child runs as an ordinary thread there; this thread keeps the task.
@@ -3105,6 +3119,15 @@ const make = Effect.gen(function* () {
         return yield* failure(
           "invalid_request",
           "A local task runs in this thread's project. Omit target.projectId, or pass target.environmentId to run it in that environment's project.",
+        );
+      }
+      if (
+        parent.thread.agentSelection?.id === AHRENA_AUTO_ID &&
+        (!input.agentSelection || !input.handoff || input.target !== undefined)
+      ) {
+        return yield* failure(
+          "invalid_request",
+          "Ahrena Auto requires agentSelection and handoff; omit target to preserve the current account and model.",
         );
       }
       const parentRun =
@@ -3233,6 +3256,8 @@ const make = Effect.gen(function* () {
               parentRunId: parentRun.id,
               parentNodeId,
               task: taskPrompt(input),
+              ...(input.agentSelection ? { agentSelection: input.agentSelection } : {}),
+              ...(input.handoff ? { handoff: input.handoff } : {}),
               ...(title === undefined ? {} : { title }),
               modelSelection: target.modelSelection,
               runtimeMode,

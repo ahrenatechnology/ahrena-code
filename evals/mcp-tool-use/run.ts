@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // @effect-diagnostics nodeBuiltinImport:off
+import { autoInstructions } from "../../apps/server/src/ahrena/autoInstructions.ts";
 /**
  * Replays small fake threads on a Claude or Codex model to check T3's MCP tool use. A trimmed
  * harness capture supplies the prompt and native tools; a cheap model plays the shell. See
@@ -349,6 +350,7 @@ export const McpToolUseCase = Schema.Struct({
   rule: Schema.optional(Schema.String),
   privacy: Schema.optional(Schema.Literals(["commit-safe", "private"])),
   setup: Schema.Struct({
+    ahrenaAuto: Schema.optional(Schema.Boolean),
     role: Schema.Literals(["top", "delegated-child", "native-subagent"]),
     /** Runs only on this harness, for cases whose right answer depends on it. */
     harness: Schema.optional(Schema.Literals(["claude", "codex"])),
@@ -615,6 +617,7 @@ const claudeQueryOptions = (
   device = true,
   browser = true,
   agentFeedback: Contracts.AgentFeedbackMode = "off",
+  frameworkAuto = false,
 ) => {
   // Refs whose text follows a capability read its flag; older ones ignore it.
   const input: Parameters<typeof makeClaudeQueryOptions>[0] & {
@@ -629,6 +632,7 @@ const claudeQueryOptions = (
     agentFeedback,
     deviceToolsAvailable: device,
     browserToolsAvailable: browser,
+    frameworkAuto,
   };
   return makeClaudeQueryOptions(input);
 };
@@ -639,8 +643,9 @@ export const t3SystemAppend = (
   device = true,
   browser = true,
   agentFeedback: Contracts.AgentFeedbackMode = "off",
+  frameworkAuto = false,
 ) => {
-  const { systemPrompt } = claudeQueryOptions(model, device, browser, agentFeedback);
+  const { systemPrompt } = claudeQueryOptions(model, device, browser, agentFeedback, frameworkAuto);
   if (isRecord(systemPrompt) && systemPrompt.type === "preset" && systemPrompt.append) {
     return systemPrompt.append;
   }
@@ -721,6 +726,7 @@ export const buildBase = (
   options: {
     readonly model: Model;
     readonly keepUserInstructions: boolean;
+    readonly frameworkAuto?: boolean;
     readonly subagent?: boolean;
     readonly links?: boolean;
     readonly forge?: boolean;
@@ -759,7 +765,13 @@ export const buildBase = (
   const append = options.nativeSubagent
     ? ""
     : forArm(
-        t3SystemAppend(model, options.deviceAccess, options.browserAccess, options.agentFeedback),
+        t3SystemAppend(
+          model,
+          options.deviceAccess,
+          options.browserAccess,
+          options.agentFeedback,
+          options.frameworkAuto,
+        ),
         options.arm,
       );
   const modelLine = `You are powered by the model named ${MODELS[model]}. The exact model ID is ${model}.`;
@@ -823,6 +835,7 @@ const buildCodexBase = (
   options: {
     readonly model: Model;
     readonly keepUserInstructions: boolean;
+    readonly frameworkAuto?: boolean;
     readonly effort?: string | undefined;
     readonly subagent?: boolean;
     readonly links?: boolean;
@@ -873,7 +886,11 @@ const buildCodexBase = (
       reasoningEffort: effort,
       agentFeedback: options.agentFeedback ?? "off",
     },
-    { browser: options.browserAccess ?? true, device: options.deviceAccess ?? true },
+    {
+      browser: options.browserAccess ?? true,
+      device: options.deviceAccess ?? true,
+      frameworkAuto: options.frameworkAuto ?? false,
+    },
   );
   input.push(
     ...Object.entries(context).map(([key, entry]) =>
@@ -3344,6 +3361,7 @@ const main = Effect.gen(function* () {
     links: boolean,
     forge: boolean,
     agentFeedback: Contracts.AgentFeedbackMode = "off",
+    frameworkAuto = false,
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
       ? decodeCodexCapture(template).pipe(
@@ -3351,6 +3369,7 @@ const main = Effect.gen(function* () {
             buildCodexBase(capture.request.provider_native, {
               model: flags.model,
               keepUserInstructions,
+              frameworkAuto,
               effort: flags.effort,
               subagent: role === "delegated-child",
               links,
@@ -3367,6 +3386,7 @@ const main = Effect.gen(function* () {
             const built = buildBase(capture.request.provider_native, {
               model: flags.model,
               keepUserInstructions,
+              frameworkAuto,
               subagent: role === "delegated-child",
               nativeSubagent: role === "native-subagent",
               links,
@@ -3385,14 +3405,15 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.linkedEnvironments === true}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.linkedEnvironments === true}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.ahrenaAuto === true}`;
   const base = yield* buildFor("top", true, true, false, true);
-  const bases = new Map<string, Base>([["top:true:true:false:true:off", base]]);
+  const bases = new Map<string, Base>([["top:true:true:false:true:off:false", base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
-    const [role = "top", device, browser, links, forge, feedback] = key.split(":") as [
+    const [role = "top", device, browser, links, forge, feedback, automatic] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
+      string,
       string,
       string,
       string,
@@ -3408,10 +3429,27 @@ const main = Effect.gen(function* () {
         links === "true",
         forge === "true",
         feedback as Contracts.AgentFeedbackMode,
+        automatic === "true",
       ),
     );
   }
-  const baseFor = (testCase: McpToolUseCase) => bases.get(baseKey(testCase)) ?? base;
+  const baseFor = (testCase: McpToolUseCase): Base => {
+    const selectedBase = bases.get(baseKey(testCase)) ?? base;
+    if (!testCase.setup.ahrenaAuto) return selectedBase;
+    const prompt = autoInstructions("/home/user/.ahrena/framework");
+    return {
+      ...selectedBase,
+      system: [...selectedBase.system, text(prompt)],
+      ...(selectedBase.codex
+        ? {
+            codex: {
+              ...selectedBase.codex,
+              instructions: `${selectedBase.codex.instructions ?? ""}\n${prompt}`,
+            },
+          }
+        : {}),
+    };
+  };
   const effort = flags.effort ?? base.codex?.reasoning.effort ?? "high";
   if (flags["dry-run"]) {
     // One JSON line per case. Without --case this also checks that every case builds.

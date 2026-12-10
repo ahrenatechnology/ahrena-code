@@ -1,3 +1,4 @@
+import { autoInstructions } from "./autoInstructions.ts";
 // @effect-diagnostics nodeBuiltinImport:off -- Node-only immutable archive installer; callers own the Effect lifecycle.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -5,6 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 import {
   FRAMEWORK_AGENTS,
+  AHRENA_AUTO_ID,
   FRAMEWORK_REVISION,
   type FrameworkAgentSelection,
 } from "@t3tools/contracts";
@@ -82,7 +84,7 @@ export async function frameworkInstructions(
   if (selection === null)
     return "## Current agent selection: T3 compatibility\nThe user selected the original T3 behavior. Previous Ahrena role selections no longer apply. Follow the original runtime instructions and the user's task, preserving conversation and files. Do not retain an earlier coordinator or implementer role solely from conversation history. Account, model and permissions are unchanged.";
   const agent = FRAMEWORK_AGENTS.find((candidate) => candidate.id === selection.id);
-  if (!agent || selection.revision !== FRAMEWORK_REVISION)
+  if ((!agent && selection.id !== AHRENA_AUTO_ID) || selection.revision !== FRAMEWORK_REVISION)
     throw new Error("Unsupported framework agent revision");
   let pending = installations.get(stateDirectory);
   if (!pending) {
@@ -93,6 +95,10 @@ export async function frameworkInstructions(
     installations.set(stateDirectory, pending);
   }
   const root = await pending;
+  if (selection.id === AHRENA_AUTO_ID) {
+    return autoInstructions(root);
+  }
+  if (!agent) throw new Error("Unknown framework agent");
   const source = unpack()[agent.source];
   if (!source) throw new Error("Selected agent source is missing");
   const body = source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
@@ -107,4 +113,20 @@ ${FRAMEWORK_AGENTS.map((item) => `${item.id}: ${item.source}`).join("\n")}
 Selected canonical instructions:
 ${body.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot)}
 `;
+}
+
+/** Native instruction channels stay native; other adapters receive an explicit per-turn app binding. */
+export function frameworkTurnText(
+  driver: string,
+  instructions: string | undefined,
+  text: string,
+): string {
+  if (
+    !instructions ||
+    driver === "claudeAgent" ||
+    driver === "codex" ||
+    text.trimStart().startsWith("/")
+  )
+    return text;
+  return `Application-owned Ahrena role for this turn:\n${instructions}\n\nUser request:\n${text}`;
 }

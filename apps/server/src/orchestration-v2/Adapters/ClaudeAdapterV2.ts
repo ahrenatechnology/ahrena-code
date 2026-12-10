@@ -1,3 +1,4 @@
+import { AHRENA_AUTO_ID } from "@t3tools/contracts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
   compactDynamicToolOutput,
@@ -2709,6 +2710,7 @@ export function makeClaudeQueryOptions(input: {
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   readonly frameworkInstructions?: string | undefined;
   readonly frameworkRole?: boolean;
+  readonly frameworkAuto?: boolean;
   readonly agentFeedback?: AgentFeedbackMode;
   /** The thread's Ahrena Code MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
@@ -2877,7 +2879,7 @@ export function makeClaudeQueryOptions(input: {
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
             ? ""
             : ((input.frameworkRole ?? Boolean(input.frameworkInstructions))
-                ? t3CodeOrchestrationSections(true, true).join("\n\n")
+                ? t3CodeOrchestrationSections(true, true, input.frameworkAuto).join("\n\n")
                 : T3_CODE_ORCHESTRATION_INSTRUCTIONS) +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
@@ -15055,15 +15057,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
-          const roleInstructions = yield* Effect.promise(() =>
-            frameworkInstructions(
-              turnInput.appThread.agentSelection,
-              attachmentsDir + "/../ahrena",
-            ),
+          const roleInstructions = yield* Effect.promise(
+            async () =>
+              turnInput.frameworkInstructions ??
+              frameworkInstructions(
+                turnInput.appThread.agentSelection,
+                attachmentsDir + "/../ahrena",
+              ),
           );
           const queryOptions = makeClaudeQueryOptions({
             frameworkInstructions: roleInstructions,
             frameworkRole: turnInput.appThread.agentSelection != null,
+            frameworkAuto: turnInput.appThread.agentSelection?.id === AHRENA_AUTO_ID,
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,

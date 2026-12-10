@@ -1,3 +1,4 @@
+import { AHRENA_AUTO_ID } from "@t3tools/contracts";
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
@@ -956,6 +957,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly models?: ReadonlyArray<ServerProviderModel>;
     readonly frameworkInstructions?: string | undefined;
     readonly frameworkRole?: boolean;
+    readonly frameworkAuto?: boolean;
     readonly hasT3Mcp?: boolean;
     readonly agentFeedback?: AgentFeedbackMode;
     readonly browserToolsAvailable?: boolean;
@@ -1022,6 +1024,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               device: input.deviceToolsAvailable ?? false,
               nativeSubagents: input.subscriptionSharing !== true,
               frameworkRole: input.frameworkRole ?? input.frameworkInstructions !== undefined,
+              frameworkAuto: input.frameworkAuto ?? false,
             },
           )
         : undefined;
@@ -8472,15 +8475,18 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
             }
-            const roleInstructions = yield* Effect.promise(() =>
-              frameworkInstructions(
-                turnInput.appThread.agentSelection,
-                serverConfig.baseDir + "/ahrena",
-              ),
+            const roleInstructions = yield* Effect.promise(
+              async () =>
+                turnInput.frameworkInstructions ??
+                frameworkInstructions(
+                  turnInput.appThread.agentSelection,
+                  serverConfig.baseDir + "/ahrena",
+                ),
             );
             const turnStartParams = yield* buildCodexTurnStartParams({
               frameworkInstructions: roleInstructions,
               frameworkRole: turnInput.appThread.agentSelection != null,
+              frameworkAuto: turnInput.appThread.agentSelection?.id === AHRENA_AUTO_ID,
               cyberAccess: codexCyberAccess(models, turnInput.modelSelection.model),
               models,
               nativeThreadId: threadId,

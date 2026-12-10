@@ -3,6 +3,8 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import {
   DEFAULT_FRAMEWORK_AGENT,
+  ATHENA_FRAMEWORK_AGENT,
+  AHRENA_AUTO_ID,
   FRAMEWORK_REVISION,
   supportsFrameworkAgents,
   FrameworkAgentSelection,
@@ -44,14 +46,23 @@ export function readDraftAgent(
 ): FrameworkAgentSelection | null {
   const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
   if (config?.frameworkCatalogRevision !== FRAMEWORK_REVISION) return null;
+  const checked = (selection: FrameworkAgentSelection | null) => {
+    if (selection?.id === AHRENA_AUTO_ID && config.frameworkAutoVersion !== 1)
+      throw new Error("Update Ahrena Code on this environment to use Ahrena Auto.");
+    return selection;
+  };
   const selections = useFrameworkAgentDrafts.getState().selections;
   const key = agentDraftKey(target);
   if (Object.hasOwn(selections, key))
-    return selections[key] == null ? null : decodeAgentSelection(selections[key]);
+    return selections[key] == null ? null : checked(decodeAgentSelection(selections[key]));
   const defaults = appAtomRegistry.get(
     serverEnvironment.settingsValueAtom(environmentId),
   )?.frameworkAgentDefaults;
   if (defaults && Object.hasOwn(defaults, projectId))
-    return defaults[projectId] == null ? null : decodeAgentSelection(defaults[projectId]);
-  return supportsFrameworkAgents(driver) ? DEFAULT_FRAMEWORK_AGENT : null;
+    return defaults[projectId] == null ? null : checked(decodeAgentSelection(defaults[projectId]));
+  return supportsFrameworkAgents(driver, config.frameworkUniversalVersion === 1)
+    ? config.frameworkAutoVersion === 1
+      ? DEFAULT_FRAMEWORK_AGENT
+      : ATHENA_FRAMEWORK_AGENT
+    : null;
 }

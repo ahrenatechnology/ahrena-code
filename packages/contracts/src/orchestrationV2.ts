@@ -562,7 +562,14 @@ export function missingWorkspacePath(message: string | null | undefined): string
     : cwd;
 }
 
-import { FrameworkAgentSelection } from "./frameworkAgents.ts";
+import { FrameworkAgentSelection, FrameworkSpecialistSelection } from "./frameworkAgents.ts";
+
+export const FrameworkAutoState = Schema.Struct({
+  activeAgent: FrameworkSpecialistSelection,
+  sourceMessageId: MessageId,
+  handoffs: NonNegativeInt,
+});
+export type FrameworkAutoState = typeof FrameworkAutoState.Type;
 
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
@@ -612,6 +619,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   agentSelection: Schema.optional(Schema.NullOr(FrameworkAgentSelection)),
+  autoState: Schema.optional(Schema.NullOr(FrameworkAutoState)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2653,6 +2661,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   agentSelection: Schema.optional(Schema.NullOr(FrameworkAgentSelection)),
+  autoState: Schema.optional(Schema.NullOr(FrameworkAutoState)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2743,6 +2752,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   snoozedUntil: OrchestrationV2ThreadShell.fields.snoozedUntil,
   snoozedAt: OrchestrationV2ThreadShell.fields.snoozedAt,
   agentSelection: OrchestrationV2ThreadShell.fields.agentSelection,
+  autoState: OrchestrationV2ThreadShell.fields.autoState,
   limitRecovery: OrchestrationV2ThreadShell.fields.limitRecovery,
   pinnedAt: OrchestrationV2ThreadShell.fields.pinnedAt,
   autoSettleDisabledAt: OrchestrationV2ThreadShell.fields.autoSettleDisabledAt,
@@ -4136,6 +4146,8 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("delegated_task.request"),
+    agentSelection: Schema.optional(FrameworkSpecialistSelection),
+    handoff: Schema.optional(TrimmedNonEmptyString),
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
     parentThreadId: ThreadId,

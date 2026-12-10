@@ -5,13 +5,14 @@ import type { McpToolExposureMode } from "./mcpSession.ts";
 export const t3CodeOrchestrationSections = (
   nativeSubagents = true,
   frameworkRole = false,
+  automaticDelegation = false,
 ): ReadonlyArray<string> => [
   `## T3 Code orchestration
 
-Ordinary coding tasks need no T3 tools.
+${automaticDelegation ? "Ahrena Auto is a coordinator, never the working specialist. Every work request requires a canonical specialist through delegate_task before investigation, implementation or an answer. Use Themis for unclear scope. Do not do the work with native tools or native subagents." : "Ordinary coding tasks need no T3 tools."}
 
 - ${
-    nativeSubagents
+    nativeSubagents && !automaticDelegation
       ? `Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude \`Agent\`, \`run_in_background:false\`; Codex \`spawn_agent\`, then wait). Use \`delegate_task\` for another provider's model, user-asked settings, a separate checkout (\`isolation:"worktree"\`), or \`delegate_task\` by name. A native type on another provider's model counts too. Background agent: \`delegate_task\`, never a background \`Agent\`.`
       : `Use \`delegate_task\` for subagents, including when the child uses your provider and model. Set \`isolation:"worktree"\` for a separate checkout.`
   } Workflow only when asked.

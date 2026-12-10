@@ -3,6 +3,7 @@ import * as NodeSqlite from "node:sqlite";
 import { assert, it } from "@effect/vitest";
 import {
   DEFAULT_FRAMEWORK_AGENT,
+  ATHENA_FRAMEWORK_AGENT,
   CommandId,
   MessageId,
   EventId,
@@ -3104,7 +3105,166 @@ it.effect(
       assert.equal(after.runs[0]?.id, finishedRun.id);
       assert.isTrue(
         after.turnItems.some(
-          (item) => item.type === "system_notice" && item.message.includes("T3 → athena"),
+          (item) => item.type === "system_notice" && item.message.includes("T3 → Ahrena Auto"),
+        ),
+      );
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "Ahrena Auto persists canonical handoffs in the parent chat and bounds delegation without changing permissions",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const parentThreadId = ThreadId.make("thread:ahrena-auto");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("auto:create"),
+        threadId: parentThreadId,
+        projectId: ProjectId.make("project:auto"),
+        title: "Auto continuity",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        agentSelection: DEFAULT_FRAMEWORK_AGENT,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("auto:start"),
+        threadId: parentThreadId,
+        messageId: MessageId.make("auto:user"),
+        text: "Plan and implement the agreed feature",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const run = (yield* projections.getThreadProjection(parentThreadId)).runs[0]!;
+      const request = {
+        type: "delegated_task.request",
+        commandId: CommandId.make("auto:delegate"),
+        parentThreadId,
+        parentRunId: run.id,
+        parentNodeId: run.rootNodeId!,
+        task: "Plan the implementation",
+        handoff: "Keep the accepted API and acceptance criteria.",
+        agentSelection: ATHENA_FRAMEWORK_AGENT,
+        title: "Plan",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "agent",
+        creationSource: "mcp",
+      } as const;
+      yield* orchestrator.dispatch(request);
+      const first = yield* projections.getThreadProjection(parentThreadId);
+      const task = first.subagents[0]!;
+      const child = yield* projections.getThreadProjection(task.childThreadId!);
+      assert.deepEqual(child.thread.agentSelection, ATHENA_FRAMEWORK_AGENT);
+      assert.deepEqual(first.thread.agentSelection, DEFAULT_FRAMEWORK_AGENT);
+      assert.deepEqual(
+        (yield* projections.getThreadShell(parentThreadId))?.autoState?.activeAgent,
+        ATHENA_FRAMEWORK_AGENT,
+      );
+      assert.equal(first.thread.autoState?.handoffs, 1);
+      assert.isTrue(
+        first.turnItems.some(
+          (item) =>
+            item.type === "system_notice" &&
+            item.title === "Ahrena Auto · specialist selected" &&
+            item.message.includes("athena"),
+        ),
+      );
+      assert.isTrue(
+        child.messages.some(
+          (message) =>
+            message.text.includes("accepted API") && message.text.includes(parentThreadId),
+        ),
+      );
+      assert.isTrue(first.turnItems.some((item) => item.title?.includes("Ahrena Auto → athena")));
+      assert.deepEqual(first.thread.modelSelection, modelSelection);
+      yield* orchestrator.dispatch(request);
+      const replayed = yield* projections.getThreadProjection(parentThreadId);
+      assert.lengthOf(replayed.subagents, 1);
+      assert.equal(replayed.thread.autoState?.handoffs, 1);
+      assert.isTrue(
+        Exit.isFailure(
+          yield* Effect.exit(
+            orchestrator.dispatch({ ...request, commandId: CommandId.make("auto:overlap") }),
+          ),
+        ),
+      );
+      const now = yield* DateTime.now;
+      yield* projections.apply({
+        id: EventId.make("auto:finished"),
+        type: "subagent.updated",
+        threadId: parentThreadId,
+        runId: run.id,
+        occurredAt: now,
+        payload: {
+          ...task,
+          status: "completed",
+          result: "Plan approved; preserve the API.",
+          completedAt: now,
+          updatedAt: now,
+        },
+      });
+      assert.isTrue(
+        Exit.isFailure(
+          yield* Effect.exit(
+            orchestrator.dispatch({
+              ...request,
+              commandId: CommandId.make("auto:model-change"),
+              modelSelection: { ...modelSelection, model: "another-model" },
+            }),
+          ),
+        ),
+      );
+      const themis = {
+        id: "ahrena-engineering-delivery:themis",
+        revision: ATHENA_FRAMEWORK_AGENT.revision,
+      } as const;
+      yield* orchestrator.dispatch({
+        ...request,
+        commandId: CommandId.make("auto:second"),
+        agentSelection: themis,
+        task: "Validate acceptance",
+        handoff: "Athena approved the plan; preserve the API.",
+      });
+      const second = yield* projections.getThreadProjection(parentThreadId);
+      assert.equal(second.messages.length, first.messages.length);
+      assert.equal(second.thread.autoState?.activeAgent.id, themis.id);
+      assert.equal(second.thread.autoState?.handoffs, 2);
+      assert.isTrue(second.turnItems.some((item) => item.title?.includes("athena → themis")));
+      const secondTask = second.subagents.find((item) => item.id !== task.id)!;
+      yield* projections.apply({
+        id: EventId.make("auto:second-finished"),
+        type: "subagent.updated",
+        threadId: parentThreadId,
+        runId: run.id,
+        occurredAt: now,
+        payload: { ...secondTask, status: "completed", completedAt: now, updatedAt: now },
+      });
+      yield* projections.apply({
+        id: EventId.make("auto:budget"),
+        type: "thread.metadata-updated",
+        threadId: parentThreadId,
+        occurredAt: now,
+        payload: { ...second.thread, autoState: { ...second.thread.autoState!, handoffs: 8 } },
+      });
+      assert.isTrue(
+        Exit.isFailure(
+          yield* Effect.exit(
+            orchestrator.dispatch({
+              ...request,
+              commandId: CommandId.make("auto:budget-exceeded"),
+            }),
+          ),
         ),
       );
     }).pipe(Effect.provide(layerTest)),

@@ -1,8 +1,12 @@
+import { frameworkInstructions, frameworkTurnText } from "../ahrena/frameworkRuntime.ts";
+import { ServerConfig } from "../config.ts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
+  type MessageId,
+  AHRENA_AUTO_ID,
   isOrchestrationV2WorkActive,
   ModelSelection,
   type OrchestrationV2AppThread,
@@ -499,6 +503,11 @@ export const layerWithOptions = (
     ProviderSessionManagerV2,
     Effect.gen(function* () {
       const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+      const frameworkConfig = yield* Effect.serviceOption(ServerConfig);
+      const autoRuns = new Map<
+        string,
+        { threadId: ThreadId; messageId: MessageId; restartContinuationOfRunId?: RunId }
+      >();
       const fileSystem = yield* FileSystem.FileSystem;
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
@@ -3115,7 +3124,94 @@ export const layerWithOptions = (
           startTurn: (input) =>
             busyTurn(input, () =>
               agentFeedbackMode.pipe(
-                Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
+                Effect.flatMap((agentFeedback) =>
+                  Effect.gen(function* () {
+                    const selection = input.appThread.agentSelection;
+                    if (selection != null && Option.isNone(frameworkConfig)) {
+                      return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
+                        driver: runtime.driver,
+                        threadId: input.threadId,
+                        providerThreadId: input.providerThread.id,
+                        runId: input.runId,
+                        refusedBeforePrompt: true,
+                        cause: "Ahrena framework runtime is unavailable on this server.",
+                      });
+                    }
+                    const instructions = yield* Effect.tryPromise({
+                      try: () =>
+                        frameworkInstructions(
+                          selection,
+                          Option.isSome(frameworkConfig)
+                            ? frameworkConfig.value.stateDir + "/ahrena"
+                            : "",
+                        ),
+                      catch: (cause) =>
+                        new ProviderAdapter.ProviderAdapterTurnStartError({
+                          driver: runtime.driver,
+                          threadId: input.threadId,
+                          providerThreadId: input.providerThread.id,
+                          runId: input.runId,
+                          refusedBeforePrompt: true,
+                          cause,
+                        }),
+                    });
+                    const text = frameworkTurnText(
+                      runtime.driver,
+                      instructions,
+                      input.message.text,
+                    );
+                    const autoKey = `${input.providerThread.id}:${input.runOrdinal}`;
+                    if (
+                      selection?.id === AHRENA_AUTO_ID &&
+                      !input.message.text.trimStart().startsWith("/")
+                    ) {
+                      const mcp = yield* mcpSessions.read(input.threadId);
+                      if (!mcp?.capabilities?.has("orchestration"))
+                        return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
+                          driver: runtime.driver,
+                          threadId: input.threadId,
+                          providerThreadId: input.providerThread.id,
+                          runId: input.runId,
+                          refusedBeforePrompt: true,
+                          cause:
+                            "Ahrena Auto requires the environment's delegation tools. No generic fallback was started.",
+                        });
+                      autoRuns.set(autoKey, {
+                        threadId: input.threadId,
+                        messageId: input.message.messageId,
+                        ...(input.restartContinuationOfRunId
+                          ? { restartContinuationOfRunId: input.restartContinuationOfRunId }
+                          : {}),
+                      });
+                    }
+                    return yield* runtime
+                      .startTurn({
+                        ...input,
+                        agentFeedback,
+                        ...(instructions === undefined
+                          ? {}
+                          : { frameworkInstructions: instructions }),
+                        message: { ...input.message, text },
+                        ...(text === input.message.text
+                          ? {}
+                          : {
+                              inlineContextLength:
+                                (input.inlineContextLength ?? 0) +
+                                text.length -
+                                input.message.text.length,
+                            }),
+                      })
+                      .pipe(
+                        Effect.onExit((exit) =>
+                          Exit.isFailure(exit)
+                            ? Effect.sync(() => {
+                                autoRuns.delete(autoKey);
+                              })
+                            : Effect.void,
+                        ),
+                      );
+                  }),
+                ),
                 turnMetrics("send", input.modelSelection.model),
               ),
             ),
@@ -3124,9 +3220,27 @@ export const layerWithOptions = (
             : {
                 resumeTurn: (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
                   busyTurn(input, () =>
-                    runtime.resumeTurn!(input).pipe(
-                      turnMetrics("resume", input.modelSelection.model),
-                    ),
+                    Effect.suspend(() => {
+                      const key = `${input.providerThread.id}:${input.runOrdinal}`;
+                      if (input.appThread.agentSelection?.id === AHRENA_AUTO_ID)
+                        autoRuns.set(key, {
+                          threadId: input.threadId,
+                          messageId: input.messageId,
+                          ...(input.restartContinuationOfRunId
+                            ? { restartContinuationOfRunId: input.restartContinuationOfRunId }
+                            : {}),
+                        });
+                      return runtime.resumeTurn!(input).pipe(
+                        Effect.onExit((exit) =>
+                          Exit.isFailure(exit)
+                            ? Effect.sync(() => {
+                                autoRuns.delete(key);
+                              })
+                            : Effect.void,
+                        ),
+                        turnMetrics("resume", input.modelSelection.model),
+                      );
+                    }),
                   ),
               }),
           ...(runtime.compactThread === undefined
@@ -3393,6 +3507,48 @@ export const layerWithOptions = (
         return entry.runtime.events.pipe(
           // Several adapters never end their event stream, and a parked pump retains the whole session.
           Stream.interruptWhen(Deferred.await(sessionClosed)),
+          Stream.mapEffect(
+            Effect.fnUntraced(function* (nativeEvent: ProviderAdapter.ProviderAdapterV2Event) {
+              let event = nativeEvent;
+              if (event.type === "turn.terminal") {
+                const key = `${event.providerThreadId}:${event.runOrdinal}`;
+                const auto = autoRuns.get(key);
+                autoRuns.delete(key);
+                if (auto && event.status === "completed") {
+                  const accepted = yield* Effect.gen(function* () {
+                    const thread = yield* projectionStore.getThread(auto.threadId);
+                    if (thread.agentSelection?.id !== AHRENA_AUTO_ID) return true;
+                    if (!thread.autoState) return false;
+                    if (
+                      thread.autoState.sourceMessageId === auto.messageId ||
+                      auto.restartContinuationOfRunId
+                    )
+                      return true;
+                    const records = yield* projectionStore.getThreadRecords(
+                      auto.threadId,
+                      ["messages"],
+                      { messageIds: [auto.messageId] },
+                    );
+                    return records.messages.some((message) => message.delegatedCompletion != null);
+                  }).pipe(Effect.orElseSucceed(() => false));
+                  if (!accepted)
+                    event = {
+                      ...event,
+                      status: "failed",
+                      failureItemOrdinal: 1,
+                      failure: {
+                        class: "validation_error",
+                        code: "ahrena_specialist_required",
+                        retryable: false,
+                        message:
+                          "Ahrena Auto finished without an accepted specialist delegation. This generic answer does not satisfy Auto mode. Retry with delegation enabled or select a specialist manually.",
+                      },
+                    };
+                }
+              }
+              return event;
+            }),
+          ),
           Stream.runForEach((nativeEvent) => {
             if (shutdownSignal.received) return Effect.void;
             // Live output bypasses persistence and subscribers so floods cannot delay domain events.
