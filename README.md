@@ -4,7 +4,7 @@ A private, independent shadow fork of [T3 Code](https://github.com/pingdotgg/t3c
 
 **Unofficial. Not affiliated with, endorsed by, or maintained by T3 Tools, Inc.**
 
-This repository preserves the upstream history and MIT copyright notice. Product branding is being prepared; no Ahrena release is available yet.
+This repository preserves the upstream history and MIT copyright notice. A local macOS test build applies Ahrena branding. No public Ahrena release is available yet.
 
 ## Fork structure
 
@@ -19,7 +19,7 @@ GitHub Actions are disabled until inherited workflows and publishing destination
 
 ## Direction
 
-Preserve ALL T3 functionality: navigation, chat, tools, providers, account settings, Git, worktrees, MCP, skills, approvals, scheduling, remote access, and supported surfaces. No reduced edition, removed controls, or hidden features. Apply Ahrena identity and make AI account configuration easier to find. The initial visual proposal is in [ahrena/design](ahrena/design/). It is a design preview, not a functional account screen or a tested build.
+Preserve ALL T3 functionality: navigation, chat, tools, providers, account settings, Git, worktrees, MCP, skills, approvals, scheduling, remote access, and supported surfaces. No reduced edition, removed controls, or hidden features. Apply Ahrena identity and make AI account configuration easier to find. The initial visual proposal is in [ahrena/design](ahrena/design/). The design files remain illustrative previews. The local desktop build now applies the name, icons, stock palette and account labels to the original components.
 
 Tauri migration and further account-continuity experiments remain separate work; this clean fork retains upstream runtime behavior.
 

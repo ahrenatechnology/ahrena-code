@@ -221,7 +221,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
   ),
   t3_thread_configure: McpToolAccess.either(
-    (input) => input.modelSelection === undefined,
+    (input) => input.modelSelection === undefined && input.agentSelection === undefined,
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const {
@@ -229,6 +229,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         } = yield* readThread(input.threadId);
         return {
           threadId: thread.id,
+          ...(thread.agentSelection === undefined ? {} : { agentSelection: thread.agentSelection }),
           modelSelection: thread.modelSelection,
           runtimeMode: thread.runtimeMode,
           interactionMode: thread.interactionMode,
@@ -237,6 +238,26 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
     writesThread((input) =>
       Effect.gen(function* () {
+        if (input.agentSelection !== undefined) {
+          if (input.modelSelection !== undefined)
+            return yield* new OrchestratorMcpFailure({
+              code: "orchestration_error",
+              message: "Change the agent and model separately.",
+            });
+          const {
+            threads,
+            projection: { thread },
+          } = yield* readThread(input.threadId);
+          const result = yield* threads
+            .dispatch({
+              type: "thread.metadata.update",
+              threadId: thread.id,
+              commandId: yield* newCommandId(),
+              agentSelection: input.agentSelection,
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          return { sequence: result.sequence };
+        }
         const modelSelection = yield* required(input.modelSelection, "modelSelection");
         const {
           threads,

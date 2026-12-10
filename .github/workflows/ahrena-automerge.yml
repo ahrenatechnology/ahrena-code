@@ -1,0 +1,84 @@
+name: Ahrena Auto Merge
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  pull_request_review:
+    types: [submitted, dismissed]
+  pull_request_target:
+    types: [labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+
+concurrency:
+  group: ahrena-automerge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: github.repository == 'ahrenatechnology/ahrena-code'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Metadata only: never check out or execute a pull request's code here.
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        with:
+          script: |
+            const repo = context.repo;
+            const pulls = context.payload.pull_request
+              ? [context.payload.pull_request]
+              : await github.paginate(github.rest.pulls.list, { ...repo, state: 'open', base: 'main' });
+            const trusted = async (username) => {
+              const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ ...repo, username });
+              return ['admin', 'maintain', 'write'].includes(data.permission);
+            };
+            for (const candidate of pulls) {
+              const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: candidate.number });
+              const hold = (why) => core.info(`#${pr.number}: held — ${why}`);
+              if (pr.state !== 'open' || pr.draft || pr.base.ref !== 'main') continue;
+              const head = pr.head.sha;
+              const reviews = await github.paginate(github.rest.pulls.listReviews, { ...repo, pull_number: pr.number });
+              const latest = new Map();
+              for (const review of reviews) {
+                if (review.state !== 'COMMENTED' && review.state !== 'PENDING') latest.set(review.user.login, review);
+              }
+              const argos = latest.get('argos-by-ahrena[bot]');
+              if (!argos || argos.user.type !== 'Bot' || argos.state !== 'APPROVED' || argos.commit_id !== head) {
+                hold('Argos must approve this exact commit'); continue;
+              }
+              if ([...latest.values()].some(review => review.state === 'CHANGES_REQUESTED')) {
+                hold('unresolved request for changes'); continue;
+              }
+              if (!(await trusted(pr.user.login))) {
+                if (!pr.labels.some(label => label.name === 'triage:bugfix')) {
+                  hold('external contribution needs bug-fix triage'); continue;
+                }
+                const events = await github.paginate(github.rest.issues.listEvents, { ...repo, issue_number: pr.number });
+                const labelEvent = events.filter(event => event.event === 'labeled' && event.label?.name === 'triage:bugfix').at(-1);
+                if (!labelEvent?.actor || !(await trusted(labelEvent.actor.login))) {
+                  hold('bug-fix triage must come from a maintainer'); continue;
+                }
+              }
+              const files = await github.paginate(github.rest.pulls.listFiles, { ...repo, pull_number: pr.number });
+              if (files.length !== pr.changed_files) { hold('incomplete changed-file list'); continue; }
+              const sensitive = /(^\.github\/|(^|\/)(auth|permissions?|security|secrets?|migrations?|billing|payments?)(\/|[.-])|(^|\/)(Dockerfile|package\.json|.*lock.*|.*\.(?:entitlements|mobileprovision))$|signing|notari|release|deploy|oauth|credential|providerAuth|codexAuth|ElectronProtocol|frameworkBundle|docs\/(architecture|decisoes|adr))/i;
+              const protectedChange = files.some(file => sensitive.test(file.filename) || (file.previous_filename && sensitive.test(file.previous_filename)));
+              if (protectedChange) {
+                let humanApproval = false;
+                for (const review of latest.values()) {
+                  if (review.user.type === 'User' && review.state === 'APPROVED' && review.commit_id === head && await trusted(review.user.login)) humanApproval = true;
+                }
+                if (!humanApproval) { hold('sensitive change requires a maintainer human approval'); continue; }
+              }
+              const checks = await github.paginate(github.rest.checks.listForRef, { ...repo, ref: head });
+              const gate = checks.filter(check => check.name === 'Check' && check.app?.id === 15368).sort((a, b) => b.id - a.id)[0];
+              if (gate?.status !== 'completed' || gate.conclusion !== 'success') { hold('CI Check has not passed'); continue; }
+              if (pr.mergeable_state !== 'clean') { hold('GitHub merge requirements are not satisfied'); continue; }
+              const { data: result } = await github.rest.pulls.merge({ ...repo, pull_number: pr.number, sha: head, merge_method: 'squash' });
+              if (!result.merged) throw new Error(`GitHub refused merge of #${pr.number}`);
+              core.info(`Merged #${pr.number} at ${result.sha}`);
+            }

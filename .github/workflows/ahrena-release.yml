@@ -1,0 +1,159 @@
+name: Ahrena Code release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release candidate version (e.g. 0.1.16-rc.1)
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: ahrena-release-candidate
+  cancel-in-progress: false
+jobs:
+  macos:
+    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    environment: release
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      CSC_LINK: ${{ secrets.CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+      MACOS_PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
+      T3CODE_DESKTOP_UPDATE_REPOSITORY: ahrenatechnology/ahrena-code
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Validate release prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || exit 1
+          for key in CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER APPLE_TEAM_ID MACOS_PROVISIONING_PROFILE; do
+            if [[ -z "${!key}" ]]; then echo "::error::Missing release prerequisite: $key"; exit 1; fi
+          done
+          key_path="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s' "$APPLE_API_KEY" > "$key_path"
+          chmod 600 "$key_path"
+          echo "APPLE_API_KEY=$key_path" >> "$GITHUB_ENV"
+          profile_path="$RUNNER_TEMP/ahrena.provisionprofile"
+          printf '%s' "$MACOS_PROVISIONING_PROFILE" | base64 -D > "$profile_path"
+          echo "T3CODE_MACOS_PROVISIONING_PROFILE=$profile_path" >> "$GITHUB_ENV"
+          echo "T3CODE_APPLE_TEAM_ID=$APPLE_TEAM_ID" >> "$GITHUB_ENV"
+      - name: Install Apple Developer ID intermediate
+        run: |
+          curl --fail --silent --show-error https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$HOME/Library/Keychains/login.keychain-db"
+      - uses: ./.github/actions/setup-ci-deps
+      - name: Build signed candidate with upstream packager
+        run: |
+          node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch "${{ matrix.arch }}" --build-version "$RELEASE_VERSION" --signed --keep-stage --output-dir release-candidate
+      - name: Verify signature and notarization
+        run: |
+          ditto -x -k release-candidate/*.zip "$RUNNER_TEMP/ahrena-verify"
+          codesign --verify --deep --strict "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
+          spctl --assess --type execute --verbose "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
+          xcrun stapler validate "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
+      - name: Notarize and staple the distribution image
+        run: |
+          for image in release-candidate/*.dmg; do
+            xcrun notarytool submit "$image" --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+            xcrun stapler staple "$image"
+            xcrun stapler validate "$image"
+          done
+      - name: Record artifact checksums
+        run: |
+          cd release-candidate
+          shasum -a 256 ./*.dmg > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ahrena-code-macos-${{ matrix.arch }}-candidate
+          path: |
+            release-candidate/*.dmg
+            release-candidate/SHA256SUMS
+          if-no-files-found: error
+
+  desktop:
+    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            arch: x64
+            runner: ubuntu-24.04
+            target: AppImage
+          - platform: linux
+            arch: arm64
+            runner: ubuntu-24.04-arm
+            target: AppImage
+          - platform: win
+            arch: x64
+            runner: windows-2025
+            target: nsis
+          - platform: win
+            arch: arm64
+            runner: windows-11-arm
+            target: nsis
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      T3CODE_DESKTOP_UPDATE_REPOSITORY: ahrenatechnology/ahrena-code
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Validate and stamp candidate version
+        run: |
+          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || exit 1
+          node --input-type=module -e 'import fs from "node:fs"; for (const path of ["package.json", "apps/server/package.json", "apps/desktop/package.json"]) { const pkg = JSON.parse(fs.readFileSync(path)); pkg.version = process.env.RELEASE_VERSION; fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + "\n"); }'
+      - uses: ./.github/actions/setup-ci-deps
+      - name: Install Linux build libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsecret-1-dev pkg-config patchelf libatomic1 imagemagick
+      - name: Build desktop candidate
+        run: node scripts/build-desktop-artifact.ts --platform "${{ matrix.platform }}" --target "${{ matrix.target }}" --arch "${{ matrix.arch }}" --build-version "$RELEASE_VERSION" --output-dir release-candidate
+      - name: Build Linux remote server archive
+        if: runner.os == 'Linux'
+        run: |
+          node apps/server/scripts/cli.ts build-exe
+          mkdir -p "apps/server/dist/resource-monitor/linux-${{ matrix.arch }}"
+          cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml
+          cp native/resource-monitor/target/release/t3-resource-monitor "apps/server/dist/resource-monitor/linux-${{ matrix.arch }}/"
+          node scripts/build-cli-archive.ts --platform linux --arch "${{ matrix.arch }}" --version "$RELEASE_VERSION" --output-dir release-cli
+          node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "$RELEASE_VERSION"
+      - name: Record candidate checksums
+        run: |
+          node --input-type=module -e 'import fs from "node:fs"; import crypto from "node:crypto"; for (const dir of ["release-candidate", "release-cli"]) { if (!fs.existsSync(dir)) continue; const lines = fs.readdirSync(dir).filter(n => /\.(exe|deb|AppImage|tar\.gz)$/.test(n)).map(n => crypto.createHash("sha256").update(fs.readFileSync(dir + "/" + n)).digest("hex") + "  " + n); if (lines.length) fs.writeFileSync(dir + "/SHA256SUMS", lines.join("\n") + "\n"); }'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ahrena-code-${{ matrix.platform }}-${{ matrix.arch }}-candidate
+          path: |
+            release-candidate/*.exe
+            release-candidate/*.AppImage
+            release-candidate/*.deb
+            release-candidate/SHA256SUMS
+            release-cli/*.tar.gz
+            release-cli/SHA256SUMS
+          if-no-files-found: error

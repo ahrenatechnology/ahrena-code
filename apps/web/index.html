@@ -439,6 +439,22 @@
         height: 96px;
       }
 
+      #boot-shell-credit {
+        position: absolute;
+        top: 100%;
+        white-space: nowrap;
+        color: inherit;
+        opacity: 0.7;
+        font:
+          13px system-ui,
+          sans-serif;
+        text-decoration: none;
+        margin-top: 16px;
+      }
+      #boot-shell-credit:hover {
+        opacity: 1;
+        text-decoration: underline;
+      }
       #boot-shell-logo {
         width: 64px;
         height: 64px;
@@ -447,7 +463,7 @@
 
       #boot-shell-progress {
         position: absolute;
-        top: 100%;
+        top: calc(100% + 36px);
         width: min(360px, 80vw);
         text-align: center;
         font: 13px system-ui;
@@ -690,13 +706,20 @@
       if (desktopDisplayName) document.title = desktopDisplayName;
     </script>
     <!-- vite.config.ts stamps the web build's channel into this title. -->
-    <title>T3 Code</title>
+    <title>Ahrena Code</title>
   </head>
   <body>
     <div id="root">
       <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="T3 Code splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
+        <div id="boot-shell-card" aria-label="Ahrena Code splash screen">
+          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="Ahrena Code" />
+          <a
+            id="boot-shell-credit"
+            href="https://t3.codes"
+            target="_blank"
+            rel="noopener noreferrer"
+            >We love T3 Code ❤️</a
+          >
           <p id="boot-shell-progress" role="status" aria-live="polite"></p>
         </div>
       </div>

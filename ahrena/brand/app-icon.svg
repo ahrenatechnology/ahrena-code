@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Ahrena Code">
+  <rect x="48" y="48" width="928" height="928" rx="210" fill="#f47720"/>
+  <path d="M176 650 340 300 504 650" fill="none" stroke="#17171b" stroke-width="62" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m274 498 132 0-66 110Z" fill="#df285d"/>
+  <g fill="none" stroke="#17171b" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M612 514c-52-33-82 8-82 48s30 81 82 48"/>
+    <rect x="642" y="505" width="66" height="116" rx="33"/>
+    <path d="M804 445v176m0-100c-51-41-69 1-69 42s18 83 69 42"/>
+    <path d="M838 563h68c0-78-68-78-68 0 0 57 40 72 68 40"/>
+  </g>
+</svg>

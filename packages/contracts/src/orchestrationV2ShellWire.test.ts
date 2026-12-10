@@ -1,3 +1,4 @@
+import { DEFAULT_FRAMEWORK_AGENT } from "./frameworkAgents.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -135,6 +136,18 @@ function makeFullThreadShell(
 }
 
 describe("compact shell wire codec", () => {
+  it("preserves a saved role and an explicit return to compatibility in shell patches", () => {
+    for (const agentSelection of [DEFAULT_FRAMEWORK_AGENT, null]) {
+      const item = {
+        kind: "thread.patched" as const,
+        location: "active" as const,
+        sequence: 1,
+        threadId: ThreadId.make("thread:role"),
+        patch: { agentSelection },
+      };
+      expect(decodeStreamItem(encodeStreamItem(item))).toEqual(item);
+    }
+  });
   it("compacts and interns a 27-thread HTTP shell snapshot with >=65% byte savings and exact parity", () => {
     const parentId = ThreadId.make("thread:root-active");
     const richSubagent = makeFullThreadShell("thread:subagent-rich", {

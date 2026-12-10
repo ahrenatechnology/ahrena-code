@@ -1,5 +1,6 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  DEFAULT_FRAMEWORK_AGENT,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -709,4 +710,19 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
         .speechPostProcessingModelSelection,
     ).toBeNull();
   });
+});
+
+const encodeAgentSettings = Schema.encodeSync(ServerSettings);
+const decodeAgentSettings = Schema.decodeUnknownSync(ServerSettings);
+it("keeps project agent defaults independent and allows explicit compatibility", () => {
+  const a = ProjectId.make("project:agent-a");
+  const b = ProjectId.make("project:agent-b");
+  const first = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+    frameworkAgentDefaults: { [a]: DEFAULT_FRAMEWORK_AGENT },
+  });
+  const second = applyServerSettingsPatch(first, { frameworkAgentDefaults: { [b]: null } });
+  expect(second.frameworkAgentDefaults).toEqual({ [a]: DEFAULT_FRAMEWORK_AGENT, [b]: null });
+  expect(decodeAgentSettings(encodeAgentSettings(second)).frameworkAgentDefaults).toEqual(
+    second.frameworkAgentDefaults,
+  );
 });

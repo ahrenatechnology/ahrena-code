@@ -53,6 +53,7 @@ export function AssistantCitationCommentEditor({
     onDraftChange?.(text);
   };
   const speech = useTextFieldSpeech({
+    offerSetup: true,
     environmentId: environmentId ?? citation.environmentId,
     projectId,
     ownerKey: JSON.stringify([

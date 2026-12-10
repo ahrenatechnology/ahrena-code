@@ -1,0 +1,110 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Node-only immutable archive installer; callers own the Effect lifecycle.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
+import {
+  FRAMEWORK_AGENTS,
+  FRAMEWORK_REVISION,
+  type FrameworkAgentSelection,
+} from "@t3tools/contracts";
+import { FRAMEWORK_BUNDLE, FRAMEWORK_BUNDLE_SHA256 } from "./frameworkBundle.ts";
+
+const installations = new Map<string, Promise<string>>();
+function unpack(): Record<string, string> {
+  const raw = NodeZlib.gunzipSync(Buffer.from(FRAMEWORK_BUNDLE, "base64"));
+  if (NodeCrypto.createHash("sha256").update(raw).digest("hex") !== FRAMEWORK_BUNDLE_SHA256)
+    throw new Error("Framework bundle integrity check failed");
+  return JSON.parse(raw.toString("utf8"));
+}
+async function install(parent: string): Promise<string> {
+  const root = NodePath.join(
+    parent,
+    "framework",
+    FRAMEWORK_REVISION + "-" + FRAMEWORK_BUNDLE_SHA256.slice(0, 12),
+  );
+  try {
+    if (
+      (await NodeFSP.readFile(NodePath.join(root, ".bundle-sha256"), "utf8")) ===
+      FRAMEWORK_BUNDLE_SHA256
+    )
+      return root;
+  } catch {
+    /* First use of this revision. */
+  }
+  await NodeFSP.mkdir(NodePath.dirname(root), { recursive: true });
+  const staging = await NodeFSP.mkdtemp(root + "-staging-");
+  try {
+    for (const [path, text] of Object.entries(unpack())) {
+      if (path.startsWith("/") || path.split("/").some((part) => part === ".." || part === "."))
+        throw new Error("Invalid framework bundle path");
+      const target = NodePath.join(staging, path);
+      await NodeFSP.mkdir(NodePath.dirname(target), { recursive: true });
+      await NodeFSP.writeFile(target, text, { mode: 0o444 });
+    }
+    await NodeFSP.writeFile(NodePath.join(staging, ".bundle-sha256"), FRAMEWORK_BUNDLE_SHA256, {
+      mode: 0o444,
+    });
+    try {
+      await NodeFSP.rename(staging, root);
+    } catch (error) {
+      // Another app process may have installed the same immutable revision concurrently.
+      if (
+        (await NodeFSP.readFile(NodePath.join(root, ".bundle-sha256"), "utf8")) !==
+        FRAMEWORK_BUNDLE_SHA256
+      )
+        throw error;
+    }
+  } finally {
+    await NodeFSP.rm(staging, { recursive: true, force: true });
+  }
+  return root;
+}
+export function splitFrameworkContext(text: string, maxBytes = 3600): string[] {
+  const chunks: string[] = [];
+  let chunk = "";
+  for (const char of text) {
+    if (Buffer.byteLength(chunk + char, "utf8") > maxBytes) {
+      chunks.push(chunk);
+      chunk = "";
+    }
+    chunk += char;
+  }
+  if (chunk) chunks.push(chunk);
+  return chunks;
+}
+/** Only this trusted, bundled application role becomes instructions; MCP-written context stays untrusted. */
+export async function frameworkInstructions(
+  selection: FrameworkAgentSelection | null | undefined,
+  stateDirectory: string,
+): Promise<string | undefined> {
+  if (selection === undefined) return undefined;
+  if (selection === null)
+    return "## Current agent selection: T3 compatibility\nThe user selected the original T3 behavior. Previous Ahrena role selections no longer apply. Follow the original runtime instructions and the user's task, preserving conversation and files. Do not retain an earlier coordinator or implementer role solely from conversation history. Account, model and permissions are unchanged.";
+  const agent = FRAMEWORK_AGENTS.find((candidate) => candidate.id === selection.id);
+  if (!agent || selection.revision !== FRAMEWORK_REVISION)
+    throw new Error("Unsupported framework agent revision");
+  let pending = installations.get(stateDirectory);
+  if (!pending) {
+    pending = install(stateDirectory).catch((error) => {
+      installations.delete(stateDirectory);
+      throw error;
+    });
+    installations.set(stateDirectory, pending);
+  }
+  const root = await pending;
+  const source = unpack()[agent.source];
+  if (!source) throw new Error("Selected agent source is missing");
+  const body = source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
+  const pluginRoot = NodePath.join(root, NodePath.dirname(NodePath.dirname(agent.source)));
+  return `## Active Ahrena role: ${agent.name} (${agent.role})
+This is the user's CURRENT role selection for this chat, revision ${FRAMEWORK_REVISION}. It replaces previous role selections, not the user's task, conversation, repository instructions or runtime permissions. Act as this role in the main session. Never silently switch account, model or role. The model hint in the source is not authorization to change the selected model.
+Canonical framework source is installed read-only at ${root}. Load referenced skills, commands and documentation on demand from that snapshot. Do not install plugins globally, edit personal profiles, run installation hooks or load the whole framework into context.
+This binding uses the existing runtime tools. For a Skill or namespaced agent reference: use the native tool only if that exact skill/type is available; otherwise read its canonical SKILL.md or agents/*.md under this snapshot. For a delegated role, pass its canonical instructions and source paths through the existing T3 delegation tools after checking capabilities. Do not invent an unavailable native agent type. Never broaden runtime tool permissions based on an agent's frontmatter.
+Plugin paths (relative to ${root}):
+${FRAMEWORK_AGENTS.map((item) => `${item.id}: ${item.source}`).join("\n")}
+
+Selected canonical instructions:
+${body.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot)}
+`;
+}

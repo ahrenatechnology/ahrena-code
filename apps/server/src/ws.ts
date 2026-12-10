@@ -1,3 +1,4 @@
+import { FRAMEWORK_REVISION } from "@t3tools/contracts";
 import {
   AgentToolsListError,
   GitCommandError,
@@ -1324,7 +1325,7 @@ function readClientAnalyticsProps(request: HttpServerRequest.HttpServerRequest) 
 }
 
 /**
- * Owners a connecting client reports: its hashed T3 Connect account and its
+ * Owners a connecting client reports: its hashed Ahrena Code Connect account and its
  * hashed device id. Only hashes are accepted, so a raw id never reaches analytics.
  */
 function readClientOwners(
@@ -2289,7 +2290,8 @@ export const layerWsRpc = (
             if (importedThread !== null) {
               return yield* new AcpRegistryOperationError({
                 reason: "session_delete_failed",
-                message: "Delete the imported T3 thread before deleting its native ACP session.",
+                message:
+                  "Delete the imported Ahrena Code thread before deleting its native ACP session.",
               });
             }
             yield* manager.deleteSession({
@@ -2472,6 +2474,7 @@ export const layerWsRpc = (
           auth,
           cwd: config.cwd,
           hostname: yield* HostProcess.Hostname,
+          frameworkCatalogRevision: FRAMEWORK_REVISION,
           keybindingsConfigPath: config.keybindingsConfigPath,
           keybindings: keybindingsConfig.keybindings,
           issues: keybindingsConfig.issues,
@@ -2977,6 +2980,9 @@ export const layerWsRpc = (
                         ...(input.generateTitle === undefined
                           ? {}
                           : { generateTitle: input.generateTitle }),
+                        ...(input.agentSelection === undefined
+                          ? {}
+                          : { agentSelection: input.agentSelection }),
                         modelSelection: input.modelSelection,
                         runtimeMode: input.runtimeMode,
                         interactionMode: input.interactionMode,

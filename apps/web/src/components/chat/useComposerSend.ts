@@ -1,3 +1,4 @@
+import { readDraftAgent } from "../../frameworkAgentDrafts";
 import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -1606,6 +1607,12 @@ export function useComposerSend(input: ComposerSendInput) {
               ...(isLocalDraftThread
                 ? {
                     createThread: {
+                      agentSelection: readDraftAgent(
+                        composerDraftTarget,
+                        environmentId,
+                        activeProject.id,
+                        ctxSelectedProvider,
+                      ),
                       projectId: activeProject.id,
                       title,
                       modelSelection: threadCreateModelSelection,

@@ -1,3 +1,4 @@
+import { AgentShelf } from "./AgentShelf";
 import type { ChatComposerProps } from "./ChatComposer";
 import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -42,6 +43,10 @@ const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-for
 
 export function ComposerControlsBar(props: {
   environmentId: EnvironmentId;
+  activeThread: ChatComposerProps["activeThread"];
+  activeProjectId: ChatComposerProps["activeProjectId"];
+  composerDraftTarget: ChatComposerProps["composerDraftTarget"];
+  agentSelectionBusy: boolean;
   workspaceCwd: string | null;
   routeKind: ChatComposerProps["routeKind"];
   routeThreadRef: ChatComposerProps["routeThreadRef"];
@@ -266,6 +271,16 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {composerModelPicker}
+      <AgentShelf
+        environmentId={environmentId}
+        projectId={props.activeProjectId}
+        thread={props.activeThread}
+        target={props.composerDraftTarget}
+        routeKind={routeKind}
+        provider={selectedProvider}
+        busy={props.agentSelectionBusy || isSendBusy}
+        compact={composerControlsCollapsed}
+      />
 
       <>
         {restingBlockDefs.map((def, index) => {

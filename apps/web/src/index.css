@@ -2854,3 +2854,83 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+/* Ahrena stock palette; custom themes keep their existing overrides. */
+:root:not([data-theme-id]) {
+  --error: #df285d;
+  --error-foreground: #b81d4a;
+  --destructive: #df285d;
+  --primary: #f47720;
+  --primary-foreground: #17171b;
+  --ring: #df285d;
+  --sidebar-primary: #f47720;
+  --sidebar-primary-foreground: #17171b;
+  --sidebar-ring: #df285d;
+  @variant dark {
+    --error-foreground: #f57094;
+    --background: #17171b;
+    --app-chrome-background: #1e1e24;
+    --foreground: #d7d7d9;
+    --card: #1e1e24;
+    --card-foreground: #d7d7d9;
+    --popover: #28282f;
+    --popover-foreground: #d7d7d9;
+    --surface-raised: #28282f;
+    --muted: #28282f;
+    --muted-foreground: #a6a6aa;
+    --accent: #28282f;
+    --accent-foreground: #d7d7d9;
+    --border: #3a3a44;
+    --input: #3a3a44;
+    --sidebar: #1e1e24;
+    --sidebar-foreground: #d7d7d9;
+    --sidebar-accent: #28282f;
+    --sidebar-accent-foreground: #d7d7d9;
+    --sidebar-border: #3a3a44;
+  }
+}
+
+/* Keep the stock sidebar aligned with Ahrena's chat canvas. */
+:root:not([data-theme-id]) [data-app-sidebar] {
+  @variant dark {
+    --background: #17171b;
+    --card: #17171b;
+    --sidebar: #17171b;
+    --sidebar-stage-fade: #17171b;
+    --muted: #28282f;
+    --accent: #28282f;
+  }
+}
+
+/* Ahrena agent shelf: extends the existing composer and dialog. */
+@utility ahrena-agent-trigger {
+  border-color: #f47720;
+}
+@utility ahrena-agent-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--card);
+  text-align: left;
+  cursor: pointer;
+  &:hover {
+    background: var(--accent);
+  }
+  &:focus-visible {
+    outline: 2px solid #f47720;
+    outline-offset: 2px;
+  }
+}
+@utility ahrena-agent-card-selected {
+  border-color: #f47720;
+  box-shadow: inset 0 0 0 1px #f47720;
+}
+@utility ahrena-agent-role {
+  color: #df285d;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+}

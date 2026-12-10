@@ -21,7 +21,7 @@ export interface ConnectDeviceRevokeRequest {
 }
 
 /**
- * With approval off, a revoked T3 Connect device signs straight back in, so revoking offers to
+ * With approval off, a revoked Ahrena Code Connect device signs straight back in, so revoking offers to
  * turn approval on first.
  */
 export function RevokeConnectDeviceDialog({
@@ -82,8 +82,8 @@ function RevokeConnectDeviceDialogPopup({
         <AlertDialogTitle>{request.title}</AlertDialogTitle>
         <AlertDialogDescription>
           <T>
-            Approval for new devices is off, so a revoked device signed in to your T3 Connect
-            account can connect again on its own.
+            Approval for new devices is off, so a revoked device signed in to your Ahrena Code
+            Connect account can connect again on its own.
           </T>
         </AlertDialogDescription>
         <label className="mt-2 flex cursor-pointer items-start gap-3">
