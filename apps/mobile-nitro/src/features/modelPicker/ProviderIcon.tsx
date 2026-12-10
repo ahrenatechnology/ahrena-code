@@ -2,8 +2,8 @@ import {
   normalizeProviderAccentColor,
   providerAccentForegroundColor,
   providerInstanceInitials,
-} from "@t3tools/client-runtime/state/provider-instance-display";
-import { resolveOfficialAcpRegistryIconUrl } from "@t3tools/contracts";
+} from "@ahrena/client-runtime/state/provider-instance-display";
+import { resolveOfficialAcpRegistryIconUrl } from "@ahrena/contracts";
 import { memo } from "react";
 import { Image, type ImageStyleProps, Text, View } from "nitro-ui-renderer";
 

@@ -31,11 +31,11 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 import { expect, it } from "@effect/vitest";
-import { boundedSnapshotProjection } from "@t3tools/shared/orchestrationV2BoundedSnapshot";
-import { restoreHistoryPageBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
-import { threadTranscriptHeader } from "@t3tools/shared/threadTranscript";
+import { boundedSnapshotProjection } from "@ahrena/shared/orchestrationV2BoundedSnapshot";
+import { restoreHistoryPageBodies } from "@ahrena/shared/orchestrationV2DedupedBodies";
+import { threadTranscriptHeader } from "@ahrena/shared/threadTranscript";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

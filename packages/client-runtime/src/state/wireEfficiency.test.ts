@@ -36,8 +36,8 @@ import {
   type ReviewDiffPreviewInput,
   type ServerConfig as ServerConfigType,
   type ServerLifecycleStreamEvent,
-} from "@t3tools/contracts";
-import { MAX_SOCKET_ACK_WINDOW } from "@t3tools/shared/socketFrameParts";
+} from "@ahrena/contracts";
+import { MAX_SOCKET_ACK_WINDOW } from "@ahrena/shared/socketFrameParts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

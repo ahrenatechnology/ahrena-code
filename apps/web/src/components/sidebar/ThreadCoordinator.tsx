@@ -1,5 +1,5 @@
-import { AHRENA_AUTO_ID, FRAMEWORK_AGENTS } from "@t3tools/contracts";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { AHRENA_AUTO_ID, FRAMEWORK_AGENTS } from "@ahrena/contracts";
+import type { EnvironmentThreadShell } from "@ahrena/client-runtime/state/models";
 import { BotIcon } from "lucide-react";
 import { useGT } from "gt-react";
 

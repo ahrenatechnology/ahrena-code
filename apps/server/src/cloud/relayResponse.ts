@@ -1,4 +1,4 @@
-import { RelayProtectedError } from "@t3tools/contracts/relay";
+import { RelayProtectedError } from "@ahrena/contracts/relay";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

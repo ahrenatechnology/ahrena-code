@@ -2,8 +2,8 @@ import {
   type OrchestrationV2TurnItem,
   type OrchestrationV2UserInputQuestion,
   type UserInputAttachmentAnswerPayload,
-} from "@t3tools/contracts";
-import { composerContextProviderTextForDisplay } from "@t3tools/shared/composerContextReferences";
+} from "@ahrena/contracts";
+import { composerContextProviderTextForDisplay } from "@ahrena/shared/composerContextReferences";
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)

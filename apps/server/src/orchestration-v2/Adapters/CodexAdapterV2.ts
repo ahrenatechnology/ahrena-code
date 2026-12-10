@@ -1,4 +1,4 @@
-import { AHRENA_AUTO_ID } from "@t3tools/contracts";
+import { AHRENA_AUTO_ID } from "@ahrena/contracts";
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
@@ -7,7 +7,7 @@ import {
   revertCodexThreadAfterTurn,
   revertCodexThreadFromKnownTurns,
 } from "../../provider/CodexThreadRevert.ts";
-import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
+import { historyResponseItems } from "@ahrena/provider-core/server/handoffBudget";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
 import { repeatsAttachmentPrompt } from "./promptSuggestion.ts";
 import {
@@ -21,7 +21,7 @@ import {
   completeCodexTurnTokenUsage,
   type CodexTurnTokenUsageState,
 } from "../../provider/CodexTurnTokenUsage.ts";
-import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
+import type { ManagedServerProvider } from "@ahrena/provider-core/server/snapshot";
 import type { CodexEffectiveRuntime } from "../../provider/CodexManagedRuntime.ts";
 import { classifyCodexManagedError } from "../../provider/CodexManagedErrors.ts";
 import {
@@ -55,23 +55,23 @@ import {
   isDelegatedAppThread,
   ThreadId,
   type TurnItemId,
-} from "@t3tools/contracts";
-import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
-import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
-import { AgentScope } from "@t3tools/shared/AgentScope";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+} from "@ahrena/contracts";
+import { imageMimeTypeFromBytes } from "@ahrena/shared/image";
+import { SKILL_MENTION_PATTERN } from "@ahrena/shared/composerInlineTokens";
+import { AgentScope } from "@ahrena/shared/AgentScope";
+import * as HostProcess from "@ahrena/shared/HostProcess";
 import {
   COMPUTER_USE_TOOL_SOURCE,
   dynamicToolSurface,
   dynamicToolTitle,
-} from "@t3tools/shared/toolActivity";
-import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";
-import { appendGeneratedImageEmbeds } from "@t3tools/shared/generatedImageMarkdown";
-import { parseSemver } from "@t3tools/shared/semver";
-import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
-import { resolveSpawnCommand } from "@t3tools/shared/shell";
-import { mcpToolResultOutput } from "@t3tools/shared/toolOutput";
-import { oauthCallbackUrl } from "@t3tools/shared/oauthCallback";
+} from "@ahrena/shared/toolActivity";
+import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@ahrena/shared/model";
+import { appendGeneratedImageEmbeds } from "@ahrena/shared/generatedImageMarkdown";
+import { parseSemver } from "@ahrena/shared/semver";
+import { quoteGitPatchPath } from "@ahrena/shared/gitPatchPath";
+import { resolveSpawnCommand } from "@ahrena/shared/shell";
+import { mcpToolResultOutput } from "@ahrena/shared/toolOutput";
+import { oauthCallbackUrl } from "@ahrena/shared/oauthCallback";
 import type {
   ChatAttachment,
   OrchestrationV2AppThread,
@@ -99,7 +99,7 @@ import type {
   ProviderInstanceId,
   ResolvedMcpServer,
   RuntimeMode,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
@@ -130,7 +130,7 @@ import * as PortScanner from "../../preview/PortScanner.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { frameworkInstructions, splitFrameworkContext } from "../../ahrena/frameworkRuntime.ts";
 import { ServerConfig } from "../../config.ts";
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import { expandHomePath } from "@ahrena/provider-core/server/pathExpansion";
 import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
 import {
   describeMcpElicitation,
@@ -145,46 +145,46 @@ import {
   boundProviderEventForLogging,
   shouldPersistProviderEvent,
 } from "../../provider/EventNdjsonLogger.ts";
-import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import * as ProviderEventLoggers from "@ahrena/provider-core/server/ProviderEventLoggers";
 import { resolveCodexLaunchArgs } from "../../provider/codexLaunchArgs.ts";
 import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
-} from "@t3tools/provider-core/server/instanceEnvironment";
-import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+} from "@ahrena/provider-core/server/instanceEnvironment";
+import * as McpProviderSession from "@ahrena/provider-core/server/mcpSession";
+import * as McpProviderSessions from "@ahrena/provider-core/server/McpProviderSessions";
 import {
   MCP_APP_EXTENSION_ID,
   MCP_APP_MIME_TYPE,
   MCP_APP_OUTPUT_KEY,
   MCP_APP_RESOURCE_SCHEME,
-} from "@t3tools/shared/mcpApp";
+} from "@ahrena/shared/mcpApp";
 import { snapshotMcpApp } from "../../mcpApps/McpAppSnapshot.ts";
 import {
   ProviderAdapterDriverCreateError,
   type ProviderAdapterDriverCreateInput,
-} from "@t3tools/provider-core/server/adapterDriver";
-import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import { backgroundWorkNotification } from "@t3tools/provider-core/server/notification";
+} from "@ahrena/provider-core/server/adapterDriver";
+import * as ProviderContinuationRequests from "@ahrena/provider-core/server/ProviderContinuationRequests";
+import { backgroundWorkNotification } from "@ahrena/provider-core/server/notification";
 import {
   makeProviderFailure,
   makeProviderFailureTurnItem,
   makeProviderRetryTurnItem,
   PROVIDER_RETRY_BUDGET_MS,
-} from "@t3tools/provider-core/server/failure";
-import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+} from "@ahrena/provider-core/server/failure";
+import { turnScopedSelectionTransition } from "@ahrena/provider-core/server/selectionTransition";
 import {
   isProviderNativeImageAttachment,
   providerMessageTextWithAttachmentPaths,
-} from "@t3tools/provider-core/server/attachmentPrompt";
+} from "@ahrena/provider-core/server/attachmentPrompt";
 import {
   makeSubagentChildThread,
   makeSubagentConversationArtifacts,
   subagentThreadTitle,
-} from "@t3tools/provider-core/server/subagentProjection";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { buildWorkspaceInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+} from "@ahrena/provider-core/server/subagentProjection";
+import * as IdAllocator from "@ahrena/provider-core/server/IdAllocator";
+import * as ProviderAdapter from "@ahrena/provider-core/server/ProviderAdapter";
+import { buildWorkspaceInstructions } from "@ahrena/provider-core/server/runtimeInstructions";
 
 const CODEX_PROVIDER = ProviderDriverKind.make("codex");
 const CODEX_CAPACITY_MAX_RETRIES = 5;

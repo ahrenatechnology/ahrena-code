@@ -2,7 +2,7 @@ import {
   type PullRequestActionInput,
   type PullRequestDetail,
   SourceControlProviderKind,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -32,7 +32,7 @@ import type {
   GitPreparePullRequestThreadInput,
   ModelSelection,
   ServerProvider,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -48,13 +48,13 @@ import {
   TextGenerationError,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 import * as DateTime from "effect/DateTime";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import {
   fromRunner,
   decodeJsonReply,
-} from "@t3tools/provider-core/server/textGenerationOperations";
+} from "@ahrena/provider-core/server/textGenerationOperations";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -63,7 +63,7 @@ import * as GitWorkflowService from "./GitWorkflowService.ts";
 import type {
   SourceControlProvider,
   SourceControlRefSelector,
-} from "@t3tools/source-control-core/server/SourceControlProvider";
+} from "@ahrena/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";

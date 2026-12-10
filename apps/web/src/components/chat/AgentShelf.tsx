@@ -12,7 +12,7 @@ import {
   type EnvironmentId,
   type ProjectId,
   type FrameworkAgentSelection,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 import type { ChatComposerProps } from "./ChatComposer";
 import { agentDraftKey, useFrameworkAgentDrafts } from "../../frameworkAgentDrafts";
 import { useEnvironmentSettings } from "../../hooks/useSettings";

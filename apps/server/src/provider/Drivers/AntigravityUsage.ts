@@ -1,13 +1,13 @@
-import { type AntigravitySettings, ProviderInstanceId, UsageReadError } from "@t3tools/contracts";
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import { type AntigravitySettings, ProviderInstanceId, UsageReadError } from "@ahrena/contracts";
+import { expandHomePath } from "@ahrena/provider-core/server/pathExpansion";
+import * as ProviderHost from "@ahrena/provider-core/server/ProviderHost";
 import type {
   ProviderUsageInstance,
   ProviderUsageReader,
   ProviderUsageScan,
-} from "@t3tools/provider-core/server/usage";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+} from "@ahrena/provider-core/server/usage";
+import { writeFileStringAtomically } from "@ahrena/shared/atomicWrite";
+import * as HostProcess from "@ahrena/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -179,7 +179,7 @@ const make = Effect.gen(function* () {
       readonly files: readonly {
         readonly root: string;
         readonly path: string;
-        readonly records: readonly import("@t3tools/provider-core/server/usage").UsageRecord[];
+        readonly records: readonly import("@ahrena/provider-core/server/usage").UsageRecord[];
       }[];
       readonly errors: readonly string[];
       readonly existingDirs: ReadonlySet<string>;

@@ -5,26 +5,26 @@ import * as NodeDns from "node:dns";
 import * as NodeOS from "node:os";
 import * as NodeSea from "node:sea";
 
-export const Platform = Context.Reference<NodeJS.Platform>("@t3tools/shared/HostProcess/Platform", {
+export const Platform = Context.Reference<NodeJS.Platform>("@ahrena/shared/HostProcess/Platform", {
   defaultValue: () => process.platform,
 });
 
 export const Architecture = Context.Reference<NodeJS.Architecture>(
-  "@t3tools/shared/HostProcess/Architecture",
+  "@ahrena/shared/HostProcess/Architecture",
   {
     defaultValue: () => process.arch,
   },
 );
 
 export const KernelRelease = Context.Reference<string>(
-  "@t3tools/shared/HostProcess/KernelRelease",
+  "@ahrena/shared/HostProcess/KernelRelease",
   {
     defaultValue: () => NodeOS.release(),
   },
 );
 
 export const LinuxLibc = Context.Reference<"gnu" | "musl">(
-  "@t3tools/shared/HostProcess/LinuxLibc",
+  "@ahrena/shared/HostProcess/LinuxLibc",
   {
     defaultValue: () => {
       try {
@@ -41,7 +41,7 @@ export const LinuxLibc = Context.Reference<"gnu" | "musl">(
 
 /** The running glibc, such as `2.39`; undefined off glibc. */
 export const GlibcVersion = Context.Reference<string | undefined>(
-  "@t3tools/shared/HostProcess/GlibcVersion",
+  "@ahrena/shared/HostProcess/GlibcVersion",
   {
     defaultValue: () => {
       try {
@@ -57,11 +57,11 @@ export const GlibcVersion = Context.Reference<string | undefined>(
   },
 );
 
-export const Hostname = Context.Reference<string>("@t3tools/shared/HostProcess/Hostname", {
+export const Hostname = Context.Reference<string>("@ahrena/shared/HostProcess/Hostname", {
   defaultValue: () => NodeOS.hostname(),
 });
 
-export const Username = Context.Reference<string | null>("@t3tools/shared/HostProcess/Username", {
+export const Username = Context.Reference<string | null>("@ahrena/shared/HostProcess/Username", {
   defaultValue: () => {
     try {
       return NodeOS.userInfo().username.trim() || null;
@@ -72,46 +72,46 @@ export const Username = Context.Reference<string | null>("@t3tools/shared/HostPr
 });
 
 export const HomeDirectory = Context.Reference<string>(
-  "@t3tools/shared/HostProcess/HomeDirectory",
+  "@ahrena/shared/HostProcess/HomeDirectory",
   {
     defaultValue: () => NodeOS.homedir(),
   },
 );
 
 export const Environment = Context.Reference<NodeJS.ProcessEnv>(
-  "@t3tools/shared/HostProcess/Environment",
+  "@ahrena/shared/HostProcess/Environment",
   {
     defaultValue: () => process.env,
   },
 );
 
 export const WorkingDirectory = Context.Reference<string>(
-  "@t3tools/shared/HostProcess/WorkingDirectory",
+  "@ahrena/shared/HostProcess/WorkingDirectory",
   {
     defaultValue: () => process.cwd(),
   },
 );
 
 export const ExecutablePath = Context.Reference<string>(
-  "@t3tools/shared/HostProcess/ExecutablePath",
+  "@ahrena/shared/HostProcess/ExecutablePath",
   {
     defaultValue: () => process.execPath,
   },
 );
 
 export const Arguments = Context.Reference<ReadonlyArray<string>>(
-  "@t3tools/shared/HostProcess/Arguments",
+  "@ahrena/shared/HostProcess/Arguments",
   {
     defaultValue: () => process.argv,
   },
 );
 
 /** Original shell command spelling; argv[0] and execPath instead identify the resolved binary. */
-export const InvokedAs = Context.Reference<string>("@t3tools/shared/HostProcess/InvokedAs", {
+export const InvokedAs = Context.Reference<string>("@ahrena/shared/HostProcess/InvokedAs", {
   defaultValue: () => process.argv0,
 });
 
-export const IsExecutable = Context.Reference<boolean>("@t3tools/shared/HostProcess/IsExecutable", {
+export const IsExecutable = Context.Reference<boolean>("@ahrena/shared/HostProcess/IsExecutable", {
   defaultValue: () => NodeSea.isSea(),
 });
 
@@ -126,7 +126,7 @@ export class HostnameLookupError extends Schema.TaggedError<HostnameLookupError>
 
 /** Includes hostname-resolved addresses absent from interfaces, such as Debian's 127.0.1.1 used by Firefox locks. */
 export const Addresses = Context.Reference<Effect.Effect<ReadonlySet<string>>>(
-  "@t3tools/shared/HostProcess/Addresses",
+  "@ahrena/shared/HostProcess/Addresses",
   {
     // The enclosing operation owns the span for this inline handler.
     defaultValue: Effect.fnUntraced(function* () {
@@ -146,7 +146,7 @@ export const Addresses = Context.Reference<Effect.Effect<ReadonlySet<string>>>(
   },
 );
 
-export const UserId = Context.Reference<number | undefined>("@t3tools/shared/HostProcess/UserId", {
+export const UserId = Context.Reference<number | undefined>("@ahrena/shared/HostProcess/UserId", {
   defaultValue: () => process.getuid?.(),
 });
 

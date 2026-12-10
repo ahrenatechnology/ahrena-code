@@ -5,15 +5,15 @@ import type { FileDiffContentsLoader, FileDiffMetadata } from "@pierre/diffs";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+} from "@ahrena/client-runtime/state/runtime";
+import { safeErrorLogAttributes } from "@ahrena/client-runtime/errors";
+import { scopeThreadRef } from "@ahrena/client-runtime/environment";
 import {
   CHECKPOINT_DIFF_TRUNCATED_MARKER,
   type ReviewBranchCommitsResult,
   type ScopedThreadRef,
   type RunId,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -47,7 +47,7 @@ import {
   branchChangesStatusRevision,
   revisionedQuery,
   workingTreeStatusRevision,
-} from "@t3tools/client-runtime/state/revisionedQuery";
+} from "@ahrena/client-runtime/state/revisionedQuery";
 import { cn } from "~/lib/utils";
 import {
   type DiffPanelSelection,
@@ -59,9 +59,9 @@ import {
   useDiffPanelStore,
 } from "../diffPanelStore";
 import { useLocalStorage } from "../hooks/useLocalStorage";
-import { isTestChangedFile } from "@t3tools/shared/changedFileKind";
-import { workspaceRelativeFilePath } from "@t3tools/shared/path";
-import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
+import { isTestChangedFile } from "@ahrena/shared/changedFileKind";
+import { workspaceRelativeFilePath } from "@ahrena/shared/path";
+import { isWorkspaceImagePreviewPath } from "@ahrena/shared/mediaPreview";
 import { ChatMarkdownAssetImage } from "./chat/ChatMarkdownMedia";
 import { workspaceAssetResource } from "./files/filePreviewMode";
 import { useHideTestFiles } from "./diffs/useHideTestFiles";
@@ -139,7 +139,7 @@ import { useReviewFilePatches } from "./diffs/useReviewFilePatches";
 import { DiffFileLoadingBoundary } from "./diffs/DiffFileLoadingBoundary";
 import { DiffFileStatus } from "./diffs/DiffFileStatus";
 import { useThreadRouteRef } from "../hooks/useThreadRouteTarget";
-import { projectCommitUrl } from "@t3tools/client-runtime/change-request-links";
+import { projectCommitUrl } from "@ahrena/client-runtime/change-request-links";
 import {
   isRelativePathInsideFolder,
   repositorySectionForPath,
@@ -147,7 +147,7 @@ import {
   threadGitRepositories,
   turnDiffSections,
   type TurnDiffSection,
-} from "@t3tools/client-runtime/state/thread-repositories";
+} from "@ahrena/client-runtime/state/thread-repositories";
 import { useOpenLink } from "../browser/useOpenLink";
 
 type DiffThemeType = "light" | "dark";

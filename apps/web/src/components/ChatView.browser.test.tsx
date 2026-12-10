@@ -1,7 +1,7 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { ORCHESTRATION_V2_WS_METHODS, RunId, ThreadId, WS_METHODS } from "@t3tools/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { scopeProjectRef, scopeThreadRef } from "@ahrena/client-runtime/environment";
+import { ORCHESTRATION_V2_WS_METHODS, RunId, ThreadId, WS_METHODS } from "@ahrena/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@ahrena/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";

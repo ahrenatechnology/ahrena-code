@@ -6,8 +6,8 @@ import {
   type ProviderInstanceId,
   type ResolvedMcpServer,
   type ThreadId,
-} from "@t3tools/contracts";
-import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
+} from "@ahrena/contracts";
+import type { McpProviderSessionTools } from "@ahrena/provider-core/server/mcpSession";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

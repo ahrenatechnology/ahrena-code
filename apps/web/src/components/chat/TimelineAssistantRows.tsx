@@ -6,10 +6,10 @@ import {
   jumpReadAloudOnClick,
   readAloudHighlightRoot,
 } from "../../speech/readAloudHighlight";
-import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
-import { MessageId, type TurnItemId } from "@t3tools/contracts";
-import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
-import { agentWorkingDirectories } from "@t3tools/client-runtime/workspace-basename-lookup";
+import { shouldPreserveAssistantLineBreaks } from "@ahrena/shared/assistantInsights";
+import { MessageId, type TurnItemId } from "@ahrena/contracts";
+import { canForkProjectedAssistantItem } from "@ahrena/client-runtime/state/thread-workflows";
+import { agentWorkingDirectories } from "@ahrena/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";

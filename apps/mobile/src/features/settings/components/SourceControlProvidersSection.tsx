@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { isSourceControlProviderOffered } from "@t3tools/client-runtime/operations/projects";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { isSourceControlProviderOffered } from "@ahrena/client-runtime/operations/projects";
+import { squashAtomCommandFailure } from "@ahrena/client-runtime/state/runtime";
 import {
   readHostCredentialSettings,
   sourceControlClients,
@@ -10,8 +10,8 @@ import {
   type SourceControlDefinition,
   type SourceControlHostCredentials,
   type SourceControlHostSettings,
-} from "@t3tools/client-runtime/source-control-clients";
-import type { EnvironmentId, SettingsSecretValue } from "@t3tools/contracts";
+} from "@ahrena/client-runtime/source-control-clients";
+import type { EnvironmentId, SettingsSecretValue } from "@ahrena/contracts";
 import * as Option from "effect/Option";
 import { useNavigation } from "@react-navigation/native";
 import { msg, useGT, useMessages } from "gt-react-native";

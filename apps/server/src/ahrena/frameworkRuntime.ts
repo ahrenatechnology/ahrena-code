@@ -9,7 +9,7 @@ import {
   AHRENA_AUTO_ID,
   FRAMEWORK_REVISION,
   type FrameworkAgentSelection,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 import { FRAMEWORK_BUNDLE, FRAMEWORK_BUNDLE_SHA256 } from "./frameworkBundle.ts";
 
 const installations = new Map<string, Promise<string>>();

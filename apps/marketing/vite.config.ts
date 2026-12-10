@@ -7,7 +7,7 @@ export default defineConfig({
       build: {
         command:
           "node scripts/stage-install-scripts.mjs && astro build && node scripts/copy-docs.mjs",
-        dependsOn: ["@t3tools/docs#build"],
+        dependsOn: ["@ahrena/docs#build"],
         // Vite+ withholds *_TOKEN from cached tasks; the star count in stats.ts needs it.
         cache: { untrackedEnv: ["GITHUB_TOKEN"] },
       },

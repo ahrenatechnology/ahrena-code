@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useGT } from "gt-react";
-import { FRAMEWORK_REVISION } from "@t3tools/contracts";
+import { FRAMEWORK_REVISION } from "@ahrena/contracts";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { Button } from "../ui/button";
 import {

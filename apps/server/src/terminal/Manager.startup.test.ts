@@ -1,10 +1,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { DEFAULT_TERMINAL_ID, type TerminalSessionSnapshot } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { type PtyExitEvent, type PtyProcess } from "@t3tools/shared/PtyAdapter";
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+import { DEFAULT_TERMINAL_ID, type TerminalSessionSnapshot } from "@ahrena/contracts";
+import * as HostProcess from "@ahrena/shared/HostProcess";
+import { type PtyExitEvent, type PtyProcess } from "@ahrena/shared/PtyAdapter";
+import { SpawnExecutableResolution } from "@ahrena/shared/shell";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

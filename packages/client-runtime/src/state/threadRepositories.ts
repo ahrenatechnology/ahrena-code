@@ -4,7 +4,7 @@ import {
   repositoryRewindCheckpoint,
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   type TaskFolder,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 import type {
   CheckpointScopeId,
   OrchestrationV2Checkpoint,
@@ -15,9 +15,9 @@ import type {
   ThreadTurnRepositoryDiff,
   VcsStatusResult,
   WorkspaceFolder,
-} from "@t3tools/contracts";
-import { quoteGitPatchPath, unquoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
-import { fileBasename, isAbsolutePath } from "@t3tools/shared/path";
+} from "@ahrena/contracts";
+import { quoteGitPatchPath, unquoteGitPatchPath } from "@ahrena/shared/gitPatchPath";
+import { fileBasename, isAbsolutePath } from "@ahrena/shared/path";
 
 type ChangedFiles = OrchestrationV2Checkpoint["files"];
 

@@ -1,18 +1,18 @@
 // @effect-diagnostics nodeBuiltinImport:off - Effect has no incremental digest or free-space query.
-import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import { collectUint8StreamText } from "@ahrena/provider-core/server/collectStreamText";
+import { expandHomePath } from "@ahrena/provider-core/server/pathExpansion";
 import * as ModelManifest from "./ModelManifest.ts";
-import { cliArchiveTarCommand } from "@t3tools/shared/cliRelease";
-import { compareSemverVersions } from "@t3tools/shared/semver";
+import { cliArchiveTarCommand } from "@ahrena/shared/cliRelease";
+import { compareSemverVersions } from "@ahrena/shared/semver";
 import {
   ProviderDriverKind,
   TrimmedNonEmptyString,
   type ProviderInstallState,
   type ServerProviderCompatibilityAdvisory,
-} from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@t3tools/shared/nodeRuntime";
-import { resolveCommandPath, resolveSpawnCommand } from "@t3tools/shared/shell";
+} from "@ahrena/contracts";
+import * as HostProcess from "@ahrena/shared/HostProcess";
+import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@ahrena/shared/nodeRuntime";
+import { resolveCommandPath, resolveSpawnCommand } from "@ahrena/shared/shell";
 import * as Clock from "effect/Clock";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

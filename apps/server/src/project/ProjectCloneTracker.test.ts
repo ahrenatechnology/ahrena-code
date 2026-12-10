@@ -1,10 +1,10 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@ahrena/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   ProjectId,
   type SourceControlCloneProtocol,
   SourceControlRepositoryError,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

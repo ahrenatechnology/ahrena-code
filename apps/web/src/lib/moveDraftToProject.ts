@@ -1,9 +1,9 @@
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef } from "@ahrena/client-runtime/environment";
 import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
-} from "@t3tools/client-runtime/state/project-grouping";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+} from "@ahrena/client-runtime/state/project-grouping";
+import type { EnvironmentProject } from "@ahrena/client-runtime/state/shell";
 
 import {
   composerDraftHasUserContent,

@@ -2,8 +2,8 @@
 import * as NodeCrypto from "node:crypto";
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
-import { hostKeyThumbprint } from "@t3tools/shared/hostRequest";
-import { RELAY_HOST_REQUEST_TYP, RELAY_LINK_PROOF_TYP } from "@t3tools/shared/relayJwt";
+import { hostKeyThumbprint } from "@ahrena/shared/hostRequest";
+import { RELAY_HOST_REQUEST_TYP, RELAY_LINK_PROOF_TYP } from "@ahrena/shared/relayJwt";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

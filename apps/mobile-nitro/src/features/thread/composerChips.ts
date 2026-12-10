@@ -1,26 +1,26 @@
-import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
-import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
-import type { ComposerContextRecord } from "@t3tools/contracts";
+import { collectComposerModelMentions } from "@ahrena/client-runtime/composer-model-mentions";
+import { formatAttachmentSize } from "@ahrena/client-runtime/state/attachments";
+import type { ComposerContextRecord } from "@ahrena/contracts";
 import {
   assistantCitationLabel,
   collectAssistantCitations,
-} from "@t3tools/shared/assistantCitations";
-import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+} from "@ahrena/shared/assistantCitations";
+import { collectComposerContextReferences } from "@ahrena/shared/composerContextReferences";
 import {
   collectComposerInlineTokens,
   composerMathRanges,
   type ComposerInlineToken,
-} from "@t3tools/shared/composerInlineTokens";
-import { imageMimeType } from "@t3tools/shared/image";
-import { resolveMarkdownFileIcon } from "@t3tools/shared/markdownFileIcon";
-import { markdownMathRanges } from "@t3tools/shared/markdownMath";
+} from "@ahrena/shared/composerInlineTokens";
+import { imageMimeType } from "@ahrena/shared/image";
+import { resolveMarkdownFileIcon } from "@ahrena/shared/markdownFileIcon";
+import { markdownMathRanges } from "@ahrena/shared/markdownMath";
 import {
   flattenThemeColor,
   isDarkThemeColor,
   themeAccentWithContrast,
-} from "@t3tools/shared/mobileTheme";
-import { fileDisplayName } from "@t3tools/shared/path";
-import { videoMimeType } from "@t3tools/shared/video";
+} from "@ahrena/shared/mobileTheme";
+import { fileDisplayName } from "@ahrena/shared/path";
+import { videoMimeType } from "@ahrena/shared/video";
 import { msg } from "gt-i18n";
 
 import { currentFormattingLocale, m as mNow, type MessageResolver } from "../../i18n/messages.ts";

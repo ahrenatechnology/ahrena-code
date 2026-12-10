@@ -2,9 +2,9 @@ import {
   ProjectId,
   type ThreadPullRequestLink,
   type ThreadPullRequestSnapshot,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { threadSearchPullRequests } from "@t3tools/shared/threadPullRequests";
+import { threadSearchPullRequests } from "@ahrena/shared/threadPullRequests";
 
 import {
   applyThreadPullRequestLinkUpdate,

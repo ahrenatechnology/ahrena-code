@@ -1,7 +1,7 @@
 import { hydratePartialDiff } from "@pierre/diffs";
 import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
-import { pullRequestComposerContext } from "@t3tools/client-runtime/pull-request-agent-tasks";
-import { isUserAuthoredReviewComment } from "@t3tools/shared/reviewCommentFormat";
+import { pullRequestComposerContext } from "@ahrena/client-runtime/pull-request-agent-tasks";
+import { isUserAuthoredReviewComment } from "@ahrena/shared/reviewCommentFormat";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

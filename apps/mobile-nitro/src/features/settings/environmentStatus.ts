@@ -8,8 +8,8 @@ import {
   type EnvironmentPresentation,
   hasRelayRoute,
   presentConnectionDiagnosis,
-} from "@t3tools/client-runtime/connection";
-import type { SupervisorConnectionState } from "@t3tools/client-runtime/connection";
+} from "@ahrena/client-runtime/connection";
+import type { SupervisorConnectionState } from "@ahrena/client-runtime/connection";
 import { AsyncResult } from "effect/reactivity";
 
 import type { MessageResolver } from "../../i18n/messages.ts";

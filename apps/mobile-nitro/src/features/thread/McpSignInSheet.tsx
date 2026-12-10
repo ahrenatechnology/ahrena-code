@@ -1,17 +1,17 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@ahrena/client-runtime/errors";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@ahrena/client-runtime/state/runtime";
 import type {
   EnvironmentId,
   OrchestrationV2TurnItem,
   ProviderThreadId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 import { T3UIKit } from "app-t3uikit";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-i18n";

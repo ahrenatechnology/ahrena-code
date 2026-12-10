@@ -9,7 +9,7 @@ import {
   usageLimitSourceCheckStamps,
   type ServerProvider,
   type UsageLimitSourceSnapshot,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { buildSubscriptionUsageSnapshot } from "./subscriptionUsageSnapshot";
 

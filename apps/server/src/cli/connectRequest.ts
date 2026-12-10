@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { hostRequestCode } from "@t3tools/shared/hostRequest";
-import * as RelayClient from "@t3tools/shared/relayClient";
+import { hostRequestCode } from "@ahrena/shared/hostRequest";
+import * as RelayClient from "@ahrena/shared/relayClient";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

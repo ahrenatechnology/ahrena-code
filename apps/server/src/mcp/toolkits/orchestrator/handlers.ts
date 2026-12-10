@@ -1,6 +1,6 @@
-import type { ChatGroupMcpMutation } from "@t3tools/contracts";
+import type { ChatGroupMcpMutation } from "@ahrena/contracts";
 import * as ChatGroupsMcpService from "../../ChatGroupsMcpService.ts";
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@ahrena/contracts";
 import { OrchestratorToolkit, ChatGroupsToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 

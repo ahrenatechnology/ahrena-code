@@ -6,8 +6,8 @@ import type {
   ServerTraceDiagnosticsResult,
   ServerTraceDiagnosticsSpanOccurrence,
   ServerTraceDiagnosticsSpanSummary,
-} from "@t3tools/contracts";
-import { WsRpcGroup } from "@t3tools/contracts";
+} from "@ahrena/contracts";
+import { WsRpcGroup } from "@ahrena/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

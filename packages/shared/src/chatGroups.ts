@@ -2,7 +2,7 @@ import {
   EMPTY_CHAT_GROUP_STATE,
   type ChatGroupSyncState,
   type ChatGroupMutation,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 
 type Stamp = { readonly clock: number; readonly actor: string };
 const newer = (a: Stamp, b: Stamp) =>

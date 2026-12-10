@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef } from "@ahrena/client-runtime/environment";
 import {
   canHideHostPressureUntilClear,
   type HostPressureHide,
   hideHostPressure,
   shownHostPressureKinds,
-} from "@t3tools/client-runtime/host-pressure-dismissals";
-import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
+} from "@ahrena/client-runtime/host-pressure-dismissals";
+import { isAtomCommandInterrupted } from "@ahrena/client-runtime/state/runtime";
 import {
   type EnvironmentId,
   HOST_PRESSURE_KINDS,
@@ -15,8 +15,8 @@ import {
   type HostPressureKind,
   type RunId,
   hostPressureRanking,
-} from "@t3tools/contracts";
-import { formatBytes } from "@t3tools/shared/formatBytes";
+} from "@ahrena/contracts";
+import { formatBytes } from "@ahrena/shared/formatBytes";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
 import { useState } from "react";

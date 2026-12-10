@@ -3,9 +3,9 @@ import {
   HTML_RENDER_ESCAPE_SCRIPT,
   injectHtmlRenderBootstrap,
   readFilePreviewScroll,
-} from "@t3tools/shared/htmlRender";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+} from "@ahrena/shared/htmlRender";
+import { EnvironmentId, ThreadId } from "@ahrena/contracts";
+import { scopeThreadRef } from "@ahrena/client-runtime/environment";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

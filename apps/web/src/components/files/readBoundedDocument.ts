@@ -1,4 +1,4 @@
-import { filePreviewResponseSize } from "@t3tools/client-runtime/file-preview";
+import { filePreviewResponseSize } from "@ahrena/client-runtime/file-preview";
 import { PreviewError } from "./previewFailure";
 
 export async function readBoundedDocument(

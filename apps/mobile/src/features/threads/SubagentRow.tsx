@@ -1,15 +1,15 @@
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@ahrena/client-runtime/environment";
 import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
-} from "@t3tools/client-runtime/state/provider-instance-display";
+} from "@ahrena/client-runtime/state/provider-instance-display";
 import {
   resolveSubagentMetadata,
   subagentCardDetail,
-} from "@t3tools/client-runtime/state/subagent-display";
-import { formatSubagentEffort } from "@t3tools/client-runtime/state/thread-execution";
-import type { EnvironmentId, OrchestrationV2Subagent } from "@t3tools/contracts";
+} from "@ahrena/client-runtime/state/subagent-display";
+import { formatSubagentEffort } from "@ahrena/client-runtime/state/thread-execution";
+import type { EnvironmentId, OrchestrationV2Subagent } from "@ahrena/contracts";
 import { msg, T, useMessages, Var } from "gt-react-native";
 import type { ReactNode } from "react";
 import { View } from "react-native";

@@ -1,7 +1,7 @@
-import { type RemoteOpenTarget } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as NetService from "@t3tools/shared/Net";
-import { readTailscaleSshEnabled, readTailscaleStatus } from "@t3tools/tailscale";
+import { type RemoteOpenTarget } from "@ahrena/contracts";
+import * as HostProcess from "@ahrena/shared/HostProcess";
+import * as NetService from "@ahrena/shared/Net";
+import { readTailscaleSshEnabled, readTailscaleStatus } from "@ahrena/tailscale";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

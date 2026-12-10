@@ -5,8 +5,8 @@ import {
   createReadAloudController,
   type SpeechPlayback,
   type SpokenWord,
-} from "@t3tools/client-runtime/read-aloud";
-import { spokenWordAt } from "@t3tools/shared/read-aloud";
+} from "@ahrena/client-runtime/read-aloud";
+import { spokenWordAt } from "@ahrena/shared/read-aloud";
 import { readPreparedConnection } from "../state/session";
 import { canCapturePlayback, playbackLevels } from "./playbackLevels";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";

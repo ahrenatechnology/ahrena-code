@@ -14,15 +14,15 @@ import {
   resolveProviderInstanceEnabled,
   type RuntimeMode,
   type ServerSettings,
-} from "@t3tools/contracts";
-import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
-import { cursorClient } from "@t3tools/provider-cursor/client";
-import { fxClient } from "@t3tools/provider-fx/client";
-import { kiroClient } from "@t3tools/provider-kiro/client";
-import { museClient } from "@t3tools/provider-muse/client";
-import { openCodeClient } from "@t3tools/provider-opencode/client";
-import { piClient } from "@t3tools/provider-pi/client";
-import type { ProviderClientDefinition } from "@t3tools/provider-core/client";
+} from "@ahrena/contracts";
+import { acpRegistryClient } from "@ahrena/provider-acp-registry/client";
+import { cursorClient } from "@ahrena/provider-cursor/client";
+import { fxClient } from "@ahrena/provider-fx/client";
+import { kiroClient } from "@ahrena/provider-kiro/client";
+import { museClient } from "@ahrena/provider-muse/client";
+import { openCodeClient } from "@ahrena/provider-opencode/client";
+import { piClient } from "@ahrena/provider-pi/client";
+import type { ProviderClientDefinition } from "@ahrena/provider-core/client";
 
 interface KnownDriver {
   readonly label: string;

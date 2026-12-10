@@ -1,8 +1,8 @@
-import type { ClientSettings } from "@t3tools/contracts/settings";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+import type { ClientSettings } from "@ahrena/contracts/settings";
+import type { EnvironmentThreadShell } from "@ahrena/client-runtime/state/models";
+import { scopedThreadKey, scopeThreadRef } from "@ahrena/client-runtime/environment";
+import { effectiveSnoozed } from "@ahrena/client-runtime/state/thread-settled";
+import { resolveThreadListStatus } from "@ahrena/client-runtime/state/thread-status";
 
 export const PINNED_CHAT_GROUP_ID = "__ahrena_pinned__";
 export type ChatGroup = ClientSettings["sidebarChatGroups"][number];

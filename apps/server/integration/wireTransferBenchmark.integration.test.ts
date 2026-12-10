@@ -5,10 +5,10 @@ import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
-import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
-import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
-import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as AcpRegistryRuntimeCoordinator from "@ahrena/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
+import * as AcpRegistrySupport from "@ahrena/provider-acp-registry/server/AcpRegistrySupport";
+import * as ProviderLatestVersions from "@ahrena/provider-core/server/ProviderLatestVersions";
+import * as SecretResolver from "@ahrena/secret-provider-core/server/SecretResolver";
 import {
   AuthEnvironmentScope,
   AuthOrchestrationReadScope,
@@ -66,12 +66,12 @@ import {
   type VcsStatusRemoteResult,
   type VcsStatusStreamEvent,
   type WsSubscribeServerConfigRpc,
-} from "@t3tools/contracts";
-import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
-import { KEYBINDINGS_DEFAULTS_DIGEST } from "@t3tools/shared/keybindings";
-import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
-import * as RelayClient from "@t3tools/shared/relayClient";
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+} from "@ahrena/contracts";
+import * as FeatureFlags from "@ahrena/shared/FeatureFlags";
+import { KEYBINDINGS_DEFAULTS_DIGEST } from "@ahrena/shared/keybindings";
+import * as PtyAdapter from "@ahrena/shared/PtyAdapter";
+import * as RelayClient from "@ahrena/shared/relayClient";
+import { SpawnExecutableResolution } from "@ahrena/shared/shell";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";

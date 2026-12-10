@@ -6,7 +6,7 @@ import {
   ProviderInstanceId,
   type ServerConfig,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 
 import { m } from "../../i18n/messages.ts";
 import {

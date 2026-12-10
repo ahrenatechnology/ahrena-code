@@ -13,7 +13,7 @@ import {
   type TerminalResizeInput,
   type TerminalSessionSnapshot,
   type TerminalWriteInput,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

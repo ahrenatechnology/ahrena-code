@@ -1,22 +1,22 @@
 import { useAtomValue } from "@effect/atom-react";
-import { providerClients } from "@t3tools/client-runtime/provider-clients";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { resetCreditFailureText } from "@t3tools/client-runtime/state/usage";
+import { providerClients } from "@ahrena/client-runtime/provider-clients";
+import { runAtomCommand } from "@ahrena/client-runtime/state/runtime";
+import { resetCreditFailureText } from "@ahrena/client-runtime/state/usage";
 import {
   AuthProvidersManageScope,
   EnvironmentId,
   type ProviderConsumeResetCreditInput,
   type ProviderConsumeResetCreditOutcome,
   type ServerProviderResetCredits,
-} from "@t3tools/contracts";
+} from "@ahrena/contracts";
 import {
   collectLimitAccounts,
   collectLimitPools,
   paceRemainingPercent,
   remainingPercent,
   type ResetCreditChoice,
-} from "@t3tools/shared/usageLimits";
-import { resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
+} from "@ahrena/shared/usageLimits";
+import { resetCreditChoices } from "@ahrena/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
 import { useRoute } from "nitro-ui-navigation";

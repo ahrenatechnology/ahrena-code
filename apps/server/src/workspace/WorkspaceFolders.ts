@@ -9,13 +9,13 @@ import {
   type WorkspaceListFoldersResult,
   type WorkspaceScanFoldersInput,
   type WorkspaceScanFoldersResult,
-} from "@t3tools/contracts";
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { fromLenientJson } from "@t3tools/shared/schemaJson";
-import { T3_PROJECT_FILE_NAME } from "@t3tools/contracts";
-import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
+} from "@ahrena/contracts";
+import { expandHomePath } from "@ahrena/provider-core/server/pathExpansion";
+import { splitsSurrogatePair } from "@ahrena/shared/assistantCitations";
+import * as HostProcess from "@ahrena/shared/HostProcess";
+import { fromLenientJson } from "@ahrena/shared/schemaJson";
+import { T3_PROJECT_FILE_NAME } from "@ahrena/contracts";
+import { parseT3ProjectFile } from "@ahrena/shared/t3ProjectFile";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

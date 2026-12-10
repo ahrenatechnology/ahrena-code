@@ -1,8 +1,8 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ThreadId } from "@ahrena/contracts";
+import { scopeThreadRef } from "@ahrena/client-runtime/environment";
 import { describe, expect, it } from "vite-plus/test";
 import type { ComposerThreadDraftState } from "../../composerDraftStore";
-import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import { threadContextRecord } from "@ahrena/shared/composerContextReferences";
 import { composerDraftContentChanged, multipleModelSendBlock } from "./composerSend.logic";
 
 const local = EnvironmentId.make("local");

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { usageProgress } from "@t3tools/client-runtime/state/usage-progress";
-import { type EnvironmentId, type UsageProviderKind } from "@t3tools/contracts";
+import { usageProgress } from "@ahrena/client-runtime/state/usage-progress";
+import { type EnvironmentId, type UsageProviderKind } from "@ahrena/contracts";
 import {
   enumerateDays,
   enumerateHourStarts,
@@ -11,11 +11,11 @@ import {
   formatTokens,
   formatUsd,
   makeWindow,
-} from "@t3tools/shared/usageFormat";
-import { usageSourceMessages } from "@t3tools/shared/usageFormatCopy";
-import { CHATGPT_USAGE_URL } from "@t3tools/shared/usageLimits";
-import { collectExternalUsageLinks } from "@t3tools/shared/usageLimitsCopy";
-import { isModelCostUnknown, type DailyTotals, type MergedUsage } from "@t3tools/shared/usageMerge";
+} from "@ahrena/shared/usageFormat";
+import { usageSourceMessages } from "@ahrena/shared/usageFormatCopy";
+import { CHATGPT_USAGE_URL } from "@ahrena/shared/usageLimits";
+import { collectExternalUsageLinks } from "@ahrena/shared/usageLimitsCopy";
+import { isModelCostUnknown, type DailyTotals, type MergedUsage } from "@ahrena/shared/usageMerge";
 import { msg, part, plural, type Msg } from "gt-i18n";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Platform } from "nitro-ui-core";

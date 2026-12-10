@@ -1,4 +1,4 @@
-import type { ScopedProjectRef } from "@t3tools/contracts";
+import type { ScopedProjectRef } from "@ahrena/contracts";
 import { useState } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { useGT } from "gt-react";
@@ -15,7 +15,7 @@ import {
   PinIcon,
   PinOffIcon,
 } from "lucide-react";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { EnvironmentThreadShell } from "@ahrena/client-runtime/state/models";
 import { persistClientSettingsUpdate, useClientSettings } from "../../hooks/useSettings";
 import {
   chatStatus,

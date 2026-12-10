@@ -3,16 +3,16 @@ import {
   type OrchestrationMessageContext,
   type ReviewCommentContextRecord,
   type ScopedThreadRef,
-} from "@t3tools/contracts";
-import { upgradeLegacyContextMessage } from "@t3tools/shared/composerContextLegacy";
+} from "@ahrena/contracts";
+import { upgradeLegacyContextMessage } from "@ahrena/shared/composerContextLegacy";
 import {
   formatComposerContextReference,
   reidentifyComposerContext,
-} from "@t3tools/shared/composerContextReferences";
+} from "@ahrena/shared/composerContextReferences";
 import {
   formatReviewCommentContext,
   type ReviewCommentTarget,
-} from "@t3tools/shared/reviewCommentFormat";
+} from "@ahrena/shared/reviewCommentFormat";
 import { Atom } from "effect/reactivity";
 
 import { randomUUID } from "../platform/native.ts";

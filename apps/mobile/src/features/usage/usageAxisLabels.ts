@@ -1,4 +1,4 @@
-import { formatDayShort, formatHourShort } from "@t3tools/shared/usageFormat";
+import { formatDayShort, formatHourShort } from "@ahrena/shared/usageFormat";
 
 import { DEFAULT_LOCALE } from "../../i18n/locales";
 
