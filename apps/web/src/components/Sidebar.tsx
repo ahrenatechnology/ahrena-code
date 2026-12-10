@@ -474,6 +474,7 @@ function useSidebarThreads(input: {
   } = input;
   const chatGroupsEnabled = useClientSettings((settings) => settings.sidebarChatGroupsEnabled);
   const chatGroups = useClientSettings((settings) => settings.sidebarChatGroups);
+  const pinnedGroupIds = useClientSettings((settings) => settings.sidebarPinnedGroupIds);
   const ungroupedCollapsed = useClientSettings((settings) => settings.sidebarUngroupedCollapsed);
   const pinnedCollapsed = useClientSettings((settings) => settings.sidebarPinnedCollapsed);
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
@@ -607,6 +608,7 @@ function useSidebarThreads(input: {
         chatGroupsNow,
         ungroupedCollapsed,
         pinnedCollapsed,
+        pinnedGroupIds,
       )
     : null;
   const orderedThreads = chatOrganization
@@ -1051,6 +1053,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const chatGroupsEnabled = useClientSettings((settings) => settings.sidebarChatGroupsEnabled);
   const chatGroups = useClientSettings((settings) => settings.sidebarChatGroups);
+  const pinnedGroupIds = useClientSettings((settings) => settings.sidebarPinnedGroupIds);
   const [chatStatusFilter, setChatStatusFilter] = useState<ChatStatusFilter>("all");
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
@@ -1538,9 +1541,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   const visibleChatOrganization =
     isSearchingThreads && chatGroupsEnabled
-      ? groupChats(chatGroups, threadSearchResults, "all", chatGroupsNow).filter(
-          (entry) => entry.threads.length > 0,
-        )
+      ? groupChats(
+          chatGroups,
+          threadSearchResults,
+          "all",
+          chatGroupsNow,
+          false,
+          false,
+          pinnedGroupIds,
+        ).filter((entry) => entry.threads.length > 0)
       : chatOrganization;
   const threadSearchResultKeys = threadSearchResults.map((thread) =>
     scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),

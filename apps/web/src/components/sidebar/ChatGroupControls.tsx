@@ -13,9 +13,10 @@ import {
   FolderIcon,
   PlusIcon,
   PinIcon,
+  PinOffIcon,
 } from "lucide-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { persistClientSettingsUpdate } from "../../hooks/useSettings";
+import { persistClientSettingsUpdate, useClientSettings } from "../../hooks/useSettings";
 import {
   chatStatus,
   PINNED_CHAT_GROUP_ID,
@@ -242,6 +243,9 @@ export function ChatGroupHeader(props: {
     data: { chatGroupId: props.group.id },
   });
   const pinned = props.group.id === PINNED_CHAT_GROUP_ID;
+  const groupPinned = useClientSettings((settings) =>
+    settings.sidebarPinnedGroupIds.includes(props.group.id),
+  );
   const name = pinned ? gt`Pinned chats` : props.group.id ? props.group.name : gt`Ungrouped`;
   return (
     <li
@@ -277,7 +281,7 @@ export function ChatGroupHeader(props: {
           aria-hidden
           className={cn("size-3 shrink-0", !props.expanded && "-rotate-90")}
         />
-        {pinned ? <PinIcon aria-hidden className="size-3 shrink-0" /> : null}
+        {pinned || groupPinned ? <PinIcon aria-hidden className="size-3 shrink-0" /> : null}
         <span className="truncate">{name}</span>
         <span className="text-muted-foreground">{props.members.length}</span>
         {!props.expanded
@@ -326,11 +330,27 @@ export function ChatGroupHeader(props: {
             <EllipsisIcon />
           </MenuTrigger>
           <MenuPopup>
+            <MenuItem
+              onClick={() => {
+                void persistClientSettingsUpdate((current) => ({
+                  ...current,
+                  sidebarPinnedGroupIds: current.sidebarPinnedGroupIds.includes(props.group.id)
+                    ? current.sidebarPinnedGroupIds.filter((id) => id !== props.group.id)
+                    : [...current.sidebarPinnedGroupIds, props.group.id],
+                }));
+              }}
+            >
+              {groupPinned ? <PinOffIcon /> : <PinIcon />}
+              {groupPinned ? gt`Unpin group` : gt`Pin group`}
+            </MenuItem>
             <MenuItem onClick={() => setEditing(true)}>{gt`Rename group`}</MenuItem>
             <MenuItem
               onClick={() => {
                 void persistClientSettingsUpdate((current) => ({
                   ...current,
+                  sidebarPinnedGroupIds: current.sidebarPinnedGroupIds.filter(
+                    (id) => id !== props.group.id,
+                  ),
                   sidebarChatGroups: current.sidebarChatGroups.filter(
                     (group) => group.id !== props.group.id,
                   ),

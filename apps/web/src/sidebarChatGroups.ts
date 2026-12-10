@@ -45,8 +45,10 @@ export function groupChats(
   now: string,
   ungroupedCollapsed = false,
   pinnedCollapsed = false,
+  pinnedGroupIds: readonly string[] = [],
 ) {
   const assigned = new Set<string>();
+  const pinnedGroups = new Set(pinnedGroupIds);
   const pinned = threads.filter(
     (thread) => thread.pinnedAt !== null && thread.pinnedAt !== undefined,
   );
@@ -78,5 +80,10 @@ export function groupChats(
         threads: members.filter((thread) => filter === "all" || chatStatus(thread, now) === filter),
       };
     })
-    .filter((entry) => filter === "all" || entry.threads.length > 0);
+    .filter((entry) => filter === "all" || entry.threads.length > 0)
+    .sort((a, b) => {
+      const priority = (id: string) =>
+        id === PINNED_CHAT_GROUP_ID ? 0 : id === "" ? 3 : pinnedGroups.has(id) ? 1 : 2;
+      return priority(a.group.id) - priority(b.group.id);
+    });
 }

@@ -1138,6 +1138,12 @@ describe("Ahrena chat groups", () => {
         .querySelector('[role="tablist"][aria-label="Thread status"]')
         ?.closest('[data-slot="scroll-area-viewport"]'),
     ).toBeNull();
+    await screen.getByRole("button", { name: "Group options" }).click();
+    await page.getByRole("menuitem", { name: "Pin group", exact: true }).click();
+    expect(getClientSettings().sidebarPinnedGroupIds).toEqual(["platform"]);
+    await screen.getByRole("button", { name: "Group options" }).click();
+    await page.getByRole("menuitem", { name: "Unpin group", exact: true }).click();
+    expect(getClientSettings().sidebarPinnedGroupIds).toEqual([]);
     const idleKey = scopedThreadKey(scopeThreadRef(idle.environmentId, idle.id));
     const cardBefore = screen.container.querySelector(`[data-sidebar-row="${idleKey}"]`)!;
     const classesBefore = cardBefore.className;

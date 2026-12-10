@@ -575,6 +575,9 @@ export const ClientSettingsSchema = Schema.Struct({
       collapsed: Schema.Boolean,
     }),
   ).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  sidebarPinnedGroupIds: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   sidebarPinnedCollapsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sidebarUngroupedCollapsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sidebarChatGroupsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -2525,6 +2528,7 @@ export const ClientSettingsPatch = Schema.Struct({
       }),
     ),
   ),
+  sidebarPinnedGroupIds: Schema.optionalKey(Schema.Array(Schema.String)),
   sidebarPinnedCollapsed: Schema.optionalKey(Schema.Boolean),
   sidebarUngroupedCollapsed: Schema.optionalKey(Schema.Boolean),
   sidebarChatGroupsEnabled: Schema.optionalKey(Schema.Boolean),

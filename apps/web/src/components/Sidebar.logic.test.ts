@@ -891,6 +891,37 @@ describe("chat group organization", () => {
     ]);
     expect(groups[0]?.threadKeys).toHaveLength(1);
   });
+  it("pins multiple groups without moving chats and restores their original order on unpin", () => {
+    const chat = makeThreadFixture({
+      id: ThreadId.make("pinned"),
+      environmentId: EnvironmentId.make("local"),
+      pinnedAt: "2026-12-10T12:00:00Z",
+    });
+    const groups = ["first", "second", "third"].map((id) => ({
+      id,
+      name: id,
+      collapsed: true,
+      threadKeys: [],
+    }));
+    const now = "2026-12-10T12:00:00Z";
+    const organized = groupChats(groups, [chat], "all", now, false, false, ["third", "second"]);
+    expect(organized.map((entry) => entry.group.id)).toEqual([
+      PINNED_CHAT_GROUP_ID,
+      "second",
+      "third",
+      "first",
+      "",
+    ]);
+    expect(organized[1]?.group.collapsed).toBe(true);
+    expect(groupChats(groups, [chat], "all", now).map((entry) => entry.group.id)).toEqual([
+      PINNED_CHAT_GROUP_ID,
+      "first",
+      "second",
+      "third",
+      "",
+    ]);
+    expect(groups.map((group) => group.id)).toEqual(["first", "second", "third"]);
+  });
   it("keeps an approval visible ahead of a snooze and lets elapsed snoozes return", () => {
     const snoozed = makeThreadFixture({
       snoozedUntil: "2026-12-10T13:00:00Z",

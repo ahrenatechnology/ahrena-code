@@ -8,7 +8,7 @@ The card shows the coordinating agent's portrait and name. Auto shows the active
 
 Use a group's plus button to choose a project for a new chat. Rename a group through its menu. **Ungroup chats** removes the group, returning its chats to **Ungrouped** without deleting conversations.
 
-Pinned chats appear in a special group above the other groups. Pinning preserves the original group; unpinning returns the chat there. The status tabs also apply to pinned chats. Collapsing a group is a preference on this device.
+Pinned chats appear in a special group above the other groups. Pinning preserves the original group; unpinning returns the chat there. The status tabs also apply to pinned chats. Use **Pin group** in a group menu to keep it above ordinary groups, below pinned chats. You can pin several groups; they keep their relative order. **Unpin group** restores its normal position. Pinning and collapsing groups are preferences on this device and apply across its local and remote environments.
 
 Groups synchronize with compatible connected environments, including Workstation. Your existing groups are imported automatically, without moving or copying conversations. Offline edits merge when the app reconnects. When the same chat is moved differently on two disconnected devices, one assignment wins consistently; different chats' edits are preserved. A removed group is not restored by an older offline snapshot.
 
