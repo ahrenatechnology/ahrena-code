@@ -14,7 +14,11 @@ import {
   PlusIcon,
 } from "lucide-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
+import {
+  useClientSettings,
+  updateClientSettings,
+  persistClientSettingsUpdate,
+} from "../../hooks/useSettings";
 import {
   chatStatus,
   type ChatGroup,
@@ -213,12 +217,16 @@ export function ChatGroupHeader(props: {
         aria-expanded={props.expanded}
         className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2 text-left text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         onClick={() => {
-          if (props.group.id)
-            void updateClientSettings({
-              sidebarChatGroups: groups.map((group) =>
-                group.id === props.group.id ? { ...group, collapsed: !group.collapsed } : group,
-              ),
-            });
+          void persistClientSettingsUpdate((current) => ({
+            ...current,
+            ...(props.group.id
+              ? {
+                  sidebarChatGroups: current.sidebarChatGroups.map((group) =>
+                    group.id === props.group.id ? { ...group, collapsed: !group.collapsed } : group,
+                  ),
+                }
+              : { sidebarUngroupedCollapsed: !current.sidebarUngroupedCollapsed }),
+          }));
         }}
       >
         <ChevronDownIcon

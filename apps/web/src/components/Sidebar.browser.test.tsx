@@ -1086,9 +1086,13 @@ describe("sidebar thread card layout", () => {
 
 describe("Ahrena chat groups", () => {
   it("filters inside groups and shows the coordinating agent without changing conversations", async () => {
+    using cleanup = new DisposableStack();
+    const previousSettings = getClientSettings();
+    cleanup.defer(() => __setClientSettingsForTests(previousSettings));
     const proj = project("platform");
     const idle = { ...threadShell(proj.id, 1), agentSelection: ATHENA_FRAMEWORK_AGENT };
     const waiting = { ...threadShell(proj.id, 2), hasPendingUserInput: true };
+    const ungrouped = threadShell(proj.id, 3);
     __setClientSettingsForTests({
       ...BASE_CLIENT_SETTINGS,
       sidebarChatGroups: [
@@ -1104,7 +1108,7 @@ describe("Ahrena chat groups", () => {
       ],
     });
     vi.mocked(useProjects).mockReturnValue([proj]);
-    vi.mocked(useQuietThreadShells).mockReturnValue([idle, waiting]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([idle, waiting, ungrouped]);
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
     vi.mocked(useHandleNewThread).mockReturnValue({
       activeDraftThread: null,
@@ -1131,8 +1135,27 @@ describe("Ahrena chat groups", () => {
     await expect.element(screen.getByRole("button", { name: /Platform/ }).first()).toBeVisible();
     expect(screen.container.querySelector('[aria-label^="Coordinating agent:"]')).not.toBeNull();
     expect(getClientSettings().sidebarChatGroups[0]?.threadKeys).toHaveLength(2);
+    const groupHeader = screen.getByRole("button", { name: /Platform/ }).first();
+    await groupHeader.click();
+    await expect.element(groupHeader).toHaveAttribute("aria-expanded", "false");
+    await expect.element(screen.getByText(waiting.title, { exact: true })).not.toBeInTheDocument();
+    await screen.getByRole("tab", { name: /^All/ }).click();
+    await expect.element(groupHeader).toHaveAttribute("aria-expanded", "false");
+    await expect.element(screen.getByText(idle.title, { exact: true })).not.toBeInTheDocument();
+    await groupHeader.click();
+    await expect.element(groupHeader).toHaveAttribute("aria-expanded", "true");
     await screen.getByRole("tab", { name: /^All/ }).click();
     await expect.element(screen.getByText(idle.title, { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Athena", { exact: true })).toBeVisible();
+    const ungroupedHeader = screen.getByRole("button", { name: /Ungrouped/ }).first();
+    await ungroupedHeader.click();
+    await expect.element(ungroupedHeader).toHaveAttribute("aria-expanded", "false");
+    await expect
+      .element(screen.getByText(ungrouped.title, { exact: true }))
+      .not.toBeInTheDocument();
+    expect(getClientSettings().sidebarUngroupedCollapsed).toBe(true);
+    await ungroupedHeader.click();
+    await expect.element(screen.getByText(ungrouped.title, { exact: true })).toBeVisible();
+    expect(getClientSettings().sidebarChatGroups[0]?.threadKeys).toHaveLength(2);
   });
 });

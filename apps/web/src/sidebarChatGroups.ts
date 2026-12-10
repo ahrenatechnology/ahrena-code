@@ -42,9 +42,10 @@ export function groupChats(
   threads: readonly EnvironmentThreadShell[],
   filter: ChatStatusFilter,
   now: string,
+  ungroupedCollapsed = false,
 ) {
   const assigned = new Set<string>();
-  return [...groups, { id: "", name: "", collapsed: false, threadKeys: [] }]
+  return [...groups, { id: "", name: "", collapsed: ungroupedCollapsed, threadKeys: [] }]
     .map((group) => {
       const keys = new Set(group.threadKeys);
       const members = threads.filter((thread) => {

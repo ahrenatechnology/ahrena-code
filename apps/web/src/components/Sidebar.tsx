@@ -474,6 +474,7 @@ function useSidebarThreads(input: {
   } = input;
   const chatGroupsEnabled = useClientSettings((settings) => settings.sidebarChatGroupsEnabled);
   const chatGroups = useClientSettings((settings) => settings.sidebarChatGroups);
+  const ungroupedCollapsed = useClientSettings((settings) => settings.sidebarUngroupedCollapsed);
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
   const workingShelfEnabled =
@@ -598,12 +599,16 @@ function useSidebarThreads(input: {
   ];
   const chatGroupsNow = `${nowMinute}:00.000Z`;
   const chatOrganization = chatGroupsEnabled
-    ? groupChats(chatGroups, ungroupedOrder, input.chatStatusFilter, chatGroupsNow)
+    ? groupChats(
+        chatGroups,
+        ungroupedOrder,
+        input.chatStatusFilter,
+        chatGroupsNow,
+        ungroupedCollapsed,
+      )
     : null;
   const orderedThreads = chatOrganization
-    ? chatOrganization.flatMap((entry) =>
-        input.chatStatusFilter !== "all" || !entry.group.collapsed ? entry.threads : [],
-      )
+    ? chatOrganization.flatMap((entry) => (!entry.group.collapsed ? entry.threads : []))
     : ungroupedOrder;
   const sectionByThreadKey = new Map<string, SidebarSection>();
   for (const [list, section] of [
@@ -2184,7 +2189,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       });
     if (chatOrganization)
       return chatOrganization.flatMap((entry) =>
-        chatStatusFilter !== "all" || !entry.group.collapsed
+        !entry.group.collapsed
           ? entry.threads.map((thread) => ({
               kind: "thread" as const,
               key: threadShellKey(thread),
@@ -3943,7 +3948,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     ];
                     if (chatOrganization) {
                       for (const entry of chatOrganization) {
-                        const expanded = chatStatusFilter !== "all" || !entry.group.collapsed;
+                        const expanded = !entry.group.collapsed;
                         items.push(
                           <ChatGroupHeader
                             key={`chat-group:${entry.group.id}`}
