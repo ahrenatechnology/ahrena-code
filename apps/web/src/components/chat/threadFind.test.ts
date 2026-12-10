@@ -1,4 +1,4 @@
-import { ProviderInstanceId, ThreadId } from "@ahrena/contracts";
+import { ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   buildThreadFindInput,

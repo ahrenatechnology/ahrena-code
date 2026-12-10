@@ -6,8 +6,8 @@ import type {
   OrchestrationV2TurnItem,
   ThreadId,
   ThreadPullRequestLink,
-} from "@ahrena/contracts";
-import { isOrchestrationV2WorkActive } from "@ahrena/contracts";
+} from "@t3tools/contracts";
+import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
 import * as Predicate from "effect/Predicate";
 
 import { resolveAhrenaMcpToolId } from "./ahrenaMcpToolPresentation.ts";

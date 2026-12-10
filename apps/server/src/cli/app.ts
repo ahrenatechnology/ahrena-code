@@ -10,12 +10,12 @@ import {
   DesktopAppActivationResponse,
   type DesktopAppActivationPlatform,
   type DesktopAppActivationRequest,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   resolveDesktopAppControlAddress,
   type DesktopAppControlAddress,
-} from "@ahrena/shared/desktopAppControl";
-import * as HostProcess from "@ahrena/shared/HostProcess";
+} from "@t3tools/shared/desktopAppControl";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -27,7 +27,7 @@ import { Argument, Command } from "effect/cli";
 
 import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
 import { baseDirFlag } from "./config.ts";
-import { withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
+import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 const CLI_RESPONSE_TIMEOUT_MS = 17_000;
 const MAX_RESPONSE_BYTES = 64 * 1024;

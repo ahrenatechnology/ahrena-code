@@ -5,19 +5,19 @@ import {
   handoffRequestDisplay,
   type HandoffRequestItem,
   handoffRequestTarget,
-} from "@ahrena/client-runtime/handoff-request";
-import { linkRequestFailureMessage } from "@ahrena/client-runtime/link-request";
+} from "@t3tools/client-runtime/handoff-request";
+import { linkRequestFailureMessage } from "@t3tools/client-runtime/link-request";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
+} from "@t3tools/client-runtime/state/runtime";
 import {
   AuthAccessWriteScope,
   type AuthMcpClientAccess,
   type EnvironmentId,
   type OrchestrationV2ProjectedTurnItem,
   type ProjectId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Result from "effect/Result";
 import { T, msg, useGT, useMessages } from "gt-react";
 import { CheckIcon, LockIcon, MinusIcon, MonitorUpIcon } from "lucide-react";

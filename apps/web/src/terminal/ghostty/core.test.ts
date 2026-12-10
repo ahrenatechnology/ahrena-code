@@ -7,7 +7,7 @@ import {
   readTerminalOutputUpdate,
   terminalOutputText,
   type TerminalBufferState,
-} from "@ahrena/client-runtime/state/terminal";
+} from "@t3tools/client-runtime/state/terminal";
 
 import {
   terminalPromptNavigationData,

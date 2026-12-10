@@ -4,7 +4,7 @@ import {
   type ServerProvider,
   type ServerProviderUsageLimits,
   type UsageLimitSourceSnapshots,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   collectLimitAccounts,
   collectLimitPools,
@@ -14,8 +14,8 @@ import {
   instanceHubs,
   sortUsageWindows,
   type LimitPoolWindow,
-} from "@ahrena/shared/usageLimits";
-import { limitsNotice } from "@ahrena/shared/usageLimitsCopy";
+} from "@t3tools/shared/usageLimits";
+import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 
 export type ThreadDetailsLimits =
   | { readonly kind: "instance"; readonly limits: ServerProviderUsageLimits }

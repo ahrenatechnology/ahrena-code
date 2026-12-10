@@ -1,13 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { PendingThreadRequests } from "@ahrena/client-runtime/state/thread-requests";
-import type { EnvironmentThreadStructure } from "@ahrena/client-runtime/state/models";
-import type { EnvironmentThread } from "@ahrena/client-runtime/state/shell";
+import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
+import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/models";
+import type { EnvironmentThread } from "@t3tools/client-runtime/state/shell";
 import type {
   EnvironmentId,
   OrchestrationV2ThreadProjection,
   ScopedThreadRef,
   ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import { environmentThreadDetails, useEnvironmentThread } from "./threads";

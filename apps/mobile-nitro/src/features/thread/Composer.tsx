@@ -1,21 +1,21 @@
 import { useAtomValue } from "@effect/atom-react";
-import { formatComposerModelMention } from "@ahrena/client-runtime/composer-model-mentions";
+import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
 import {
   isProviderSkillUserInvocable,
   resolveProviderSkillsForCwd,
-} from "@ahrena/client-runtime/providerSkills";
+} from "@t3tools/client-runtime/providerSkills";
 import {
   type ActiveTurnComposerAction,
   composerRunsDraftLocally,
-} from "@ahrena/client-runtime/state/composer-dispatch";
-import type { ThreadPendingApproval } from "@ahrena/client-runtime/state/thread-requests";
-import { parseCodexFeedbackCommand } from "@ahrena/client-runtime/state/threads";
+} from "@t3tools/client-runtime/state/composer-dispatch";
+import type { ThreadPendingApproval } from "@t3tools/client-runtime/state/thread-requests";
+import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
 import {
   pastedTextDisposition,
   replaceTextSelection,
   wouldTextPasteExceedLimit,
   PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES,
-} from "@ahrena/client-runtime/text-paste";
+} from "@t3tools/client-runtime/text-paste";
 import {
   type AssistantCitation,
   AuthOrchestrationOperateScope,
@@ -24,30 +24,30 @@ import {
   type OrchestrationMessageContext,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type ScopedThreadRef,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   collectAssistantCitations,
   serializeAssistantCitation,
   withAssistantCitationComment,
-} from "@ahrena/shared/assistantCitations";
+} from "@t3tools/shared/assistantCitations";
 import {
   collectComposerContextReferences,
   isInsideMarkdownCode,
   restoreAttachmentOnlyBootstrapPrompt,
-} from "@ahrena/shared/composerContextReferences";
+} from "@t3tools/shared/composerContextReferences";
 import {
   collectComposerInlineTokens,
   type ComposerInlineToken,
-} from "@ahrena/shared/composerInlineTokens";
+} from "@t3tools/shared/composerInlineTokens";
 import {
   type ComposerTrigger,
   detectComposerTrigger,
   isClearComposerCommand,
   parseSideChatCommand,
   replaceTextRange,
-} from "@ahrena/shared/composerTrigger";
-import { isUsageLimitsCommand } from "@ahrena/shared/usageLimits";
-import { trimMessageText } from "@ahrena/shared/model";
+} from "@t3tools/shared/composerTrigger";
+import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
+import { trimMessageText } from "@t3tools/shared/model";
 import { msg } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";

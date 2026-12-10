@@ -1,15 +1,15 @@
-import { desktopTrackMismatchText } from "@ahrena/client-runtime/state/server";
+import { desktopTrackMismatchText } from "@t3tools/client-runtime/state/server";
 import type {
   DesktopBridge,
   DesktopUpdateActionResult,
   DesktopUpdateState,
-} from "@ahrena/contracts";
-import { desktopUpdateChannelOf } from "@ahrena/shared/cliRelease";
+} from "@t3tools/contracts";
+import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
 import { channelSwitchLabel } from "./sidebar/updateEverything.logic";
-import { brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
+import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 
 export type DesktopUpdateButtonAction = "download" | "install" | "none";
 

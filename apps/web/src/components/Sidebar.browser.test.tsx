@@ -6,15 +6,15 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { EnvironmentServerConfig } from "@ahrena/client-runtime/connection";
+import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
   scopedThreadKey,
   scopeProjectRef,
   scopeThreadRef,
-} from "@ahrena/client-runtime/environment";
-import * as ThreadUndo from "@ahrena/client-runtime/state/thread-undo";
+} from "@t3tools/client-runtime/environment";
+import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import * as shelfHooks from "../state/olderSettledShelf";
-import type { EnvironmentThreadShell } from "@ahrena/client-runtime/state/shell";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   DEFAULT_CLIENT_SETTINGS as BASE_CLIENT_SETTINGS,
   ATHENA_FRAMEWORK_AGENT,
@@ -25,9 +25,9 @@ import {
   RunId,
   ThreadId,
   type ScopedThreadRef,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
-import { isMacPlatform } from "@ahrena/shared/keybindings";
+import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -76,7 +76,7 @@ vi.mock("../localApi", { spy: true });
 vi.mock("../state/terminalSessions", { spy: true });
 vi.mock(import("../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
-  const { compileResolvedKeybindingsConfig } = await import("@ahrena/shared/keybindings");
+  const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
   // The desktop defaults: holding Mod alone already matches a thread jump.
   const keybindings = compileResolvedKeybindingsConfig([
     { key: "mod+1", command: "thread.jump.1" },

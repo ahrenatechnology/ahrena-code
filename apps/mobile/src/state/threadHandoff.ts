@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import { offersLinkedEnvironments } from "@ahrena/client-runtime/link-request";
-import { createThreadHandoffEnvironmentAtoms } from "@ahrena/client-runtime/state/peerLinks";
-import type { EnvironmentId } from "@ahrena/contracts";
+import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
+import { createThreadHandoffEnvironmentAtoms } from "@t3tools/client-runtime/state/peerLinks";
+import type { EnvironmentId } from "@t3tools/contracts";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentServerConfigsAtom } from "./server";

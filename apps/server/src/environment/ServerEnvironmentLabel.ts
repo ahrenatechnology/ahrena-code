@@ -1,4 +1,4 @@
-import * as HostProcess from "@ahrena/shared/HostProcess";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -6,7 +6,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../processRunner.ts";
-import { withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
+import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 interface ResolveServerEnvironmentLabelInput {
   readonly cwdBaseName: string;

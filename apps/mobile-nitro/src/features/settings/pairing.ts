@@ -1,4 +1,4 @@
-import { readHostedPairingRequest } from "@ahrena/shared/remote";
+import { readHostedPairingRequest } from "@t3tools/shared/remote";
 import { msg } from "gt-i18n";
 
 import { m } from "../../i18n/messages.ts";

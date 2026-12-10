@@ -1,7 +1,7 @@
-import type { OrchestrationV2FileChangeDetail, OrchestrationV2TurnItem } from "@ahrena/contracts";
-import { turnItemHasDetail } from "@ahrena/client-runtime/work-log/item-detail";
-import { isHostPath, resolveWorkspaceFilePath } from "@ahrena/shared/path";
-import { collectToolFilePaths } from "@ahrena/shared/toolActivity";
+import type { OrchestrationV2FileChangeDetail, OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { turnItemHasDetail } from "@t3tools/client-runtime/work-log/item-detail";
+import { isHostPath, resolveWorkspaceFilePath } from "@t3tools/shared/path";
+import { collectToolFilePaths } from "@t3tools/shared/toolActivity";
 
 export function fileReadNotFoundText(
   item: OrchestrationV2TurnItem,

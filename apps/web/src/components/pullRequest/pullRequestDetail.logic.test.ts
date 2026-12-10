@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@ahrena/contracts";
+import { SourceControlProviderKind } from "@t3tools/contracts";
 import {
   ProjectId,
   type PullRequestCheck,
@@ -7,14 +7,14 @@ import {
   type PullRequestDetailView,
   type PullRequestReviewThread,
   type ThreadPullRequestLink,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 import {
   formatComposerContextReference,
   projectComposerContextForProvider,
-} from "@ahrena/shared/composerContextReferences";
+} from "@t3tools/shared/composerContextReferences";
 import {
   reviewCommentContextLabel,
   reviewCommentContextRecord,

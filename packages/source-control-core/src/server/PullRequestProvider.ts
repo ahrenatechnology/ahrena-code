@@ -42,8 +42,8 @@ import type {
   PullRequestViewerPermissions,
   PullRequestVisibility,
   SourceControlProviderKind,
-} from "@ahrena/contracts";
-import { SourceControlProviderKind as SourceControlProviderKindSchema } from "@ahrena/contracts";
+} from "@t3tools/contracts";
+import { SourceControlProviderKind as SourceControlProviderKindSchema } from "@t3tools/contracts";
 
 export class PullRequestProviderError extends Schema.TaggedError<PullRequestProviderError>()(
   "PullRequestProviderError",

@@ -11,7 +11,7 @@ import {
   type TerminalMetadataStreamEvent,
   type TerminalSummary,
   WS_METHODS,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

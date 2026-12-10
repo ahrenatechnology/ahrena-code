@@ -2,7 +2,7 @@ import {
   LEGACY_MCP_APP_DOCUMENT_MESSAGE,
   MCP_APP_DOCUMENT_MESSAGE,
   MCP_APP_DOCUMENT_TIMEOUT_MS,
-} from "@ahrena/shared/mcpApp";
+} from "@t3tools/shared/mcpApp";
 
 const MAX_UNCONFIRMED_MESSAGES = 256;
 

@@ -10,7 +10,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
+import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 export interface RelayClientConfig {
   readonly url: string | undefined;

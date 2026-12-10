@@ -6,7 +6,7 @@ import {
   type ProviderOptionSelection,
   type ScopedThreadRef,
   type ServerProviderModel,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   buildExplicitProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentValue,
@@ -14,7 +14,7 @@ import {
   isClaudeUltrathinkPrompt,
   resolveSelectableModel,
   withImplicitFastModeDefault,
-} from "@ahrena/shared/model";
+} from "@t3tools/shared/model";
 
 import type { DraftId } from "../../composerDraftStore";
 import { getProviderModelCapabilities, keepsUnavailableModelOptions } from "../../providerModels";

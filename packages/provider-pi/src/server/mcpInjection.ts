@@ -1,9 +1,9 @@
-import { trimUnescapedCliArgEdges } from "@ahrena/contracts";
-import { tokenizeCliArgs } from "@ahrena/shared/cliArgs";
+import { trimUnescapedCliArgEdges } from "@t3tools/contracts";
+import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import type { McpProviderSessionConfig } from "@ahrena/provider-core/server/mcpSession";
+import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import {
   PI_AHRENA_MCP_EXTENSION_FILENAME,
   PI_AHRENA_MCP_EXTENSION_SOURCE,

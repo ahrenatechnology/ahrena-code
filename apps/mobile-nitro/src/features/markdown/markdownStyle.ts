@@ -1,14 +1,14 @@
 import {
   isMonochromeSourceControlIcon,
   sourceControlClients,
-} from "@ahrena/client-runtime/source-control-clients";
-import { INLINE_CODE_FILE_LINK_REGEX } from "@ahrena/shared/markdownLinks";
+} from "@t3tools/client-runtime/source-control-clients";
+import { INLINE_CODE_FILE_LINK_REGEX } from "@t3tools/shared/markdownLinks";
 import {
   flattenThemeColor,
   isDarkThemeColor,
   themeAccentWithContrast,
   themeColorWithContrast,
-} from "@ahrena/shared/mobileTheme";
+} from "@t3tools/shared/mobileTheme";
 
 import { msg } from "gt-i18n";
 

@@ -1,4 +1,4 @@
-import * as HostProcess from "@ahrena/shared/HostProcess";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -8,7 +8,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
-import { brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
+import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 
 export class ResourceMonitorBinaryUnsupported extends Schema.TaggedError<ResourceMonitorBinaryUnsupported>()(
   "ResourceMonitorBinaryUnsupported",

@@ -1,4 +1,4 @@
-import * as NetService from "@ahrena/shared/Net";
+import * as NetService from "@t3tools/shared/Net";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";

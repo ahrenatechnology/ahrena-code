@@ -1,7 +1,7 @@
 import type {
   GitActionRequestInput,
   RunVcsStackedActionInput,
-} from "@ahrena/client-runtime/state/vcs";
+} from "@t3tools/client-runtime/state/vcs";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";

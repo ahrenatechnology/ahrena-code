@@ -1,4 +1,4 @@
-import { errorDisplayMessage } from "@ahrena/client-runtime/errors";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   MousePointer2Icon,
   PaintbrushIcon,

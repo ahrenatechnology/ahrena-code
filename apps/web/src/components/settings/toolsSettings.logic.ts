@@ -5,8 +5,8 @@ import {
   type McpGatewayServer,
   type McpServerConfig,
   type McpServerTransport,
-} from "@ahrena/contracts";
-import { fileDisplayName } from "@ahrena/shared/path";
+} from "@t3tools/contracts";
+import { fileDisplayName } from "@t3tools/shared/path";
 
 const MCP_SERVER_GROUPS = ["signed-in", "needs-sign-in", "other"] as const;
 export type McpServerGroup = (typeof MCP_SERVER_GROUPS)[number];

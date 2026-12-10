@@ -1,7 +1,7 @@
 import { it as effectIt } from "@effect/vitest";
-import { ThreadId, type DiscoveredLocalServer } from "@ahrena/contracts";
-import * as ProcessGroup from "@ahrena/provider-core/server/processGroup";
-import * as HostProcess from "@ahrena/shared/HostProcess";
+import { ThreadId, type DiscoveredLocalServer } from "@t3tools/contracts";
+import * as ProcessGroup from "@t3tools/provider-core/server/processGroup";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -16,7 +16,7 @@ import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as PortScanner from "./PortScanner.ts";
 
-vi.mock("@ahrena/provider-core/server/processGroup", { spy: true });
+vi.mock("@t3tools/provider-core/server/processGroup", { spy: true });
 
 const processProbeFailure: ProcessRunner.ProcessRunner["Service"]["run"] = (input) =>
   Effect.fail(

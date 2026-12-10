@@ -15,9 +15,9 @@ import * as Stream from "effect/Stream";
 import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import { fromYaml } from "@ahrena/shared/schemaYaml";
-import { resolveSpawnCommand } from "@ahrena/shared/shell";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { fromYaml } from "@t3tools/shared/schemaYaml";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import rootPackageJson from "../package.json" with { type: "json" };
 import serverPackageJson from "../apps/server/package.json" with { type: "json" };
 
@@ -32,7 +32,7 @@ import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-package
 import { signWithJsign } from "./lib/windows-jsign.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
-import { withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
+import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
 const BuildArch = Schema.Literals(["arm64", "x64"]);

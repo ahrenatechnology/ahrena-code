@@ -8,9 +8,9 @@ import type {
   IssueScopeRef,
   IssueTrackerSummary,
   SourceControlProviderKind,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 
-import { splitsSurrogatePair } from "@ahrena/shared/assistantCitations";
+import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { mergeIssueListPage } from "./state/issues.ts";
 import { sourceControlClients } from "./sourceControlClients.ts";
 import type { EnvironmentProject } from "./state/shell.ts";

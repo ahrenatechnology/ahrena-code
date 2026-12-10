@@ -1,6 +1,6 @@
 import { mFallback, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
-import type { AhrenaMcpToolSummaryAction } from "@ahrena/shared/ahrenaMcpToolPresentation";
+import type { AhrenaMcpToolSummaryAction } from "@t3tools/shared/ahrenaMcpToolPresentation";
 
 export interface AhrenaToolSummaryCall {
   readonly input: unknown;

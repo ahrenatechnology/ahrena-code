@@ -5,4 +5,4 @@ export {
   type WorkspaceConnectionState,
   type WorkspaceEnvironment,
   type WorkspaceState,
-} from "@ahrena/client-runtime/state/workspace";
+} from "@t3tools/client-runtime/state/workspace";

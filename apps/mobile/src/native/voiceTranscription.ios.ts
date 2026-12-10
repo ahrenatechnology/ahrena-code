@@ -10,7 +10,7 @@ import {
   type PreparedVoiceTranscription,
   type VoiceTranscriber,
   type VoiceTranscriptionOptions,
-} from "@ahrena/client-runtime/voice-input";
+} from "@t3tools/client-runtime/voice-input";
 
 interface AppleSpeechModule {
   isAppleSpeechAvailable?: () => boolean;

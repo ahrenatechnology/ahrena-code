@@ -1,4 +1,4 @@
-import type { DesktopAppBranding } from "@ahrena/contracts";
+import type { DesktopAppBranding } from "@t3tools/contracts";
 import {
   formatAppDisplayName,
   resolveHostedAppChannelLabel,

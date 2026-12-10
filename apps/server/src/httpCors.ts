@@ -1,7 +1,7 @@
 import {
   ORCHESTRATION_PROTOCOL_HEADER,
   LEGACY_ORCHESTRATION_PROTOCOL_HEADER,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 
 export const browserApiCorsAllowedMethods = ["GET", "POST", "OPTIONS"] as const;
 export const browserApiCorsAllowedHeaders = [

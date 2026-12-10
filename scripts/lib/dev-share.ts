@@ -9,7 +9,7 @@ import {
   type TailscaleCommandError,
   type TailscaleServeHttpsDisabledError,
   type TailscaleStderrDiagnostic,
-} from "@ahrena/tailscale";
+} from "@t3tools/tailscale";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { ChildProcessSpawner } from "effect/process";

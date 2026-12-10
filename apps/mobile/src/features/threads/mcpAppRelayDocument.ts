@@ -2,7 +2,7 @@ import {
   LEGACY_MCP_APP_DOCUMENT_MESSAGE,
   MCP_APP_DOCUMENT_MESSAGE,
   MCP_APP_DOCUMENT_TIMEOUT_MS,
-} from "@ahrena/shared/mcpApp";
+} from "@t3tools/shared/mcpApp";
 
 // Android exposes ReactNativeWebView to every frame. Only the relay knows the secret and can attest activation.
 export function mcpAppRelayDocument(src: string, allow: string, secret: string, proof: string) {

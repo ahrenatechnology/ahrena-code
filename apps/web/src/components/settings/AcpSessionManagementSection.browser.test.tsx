@@ -6,7 +6,7 @@ import {
   ProviderInstanceId,
   ThreadId,
   type ServerProvider,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import type { ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";

@@ -1,7 +1,7 @@
 import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
   type ThreadJumpKeybindingCommand,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 
 export type HardwareKeyboardCommand =
   | ThreadJumpKeybindingCommand

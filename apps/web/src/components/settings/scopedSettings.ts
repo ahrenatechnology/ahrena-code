@@ -1,4 +1,4 @@
-import { errorDisplayMessage } from "@ahrena/client-runtime/errors";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   ClientSettingsSchema,
   type ClientSettingsPatch,
@@ -14,16 +14,16 @@ import {
   ServerSettings,
   type AhrenaProjectFile,
   type ServerSettingsPatch,
-} from "@ahrena/contracts";
-import type { EnvironmentConnectionPhase } from "@ahrena/client-runtime/connection";
-import { resolveServerBackgroundActivitySettings } from "@ahrena/shared/backgroundActivitySettings";
+} from "@t3tools/contracts";
+import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
+import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
 import {
   clearProjectSettingsOverrides,
   resolveProjectSettings,
   resolveWorktreeCleanup,
   type ProjectSettingSource,
-} from "@ahrena/shared/projectSettings";
-import { applyServerSettingsPatch } from "@ahrena/shared/serverSettings";
+} from "@t3tools/shared/projectSettings";
+import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as Equal from "effect/Equal";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";

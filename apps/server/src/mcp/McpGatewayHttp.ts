@@ -2,7 +2,7 @@
 // Only the bytes pass through, never Ahrena Code's schemas, so foreign payloads and SSE reach the agent
 // as the upstream sent them. The session's Ahrena Code bearer stops here; the upstream's own token is
 // added here and goes nowhere else.
-import { mcpServerVariableRecord, type ThreadId } from "@ahrena/contracts";
+import { mcpServerVariableRecord, type ThreadId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

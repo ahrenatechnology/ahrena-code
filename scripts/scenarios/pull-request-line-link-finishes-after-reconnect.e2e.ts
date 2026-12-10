@@ -7,7 +7,7 @@ import {
   type PullRequestActivity,
   type PullRequestDetail,
   type PullRequestDiffResult,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import { FetchHttpClient } from "effect/http";

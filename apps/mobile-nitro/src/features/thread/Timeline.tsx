@@ -1,32 +1,32 @@
 import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@ahrena/client-runtime/errors";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
-import { formatMessageTimestamp } from "@ahrena/shared/messageTimestamp";
+} from "@t3tools/client-runtime/state/runtime";
+import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
 import {
   formatSubagentDisplayTitle,
   summarizeSubagentStatuses,
-} from "@ahrena/client-runtime/state/subagent-display";
-import { isActiveSubagentStatus } from "@ahrena/client-runtime/state/subagentRuntime";
-import { notificationChildThreadId } from "@ahrena/client-runtime/state/thread-execution";
+} from "@t3tools/client-runtime/state/subagent-display";
+import { isActiveSubagentStatus } from "@t3tools/client-runtime/state/subagentRuntime";
+import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
 import {
   type SubagentThreadTarget,
   subagentThreadTarget,
-} from "@ahrena/client-runtime/state/thread-subagents";
+} from "@t3tools/client-runtime/state/thread-subagents";
 import {
   resolveUserMessageFileCards,
   resolveUserMessagePresentation,
-} from "@ahrena/client-runtime/user-message";
+} from "@t3tools/client-runtime/user-message";
 import {
   isJsonToolText,
   threadReadTarget,
   toolCallLines,
   turnItemDetailRevision,
   turnItemOutputText,
-} from "@ahrena/client-runtime/work-log/item-detail";
+} from "@t3tools/client-runtime/work-log/item-detail";
 import {
   formatItemFullDetail,
   isContextCompactionActivityGroup,
@@ -35,12 +35,12 @@ import {
   type ThreadFeedEntry,
   type WorkRowCopyRequest,
   workEntryRowLabel,
-} from "@ahrena/client-runtime/work-log/thread-feed";
+} from "@t3tools/client-runtime/work-log/thread-feed";
 import {
   resolveWorkEntryToolPresentation,
   type ToolGroupSummaryKind,
   toolGroupAction,
-} from "@ahrena/client-runtime/work-log/presentation";
+} from "@t3tools/client-runtime/work-log/presentation";
 import {
   type AssistantCitation,
   type EnvironmentId,
@@ -51,19 +51,19 @@ import {
   type RunId,
   type ScopedThreadRef,
   type ThreadGuestMessage,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   assistantCitationLabel,
   assistantCitationsToPlainText,
   collectAssistantCitations,
-} from "@ahrena/shared/assistantCitations";
+} from "@t3tools/shared/assistantCitations";
 import {
   collectComposerContextReferences,
   replaceComposerContextReferences,
-} from "@ahrena/shared/composerContextReferences";
-import { formatDuration } from "@ahrena/shared/orchestrationTimingCopy";
-import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@ahrena/shared/proposedPlanText";
-import { hostedThreadLink } from "@ahrena/shared/threadLinks";
+} from "@t3tools/shared/composerContextReferences";
+import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/proposedPlanText";
+import { hostedThreadLink } from "@t3tools/shared/threadLinks";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, plural, part } from "gt-i18n";
 import { createContext, memo, useContext, useEffect, useRef, useState } from "react";

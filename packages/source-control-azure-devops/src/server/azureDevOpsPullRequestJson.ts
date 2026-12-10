@@ -1,7 +1,7 @@
 import {
   trimOptionalString as trimmed,
   normalizeRefName,
-} from "@ahrena/source-control-core/server/pullRequestUtils";
+} from "@t3tools/source-control-core/server/pullRequestUtils";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
@@ -14,9 +14,9 @@ import type {
   PullRequestMergeMethod,
   PullRequestMergeability,
   PullRequestState,
-} from "@ahrena/contracts";
-import { GitRefName, TrimmedNonEmptyString } from "@ahrena/contracts";
-import { decodeJsonResult } from "@ahrena/shared/schemaJson";
+} from "@t3tools/contracts";
+import { GitRefName, TrimmedNonEmptyString } from "@t3tools/contracts";
+import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 
 import { azureDevOpsPullRequestWebUrl } from "./azureDevOpsPullRequests.ts";
 

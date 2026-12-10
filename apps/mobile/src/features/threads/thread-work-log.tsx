@@ -16,7 +16,7 @@ import {
   getQuestionAnswerPreview,
   hasQuestionAnswer,
   userInputRequestQuestions,
-} from "@ahrena/client-runtime/work-log/user-input";
+} from "@t3tools/client-runtime/work-log/user-input";
 import * as Haptics from "expo-haptics";
 import { T, useGT, useMessages, plural, part } from "gt-react-native";
 import { Image } from "expo-image";
@@ -54,22 +54,22 @@ import {
   type ThreadId,
   MessageId,
   type ToolActivityIcon,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import * as DateTime from "effect/DateTime";
-import { scopeThreadRef } from "@ahrena/client-runtime/environment";
-import { workspacePreparationRetryRunIds } from "@ahrena/client-runtime/state/turn-item-presentation";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
-import { toolActivityFaviconUrl } from "@ahrena/shared/favicon";
+import { toolActivityFaviconUrl } from "@t3tools/shared/favicon";
 import { useMarkdownCodeHighlight } from "./markdownCodeHighlightState";
 import { highlightCommand, type HighlightedLines, withTokenStarts } from "../../lib/highlights";
 import {
   commandHighlightLanguage,
   withVisibleControlCharacters,
-} from "@ahrena/client-runtime/work-log/command-label";
+} from "@t3tools/client-runtime/work-log/command-label";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { AhrenaWordmark } from "../../components/AhrenaWordmark";
@@ -83,7 +83,7 @@ import {
   type ThreadFeedActivity,
   type WorkRowCopyRequest,
   workEntryRowLabel,
-} from "@ahrena/client-runtime/work-log/thread-feed";
+} from "@t3tools/client-runtime/work-log/thread-feed";
 import {
   isJsonToolText,
   threadReadTarget,
@@ -91,7 +91,7 @@ import {
   toolCallLines,
   turnItemOutputImages,
   turnItemOutputText,
-} from "@ahrena/client-runtime/work-log/item-detail";
+} from "@t3tools/client-runtime/work-log/item-detail";
 import { useTurnItemDetail } from "../../state/queries";
 import {
   resolveThreadWorkGroupInitialScroll,
@@ -102,8 +102,8 @@ import {
   toolGroupAction,
   type ToolGroupSummaryKind,
   workEntryViewedImagePath,
-} from "@ahrena/client-runtime/work-log/presentation";
-import { notificationChildThreadId } from "@ahrena/client-runtime/state/thread-execution";
+} from "@t3tools/client-runtime/work-log/presentation";
+import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
 import type { MarkdownImageRenderer } from "../../native/SelectableMarkdownText";
 import type { FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { FilePreviewGallery } from "../../components/ui/FilePreviewGallery";
@@ -1632,7 +1632,7 @@ export function ThreadWorkGroupToggle(props: {
   readonly summaryKind: ToolGroupSummaryKind;
   readonly summaryToolIcon?: "browser" | "device" | "ahrena-code" | "pull-request" | "brain";
   readonly themeAppearance: "light" | "dark";
-  readonly toolSurface?: import("@ahrena/contracts").ToolActivitySurface;
+  readonly toolSurface?: import("@t3tools/contracts").ToolActivitySurface;
   readonly toolIcon?: ToolActivityIcon;
   /** The group's tool source, for an icon Ahrena found that the provider didn't send. */
   readonly toolSourceKey?: string | undefined;

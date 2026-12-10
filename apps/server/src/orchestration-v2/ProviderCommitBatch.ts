@@ -11,7 +11,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import { withoutParentSpan } from "../serverActivation.ts";
-import { withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
+import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 const MAX_EVENTS = 64;
 const MAX_BYTES = 1024 * 1024;

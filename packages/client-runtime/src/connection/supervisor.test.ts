@@ -4,9 +4,9 @@ import {
   WS_METHODS,
   type ServerConfig,
   type ServerConfigStreamEvent,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
-import { RelayClientTracer } from "@ahrena/shared/relayTracing";
+import { RelayClientTracer } from "@t3tools/shared/relayTracing";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

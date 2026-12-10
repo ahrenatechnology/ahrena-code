@@ -1,8 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId } from "@ahrena/contracts";
-import { providerClients } from "@ahrena/client-runtime/provider-clients";
-import { normalizeProviderAccentColor } from "@ahrena/client-runtime/state/provider-instance-display";
+import { EnvironmentId } from "@t3tools/contracts";
+import { providerClients } from "@t3tools/client-runtime/provider-clients";
+import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   collectHttpQuotaSources,
   collectLimitAccounts,
@@ -12,12 +12,12 @@ import {
   remainingPercent,
   type LimitAccount,
   type LimitPoolWindow,
-} from "@ahrena/shared/usageLimits";
+} from "@t3tools/shared/usageLimits";
 import {
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
-} from "@ahrena/shared/usageLimitsCopy";
+} from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react-native";
 import { Fragment, type ReactNode, use, useId, useState } from "react";
 import { Pressable, View } from "react-native";

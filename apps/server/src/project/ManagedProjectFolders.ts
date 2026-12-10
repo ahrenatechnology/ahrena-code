@@ -6,8 +6,8 @@ import {
   type ProjectScript,
   type ThreadId,
   VcsProcessSpawnError,
-} from "@ahrena/contracts";
-import { foldLatinDiacritics, newProjectFolderName } from "@ahrena/shared/path";
+} from "@t3tools/contracts";
+import { foldLatinDiacritics, newProjectFolderName } from "@t3tools/shared/path";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

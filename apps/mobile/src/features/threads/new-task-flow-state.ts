@@ -1,6 +1,6 @@
-import type { EnvironmentConnectionPhase } from "@ahrena/client-runtime/connection";
-import type { EnvironmentShellStatus } from "@ahrena/client-runtime/state/shell";
-import type { EnvironmentId, ProjectId } from "@ahrena/contracts";
+import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
+import type { EnvironmentShellStatus } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";

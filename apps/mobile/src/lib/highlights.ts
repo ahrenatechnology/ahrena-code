@@ -2,8 +2,8 @@ import {
   embeddedScripts,
   withEmbeddedScripts,
   type SyntaxToken,
-} from "@ahrena/client-runtime/work-log/embedded-scripts";
-import type { AhrenaHighlights } from "@ahrena/mobile-highlights-native";
+} from "@t3tools/client-runtime/work-log/embedded-scripts";
+import type { AhrenaHighlights } from "@t3tools/mobile-highlights-native";
 import { NitroModules } from "react-native-nitro-modules";
 
 import { highlightLanguageId } from "./highlightLanguage";

@@ -1,17 +1,17 @@
-import { toServerClock } from "@ahrena/client-runtime/clock";
-import { offersLinkedEnvironments } from "@ahrena/client-runtime/link-request";
-import { canShareWithGuest } from "@ahrena/client-runtime/state/guest-share";
+import { toServerClock } from "@t3tools/client-runtime/clock";
+import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
+import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import {
   formatWorkingDurationLabel,
   resolveThreadWorkingStartedAt,
   threadRuntimeCanArchive,
   workingDurationShownMs,
-} from "@ahrena/client-runtime/state/models";
-import { threadCanStartHandoff } from "@ahrena/client-runtime/state/peerLinks";
+} from "@t3tools/client-runtime/state/models";
+import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
-} from "@ahrena/client-runtime/state/shell";
+} from "@t3tools/client-runtime/state/shell";
 import {
   layoutThreadListV2RowMenuActions,
   resolveThreadListV2ProviderDrivers,
@@ -28,24 +28,24 @@ import {
   type ThreadListV2Status,
   type ThreadListV2ThreadListItem,
   type ThreadListV2Variant,
-} from "@ahrena/client-runtime/state/thread-list";
-import type { ThreadListProvider } from "@ahrena/client-runtime/state/thread-list-environments";
+} from "@t3tools/client-runtime/state/thread-list";
+import type { ThreadListProvider } from "@t3tools/client-runtime/state/thread-list-environments";
 import {
   providerInstanceNameLabel,
   type ThreadRowProviderInstance,
-} from "@ahrena/client-runtime/state/thread-provider-instance";
-import type { EnvironmentThreadSearchMatch } from "@ahrena/client-runtime/state/thread-search";
-import { canSnooze } from "@ahrena/client-runtime/state/thread-settled";
-import { shouldRecedeThreadListRow } from "@ahrena/client-runtime/state/thread-status";
-import { threadChipCopyTarget } from "@ahrena/client-runtime/thread-reference";
+} from "@t3tools/client-runtime/state/thread-provider-instance";
+import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
+import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
+import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import {
   isDefaultSidebarRowLayout,
   MOBILE_DEFAULT_STORED_LAYOUT,
   type SidebarRowLayout,
-} from "@ahrena/client-runtime/thread-row-layout";
-import { type EnvironmentId, type EnvironmentMachineKind } from "@ahrena/contracts";
-import type { SnoozePresetSetting } from "@ahrena/contracts/settings";
-import { findSearchTokenRanges, splitSearchText } from "@ahrena/shared/paletteSearch";
+} from "@t3tools/client-runtime/thread-row-layout";
+import { type EnvironmentId, type EnvironmentMachineKind } from "@t3tools/contracts";
+import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+import { findSearchTokenRanges, splitSearchText } from "@t3tools/shared/paletteSearch";
 import { msg, type Msg } from "gt-i18n";
 import { memo } from "react";
 import { useNavigation } from "nitro-ui-navigation";

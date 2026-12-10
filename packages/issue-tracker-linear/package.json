@@ -1,5 +1,5 @@
 {
-  "name": "@ahrena/issue-tracker-linear",
+  "name": "@t3tools/issue-tracker-linear",
   "private": true,
   "type": "module",
   "exports": {
@@ -18,9 +18,9 @@
     "generate": "graphqlgen"
   },
   "dependencies": {
-    "@ahrena/contracts": "workspace:*",
-    "@ahrena/shared": "workspace:*",
-    "@ahrena/source-control-core": "workspace:*",
+    "@t3tools/contracts": "workspace:*",
+    "@t3tools/shared": "workspace:*",
+    "@t3tools/source-control-core": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

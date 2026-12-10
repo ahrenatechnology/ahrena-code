@@ -5,9 +5,9 @@ import {
   normalizeDevinToolCall,
   extractDevinSubagentUpdate,
   makeAcpRegistryAdapterV2,
-} from "@ahrena/provider-acp-registry/testing";
-import { AcpRegistrySettings } from "@ahrena/provider-acp-registry/settings";
-import { AcpRegistryCatalog } from "@ahrena/provider-acp-registry/server/AcpRegistrySupport";
+} from "@t3tools/provider-acp-registry/testing";
+import { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
+import { AcpRegistryCatalog } from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 import {
   decodeAcpReplayTranscript,
   makeAcpReplayCompletenessAssertion,
@@ -35,9 +35,9 @@ import {
   type OrchestrationV2TurnItem,
   type OrchestrationV2UserInputQuestion,
   type ProviderUserInputAnswers,
-} from "@ahrena/contracts";
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import { resolveSelfInvocation } from "@ahrena/shared/nodeRuntime";
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -62,18 +62,18 @@ import * as EffectAcpErrors from "effect-acp/errors";
 import type * as EffectAcpProtocol from "effect-acp/protocol";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
-import * as TestProviderHost from "@ahrena/provider-testing/TestProviderHost";
-import * as McpProviderSessions from "@ahrena/provider-core/server/McpProviderSessions";
-import * as ProviderHost from "@ahrena/provider-core/server/ProviderHost";
-import * as AcpSessionRuntime from "@ahrena/provider-acp/server/AcpSessionRuntime";
+import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import {
   ACP_EMPTY_OPTION_VALUE,
   ACP_LITERAL_EMPTY_OPTION_VALUE,
-} from "@ahrena/provider-acp/server/sessionConfig";
-import * as IdAllocator from "@ahrena/provider-core/server/IdAllocator";
-import * as ProviderAdapter from "@ahrena/provider-core/server/ProviderAdapter";
+} from "@t3tools/provider-acp/server/sessionConfig";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeTurnInput } from "./AcpAdapterV2.testkit.ts";
-import type * as ProviderContinuationRequests from "@ahrena/provider-core/server/ProviderContinuationRequests";
+import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
   AcpProviderCapabilitiesV2,
   acpPerTurnPromptUsage,
@@ -83,14 +83,14 @@ import {
   makeAcpAdapterV2,
   type AcpAdapterV2Flavor,
   type AcpAdapterV2RuntimeInput,
-} from "@ahrena/provider-acp/server/adapter";
+} from "@t3tools/provider-acp/server/adapter";
 
 import { appendUserInputAttachmentPaths } from "../../provider/userInputAttachments.ts";
 
 import {
   acpRegistryPromptFailure,
   registerMistralVibeAcpExtensions,
-} from "@ahrena/provider-acp-registry/testing";
+} from "@t3tools/provider-acp-registry/testing";
 
 const DROID_SETTINGS = Schema.decodeSync(AcpRegistrySettings)({ agentId: "factory-droid" });
 const DEVIN_SETTINGS = Schema.decodeSync(AcpRegistrySettings)({ agentId: "devin" });

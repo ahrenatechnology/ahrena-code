@@ -9,12 +9,12 @@ import {
   type IssueInvolvement,
   type IssueLabel,
   type IssueListSort,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   IssueTrackerError,
   type IssueInvolvementFilter,
   type IssueTrackerApi,
-} from "@ahrena/source-control-core/server/IssueTracker";
+} from "@t3tools/source-control-core/server/IssueTracker";
 
 import * as GitHubRest from "./GitHubRest.ts";
 import { readIssueTemplates } from "./gitHubIssueTemplates.ts";

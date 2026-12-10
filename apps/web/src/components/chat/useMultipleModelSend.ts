@@ -1,16 +1,16 @@
 import { readDraftAgent } from "../../frameworkAgentDrafts";
 import { msg, plural, part } from "gt-react";
-import { thrownErrorMessage } from "@ahrena/client-runtime/errors";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import {
   type EnvironmentId,
   type ModelSelection,
   type RuntimeMode,
   type ThreadId,
-} from "@ahrena/contracts";
-import { scopeThreadRef } from "@ahrena/client-runtime/environment";
-import { settlePromise, squashAtomCommandFailure } from "@ahrena/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@ahrena/client-runtime/state/shell";
+} from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useNavigate } from "@tanstack/react-router";
 import { newMessageId } from "~/lib/utils";
 import { collapseExpandedComposerCursor } from "../../composer-logic";

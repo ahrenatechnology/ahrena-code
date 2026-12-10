@@ -1,5 +1,5 @@
 {
-  "name": "@ahrena/task-cache",
+  "name": "@t3tools/task-cache",
   "private": true,
   "type": "module",
   "scripts": {

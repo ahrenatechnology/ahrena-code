@@ -4,13 +4,13 @@ import { AppText } from "./ui/AppText";
 import { Image } from "expo-image";
 import { memo, useLayoutEffect, useMemo, useState } from "react";
 import { View } from "react-native";
-import type { EnvironmentProject } from "@ahrena/client-runtime/state/models";
-import type { EnvironmentId, ProjectIconOverride } from "@ahrena/contracts";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
+import type { EnvironmentId, ProjectIconOverride } from "@t3tools/contracts";
 import {
   getProjectFaviconCacheKey,
   getProjectFaviconResourceKey,
   isProjectFaviconFallbackUrl,
-} from "@ahrena/shared/projectFavicon";
+} from "@t3tools/shared/projectFavicon";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
@@ -23,7 +23,7 @@ import {
   resolveProjectIconSymbol,
   type ProjectIconGlyph,
 } from "../lib/projectIcon";
-import { resolveProjectFaviconColorScheme } from "@ahrena/shared/projectFaviconColorScheme";
+import { resolveProjectFaviconColorScheme } from "@t3tools/shared/projectFaviconColorScheme";
 
 import {
   beginProjectFaviconRequest,

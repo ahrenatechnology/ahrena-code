@@ -9,8 +9,8 @@ import {
   EnvironmentId,
   ThreadId,
   sessionGrantsScope,
-} from "@ahrena/contracts";
-import { type KnownTerminalSession } from "@ahrena/client-runtime/state/terminal";
+} from "@t3tools/contracts";
+import { type KnownTerminalSession } from "@t3tools/client-runtime/state/terminal";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppBar } from "../../components/ui/AppBar";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";

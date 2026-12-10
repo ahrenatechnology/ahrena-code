@@ -1,4 +1,4 @@
-import { type ClientActivityReportInput, EnvironmentId, WS_METHODS } from "@ahrena/contracts";
+import { type ClientActivityReportInput, EnvironmentId, WS_METHODS } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

@@ -22,13 +22,13 @@ import {
   cliReleaseIndexPageUrl,
   type CliArchivePlatformKey,
   parseChecksums,
-} from "@ahrena/shared/cliRelease";
+} from "@t3tools/shared/cliRelease";
 
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import * as HttpObservability from "@ahrena/shared/httpObservability";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HttpObservability from "@t3tools/shared/httpObservability";
 
 import * as ProcessRunner from "../processRunner.ts";
-import { windowsPowerShellPath } from "@ahrena/shared/windowsSystem";
+import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
 import { isExactServiceVersion, parseServiceState, SERVICE_STATE_FILE } from "./serviceProtocol.ts";
 
 const PINNED_RUNTIME_DIR = "runtime";

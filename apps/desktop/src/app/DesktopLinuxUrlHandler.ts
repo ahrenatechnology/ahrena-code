@@ -186,7 +186,7 @@ export class DesktopLinuxUrlHandler extends Context.Service<
   {
     readonly register: Effect.Effect<void>;
   }
->()("@ahrena/desktop/app/DesktopLinuxUrlHandler") {}
+>()("@t3tools/desktop/app/DesktopLinuxUrlHandler") {}
 
 /** @public */
 export const make = Effect.gen(function* () {

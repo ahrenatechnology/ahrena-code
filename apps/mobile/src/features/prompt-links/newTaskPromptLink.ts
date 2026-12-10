@@ -1,4 +1,4 @@
-import { errorDisplayMessage } from "@ahrena/client-runtime/errors";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Dialog from "../../components/ui/Dialog";
 import {
   StackActions,
@@ -9,27 +9,27 @@ import {
 import {
   availableScratchWorkspaceRoot,
   getCloneDirectoryName,
-} from "@ahrena/client-runtime/operations/projects";
+} from "@t3tools/client-runtime/operations/projects";
 import {
   findPromptLinkProjects,
   findPromptLinkPullRequestThread,
   parseNewThreadLink,
   resolvePromptLinkModelSelection,
-} from "@ahrena/client-runtime/prompt-links";
+} from "@t3tools/client-runtime/prompt-links";
 import {
   executeAtomQuery,
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@ahrena/client-runtime/state/shell";
-import type { EnvironmentId, ThreadId } from "@ahrena/contracts";
+} from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   type LinkedPrompt,
   type PromptLinkPullRequest,
   type PromptLinkRepository,
   promptLinkRepositoryName,
-} from "@ahrena/shared/promptLinks";
+} from "@t3tools/shared/promptLinks";
 import { Atom, type AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react-native";
 

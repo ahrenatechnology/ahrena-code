@@ -3,7 +3,7 @@ import {
   MOBILE_DEFAULT_STORED_LAYOUT,
   resolveSidebarRowLayout,
   withoutSidebarRowItem,
-} from "@ahrena/client-runtime/thread-row-layout";
+} from "@t3tools/client-runtime/thread-row-layout";
 import { AsyncResult } from "effect/reactivity";
 import { useMemo } from "react";
 

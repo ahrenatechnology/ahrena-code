@@ -3,7 +3,7 @@ import { m } from "../i18n/messages";
 import {
   clampFileAttachmentUploadBytes,
   fileAttachmentTooLargeMessage,
-} from "@ahrena/client-runtime/state/attachments";
+} from "@t3tools/client-runtime/state/attachments";
 import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
@@ -22,11 +22,11 @@ import {
   type RuntimeMode as RuntimeModeType,
   type ServerProvider,
   type ServerProviderModel,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   shouldRetryThreadOutboxDelivery,
   type ThreadOutboxDeliveryAction,
-} from "@ahrena/client-runtime/state/thread-outbox";
+} from "@t3tools/client-runtime/state/thread-outbox";
 import * as Schema from "effect/Schema";
 
 export {
@@ -34,11 +34,11 @@ export {
   shouldRetryThreadOutboxDelivery,
   threadOutboxRetryDelayMs,
   type ThreadOutboxDeliveryAction,
-} from "@ahrena/client-runtime/state/thread-outbox";
+} from "@t3tools/client-runtime/state/thread-outbox";
 
 import { DraftComposerAttachmentSchema } from "../lib/composer-image-schema";
 import { withImplicitFastModeSelection } from "../lib/providerOptions";
-import type { ComposerDispatchMode } from "@ahrena/client-runtime/state/composer-dispatch";
+import type { ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import type { DraftComposerAttachment } from "../lib/composerImages";
 import { scopedThreadKey } from "../lib/scopedEntities";
 

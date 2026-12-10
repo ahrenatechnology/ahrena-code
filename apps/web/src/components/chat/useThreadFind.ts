@@ -1,10 +1,10 @@
-import type { InlineSkill } from "@ahrena/shared/inlineSkills";
+import type { InlineSkill } from "@t3tools/shared/inlineSkills";
 import type {
   OrchestrationV2SearchThreadResult,
   ProviderInstanceId,
   ScopedThreadRef,
-} from "@ahrena/contracts";
-import { scopedThreadKey } from "@ahrena/client-runtime/environment";
+} from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useRenderedAppearance } from "~/hooks/useTheme";

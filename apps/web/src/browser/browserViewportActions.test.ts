@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { type PreviewViewportSetting } from "@ahrena/contracts";
+import { type PreviewViewportSetting } from "@t3tools/contracts";
 
 const mocks = vi.hoisted(() => ({
   resize: Symbol("preview-resize"),
@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   updatePreviewServerSnapshot: vi.fn(),
 }));
 
-vi.mock("@ahrena/client-runtime/state/runtime", () => ({
+vi.mock("@t3tools/client-runtime/state/runtime", () => ({
   runAtomCommand: mocks.runAtomCommand,
   squashAtomCommandFailure: (result: { readonly error: unknown }) => result.error,
 }));

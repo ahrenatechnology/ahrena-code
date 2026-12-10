@@ -2,10 +2,10 @@ import {
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,
   turnItemUpdateCanEndBackgroundWork,
-} from "@ahrena/shared/orchestrationV2PendingBackgroundWork";
-import { resolveProjectScripts, settleProjectScript } from "@ahrena/shared/projectScripts";
-import { resolveProjectSettings } from "@ahrena/shared/projectSettings";
-import { visibleThreadPullRequests } from "@ahrena/shared/threadPullRequests";
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { resolveProjectScripts, settleProjectScript } from "@t3tools/shared/projectScripts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import {
   CommandId,
   isDelegatedAppThread,
@@ -13,8 +13,8 @@ import {
   type ThreadId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
-} from "@ahrena/contracts";
-import { makeDrainableWorker } from "@ahrena/shared/DrainableWorker";
+} from "@t3tools/contracts";
+import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -294,7 +294,7 @@ export class ThreadSettlementServiceV2 extends Context.Service<
   }
 >()("ahrena-code/orchestration-v2/ThreadSettlementService/ThreadSettlementServiceV2") {}
 
-function autoSettlementConfigured(settings: import("@ahrena/contracts").ServerSettings): boolean {
+function autoSettlementConfigured(settings: import("@t3tools/contracts").ServerSettings): boolean {
   if (settings.sidebarAutoSettleOnMerge || settings.sidebarAutoSettleAfterDays !== null) {
     return true;
   }
@@ -305,7 +305,7 @@ function autoSettlementConfigured(settings: import("@ahrena/contracts").ServerSe
   );
 }
 
-function autoSettlementSettingsKey(settings: import("@ahrena/contracts").ServerSettings): string {
+function autoSettlementSettingsKey(settings: import("@t3tools/contracts").ServerSettings): string {
   return JSON.stringify([
     settings.sidebarAutoSettleOnMerge,
     settings.sidebarAutoSettleAfterDays,

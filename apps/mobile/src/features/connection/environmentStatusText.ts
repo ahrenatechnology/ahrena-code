@@ -2,8 +2,8 @@ import {
   connectionErrorText,
   connectionStatusText,
   type EnvironmentConnectionPresentation,
-} from "@ahrena/client-runtime/connection";
-import type { MarkedText } from "@ahrena/client-runtime/errors";
+} from "@t3tools/client-runtime/connection";
+import type { MarkedText } from "@t3tools/client-runtime/errors";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 

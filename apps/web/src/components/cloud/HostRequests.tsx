@@ -1,14 +1,14 @@
-import { thrownErrorMessage } from "@ahrena/client-runtime/errors";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   hostRequestObservedLabel,
   verifiedHostRequestCode,
   type HostRequestDecision,
-} from "@ahrena/client-runtime/relay";
+} from "@t3tools/client-runtime/relay";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
-import type { RelayHostRequest } from "@ahrena/contracts/relay";
+} from "@t3tools/client-runtime/state/runtime";
+import type { RelayHostRequest } from "@t3tools/contracts/relay";
 import { MonitorSmartphoneIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";

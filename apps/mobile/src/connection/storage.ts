@@ -10,15 +10,15 @@ import {
   replaceCatalogValue,
   Persistence,
   ThreadTriageOutboxStore,
-} from "@ahrena/client-runtime/platform";
-import { TokenStore } from "@ahrena/client-runtime/authorization";
+} from "@t3tools/client-runtime/platform";
+import { TokenStore } from "@t3tools/client-runtime/authorization";
 import {
   ConnectionTransientError,
   CredentialStore,
   ProfileStore,
   PullRequestRoutingPermissions,
   makePullRequestRoutingPermissions,
-} from "@ahrena/client-runtime/connection";
+} from "@t3tools/client-runtime/connection";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

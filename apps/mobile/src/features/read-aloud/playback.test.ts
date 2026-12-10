@@ -1,5 +1,5 @@
-import { startSpeechSynthesis } from "@ahrena/client-runtime/voice-input";
-import { DEFAULT_READ_ALOUD_SETTINGS, EnvironmentId } from "@ahrena/contracts";
+import { startSpeechSynthesis } from "@t3tools/client-runtime/voice-input";
+import { DEFAULT_READ_ALOUD_SETTINGS, EnvironmentId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import * as Speech from "expo-speech";
 import { AppState, Platform } from "react-native";
@@ -41,7 +41,7 @@ vi.mock("../../state/preferences", () => ({ mobilePreferencesAtom: {} }));
 vi.mock("../../state/session", () => ({
   environmentSession: { preparedConnectionValueAtom: () => null },
 }));
-vi.mock("@ahrena/client-runtime/voice-input", () => ({
+vi.mock("@t3tools/client-runtime/voice-input", () => ({
   startSpeechSynthesis: vi.fn(() => ({ kind: "audio" })),
   getSpeechSynthesisTimings: vi.fn(() => ({ kind: "timings" })),
   getSpeechSynthesisModels: vi.fn((_prepared: unknown, provider: string) => ({
@@ -50,7 +50,7 @@ vi.mock("@ahrena/client-runtime/voice-input", () => ({
   })),
 }));
 vi.mock("../voice-input/voiceDestination", async () => {
-  const { EMPTY_SPEECH_SYNTHESIS_CATALOG } = await import("@ahrena/contracts");
+  const { EMPTY_SPEECH_SYNTHESIS_CATALOG } = await import("@t3tools/contracts");
   return {
     runSpeech: async (operation: { kind: string; provider?: string }) =>
       operation.kind === "catalog"

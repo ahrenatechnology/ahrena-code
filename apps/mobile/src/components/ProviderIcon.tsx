@@ -5,11 +5,11 @@ import {
   normalizeProviderAccentColor,
   providerAccentForegroundColor,
   providerInstanceInitials,
-} from "@ahrena/client-runtime/state/provider-instance-display";
+} from "@t3tools/client-runtime/state/provider-instance-display";
 import { useId, useState } from "react";
 
-export { providerInstanceNameLabel } from "@ahrena/client-runtime/state/thread-provider-instance";
-import { resolveOfficialAcpRegistryIconUrl } from "@ahrena/contracts";
+export { providerInstanceNameLabel } from "@t3tools/client-runtime/state/thread-provider-instance";
+import { resolveOfficialAcpRegistryIconUrl } from "@t3tools/contracts";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { AppText as Text } from "./ui/AppText";
 import { cn } from "../lib/cn";
@@ -18,7 +18,7 @@ import {
   getProviderClient,
   openRouterIcon,
   xaiIcon,
-} from "@ahrena/client-runtime/provider-clients";
+} from "@t3tools/client-runtime/provider-clients";
 
 type ProviderIconProps = {
   readonly provider: string | null | undefined;

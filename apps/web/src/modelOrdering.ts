@@ -1,4 +1,4 @@
-import type { ProviderInstanceId } from "@ahrena/contracts";
+import type { ProviderInstanceId } from "@t3tools/contracts";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 

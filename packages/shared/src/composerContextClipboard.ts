@@ -2,7 +2,7 @@ import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   LEGACY_COMPOSER_CONTEXT_CLIPBOARD_MIME,
   ComposerContextClipboardFragment,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

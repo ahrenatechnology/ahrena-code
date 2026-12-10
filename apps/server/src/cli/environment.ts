@@ -5,7 +5,7 @@ import {
   PeerLinkError,
   peerLinkFailureKind,
   type PeerLinkSummary,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

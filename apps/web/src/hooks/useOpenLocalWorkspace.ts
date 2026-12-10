@@ -1,10 +1,10 @@
-import { squashAtomCommandFailure } from "@ahrena/client-runtime/state/runtime";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   findProjectByPath,
   inferProjectTitleFromPath,
-} from "@ahrena/client-runtime/state/projects";
+} from "@t3tools/client-runtime/state/projects";
 import { useAtomValue } from "@effect/atom-react";
-import type { DesktopAppActivationRequest } from "@ahrena/contracts";
+import type { DesktopAppActivationRequest } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { handleDesktopAppActivationRequest } from "../desktopAppActivation";

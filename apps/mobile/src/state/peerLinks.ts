@@ -3,9 +3,9 @@ import {
   linkableMachines,
   linkedEnvironmentNames,
   offersLinkedEnvironments,
-} from "@ahrena/client-runtime/link-request";
-import { createPeerLinkEnvironmentAtoms } from "@ahrena/client-runtime/state/peerLinks";
-import type { EnvironmentId } from "@ahrena/contracts";
+} from "@t3tools/client-runtime/link-request";
+import { createPeerLinkEnvironmentAtoms } from "@t3tools/client-runtime/state/peerLinks";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useContext, useEffect, useEffectEvent, useMemo } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime";

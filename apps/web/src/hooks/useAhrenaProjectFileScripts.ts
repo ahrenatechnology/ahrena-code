@@ -3,8 +3,8 @@ import {
   type EnvironmentId,
   type AhrenaProjectFile,
   type AhrenaProjectFileScript,
-} from "@ahrena/contracts";
-import { parseAhrenaProjectFile } from "@ahrena/shared/ahrenaProjectFile";
+} from "@t3tools/contracts";
+import { parseAhrenaProjectFile } from "@t3tools/shared/ahrenaProjectFile";
 
 import { useProjectFileQuery } from "~/components/files/projectFilesQueryState";
 

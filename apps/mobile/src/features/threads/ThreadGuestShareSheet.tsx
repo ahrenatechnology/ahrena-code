@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, usePreventRemove, type StaticScreenProps } from "@react-navigation/native";
-import { scopeThreadRef } from "@ahrena/client-runtime/environment";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
-import type { EnvironmentId, ThreadGuestShare, ThreadId } from "@ahrena/contracts";
+} from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, ThreadGuestShare, ThreadId } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import * as DateTime from "effect/DateTime";
 import { useMemo, useState } from "react";

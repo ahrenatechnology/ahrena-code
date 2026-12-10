@@ -1,8 +1,8 @@
-import type { ThreadId } from "@ahrena/contracts";
-import * as McpProviderSessions from "@ahrena/provider-core/server/McpProviderSessions";
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import { safeDecodeURIComponent } from "@ahrena/shared/markdownLinks";
-import { isNetworkPath } from "@ahrena/shared/path";
+import type { ThreadId } from "@t3tools/contracts";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
+import { isNetworkPath } from "@t3tools/shared/path";
 import {
   clampHtmlRenderHeight,
   HTML_RENDER_COLUMN_WIDTH,
@@ -13,12 +13,12 @@ import {
   htmlRenderThemeFragment,
   injectHtmlRenderBootstrap,
   type HtmlRenderReference,
-} from "@ahrena/shared/htmlRender";
+} from "@t3tools/shared/htmlRender";
 import {
   AHRENA_CODE_DARK_THEME_COLORS,
   AHRENA_CODE_LIGHT_THEME_COLORS,
   type ThemeAppearance,
-} from "@ahrena/shared/themePalettes";
+} from "@t3tools/shared/themePalettes";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

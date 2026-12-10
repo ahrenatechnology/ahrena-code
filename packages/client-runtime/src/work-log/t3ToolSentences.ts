@@ -2,7 +2,7 @@ import { msg, select, part, type Msg } from "gt-i18n";
 
 /**
  * Whole sentences for each Ahrena Code MCP tool row, keyed by the tool's labels from
- * `@ahrena/shared/ahrenaMcpToolPresentation`.
+ * `@t3tools/shared/ahrenaMcpToolPresentation`.
  */
 export interface AhrenaToolSentence {
   readonly detail: (values: { status: string }) => string | Msg;

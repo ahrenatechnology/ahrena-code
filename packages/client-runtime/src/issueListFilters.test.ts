@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { IssueListInput } from "@ahrena/contracts";
+import { IssueListInput } from "@t3tools/contracts";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 

@@ -4,7 +4,7 @@ import {
   type ThreadId,
   hostPressureCulprit,
   hostPressureRanking,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 
 import { useMessages } from "../../i18n/messages.ts";

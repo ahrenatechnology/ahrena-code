@@ -2,7 +2,7 @@ import {
   parseScopedThreadKey,
   scopedThreadKey,
   scopeThreadRef,
-} from "@ahrena/client-runtime/environment";
+} from "@t3tools/client-runtime/environment";
 import type {
   DeviceServiceState,
   EnvironmentId,
@@ -10,7 +10,7 @@ import type {
   ScopedThreadRef,
   ServerConfig,
   ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity";
 
 import { getClientSettings } from "../../hooks/useSettings";

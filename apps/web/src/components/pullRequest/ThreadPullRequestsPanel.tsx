@@ -6,18 +6,18 @@ import type {
   PullRequestSummary,
   ScopedThreadRef,
   ThreadPullRequestLink,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   sourceControlClients,
   UNKNOWN_SOURCE_CONTROL_CLIENT,
-} from "@ahrena/client-runtime/source-control-clients";
+} from "@t3tools/client-runtime/source-control-clients";
 import {
   type PullRequestListLine,
   pullRequestListLines,
   resolveThreadPullRequestChains,
   visibleThreadPullRequests,
-} from "@ahrena/client-runtime/thread-pull-requests";
-import { canStartThreadPullRequestWatch } from "@ahrena/client-runtime/thread-pull-request-compatibility";
+} from "@t3tools/client-runtime/thread-pull-requests";
+import { canStartThreadPullRequestWatch } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import {
   ArrowUpRightIcon,
   EyeIcon,

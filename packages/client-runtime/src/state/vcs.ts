@@ -5,8 +5,8 @@ import {
   type VcsRefreshStatusResponse,
   type VcsStatusResult,
   WS_METHODS,
-} from "@ahrena/contracts";
-import { applyGitStatusStreamEvent } from "@ahrena/shared/git";
+} from "@t3tools/contracts";
+import { applyGitStatusStreamEvent } from "@t3tools/shared/git";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

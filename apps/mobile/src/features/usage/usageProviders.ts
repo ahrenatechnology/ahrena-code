@@ -2,7 +2,7 @@ import {
   PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
   type UsageProviderKind,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { providerColors } from "./providerColors";
 

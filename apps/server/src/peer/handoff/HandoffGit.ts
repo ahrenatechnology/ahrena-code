@@ -3,11 +3,11 @@ import {
   LEGACY_PROJECT_FILE_NAME,
   VcsProcessTimeoutError,
   type WorktreeSubmodules,
-} from "@ahrena/contracts";
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import * as KeyedLock from "@ahrena/shared/KeyedLock";
-import { resolveProjectFileBackedSetting } from "@ahrena/shared/projectSettings";
-import { parseAhrenaProjectFile } from "@ahrena/shared/ahrenaProjectFile";
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings";
+import { parseAhrenaProjectFile } from "@t3tools/shared/ahrenaProjectFile";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

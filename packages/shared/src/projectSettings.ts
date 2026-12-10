@@ -18,7 +18,7 @@ import {
   type AhrenaProjectFile,
   type ThreadEnvMode,
   type WorktreeCleanupRules,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { readCustomModelEntries } from "./model.ts";
 import { isWindowsAbsolutePath, normalizeProjectPathForComparison } from "./path.ts";
 import { fallbackTextGenerationModelSelection } from "./serverSettings.ts";

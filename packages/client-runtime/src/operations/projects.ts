@@ -9,20 +9,20 @@ import type {
   ServerSettings,
   SourceControlDiscoveryResult,
   SourceControlRepositoryInfo,
-} from "@ahrena/contracts";
-import { FilesystemBrowseError, SourceControlProviderKind } from "@ahrena/contracts";
+} from "@t3tools/contracts";
+import { FilesystemBrowseError, SourceControlProviderKind } from "@t3tools/contracts";
 import {
   cloneUrlProtocol,
   cloneUrlRepositoryPath,
   isScpLikeCloneUrl,
   withoutScpQuery,
-} from "@ahrena/shared/cloneUrl";
+} from "@t3tools/shared/cloneUrl";
 import {
   isAbsolutePath,
   isExplicitRelativePath,
   isHostPath,
   newProjectFolderName,
-} from "@ahrena/shared/path";
+} from "@t3tools/shared/path";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";

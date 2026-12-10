@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@ahrena/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { lazy, Suspense } from "react";
 
 import { preloadChunk, trackRequiredChunkLoad } from "~/lib/chunkReloadGuard";

@@ -1,8 +1,8 @@
 import type {
   EnvironmentConnectionPhase,
   EnvironmentServerConfig,
-} from "@ahrena/client-runtime/connection";
-import { supportsSharedSettingsSync } from "@ahrena/client-runtime/state/shared-settings";
+} from "@t3tools/client-runtime/connection";
+import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
 import {
   isManagedSettingPath,
   isNullableProjectSettingsOverride,
@@ -14,11 +14,11 @@ import {
   type ProjectScopedServerSettingKey,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   clearProjectSettingsOverrides,
   resolveProjectSettings,
-} from "@ahrena/shared/projectSettings";
+} from "@t3tools/shared/projectSettings";
 import { msg } from "gt-i18n";
 
 import type { MessageResolver } from "../../i18n/messages.ts";

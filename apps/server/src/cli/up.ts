@@ -1,4 +1,4 @@
-import * as HostProcess from "@ahrena/shared/HostProcess";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Console from "effect/Console";
@@ -35,7 +35,7 @@ import {
 } from "./connectRequest.ts";
 import { resolveHostCliCommand } from "./invocation.ts";
 import * as CliService from "./service.ts";
-import { withLegacyBrandConfig, brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
+import { withLegacyBrandConfig, brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 
 type Route = "connect" | "lan";
 type Routes = Readonly<Record<Route, boolean>>;

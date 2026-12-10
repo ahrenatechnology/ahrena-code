@@ -6,14 +6,14 @@ import {
   withPullRequestDiffFold,
   type FileDiffFoldChoices,
   type PullRequestDiffFolds,
-} from "@ahrena/client-runtime/pull-request-diff-fold";
+} from "@t3tools/client-runtime/pull-request-diff-fold";
 import {
   parsePullRequestAnchor,
   pullRequestDiffPathMatches,
   pullRequestLinkCommit,
   resolvePullRequestAnchorRange,
-} from "@ahrena/shared/pullRequestAnchor";
-import { sourceControlClients } from "@ahrena/client-runtime/source-control-clients";
+} from "@t3tools/shared/pullRequestAnchor";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import type {
   CodeViewItem,
   DiffLineAnnotation,
@@ -32,8 +32,8 @@ import type {
   PullRequestReviewThread,
   PullRequestThreadCommentsResult,
   ScopedThreadRef,
-} from "@ahrena/contracts";
-import { SOURCE_CONTROL_MEDIA_ASSET } from "@ahrena/contracts";
+} from "@t3tools/contracts";
+import { SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -82,11 +82,11 @@ import {
 import {
   canEditPullRequestComment,
   canResolvePullRequestThread,
-} from "@ahrena/client-runtime/pull-request-editing";
-import { fileDiffRows } from "@ahrena/client-runtime/review-guide-tour";
-import { isTestChangedFile } from "@ahrena/shared/changedFileKind";
-import { orderDiffFilesForReview } from "@ahrena/client-runtime/diff-file-order";
-import { isWorkspaceImagePreviewPath } from "@ahrena/shared/mediaPreview";
+} from "@t3tools/client-runtime/pull-request-editing";
+import { fileDiffRows } from "@t3tools/client-runtime/review-guide-tour";
+import { isTestChangedFile } from "@t3tools/shared/changedFileKind";
+import { orderDiffFilesForReview } from "@t3tools/client-runtime/diff-file-order";
+import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import {
   buildFileDiffContentVersion,
   buildFileDiffIdentityKey,
@@ -152,7 +152,7 @@ import { getFileViewedRange, isLineInFileDiff } from "./pullRequestDiff.logic";
 import { PullRequestDiffStat, PullRequestMetaLine } from "./pullRequestPresentation";
 import { PullRequestDiffUnavailableState } from "./PullRequestDiffUnavailableState";
 import { usePullRequestFilesViewed } from "./usePullRequestFilesViewed";
-import { hasCutLines } from "@ahrena/shared/diffCutLines";
+import { hasCutLines } from "@t3tools/shared/diffCutLines";
 import { CUT_LINES_CSS, markCutLineNotes } from "./cutLineNotes";
 import {
   nextPendingReviewCommentId,

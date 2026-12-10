@@ -1,11 +1,11 @@
-import type { ReadAloudHighlight } from "@ahrena/client-runtime/read-aloud";
-import { fileLinkLabelParts } from "@ahrena/shared/fileLinks";
+import type { ReadAloudHighlight } from "@t3tools/client-runtime/read-aloud";
+import { fileLinkLabelParts } from "@t3tools/shared/fileLinks";
 import {
   readAloudFileParts,
   readAloudSourceAtShown,
   spokenWordAt,
   type ReadAloudCue,
-} from "@ahrena/shared/read-aloud";
+} from "@t3tools/shared/read-aloud";
 import { readAloudController } from "./readAloud";
 
 const BLOCK_HIGHLIGHT = "ahrena-read-aloud-block";

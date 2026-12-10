@@ -1,17 +1,17 @@
 import {
   collectComposerModelMentions,
   type ComposerModelMentionOccurrence,
-} from "@ahrena/client-runtime/composer-model-mentions";
-import { isProviderSkillUserInvocable } from "@ahrena/client-runtime/providerSkills";
-import { filePreviewKind } from "@ahrena/shared/filePreview";
-import { videoMimeType } from "@ahrena/shared/video";
+} from "@t3tools/client-runtime/composer-model-mentions";
+import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
+import { filePreviewKind } from "@t3tools/shared/filePreview";
+import { videoMimeType } from "@t3tools/shared/video";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 import {
   assistantCitationLabel,
   collectAssistantCitations,
   expandAssistantCitationsForProvider,
-} from "@ahrena/shared/assistantCitations";
+} from "@t3tools/shared/assistantCitations";
 import {
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   COMPOSER_CONTEXT_MAX_RECORDS,
@@ -21,22 +21,22 @@ import {
   type ServerProviderSkill,
   type EnvironmentContextRecord,
   type EnvironmentId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
   isImageReferencesOnly,
   sanitizeComposerContextLabel,
-} from "@ahrena/shared/composerContextReferences";
+} from "@t3tools/shared/composerContextReferences";
 import {
   collectComposerInlineTokens,
   composerMathRanges,
   type ComposerInlineToken,
-} from "@ahrena/shared/composerInlineTokens";
-import { markdownMathRanges } from "@ahrena/shared/markdownMath";
+} from "@t3tools/shared/composerInlineTokens";
+import { markdownMathRanges } from "@t3tools/shared/markdownMath";
 
-export { reidentifyComposerContext } from "@ahrena/shared/composerContextReferences";
+export { reidentifyComposerContext } from "@t3tools/shared/composerContextReferences";
 
 const isMessageContext = Schema.is(OrchestrationMessageContext);
 const decodeMessageContext = Schema.decodeUnknownOption(OrchestrationMessageContext);

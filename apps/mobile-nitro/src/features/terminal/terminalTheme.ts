@@ -3,7 +3,7 @@ import {
   getMobileThemeVariables,
   themeColorToNativeColor,
   type MobileThemeId,
-} from "@ahrena/shared/mobileTheme";
+} from "@t3tools/shared/mobileTheme";
 
 export type TerminalAppearanceScheme = "light" | "dark";
 

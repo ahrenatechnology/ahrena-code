@@ -1,20 +1,20 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { collectComposerModelMentions } from "@ahrena/client-runtime/composer-model-mentions";
-import { queuedRunEditBlockedReason } from "@ahrena/client-runtime/queued-run-edit";
-import { resolveUserMessagePresentation } from "@ahrena/client-runtime/user-message";
-import type { EnvironmentId, RunId, ThreadId } from "@ahrena/contracts";
-import { assistantCitationsToPlainText } from "@ahrena/shared/assistantCitations";
+import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
+import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
+import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
+import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
+import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
   stripAttachmentOnlyBootstrapPrompt,
-} from "@ahrena/shared/composerContextReferences";
+} from "@t3tools/shared/composerContextReferences";
 import {
   collectComposerInlineTokens,
   composerFileLinksToPlainText,
   restoreTrailingTokenSpace,
-} from "@ahrena/shared/composerInlineTokens";
-import { markdownMathRanges } from "@ahrena/shared/markdownMath";
+} from "@t3tools/shared/composerInlineTokens";
+import { markdownMathRanges } from "@t3tools/shared/markdownMath";
 import { AhrenaUIKit } from "app-ahrenauikit";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";

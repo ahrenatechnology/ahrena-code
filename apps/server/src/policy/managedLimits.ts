@@ -8,7 +8,7 @@ import type {
   ManagedPolicyClient,
   ManagedPolicyDocument,
   ServerAuthPolicy,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   disableTailscaleServe,
   disableTailscaleServeTcp,
@@ -17,12 +17,12 @@ import {
   readTailscaleStatus,
   type TailscaleServeRoute,
   type TailscaleStderrDiagnostic,
-} from "@ahrena/tailscale";
+} from "@t3tools/tailscale";
 import * as Effect from "effect/Effect";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
-import * as NetService from "@ahrena/shared/Net";
+import * as NetService from "@t3tools/shared/Net";
 
 import { loopbackBindAddress } from "../auth/utils.ts";
 

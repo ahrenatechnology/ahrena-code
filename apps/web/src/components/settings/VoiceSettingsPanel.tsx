@@ -1,5 +1,5 @@
 import { ReadAloudSettingsSection } from "./ReadAloudSettingsSection";
-import { thrownErrorMessage } from "@ahrena/client-runtime/errors";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import {
   cancelEnvironmentSpeechModelDownload,
@@ -12,8 +12,8 @@ import {
   unloadEnvironmentSpeechModel,
   updateEnvironmentSpeechAcceleration,
   updateEnvironmentSpeechModelUnloadTimeout,
-} from "@ahrena/client-runtime/voice-input";
-import type { PreparedConnection } from "@ahrena/client-runtime/connection";
+} from "@t3tools/client-runtime/voice-input";
+import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import {
   AuthFilesystemReadScope,
   AuthSettingsWriteScope,
@@ -30,15 +30,15 @@ import {
   type SpeechCustomWords,
   type SpeechModelUnloadTimeout,
   type VoiceShortcutMode,
-} from "@ahrena/contracts";
-import { createModelSelection, pickModelSelection } from "@ahrena/shared/model";
-import { resolveSpeechPostProcessingModelSelection } from "@ahrena/shared/serverSettings";
+} from "@t3tools/contracts";
+import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
+import { resolveSpeechPostProcessingModelSelection } from "@t3tools/shared/serverSettings";
 import {
   cloudSpeechLanguages,
   recommendSpeechModels,
   speechModelDownloadPercent,
   type SpeechRecommendationRole,
-} from "@ahrena/shared/speech";
+} from "@t3tools/shared/speech";
 import {
   AudioLinesIcon,
   CheckIcon,

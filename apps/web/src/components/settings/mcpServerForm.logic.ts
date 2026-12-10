@@ -3,7 +3,7 @@ import {
   type McpServerConfig,
   type McpServerTransport,
   type McpServerVariable,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 /** An environment variable or header being edited. */

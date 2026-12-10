@@ -1,4 +1,4 @@
-import type { ThreadPullRequestKey, ThreadPullRequestLink } from "@ahrena/contracts";
+import type { ThreadPullRequestKey, ThreadPullRequestLink } from "@t3tools/contracts";
 
 import { foldPullRequestCompletionSearch } from "./pullRequestComposerTrigger.ts";
 import { visibleThreadPullRequests } from "./threadPullRequests.ts";

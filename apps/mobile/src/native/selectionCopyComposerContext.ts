@@ -1,8 +1,8 @@
-import type { ComposerContextClipboardFragment } from "@ahrena/contracts";
+import type { ComposerContextClipboardFragment } from "@t3tools/contracts";
 import {
   formatComposerContextReference,
   replaceComposerContextReferences,
-} from "@ahrena/shared/composerContextReferences";
+} from "@t3tools/shared/composerContextReferences";
 import type { SelectionCopyEvent } from "react-native-enriched-markdown";
 
 /**

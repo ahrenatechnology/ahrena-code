@@ -1,4 +1,4 @@
-import type { DesktopUpdateRemoteOutcome, DesktopUpdateState } from "@ahrena/contracts";
+import type { DesktopUpdateRemoteOutcome, DesktopUpdateState } from "@t3tools/contracts";
 
 export type RemoteDesktopUpdateStep =
   | { readonly action: "check" }

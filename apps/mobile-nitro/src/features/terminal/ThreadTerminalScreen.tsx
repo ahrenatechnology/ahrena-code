@@ -1,6 +1,6 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { runAtomCommand } from "@ahrena/client-runtime/state/runtime";
-import type { KnownTerminalSession } from "@ahrena/client-runtime/state/terminal";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { KnownTerminalSession } from "@t3tools/client-runtime/state/terminal";
 import {
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
@@ -9,7 +9,7 @@ import {
   sessionGrantsScope,
   type TerminalWriteInput,
   type ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useMemo, useRef, useState } from "react";

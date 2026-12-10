@@ -1,4 +1,4 @@
-import * as HostProcess from "@ahrena/shared/HostProcess";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { Certificate, Session, WebContents } from "electron";
 import { app, BrowserWindow, session, systemPreferences } from "electron";
 import { msg } from "gt-i18n";
@@ -322,7 +322,7 @@ export class BrowserSession extends Context.Service<
       partitions?: ReadonlyArray<string>,
     ) => Effect.Effect<void, BrowserSessionCacheClearError>;
   }
->()("@ahrena/desktop/preview/BrowserSession") {}
+>()("@t3tools/desktop/preview/BrowserSession") {}
 
 const selectSessions = (
   sessions: ReadonlyMap<string, Session>,

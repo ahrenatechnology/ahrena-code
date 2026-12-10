@@ -6,10 +6,10 @@ import {
   type ClientConnectionMethod,
   EnvironmentId,
   type ExecutionEnvironmentDescriptor,
-} from "@ahrena/contracts";
-import { RelayEnvironmentConnectScope } from "@ahrena/contracts/relay";
-import * as KeyedLock from "@ahrena/shared/KeyedLock";
-import { withRelayClientTracing } from "@ahrena/shared/relayTracing";
+} from "@t3tools/contracts";
+import { RelayEnvironmentConnectScope } from "@t3tools/contracts/relay";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import {
   exchangeRemoteDpopAccessToken,
   type RemoteEnvironmentAuthError,
@@ -135,7 +135,7 @@ export class RemoteEnvironmentAuthorization extends Context.Service<
       readonly directConnection?: DirectDpopConnection;
     }) => Effect.Effect<void, ConnectionAttemptError>;
   }
->()("@ahrena/client-runtime/authorization/service/RemoteEnvironmentAuthorization") {}
+>()("@t3tools/client-runtime/authorization/service/RemoteEnvironmentAuthorization") {}
 
 const CACHED_ENDPOINT_SOCKET_TIMEOUT_MS = 3_000;
 const DPOP_AUTHORIZATION_TIMEOUT_MS = 30_000;

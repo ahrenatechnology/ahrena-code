@@ -1,15 +1,15 @@
-import { type KnownTerminalSession } from "@ahrena/client-runtime/state/terminal";
-import { DEFAULT_TERMINAL_ID, type ProjectScript } from "@ahrena/contracts";
-import { fileBasename, isWindowsAbsolutePath } from "@ahrena/shared/path";
-import { nextTerminalId } from "@ahrena/shared/terminalLabels";
-import { resolveTerminalSessionLabel } from "@ahrena/shared/terminalLabelsCopy";
+import { type KnownTerminalSession } from "@t3tools/client-runtime/state/terminal";
+import { DEFAULT_TERMINAL_ID, type ProjectScript } from "@t3tools/contracts";
+import { fileBasename, isWindowsAbsolutePath } from "@t3tools/shared/path";
+import { nextTerminalId } from "@t3tools/shared/terminalLabels";
+import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import { msg } from "gt-i18n";
 
 import { m, type MessageResolver } from "../../i18n/messages.ts";
 
-export { resolveTerminalSessionLabel } from "@ahrena/shared/terminalLabelsCopy";
+export { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
 
 export interface TerminalMenuSession {
   readonly terminalId: string;

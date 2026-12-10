@@ -1,15 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { scopeThreadRef } from "@ahrena/client-runtime/environment";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   presentPendingBackgroundWork,
   type PendingBackgroundWorkItem,
-} from "@ahrena/client-runtime/state/thread-execution";
+} from "@t3tools/client-runtime/state/thread-execution";
 import {
   subagentThreadTarget,
   type SubagentThreadTarget,
-} from "@ahrena/client-runtime/state/thread-subagents";
-import type { EnvironmentId, ThreadId } from "@ahrena/contracts";
+} from "@t3tools/client-runtime/state/thread-subagents";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { Pressable, ScrollView, View } from "react-native";

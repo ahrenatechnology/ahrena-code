@@ -15,10 +15,10 @@ import {
   type DirectoryRecord,
 } from "@electron/asar";
 
-import { fromYaml } from "@ahrena/shared/schemaYaml";
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import { clerkFrontendApiHostnameFromPublishableKey } from "@ahrena/shared/relayAuth";
-import { resolveSpawnCommand } from "@ahrena/shared/shell";
+import { fromYaml } from "@t3tools/shared/schemaYaml";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { clerkFrontendApiHostnameFromPublishableKey } from "@t3tools/shared/relayAuth";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import rootPackageJson from "../package.json" with { type: "json" };
 import desktopPackageJson from "../apps/desktop/package.json" with { type: "json" };
 import gnomeCaptureBundle from "../apps/desktop/gnome-extension/bundle.json" with { type: "json" };
@@ -61,7 +61,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { brandEnvironmentValue, withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
+import { brandEnvironmentValue, withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
 const DESKTOP_APP_ID = "technology.ahrena.code";
@@ -4299,7 +4299,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   const builderArgs = [
     "exec",
     "--filter",
-    "@ahrena/desktop",
+    "@t3tools/desktop",
     "--",
     "electron-builder",
     "--projectDir",
@@ -4317,7 +4317,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       shell: builderCommand.shell,
     }),
     {
-      label: `vp exec --filter @ahrena/desktop -- electron-builder --projectDir ${stageAppDir} ${platformConfig.cliFlag} --${options.arch} --publish never`,
+      label: `vp exec --filter @t3tools/desktop -- electron-builder --projectDir ${stageAppDir} ${platformConfig.cliFlag} --${options.arch} --publish never`,
       verbose: options.verbose,
     },
   );

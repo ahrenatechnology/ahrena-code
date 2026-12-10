@@ -1,10 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { resolveEnvironmentMachineKind } from "@ahrena/contracts";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import {
   pullRequestRoutingConnectionKey,
   pullRequestRoutingPermissionFor,
   type PullRequestRoutingPermission,
-} from "@ahrena/client-runtime/connection";
+} from "@t3tools/client-runtime/connection";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 import { useState } from "react";
 

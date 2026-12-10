@@ -1,7 +1,7 @@
 import {
   changeRequestTerminologyFor,
   resolveDefaultBranchActionDialogCopy,
-} from "@ahrena/client-runtime/state/vcs";
+} from "@t3tools/client-runtime/state/vcs";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";

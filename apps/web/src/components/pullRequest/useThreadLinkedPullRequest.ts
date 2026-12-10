@@ -1,16 +1,16 @@
-import { thrownErrorMessage } from "@ahrena/client-runtime/errors";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   type EnvironmentId,
   type ProjectId,
   type ScopedThreadRef,
   type ThreadLinkedPullRequest,
   type VcsStatusResult,
-} from "@ahrena/contracts";
-import { scopedThreadKey } from "@ahrena/client-runtime/environment";
+} from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
+} from "@t3tools/client-runtime/state/runtime";
 import { msg } from "gt-react";
 import { useEffect, useRef } from "react";
 import { m } from "~/i18n/messages";

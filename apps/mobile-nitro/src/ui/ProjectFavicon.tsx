@@ -1,11 +1,11 @@
-import type { EnvironmentProject } from "@ahrena/client-runtime/state/shell";
-import type { EnvironmentId } from "@ahrena/contracts";
-import { isProjectFaviconFallbackUrl } from "@ahrena/shared/projectFavicon";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { isProjectFaviconFallbackUrl } from "@t3tools/shared/projectFavicon";
 import {
   type FaviconColorScheme,
   resolveSvgColorScheme,
-} from "@ahrena/shared/projectFaviconColorScheme";
-import { projectMonogram } from "@ahrena/shared/projectMonogram";
+} from "@t3tools/shared/projectFaviconColorScheme";
+import { projectMonogram } from "@t3tools/shared/projectMonogram";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

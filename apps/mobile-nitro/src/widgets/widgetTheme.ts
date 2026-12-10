@@ -2,7 +2,7 @@ import {
   flattenThemeColor,
   themeColorWithAlpha,
   type MobileThemeVariables,
-} from "@ahrena/shared/mobileTheme";
+} from "@t3tools/shared/mobileTheme";
 
 import type { ThemePreference } from "../state/preferences.logic.ts";
 

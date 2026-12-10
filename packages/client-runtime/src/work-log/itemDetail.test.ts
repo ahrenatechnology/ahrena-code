@@ -8,7 +8,7 @@ import {
   ThreadId,
   TurnItemId,
   type OrchestrationV2TurnItem,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import {

@@ -1,8 +1,8 @@
-import type { EnvironmentId, ThreadId } from "@ahrena/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   resolveVisibleWorktreeSetup,
   type HeldWorktreeSetup,
-} from "@ahrena/client-runtime/worktree-setup";
+} from "@t3tools/client-runtime/worktree-setup";
 import { useState } from "react";
 import { useEnvironmentQuery } from "../../state/query";
 import { vcsEnvironment } from "../../state/vcs";

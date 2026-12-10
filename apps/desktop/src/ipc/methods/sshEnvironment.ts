@@ -3,8 +3,8 @@ import {
   fetchRemoteSessionState,
   RemoteEnvironmentAuthUndeclaredStatusError,
   type RemoteEnvironmentAuthError,
-} from "@ahrena/client-runtime/authorization";
-import { fetchRemoteEnvironmentDescriptor } from "@ahrena/client-runtime/environment";
+} from "@t3tools/client-runtime/authorization";
+import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
 import {
   EnvironmentAuthInvalidError,
   DesktopDiscoveredSshHostSchema,
@@ -23,9 +23,9 @@ import {
   EnvironmentScopeRequiredError,
   AuthAccessTokenResult,
   AuthSessionState,
-} from "@ahrena/contracts";
-import { SshHttpBridgeError } from "@ahrena/ssh/errors";
-import { resolveLoopbackSshHttpBaseUrl } from "@ahrena/ssh/tunnel";
+} from "@t3tools/contracts";
+import { SshHttpBridgeError } from "@t3tools/ssh/errors";
+import { resolveLoopbackSshHttpBaseUrl } from "@t3tools/ssh/tunnel";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";

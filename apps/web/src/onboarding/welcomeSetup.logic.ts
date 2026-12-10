@@ -6,7 +6,7 @@ import {
   type ProviderInstanceConfig,
   type ServerProvider,
   type ServerSettings,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 
 import { readCodexSetupMode } from "../components/settings/CodexSetupSection.logic";
 import { isBrokenVersion, turnedOnInstance, welcomeAgentState } from "./welcomePage.logic";

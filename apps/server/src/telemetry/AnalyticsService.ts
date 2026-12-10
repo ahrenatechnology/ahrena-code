@@ -1,7 +1,7 @@
 // Ahrena ingest retains events and deduplicates retries by UUID.
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import { isCiEnvironment, isDoNotTrackSet } from "@ahrena/shared/otelEnvironment";
-import type { ClientOs } from "@ahrena/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isCiEnvironment, isDoNotTrackSet } from "@t3tools/shared/otelEnvironment";
+import type { ClientOs } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -24,7 +24,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { getTelemetryIdentity, type TelemetryOwner } from "./Identify.ts";
-import { withLegacyBrandConfig, brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
+import { withLegacyBrandConfig, brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 
 interface BufferedAnalyticsEvent {
   readonly uuid: string;

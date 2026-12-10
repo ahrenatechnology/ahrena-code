@@ -1,8 +1,8 @@
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
-} from "@ahrena/client-runtime/state/shell";
-import { EnvironmentId, ThreadId } from "@ahrena/contracts";
+} from "@t3tools/client-runtime/state/shell";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
 import { use } from "react";
 

@@ -1,9 +1,9 @@
-import { toKindScopedComposerContextId } from "@ahrena/shared/composerContextReferences";
-import { scopeThreadRef } from "@ahrena/client-runtime/environment";
+import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   makeThreadRequestsResolvedAnnouncer,
   type PendingThreadRequests,
-} from "@ahrena/client-runtime/state/thread-requests";
+} from "@t3tools/client-runtime/state/thread-requests";
 import { Atom } from "effect/reactivity";
 import { useEffect } from "react";
 import {
@@ -12,7 +12,7 @@ import {
   EnvironmentId,
   RuntimeRequestId,
   ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../../test/render";

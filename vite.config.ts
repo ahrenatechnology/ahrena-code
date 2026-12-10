@@ -52,9 +52,9 @@ const RESTRICTED_IMPORT_PATHS = [
       "Use LegendList from @legendapp/list/react-native, with renderScrollComponent={NativeScrollView} in a screen. Pass whatever renderItem reads through extraData: rows only re-render when their item or extraData changes.",
   },
   {
-    name: "@ahrena/client-runtime",
+    name: "@t3tools/client-runtime",
     message:
-      "Import from an explicit @ahrena/client-runtime/* subpath. The package has no root export.",
+      "Import from an explicit @t3tools/client-runtime/* subpath. The package has no root export.",
   },
   {
     name: "@pierre/diffs/react",
@@ -461,8 +461,8 @@ export default defineConfig({
                     "expo",
                     "expo-*",
                     "lucide-react",
-                    "@ahrena/client-runtime",
-                    "@ahrena/client-runtime/*",
+                    "@t3tools/client-runtime",
+                    "@t3tools/client-runtime/*",
                     "../client/*",
                     "../server/*",
                     "../../client/*",
@@ -639,7 +639,7 @@ export default defineConfig({
           "react/jsx-no-constructed-context-values": "off",
           "react/memo-dependencies": "error",
           "react/preserve-manual-memoization": "error",
-          // Render-time clock reads use @ahrena/client-runtime/clock or state seeded with the
+          // Render-time clock reads use @t3tools/client-runtime/clock or state seeded with the
           // time; any other read carries a suppression that says why. oxlint also flags time reads
           // inside event handlers (oxc#27309); those suppressions cite it.
           "react/purity": "error",

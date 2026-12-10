@@ -3,15 +3,15 @@ import {
   type HeldWorktreeSetup,
   resolveVisibleWorktreeSetup,
   worktreeSetupAgentStarted,
-} from "@ahrena/client-runtime/worktree-setup";
+} from "@t3tools/client-runtime/worktree-setup";
 import {
   type EnvironmentId,
   type ThreadId,
   WORKTREE_SETUP_STAGE_ORDER,
   type WorktreeSetupSnapshot,
   type WorktreeSetupStage,
-} from "@ahrena/contracts";
-import { formatDuration } from "@ahrena/shared/orchestrationTimingCopy";
+} from "@t3tools/contracts";
+import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { AhrenaUIKit } from "app-ahrenauikit";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, type Msg } from "gt-i18n";

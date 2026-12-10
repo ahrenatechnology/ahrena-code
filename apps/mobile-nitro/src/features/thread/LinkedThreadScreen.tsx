@@ -4,13 +4,13 @@ import {
   type LinkedThreadFailure,
   type LinkedThreadTarget,
   linkedThreadFailure,
-} from "@ahrena/client-runtime/linked-thread";
+} from "@t3tools/client-runtime/linked-thread";
 import {
   buildThreadFeed,
   createThreadFeedCache,
   type ThreadFeedEntry,
-} from "@ahrena/client-runtime/work-log/thread-feed";
-import { EnvironmentId, ThreadId } from "@ahrena/contracts";
+} from "@t3tools/client-runtime/work-log/thread-feed";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { msg } from "gt-i18n";
 import { useState } from "react";

@@ -1,4 +1,4 @@
-import { fromLenientJson } from "@ahrena/shared/schemaJson";
+import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -14,7 +14,7 @@ import {
   resolveDesktopStateDir,
   type JoinPath,
 } from "./DesktopStatePaths.ts";
-import { brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
+import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 
 interface EarlyDesktopSettingsInput {
   readonly env: NodeJS.ProcessEnv;

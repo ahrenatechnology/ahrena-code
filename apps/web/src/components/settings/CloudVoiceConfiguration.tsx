@@ -1,16 +1,16 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { cloudSpeechDisclosure } from "@ahrena/shared/speechCopy";
-import type { PreparedConnection } from "@ahrena/client-runtime/connection";
-import { hasFeatureFlag } from "@ahrena/client-runtime/state/server";
+import { cloudSpeechDisclosure } from "@t3tools/shared/speechCopy";
+import type { PreparedConnection } from "@t3tools/client-runtime/connection";
+import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
 import {
   configuredSecretSources,
   secretRequestReference,
-} from "@ahrena/client-runtime/secret-request";
+} from "@t3tools/client-runtime/secret-request";
 import {
   getCloudSpeechKeys,
   getCloudSpeechModels,
   setCloudSpeechKey,
-} from "@ahrena/client-runtime/voice-input";
+} from "@t3tools/client-runtime/voice-input";
 import {
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
@@ -25,7 +25,7 @@ import {
   type SecretProviderId,
   type SettingsSecretValue,
   type VoiceTranscriptionDestination,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

@@ -1,4 +1,4 @@
-import * as HostProcess from "@ahrena/shared/HostProcess";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   buildEnvironmentCaptureCommand,
   extractEnvironmentValues,
@@ -11,7 +11,7 @@ import {
   resolveWindowsEnvironment,
   setWindowsPath,
   WindowsShellEnvironment,
-} from "@ahrena/shared/shell";
+} from "@t3tools/shared/shell";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -23,7 +23,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the shared login shell probe runs synchronously through execFileSync.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
-import { brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
+import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 
 function logPathHydrationWarning(message: string, error?: unknown): void {
   process.stderr.write(

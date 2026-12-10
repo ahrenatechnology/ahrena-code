@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId } from "@ahrena/contracts";
+import { EnvironmentId } from "@t3tools/contracts";
 
 import {
   createProjectFaviconCache,

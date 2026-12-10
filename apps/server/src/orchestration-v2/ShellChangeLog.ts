@@ -1,4 +1,4 @@
-import type { ApplicationStoredEvent, ThreadId } from "@ahrena/contracts";
+import type { ApplicationStoredEvent, ThreadId } from "@t3tools/contracts";
 
 import {
   isSubagentTranscriptEvent,

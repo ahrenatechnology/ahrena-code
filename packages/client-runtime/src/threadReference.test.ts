@@ -1,9 +1,9 @@
-import { EnvironmentId, ThreadId, type ThreadPullRequestLink } from "@ahrena/contracts";
+import { EnvironmentId, ThreadId, type ThreadPullRequestLink } from "@t3tools/contracts";
 import {
   decodeComposerContextFragment,
   encodeComposerContextFragment,
-} from "@ahrena/shared/composerContextClipboard";
-import { threadLinkContextReferences } from "@ahrena/shared/composerContextReferences";
+} from "@t3tools/shared/composerContextClipboard";
+import { threadLinkContextReferences } from "@t3tools/shared/composerContextReferences";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveThreadReferenceCopyTarget } from "./threadReference.ts";

@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@ahrena/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { AppShortcutItem } from "app-ahrenaplatform";
 import { msg } from "gt-i18n";
 

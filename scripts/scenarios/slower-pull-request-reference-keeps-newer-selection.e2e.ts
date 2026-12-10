@@ -5,7 +5,7 @@ import {
   type PullRequestPreview,
   ProjectSnapshot,
   SourceControlProviderKind,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";

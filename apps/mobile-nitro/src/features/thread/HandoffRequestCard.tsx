@@ -1,29 +1,29 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@ahrena/client-runtime/errors";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   HANDOFF_LINK_DEFAULT_ACCESS,
   handoffLinkCandidates,
   handoffRequestDisplay,
   type HandoffRequestItem,
   handoffRequestTarget,
-} from "@ahrena/client-runtime/handoff-request";
+} from "@t3tools/client-runtime/handoff-request";
 import {
   linkRequestFailureMessage,
   type LinkableMachine,
-} from "@ahrena/client-runtime/link-request";
+} from "@t3tools/client-runtime/link-request";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
+} from "@t3tools/client-runtime/state/runtime";
 import {
   AuthAccessWriteScope,
   type AuthMcpClientAccess,
   type EnvironmentId,
   type OrchestrationV2ProjectedTurnItem,
   type ProjectId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import * as Result from "effect/Result";

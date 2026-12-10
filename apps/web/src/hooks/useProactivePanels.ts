@@ -1,5 +1,5 @@
-import type { RunId, ScopedThreadRef, ThreadLinkedPullRequest } from "@ahrena/contracts";
-import { scopedThreadKey } from "@ahrena/client-runtime/environment";
+import type { RunId, ScopedThreadRef, ThreadLinkedPullRequest } from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useEffect, useRef } from "react";
 import { useDiffPanelStore } from "../diffPanelStore";
 import {

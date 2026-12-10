@@ -32,15 +32,15 @@ import {
   type OrchestrationV2TurnItem,
   type TerminalMetadataStreamEvent,
   type ResolvedKeybindingsConfig,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import type {
   ConnectionAttemptError,
   ConnectionCatalogEntry,
   EnvironmentConnectionLease,
   RouteCheck,
-} from "@ahrena/client-runtime/connection";
-import type { WsRpcProtocolClient } from "@ahrena/client-runtime/rpc";
-import { DEFAULT_RESOLVED_KEYBINDINGS } from "@ahrena/shared/keybindings";
+} from "@t3tools/client-runtime/connection";
+import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { APP_VERSION } from "~/branding";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

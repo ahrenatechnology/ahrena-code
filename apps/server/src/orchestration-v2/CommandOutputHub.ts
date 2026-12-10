@@ -4,7 +4,7 @@ import {
   type OrchestrationV2CommandOutputFrame,
   type OrchestrationV2SubscribeCommandOutputInput,
   type OrchestrationV2TurnItem,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   appendTerminalOutputScreen,
   EMPTY_TERMINAL_OUTPUT_SCREEN,
@@ -13,8 +13,8 @@ import {
   type TerminalOutputScreenState,
   TERMINAL_OUTPUT_TAIL_CHARS,
   terminalOutputResumeText,
-} from "@ahrena/shared/terminalOutput";
-import { commandItemOutput } from "@ahrena/shared/commandOutput";
+} from "@t3tools/shared/terminalOutput";
+import { commandItemOutput } from "@t3tools/shared/commandOutput";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

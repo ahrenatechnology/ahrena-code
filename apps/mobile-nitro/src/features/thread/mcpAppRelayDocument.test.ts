@@ -2,7 +2,7 @@ import {
   LEGACY_MCP_APP_DOCUMENT_MESSAGE,
   MCP_APP_DOCUMENT_MESSAGE,
   MCP_APP_DOCUMENT_TIMEOUT_MS,
-} from "@ahrena/shared/mcpApp";
+} from "@t3tools/shared/mcpApp";
 import { expect, it, vi } from "vite-plus/test";
 
 import { mcpAppRelayDocument } from "./mcpAppRelayDocument.ts";

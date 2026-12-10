@@ -1,10 +1,10 @@
-import { HostPressureDismissal } from "@ahrena/client-runtime/host-pressure-dismissals";
+import { HostPressureDismissal } from "@t3tools/client-runtime/host-pressure-dismissals";
 import {
   PullRequestListControls,
   PullRequestSavedView,
-} from "@ahrena/client-runtime/pull-request-list";
-import { SavedViewIdentity } from "@ahrena/client-runtime/saved-views";
-import { readSearchQueryHistory } from "@ahrena/client-runtime/search-query-history";
+} from "@t3tools/client-runtime/pull-request-list";
+import { SavedViewIdentity } from "@t3tools/client-runtime/saved-views";
+import { readSearchQueryHistory } from "@t3tools/client-runtime/search-query-history";
 import {
   EnvironmentId,
   IssueInvolvement,
@@ -12,11 +12,11 @@ import {
   IssueListState,
   PullRequestMergeMethod,
   SidebarProjectGroupingMode,
-} from "@ahrena/contracts";
-import { ToolCallVisibility } from "@ahrena/contracts/settings";
+} from "@t3tools/contracts";
+import { ToolCallVisibility } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { MOBILE_THEME_IDS, type MobileThemeId } from "@ahrena/shared/mobileTheme";
+import { MOBILE_THEME_IDS, type MobileThemeId } from "@t3tools/shared/mobileTheme";
 
 import { NAVIGATION_TAB_ORDER, type NavigationTab } from "../navigation/navigationTabs.ts";
 

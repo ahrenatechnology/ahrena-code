@@ -3,16 +3,16 @@ import {
   isAtomCommandInterrupted,
   isAtomCommandOutcomeUnknown,
   runAtomCommand,
-} from "@ahrena/client-runtime/state/runtime";
-import { deriveThreadTitleSeed } from "@ahrena/client-runtime/operations";
+} from "@t3tools/client-runtime/state/runtime";
+import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import {
   type CodexFeedbackSubmission,
   submitCodexFeedback,
-} from "@ahrena/client-runtime/state/threads";
+} from "@t3tools/client-runtime/state/threads";
 import {
   makeUnconfirmedSideChatForks,
   sideChatHasStarted,
-} from "@ahrena/client-runtime/unconfirmed-side-chat-fork";
+} from "@t3tools/client-runtime/unconfirmed-side-chat-fork";
 import {
   type ChatAttachment,
   CommandId,
@@ -22,9 +22,9 @@ import {
   type RuntimeMode,
   type ScopedThreadRef,
   ThreadId,
-} from "@ahrena/contracts";
-import { orchestrationV2WorktreePending } from "@ahrena/shared/orchestrationV2ThreadError";
-import { hasProviderUsageLimits } from "@ahrena/shared/usageLimits";
+} from "@t3tools/contracts";
+import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
+import { hasProviderUsageLimits } from "@t3tools/shared/usageLimits";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 

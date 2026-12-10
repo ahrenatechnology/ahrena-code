@@ -6,13 +6,13 @@ import {
   EnvironmentId,
   type ProjectCloneSnapshot,
   WS_METHODS,
-} from "@ahrena/contracts";
-import { mediaMimeTypeFromExtension } from "@ahrena/shared/mediaPreview";
-import { isWindowsAbsolutePath } from "@ahrena/shared/path";
+} from "@t3tools/contracts";
+import { mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
+import { isWindowsAbsolutePath } from "@t3tools/shared/path";
 import {
   getProjectFaviconResourceKey,
   isProjectFaviconFallbackUrl,
-} from "@ahrena/shared/projectFavicon";
+} from "@t3tools/shared/projectFavicon";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

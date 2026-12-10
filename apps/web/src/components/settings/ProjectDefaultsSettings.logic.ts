@@ -1,5 +1,5 @@
-import type { ModelSelection, ProjectId, ServerProvider } from "@ahrena/contracts";
-import type { UnifiedSettings } from "@ahrena/contracts/settings";
+import type { ModelSelection, ProjectId, ServerProvider } from "@t3tools/contracts";
+import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { msg } from "gt-react";
 
 import { resolveEffectiveDefaultModelSelection } from "../../modelSelection";

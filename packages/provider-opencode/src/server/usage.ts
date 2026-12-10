@@ -1,14 +1,14 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - Uses nanosecond stat timestamps (mtimeNs/ctimeNs) for reliable snapshot caching.
 import * as NodeFSP from "node:fs/promises";
-import { expandHomePath } from "@ahrena/provider-core/server/pathExpansion";
+import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import {
   totalTokens,
   type ProviderUsageReader,
   type UsageRecord,
-} from "@ahrena/provider-core/server/usage";
-import { writeFileStringAtomically } from "@ahrena/shared/atomicWrite";
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import * as NodeSqliteClient from "@ahrena/shared/nodeSqliteClient";
+} from "@t3tools/provider-core/server/usage";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

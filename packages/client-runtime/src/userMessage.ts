@@ -8,14 +8,14 @@ import {
   type OrchestrationV2IdleCompaction,
   type OrchestrationV2UserMessageInputIntent,
   ScheduledTaskId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
-} from "@ahrena/shared/composerContextReferences";
-import { filePreviewKind } from "@ahrena/shared/filePreview";
-import { imageMimeType } from "@ahrena/shared/image";
-import { videoMimeType } from "@ahrena/shared/video";
+} from "@t3tools/shared/composerContextReferences";
+import { filePreviewKind } from "@t3tools/shared/filePreview";
+import { imageMimeType } from "@t3tools/shared/image";
+import { videoMimeType } from "@t3tools/shared/video";
 import { msg } from "gt-i18n";
 
 /** The working row while Ahrena Code's own compaction runs. */

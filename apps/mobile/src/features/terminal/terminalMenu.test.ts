@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { DEFAULT_TERMINAL_ID, type ProjectScript } from "@ahrena/contracts";
+import { DEFAULT_TERMINAL_ID, type ProjectScript } from "@t3tools/contracts";
 
-import { getTerminalLabel } from "@ahrena/shared/terminalLabels";
+import { getTerminalLabel } from "@t3tools/shared/terminalLabels";
 
 import { menuActionsFromAppBarItems } from "../../components/ui/menuActionItems";
 import {

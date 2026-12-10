@@ -8,7 +8,7 @@ import {
   ATHENA_FRAMEWORK_AGENT,
   FRAMEWORK_REVISION,
   FrameworkAgentSelection,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import {
   frameworkInstructions,

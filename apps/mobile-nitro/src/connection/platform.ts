@@ -3,9 +3,9 @@ import {
   ConnectionTransientError,
   Connectivity,
   Wakeups,
-} from "@ahrena/client-runtime/connection";
-import { ClientCapabilities, PlatformConnectionSource } from "@ahrena/client-runtime/platform";
-import { managedRelayAccountChanges, managedRelaySessionAtom } from "@ahrena/client-runtime/relay";
+} from "@t3tools/client-runtime/connection";
+import { ClientCapabilities, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
+import { managedRelayAccountChanges, managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

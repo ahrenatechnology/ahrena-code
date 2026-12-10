@@ -1,5 +1,5 @@
-import { scopedThreadKey } from "@ahrena/client-runtime/environment";
-import type { ScopedThreadRef } from "@ahrena/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useSyncExternalStore } from "react";
 
 import { createMemoryStorage } from "./lib/storage";

@@ -13,7 +13,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";

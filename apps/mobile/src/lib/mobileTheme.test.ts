@@ -6,7 +6,7 @@ import {
   AHRENA_CODE_DARK_THEME_COLORS,
   MOBILE_THEME_IDS,
   getThemeColorsForAppearance,
-} from "@ahrena/shared/themePalettes";
+} from "@t3tools/shared/themePalettes";
 import {
   readDefaultMobileThemeVariables,
   readGeneratedMobileThemeVariables,

@@ -7,9 +7,9 @@ import {
   TextGeneratorError,
   type TextGeneratorModel,
   textGeneratorForSelection,
-} from "@ahrena/contracts";
-import * as TextGenerationOperations from "@ahrena/provider-core/server/textGenerationOperations";
-import * as SecretResolver from "@ahrena/secret-provider-core/server/SecretResolver";
+} from "@t3tools/contracts";
+import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";

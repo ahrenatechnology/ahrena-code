@@ -25,18 +25,18 @@ import {
   resolveAddProjectEnvironment,
   resolveAddProjectPath,
   sortAddProjectProviderSources,
-} from "@ahrena/client-runtime/operations/projects";
+} from "@t3tools/client-runtime/operations/projects";
 import {
   filterFilesystemBrowseEntries,
   getFilesystemBrowsePath,
-} from "@ahrena/client-runtime/state/filesystem";
+} from "@t3tools/client-runtime/state/filesystem";
 import {
   appendBrowsePathSegment,
   inferProjectTitleFromPath,
   isExplicitRelativeProjectPath,
   isWindowsPlatform,
-} from "@ahrena/client-runtime/state/projects";
-import { executeAtomQuery, runAtomCommand } from "@ahrena/client-runtime/state/runtime";
+} from "@t3tools/client-runtime/state/projects";
+import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -44,8 +44,8 @@ import {
   type EnvironmentId,
   ProjectId,
   type SourceControlProviderKind,
-} from "@ahrena/contracts";
-import { resolvePastedPath } from "@ahrena/shared/path";
+} from "@t3tools/contracts";
+import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -721,11 +721,11 @@ export function AddProjectDestinationScreen() {
   const handoff = params.handoff;
 
   const waitForHandoffClone = (envId: EnvironmentId, projId: ProjectId) =>
-    new Promise<import("@ahrena/contracts").ProjectCloneSnapshot | null>((resolve) => {
+    new Promise<import("@t3tools/contracts").ProjectCloneSnapshot | null>((resolve) => {
       const atom = projectCloneAtom(envId, projId);
       const done = (
         state: ProjectCloneState,
-      ): state is import("@ahrena/contracts").ProjectCloneSnapshot =>
+      ): state is import("@t3tools/contracts").ProjectCloneSnapshot =>
         state !== null && state !== "pending" && state.phase !== "running";
       const current = appAtomRegistry.get(atom);
       if (done(current)) {

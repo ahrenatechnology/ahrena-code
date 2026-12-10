@@ -4,9 +4,9 @@ import {
   type ProviderOptionDescriptor,
   ProviderDriverKind,
   type RuntimeMode,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import type { FxSettings } from "../settings.ts";
-import { getModelSelectionStringOptionValue } from "@ahrena/shared/model";
+import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -16,13 +16,13 @@ import type * as Scope from "effect/Scope";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as EffectAcpErrors from "effect-acp/errors";
 
-import * as AcpSessionRuntime from "@ahrena/provider-acp/server/AcpSessionRuntime";
-import { collectSessionConfigOptionValues } from "@ahrena/provider-acp/server/runtimeModel";
+import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import { collectSessionConfigOptionValues } from "@t3tools/provider-acp/server/runtimeModel";
 import {
   acpPermissionDisposition,
   type AcpPermissionDisposition,
-} from "@ahrena/provider-acp/server/clientPolicy";
-import type * as ProviderAdapter from "@ahrena/provider-core/server/ProviderAdapter";
+} from "@t3tools/provider-acp/server/clientPolicy";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 export const FX_DRIVER_KIND = ProviderDriverKind.make("fx");
 /** Ahrena's slug for "Default": the model `fx status` reports, never an fx model id. */

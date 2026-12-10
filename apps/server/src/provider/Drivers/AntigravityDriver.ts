@@ -1,4 +1,4 @@
-import * as McpProviderSessions from "@ahrena/provider-core/server/McpProviderSessions";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   AntigravitySettings,
@@ -8,7 +8,7 @@ import {
   RuntimeMode,
   type ServerProvider,
   settingsSecretLiteral,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   createProviderVersionAdvisory,
   homebrewOwnershipFromCommandPath,
@@ -17,17 +17,17 @@ import {
   makeProviderMaintenanceCapabilities,
   normalizeCommandPath,
   type ProviderMaintenanceCapabilities,
-} from "@ahrena/provider-core/server/maintenanceResolver";
-import type { ProviderMaintenanceManagedAction } from "@ahrena/provider-core/server/maintenance";
-import { writeFileStringAtomically } from "@ahrena/shared/atomicWrite";
-import * as HostProcess from "@ahrena/shared/HostProcess";
+} from "@t3tools/provider-core/server/maintenanceResolver";
+import type { ProviderMaintenanceManagedAction } from "@t3tools/provider-core/server/maintenance";
+import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   NodeRuntimeUnavailableError,
   nodeRuntimeUnavailableMessage,
   resolveNodeExecutable,
   resolveSelfInvocation,
-} from "@ahrena/shared/nodeRuntime";
-import { resolveSpawnCommand } from "@ahrena/shared/shell";
+} from "@t3tools/shared/nodeRuntime";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
@@ -45,7 +45,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as AcpErrors from "effect-acp/errors";
 
-import * as ProviderHost from "@ahrena/provider-core/server/ProviderHost";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import {
   isAntigravityTextGenerationAvailable,
   makeAntigravityTextGeneration,
@@ -74,38 +74,38 @@ import {
   OPEN_MODEL_ACCESS_RELEASE,
   type AntigravityAcpRuntimeInput,
 } from "../acp/AntigravityAcpSupport.ts";
-import type * as AcpSessionRuntime from "@ahrena/provider-acp/server/AcpSessionRuntime";
-import type { ServerProviderDraft } from "@ahrena/provider-core/server/snapshotProbe";
+import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import type { ServerProviderDraft } from "@t3tools/provider-core/server/snapshotProbe";
 import {
   removeAntigravitySessionFiles,
   retireAntigravityRuntimeTempDirs,
 } from "../acp/AntigravitySessionFiles.ts";
-import * as IdAllocator from "@ahrena/provider-core/server/IdAllocator";
-import * as ProviderContinuationRequests from "@ahrena/provider-core/server/ProviderContinuationRequests";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
   makeAntigravityAdapterV2,
   type AntigravityAdapterV2RuntimeInput,
 } from "../../orchestration-v2/Adapters/AntigravityAdapterV2.ts";
-import { makeAcpNativeLoggerFactory } from "@ahrena/provider-acp/server/nativeLogging";
+import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeLogging";
 import { ProviderDriverError } from "../Errors.ts";
 import {
   AntigravityProbeIncompatibility,
   makeAntigravityProvider,
 } from "../AntigravityProvider.ts";
 import { makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
-import * as ProviderEventLoggers from "@ahrena/provider-core/server/ProviderEventLoggers";
-import * as ModelCatalog from "@ahrena/provider-core/server/ModelCatalog";
+import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import {
   defaultProviderContinuationIdentity,
   type ProviderDriver,
   type ProviderInstance,
-} from "@ahrena/provider-core/server/driver";
+} from "@t3tools/provider-core/server/driver";
 import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
-} from "@ahrena/provider-core/server/instanceEnvironment";
-import { DeferringFailedCheck } from "@ahrena/provider-core/server/managedProvider";
-import { withInstanceIdentity } from "@ahrena/provider-core/server/instanceIdentity";
+} from "@t3tools/provider-core/server/instanceEnvironment";
+import { DeferringFailedCheck } from "@t3tools/provider-core/server/managedProvider";
+import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
 import { readProviderStatusCache, resolveProviderStatusCachePath } from "../providerStatusCache.ts";
 import { discoverAntigravitySkills, resolveAntigravityUserHome } from "./AntigravitySkills.ts";
 

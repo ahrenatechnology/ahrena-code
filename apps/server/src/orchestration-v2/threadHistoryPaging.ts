@@ -6,14 +6,14 @@ import {
   type OrchestrationV2TurnItem,
   type ThreadId,
   type TurnItemId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   findTerminalTurnFoldAssistantIndex,
   selectRetainedTurnFoldAssistantIds,
   selectTurnFoldSteerAnswerIds,
   turnItemFoldReplyEntry,
   type TurnFoldReplyEntry,
-} from "@ahrena/shared/turnFoldReplies";
+} from "@t3tools/shared/turnFoldReplies";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 

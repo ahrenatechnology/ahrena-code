@@ -7,7 +7,7 @@ import type {
   RelayHostRequestReported,
   RelayHostRequestStatus,
   RelayManagedEndpointOrigin,
-} from "@ahrena/contracts/relay";
+} from "@t3tools/contracts/relay";
 import {
   bigint,
   boolean,

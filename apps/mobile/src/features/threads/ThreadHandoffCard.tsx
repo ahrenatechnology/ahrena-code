@@ -3,9 +3,9 @@ import { StackActions, useIsFocused, useNavigation } from "@react-navigation/nat
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
-import { threadAwaitsAdoption } from "@ahrena/client-runtime/state/peerLinks";
-import type { EnvironmentThreadShell } from "@ahrena/client-runtime/state/shell";
+} from "@t3tools/client-runtime/state/runtime";
+import { threadAwaitsAdoption } from "@t3tools/client-runtime/state/peerLinks";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { View } from "react-native";

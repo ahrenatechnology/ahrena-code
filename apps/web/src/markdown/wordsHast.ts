@@ -7,19 +7,19 @@ import {
 import wordsWasm from "@pierre/words/wasm";
 import { decodeHTML, decodeHTMLAttribute } from "entities";
 import { find, html as htmlSchema, svg as svgSchema } from "property-information";
-import { resolveCodexArtifactTemplate } from "@ahrena/shared/codexArtifactTemplates";
-import { resolveCodexFileCitationLink } from "@ahrena/shared/codexFileCitations";
-import type { ReferenceAutolink } from "@ahrena/client-runtime/source-control-clients";
-import { expandGithubEmojiAliases } from "@ahrena/client-runtime/pull-request-markdown";
-import { resolveChangeRequestMediaUrl } from "@ahrena/client-runtime/pull-request-references";
-import { expandIndentedCodeTabs } from "@ahrena/shared/markdownListIndentation";
-import { GITHUB_ALERT_MARKER } from "@ahrena/shared/markdownGithubAlerts";
-import { absoluteFilePathMatches } from "@ahrena/shared/markdownLinks";
+import { resolveCodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
+import { resolveCodexFileCitationLink } from "@t3tools/shared/codexFileCitations";
+import type { ReferenceAutolink } from "@t3tools/client-runtime/source-control-clients";
+import { expandGithubEmojiAliases } from "@t3tools/client-runtime/pull-request-markdown";
+import { resolveChangeRequestMediaUrl } from "@t3tools/client-runtime/pull-request-references";
+import { expandIndentedCodeTabs } from "@t3tools/shared/markdownListIndentation";
+import { GITHUB_ALERT_MARKER } from "@t3tools/shared/markdownGithubAlerts";
+import { absoluteFilePathMatches } from "@t3tools/shared/markdownLinks";
 import {
   rehypeNormalizeLocalFileLinks,
   rehypePreserveImageSourceMeta,
   sanitizeChatHast,
-} from "@ahrena/shared/markdownHast";
+} from "@t3tools/shared/markdownHast";
 
 import { rehypeChipPunctuation } from "../components/chat/markdownChipPunctuation";
 import { rehypeHeadingIds } from "../components/chat/markdownFragments";

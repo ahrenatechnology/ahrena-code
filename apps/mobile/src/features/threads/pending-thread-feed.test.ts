@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { CommandId, EnvironmentId, MessageId, ProjectId, ThreadId } from "@ahrena/contracts";
+import { CommandId, EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import {
   appendPendingThreadMessages,

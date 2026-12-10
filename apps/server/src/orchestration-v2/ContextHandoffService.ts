@@ -8,7 +8,7 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -24,9 +24,9 @@ import {
   limitCommandOutput,
   renderHistory,
   selectHistory,
-} from "@ahrena/provider-core/server/handoffBudget";
-import * as IdAllocator from "@ahrena/provider-core/server/IdAllocator";
-import { createOrchestrationV2TurnItemVisibility } from "@ahrena/shared/orchestrationV2Timeline";
+} from "@t3tools/provider-core/server/handoffBudget";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import { turnItemsSinceContextBoundary } from "./contextBoundary.ts";
 import type { ProjectionStoreV2Shape, ProviderSwitchHistoryItem } from "./ProjectionStore.ts";
 

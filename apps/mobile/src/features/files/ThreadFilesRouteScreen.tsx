@@ -1,6 +1,6 @@
-import { formatFilePathForClipboard } from "@ahrena/client-runtime/media-actions";
-import { resolvePathLinkTarget } from "@ahrena/shared/fileLinks";
-import { resolveFilesystemReadAccess } from "@ahrena/client-runtime/state/filesystem";
+import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
+import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import { environmentSession } from "../../state/session";
 import {
   StackActions,
@@ -20,20 +20,20 @@ import {
   ProjectReadFileError,
   type ProjectReadFileResult,
   ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { videoMimeType } from "@ahrena/shared/video";
+import { videoMimeType } from "@t3tools/shared/video";
 import {
   filePreviewKind,
   isWorkspaceBrowserPreviewPath,
   isWorkspaceImagePreviewPath,
   mediaMimeTypeFromExtension,
-} from "@ahrena/shared/filePreview";
-import { mediaFileReference } from "@ahrena/client-runtime/media-reference";
+} from "@t3tools/shared/filePreview";
+import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
 
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { filePreviewDelimiter, parseDelimitedPreview } from "@ahrena/shared/delimitedPreview";
+import { filePreviewDelimiter, parseDelimitedPreview } from "@t3tools/shared/delimitedPreview";
 import { DelimitedFilePreview } from "./DelimitedFilePreview";
 import { AudioFilePreview } from "./AudioFilePreview";
 import { EpubFilePreview } from "./EpubFilePreview";

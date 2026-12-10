@@ -1,8 +1,8 @@
-import { EnvironmentId } from "@ahrena/contracts";
+import { EnvironmentId } from "@t3tools/contracts";
 import {
   readHostCredentialSettings,
   sourceControlClients,
-} from "@ahrena/client-runtime/source-control-clients";
+} from "@t3tools/client-runtime/source-control-clients";
 import { T, Var } from "gt-react-native";
 import { Pressable, View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";

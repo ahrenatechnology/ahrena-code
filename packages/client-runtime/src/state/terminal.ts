@@ -10,7 +10,7 @@ import {
   type TerminalWriteInput,
   type ThreadId,
   WS_METHODS,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";

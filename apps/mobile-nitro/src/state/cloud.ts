@@ -2,7 +2,7 @@ import {
   hasRelayRoute,
   RelayConnectionRegistration,
   RelayConnectionTarget,
-} from "@ahrena/client-runtime/connection";
+} from "@t3tools/client-runtime/connection";
 import {
   createManagedRelayQueryManager,
   deregisterManagedRelayEnvironment,
@@ -10,15 +10,15 @@ import {
   managedRelaySessionAtom,
   readManagedRelaySnapshotState,
   setManagedRelaySession,
-} from "@ahrena/client-runtime/relay";
-import { createRelayEnvironmentDiscoveryAtoms } from "@ahrena/client-runtime/state/relay";
+} from "@t3tools/client-runtime/relay";
+import { createRelayEnvironmentDiscoveryAtoms } from "@t3tools/client-runtime/state/relay";
 import {
   createRuntimeCommand,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
-import type { EnvironmentId } from "@ahrena/contracts";
-import type { RelayHostRequest } from "@ahrena/contracts/relay";
+} from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts";
+import type { RelayHostRequest } from "@t3tools/contracts/relay";
 import { useAtomValue } from "@effect/atom-react";
 import { AhrenaClerk } from "app-t3clerk";
 import * as Effect from "effect/Effect";

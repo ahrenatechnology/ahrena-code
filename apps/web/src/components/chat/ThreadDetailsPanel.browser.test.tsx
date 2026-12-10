@@ -1,4 +1,4 @@
-import { scopeProjectRef } from "@ahrena/client-runtime/environment";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   AuthSourceControlWriteScope,
   EnvironmentId,
@@ -8,7 +8,7 @@ import {
   type ScopedThreadRef,
   type ThreadPullRequestLink,
   type VcsRef,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

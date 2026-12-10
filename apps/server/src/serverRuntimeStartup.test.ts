@@ -8,9 +8,9 @@ import {
   CommandId,
   EnvironmentId,
   type ServerLifecycleStreamEvent,
-} from "@ahrena/contracts";
-import { DEFAULT_SIGNAL_EXPORT } from "@ahrena/shared/observability";
-import * as OtelEnvironment from "@ahrena/shared/otelEnvironment";
+} from "@t3tools/contracts";
+import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
+import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 import * as Effect from "effect/Effect";

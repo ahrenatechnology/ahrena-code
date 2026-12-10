@@ -19,8 +19,8 @@ import {
 import { HttpClient } from "effect/http";
 import * as Headers from "effect/http/Headers";
 import { LINEAR_KIND } from "../shared/issueUrl.ts";
-import { IssueTrackerError } from "@ahrena/source-control-core/server/IssueTracker";
-import * as IssueTrackerHost from "@ahrena/source-control-core/server/IssueTrackerHost";
+import { IssueTrackerError } from "@t3tools/source-control-core/server/IssueTracker";
+import * as IssueTrackerHost from "@t3tools/source-control-core/server/IssueTrackerHost";
 
 import type {
   CommentCreateInput,
@@ -41,7 +41,7 @@ import {
   type AhrenaTeam,
   type Template,
 } from "./LinearApi.graphql.ts";
-import { withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
+import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 export type { IssueFilter } from "../../schema/linear.graphql.ts";
 export type {
@@ -160,15 +160,15 @@ export class LinearApi extends Context.Service<
       IssueTrackerError
     >;
   }
->()("@ahrena/issue-tracker-linear/server/LinearApi") {}
+>()("@t3tools/issue-tracker-linear/server/LinearApi") {}
 
 /** The API key a call is sent with: the stored one, or a new one being vetted. */
 class LinearToken extends Context.Service<LinearToken, string>()(
-  "@ahrena/issue-tracker-linear/server/LinearApi/LinearToken",
+  "@t3tools/issue-tracker-linear/server/LinearApi/LinearToken",
 ) {}
 
 class LinearAuth extends GraphQLMiddleware.Service<LinearAuth, { requires: LinearToken }>()(
-  "@ahrena/issue-tracker-linear/server/LinearApi/LinearAuth",
+  "@t3tools/issue-tracker-linear/server/LinearApi/LinearAuth",
 ) {}
 
 const LinearGroup = LinearApiGraphQLGroup.middleware(LinearAuth);

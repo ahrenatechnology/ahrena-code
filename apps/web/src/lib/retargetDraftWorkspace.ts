@@ -2,8 +2,8 @@ import {
   DEFAULT_SERVER_SETTINGS,
   type ScopedProjectRef,
   type AhrenaProjectFile,
-} from "@ahrena/contracts";
-import { resolveNewThreadEnvMode, resolveProjectSettings } from "@ahrena/shared/projectSettings";
+} from "@t3tools/contracts";
+import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type { DraftSessionState } from "../composerDraftStore";
 import { readProject, readThreadShells } from "../state/entities";

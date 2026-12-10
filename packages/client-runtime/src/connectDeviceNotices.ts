@@ -1,4 +1,4 @@
-import type { AuthConnectDevice } from "@ahrena/contracts";
+import type { AuthConnectDevice } from "@t3tools/contracts";
 
 /**
  * Ahrena Connect device keys first seen on a host after `seenThrough`, a host-clock watermark each

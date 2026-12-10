@@ -9,8 +9,8 @@ import {
   LEGACY_PROJECT_FILE_NAME,
   AHRENA_PROJECT_FILE_NAME,
   type AhrenaProjectFile,
-} from "@ahrena/contracts";
-import { AhrenaProjectFileFromJson } from "@ahrena/shared/ahrenaProjectFile";
+} from "@t3tools/contracts";
+import { AhrenaProjectFileFromJson } from "@t3tools/shared/ahrenaProjectFile";
 
 const decodeAhrenaProjectFileJson = Schema.decodeEffect(AhrenaProjectFileFromJson);
 

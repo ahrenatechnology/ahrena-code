@@ -7,13 +7,13 @@ import type {
   ScopedProjectRef,
   ScopedThreadRef,
   ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   isListedThreadLineage,
   isProviderNativeSubagentThread,
   type OrchestrationV2ThreadShell,
-} from "@ahrena/contracts";
-import { backgroundWorkNeedsUserAction } from "@ahrena/shared/orchestrationV2PendingBackgroundWork";
+} from "@t3tools/contracts";
+import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { Atom } from "effect/reactivity";
 import { sameData } from "./sameData.ts";
 

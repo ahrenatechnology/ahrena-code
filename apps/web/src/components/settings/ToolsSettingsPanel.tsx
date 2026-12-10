@@ -8,7 +8,7 @@ import {
   type EnvironmentId,
   type McpGatewayServer,
   type McpServerConfig,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";

@@ -1,10 +1,10 @@
-import { SourceControlProviderKind } from "@ahrena/contracts";
+import { SourceControlProviderKind } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   ProjectId,
   PullRequestAction,
   PullRequestListEntry,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

@@ -6,14 +6,14 @@ import {
   type KeybindingWhenNode,
   type ResolvedKeybindingRule,
   type ResolvedKeybindingsConfig,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,
   duplicateSymbolLetterKey,
   parseKeybindingShortcut,
   parseKeybindingWhenExpression,
   US_SHIFTED_TO_UNSHIFTED_KEYS,
-} from "@ahrena/shared/keybindings";
+} from "@t3tools/shared/keybindings";
 import { msg, type Msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";

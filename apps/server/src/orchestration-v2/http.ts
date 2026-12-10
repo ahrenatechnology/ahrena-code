@@ -4,8 +4,8 @@ import {
   EnvironmentHttpApi,
   OrchestrationV2ThreadBoundedSnapshot,
   type OrchestrationProjectShell,
-} from "@ahrena/contracts";
-import { dedupeHistoryPageBodies } from "@ahrena/shared/orchestrationV2DedupedBodies";
+} from "@t3tools/contracts";
+import { dedupeHistoryPageBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

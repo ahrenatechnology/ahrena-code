@@ -7,19 +7,19 @@ import {
   threadRepositorySections,
   type ThreadRepositorySection,
   type ThreadRepositorySections as RepositorySections,
-} from "@ahrena/client-runtime/state/thread-repositories";
-import { formatDiffCount } from "@ahrena/client-runtime/diff-count";
+} from "@t3tools/client-runtime/state/thread-repositories";
+import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
+} from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentId,
   ProjectId,
   ScopedThreadRef,
   TaskFolder,
   ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import {
   ChevronDownIcon,

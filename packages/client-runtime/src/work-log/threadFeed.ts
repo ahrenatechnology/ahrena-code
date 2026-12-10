@@ -37,13 +37,13 @@ import {
   type WorkLogToolLifecycleStatus,
   workEntryHiddenByToolCallVisibility,
 } from "./presentation.ts";
-import type { ToolCallVisibility } from "@ahrena/contracts/settings";
+import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import {
   resolveAhrenaMcpToolDefinition,
   type AhrenaMcpToolLogo,
   type AhrenaMcpToolPresentation,
-} from "@ahrena/shared/ahrenaMcpToolPresentation";
-import { resolveAhrenaMcpToolPresentation } from "@ahrena/shared/ahrenaMcpToolPresentationCopy";
+} from "@t3tools/shared/ahrenaMcpToolPresentation";
+import { resolveAhrenaMcpToolPresentation } from "@t3tools/shared/ahrenaMcpToolPresentationCopy";
 import type {
   ChatAttachment,
   MessageId,
@@ -60,29 +60,29 @@ import type {
   RunAttemptId,
   ScheduledTaskId,
   TurnItemId,
-} from "@ahrena/contracts";
-import { idleCompactionOf, isCompactionCommandMessage, RunId, ThreadId } from "@ahrena/contracts";
+} from "@t3tools/contracts";
+import { idleCompactionOf, isCompactionCommandMessage, RunId, ThreadId } from "@t3tools/contracts";
 import {
   classifyToolActivity,
   collectToolFilePaths,
   isJavaScriptReplTool,
-} from "@ahrena/shared/toolActivity";
+} from "@t3tools/shared/toolActivity";
 import {
   dynamicToolTitle,
   formatReadToolLabel,
   formatSearchToolLabel,
-} from "@ahrena/shared/toolActivityCopy";
-import { claudeResumeCompactionAge } from "@ahrena/shared/claudeCompaction";
-import { formatDuration } from "@ahrena/shared/orchestrationTimingCopy";
-import { truncate } from "@ahrena/shared/String";
-import type { HtmlRenderReference } from "@ahrena/shared/htmlRender";
-import type { McpAppReference } from "@ahrena/shared/mcpApp";
+} from "@t3tools/shared/toolActivityCopy";
+import { claudeResumeCompactionAge } from "@t3tools/shared/claudeCompaction";
+import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { truncate } from "@t3tools/shared/String";
+import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
+import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
   compactDynamicToolOutput,
   htmlRenderFromToolItem,
   sentMessageFromToolItem,
   mcpAppFromToolItem,
-} from "@ahrena/shared/toolOutput";
+} from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import { mFallback, msg, plural, part, type M, type Msg } from "gt-i18n";
 import { runStopReasonLabel } from "../contractLabels.ts";
@@ -135,7 +135,7 @@ export interface ThreadFeedActivity {
 }
 
 export interface ThreadFeedMessage {
-  readonly context?: import("@ahrena/contracts").OrchestrationMessageContext | undefined;
+  readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
   readonly id: MessageId;
   readonly role: "user" | "assistant";
   readonly text: string;
@@ -147,8 +147,8 @@ export interface ThreadFeedMessage {
   readonly creationSource?: OrchestrationV2CreationSource;
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
-  readonly linkedSender?: import("@ahrena/contracts").OrchestrationV2LinkedSender;
-  readonly idleCompaction?: import("@ahrena/contracts").OrchestrationV2IdleCompaction;
+  readonly linkedSender?: import("@t3tools/contracts").OrchestrationV2LinkedSender;
+  readonly idleCompaction?: import("@t3tools/contracts").OrchestrationV2IdleCompaction;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
   readonly sourceThreadId: ThreadId;
   readonly createdAt: string;

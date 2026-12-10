@@ -2,16 +2,16 @@ import {
   connectLoopbackRedirectUri,
   CONNECT_OAUTH_SCOPES,
   DEFAULT_HOSTED_APP_URL,
-} from "@ahrena/shared/connectAuth";
-import { clerkFrontendApiUrlFromPublishableKey } from "@ahrena/shared/relayAuth";
-import { isRelayTracingEnabled } from "@ahrena/shared/otelEnvironment";
-import { normalizeSecureRelayUrl } from "@ahrena/shared/relayUrl";
+} from "@t3tools/shared/connectAuth";
+import { clerkFrontendApiUrlFromPublishableKey } from "@t3tools/shared/relayAuth";
+import { isRelayTracingEnabled } from "@t3tools/shared/otelEnvironment";
+import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
-import { brandEnvironmentValue, withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
+import { brandEnvironmentValue, withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 declare const __AHRENA_CODE_BUILD_RELAY_URL__: string | undefined;
 declare const __AHRENA_CODE_BUILD_CHANNEL__: "nightly" | "latest" | undefined;

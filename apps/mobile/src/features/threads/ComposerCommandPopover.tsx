@@ -1,7 +1,7 @@
 import {
   resolveProviderSkillSourceKind,
   type ProviderSkillSourceKind,
-} from "@ahrena/client-runtime/providerSkills";
+} from "@t3tools/client-runtime/providerSkills";
 import type {
   EnvironmentId,
   EnvironmentMachineKind,
@@ -9,9 +9,9 @@ import type {
   ScopedThreadRef,
   ServerProviderSkill,
   ServerProviderSlashCommand,
-} from "@ahrena/contracts";
-import type { ComposerTriggerKind } from "@ahrena/shared/composerTrigger";
-import { formatProviderSkillDisplayName } from "@ahrena/shared/inlineSkills";
+} from "@t3tools/contracts";
+import type { ComposerTriggerKind } from "@t3tools/shared/composerTrigger";
+import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import { msg, useMessages } from "gt-react-native";
 import { memo } from "react";
 import { Pressable, ScrollView, StyleSheet, View, type ViewStyle } from "react-native";

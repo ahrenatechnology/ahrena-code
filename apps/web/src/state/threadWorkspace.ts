@@ -1,5 +1,9 @@
-import { scopedThreadKey } from "@ahrena/client-runtime/environment";
-import type { EnvironmentId, ScopedThreadRef, ThreadWorkspaceDestination } from "@ahrena/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type {
+  EnvironmentId,
+  ScopedThreadRef,
+  ThreadWorkspaceDestination,
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import {

@@ -1,4 +1,4 @@
-import { terminalNumber } from "@ahrena/shared/terminalLabels";
+import { terminalNumber } from "@t3tools/shared/terminalLabels";
 
 /**
  * Project actions reuse only an idle drawer terminal (the active one first). Right-panel ids are

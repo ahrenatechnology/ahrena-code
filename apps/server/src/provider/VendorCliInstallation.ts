@@ -1,16 +1,16 @@
-import { ProviderDriverKind, type ProviderInstallState } from "@ahrena/contracts";
-import { collectUint8StreamText } from "@ahrena/provider-core/server/collectStreamText";
-import * as HostProcess from "@ahrena/shared/HostProcess";
+import { ProviderDriverKind, type ProviderInstallState } from "@t3tools/contracts";
+import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   CommandResolutionCache,
   resolveCommandPath,
   resolveSpawnCommand,
-} from "@ahrena/shared/shell";
+} from "@t3tools/shared/shell";
 import {
   type VendorCliInstallDriver,
   vendorCliBinary,
   vendorCliInstallCommand,
-} from "@ahrena/shared/vendorCliInstall";
+} from "@t3tools/shared/vendorCliInstall";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

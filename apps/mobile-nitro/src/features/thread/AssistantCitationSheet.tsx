@@ -6,11 +6,11 @@ import {
   type EnvironmentId,
   type MessageId,
   type ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   createAssistantTextSelector,
   withAssistantCitationComment,
-} from "@ahrena/shared/assistantCitations";
+} from "@t3tools/shared/assistantCitations";
 import { AhrenaUIKit } from "app-ahrenauikit";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";

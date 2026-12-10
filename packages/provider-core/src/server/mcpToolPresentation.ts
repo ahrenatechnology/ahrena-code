@@ -1,5 +1,5 @@
-import type { ToolActivityIcon, ToolActivitySource } from "@ahrena/contracts";
-import { resolveAhrenaMcpToolDefinition } from "@ahrena/shared/ahrenaMcpToolPresentation";
+import type { ToolActivityIcon, ToolActivitySource } from "@t3tools/contracts";
+import { resolveAhrenaMcpToolDefinition } from "@t3tools/shared/ahrenaMcpToolPresentation";
 
 export function normalizeMcpText(value: unknown, maxLength = 160): string | undefined {
   if (typeof value !== "string") return undefined;

@@ -1,7 +1,7 @@
-import { resolveProviderProbeTimeoutMs } from "@ahrena/provider-core/server/snapshotProbe";
+import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import * as NodeURL from "node:url";
 
-import type { ChatAttachment, ModelSelection, ProviderApprovalDecision } from "@ahrena/contracts";
+import type { ChatAttachment, ModelSelection, ProviderApprovalDecision } from "@t3tools/contracts";
 import {
   createOpencodeClient,
   type Agent,
@@ -33,20 +33,20 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { signalProcessGroup } from "@ahrena/provider-core/server/processGroup";
-import { isWindowsCommandNotFound } from "@ahrena/provider-core/server/snapshotProbe";
+import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
+import { isWindowsCommandNotFound } from "@t3tools/provider-core/server/snapshotProbe";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
-import { collectStreamAsString } from "@ahrena/provider-core/server/snapshotProbe";
-import * as NetService from "@ahrena/shared/Net";
-import { AgentScope } from "@ahrena/shared/AgentScope";
-import { imageMimeTypeFromBytes } from "@ahrena/shared/image";
-import * as HostProcess from "@ahrena/shared/HostProcess";
+import { collectStreamAsString } from "@t3tools/provider-core/server/snapshotProbe";
+import * as NetService from "@t3tools/shared/Net";
+import { AgentScope } from "@t3tools/shared/AgentScope";
+import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   DEFAULT_VARIANT_CHOICE_ID,
   getModelSelectionStringOptionValue,
-} from "@ahrena/shared/model";
-import { parseSemver } from "@ahrena/shared/semver";
-import { resolveSpawnCommand } from "@ahrena/shared/shell";
+} from "@t3tools/shared/model";
+import { parseSemver } from "@t3tools/shared/semver";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
 const encodeUnknownJsonStringExit = Schema.encodeUnknownExit(Schema.fromJsonString(Schema.Unknown));
 const OPENCODE_EMPTY_CONFIG_CONTENT = "{}";
 
@@ -371,7 +371,7 @@ export class OpenCodeRuntime extends Context.Service<
       client: OpencodeClient,
     ) => Effect.Effect<ReadonlyArray<OpenCodeSkill>, OpenCodeRuntimeError>;
   }
->()("@ahrena/provider-opencode/server/OpenCodeRuntime") {}
+>()("@t3tools/provider-opencode/server/OpenCodeRuntime") {}
 
 export function parseServerUrlFromOutput(output: string): string | null {
   // The last element is an unfinished line; a chunk can end mid-URL.

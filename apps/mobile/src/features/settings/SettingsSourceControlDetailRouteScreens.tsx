@@ -4,16 +4,16 @@ import {
   hasIssueTrackerTeams,
   issueTrackerBindings,
   issueTrackerSummary,
-} from "@ahrena/client-runtime/state/issue-trackers";
+} from "@t3tools/client-runtime/state/issue-trackers";
 import {
   sourceControlClients,
   sourceControlProviderSummary,
-} from "@ahrena/client-runtime/source-control-clients";
+} from "@t3tools/client-runtime/source-control-clients";
 import {
   AuthSettingsWriteScope,
   type EnvironmentId,
   type SourceControlProviderKind,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";

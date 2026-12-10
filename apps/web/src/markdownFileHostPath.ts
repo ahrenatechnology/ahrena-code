@@ -1,6 +1,6 @@
-import { formatFilePathPosition, resolvePathLinkTarget } from "@ahrena/shared/fileLinks";
+import { formatFilePathPosition, resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 
-import { workspaceRelativeFilePath } from "@ahrena/shared/path";
+import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import type { MarkdownFileLinkMeta } from "./markdown-links";
 
 interface MarkdownFileHostPath {

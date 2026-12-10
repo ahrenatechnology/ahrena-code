@@ -1,4 +1,4 @@
-import { expandHomePath } from "@ahrena/provider-core/server/pathExpansion";
+import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as NodePath from "@effect/platform-node/NodePath";
 import {
   EDITORS,
@@ -13,10 +13,10 @@ import {
   type EditorId,
   type FileManagerRevealKind,
   type LaunchEditorInput,
-} from "@ahrena/contracts";
-import { resolveEditorCommand } from "@ahrena/shared/editor";
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import { isCommandAvailable, resolveSpawnCommand } from "@ahrena/shared/shell";
+} from "@t3tools/contracts";
+import { resolveEditorCommand } from "@t3tools/shared/editor";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isCommandAvailable, resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -43,7 +43,7 @@ export {
   ExternalLauncherUnknownEditorError,
   ExternalLauncherUnsupportedEditorError,
   ExternalLauncherUnsupportedTargetError,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 export type { LaunchEditorInput };
 interface EditorLaunch {
   readonly editor: EditorId;

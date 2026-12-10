@@ -1,10 +1,10 @@
 import { msg, useMessages } from "gt-react-native";
 import { Platform } from "react-native";
-import type { PullRequestDetail } from "@ahrena/contracts";
+import type { PullRequestDetail } from "@t3tools/contracts";
 import {
   pullRequestAgentThread,
   type PullRequestAgentTask,
-} from "@ahrena/client-runtime/pull-request-agent-tasks";
+} from "@t3tools/client-runtime/pull-request-agent-tasks";
 import { pullRequestAgentActions, pullRequestAgentThreadActions } from "./pullRequestAgentTasks";
 import type { PullRequestParams } from "./usePullRequestDiff";
 import { usePullRequestConnected } from "./usePullRequestConnected";

@@ -1,5 +1,5 @@
-import { quoteGitPatchPath } from "@ahrena/shared/gitPatchPath";
-import { sortChecks } from "@ahrena/source-control-core/server/pullRequestChecks";
+import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
+import { sortChecks } from "@t3tools/source-control-core/server/pullRequestChecks";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import {
@@ -16,13 +16,13 @@ import {
   type PullRequestReviewerCandidate,
   type PullRequestReviewThread,
   type PullRequestViewerPermissions,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import type {
   ProviderChangeRequest,
   ProviderChangeRequestActivity,
   ProviderChangeRequestStack,
   ProviderDiffSlice,
-} from "@ahrena/source-control-core/server/PullRequestProvider";
+} from "@t3tools/source-control-core/server/PullRequestProvider";
 
 export const Actor = Schema.Union([
   Schema.Struct({

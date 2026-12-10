@@ -1,8 +1,8 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import { isCommandAvailable, resolveSpawnCommand } from "@ahrena/shared/shell";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isCommandAvailable, resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Context from "effect/Context";
@@ -151,7 +151,7 @@ const clientApps = {
   expo: {
     name: "expo",
     directory: "apps/mobile",
-    packageName: "@ahrena/mobile",
+    packageName: "@t3tools/mobile",
     bundleId: { ios: "com.t3tools.t3code.dev", android: "com.t3tools.t3code.dev" },
     artifactNames: { ios: "AhrenaCodeDev.app", android: "app-debug.apk" },
     variant: "development",
@@ -161,7 +161,7 @@ const clientApps = {
   nitro: {
     name: "nitro",
     directory: "apps/mobile-nitro",
-    packageName: "@ahrena/mobile-nitro",
+    packageName: "@t3tools/mobile-nitro",
     bundleId: { ios: "com.t3tools.nitrotrial.dev", android: "com.t3tools.nitrotrial" },
     artifactNames: { ios: "ReactNitro.app", android: "app-debug.apk" },
     variant: "nitro-development",

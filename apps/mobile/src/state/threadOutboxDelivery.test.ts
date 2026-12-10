@@ -10,7 +10,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 

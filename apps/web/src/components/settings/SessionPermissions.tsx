@@ -1,8 +1,8 @@
-import { type EnvironmentId, sessionGrantsScope } from "@ahrena/contracts";
+import { type EnvironmentId, sessionGrantsScope } from "@t3tools/contracts";
 import {
   AUTH_SCOPE_OPTIONS,
   sessionPermissionsUnavailableMessage,
-} from "@ahrena/shared/authScopeOptions";
+} from "@t3tools/shared/authScopeOptions";
 import { T, useGT, useMessages } from "gt-react";
 import { useEnvironmentSessionState } from "~/state/session";
 

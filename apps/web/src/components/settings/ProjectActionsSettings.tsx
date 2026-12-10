@@ -1,14 +1,14 @@
-import { thrownErrorMessage } from "@ahrena/client-runtime/errors";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { useScopedSettingsWriteAllowed } from "./useScopedSettings";
 import { scopedSettingsTargetMember } from "./scopedSettings";
-import { AuthSettingsWriteScope } from "@ahrena/contracts";
-import { EnvironmentId, type AhrenaProjectFileScript } from "@ahrena/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts";
+import { EnvironmentId, type AhrenaProjectFileScript } from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
-import { DEFAULT_RESOLVED_KEYBINDINGS } from "@ahrena/shared/keybindings";
+} from "@t3tools/client-runtime/state/runtime";
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useState } from "react";

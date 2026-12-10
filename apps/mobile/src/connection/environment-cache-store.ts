@@ -7,14 +7,14 @@ import {
   makeStoredThreadSnapshotEncoder,
   makeThreadCacheWriteOrder,
   yieldToHostTimer,
-} from "@ahrena/client-runtime/platform";
-import { decodeStoredShellSnapshot } from "@ahrena/client-runtime/state/shell";
+} from "@t3tools/client-runtime/platform";
+import { decodeStoredShellSnapshot } from "@t3tools/client-runtime/state/shell";
 import {
   type EnvironmentId,
   ServerConfig,
   ServerProviders,
   VcsListRefsResult,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

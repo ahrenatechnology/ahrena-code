@@ -1,5 +1,5 @@
-import { issueEventSentence } from "@ahrena/client-runtime/issue-presentation";
-import type { IssueComment, IssueDetail, IssueEvent, IssueState } from "@ahrena/contracts";
+import { issueEventSentence } from "@t3tools/client-runtime/issue-presentation";
+import type { IssueComment, IssueDetail, IssueEvent, IssueState } from "@t3tools/contracts";
 
 import type { MessageResolver } from "../../i18n/messages.ts";
 

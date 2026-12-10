@@ -1,8 +1,8 @@
 import {
   type LinkedThreadOpen,
   resolveLinkedThreadOpen,
-} from "@ahrena/client-runtime/linked-thread";
-import type { EnvironmentId } from "@ahrena/contracts";
+} from "@t3tools/client-runtime/linked-thread";
+import type { EnvironmentId } from "@t3tools/contracts";
 
 import { useConnectedEnvironmentIds, useEnvironment } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";

@@ -2,9 +2,9 @@ import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentConnectionPhase,
   EnvironmentServerConfig,
-} from "@ahrena/client-runtime/connection";
-import { buildProjectGroups } from "@ahrena/client-runtime/state/project-grouping";
-import type { EnvironmentId } from "@ahrena/contracts";
+} from "@t3tools/client-runtime/connection";
+import { buildProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useMemo } from "react";

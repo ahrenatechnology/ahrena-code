@@ -1,10 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { issueWriteAccess } from "@ahrena/client-runtime/issue-presentation";
+import { issueWriteAccess } from "@t3tools/client-runtime/issue-presentation";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
-import type { IssueDetail, IssueLabel, IssueState } from "@ahrena/contracts";
+} from "@t3tools/client-runtime/state/runtime";
+import type { IssueDetail, IssueLabel, IssueState } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { msg, useMessages } from "gt-react-native";
 import { View } from "react-native";

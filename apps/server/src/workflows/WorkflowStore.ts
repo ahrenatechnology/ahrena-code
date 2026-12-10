@@ -9,8 +9,8 @@ import {
   WorkflowRunStatus,
   type WorkflowRunSubject,
   WorkflowStep,
-} from "@ahrena/contracts";
-import { splitsSurrogatePair } from "@ahrena/shared/assistantCitations";
+} from "@t3tools/contracts";
+import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@ahrena/contracts";
+import type { UsageProviderKind } from "@t3tools/contracts";
 
 import { useTheme } from "../../ui/theme.ts";
 

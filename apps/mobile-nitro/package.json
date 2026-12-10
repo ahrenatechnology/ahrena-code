@@ -1,5 +1,5 @@
 {
-  "name": "@ahrena/mobile-nitro",
+  "name": "@t3tools/mobile-nitro",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -15,15 +15,15 @@
     "preview-stream": "node scripts/preview-stream.ts"
   },
   "dependencies": {
-    "@ahrena/client-runtime": "workspace:*",
-    "@ahrena/contracts": "workspace:*",
-    "@ahrena/shared": "workspace:*",
     "@effect/atom-react": "catalog:",
     "@formatjs/intl-displaynames": "catalog:",
     "@formatjs/intl-getcanonicallocales": "catalog:",
     "@formatjs/intl-locale": "catalog:",
     "@formatjs/intl-pluralrules": "catalog:",
     "@pierre/diffs": "catalog:",
+    "@t3tools/client-runtime": "workspace:*",
+    "@t3tools/contracts": "workspace:*",
+    "@t3tools/shared": "workspace:*",
     "app-ahrenahighlights": "workspace:*",
     "app-ahrenaplatform": "workspace:*",
     "app-ahrenareviewdiff": "workspace:*",

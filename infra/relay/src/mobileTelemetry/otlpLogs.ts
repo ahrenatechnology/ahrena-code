@@ -1,4 +1,4 @@
-import { mobileSourceMapKey, type MobilePlatform } from "@ahrena/shared/mobileSourceMaps";
+import { mobileSourceMapKey, type MobilePlatform } from "@t3tools/shared/mobileSourceMaps";
 
 import { stripBundlePaths, symbolicateStack, type CompactSourceMap } from "./sourceMap.ts";
 

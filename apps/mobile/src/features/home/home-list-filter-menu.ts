@@ -1,5 +1,5 @@
-import { orderPinnedEnvironmentsFirst } from "@ahrena/client-runtime/state/presentation";
-import type { EnvironmentId } from "@ahrena/contracts";
+import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
+import type { EnvironmentId } from "@t3tools/contracts";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 

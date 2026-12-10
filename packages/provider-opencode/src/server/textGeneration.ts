@@ -7,13 +7,13 @@ import {
   ProviderDriverKind,
   settingsSecretLiteral,
   TextGenerationError,
-} from "@ahrena/contracts";
-import { brokenVersionDetail } from "@ahrena/provider-core/server/compatibility";
+} from "@t3tools/contracts";
+import { brokenVersionDetail } from "@t3tools/provider-core/server/compatibility";
 import type { OpenCodeSettings } from "../settings.ts";
-import { getModelSelectionStringOptionValue } from "@ahrena/shared/model";
+import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 
-import * as ProviderHost from "@ahrena/provider-core/server/ProviderHost";
-import * as TextGenerationOperations from "@ahrena/provider-core/server/textGenerationOperations";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import * as OpenCodeServerOwner from "./OpenCodeServerOwner.ts";
 

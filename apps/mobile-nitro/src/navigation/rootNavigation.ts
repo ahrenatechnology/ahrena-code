@@ -5,7 +5,7 @@ import {
   type ScopedThreadRef,
   ThreadId,
   TurnItemId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import type { ComponentRef } from "react";

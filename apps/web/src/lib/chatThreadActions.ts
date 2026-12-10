@@ -1,6 +1,11 @@
-import { scopeProjectRef } from "@ahrena/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@ahrena/client-runtime/state/shell";
-import type { EnvironmentId, ModelSelection, ProjectId, ScopedProjectRef } from "@ahrena/contracts";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type {
+  EnvironmentId,
+  ModelSelection,
+  ProjectId,
+  ScopedProjectRef,
+} from "@t3tools/contracts";
 import type { ComposerThreadDraftState, DraftThreadEnvMode } from "../composerDraftStore";
 
 type ComposerModelSelectionState = Pick<

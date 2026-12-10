@@ -3,7 +3,7 @@ import type {
   ProviderInstanceId,
   ResolvedMcpServer,
   ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
 
 /**

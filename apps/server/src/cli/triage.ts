@@ -4,9 +4,9 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeReadlinePromises from "node:readline/promises";
 
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import { windowsSystem32Path } from "@ahrena/shared/windowsSystem";
-import { isCommandAvailable, resolveCommandPath, resolveSpawnCommand } from "@ahrena/shared/shell";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
+import { isCommandAvailable, resolveCommandPath, resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -22,7 +22,7 @@ import { describeServerProcess, writeTriageSession } from "../triage/triageSessi
 import { baseDirFlag } from "./config.ts";
 import { interactiveStdin } from "./consoleStdin.ts";
 import { resolveCliCommand } from "./invocation.ts";
-import { withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
+import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 interface TriageAgent {
   readonly id: "claude" | "codex" | "antigravity";

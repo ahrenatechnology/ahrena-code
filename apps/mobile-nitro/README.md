@@ -2,7 +2,7 @@
 
 A trial port of the mobile client to [Nitro UI](https://github.com/margelo/nitro-ui) `0.4.0`, Margelo's
 Hermes renderer with UIKit/AndroidX hosts. React Native is not involved. The app reuses
-`@ahrena/client-runtime` unchanged. Only the host layers in `src/platform`, `src/connection` and
+`@t3tools/client-runtime` unchanged. Only the host layers in `src/platform`, `src/connection` and
 `src/cloud` are Nitro-specific.
 
 Scope: pair by link or sign in to Ahrena Connect; a cross-environment thread list; a thread view with

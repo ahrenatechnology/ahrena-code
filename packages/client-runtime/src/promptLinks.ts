@@ -8,9 +8,9 @@ import {
   type ThreadLinkedPullRequest,
   type ThreadId,
   type ThreadPullRequestLink,
-} from "@ahrena/contracts";
-import { canonicalRepositoryPath } from "@ahrena/shared/git";
-import { resolveSelectableModel, type SelectableModelOption } from "@ahrena/shared/model";
+} from "@t3tools/contracts";
+import { canonicalRepositoryPath } from "@t3tools/shared/git";
+import { resolveSelectableModel, type SelectableModelOption } from "@t3tools/shared/model";
 import type { AsyncResult } from "effect/reactivity";
 import type {
   NewThreadLink,
@@ -18,11 +18,11 @@ import type {
   PromptLinkRepository,
   PromptLinkResult,
   PromptLinkSourceControl,
-} from "@ahrena/shared/promptLinks";
+} from "@t3tools/shared/promptLinks";
 import {
   type PromptLinkFormatOptions,
   parseNewThreadLink as parseNewThreadLinkWith,
-} from "@ahrena/shared/promptLinksCopy";
+} from "@t3tools/shared/promptLinksCopy";
 import { mFallback, type M } from "gt-i18n";
 import { sourceControlClients } from "./sourceControlClients.ts";
 import {

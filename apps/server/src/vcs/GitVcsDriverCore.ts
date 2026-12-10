@@ -42,16 +42,16 @@ import {
   trimAsciiWhitespace,
   type VcsCreateWorktreeInput,
   type VcsRef,
-} from "@ahrena/contracts";
-import { splitsSurrogatePair } from "@ahrena/shared/assistantCitations";
-import { createLegacyTextEncodingDetector } from "@ahrena/shared/filePreview";
-import { dedupeRemoteBranchesWithLocalMatches, foldRefSearchText } from "@ahrena/shared/git";
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import { compactTraceAttributes } from "@ahrena/shared/observability";
-import { decodeJsonResult } from "@ahrena/shared/schemaJson";
-import { resolveSpawnCommand, runsGitWithoutConsole } from "@ahrena/shared/shell";
-import { parseAhrenaProjectFile } from "@ahrena/shared/ahrenaProjectFile";
-import { resolveProjectFileBackedSetting } from "@ahrena/shared/projectSettings";
+} from "@t3tools/contracts";
+import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import { createLegacyTextEncodingDetector } from "@t3tools/shared/filePreview";
+import { dedupeRemoteBranchesWithLocalMatches, foldRefSearchText } from "@t3tools/shared/git";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { compactTraceAttributes } from "@t3tools/shared/observability";
+import { decodeJsonResult } from "@t3tools/shared/schemaJson";
+import { resolveSpawnCommand, runsGitWithoutConsole } from "@t3tools/shared/shell";
+import { parseAhrenaProjectFile } from "@t3tools/shared/ahrenaProjectFile";
+import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import { branchNameFromHeadRef } from "./gitRefs.ts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";

@@ -31,11 +31,11 @@ import {
   type UsageSummaryInput,
   type WorkflowRunsSnapshot,
   WS_METHODS,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   KEYBINDINGS_DEFAULTS_DIGEST,
   mergeWithDefaultKeybindings,
-} from "@ahrena/shared/keybindings";
+} from "@t3tools/shared/keybindings";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

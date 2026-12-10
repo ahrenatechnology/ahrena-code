@@ -1,5 +1,5 @@
-import type { ScopedThreadRef } from "@ahrena/contracts";
-import { buildNewThreadLink, type LinkedPrompt } from "@ahrena/shared/promptLinks";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { buildNewThreadLink, type LinkedPrompt } from "@t3tools/shared/promptLinks";
 import { msg } from "gt-i18n";
 
 import { m } from "../../i18n/messages.ts";

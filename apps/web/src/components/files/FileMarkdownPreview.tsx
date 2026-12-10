@@ -1,9 +1,9 @@
-import type { ScopedThreadRef } from "@ahrena/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
-import { resolvePathLinkTarget } from "@ahrena/shared/fileLinks";
-import { maskMarkdownFrontmatter } from "@ahrena/shared/markdownFrontmatter";
+import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 
 export function FileMarkdownPreview(props: {
   readonly cwd: string;

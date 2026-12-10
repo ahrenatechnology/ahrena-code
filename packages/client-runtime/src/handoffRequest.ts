@@ -4,7 +4,7 @@ import type {
   AuthMcpClientAccess,
   EnvironmentId,
   OrchestrationV2TurnItem,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 
 import type { LinkableMachine } from "./linkRequest.ts";
 

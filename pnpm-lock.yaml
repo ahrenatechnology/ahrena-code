@@ -509,19 +509,19 @@ importers:
 
   apps/desktop:
     dependencies:
-      '@ahrena/client-runtime':
+      '@t3tools/client-runtime':
         specifier: workspace:*
         version: link:../../packages/client-runtime
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@ahrena/ssh':
+      '@t3tools/ssh':
         specifier: workspace:*
         version: link:../../packages/ssh
-      '@ahrena/tailscale':
+      '@t3tools/tailscale':
         specifier: workspace:*
         version: link:../../packages/tailscale
       '@clerk/electron':
@@ -609,7 +609,7 @@ importers:
 
   apps/marketing:
     dependencies:
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       '@fontsource-variable/inter':
@@ -622,7 +622,7 @@ importers:
         specifier: 0.35.5
         version: 0.35.5(@types/node@24.12.4)
     devDependencies:
-      '@ahrena/docs':
+      '@t3tools/docs':
         specifier: workspace:*
         version: link:../docs
       '@astrojs/check':
@@ -637,25 +637,25 @@ importers:
 
   apps/mobile:
     dependencies:
-      '@ahrena/client-runtime':
+      '@t3tools/client-runtime':
         specifier: workspace:*
         version: link:../../packages/client-runtime
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@ahrena/mobile-highlights-native':
+      '@t3tools/mobile-highlights-native':
         specifier: file:./modules/ahrena-highlights
         version: file:apps/mobile/modules/ahrena-highlights(react-native-nitro-modules@0.37.2(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))
-      '@ahrena/mobile-review-diff-native':
+      '@t3tools/mobile-review-diff-native':
         specifier: file:./modules/t3-review-diff
         version: file:apps/mobile/modules/t3-review-diff
-      '@ahrena/mobile-source-text':
+      '@t3tools/mobile-source-text':
         specifier: file:./modules/t3-source-text
         version: file:apps/mobile/modules/t3-source-text(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
-      '@ahrena/mobile-terminal-native':
+      '@t3tools/mobile-terminal-native':
         specifier: file:./modules/ahrena-terminal
         version: file:apps/mobile/modules/ahrena-terminal
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       '@clerk/expo':
@@ -953,13 +953,13 @@ importers:
 
   apps/mobile-nitro:
     dependencies:
-      '@ahrena/client-runtime':
+      '@t3tools/client-runtime':
         specifier: workspace:*
         version: link:../../packages/client-runtime
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       '@effect/atom-react':
@@ -1113,67 +1113,67 @@ importers:
 
   apps/server:
     dependencies:
-      '@ahrena/issue-tracker-jira':
+      '@t3tools/issue-tracker-jira':
         specifier: workspace:*
         version: link:../../packages/issue-tracker-jira
-      '@ahrena/issue-tracker-linear':
+      '@t3tools/issue-tracker-linear':
         specifier: workspace:*
         version: link:../../packages/issue-tracker-linear
-      '@ahrena/provider-acp':
+      '@t3tools/provider-acp':
         specifier: workspace:*
         version: link:../../packages/provider-acp
-      '@ahrena/provider-acp-registry':
+      '@t3tools/provider-acp-registry':
         specifier: workspace:*
         version: link:../../packages/provider-acp-registry
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../../packages/provider-core
-      '@ahrena/provider-cursor':
+      '@t3tools/provider-cursor':
         specifier: workspace:*
         version: link:../../packages/provider-cursor
-      '@ahrena/provider-fx':
+      '@t3tools/provider-fx':
         specifier: workspace:*
         version: link:../../packages/provider-fx
-      '@ahrena/provider-kiro':
+      '@t3tools/provider-kiro':
         specifier: workspace:*
         version: link:../../packages/provider-kiro
-      '@ahrena/provider-muse':
+      '@t3tools/provider-muse':
         specifier: workspace:*
         version: link:../../packages/provider-muse
-      '@ahrena/provider-opencode':
+      '@t3tools/provider-opencode':
         specifier: workspace:*
         version: link:../../packages/provider-opencode
-      '@ahrena/provider-pi':
+      '@t3tools/provider-pi':
         specifier: workspace:*
         version: link:../../packages/provider-pi
-      '@ahrena/source-control-azure-devops':
+      '@t3tools/source-control-azure-devops':
         specifier: workspace:*
         version: link:../../packages/source-control-azure-devops
-      '@ahrena/source-control-bitbucket':
+      '@t3tools/source-control-bitbucket':
         specifier: workspace:*
         version: link:../../packages/source-control-bitbucket
-      '@ahrena/source-control-core':
+      '@t3tools/source-control-core':
         specifier: workspace:*
         version: link:../../packages/source-control-core
-      '@ahrena/source-control-cursor-origin':
+      '@t3tools/source-control-cursor-origin':
         specifier: workspace:*
         version: link:../../packages/source-control-cursor-origin
-      '@ahrena/source-control-definitions':
+      '@t3tools/source-control-definitions':
         specifier: workspace:*
         version: link:../../packages/source-control-definitions
-      '@ahrena/source-control-forgejo':
+      '@t3tools/source-control-forgejo':
         specifier: workspace:*
         version: link:../../packages/source-control-forgejo
-      '@ahrena/source-control-gitcafe':
+      '@t3tools/source-control-gitcafe':
         specifier: workspace:*
         version: link:../../packages/source-control-gitcafe
-      '@ahrena/source-control-github':
+      '@t3tools/source-control-github':
         specifier: workspace:*
         version: link:../../packages/source-control-github
-      '@ahrena/source-control-gitlab':
+      '@t3tools/source-control-gitlab':
         specifier: workspace:*
         version: link:../../packages/source-control-gitlab
-      '@ahrena/source-control-tanstack-source':
+      '@t3tools/source-control-tanstack-source':
         specifier: workspace:*
         version: link:../../packages/source-control-tanstack-source
       '@anthropic-ai/claude-agent-sdk':
@@ -1264,37 +1264,37 @@ importers:
         specifier: ^4.6.5
         version: 4.6.7
     devDependencies:
-      '@ahrena/audio-cpp':
+      '@t3tools/audio-cpp':
         specifier: workspace:*
         version: link:../../packages/audio-cpp
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@ahrena/provider-testing':
+      '@t3tools/provider-testing':
         specifier: workspace:*
         version: link:../../packages/provider-testing
-      '@ahrena/secret-provider-core':
+      '@t3tools/secret-provider-core':
         specifier: workspace:*
         version: link:../../packages/secret-provider-core
-      '@ahrena/secret-provider-definitions':
+      '@t3tools/secret-provider-definitions':
         specifier: workspace:*
         version: link:../../packages/secret-provider-definitions
-      '@ahrena/secret-provider-onepassword':
+      '@t3tools/secret-provider-onepassword':
         specifier: workspace:*
         version: link:../../packages/secret-provider-onepassword
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@ahrena/source-control-testing':
+      '@t3tools/source-control-testing':
         specifier: workspace:*
         version: link:../../packages/source-control-testing
-      '@ahrena/ssh':
+      '@t3tools/ssh':
         specifier: workspace:*
         version: link:../../packages/ssh
-      '@ahrena/tailscale':
+      '@t3tools/tailscale':
         specifier: workspace:*
         version: link:../../packages/tailscale
-      '@ahrena/web':
+      '@t3tools/web':
         specifier: workspace:*
         version: link:../web
       '@effect/graphql-generator':
@@ -1333,22 +1333,22 @@ importers:
 
   apps/web:
     dependencies:
-      '@ahrena/client-runtime':
+      '@t3tools/client-runtime':
         specifier: workspace:*
         version: link:../../packages/client-runtime
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../../packages/provider-core
-      '@ahrena/secret-provider-definitions':
+      '@t3tools/secret-provider-definitions':
         specifier: workspace:*
         version: link:../../packages/secret-provider-definitions
-      '@ahrena/secret-provider-onepassword':
+      '@t3tools/secret-provider-onepassword':
         specifier: workspace:*
         version: link:../../packages/secret-provider-onepassword
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       '@base-ui/react':
@@ -1634,13 +1634,13 @@ importers:
 
   evals:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../packages/contracts
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../packages/provider-core
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../packages/shared
       '@effect/platform-node':
@@ -1662,13 +1662,13 @@ importers:
 
   infra/relay:
     dependencies:
-      '@ahrena/client-runtime':
+      '@t3tools/client-runtime':
         specifier: workspace:*
         version: link:../../packages/client-runtime
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       '@alchemy.run/axiom':
@@ -1806,46 +1806,46 @@ importers:
 
   packages/client-runtime:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/issue-tracker-linear':
+      '@t3tools/issue-tracker-linear':
         specifier: workspace:*
         version: link:../issue-tracker-linear
-      '@ahrena/provider-acp-registry':
+      '@t3tools/provider-acp-registry':
         specifier: workspace:*
         version: link:../provider-acp-registry
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@ahrena/provider-cursor':
+      '@t3tools/provider-cursor':
         specifier: workspace:*
         version: link:../provider-cursor
-      '@ahrena/provider-fx':
+      '@t3tools/provider-fx':
         specifier: workspace:*
         version: link:../provider-fx
-      '@ahrena/provider-kiro':
+      '@t3tools/provider-kiro':
         specifier: workspace:*
         version: link:../provider-kiro
-      '@ahrena/provider-muse':
+      '@t3tools/provider-muse':
         specifier: workspace:*
         version: link:../provider-muse
-      '@ahrena/provider-opencode':
+      '@t3tools/provider-opencode':
         specifier: workspace:*
         version: link:../provider-opencode
-      '@ahrena/provider-pi':
+      '@t3tools/provider-pi':
         specifier: workspace:*
         version: link:../provider-pi
-      '@ahrena/secret-provider-definitions':
+      '@t3tools/secret-provider-definitions':
         specifier: workspace:*
         version: link:../secret-provider-definitions
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
-      '@ahrena/source-control-core':
+      '@t3tools/source-control-core':
         specifier: workspace:*
         version: link:../source-control-core
-      '@ahrena/source-control-definitions':
+      '@t3tools/source-control-definitions':
         specifier: workspace:*
         version: link:../source-control-definitions
       '@pierre/diffs':
@@ -1954,10 +1954,10 @@ importers:
 
   packages/issue-tracker-jira:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/source-control-core':
+      '@t3tools/source-control-core':
         specifier: workspace:*
         version: link:../source-control-core
       effect:
@@ -1985,13 +1985,13 @@ importers:
 
   packages/issue-tracker-linear:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
-      '@ahrena/source-control-core':
+      '@t3tools/source-control-core':
         specifier: workspace:*
         version: link:../source-control-core
       effect:
@@ -2013,13 +2013,13 @@ importers:
 
   packages/provider-acp:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
       diff:
@@ -2047,16 +2047,16 @@ importers:
 
   packages/provider-acp-registry:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/provider-acp':
+      '@t3tools/provider-acp':
         specifier: workspace:*
         version: link:../provider-acp
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
       '@noble/hashes':
@@ -2066,7 +2066,7 @@ importers:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
     devDependencies:
-      '@ahrena/provider-testing':
+      '@t3tools/provider-testing':
         specifier: workspace:*
         version: link:../provider-testing
       '@effect/platform-node':
@@ -2087,10 +2087,10 @@ importers:
 
   packages/provider-core:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
       effect:
@@ -2112,13 +2112,13 @@ importers:
 
   packages/provider-cursor:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
       '@cursor/sdk':
@@ -2134,7 +2134,7 @@ importers:
         specifier: ^2.9.0
         version: 2.9.0
     devDependencies:
-      '@ahrena/provider-testing':
+      '@t3tools/provider-testing':
         specifier: workspace:*
         version: link:../provider-testing
       '@effect/platform-node':
@@ -2152,16 +2152,16 @@ importers:
 
   packages/provider-fx:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/provider-acp':
+      '@t3tools/provider-acp':
         specifier: workspace:*
         version: link:../provider-acp
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
       effect:
@@ -2186,16 +2186,16 @@ importers:
 
   packages/provider-kiro:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/provider-acp':
+      '@t3tools/provider-acp':
         specifier: workspace:*
         version: link:../provider-acp
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
       effect:
@@ -2217,13 +2217,13 @@ importers:
 
   packages/provider-muse:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
       '@muse-code/sdk':
@@ -2233,7 +2233,7 @@ importers:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
     devDependencies:
-      '@ahrena/provider-testing':
+      '@t3tools/provider-testing':
         specifier: workspace:*
         version: link:../provider-testing
       '@effect/platform-node':
@@ -2251,13 +2251,13 @@ importers:
 
   packages/provider-opencode:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
       '@opencode-ai/sdk':
@@ -2276,7 +2276,7 @@ importers:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
     devDependencies:
-      '@ahrena/provider-testing':
+      '@t3tools/provider-testing':
         specifier: workspace:*
         version: link:../provider-testing
       '@effect/platform-node':
@@ -2294,20 +2294,20 @@ importers:
 
   packages/provider-pi:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
       effect:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
     devDependencies:
-      '@ahrena/provider-testing':
+      '@t3tools/provider-testing':
         specifier: workspace:*
         version: link:../provider-testing
       '@effect/platform-node':
@@ -2325,13 +2325,13 @@ importers:
 
   packages/provider-testing:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
       '@effect/platform-node':
@@ -2353,7 +2353,7 @@ importers:
 
   packages/secret-provider-core:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
       effect:
@@ -2375,25 +2375,25 @@ importers:
 
   packages/secret-provider-definitions:
     dependencies:
-      '@ahrena/secret-provider-core':
+      '@t3tools/secret-provider-core':
         specifier: workspace:*
         version: link:../secret-provider-core
-      '@ahrena/secret-provider-onepassword':
+      '@t3tools/secret-provider-onepassword':
         specifier: workspace:*
         version: link:../secret-provider-onepassword
 
   packages/secret-provider-onepassword:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@ahrena/secret-provider-core':
+      '@t3tools/secret-provider-core':
         specifier: workspace:*
         version: link:../secret-provider-core
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
       effect:
@@ -2415,7 +2415,7 @@ importers:
 
   packages/shared:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
       '@noble/curves':
@@ -2518,13 +2518,13 @@ importers:
 
   packages/source-control-azure-devops:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
-      '@ahrena/source-control-core':
+      '@t3tools/source-control-core':
         specifier: workspace:*
         version: link:../source-control-core
       diff:
@@ -2534,7 +2534,7 @@ importers:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
     devDependencies:
-      '@ahrena/source-control-testing':
+      '@t3tools/source-control-testing':
         specifier: workspace:*
         version: link:../source-control-testing
       '@effect/platform-node':
@@ -2552,23 +2552,23 @@ importers:
 
   packages/source-control-bitbucket:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
-      '@ahrena/source-control-core':
+      '@t3tools/source-control-core':
         specifier: workspace:*
         version: link:../source-control-core
       effect:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
     devDependencies:
-      '@ahrena/source-control-testing':
+      '@t3tools/source-control-testing':
         specifier: workspace:*
         version: link:../source-control-testing
       '@effect/platform-node':
@@ -2586,10 +2586,10 @@ importers:
 
   packages/source-control-core:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
       effect:
@@ -2608,16 +2608,16 @@ importers:
 
   packages/source-control-cursor-origin:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
-      '@ahrena/source-control-core':
+      '@t3tools/source-control-core':
         specifier: workspace:*
         version: link:../source-control-core
       '@effect/platform-node':
@@ -2639,53 +2639,53 @@ importers:
 
   packages/source-control-definitions:
     dependencies:
-      '@ahrena/source-control-azure-devops':
+      '@t3tools/source-control-azure-devops':
         specifier: workspace:*
         version: link:../source-control-azure-devops
-      '@ahrena/source-control-bitbucket':
+      '@t3tools/source-control-bitbucket':
         specifier: workspace:*
         version: link:../source-control-bitbucket
-      '@ahrena/source-control-core':
+      '@t3tools/source-control-core':
         specifier: workspace:*
         version: link:../source-control-core
-      '@ahrena/source-control-cursor-origin':
+      '@t3tools/source-control-cursor-origin':
         specifier: workspace:*
         version: link:../source-control-cursor-origin
-      '@ahrena/source-control-forgejo':
+      '@t3tools/source-control-forgejo':
         specifier: workspace:*
         version: link:../source-control-forgejo
-      '@ahrena/source-control-gitcafe':
+      '@t3tools/source-control-gitcafe':
         specifier: workspace:*
         version: link:../source-control-gitcafe
-      '@ahrena/source-control-github':
+      '@t3tools/source-control-github':
         specifier: workspace:*
         version: link:../source-control-github
-      '@ahrena/source-control-gitlab':
+      '@t3tools/source-control-gitlab':
         specifier: workspace:*
         version: link:../source-control-gitlab
-      '@ahrena/source-control-tanstack-source':
+      '@t3tools/source-control-tanstack-source':
         specifier: workspace:*
         version: link:../source-control-tanstack-source
 
   packages/source-control-forgejo:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
-      '@ahrena/source-control-core':
+      '@t3tools/source-control-core':
         specifier: workspace:*
         version: link:../source-control-core
       effect:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
     devDependencies:
-      '@ahrena/source-control-testing':
+      '@t3tools/source-control-testing':
         specifier: workspace:*
         version: link:../source-control-testing
       '@effect/platform-node':
@@ -2703,23 +2703,23 @@ importers:
 
   packages/source-control-gitcafe:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
-      '@ahrena/source-control-core':
+      '@t3tools/source-control-core':
         specifier: workspace:*
         version: link:../source-control-core
       effect:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
     devDependencies:
-      '@ahrena/source-control-testing':
+      '@t3tools/source-control-testing':
         specifier: workspace:*
         version: link:../source-control-testing
       '@effect/vitest':
@@ -2734,16 +2734,16 @@ importers:
 
   packages/source-control-github:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/provider-core':
+      '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
-      '@ahrena/source-control-core':
+      '@t3tools/source-control-core':
         specifier: workspace:*
         version: link:../source-control-core
       '@effect/platform-node':
@@ -2756,7 +2756,7 @@ importers:
         specifier: ^2.9.0
         version: 2.9.0
     devDependencies:
-      '@ahrena/source-control-testing':
+      '@t3tools/source-control-testing':
         specifier: workspace:*
         version: link:../source-control-testing
       '@effect/graphql-generator':
@@ -2774,20 +2774,20 @@ importers:
 
   packages/source-control-gitlab:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
-      '@ahrena/source-control-core':
+      '@t3tools/source-control-core':
         specifier: workspace:*
         version: link:../source-control-core
       effect:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
     devDependencies:
-      '@ahrena/source-control-testing':
+      '@t3tools/source-control-testing':
         specifier: workspace:*
         version: link:../source-control-testing
       '@effect/platform-node':
@@ -2805,20 +2805,20 @@ importers:
 
   packages/source-control-tanstack-source:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
-      '@ahrena/source-control-core':
+      '@t3tools/source-control-core':
         specifier: workspace:*
         version: link:../source-control-core
       effect:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
     devDependencies:
-      '@ahrena/source-control-testing':
+      '@t3tools/source-control-testing':
         specifier: workspace:*
         version: link:../source-control-testing
       '@effect/vitest':
@@ -2833,13 +2833,13 @@ importers:
 
   packages/source-control-testing:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
-      '@ahrena/source-control-core':
+      '@t3tools/source-control-core':
         specifier: workspace:*
         version: link:../source-control-core
       '@effect/platform-node':
@@ -2855,10 +2855,10 @@ importers:
 
   packages/ssh:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
       effect:
@@ -2880,10 +2880,10 @@ importers:
 
   packages/tailscale:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared
       effect:
@@ -2902,16 +2902,16 @@ importers:
 
   scripts:
     dependencies:
-      '@ahrena/contracts':
+      '@t3tools/contracts':
         specifier: workspace:*
         version: link:../packages/contracts
-      '@ahrena/provider-testing':
+      '@t3tools/provider-testing':
         specifier: workspace:*
         version: link:../packages/provider-testing
-      '@ahrena/shared':
+      '@t3tools/shared':
         specifier: workspace:*
         version: link:../packages/shared
-      '@ahrena/tailscale':
+      '@t3tools/tailscale':
         specifier: workspace:*
         version: link:../packages/tailscale
       '@e2e-dev/mobile':
@@ -2984,21 +2984,21 @@ packages:
       typescript:
         optional: true
 
-  '@ahrena/mobile-highlights-native@file:apps/mobile/modules/ahrena-highlights':
+  '@t3tools/mobile-highlights-native@file:apps/mobile/modules/ahrena-highlights':
     resolution: {directory: apps/mobile/modules/ahrena-highlights, type: directory}
     peerDependencies:
       react-native-nitro-modules: '*'
 
-  '@ahrena/mobile-review-diff-native@file:apps/mobile/modules/t3-review-diff':
+  '@t3tools/mobile-review-diff-native@file:apps/mobile/modules/t3-review-diff':
     resolution: {directory: apps/mobile/modules/t3-review-diff, type: directory}
 
-  '@ahrena/mobile-source-text@file:apps/mobile/modules/t3-source-text':
+  '@t3tools/mobile-source-text@file:apps/mobile/modules/t3-source-text':
     resolution: {directory: apps/mobile/modules/t3-source-text, type: directory}
     peerDependencies:
       react: '*'
       react-native: '*'
 
-  '@ahrena/mobile-terminal-native@file:apps/mobile/modules/ahrena-terminal':
+  '@t3tools/mobile-terminal-native@file:apps/mobile/modules/ahrena-terminal':
     resolution: {directory: apps/mobile/modules/ahrena-terminal, type: directory}
 
   '@ai-sdk/gateway@4.0.160':
@@ -15030,18 +15030,18 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.3
 
-  '@ahrena/mobile-highlights-native@file:apps/mobile/modules/ahrena-highlights(react-native-nitro-modules@0.37.2(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))':
+  '@t3tools/mobile-highlights-native@file:apps/mobile/modules/ahrena-highlights(react-native-nitro-modules@0.37.2(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))':
     dependencies:
       react-native-nitro-modules: 0.37.2(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
 
-  '@ahrena/mobile-review-diff-native@file:apps/mobile/modules/t3-review-diff': {}
+  '@t3tools/mobile-review-diff-native@file:apps/mobile/modules/t3-review-diff': {}
 
-  '@ahrena/mobile-source-text@file:apps/mobile/modules/t3-source-text(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)':
+  '@t3tools/mobile-source-text@file:apps/mobile/modules/t3-source-text(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)':
     dependencies:
       react: 19.3.0
       react-native: 0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)
 
-  '@ahrena/mobile-terminal-native@file:apps/mobile/modules/ahrena-terminal': {}
+  '@t3tools/mobile-terminal-native@file:apps/mobile/modules/ahrena-terminal': {}
 
   '@ai-sdk/gateway@4.0.160(zod@4.6.7)':
     dependencies:

@@ -1,5 +1,5 @@
 {
-  "name": "@ahrena/secret-provider-definitions",
+  "name": "@t3tools/secret-provider-definitions",
   "private": true,
   "type": "module",
   "exports": {
@@ -12,7 +12,7 @@
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
-    "@ahrena/secret-provider-core": "workspace:*",
-    "@ahrena/secret-provider-onepassword": "workspace:*"
+    "@t3tools/secret-provider-core": "workspace:*",
+    "@t3tools/secret-provider-onepassword": "workspace:*"
   }
 }

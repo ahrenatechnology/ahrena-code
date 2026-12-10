@@ -5,10 +5,10 @@ import * as Scope from "effect/Scope";
 import { HttpClient } from "effect/http";
 import { OtlpExporter, OtlpSerialization } from "effect/observability";
 
-import { settleAsyncResult, squashAtomCommandFailure } from "@ahrena/client-runtime/state/runtime";
-import { safeErrorLogAttributes } from "@ahrena/client-runtime/errors";
+import { settleAsyncResult, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary";
-import { releaseChannelOf, releaseResourceAttributes } from "@ahrena/shared/releaseResource";
+import { releaseChannelOf, releaseResourceAttributes } from "@t3tools/shared/releaseResource";
 import { browserTraceUploadAtom } from "../state/browserTraceUpload";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { makeBrowserTraceExporter } from "./browserTraceExporter";

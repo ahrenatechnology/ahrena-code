@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
-} from "@ahrena/client-runtime/state/shell";
+} from "@t3tools/client-runtime/state/shell";
 import {
   buildThreadListV2Items,
   buildThreadListV2ListItems,
@@ -14,8 +14,8 @@ import {
   type ProjectFolderDot,
   type ThreadListV2ProjectFolders,
   type ThreadListV2ThreadListItem,
-} from "@ahrena/client-runtime/state/thread-list";
-import { computeThreadMoveAvailability } from "@ahrena/client-runtime/state/thread-order";
+} from "@t3tools/client-runtime/state/thread-list";
+import { computeThreadMoveAvailability } from "@t3tools/client-runtime/state/thread-order";
 import {
   areAllVisibleThreadsSelected,
   beginThreadSelectionDelete,
@@ -29,7 +29,7 @@ import {
   toggleSelectAllThreads,
   toggleThreadSelection,
   type ThreadSelectionState,
-} from "@ahrena/client-runtime/state/thread-selection";
+} from "@t3tools/client-runtime/state/thread-selection";
 import {
   filterSearchableThreads,
   groupProjectIdsByEnvironment,
@@ -38,11 +38,11 @@ import {
   threadSearchSubject,
   type EnvironmentThreadSearchMatch,
   type ShownOrder,
-} from "@ahrena/client-runtime/state/thread-search";
+} from "@t3tools/client-runtime/state/thread-search";
 import {
   deriveHomeEmptyState,
   workspaceConnectionStatusPresentation,
-} from "@ahrena/client-runtime/state/workspace";
+} from "@t3tools/client-runtime/state/workspace";
 import {
   buildBoringProjectFolderScopes,
   buildHomeProjectScopes,
@@ -52,21 +52,21 @@ import {
   sortHomeProjectScopes,
   toProjectFolderGroups,
   type HomeProjectScope,
-} from "@ahrena/client-runtime/state/home-project-scopes";
-import { pickableProjectGroups } from "@ahrena/client-runtime/state/project-grouping";
-import { createThreadRowProviderInstanceResolver } from "@ahrena/client-runtime/state/thread-provider-instance";
+} from "@t3tools/client-runtime/state/home-project-scopes";
+import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
+import { createThreadRowProviderInstanceResolver } from "@t3tools/client-runtime/state/thread-provider-instance";
 import {
   MOBILE_DEFAULT_STORED_LAYOUT,
   resolveSidebarRowLayout,
   withoutSidebarRowItem,
-} from "@ahrena/client-runtime/thread-row-layout";
+} from "@t3tools/client-runtime/thread-row-layout";
 import {
   type EnvironmentId,
   type EnvironmentMachineKind,
   type ProjectId,
   THREAD_JUMP_KEYBINDING_COMMANDS,
-} from "@ahrena/contracts";
-import { foldSearchQuery, rankMessageMatches } from "@ahrena/shared/paletteSearch";
+} from "@t3tools/contracts";
+import { foldSearchQuery, rankMessageMatches } from "@t3tools/shared/paletteSearch";
 import { msg } from "gt-i18n";
 import {
   useCallback,

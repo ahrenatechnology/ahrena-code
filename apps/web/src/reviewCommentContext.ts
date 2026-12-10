@@ -1,11 +1,11 @@
 import type { FileDiffMetadata, SelectedLineRange, SelectionSide } from "@pierre/diffs";
-import { PullRequestContextMetadata, type PullRequestReviewPosition } from "@ahrena/contracts";
+import { PullRequestContextMetadata, type PullRequestReviewPosition } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import {
   type DiffExcerptLine,
   diffChangeMarker,
   formatDiffExcerpt,
-} from "@ahrena/shared/diffExcerpt";
+} from "@t3tools/shared/diffExcerpt";
 
 import { isLineInFileDiff } from "./components/pullRequest/pullRequestDiff.logic";
 

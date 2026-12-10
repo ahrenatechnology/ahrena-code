@@ -9,7 +9,7 @@ import * as NodeWorkerThreads from "node:worker_threads";
 import * as NodeURL from "node:url";
 
 import { profileStartupModules } from "./profile-startup-modules.mjs";
-import { brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
+import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 
 const directory = brandEnvironmentValue(process.env, "AHRENA_CODE_STARTUP_PROFILE_DIR");
 const isLauncher = process.argv[1] === NodeURL.fileURLToPath(import.meta.url);

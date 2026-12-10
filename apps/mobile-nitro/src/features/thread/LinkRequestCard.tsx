@@ -11,18 +11,18 @@ import {
   type LinkRequestItem,
   linkRequestTarget,
   rankMachinesByHint,
-} from "@ahrena/client-runtime/link-request";
+} from "@t3tools/client-runtime/link-request";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
+} from "@t3tools/client-runtime/state/runtime";
 import {
   AuthAccessWriteScope,
   type AuthMcpClientAccess,
   type EnvironmentId,
   type OrchestrationV2ProjectedTurnItem,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { AhrenaUIKit } from "app-ahrenauikit";
 import { msg } from "gt-i18n";
 import * as Option from "effect/Option";

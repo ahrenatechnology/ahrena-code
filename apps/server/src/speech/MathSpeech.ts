@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Speech Rule Engine is required from disk, beside its rule files.
 import * as NodeModule from "node:module";
-import type { SpeechMathRequest } from "@ahrena/contracts";
-import { speakTex } from "@ahrena/shared/read-aloud";
+import type { SpeechMathRequest } from "@t3tools/contracts";
+import { speakTex } from "@t3tools/shared/read-aloud";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

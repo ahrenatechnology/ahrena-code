@@ -5,7 +5,7 @@ import type {
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
   ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 
 type NotificationOutcome = OrchestrationV2Notification["outcome"];
 

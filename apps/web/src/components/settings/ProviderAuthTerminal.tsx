@@ -1,4 +1,4 @@
-import type { ProviderAuthResponse } from "@ahrena/contracts";
+import type { ProviderAuthResponse } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import { GhosttyTerminalSurface } from "../../terminal/ghostty/surface";

@@ -22,7 +22,7 @@ import {
   WS_METHODS,
   type AuthSessionState,
   type PeerLinkSummary,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -1,8 +1,8 @@
-import { EnvironmentId, MessageId, ThreadId } from "@ahrena/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,
-} from "@ahrena/shared/assistantCitations";
+} from "@t3tools/shared/assistantCitations";
 import { createRef, useState } from "react";
 import { expect, it } from "vite-plus/test";
 

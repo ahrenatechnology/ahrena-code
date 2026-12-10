@@ -1,6 +1,6 @@
-import { OrchestratorMcpFailure } from "@ahrena/contracts";
-import { THEME_GUIDE } from "@ahrena/shared/themeCss";
-import { MOBILE_THEME_IDS } from "@ahrena/shared/themePalettes";
+import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { THEME_GUIDE } from "@t3tools/shared/themeCss";
+import { MOBILE_THEME_IDS } from "@t3tools/shared/themePalettes";
 import * as Effect from "effect/Effect";
 import * as Struct from "effect/Struct";
 import * as EnvironmentTheme from "../../../environmentTheme.ts";

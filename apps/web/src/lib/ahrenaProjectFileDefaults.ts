@@ -3,9 +3,9 @@ import {
   type EnvironmentId,
   type ProjectReadFileResult,
   type AhrenaProjectFile,
-} from "@ahrena/contracts";
-import { parseAhrenaProjectFile } from "@ahrena/shared/ahrenaProjectFile";
-import { executeAtomQuery } from "@ahrena/client-runtime/state/runtime";
+} from "@t3tools/contracts";
+import { parseAhrenaProjectFile } from "@t3tools/shared/ahrenaProjectFile";
+import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 

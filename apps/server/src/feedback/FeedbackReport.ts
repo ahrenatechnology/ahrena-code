@@ -1,5 +1,5 @@
-import { AgentFeedbackKind, AgentFeedbackTrace } from "@ahrena/contracts";
-import { resolveAhrenaMcpToolId } from "@ahrena/shared/ahrenaMcpToolPresentation";
+import { AgentFeedbackKind, AgentFeedbackTrace } from "@t3tools/contracts";
+import { resolveAhrenaMcpToolId } from "@t3tools/shared/ahrenaMcpToolPresentation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";

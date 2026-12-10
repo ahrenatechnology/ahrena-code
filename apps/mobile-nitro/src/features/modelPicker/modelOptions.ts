@@ -1,5 +1,5 @@
-import { resolveModelShortName } from "@ahrena/client-runtime/provider-clients";
-import { resolveProviderInstanceDisplayName } from "@ahrena/client-runtime/state/provider-instance-display";
+import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   isManagedDriverAllowed,
   isProviderDriverKind,
@@ -10,8 +10,8 @@ import {
   type ProviderOptionSelection,
   type RuntimeMode,
   type ServerConfig,
-} from "@ahrena/contracts";
-import { getProviderOptionDescriptors } from "@ahrena/shared/model";
+} from "@t3tools/contracts";
+import { getProviderOptionDescriptors } from "@t3tools/shared/model";
 
 export type ModelOption = {
   readonly key: string;

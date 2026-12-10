@@ -1,17 +1,17 @@
-import type { ManagedPolicySummary } from "@ahrena/contracts";
-import * as HostProcess from "@ahrena/shared/HostProcess";
+import type { ManagedPolicySummary } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   nodeProcessRuntimeAttributes,
   processServiceInstanceId,
-} from "@ahrena/shared/observability";
-import { isRelayTracingEnabled } from "@ahrena/shared/otelEnvironment";
-import * as RelayTracing from "@ahrena/shared/relayTracing";
+} from "@t3tools/shared/observability";
+import { isRelayTracingEnabled } from "@t3tools/shared/otelEnvironment";
+import * as RelayTracing from "@t3tools/shared/relayTracing";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { resolveRelayClientTracingConfig } from "./publicConfig.ts";
-import { brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
+import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 
 const relayClientTracingConfig = resolveRelayClientTracingConfig();
 

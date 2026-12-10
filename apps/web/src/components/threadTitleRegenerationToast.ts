@@ -1,10 +1,10 @@
-import { thrownErrorMessage } from "@ahrena/client-runtime/errors";
-import type { ThreadTitleRegenerationOutcome } from "@ahrena/contracts";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import type { ThreadTitleRegenerationOutcome } from "@t3tools/contracts";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
+} from "@t3tools/client-runtime/state/runtime";
 import { msg, plural, part } from "gt-react";
 
 import { m } from "../i18n/messages";

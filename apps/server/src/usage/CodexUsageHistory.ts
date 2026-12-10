@@ -1,6 +1,6 @@
-import { ModelSelection } from "@ahrena/contracts";
-import type { UsageSpeed } from "@ahrena/provider-core/server/usage";
-import * as NodeSqliteClient from "@ahrena/shared/nodeSqliteClient";
+import { ModelSelection } from "@t3tools/contracts";
+import type { UsageSpeed } from "@t3tools/provider-core/server/usage";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

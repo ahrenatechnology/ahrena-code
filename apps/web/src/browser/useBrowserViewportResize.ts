@@ -1,4 +1,4 @@
-import type { PreviewViewportSetting, PreviewViewportSize } from "@ahrena/contracts";
+import type { PreviewViewportSetting, PreviewViewportSize } from "@t3tools/contracts";
 import {
   useEffect,
   useRef,

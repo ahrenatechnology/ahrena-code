@@ -1,4 +1,4 @@
-import { epubPreviewUrl } from "@ahrena/shared/filePreview";
+import { epubPreviewUrl } from "@t3tools/shared/filePreview";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

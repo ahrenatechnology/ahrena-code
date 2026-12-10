@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The SDK must load from disk beside its Webpack chunks.
 import * as NodeModule from "node:module";
-import { brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
+import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 
 // createRequire preserves adjacent Webpack chunks and native modules in bundled/SEA builds.
 const requireCursorSdk = NodeModule.createRequire(import.meta.url);
@@ -29,7 +29,7 @@ export function loadCursorSqlite(): typeof import("@cursor/sdk/sqlite") {
 
 export type CursorSdkErrorKind = "AuthenticationError" | "ConfigurationError" | "CursorSdkError";
 
-const CURSOR_SDK_ERROR_KIND = Symbol.for("@ahrena/provider-cursor/sdkErrorKind");
+const CURSOR_SDK_ERROR_KIND = Symbol.for("@t3tools/provider-cursor/sdkErrorKind");
 
 export function tagCursorSdkError(error: Error, kind: CursorSdkErrorKind): Error {
   Reflect.set(error, CURSOR_SDK_ERROR_KIND, kind);

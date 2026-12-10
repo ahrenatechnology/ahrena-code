@@ -1,4 +1,4 @@
-import { withBrandEnvironmentAliases } from "@ahrena/shared/brandEnvironment";
+import { withBrandEnvironmentAliases } from "@t3tools/shared/brandEnvironment";
 import * as Brand from "effect/Brand";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -27,14 +27,14 @@ import {
   DesktopTelemetryControlMessage,
   type DesktopTelemetryControlMessage as DesktopTelemetryControlMessageValue,
   type DatabaseMigrationProgress,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   databaseMigrationProgress,
   isRunningDatabaseMigrations,
-} from "@ahrena/shared/databaseMigrationLog";
-import * as NetService from "@ahrena/shared/Net";
-import { waitForHttpReady as waitForHttpReadyShared } from "@ahrena/shared/httpReadiness";
-import { manageTailscaleServe } from "@ahrena/tailscale";
+} from "@t3tools/shared/databaseMigrationLog";
+import * as NetService from "@t3tools/shared/Net";
+import { waitForHttpReady as waitForHttpReadyShared } from "@t3tools/shared/httpReadiness";
+import { manageTailscaleServe } from "@t3tools/tailscale";
 
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";

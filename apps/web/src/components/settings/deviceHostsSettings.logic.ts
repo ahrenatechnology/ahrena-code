@@ -1,4 +1,4 @@
-import type { EnvironmentId, SshDeviceHostConfig } from "@ahrena/contracts";
+import type { EnvironmentId, SshDeviceHostConfig } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { m } from "../../i18n/messages";

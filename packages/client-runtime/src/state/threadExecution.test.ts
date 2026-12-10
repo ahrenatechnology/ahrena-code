@@ -11,9 +11,9 @@ import {
   RuntimeRequestId,
   type OrchestrationV2RunStatus,
   type OrchestrationV2RuntimeRequest,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { usageLimitBlockedRun } from "@ahrena/shared/orchestrationV2ThreadError";
+import { usageLimitBlockedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import { describe, expect, it } from "vite-plus/test";
 
 import { v2Projection } from "./orchestrationV2TestFixtures.ts";

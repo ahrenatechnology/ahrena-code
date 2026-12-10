@@ -1,8 +1,8 @@
-import { PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES } from "@ahrena/client-runtime/text-paste";
-import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@ahrena/contracts";
-import { collectComposerInlineTokens } from "@ahrena/shared/composerInlineTokens";
-import { markdownMathRanges } from "@ahrena/shared/markdownMath";
-import { fileDisplayName } from "@ahrena/shared/path";
+import { PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES } from "@t3tools/client-runtime/text-paste";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts";
+import { collectComposerInlineTokens } from "@t3tools/shared/composerInlineTokens";
+import { markdownMathRanges } from "@t3tools/shared/markdownMath";
+import { fileDisplayName } from "@t3tools/shared/path";
 import { composerContextEditorTokens, composerSkillLabels } from "../lib/composerContext";
 import { DEFAULT_COMPOSER_ENTER_BEHAVIOR } from "../lib/composerEnterBehavior";
 import { useComposerModelTokens } from "./useComposerModelTokens";

@@ -9,18 +9,18 @@ import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   COMPOSER_CONTEXT_MAX_RECORDS,
   type EnvironmentId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   decodeComposerContextClipboardHtml,
   decodeComposerContextFragment,
   encodeComposerContextFragment,
-} from "@ahrena/shared/composerContextClipboard";
+} from "@t3tools/shared/composerContextClipboard";
 import {
   threadContextsOutsideEnvironment,
   threadLinkContextReferences,
-} from "@ahrena/shared/composerContextReferences";
-import { executeAtomQuery, squashAtomCommandFailure } from "@ahrena/client-runtime/state/runtime";
-import { resolveAssetUrl } from "@ahrena/client-runtime/state/assets";
+} from "@t3tools/shared/composerContextReferences";
+import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import * as Option from "effect/Option";
 import { appAtomRegistry } from "../state/atom-registry";
 import { assetEnvironment } from "../state/assets";

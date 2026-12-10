@@ -3,8 +3,8 @@ import {
   type PendingUserInputDraftAnswer,
   setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,
-} from "@ahrena/client-runtime/state/pending-user-input";
-import { runAtomCommand } from "@ahrena/client-runtime/state/runtime";
+} from "@t3tools/client-runtime/state/pending-user-input";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   declinePendingApprovals,
   onThreadRequestsResolved,
@@ -15,13 +15,13 @@ import {
   type ThreadPendingUserInput,
   type ThreadUserInputQuestion,
   userInputDraftKey,
-} from "@ahrena/client-runtime/state/thread-requests";
+} from "@t3tools/client-runtime/state/thread-requests";
 import type {
   EnvironmentId,
   ProviderApprovalDecision,
   RuntimeRequestId,
   ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "./registry.ts";

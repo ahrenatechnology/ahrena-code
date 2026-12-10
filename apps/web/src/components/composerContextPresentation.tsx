@@ -1,7 +1,7 @@
 import ChatMarkdown from "./ChatMarkdown";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
-import { isSvgAttachment } from "@ahrena/shared/image";
-import { isUserAuthoredReviewComment } from "@ahrena/shared/reviewCommentFormat";
+import { isSvgAttachment } from "@t3tools/shared/image";
+import { isUserAuthoredReviewComment } from "@t3tools/shared/reviewCommentFormat";
 import { ReadOnlySourcePreview } from "./files/AttachmentFilePreview";
 import type {
   ChatAttachment,
@@ -10,10 +10,10 @@ import type {
   EnvironmentId,
   PreviewAnnotationPayload,
   ThreadContextRecord,
-} from "@ahrena/contracts";
-import { formatAttachmentSize } from "@ahrena/client-runtime/state/attachments";
+} from "@t3tools/contracts";
+import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { videoMimeType } from "@ahrena/shared/video";
+import { videoMimeType } from "@t3tools/shared/video";
 import { MessageCircleIcon, MousePointerClickIcon } from "lucide-react";
 import { createContext, type ReactElement, type ReactNode, use } from "react";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";

@@ -1,4 +1,4 @@
-import { thrownErrorMessage } from "@ahrena/client-runtime/errors";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 
@@ -10,9 +10,9 @@ import type { MessageResolver } from "../../i18n/messages";
 import {
   deriveAvailableInstanceId,
   deriveInstanceId,
-} from "@ahrena/client-runtime/provider-instance-ids";
-import { squashAtomCommandFailure } from "@ahrena/client-runtime/state/runtime";
-import type { ProviderClientDefinition } from "@ahrena/provider-core/client";
+} from "@t3tools/client-runtime/provider-instance-ids";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { ProviderClientDefinition } from "@t3tools/provider-core/client";
 import {
   type AcpRegistrySearchAgent,
   AuthProvidersManageScope,
@@ -22,7 +22,7 @@ import {
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
   isManagedDriverAllowed,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 
 import {
   useEnvironmentSettings,

@@ -1,8 +1,8 @@
 // A second Ahrena server for scenarios that need another machine: its own Ahrena home, the replay
 // agent, and a pairing token for Settings > Connections > Add environment.
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import * as NetService from "@ahrena/shared/Net";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NetService from "@t3tools/shared/Net";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

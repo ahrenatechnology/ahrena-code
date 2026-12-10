@@ -3,17 +3,17 @@ import {
   resolveProjectFolderNewThreadProject,
   toProjectFolderGroups,
   type HomeProjectScope,
-} from "@ahrena/client-runtime/state/home-project-scopes";
+} from "@t3tools/client-runtime/state/home-project-scopes";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
-} from "@ahrena/client-runtime/state/shell";
+} from "@t3tools/client-runtime/state/shell";
 import {
   resolveOlderSettledScopes,
   type ThreadListV2ProjectFolders,
-} from "@ahrena/client-runtime/state/thread-list";
-import type { EnvironmentId } from "@ahrena/contracts";
-import type { SnoozePresetSetting } from "@ahrena/contracts/settings";
+} from "@t3tools/client-runtime/state/thread-list";
+import type { EnvironmentId } from "@t3tools/contracts";
+import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { useLocale, useMessages } from "gt-react-native";
 import { useMemo, useState, useSyncExternalStore } from "react";
 

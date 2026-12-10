@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@ahrena/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect } from "react";
 
 import { restoreFocusOnThreadEnter } from "../../lib/terminalFocus";

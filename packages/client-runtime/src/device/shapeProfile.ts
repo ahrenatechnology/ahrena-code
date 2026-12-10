@@ -1,4 +1,4 @@
-import type { DevicePlatform } from "@ahrena/contracts";
+import type { DevicePlatform } from "@t3tools/contracts";
 
 export interface DeviceShapeProfile {
   readonly id: "ios-phone" | "ios-tablet" | "android-phone" | "android-tablet";

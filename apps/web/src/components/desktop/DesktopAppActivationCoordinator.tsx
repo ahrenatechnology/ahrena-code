@@ -1,4 +1,4 @@
-import type { DesktopAppActivationRequest } from "@ahrena/contracts";
+import type { DesktopAppActivationRequest } from "@t3tools/contracts";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { useOpenLocalWorkspace } from "../../hooks/useOpenLocalWorkspace";

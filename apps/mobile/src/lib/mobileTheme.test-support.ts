@@ -7,7 +7,7 @@ import {
   type MobileThemeVariables,
 } from "./mobileTheme";
 
-import { AHRENA_CHAT_THEME } from "@ahrena/shared/themePalettes";
+import { AHRENA_CHAT_THEME } from "@t3tools/shared/themePalettes";
 
 const MOBILE_THEME_VARIABLE_NAMES = Object.keys(
   createMobileThemeVariables(AHRENA_CHAT_THEME.colors, "light"),

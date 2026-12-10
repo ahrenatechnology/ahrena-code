@@ -1,10 +1,10 @@
-import { errorDisplayMessage } from "@ahrena/client-runtime/errors";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
-import type { AuthClientPresentationMetadata, EnvironmentId } from "@ahrena/contracts";
+} from "@t3tools/client-runtime/state/runtime";
+import type { AuthClientPresentationMetadata, EnvironmentId } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
 

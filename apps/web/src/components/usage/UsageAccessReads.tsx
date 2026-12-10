@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@ahrena/contracts";
+import type { ProviderDriverKind } from "@t3tools/contracts";
 import { T } from "gt-react";
 
 /** What turning on usage access lets Ahrena Code read for this agent. Keep in step with its usage reader. */

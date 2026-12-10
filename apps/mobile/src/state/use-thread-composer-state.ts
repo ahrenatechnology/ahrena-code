@@ -1,21 +1,21 @@
 import { useComposerAttachmentActions } from "./use-composer-attachment-actions";
-import { errorDisplayMessage } from "@ahrena/client-runtime/errors";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Effect from "effect/Effect";
 import * as Dialog from "../components/ui/Dialog";
-import { AuthOrchestrationOperateScope } from "@ahrena/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { readEnvironmentScope } from "./session";
 import { useAtomValue } from "@effect/atom-react";
-import { compactBeforeSendTokens } from "@ahrena/client-runtime/state/context-window";
-import { threadRuntimeIsActive } from "@ahrena/client-runtime/state/shell";
+import { compactBeforeSendTokens } from "@t3tools/client-runtime/state/context-window";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import {
   runStopRequested,
   threadSteersDuringCompaction,
-} from "@ahrena/client-runtime/state/thread-workflows";
-import { resolvePendingHandoff } from "@ahrena/client-runtime/handoff";
+} from "@t3tools/client-runtime/state/thread-workflows";
+import { resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
 import {
   announcedRun,
   isDetailBehindShell,
-} from "@ahrena/client-runtime/state/thread-activity-announcement";
+} from "@t3tools/client-runtime/state/thread-activity-announcement";
 import {
   canResumeThread,
   deriveProviderSubagentStatus,
@@ -26,7 +26,7 @@ import {
   deriveThreadActivityRun,
   deriveThreadRuntime,
   threadRuntimeHasInterruptibleRun,
-} from "@ahrena/client-runtime/state/thread-execution";
+} from "@t3tools/client-runtime/state/thread-execution";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -39,18 +39,18 @@ import {
   type RuntimeMode,
   type ScopedThreadRef,
   type ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 
 import {
   parseCodexFeedbackCommand,
   submitCodexFeedback,
   type CodexFeedbackSubmission,
-} from "@ahrena/client-runtime/state/threads";
-import { resolveThreadWorkingStartedAt } from "@ahrena/client-runtime/state/models";
-import { deriveThreadTitleSeed } from "@ahrena/client-runtime/operations";
-import type { UpgradedLegacyContext } from "@ahrena/shared/composerContextLegacy";
-import { restoreAttachmentOnlyBootstrapPrompt } from "@ahrena/shared/composerContextReferences";
-import { trimMessageText } from "@ahrena/shared/model";
+} from "@t3tools/client-runtime/state/threads";
+import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
+import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
+import type { UpgradedLegacyContext } from "@t3tools/shared/composerContextLegacy";
+import { restoreAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
+import { trimMessageText } from "@t3tools/shared/model";
 import {
   composerContextSendBlockReason,
   reidentifyComposerContext,
@@ -75,7 +75,7 @@ import { scopedThreadKey } from "../lib/scopedEntities";
 import {
   buildThreadFeed,
   createThreadFeedCache,
-} from "@ahrena/client-runtime/work-log/thread-feed";
+} from "@t3tools/client-runtime/work-log/thread-feed";
 import {
   acknowledgedThreadMessagesAtom,
   pruneCaughtUpAcknowledgedThreadMessages,
@@ -109,16 +109,16 @@ import {
   useComposerDraft,
   useComposerDraftSettings,
 } from "./use-composer-drafts";
-import { isClearComposerCommand, parseSideChatCommand } from "@ahrena/shared/composerTrigger";
-import { orchestrationV2WorktreePending } from "@ahrena/shared/orchestrationV2ThreadError";
+import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
+import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
 import {
   compactionBlocksSteering,
   resolveComposerDispatchMode,
   type ActiveTurnComposerAction,
-} from "@ahrena/client-runtime/state/composer-dispatch";
+} from "@t3tools/client-runtime/state/composer-dispatch";
 import { Atom } from "effect/reactivity";
 import { AsyncResult } from "effect/reactivity";
-import { settlePromise, squashAtomCommandFailure } from "@ahrena/client-runtime/state/runtime";
+import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { prepareTurnAttachments } from "../lib/attachmentUpload";
 import { DEFAULT_FOLLOW_UP_BEHAVIOR } from "../lib/followUpBehavior";
 import { mobilePreferencesAtom } from "./preferences";

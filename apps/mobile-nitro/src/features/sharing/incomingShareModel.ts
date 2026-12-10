@@ -1,4 +1,4 @@
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@ahrena/contracts";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
 import type { IncomingSharePayload } from "app-ahrenaplatform";
 
 export interface ParsedIncomingShare {

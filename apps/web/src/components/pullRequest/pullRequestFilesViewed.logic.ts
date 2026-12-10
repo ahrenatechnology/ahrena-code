@@ -1,4 +1,4 @@
-import type { PullRequestFileViewedState, PullRequestFilesViewedResult } from "@ahrena/contracts";
+import type { PullRequestFileViewedState, PullRequestFilesViewedResult } from "@t3tools/contracts";
 
 export type FileViewedStates = ReadonlyMap<string, PullRequestFileViewedState>;
 

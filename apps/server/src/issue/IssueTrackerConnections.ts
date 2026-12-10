@@ -19,12 +19,12 @@ import {
   type IssueTrackerConnectInput,
   type IssueTrackerConnection,
   type IssueTrackerConnectionList,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   isStandaloneIssueTracker,
   type IssueTrackerCredential,
   type StandaloneIssueTrackerApi,
-} from "@ahrena/source-control-core/server/IssueTracker";
+} from "@t3tools/source-control-core/server/IssueTracker";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";

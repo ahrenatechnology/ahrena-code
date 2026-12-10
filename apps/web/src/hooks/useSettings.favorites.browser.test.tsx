@@ -1,4 +1,4 @@
-import { mergeChatGroupState, mutateChatGroupState } from "@ahrena/shared/chatGroups";
+import { mergeChatGroupState, mutateChatGroupState } from "@t3tools/shared/chatGroups";
 import { RegistryContext } from "@effect/atom-react";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -8,14 +8,14 @@ import {
   ProviderInstanceId,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   AVAILABLE_CONNECTION_STATE,
   type SupervisorConnectionState,
-} from "@ahrena/client-runtime/connection";
+} from "@t3tools/client-runtime/connection";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { applyServerSettingsPatch } from "@ahrena/shared/serverSettings";
+import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 

@@ -1,11 +1,11 @@
-import type { ScopedThreadRef } from "@ahrena/contracts";
-import { joinPath } from "@ahrena/shared/fileLinks";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { joinPath } from "@t3tools/shared/fileLinks";
 import {
   isAbsolutePath,
   isWindowsAbsolutePath,
   normalizeFileMetadataPath,
   workspaceRelativeFilePath,
-} from "@ahrena/shared/path";
+} from "@t3tools/shared/path";
 
 import { useRightPanelStore } from "./rightPanelStore";
 

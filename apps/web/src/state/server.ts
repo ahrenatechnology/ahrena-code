@@ -8,16 +8,16 @@ import {
   type ServerLifecycleWelcomePayload,
   type ServerProvider,
   type ServerSettings,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   AVAILABLE_CONNECTION_STATE,
   presentConnectionState,
   type EnvironmentPresentation,
-} from "@ahrena/client-runtime/connection";
-import { createServerEnvironmentAtoms } from "@ahrena/client-runtime/state/server";
-import { createOutdatedServerUpdateCommand } from "@ahrena/client-runtime/state/outdatedServerUpdate";
-import { createEnvironmentServerConfigsAtom } from "@ahrena/client-runtime/state/shell";
-import { mergeWithDefaultKeybindings } from "@ahrena/shared/keybindings";
+} from "@t3tools/client-runtime/connection";
+import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
+import { createOutdatedServerUpdateCommand } from "@t3tools/client-runtime/state/outdatedServerUpdate";
+import { createEnvironmentServerConfigsAtom } from "@t3tools/client-runtime/state/shell";
+import { mergeWithDefaultKeybindings } from "@t3tools/shared/keybindings";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 

@@ -2,9 +2,9 @@ import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import {
   resolveWorktreeRepositorySelection,
   type WorktreeRepositoryChoice,
-} from "@ahrena/client-runtime/state/thread-repositories";
-import type { EnvironmentProject } from "@ahrena/client-runtime/state/shell";
-import { trimAsciiWhitespace } from "@ahrena/contracts";
+} from "@t3tools/client-runtime/state/thread-repositories";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { trimAsciiWhitespace } from "@t3tools/contracts";
 import { FolderGitIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 import { Fragment, memo, useEffect, useEffectEvent, useState } from "react";

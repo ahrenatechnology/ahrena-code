@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@ahrena/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 
 import { normalizeSearchText } from "~/lib/utils";
 

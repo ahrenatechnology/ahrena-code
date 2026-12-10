@@ -13,7 +13,7 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import {
@@ -21,7 +21,7 @@ import {
   subagentResultForRun,
   makeSubagentConversationArtifacts,
   subagentThreadTitle,
-} from "@ahrena/provider-core/server/subagentProjection";
+} from "@t3tools/provider-core/server/subagentProjection";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 const parentThreadId = ThreadId.make("thread:subagent-snoozed-parent");

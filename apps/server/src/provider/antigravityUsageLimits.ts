@@ -3,11 +3,11 @@ import {
   type AntigravitySettings,
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
-} from "@ahrena/contracts";
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import { compareSemverVersions } from "@ahrena/shared/semver";
-import { resolveSpawnCommand } from "@ahrena/shared/shell";
-import { sortUsageWindows } from "@ahrena/shared/usageLimits";
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { compareSemverVersions } from "@t3tools/shared/semver";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import { sortUsageWindows } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -18,8 +18,11 @@ import type * as Scope from "effect/Scope";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { collectUint8StreamText } from "@ahrena/provider-core/server/collectStreamText";
-import { clampPercent, makeUnavailableUsageLimits } from "@ahrena/provider-core/server/usageLimits";
+import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
+import {
+  clampPercent,
+  makeUnavailableUsageLimits,
+} from "@t3tools/provider-core/server/usageLimits";
 
 import {
   antigravityUsageEnvironment,

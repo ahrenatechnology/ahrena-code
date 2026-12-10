@@ -3,7 +3,7 @@ import {
   type TunnelLoadError,
   type TunnelNavigation,
 } from "app-ahrenauikit";
-import type { EnvironmentId } from "@ahrena/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { type Ref, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { registerView, type SharedViewProps, viewPropsSetters } from "nitro-ui-renderer";
 

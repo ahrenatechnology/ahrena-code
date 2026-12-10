@@ -5,11 +5,11 @@ import {
   encodeSparseServerSettings,
   type ServerConfig,
   type ServerConfigStreamEvent,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,
   compileResolvedKeybindingsConfig,
-} from "@ahrena/shared/keybindings";
+} from "@t3tools/shared/keybindings";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 

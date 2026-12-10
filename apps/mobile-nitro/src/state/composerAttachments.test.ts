@@ -1,4 +1,4 @@
-import { AuthOrchestrationOperateScope, EnvironmentId } from "@ahrena/contracts";
+import { AuthOrchestrationOperateScope, EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";
@@ -34,8 +34,8 @@ vi.mock("./server.ts", () => ({
   serverEnvironment: { configValueAtom: () => configAtom.current },
   sessionHasScope: () => true,
 }));
-vi.mock("@ahrena/client-runtime/state/attachments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@ahrena/client-runtime/state/attachments")>()),
+vi.mock("@t3tools/client-runtime/state/attachments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/client-runtime/state/attachments")>()),
   createAttachmentEnvironmentAtoms: () => ({}),
   runAttachmentUploadCycle,
 }));

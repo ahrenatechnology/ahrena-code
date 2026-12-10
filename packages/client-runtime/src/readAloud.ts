@@ -7,7 +7,7 @@ import {
   type SpeechSynthesisLevel,
   type SpeechSynthesisTimings,
   type SpeechSynthesisWord,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
 import type { HttpClient } from "effect/http";
 import type { PreparedConnection } from "./connection/model.ts";
@@ -30,7 +30,7 @@ import {
   type ReadAloudPosition,
   type ReadAloudWords,
   type SpeakMath,
-} from "@ahrena/shared/read-aloud";
+} from "@t3tools/shared/read-aloud";
 import { prepareReadAloudEmoji } from "./readAloudEmoji.ts";
 import { mFallback, msg, type M } from "gt-i18n";
 

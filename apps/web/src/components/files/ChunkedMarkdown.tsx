@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@ahrena/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import type { Nodes } from "hast";
 import { useRef, type MouseEvent as ReactMouseEvent } from "react";
@@ -11,8 +11,8 @@ import { FileMarkdownPreview } from "./FileMarkdownPreview";
 import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
 import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
 import { createPositionMemory, previewPositionKey } from "./previewPosition";
-import { maskMarkdownFrontmatter } from "@ahrena/shared/markdownFrontmatter";
-import { THREAD_FIND_BLOCK_TAGS } from "@ahrena/shared/threadFindBlockTags";
+import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
+import { THREAD_FIND_BLOCK_TAGS } from "@t3tools/shared/threadFindBlockTags";
 import {
   buildMarkdownFootnotesSection,
   findFootnoteRefChunkIndex,
@@ -22,7 +22,7 @@ import {
   type MarkdownFootnotes,
   type MarkdownFootnotesSection,
   prepareMarkdownChunk,
-} from "@ahrena/shared/markdownChunks";
+} from "@t3tools/shared/markdownChunks";
 
 const ESTIMATED_LINE_PX = 24;
 const FOOTNOTE_TARGET_ID = /^fn-\d+$/;

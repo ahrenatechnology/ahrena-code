@@ -1,4 +1,8 @@
-import type { EnvironmentId, VcsListRefsResult, VcsRef as ContractVcsRef } from "@ahrena/contracts";
+import type {
+  EnvironmentId,
+  VcsListRefsResult,
+  VcsRef as ContractVcsRef,
+} from "@t3tools/contracts";
 
 export interface VcsRefTarget {
   readonly environmentId: EnvironmentId | null;

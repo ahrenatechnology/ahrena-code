@@ -1,10 +1,10 @@
-import type { ModelSelection } from "@ahrena/contracts";
+import type { ModelSelection } from "@t3tools/contracts";
 import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
   getProviderOptionDescriptors,
   resolvePromptInjectedEffort,
-} from "@ahrena/shared/model";
+} from "@t3tools/shared/model";
 
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,

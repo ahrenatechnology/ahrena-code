@@ -1,4 +1,8 @@
-import { chunkTerminalWrite, terminalWritePhase, type TerminalWriteInput } from "@ahrena/contracts";
+import {
+  chunkTerminalWrite,
+  terminalWritePhase,
+  type TerminalWriteInput,
+} from "@t3tools/contracts";
 
 /**
  * Sends one chunk of terminal input; resolves false when it failed and the rest should drop.

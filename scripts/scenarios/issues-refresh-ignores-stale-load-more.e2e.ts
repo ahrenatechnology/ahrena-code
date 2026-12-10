@@ -4,7 +4,7 @@ import type {
   IssueListResult,
   IssueTrackerKind,
   ProjectId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { expect } from "e2e";
 
 import { test, WEB } from "./t3.ts";

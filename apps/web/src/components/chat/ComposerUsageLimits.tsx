@@ -1,6 +1,6 @@
-import type { EnvironmentId, UsageLimitsReport } from "@ahrena/contracts";
-import type { TimestampFormat } from "@ahrena/contracts/settings";
-import { limitsNotice } from "@ahrena/shared/usageLimitsCopy";
+import type { EnvironmentId, UsageLimitsReport } from "@t3tools/contracts";
+import type { TimestampFormat } from "@t3tools/contracts/settings";
+import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { GaugeIcon } from "lucide-react";
 

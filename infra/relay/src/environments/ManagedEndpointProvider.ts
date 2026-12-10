@@ -20,7 +20,7 @@ import type {
   RelayManagedEndpoint,
   RelayManagedEndpointOrigin,
   RelayManagedEndpointRuntimeConfig,
-} from "@ahrena/contracts/relay";
+} from "@t3tools/contracts/relay";
 
 import * as RelayConfiguration from "../Config.ts";
 import {

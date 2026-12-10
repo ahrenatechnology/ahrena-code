@@ -1,16 +1,16 @@
 import {
   managedNightlyDeniedMessage,
   managedUpdatesDenial,
-} from "@ahrena/client-runtime/contract-labels";
-import type { ServerUpdateState } from "@ahrena/client-runtime/state/server";
+} from "@t3tools/client-runtime/contract-labels";
+import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
 import {
   type DesktopUpdateChannel,
   type EnvironmentId,
   type ServerConfig,
   type ServerSelfUpdateCapability,
-} from "@ahrena/contracts";
-import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@ahrena/shared/cliRelease";
-import { compareSemverVersions } from "@ahrena/shared/semver";
+} from "@t3tools/contracts";
+import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { compareSemverVersions } from "@t3tools/shared/semver";
 import { msg, plural, part } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";

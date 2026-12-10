@@ -1,5 +1,5 @@
 {
-  "name": "@ahrena/provider-core",
+  "name": "@t3tools/provider-core",
   "private": true,
   "type": "module",
   "exports": {
@@ -197,8 +197,8 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
-    "@ahrena/contracts": "workspace:*",
-    "@ahrena/shared": "workspace:*",
+    "@t3tools/contracts": "workspace:*",
+    "@t3tools/shared": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

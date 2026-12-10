@@ -2,24 +2,24 @@ import type {
   AssetResource,
   OrchestrationV2FileSearchResult,
   OrchestrationV2TurnItem,
-} from "@ahrena/contracts";
-import { EnvironmentId, ThreadId } from "@ahrena/contracts";
-import { commandItemOutput } from "@ahrena/shared/commandOutput";
-import { MCP_APP_OUTPUT_KEY } from "@ahrena/shared/mcpApp";
-import { viewedImagePreviewPath } from "@ahrena/shared/mediaPreview";
+} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { commandItemOutput } from "@t3tools/shared/commandOutput";
+import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
+import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import {
   collectToolFilePaths,
   isJavaScriptReplTool,
   truncatedCommandNotificationPrefix,
-} from "@ahrena/shared/toolActivity";
+} from "@t3tools/shared/toolActivity";
 import {
   compactDynamicToolOutput,
   mcpToolResultOutput,
   toolOutputImageBlocks,
   toolOutputImages,
-} from "@ahrena/shared/toolOutput";
-import { resolveAhrenaMcpToolId } from "@ahrena/shared/ahrenaMcpToolPresentation";
-import { replaceThreadLinks, threadLinkCandidates } from "@ahrena/shared/threadLinks";
+} from "@t3tools/shared/toolOutput";
+import { resolveAhrenaMcpToolId } from "@t3tools/shared/ahrenaMcpToolPresentation";
+import { replaceThreadLinks, threadLinkCandidates } from "@t3tools/shared/threadLinks";
 import * as DateTime from "effect/DateTime";
 
 const MAX_TEXT_BLOCK_DEPTH = 4;

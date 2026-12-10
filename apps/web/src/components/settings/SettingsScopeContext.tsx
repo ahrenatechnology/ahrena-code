@@ -2,8 +2,8 @@ import {
   type EnvironmentId,
   AHRENA_PROJECT_FILE_NAME,
   type AhrenaProjectFile,
-} from "@ahrena/contracts";
-import { parseAhrenaProjectFile } from "@ahrena/shared/ahrenaProjectFile";
+} from "@t3tools/contracts";
+import { parseAhrenaProjectFile } from "@t3tools/shared/ahrenaProjectFile";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@ahrena/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { requireNativeModule, requireNativeView } from "expo";
 import { useRef, type Ref } from "react";
 import {

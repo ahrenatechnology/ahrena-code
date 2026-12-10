@@ -2,4 +2,4 @@ export {
   CodexAuthCallbackError,
   cancelCodexAuthCallback,
   receiveCodexAuthCallback,
-} from "@ahrena/shared/codexAuthCallback";
+} from "@t3tools/shared/codexAuthCallback";

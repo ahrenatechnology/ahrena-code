@@ -3,14 +3,14 @@ import {
   type ComposerEnvironmentCandidate,
   matchComposerEnvironmentItems,
   matchComposerThreadItems,
-} from "@ahrena/client-runtime/composerThreadItems";
-import { offersLinkedEnvironments } from "@ahrena/client-runtime/link-request";
-import { pullRequestComposerContext } from "@ahrena/client-runtime/pull-request-agent-tasks";
-import { threadPullRequestKeyOf } from "@ahrena/client-runtime/thread-pull-requests";
+} from "@t3tools/client-runtime/composerThreadItems";
+import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
+import { pullRequestComposerContext } from "@t3tools/client-runtime/pull-request-agent-tasks";
+import { threadPullRequestKeyOf } from "@t3tools/client-runtime/thread-pull-requests";
 import {
   formatComposerModelMention,
   rankComposerModelMentions,
-} from "@ahrena/client-runtime/composer-model-mentions";
+} from "@t3tools/client-runtime/composer-model-mentions";
 import {
   dedupeProviderSkillsByName,
   getProviderSkillsForSlashMenu,
@@ -20,7 +20,7 @@ import {
   resolveProviderSkillSourceKind,
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
-} from "@ahrena/client-runtime/providerSkills";
+} from "@t3tools/client-runtime/providerSkills";
 import {
   AuthFilesystemReadScope,
   type ComposerContextRecord,
@@ -36,29 +36,29 @@ import {
   type ServerProviderSkill,
   type ServerProviderSlashCommand,
   type ThreadPullRequestLink,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   composerPullRequestsFromLinks,
   filterComposerPullRequestMatches,
   withLinkedComposerPullRequestsFirst,
-} from "@ahrena/shared/composerPullRequestMatches";
+} from "@t3tools/shared/composerPullRequestMatches";
 import {
   formatComposerContextReference,
   threadContextRecord,
-} from "@ahrena/shared/composerContextReferences";
+} from "@t3tools/shared/composerContextReferences";
 import {
   type ComposerTrigger,
   type ComposerTriggerKind,
   serializeComposerFileLink,
-} from "@ahrena/shared/composerTrigger";
-import { sanitizeComposerContextLabel } from "@ahrena/shared/composerContextReferences";
-import { formatProviderSkillDisplayName } from "@ahrena/shared/inlineSkills";
+} from "@t3tools/shared/composerTrigger";
+import { sanitizeComposerContextLabel } from "@t3tools/shared/composerContextReferences";
+import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import {
   insertRankedSearchResult,
   normalizeSearchQuery,
   scoreQueryMatch,
-} from "@ahrena/shared/searchRanking";
-import { USAGE_LIMITS_COMMAND } from "@ahrena/shared/usageLimits";
+} from "@t3tools/shared/searchRanking";
+import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { memo, useEffect, useState } from "react";

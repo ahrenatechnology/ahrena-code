@@ -4,9 +4,9 @@ import type {
   OrchestrationV2ThreadShell,
   OrchestrationProjectShell,
   ServerProvider,
-} from "@ahrena/contracts";
-import { formatModelSlugName, resolveSelectableModel } from "@ahrena/shared/model";
-import { fileDisplayName } from "@ahrena/shared/path";
+} from "@t3tools/contracts";
+import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
+import { fileDisplayName } from "@t3tools/shared/path";
 import { resolveModelShortName } from "../providerClients.ts";
 import { isTerminalSubagentStatus } from "./subagentRuntime.ts";
 import { mFallback, msg, plural, part } from "gt-i18n";

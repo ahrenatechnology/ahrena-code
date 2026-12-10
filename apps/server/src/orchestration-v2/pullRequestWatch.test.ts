@@ -2,7 +2,7 @@ import {
   type PullRequestCheck,
   PullRequestComment,
   ThreadPullRequestWatch,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 
 import {

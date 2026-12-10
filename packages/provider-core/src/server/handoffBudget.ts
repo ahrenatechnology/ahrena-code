@@ -7,11 +7,11 @@ import type {
   OrchestrationV2HistoricalMessage,
   OrchestrationV2ProviderThread,
   OrchestrationV2TurnItem,
-} from "@ahrena/contracts";
-import { withMessageSenderNote } from "@ahrena/contracts";
+} from "@t3tools/contracts";
+import { withMessageSenderNote } from "@t3tools/contracts";
 
 import * as Config from "effect/Config";
-import { withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
+import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 export const DEFAULT_HANDOFF_TOKEN_CAP = 16_000;
 const HANDOFF_BYTE_CAP = 64_000;

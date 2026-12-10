@@ -8,7 +8,7 @@ import {
   type ModelSelection,
   type ServerConfig,
   type ServerSettings,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 
 import {
   buildModelOptions,

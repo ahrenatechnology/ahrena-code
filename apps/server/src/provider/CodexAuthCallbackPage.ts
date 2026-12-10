@@ -1,4 +1,4 @@
-import { providerAuthReturnUrl } from "@ahrena/shared/providerAuthReturnUrl";
+import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
 
 export const codexAuthReturnUrl = providerAuthReturnUrl;
 

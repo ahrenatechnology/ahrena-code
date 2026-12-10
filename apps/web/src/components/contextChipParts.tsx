@@ -1,4 +1,4 @@
-import type { EnvironmentId, PullRequestContextMetadata } from "@ahrena/contracts";
+import type { EnvironmentId, PullRequestContextMetadata } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { CircleDashedIcon, FilmIcon, ImageIcon } from "lucide-react";
 import {

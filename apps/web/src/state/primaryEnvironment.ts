@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@ahrena/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";

@@ -10,13 +10,13 @@ import {
   type OrchestrationV2LinkedSender,
   type RuntimeMode,
   type ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import type { McpToolExposureMode } from "@ahrena/provider-core/server/mcpSession";
-import { formatThreadLink, hostedThreadLink } from "@ahrena/shared/threadLinks";
+import type { McpToolExposureMode } from "@t3tools/provider-core/server/mcpSession";
+import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
 
 const ALL_MCP_CAPABILITIES = [
   "preview",

@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId, type PullRequestReaction } from "@ahrena/contracts";
+import { EnvironmentId, ProjectId, type PullRequestReaction } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

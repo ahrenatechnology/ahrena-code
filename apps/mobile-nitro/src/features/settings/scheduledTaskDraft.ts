@@ -11,12 +11,12 @@ import {
   type ServerConfig,
   type ServerProviderModel,
   type ThreadId,
-} from "@ahrena/contracts";
-import { withImplicitFastModeDefault } from "@ahrena/shared/model";
+} from "@t3tools/contracts";
+import { withImplicitFastModeDefault } from "@t3tools/shared/model";
 import {
   resolveProjectSettings,
   type LegacyProjectSettingsFields,
-} from "@ahrena/shared/projectSettings";
+} from "@t3tools/shared/projectSettings";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 

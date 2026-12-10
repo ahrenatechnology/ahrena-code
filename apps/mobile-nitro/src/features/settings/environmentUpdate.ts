@@ -1,9 +1,9 @@
-import { createRuntimeCommand } from "@ahrena/client-runtime/state/runtime";
+import { createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   CLI_RELEASES_PAGE_URL,
   cliReleaseChannelOf,
   cliReleaseIndexPageUrl,
-} from "@ahrena/shared/cliRelease";
+} from "@t3tools/shared/cliRelease";
 import * as Effect from "effect/Effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as Schema from "effect/Schema";

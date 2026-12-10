@@ -1,4 +1,8 @@
-import { chunkTerminalWrite, terminalWritePhase, type TerminalWriteInput } from "@ahrena/contracts";
+import {
+  chunkTerminalWrite,
+  terminalWritePhase,
+  type TerminalWriteInput,
+} from "@t3tools/contracts";
 
 import { encodeTerminalPaste } from "./terminalInput";
 

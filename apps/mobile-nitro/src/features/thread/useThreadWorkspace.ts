@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentThreadShell } from "@ahrena/client-runtime/state/shell";
-import { missingWorkspacePath, type EnvironmentId } from "@ahrena/contracts";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { missingWorkspacePath, type EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { filesystemEnvironment } from "../../state/filesystem.ts";

@@ -9,13 +9,13 @@ import {
   TrimmedNonEmptyString,
   type IssueComment,
   type IssueState,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   IssueTrackerError,
   type IssueScopeTarget,
   type IssueTrackerApi,
   type TrackerIssueSummary,
-} from "@ahrena/source-control-core/server/IssueTracker";
+} from "@t3tools/source-control-core/server/IssueTracker";
 
 import * as GitCafeApi from "./GitCafeApi.ts";
 import * as GitCafeHosts from "./gitCafeHosts.ts";

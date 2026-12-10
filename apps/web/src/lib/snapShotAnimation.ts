@@ -1,5 +1,5 @@
-import { scopedThreadKey } from "@ahrena/client-runtime/environment";
-import type { ScopedThreadRef, SnapShotSource } from "@ahrena/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { ScopedThreadRef, SnapShotSource } from "@t3tools/contracts";
 
 import type { DraftId } from "../composerDraftStore";
 import { getDesktopSnapShotBridge } from "./desktopSnapShot";

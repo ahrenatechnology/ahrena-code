@@ -1,5 +1,5 @@
-import { deadlineAfter } from "@ahrena/client-runtime/clock";
-import type { EnvironmentId } from "@ahrena/contracts";
+import { deadlineAfter } from "@t3tools/client-runtime/clock";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useState } from "react";
 
 import { useDeadlinePassed } from "./useDeadline";

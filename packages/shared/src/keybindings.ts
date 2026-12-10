@@ -9,7 +9,7 @@ import {
   type ResolvedKeybindingRule,
   type ResolvedKeybindingsConfig,
   THREAD_JUMP_KEYBINDING_COMMANDS,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 
 export {
   createKeybindingShortcutMatcher,

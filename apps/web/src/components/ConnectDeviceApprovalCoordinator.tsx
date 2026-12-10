@@ -1,15 +1,15 @@
-import { thrownErrorMessage } from "@ahrena/client-runtime/errors";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useNavigate } from "@tanstack/react-router";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
-import { AuthAccessWriteScope, type EnvironmentId } from "@ahrena/contracts";
+} from "@t3tools/client-runtime/state/runtime";
+import { AuthAccessWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import {
   mergeUnseenConnectDevices,
   unseenConnectDevices,
-} from "@ahrena/client-runtime/connect-device-notices";
+} from "@t3tools/client-runtime/connect-device-notices";
 import { useAtomValue } from "@effect/atom-react";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";

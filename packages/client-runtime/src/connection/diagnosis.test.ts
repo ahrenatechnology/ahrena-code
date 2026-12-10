@@ -1,7 +1,7 @@
 import {
   RelayEnvironmentEndpointUnavailableError,
   type RelayProtectedError,
-} from "@ahrena/contracts/relay";
+} from "@t3tools/contracts/relay";
 import { describe, expect, it } from "@effect/vitest";
 
 import { presentConnectionDiagnosis } from "./diagnosis.ts";

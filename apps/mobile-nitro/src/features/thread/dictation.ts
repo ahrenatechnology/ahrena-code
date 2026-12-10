@@ -2,7 +2,7 @@ import {
   voiceInputBlocksSubmission,
   type VoiceDraftSnapshot,
   type VoiceInputState,
-} from "@ahrena/client-runtime/voice-input";
+} from "@t3tools/client-runtime/voice-input";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { useIsFocused } from "../../lib/screenState.ts";

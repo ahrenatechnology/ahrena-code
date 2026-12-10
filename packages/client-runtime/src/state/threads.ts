@@ -11,9 +11,9 @@ import {
   type OrchestrationV2ThreadTextDelta,
   type OrchestrationV2TurnItem,
   type ThreadId as ThreadIdType,
-} from "@ahrena/contracts";
-import { boundedSnapshotProjection } from "@ahrena/shared/orchestrationV2BoundedSnapshot";
-import { pendingBackgroundTurnItems } from "@ahrena/shared/orchestrationV2PendingBackgroundWork";
+} from "@t3tools/contracts";
+import { boundedSnapshotProjection } from "@t3tools/shared/orchestrationV2BoundedSnapshot";
+import { pendingBackgroundTurnItems } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

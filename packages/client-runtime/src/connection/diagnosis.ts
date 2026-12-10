@@ -1,8 +1,8 @@
 import {
   t3ConnectTroubleshootingUrl,
   type AhrenaConnectTroubleshootingSection,
-} from "@ahrena/contracts";
-import type { RelayEnvironmentStatusResponse } from "@ahrena/contracts/relay";
+} from "@t3tools/contracts";
+import type { RelayEnvironmentStatusResponse } from "@t3tools/contracts/relay";
 import * as DateTime from "effect/DateTime";
 
 import type {

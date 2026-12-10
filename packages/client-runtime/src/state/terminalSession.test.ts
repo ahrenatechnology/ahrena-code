@@ -6,7 +6,7 @@ import {
   terminalSequenceStateAfter,
   TerminalSessionSnapshot,
   ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 
 import {
   applyTerminalAttachStreamEvent,

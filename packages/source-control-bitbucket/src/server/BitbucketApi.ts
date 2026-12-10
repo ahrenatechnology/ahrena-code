@@ -20,11 +20,11 @@ import {
   type SourceControlProviderInfo,
   type SourceControlRepositoryCloneUrls,
   type SourceControlRepositoryVisibility,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
-import { sanitizeBranchFragment } from "@ahrena/shared/git";
-import { isSshRemoteUrl } from "@ahrena/shared/sourceControl";
-import { recognizeRemoteWith } from "@ahrena/source-control-core/shared/definition";
+import { sanitizeBranchFragment } from "@t3tools/shared/git";
+import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
+import { recognizeRemoteWith } from "@t3tools/source-control-core/shared/definition";
 import { definition } from "../shared/definition.ts";
 
 import {
@@ -33,14 +33,14 @@ import {
   normalizeBitbucketPullRequestRecord,
   type NormalizedBitbucketPullRequestRecord,
 } from "./bitbucketPullRequests.ts";
-import { collectUint8StreamText } from "@ahrena/provider-core/server/collectStreamText";
-import * as SourceControlProvider from "@ahrena/source-control-core/server/SourceControlProvider";
-import * as SourceControlHost from "@ahrena/source-control-core/server/SourceControlHost";
-import { readSourceControlHostSettings } from "@ahrena/source-control-core/shared/definition";
+import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
+import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
 
 import * as BitbucketClient from "../shared/definition.ts";
-import * as SourceControlRateLimit from "@ahrena/source-control-core/server/SourceControlRateLimit";
-import { withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
+import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 const DEFAULT_API_BASE_URL = "https://api.bitbucket.org/2.0";
 const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
@@ -406,7 +406,7 @@ export class BitbucketApi extends Context.Service<
       readonly force?: boolean;
     }) => Effect.Effect<void, BitbucketApiError>;
   }
->()("@ahrena/source-control-bitbucket/server/BitbucketApi") {}
+>()("@t3tools/source-control-bitbucket/server/BitbucketApi") {}
 
 function nonEmpty(value: string | undefined): Option.Option<string> {
   const trimmed = value?.trim();

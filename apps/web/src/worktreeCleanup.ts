@@ -1,4 +1,4 @@
-import { normalizeProjectPathForComparison } from "@ahrena/shared/path";
+import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 
 import type { ThreadShell } from "./types";
 

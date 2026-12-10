@@ -6,7 +6,7 @@ import {
   ProjectId,
   ScheduledTaskId,
   type ScheduledTask,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   changeDraftProject,
   editDraft,

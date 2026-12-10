@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@ahrena/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 

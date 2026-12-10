@@ -1,4 +1,4 @@
-import { VoiceTranscriptionDestination } from "@ahrena/contracts";
+import { VoiceTranscriptionDestination } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import { ahrenaPlatform } from "../../platform/native.ts";

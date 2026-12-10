@@ -1,5 +1,5 @@
 {
-  "name": "@ahrena/audio-cpp",
+  "name": "@t3tools/audio-cpp",
   "private": true,
   "type": "module",
   "exports": {

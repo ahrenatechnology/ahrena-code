@@ -68,13 +68,13 @@ import {
   latestProviderTurnForAttempt,
   resolveProjectProviderInstanceEnabled,
   SECRET_REQUEST_UNSAVED_NOTE,
-} from "@ahrena/contracts";
-import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@ahrena/shared/model";
-import { backgroundWorkHoldsCompletion } from "@ahrena/shared/orchestrationV2PendingBackgroundWork";
-import { runRanAfter } from "@ahrena/shared/orchestrationV2ThreadError";
-import { resolveProjectSettings } from "@ahrena/shared/projectSettings";
-import { formatThreadLink } from "@ahrena/shared/threadLinks";
-import { threadPullRequestUpdatedAtMs } from "@ahrena/shared/threadPullRequests";
+} from "@t3tools/contracts";
+import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { formatThreadLink } from "@t3tools/shared/threadLinks";
+import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
 import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,
@@ -100,7 +100,7 @@ import {
   delegatedTaskProgress,
   delegatedTaskReportRuns,
   monitorUpdateRunIds,
-} from "@ahrena/provider-core/server/subagentProjection";
+} from "@t3tools/provider-core/server/subagentProjection";
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,

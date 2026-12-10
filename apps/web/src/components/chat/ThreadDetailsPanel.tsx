@@ -5,10 +5,10 @@ import type {
   ProjectScript,
   ResolvedKeybindingsConfig,
   ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 
-import { scopeProjectRef } from "@ahrena/client-runtime/environment";
-import { isScratchProject } from "@ahrena/client-runtime/state/projects";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
 import { useAhrenaProjectFileState } from "../../hooks/useAhrenaProjectFileScripts";

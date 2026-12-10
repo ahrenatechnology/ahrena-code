@@ -1,4 +1,4 @@
-import { WorkflowReferenceKind } from "@ahrena/contracts";
+import { WorkflowReferenceKind } from "@t3tools/contracts";
 
 /**
  * What is open beside a run: agent transcripts and the things the run touched, one tab each. It

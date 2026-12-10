@@ -43,16 +43,16 @@ import {
   ClaudeSettings,
   CodexSettings,
   ProviderInstanceId,
-} from "@ahrena/contracts";
-import { makeKeyedCoalescingWorker } from "@ahrena/shared/KeyedCoalescingWorker";
-import * as KeyedLock from "@ahrena/shared/KeyedLock";
-import { AgentScope } from "@ahrena/shared/AgentScope";
-import { stripAppImageRuntimeEnv } from "@ahrena/shared/appImageRuntimeEnv";
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import { SpawnExecutableResolution, mergePathEntries } from "@ahrena/shared/shell";
+} from "@t3tools/contracts";
+import { makeKeyedCoalescingWorker } from "@t3tools/shared/KeyedCoalescingWorker";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { AgentScope } from "@t3tools/shared/AgentScope";
+import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { SpawnExecutableResolution, mergePathEntries } from "@t3tools/shared/shell";
 
-import { acpRegistryManagedBinaryDirectories } from "@ahrena/provider-acp-registry/server";
-import { getTerminalLabel } from "@ahrena/shared/terminalLabels";
+import { acpRegistryManagedBinaryDirectories } from "@t3tools/provider-acp-registry/server";
+import { getTerminalLabel } from "@t3tools/shared/terminalLabels";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -82,19 +82,19 @@ import * as ServerConfig from "../config.ts";
 import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
-} from "@ahrena/provider-core/server/instanceEnvironment";
+} from "@t3tools/provider-core/server/instanceEnvironment";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
-import { expandHomeVariable } from "@ahrena/provider-core/server/pathExpansion";
+import { expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProcessRunner from "../processRunner.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
-import * as PtyAdapter from "@ahrena/shared/PtyAdapter";
-import { brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
+import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 
 export {
   TerminalCwdError,

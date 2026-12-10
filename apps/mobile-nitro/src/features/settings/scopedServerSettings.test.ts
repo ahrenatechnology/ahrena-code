@@ -7,7 +7,7 @@ import {
   ProjectId,
   type ServerConfig,
   type ServerSettings,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 
 import {
   clampAutoSettleDays,

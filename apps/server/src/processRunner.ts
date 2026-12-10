@@ -1,4 +1,4 @@
-import { withBrandEnvironmentAliases } from "@ahrena/shared/brandEnvironment";
+import { withBrandEnvironmentAliases } from "@t3tools/shared/brandEnvironment";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -10,12 +10,12 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { resolveSpawnCommand } from "@ahrena/shared/shell";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import {
   collectUint8StreamText,
   decodeUtf8,
   type CollectedUint8StreamText,
-} from "@ahrena/provider-core/server/collectStreamText";
+} from "@t3tools/provider-core/server/collectStreamText";
 
 export interface ProcessRunInput {
   readonly command: string;

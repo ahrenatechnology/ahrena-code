@@ -4,7 +4,7 @@ import {
   VcsProcessExitError,
   VcsProcessSpawnError,
   VcsProcessTimeoutError,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
@@ -14,14 +14,14 @@ import * as PlatformError from "effect/PlatformError";
 import {
   providerAuth,
   type SourceControlProviderDiscoverySpec,
-} from "@ahrena/source-control-core/server/discovery";
-import type * as SourceControlHost from "@ahrena/source-control-core/server/SourceControlHost";
+} from "@t3tools/source-control-core/server/discovery";
+import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import {
   fakeDiscovery,
   fakeSourceControlProvider,
-} from "@ahrena/source-control-testing/fakeSourceControlDriver";
-import { SpawnExecutableResolution } from "@ahrena/shared/shell";
-import * as TestSourceControlHost from "@ahrena/source-control-testing/TestSourceControlHost";
+} from "@t3tools/source-control-testing/fakeSourceControlDriver";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";

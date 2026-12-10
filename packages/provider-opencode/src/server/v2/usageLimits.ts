@@ -1,9 +1,9 @@
-import type { ServerProviderUsageWindow } from "@ahrena/contracts";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts";
 import {
   clampPercent,
   makeUnavailableUsageLimits,
   makeUsageLimits,
-} from "@ahrena/provider-core/server/usageLimits";
+} from "@t3tools/provider-core/server/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

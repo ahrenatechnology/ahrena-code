@@ -1,13 +1,13 @@
-import { scopedThreadKey, scopeThreadRef } from "@ahrena/client-runtime/environment";
-import { sideThreadKindOf } from "@ahrena/client-runtime/side-thread";
-import { formatSubagentDisplayTitle } from "@ahrena/client-runtime/state/subagent-display";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
+import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
 import {
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
-} from "@ahrena/client-runtime/state/runtime";
-import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@ahrena/contracts";
-import { threadContextRecord } from "@ahrena/shared/composerContextReferences";
+} from "@t3tools/client-runtime/state/runtime";
+import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
+import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { T, useGT } from "gt-react";
 import { Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";

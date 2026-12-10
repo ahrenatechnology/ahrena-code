@@ -1,9 +1,9 @@
-import { markdownMathRanges } from "@ahrena/shared/markdownMath";
-import { createAssistantTextSelector } from "@ahrena/shared/assistantCitations";
+import { markdownMathRanges } from "@t3tools/shared/markdownMath";
+import { createAssistantTextSelector } from "@t3tools/shared/assistantCitations";
 import {
   splitCodexArtifactTemplateMarkdown,
   renderCodexInlineDirectivesAsMarkdown,
-} from "@ahrena/shared/codexMarkdownDirectives";
+} from "@t3tools/shared/codexMarkdownDirectives";
 import { splitMarkdownDetails } from "./markdownDetails";
 import {
   markdownReferenceDefinitions,

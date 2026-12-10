@@ -1,6 +1,6 @@
-import { spawnAndCollect } from "@ahrena/provider-core/server/snapshotProbe";
-import { defineSecretProviderDriver } from "@ahrena/secret-provider-core/server/driver";
-import { resolveSpawnCommand } from "@ahrena/shared/shell";
+import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
+import { defineSecretProviderDriver } from "@t3tools/secret-provider-core/server/driver";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

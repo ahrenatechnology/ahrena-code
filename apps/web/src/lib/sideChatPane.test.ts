@@ -1,5 +1,5 @@
-import { scopeThreadRef } from "@ahrena/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@ahrena/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
 
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";

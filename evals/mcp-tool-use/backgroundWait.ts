@@ -14,8 +14,8 @@ import {
   ProviderSessionId,
   ProviderThreadId,
   ThreadId,
-} from "@ahrena/contracts";
-import type * as ProviderAdapter from "@ahrena/provider-core/server/ProviderAdapter";
+} from "@t3tools/contracts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

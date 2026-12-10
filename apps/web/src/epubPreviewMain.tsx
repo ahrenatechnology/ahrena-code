@@ -1,4 +1,4 @@
-import { epubPreviewRequest } from "@ahrena/shared/filePreview";
+import { epubPreviewRequest } from "@t3tools/shared/filePreview";
 import { T } from "gt-react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";

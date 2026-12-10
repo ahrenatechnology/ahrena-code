@@ -2,8 +2,8 @@
 import * as NodeFS from "node:fs";
 import * as NodeTty from "node:tty";
 
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import { brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 
 /**
  * Electron's Windows launcher has no stdin; Node substitutes a non-console NUL device.

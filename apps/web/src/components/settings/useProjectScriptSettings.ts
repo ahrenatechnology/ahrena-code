@@ -1,21 +1,21 @@
-import { thrownErrorMessage } from "@ahrena/client-runtime/errors";
-import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@ahrena/contracts";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@t3tools/contracts";
 import { readEnvironmentScope } from "../../state/session";
 import {
   isAtomCommandInterrupted,
   mapAtomCommandResult,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@ahrena/client-runtime/state/runtime";
+} from "@t3tools/client-runtime/state/runtime";
 import {
   type EnvironmentId,
   type ProjectId,
   type ProjectScript,
   type ResolvedKeybindingsConfig,
   type ServerSettings,
-} from "@ahrena/contracts";
-import { resolveProjectScripts } from "@ahrena/shared/projectScripts";
-import { clearProjectSettingsOverrides } from "@ahrena/shared/projectSettings";
+} from "@t3tools/contracts";
+import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
+import { clearProjectSettingsOverrides } from "@t3tools/shared/projectSettings";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";

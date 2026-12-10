@@ -4,7 +4,7 @@ import {
   isManagedDriverAllowed,
   type ProviderInstanceId,
   type ServerProvider,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages } from "gt-react";

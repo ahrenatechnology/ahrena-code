@@ -10,8 +10,8 @@ import {
   FrameworkAgentSelection,
   type EnvironmentId,
   type ProjectId,
-} from "@ahrena/contracts";
-import { scopedThreadKey } from "@ahrena/client-runtime/environment";
+} from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { type ComposerThreadTarget } from "./composerDraftStore";
 import { resolveStorage } from "./lib/storage";
 import { appAtomRegistry } from "./rpc/atomRegistry";

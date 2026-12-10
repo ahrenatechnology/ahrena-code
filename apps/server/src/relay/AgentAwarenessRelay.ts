@@ -6,24 +6,24 @@ import {
   type OrchestrationV2TurnItem,
   type Project,
   type ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   RelayApi,
   RelayAgentActivityPublishRateLimitedError,
   RelayAuthInvalidError,
   type RelayAgentActivityPublishProofPayload,
   type RelayAgentActivityState,
-} from "@ahrena/contracts/relay";
+} from "@t3tools/contracts/relay";
 import {
   type SubagentRequestAwareness,
   projectThreadAwarenessV2,
   subagentUserWait,
   turnItemCanChangeUserWait,
-} from "@ahrena/shared/agentAwareness";
-import { turnItemUpdateCanEndBackgroundWork } from "@ahrena/shared/orchestrationV2PendingBackgroundWork";
-import { makeDrainableWorker } from "@ahrena/shared/DrainableWorker";
-import { withRelayClientTracing } from "@ahrena/shared/relayTracing";
-import { normalizeRelayIssuer, RELAY_ACTIVITY_PUBLISH_TYP } from "@ahrena/shared/relayJwt";
+} from "@t3tools/shared/agentAwareness";
+import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
+import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
+import { normalizeRelayIssuer, RELAY_ACTIVITY_PUBLISH_TYP } from "@t3tools/shared/relayJwt";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

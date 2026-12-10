@@ -3,14 +3,14 @@ import {
   parseScopedThreadKey,
   scopeThreadRef,
   scopedThreadKey,
-} from "@ahrena/client-runtime/environment";
+} from "@t3tools/client-runtime/environment";
 import {
   type EnvironmentId,
   type PreviewEvent,
   type PreviewListResult,
   type ScopedThreadRef,
   ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 

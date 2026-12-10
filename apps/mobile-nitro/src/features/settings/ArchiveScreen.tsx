@@ -1,20 +1,20 @@
 import { useAtomValue } from "@effect/atom-react";
-import { createOrchestrationEnvironmentAtoms } from "@ahrena/client-runtime/state/orchestration";
-import { orderPinnedEnvironmentsFirst } from "@ahrena/client-runtime/state/presentation";
-import { runAtomCommand, squashAtomCommandFailure } from "@ahrena/client-runtime/state/runtime";
+import { createOrchestrationEnvironmentAtoms } from "@t3tools/client-runtime/state/orchestration";
+import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
+import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   scopeProject,
   scopeThreadShell,
   type EnvironmentProject,
   type EnvironmentThreadShell,
-} from "@ahrena/client-runtime/state/shell";
+} from "@t3tools/client-runtime/state/shell";
 import {
   type ArchivedSnapshotEntry,
   createArchivedThreadSnapshotsAtomFamily,
   makeArchivedThreadsEnvironmentKey,
-} from "@ahrena/client-runtime/state/threads";
-import { AuthOrchestrationOperateScope, type EnvironmentId } from "@ahrena/contracts";
-import { projectSearchPathTerm } from "@ahrena/shared/paletteSearch";
+} from "@t3tools/client-runtime/state/threads";
+import { AuthOrchestrationOperateScope, type EnvironmentId } from "@t3tools/contracts";
+import { projectSearchPathTerm } from "@t3tools/shared/paletteSearch";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import { Atom } from "effect/reactivity";

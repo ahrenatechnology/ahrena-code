@@ -1,5 +1,5 @@
-import { cutLineNoteStart } from "@ahrena/shared/diffCutLines";
-import { diffChangeMarker } from "@ahrena/shared/diffExcerpt";
+import { cutLineNoteStart } from "@t3tools/shared/diffCutLines";
+import { diffChangeMarker } from "@t3tools/shared/diffExcerpt";
 import type {
   NativeReviewDiffFile,
   NativeReviewDiffRow,

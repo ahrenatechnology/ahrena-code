@@ -1,16 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@ahrena/client-runtime/environment";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   resolveHandoffEndpoints,
   resolveModelSwitchChange,
   type HandoffEndpoints,
-} from "@ahrena/client-runtime/handoff";
-import { resolveModelShortName } from "@ahrena/client-runtime/provider-clients";
+} from "@t3tools/client-runtime/handoff";
+import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import {
   normalizeProviderAccentColor,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
-} from "@ahrena/client-runtime/state/provider-instance-display";
+} from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   type EnvironmentId,
   type ModelSelection,
@@ -19,7 +19,7 @@ import {
   type ProviderInstanceId,
   resolveEnvironmentMachineKind,
   type ServerProvider,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { type ReactNode, useMemo } from "react";

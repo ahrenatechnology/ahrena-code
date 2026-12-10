@@ -1,6 +1,6 @@
-import type { EnvironmentProject } from "@ahrena/client-runtime/state/shell";
-import { managedRuntimeModeDenial } from "@ahrena/client-runtime/contract-labels";
-import { deriveThreadTitleSeed } from "@ahrena/client-runtime/operations";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
+import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
@@ -13,9 +13,9 @@ import {
   type RuntimeMode,
   type ServerConfig,
   ThreadId,
-} from "@ahrena/contracts";
-import { resolveProjectSettings } from "@ahrena/shared/projectSettings";
-import { resolveNewThreadModelSelection } from "@ahrena/shared/usageLimits";
+} from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 
@@ -24,7 +24,7 @@ import { armLiveActivityForLocalWork } from "../features/notifications/pushRegis
 import { m as mNow } from "../i18n/messages.ts";
 import { randomUUID } from "../platform/native.ts";
 import type { DraftAttachment } from "./composerAttachments.ts";
-import { isScratchProject } from "@ahrena/client-runtime/state/projects";
+import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { readPreferences, savePreferences } from "./preferences.ts";
 import { appAtomRegistry } from "./registry.ts";
 import { serverEnvironment } from "./server.ts";

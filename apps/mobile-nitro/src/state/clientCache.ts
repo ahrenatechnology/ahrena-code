@@ -1,6 +1,6 @@
-import { Persistence } from "@ahrena/client-runtime/platform";
-import { createRuntimeCommand } from "@ahrena/client-runtime/state/runtime";
-import type { EnvironmentId } from "@ahrena/contracts";
+import { Persistence } from "@t3tools/client-runtime/platform";
+import { createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";

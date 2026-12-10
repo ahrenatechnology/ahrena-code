@@ -8,7 +8,7 @@ import {
   reviewGuideState,
   stepTourPosition,
   stopFilePaths,
-} from "@ahrena/client-runtime/review-guide-tour";
+} from "@t3tools/client-runtime/review-guide-tour";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useEffect, useMemo } from "react";

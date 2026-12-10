@@ -1,4 +1,4 @@
-import { brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
+import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 // @ts-check
 const fs = require("node:fs");
 const path = require("node:path");

@@ -1,8 +1,8 @@
-import { canShareWithGuest } from "@ahrena/client-runtime/state/guest-share";
-import { threadRuntimeCanArchive } from "@ahrena/client-runtime/state/models";
-import { threadCanStartHandoff } from "@ahrena/client-runtime/state/peerLinks";
+import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
+import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { runAtomCommand } from "@ahrena/client-runtime/state/runtime";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   claimThreadOpen,
   filterSearchableThreads,
@@ -10,12 +10,12 @@ import {
   threadSearchSubject,
   type EnvironmentThreadSearchMatch,
   type ShownOrder,
-} from "@ahrena/client-runtime/state/thread-search";
+} from "@t3tools/client-runtime/state/thread-search";
 import {
   type EnvironmentId,
   type ScopedThreadRef,
   THREAD_JUMP_KEYBINDING_COMMANDS,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   foldSearchQuery,
   PALETTE_MESSAGE_LIMIT,
@@ -23,8 +23,8 @@ import {
   projectSearchPathTerm,
   rankMessageMatches,
   threadRecentUse,
-} from "@ahrena/shared/paletteSearch";
-import { searchMatchHintLabel } from "@ahrena/shared/paletteSearchCopy";
+} from "@t3tools/shared/paletteSearch";
+import { searchMatchHintLabel } from "@t3tools/shared/paletteSearchCopy";
 import { AhrenaUIKit } from "app-ahrenauikit";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";

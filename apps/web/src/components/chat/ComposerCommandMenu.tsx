@@ -1,9 +1,9 @@
-import { formatProviderSkillDisplayName } from "@ahrena/shared/inlineSkills";
-import type { ComposerPathSearchTarget } from "@ahrena/client-runtime/state/threads";
+import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
+import type { ComposerPathSearchTarget } from "@t3tools/client-runtime/state/threads";
 import {
   resolveProviderSkillSourceKind,
   type ProviderSkillSourceKind,
-} from "@ahrena/client-runtime/providerSkills";
+} from "@t3tools/client-runtime/providerSkills";
 import {
   type EnvironmentId,
   type EnvironmentMachineKind,
@@ -14,7 +14,7 @@ import {
   type ScopedThreadRef,
   type ServerProviderSkill,
   type ServerProviderSlashCommand,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import {
   BlocksIcon,
   FolderIcon,

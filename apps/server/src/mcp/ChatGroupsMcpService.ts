@@ -3,8 +3,8 @@ import {
   ThreadId,
   type ChatGroupMcpMutation,
   type ChatGroupListResult,
-} from "@ahrena/contracts";
-import { chatGroupsFromState } from "@ahrena/shared/chatGroups";
+} from "@t3tools/contracts";
+import { chatGroupsFromState } from "@t3tools/shared/chatGroups";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

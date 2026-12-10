@@ -1,9 +1,9 @@
-import type { DpopFailureReason } from "@ahrena/contracts";
+import type { DpopFailureReason } from "@t3tools/contracts";
 import {
   T3CHAT_PLAN_TUNNEL_LIMITS,
   type RelayEnvironmentStatusResponse,
   type RelayProtectedError,
-} from "@ahrena/contracts/relay";
+} from "@t3tools/contracts/relay";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 

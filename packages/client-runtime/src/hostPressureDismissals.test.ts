@@ -3,7 +3,7 @@ import {
   EnvironmentId,
   type HostPressure,
   severeHostPressureKinds,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { hideHostPressure, shownHostPressureKinds } from "./hostPressureDismissals.ts";

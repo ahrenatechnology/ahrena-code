@@ -1,4 +1,4 @@
-import { RunId } from "@ahrena/contracts";
+import { RunId } from "@t3tools/contracts";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 

@@ -1,7 +1,7 @@
 import type {
   DesktopPreviewAnnotationTheme,
   DesktopPreviewRecordingInput,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 
 import {
   DEFAULT_RECORDING_INPUT_OPTIONS,

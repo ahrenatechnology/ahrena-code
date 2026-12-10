@@ -3,7 +3,7 @@ import type {
   AuthClientPresentationMetadata,
   ClientOs,
   DesktopBridge,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 
 export interface BrowserIdentity {
   readonly userAgent: string;

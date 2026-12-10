@@ -2,11 +2,11 @@ import {
   requireSettingsSecretLiteral,
   type ServerSettings,
   type SettingsSecretUnresolvedError,
-} from "@ahrena/contracts";
-import * as HostProcess from "@ahrena/shared/HostProcess";
-import { normalizeHost } from "@ahrena/source-control-core/server/pullRequestUtils";
-import * as SourceControlHost from "@ahrena/source-control-core/server/SourceControlHost";
-import { readSourceControlHostSettings } from "@ahrena/source-control-core/shared/definition";
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { normalizeHost } from "@t3tools/source-control-core/server/pullRequestUtils";
+import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -97,7 +97,7 @@ export class TanStackSourceCredentials extends Context.Service<
     ) => Effect.Effect<TanStackSourceCredential, TanStackSourceCredentialUnavailableError>;
     readonly invalidate: (host: string) => Effect.Effect<void>;
   }
->()("@ahrena/source-control-tanstack-source/server/TanStackSourceCredentials") {}
+>()("@t3tools/source-control-tanstack-source/server/TanStackSourceCredentials") {}
 
 /** `src` sends SRC_TOKEN only to SRC_HOST (default source.tanstack.com); so does Ahrena. */
 export function environmentToken(

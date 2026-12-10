@@ -1,4 +1,4 @@
-import { ProviderInstanceId } from "@ahrena/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { cursorSdkModelSelection } from "./sdkModel.ts";

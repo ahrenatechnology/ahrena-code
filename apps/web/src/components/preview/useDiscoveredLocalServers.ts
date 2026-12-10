@@ -1,7 +1,7 @@
-import type { DiscoveredLocalServer } from "@ahrena/contracts";
-import { isLoopbackHost } from "@ahrena/shared/preview";
+import type { DiscoveredLocalServer } from "@t3tools/contracts";
+import { isLoopbackHost } from "@t3tools/shared/preview";
 
-import type { EnvironmentId } from "@ahrena/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { resolveDiscoveredServerUrl } from "~/browser/browserTargetResolver";
 import { useDiscoveredPortsState } from "~/portDiscoveryState";
 

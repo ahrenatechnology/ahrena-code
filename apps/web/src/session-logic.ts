@@ -1,6 +1,6 @@
-import type { ThreadStructure, ThreadStructureRuntime } from "@ahrena/client-runtime/state/shell";
+import type { ThreadStructure, ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
 import { msg, plural, part } from "gt-react";
-import { resolveThreadWorkingStartedAt } from "@ahrena/client-runtime/state/models";
+import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import {
   type AssetResource,
   type OrchestrationV2Checkpoint,
@@ -15,34 +15,34 @@ import {
   type ToolActivitySource,
   type ThreadId,
   type TurnItemId,
-} from "@ahrena/contracts";
-import { extractToolActivityPresentation } from "@ahrena/client-runtime/work-log/tool-presentation";
-import { classifyToolActivity, collectToolFilePaths } from "@ahrena/shared/toolActivity";
-import { formatReadToolLabel, formatSearchToolLabel } from "@ahrena/shared/toolActivityCopy";
-import type { HtmlRenderReference } from "@ahrena/shared/htmlRender";
-import { turnItemDetailRevision } from "@ahrena/client-runtime/work-log/item-detail";
-import type { McpAppReference } from "@ahrena/shared/mcpApp";
+} from "@t3tools/contracts";
+import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
+import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
+import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
+import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
+import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
+import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
   sentMessageFromToolItem,
-} from "@ahrena/shared/toolOutput";
+} from "@t3tools/shared/toolOutput";
 import {
   contextCompactionLabel,
   workEntryIndicatesToolFailure,
-} from "@ahrena/client-runtime/work-log/presentation";
-import type { ThreadCheckpointSummary } from "@ahrena/client-runtime/state/thread-checkpoints";
-import type { ThreadHistoryGapSeam } from "@ahrena/client-runtime/state/threads";
+} from "@t3tools/client-runtime/work-log/presentation";
+import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
+import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/threads";
 import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
-} from "@ahrena/client-runtime/state/thread-requests";
-import type { ThreadRunSummary, ThreadRuntimeSummary } from "@ahrena/client-runtime/state/shell";
-import { threadRuntimeHasInterruptibleRun } from "@ahrena/client-runtime/state/thread-execution";
+} from "@t3tools/client-runtime/state/thread-requests";
+import type { ThreadRunSummary, ThreadRuntimeSummary } from "@t3tools/client-runtime/state/shell";
+import { threadRuntimeHasInterruptibleRun } from "@t3tools/client-runtime/state/thread-execution";
 import {
   turnItemIsWithdrawnReply,
   turnItemIsWorkspacePreparation,
-} from "@ahrena/client-runtime/state/turn-item-presentation";
+} from "@t3tools/client-runtime/state/turn-item-presentation";
 
 import {
   isImageAttachment,
@@ -57,7 +57,7 @@ import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
 import { shallow } from "zustand/vanilla/shallow";
 
-export { workEntryDisplayIndicatesToolFailure } from "@ahrena/client-runtime/work-log/presentation";
+export { workEntryDisplayIndicatesToolFailure } from "@t3tools/client-runtime/work-log/presentation";
 
 export type WorkLogToolLifecycleStatus =
   | "idle"
@@ -68,7 +68,7 @@ export type WorkLogToolLifecycleStatus =
   | "stopped";
 
 export interface WorkLogEntry {
-  readonly questionAnswer?: import("@ahrena/contracts").UserInputAttachmentAnswerPayload;
+  readonly questionAnswer?: import("@t3tools/contracts").UserInputAttachmentAnswerPayload;
   readonly id: string;
   readonly createdAt: string;
   readonly runId?: RunId | null;

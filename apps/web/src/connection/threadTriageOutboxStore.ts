@@ -1,7 +1,7 @@
 import {
   makeThreadTriageOutboxStore,
   ThreadTriageOutboxStorageError,
-} from "@ahrena/client-runtime/platform";
+} from "@t3tools/client-runtime/platform";
 import * as Effect from "effect/Effect";
 
 const KEY = "t3code:thread-triage-outbox";

@@ -1,5 +1,5 @@
-import type { PreparedConnection } from "@ahrena/client-runtime/connection";
-import { createRuntimeCommand } from "@ahrena/client-runtime/state/runtime";
+import type { PreparedConnection } from "@t3tools/client-runtime/connection";
+import { createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   cancelEnvironmentSpeechModelDownload,
   getCloudSpeechKeys,
@@ -13,7 +13,7 @@ import {
   transcribeCloudPcm,
   transcribeEnvironmentPcm,
   VoiceTranscriptionError,
-} from "@ahrena/client-runtime/voice-input";
+} from "@t3tools/client-runtime/voice-input";
 import {
   AuthOrchestrationOperateScope,
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
@@ -22,8 +22,8 @@ import {
   type EnvironmentId,
   type SettingsSecretValue,
   type VoiceTranscriptionDestination,
-} from "@ahrena/contracts";
-import { effectiveSpeechLanguage } from "@ahrena/shared/speech";
+} from "@t3tools/contracts";
+import { effectiveSpeechLanguage } from "@t3tools/shared/speech";
 import { AhrenaVoice } from "app-t3voice";
 import * as Effect from "effect/Effect";
 import { FetchHttpClient, type HttpClient } from "effect/http";

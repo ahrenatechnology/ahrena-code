@@ -12,7 +12,7 @@ import {
   type ServerProvider,
   ThreadId,
   TurnItemId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@ahrena/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 
 type SettleAndAdvance = (threadRef: ScopedThreadRef) => void;
 

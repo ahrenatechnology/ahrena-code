@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EMPTY_CHAT_GROUP_STATE } from "@ahrena/contracts";
+import { EMPTY_CHAT_GROUP_STATE } from "@t3tools/contracts";
 import {
   chatGroupsFromState,
   mergeChatGroupState,

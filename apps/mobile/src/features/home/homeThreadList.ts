@@ -1,6 +1,6 @@
-import * as HomeProjectScopes from "@ahrena/client-runtime/state/home-project-scopes";
-import type { EnvironmentProject } from "@ahrena/client-runtime/state/shell";
-import type { EnvironmentId, SidebarProjectGroupingMode } from "@ahrena/contracts";
+import * as HomeProjectScopes from "@t3tools/client-runtime/state/home-project-scopes";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentId, SidebarProjectGroupingMode } from "@t3tools/contracts";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 
@@ -11,7 +11,7 @@ export {
   sortHomeProjectScopes,
   type HomeProjectScope,
   type HomeProjectSortOrder,
-} from "@ahrena/client-runtime/state/home-project-scopes";
+} from "@t3tools/client-runtime/state/home-project-scopes";
 
 export function buildHomeProjectScopes(
   input: {

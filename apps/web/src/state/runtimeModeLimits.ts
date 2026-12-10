@@ -2,7 +2,7 @@ import type {
   EnvironmentId,
   ProviderInstanceId,
   ProviderRuntimeModeLimit,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import { createContext } from "react";
 
 import { useEnvironmentQuery } from "./query";

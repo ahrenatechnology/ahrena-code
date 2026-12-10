@@ -5,10 +5,10 @@ import {
   issuePicksFor,
   issueWriteAfterPicks,
   noIssuePicks,
-} from "@ahrena/client-runtime/issue-selection";
-import type { SelectionDraft } from "@ahrena/client-runtime/pull-request-selection";
-import { runAtomCommand } from "@ahrena/client-runtime/state/runtime";
-import type { IssueDetail } from "@ahrena/contracts";
+} from "@t3tools/client-runtime/issue-selection";
+import type { SelectionDraft } from "@t3tools/client-runtime/pull-request-selection";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { IssueDetail } from "@t3tools/contracts";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 

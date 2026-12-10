@@ -2,7 +2,7 @@ import {
   type MobileThemeAppearance,
   type MobileThemeVariables,
   themeColorWithAlpha,
-} from "@ahrena/shared/mobileTheme";
+} from "@t3tools/shared/mobileTheme";
 import { Platform } from "nitro-ui-core";
 
 import { ahrenaPlatform } from "../platform/native.ts";

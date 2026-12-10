@@ -6,7 +6,7 @@ import {
   resolveProjectProviderInstanceEnabled,
   type RunId,
   type ThreadId,
-} from "@ahrena/contracts";
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

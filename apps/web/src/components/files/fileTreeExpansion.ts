@@ -1,4 +1,4 @@
-import type { ProjectEntry } from "@ahrena/contracts";
+import type { ProjectEntry } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import { getLocalStorageItem, setLocalStorageItem } from "~/hooks/useLocalStorage";
