@@ -26,7 +26,7 @@ import {
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Dialog, DialogPopup, DialogTitle, DialogDescription, DialogFooter } from "../ui/dialog";
-import { Menu, MenuTrigger, MenuPopup, MenuItem } from "../ui/menu";
+import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuRadioGroup, MenuRadioItem } from "../ui/menu";
 import { cn, randomUUID } from "../../lib/utils";
 
 const icons = {
@@ -59,68 +59,106 @@ export function ChatStatusTabs(props: {
 }) {
   const gt = useGT();
   const labels = useChatStatusLabels();
-  const keys = Object.keys(labels) as ChatStatusFilter[];
+  const keys = ["all", "attention", "working"] as const;
+  const moreKeys = ["snoozed", "settled", "idle", "problem"] as const;
+  const moreSelected = moreKeys.some((key) => key === props.value);
+  const loadedSettled = props.threads.filter(
+    (thread) => thread.settledOverride === "settled",
+  ).length;
+  const countFor = (key: ChatStatusFilter) =>
+    props.threads.filter((thread) => key === "all" || chatStatus(thread, props.now) === key)
+      .length +
+    (key === "all" || key === "settled" ? Math.max(0, props.settledCount - loadedSettled) : 0);
   return (
-    <div
-      role="tablist"
-      aria-label={gt`Thread status`}
-      className="mx-2 mb-3 flex overflow-x-auto border-b border-sidebar-border [&::-webkit-scrollbar]:h-1"
-    >
-      {keys.map((key, index) => {
-        const Icon = icons[key];
-        const loadedCount = props.threads.filter(
-          (thread) => key === "all" || chatStatus(thread, props.now) === key,
-        ).length;
-        const loadedSettled = props.threads.filter(
-          (thread) => thread.settledOverride === "settled",
-        ).length;
-        const count =
-          loadedCount +
-          (key === "all" || key === "settled"
-            ? Math.max(0, props.settledCount - loadedSettled)
-            : 0);
-        return (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={props.value === key}
-            tabIndex={props.value === key ? 0 : -1}
-            onClick={() => props.onChange(key)}
-            onKeyDown={(event) => {
-              const next =
-                event.key === "ArrowRight"
-                  ? (index + 1) % keys.length
-                  : event.key === "ArrowLeft"
-                    ? (index + keys.length - 1) % keys.length
-                    : event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? keys.length - 1
-                        : null;
-              if (next === null) return;
-              event.preventDefault();
-              props.onChange(keys[next]!);
-              const target =
-                event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
-                  '[role="tab"]',
-                )[next];
-              target?.focus();
-            }}
-            className={cn(
-              "flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-2.5 py-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-              props.value === key && "border-primary text-foreground",
-            )}
+    <div className="mx-2 mb-2">
+      <div className="flex min-w-0 items-center gap-1">
+        <div role="tablist" aria-label={gt`Thread status`} className="flex min-w-0 flex-1 gap-1">
+          {keys.map((key, index) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={props.value === key}
+              tabIndex={props.value === key || (moreSelected && index === 0) ? 0 : -1}
+              onClick={() => props.onChange(key)}
+              onKeyDown={(event) => {
+                const next =
+                  event.key === "ArrowRight"
+                    ? (index + 1) % keys.length
+                    : event.key === "ArrowLeft"
+                      ? (index + keys.length - 1) % keys.length
+                      : event.key === "Home"
+                        ? 0
+                        : event.key === "End"
+                          ? keys.length - 1
+                          : null;
+                if (next === null) return;
+                event.preventDefault();
+                props.onChange(keys[next]!);
+                const tabs =
+                  event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
+                    '[role="tab"]',
+                  );
+                tabs?.[next]?.focus();
+              }}
+              className={cn(
+                "flex min-w-0 flex-auto items-center justify-center gap-1 rounded-md px-1 py-2 text-2xs text-muted-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                props.value === key && "bg-primary/10 text-primary",
+              )}
+            >
+              <span className="truncate">{key === "attention" ? gt`Attention` : labels[key]}</span>
+              <span className="shrink-0 text-2xs tabular-nums">{countFor(key)}</span>
+            </button>
+          ))}
+        </div>
+        <Menu>
+          <MenuTrigger
+            render={<Button variant="ghost" size="sm" aria-label={gt`More status filters`} />}
           >
-            <Icon aria-hidden className="size-3" />
-            <span>{labels[key]}</span>
-            <span className="text-2xs tabular-nums text-muted-foreground">{count}</span>
-          </button>
-        );
-      })}
+            {gt`More`}
+            {moreSelected ? (
+              <span
+                className="size-1 shrink-0 rounded-full bg-primary"
+                aria-label={labels[props.value]}
+              />
+            ) : null}
+            <ChevronDownIcon aria-hidden />
+          </MenuTrigger>
+          <MenuPopup align="end" width="content">
+            <MenuRadioGroup
+              value={props.value}
+              onValueChange={(value) => {
+                if (moreKeys.some((key) => key === value))
+                  props.onChange(value as ChatStatusFilter);
+              }}
+            >
+              {moreKeys.map((key) => {
+                const Icon = icons[key];
+                return (
+                  <MenuRadioItem key={key} value={key} closeOnClick>
+                    <span className="flex items-center gap-2">
+                      <Icon aria-hidden />
+                      <span>{labels[key]}</span>
+                      <span className="ml-auto pl-3 text-2xs tabular-nums text-muted-foreground">
+                        {countFor(key)}
+                      </span>
+                    </span>
+                  </MenuRadioItem>
+                );
+              })}
+            </MenuRadioGroup>
+          </MenuPopup>
+        </Menu>
+      </div>
+      {moreSelected ? (
+        <div className="pt-1 text-xs text-muted-foreground" role="status">
+          {labels[props.value]}
+        </div>
+      ) : null}
     </div>
   );
 }
+
 function GroupEditor(props: { group?: ChatGroup; open: boolean; onClose: () => void }) {
   const gt = useGT();
   const [name, setName] = useState(props.group?.name ?? "");

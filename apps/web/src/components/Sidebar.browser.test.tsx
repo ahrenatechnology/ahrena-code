@@ -1124,8 +1124,19 @@ describe("Ahrena chat groups", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
-    await expect.element(screen.getByRole("tab", { name: /Needs you/ })).toBeVisible();
-    await screen.getByRole("tab", { name: /Needs you/ }).click();
+    expect(
+      screen.container
+        .querySelector('[role="tablist"][aria-label="Thread status"]')
+        ?.closest('[data-slot="scroll-area-viewport"]'),
+    ).toBeNull();
+    await screen.getByRole("button", { name: "More status filters" }).click();
+    await expect.element(page.getByRole("menuitemradio", { name: /Snoozed/ })).toBeVisible();
+    await page.getByRole("menuitemradio", { name: /Idle/ }).click();
+    await expect.element(screen.getByText(idle.title, { exact: true })).toBeVisible();
+    await expect.element(screen.getByText(waiting.title, { exact: true })).not.toBeInTheDocument();
+    await screen.getByRole("tab", { name: /^All/ }).click();
+    await expect.element(screen.getByRole("tab", { name: /Attention/ })).toBeVisible();
+    await screen.getByRole("tab", { name: /Attention/ }).click();
     await expect.element(screen.getByText(waiting.title, { exact: true })).toBeVisible();
     expect(
       screen.container.querySelector(

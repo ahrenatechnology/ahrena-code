@@ -3654,22 +3654,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            {chatGroupsEnabled ? (
+              <>
+                <ChatStatusTabs
+                  value={chatStatusFilter}
+                  onChange={setChatStatusFilter}
+                  threads={organizationThreads}
+                  settledCount={settledCount}
+                  now={chatGroupsNow}
+                />
+                <NewChatGroupButton />
+              </>
+            ) : null}
           </SidebarGroup>
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
-          {chatGroupsEnabled ? (
-            <>
-              <ChatStatusTabs
-                value={chatStatusFilter}
-                onChange={setChatStatusFilter}
-                threads={organizationThreads}
-                settledCount={settledCount}
-                now={chatGroupsNow}
-              />
-              <NewChatGroupButton />
-            </>
-          ) : null}
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <DndContext
