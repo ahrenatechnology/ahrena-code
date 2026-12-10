@@ -2440,6 +2440,11 @@ export function createServerEnvironmentAtoms<R, E>(
         );
       },
     }),
+    syncChatGroups: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:chat-groups:sync",
+      tag: WS_METHODS.chatGroupsSync,
+      execute: (input) => requestGuarded(WS_METHODS.chatGroupsSync, input),
+    }),
     updateSettings,
     mutateProviderInstance: updateSettings,
     prepareAcpRegistryAgent: createEnvironmentRpcCommand(runtime, {

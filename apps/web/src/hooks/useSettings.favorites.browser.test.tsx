@@ -1,6 +1,9 @@
+import { mergeChatGroupState, mutateChatGroupState } from "@t3tools/shared/chatGroups";
 import { RegistryContext } from "@effect/atom-react";
 import {
   DEFAULT_SERVER_SETTINGS,
+  DEFAULT_CLIENT_SETTINGS,
+  type ChatGroupSyncState,
   EnvironmentId,
   ProviderInstanceId,
   type ServerSettings,
@@ -24,6 +27,8 @@ const state = vi.hoisted(() => ({
     readonly entries: ReadonlyMap<string, unknown>;
   }>,
   settings: new Map<string, unknown>(),
+  configs: new Map<string, unknown>(),
+  syncGroups: vi.fn(),
   connections: new Map<
     EnvironmentId,
     Atom.Writable<AsyncResult.AsyncResult<SupervisorConnectionState>>
@@ -49,10 +54,15 @@ vi.mock(import("~/connection/catalog"), async (original) => {
     },
   };
 });
+vi.mock(import("~/state/session"), async (original) => ({
+  ...(await original()),
+  readEnvironmentScope: () => true,
+}));
 vi.mock("~/localApi", () => ({
   ensureLocalApi: () => ({
     persistence: {
       getClientSettings: async () => ({ favorites: [{ provider, model }] }),
+      setClientSettings: async () => undefined,
     },
   }),
 }));
@@ -65,6 +75,12 @@ vi.mock(import("~/state/server"), async (original) => {
     serverEnvironment: {
       ...actual.serverEnvironment,
       settingsValueAtom: ((id: EnvironmentId) => state.settings.get(id)) as never,
+      configValueAtom: ((id: EnvironmentId) => state.configs.get(id) ?? Atom.make(null)) as never,
+      syncChatGroups: {
+        ...actual.serverEnvironment.syncChatGroups,
+        run: (_registry: unknown, input: unknown) =>
+          Effect.promise(() => state.syncGroups(input) as Promise<ChatGroupSyncState>),
+      } as never,
       updateSettings: {
         ...actual.serverEnvironment.updateSettings,
         run: (_registry: unknown, input: unknown) =>
@@ -93,6 +109,10 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   ensureClientSettingsHydrated,
   startModelPreferencesMigration,
+  startChatGroupSynchronization,
+  __setClientSettingsForTests,
+  getClientSettings,
+  persistClientSettingsUpdate,
   useToggleEnvironmentModelFavorite,
 } from "./useSettings";
 
@@ -318,4 +338,101 @@ describe("legacy model preferences migration", () => {
       ]);
     },
   );
+});
+
+describe("chat group synchronization", () => {
+  it("imports legacy groups once and merges agent edits from Workstation with local edits", async () => {
+    await using _fixture = await setup();
+    using restore = new DisposableStack();
+    const previous = getClientSettings();
+    restore.defer(() => __setClientSettingsForTests(previous));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarChatGroups: [
+        {
+          id: "platform",
+          name: "Platform",
+          collapsed: true,
+          threadKeys: ["primary:chat", "remote:chat"],
+        },
+      ],
+    });
+    for (const id of [primaryId, remoteId]) {
+      state.settings.set(
+        id,
+        Atom.keepAlive(Atom.make<ServerSettings | null>(DEFAULT_SERVER_SETTINGS)),
+      );
+      state.configs.set(id, Atom.keepAlive(Atom.make({ chatGroupsVersion: 1 })));
+      state.connections.set(
+        id,
+        Atom.keepAlive(
+          Atom.make<AsyncResult.AsyncResult<SupervisorConnectionState>>(
+            AsyncResult.success({
+              ...AVAILABLE_CONNECTION_STATE,
+              desired: true,
+              generation: 1,
+              phase: "connected" as const,
+            }),
+          ),
+        ),
+      );
+    }
+    state.syncGroups
+      .mockReset()
+      .mockImplementation(
+        async ({
+          environmentId,
+          input,
+        }: {
+          environmentId: EnvironmentId;
+          input: { state: ChatGroupSyncState };
+        }) => {
+          const settings = appAtomRegistry.get(settingsAtom(environmentId))!;
+          const chatGroupSync = mergeChatGroupState(settings.chatGroupSync, input.state);
+          appAtomRegistry.set(settingsAtom(environmentId), { ...settings, chatGroupSync });
+          return chatGroupSync;
+        },
+      );
+    appAtomRegistry.set(state.catalog, {
+      isReady: true,
+      entries: new Map([
+        [primaryId, {}],
+        [remoteId, {}],
+      ]),
+    });
+    using _sync = { [Symbol.dispose]: startChatGroupSynchronization() };
+    await vi.waitFor(() =>
+      expect(
+        appAtomRegistry.get(settingsAtom(remoteId))?.chatGroupSync.chats["remote:chat"]?.groupId,
+      ).toBe("platform"),
+    );
+    expect(getClientSettings().sidebarChatGroups[0]?.collapsed).toBe(true);
+    const remote = appAtomRegistry.get(settingsAtom(remoteId))!;
+    appAtomRegistry.set(settingsAtom(remoteId), {
+      ...remote,
+      chatGroupSync: mutateChatGroupState(
+        remote.chatGroupSync,
+        { action: "rename", groupId: "platform", name: "Platform work" },
+        "remote-agent",
+      ),
+    });
+    await persistClientSettingsUpdate((current) => ({
+      ...current,
+      sidebarChatGroups: current.sidebarChatGroups.map((g) => ({
+        ...g,
+        threadKeys: g.threadKeys.filter((key) => key !== "primary:chat"),
+      })),
+    }));
+    await vi.waitFor(() => {
+      expect(
+        appAtomRegistry.get(settingsAtom(primaryId))?.chatGroupSync.groups.platform?.name,
+      ).toBe("Platform work");
+      expect(
+        appAtomRegistry.get(settingsAtom(remoteId))?.chatGroupSync.chats["primary:chat"]?.groupId,
+      ).toBeNull();
+      expect(getClientSettings().sidebarChatGroups).toEqual([
+        { id: "platform", name: "Platform work", collapsed: true, threadKeys: ["remote:chat"] },
+      ]);
+    });
+  });
 });

@@ -1,6 +1,6 @@
 # Organize chats in Ahrena Code
 
-Use **New group** in the sidebar to collect conversations from different projects or connected environments. Drag a chat onto a group header, or choose **Move to group** in its existing menu. A chat belongs to one group on this device; its repository, account, agent, history and execution state stay unchanged.
+Use **New group** in the sidebar to collect conversations from different projects or connected environments. Drag a chat onto a group header, or choose **Move to group** in its existing menu. A chat belongs to one group; its repository, account, agent, history and execution state stay unchanged.
 
 The status tabs filter chats inside their groups. An approval or input request takes priority over a snooze. Snoozed chats show their return time, and retain their wake action. Settled chats retain their reopen action. Older settled chats load in pages through **Show more**, rather than loading the whole history at startup.
 
@@ -8,4 +8,10 @@ The card shows the coordinating agent's portrait and name. Auto shows the active
 
 Use a group's plus button to choose a project for a new chat. Rename a group through its menu. **Ungroup chats** removes the group, returning its chats to **Ungrouped** without deleting conversations.
 
-Groups are saved as a device preference, including references to remote chats. They do not currently synchronize between different clients. Turning off **Chat groups and status tabs** in Settings → Labs restores the original sidebar while retaining your groups.
+Pinned chats appear in a special group above the other groups. Pinning preserves the original group; unpinning returns the chat there. The status tabs also apply to pinned chats. Collapsing a group is a preference on this device.
+
+Groups synchronize with compatible connected environments, including Workstation. Your existing groups are imported automatically, without moving or copying conversations. Offline edits merge when the app reconnects. When the same chat is moved differently on two disconnected devices, one assignment wins consistently; different chats' edits are preserved. A removed group is not restored by an older offline snapshot.
+
+Agents can use `ahrena_groups_list` and `ahrena_groups_update` through the internal MCP. Listing returns chat ids for the agent's current environment. Moving a chat changes only its group. Group names and removal synchronize between connected environments; removing a group never deletes its conversations. Writes require a full-access calling agent. Changes made while clients are disconnected remain stored on that server until a compatible client reconnects and synchronizes them. Older servers retain the existing sidebar behavior until updated.
+
+Turning off **Chat groups and status tabs** in Settings → Labs restores the original sidebar while retaining your groups.

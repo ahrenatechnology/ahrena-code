@@ -157,7 +157,7 @@ import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
-import { useClientSettings, updateClientSettings } from "../hooks/useSettings";
+import { useClientSettings, persistClientSettingsUpdate } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
@@ -475,6 +475,7 @@ function useSidebarThreads(input: {
   const chatGroupsEnabled = useClientSettings((settings) => settings.sidebarChatGroupsEnabled);
   const chatGroups = useClientSettings((settings) => settings.sidebarChatGroups);
   const ungroupedCollapsed = useClientSettings((settings) => settings.sidebarUngroupedCollapsed);
+  const pinnedCollapsed = useClientSettings((settings) => settings.sidebarPinnedCollapsed);
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
   const workingShelfEnabled =
@@ -605,6 +606,7 @@ function useSidebarThreads(input: {
         input.chatStatusFilter,
         chatGroupsNow,
         ungroupedCollapsed,
+        pinnedCollapsed,
       )
     : null;
   const orderedThreads = chatOrganization
@@ -2360,9 +2362,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const groupId = target.startsWith("chat-group:")
         ? target.slice("chat-group:".length)
         : (chatGroups.find((group) => group.threadKeys.includes(target))?.id ?? "");
-      void updateClientSettings({
-        sidebarChatGroups: moveChatsToGroup(chatGroups, [String(event.active.id)], groupId || null),
-      });
+      void persistClientSettingsUpdate((current) => ({
+        ...current,
+        sidebarChatGroups: moveChatsToGroup(
+          current.sidebarChatGroups,
+          [String(event.active.id)],
+          groupId || null,
+        ),
+      }));
       return;
     }
     if (projectFolders !== null) return;
@@ -3019,13 +3026,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
         if (clicked.value.startsWith("chat-group:")) {
-          void updateClientSettings({
+          const targetGroupId = clicked.value.slice("chat-group:".length) || null;
+          void persistClientSettingsUpdate((current) => ({
+            ...current,
             sidebarChatGroups: moveChatsToGroup(
-              chatGroups,
+              current.sidebarChatGroups,
               [scopedThreadKey(threadRef)],
-              clicked.value.slice("chat-group:".length) || null,
+              targetGroupId,
             ),
-          });
+          }));
           return;
         }
         if (
@@ -3965,9 +3974,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             onNewThread={(project) => {
                               void handleNewThread(project).then((opened) => {
                                 if (opened)
-                                  return updateClientSettings({
+                                  return persistClientSettingsUpdate((current) => ({
+                                    ...current,
                                     sidebarChatGroups: moveChatsToGroup(
-                                      chatGroups,
+                                      current.sidebarChatGroups,
                                       [
                                         scopedThreadKey(
                                           scopeThreadRef(project.environmentId, opened.threadId),
@@ -3975,7 +3985,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                       ],
                                       entry.group.id || null,
                                     ),
-                                  });
+                                  }));
                               });
                             }}
                           />,

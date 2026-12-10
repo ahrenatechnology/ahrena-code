@@ -12,15 +12,13 @@ import {
   EllipsisIcon,
   FolderIcon,
   PlusIcon,
+  PinIcon,
 } from "lucide-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import {
-  useClientSettings,
-  updateClientSettings,
-  persistClientSettingsUpdate,
-} from "../../hooks/useSettings";
+import { persistClientSettingsUpdate } from "../../hooks/useSettings";
 import {
   chatStatus,
+  PINNED_CHAT_GROUP_ID,
   type ChatGroup,
   type ChatStatus,
   type ChatStatusFilter,
@@ -125,7 +123,6 @@ export function ChatStatusTabs(props: {
 }
 function GroupEditor(props: { group?: ChatGroup; open: boolean; onClose: () => void }) {
   const gt = useGT();
-  const groups = useClientSettings((s) => s.sidebarChatGroups);
   const [name, setName] = useState(props.group?.name ?? "");
   return (
     <Dialog
@@ -136,19 +133,23 @@ function GroupEditor(props: { group?: ChatGroup; open: boolean; onClose: () => v
     >
       <DialogPopup>
         <DialogTitle>{props.group ? gt`Rename group` : gt`New group`}</DialogTitle>
-        <DialogDescription>{gt`Groups organize chats on this device. Repositories, accounts and conversation history stay unchanged.`}</DialogDescription>
+        <DialogDescription>{gt`Groups organize chats across connected environments. Repositories, accounts and conversation history stay unchanged.`}</DialogDescription>
         <form
           onSubmit={(event) => {
             event.preventDefault();
             const value = name.trim();
             if (!value) return;
-            void updateClientSettings({
+            void persistClientSettingsUpdate((current) => ({
+              ...current,
               sidebarChatGroups: props.group
-                ? groups.map((group) =>
+                ? current.sidebarChatGroups.map((group) =>
                     group.id === props.group!.id ? { ...group, name: value } : group,
                   )
-                : [...groups, { id: randomUUID(), name: value, threadKeys: [], collapsed: false }],
-            }).then(props.onClose);
+                : [
+                    ...current.sidebarChatGroups,
+                    { id: randomUUID(), name: value, threadKeys: [], collapsed: false },
+                  ],
+            })).then(props.onClose);
           }}
         >
           <div className="my-4">
@@ -196,13 +197,14 @@ export function ChatGroupHeader(props: {
 }) {
   const gt = useGT();
   const labels = useChatStatusLabels();
-  const groups = useClientSettings((s) => s.sidebarChatGroups);
   const [editing, setEditing] = useState(false);
   const { setNodeRef, isOver } = useDroppable({
     id: `chat-group:${props.group.id}`,
+    disabled: props.group.id === PINNED_CHAT_GROUP_ID,
     data: { chatGroupId: props.group.id },
   });
-  const name = props.group.id ? props.group.name : gt`Ungrouped`;
+  const pinned = props.group.id === PINNED_CHAT_GROUP_ID;
+  const name = pinned ? gt`Pinned chats` : props.group.id ? props.group.name : gt`Ungrouped`;
   return (
     <li
       ref={setNodeRef}
@@ -219,13 +221,17 @@ export function ChatGroupHeader(props: {
         onClick={() => {
           void persistClientSettingsUpdate((current) => ({
             ...current,
-            ...(props.group.id
-              ? {
-                  sidebarChatGroups: current.sidebarChatGroups.map((group) =>
-                    group.id === props.group.id ? { ...group, collapsed: !group.collapsed } : group,
-                  ),
-                }
-              : { sidebarUngroupedCollapsed: !current.sidebarUngroupedCollapsed }),
+            ...(pinned
+              ? { sidebarPinnedCollapsed: !current.sidebarPinnedCollapsed }
+              : props.group.id
+                ? {
+                    sidebarChatGroups: current.sidebarChatGroups.map((group) =>
+                      group.id === props.group.id
+                        ? { ...group, collapsed: !group.collapsed }
+                        : group,
+                    ),
+                  }
+                : { sidebarUngroupedCollapsed: !current.sidebarUngroupedCollapsed }),
           }));
         }}
       >
@@ -233,6 +239,7 @@ export function ChatGroupHeader(props: {
           aria-hidden
           className={cn("size-3 shrink-0", !props.expanded && "-rotate-90")}
         />
+        {pinned ? <PinIcon aria-hidden className="size-3 shrink-0" /> : null}
         <span className="truncate">{name}</span>
         <span className="text-muted-foreground">{props.members.length}</span>
         {!props.expanded
@@ -254,24 +261,26 @@ export function ChatGroupHeader(props: {
             })
           : null}
       </button>
-      <Menu>
-        <MenuTrigger
-          render={<Button variant="ghost" size="icon-sm" aria-label={gt`New chat in group`} />}
-        >
-          <PlusIcon />
-        </MenuTrigger>
-        <MenuPopup>
-          {props.projects.map((project) => (
-            <MenuItem
-              key={`${project.ref.environmentId}:${project.ref.projectId}`}
-              onClick={() => props.onNewThread(project.ref)}
-            >
-              {project.label}
-            </MenuItem>
-          ))}
-        </MenuPopup>
-      </Menu>
-      {props.group.id ? (
+      {!pinned ? (
+        <Menu>
+          <MenuTrigger
+            render={<Button variant="ghost" size="icon-sm" aria-label={gt`New chat in group`} />}
+          >
+            <PlusIcon />
+          </MenuTrigger>
+          <MenuPopup>
+            {props.projects.map((project) => (
+              <MenuItem
+                key={`${project.ref.environmentId}:${project.ref.projectId}`}
+                onClick={() => props.onNewThread(project.ref)}
+              >
+                {project.label}
+              </MenuItem>
+            ))}
+          </MenuPopup>
+        </Menu>
+      ) : null}
+      {props.group.id && !pinned ? (
         <Menu>
           <MenuTrigger
             render={<Button variant="ghost" size="icon-sm" aria-label={gt`Group options`} />}
@@ -282,9 +291,12 @@ export function ChatGroupHeader(props: {
             <MenuItem onClick={() => setEditing(true)}>{gt`Rename group`}</MenuItem>
             <MenuItem
               onClick={() => {
-                void updateClientSettings({
-                  sidebarChatGroups: groups.filter((group) => group.id !== props.group.id),
-                });
+                void persistClientSettingsUpdate((current) => ({
+                  ...current,
+                  sidebarChatGroups: current.sidebarChatGroups.filter(
+                    (group) => group.id !== props.group.id,
+                  ),
+                }));
               }}
             >{gt`Ungroup chats`}</MenuItem>
           </MenuPopup>

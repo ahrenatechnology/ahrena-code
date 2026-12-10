@@ -1,4 +1,9 @@
-import { chatStatus, groupChats, moveChatsToGroup } from "../sidebarChatGroups";
+import {
+  chatStatus,
+  groupChats,
+  moveChatsToGroup,
+  PINNED_CHAT_GROUP_ID,
+} from "../sidebarChatGroups";
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
@@ -861,6 +866,30 @@ describe("chat group organization", () => {
       first,
       second,
     ]);
+  });
+  it("shows pinned chats first without losing their original group when unpinned", () => {
+    const chat = makeThreadFixture({
+      id: ThreadId.make("pinned-chat"),
+      environmentId: EnvironmentId.make("local"),
+      pinnedAt: "2026-12-10T12:00:00Z",
+    });
+    const groups = [
+      {
+        id: "platform",
+        name: "Platform",
+        collapsed: false,
+        threadKeys: [scopedThreadKey(scopeThreadRef(chat.environmentId, chat.id))],
+      },
+    ];
+    const pinned = groupChats(groups, [chat], "all", "2026-12-10T12:00:00Z");
+    expect(pinned[0]?.group.id).toBe(PINNED_CHAT_GROUP_ID);
+    expect(pinned[0]?.threads).toEqual([chat]);
+    expect(pinned[1]?.threads).toEqual([]);
+    const unpinned = { ...chat, pinnedAt: null };
+    expect(groupChats(groups, [unpinned], "all", "2026-12-10T12:00:00Z")[0]?.threads).toEqual([
+      unpinned,
+    ]);
+    expect(groups[0]?.threadKeys).toHaveLength(1);
   });
   it("keeps an approval visible ahead of a snooze and lets elapsed snoozes return", () => {
     const snoozed = makeThreadFixture({

@@ -1,3 +1,5 @@
+import { ChatGroupMcpMutation, ChatGroupListResult } from "@t3tools/contracts";
+import * as ChatGroupsMcpService from "../../ChatGroupsMcpService.ts";
 import {
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
@@ -382,7 +384,45 @@ const EnvironmentUnlinkTool = Tool.make("t3_environment_unlink", {
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
 
+const ChatGroupsListTool = Tool.make("ahrena_groups_list", {
+  description:
+    "List the user's Ahrena chat groups and their member chat ids in this environment, including groups created in the sidebar. Use t3_thread_list/read for chat details. Groups synchronize through connected Ahrena clients; a disconnected machine can have an older snapshot.",
+  parameters: Schema.Struct({ groupId: Schema.optional(Schema.String) }),
+  success: ChatGroupListResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    ChatGroupsMcpService.ChatGroupsMcpService,
+  ],
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const ChatGroupsUpdateTool = Tool.make("ahrena_groups_update", {
+  description:
+    "Organize Ahrena chats: create a group with a new unique groupId and name, rename/remove a listed group, or move this environment's threadIds into groupId (null ungroups). Group names and removal synchronize across the user's connected environments. Removing a group never deletes chats. Does not change account, provider, agent, history or execution. Full-access caller required. List groups first.",
+  parameters: Schema.Struct({ mutation: ChatGroupMcpMutation }),
+  success: ChatGroupListResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    ChatGroupsMcpService.ChatGroupsMcpService,
+  ],
+})
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+export const ChatGroupsToolkit = Toolkit.make(ChatGroupsListTool, ChatGroupsUpdateTool);
+
 export const OrchestratorToolkit = Toolkit.make(
+  ChatGroupsListTool,
+  ChatGroupsUpdateTool,
   OrchestratorCapabilitiesTool,
   DelegateTaskTool,
   TaskStatusTool,

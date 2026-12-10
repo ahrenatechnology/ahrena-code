@@ -4,6 +4,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 
+export const PINNED_CHAT_GROUP_ID = "__ahrena_pinned__";
 export type ChatGroup = ClientSettings["sidebarChatGroups"][number];
 export type ChatStatus = "attention" | "working" | "snoozed" | "settled" | "idle" | "problem";
 export type ChatStatusFilter = "all" | ChatStatus;
@@ -43,9 +44,26 @@ export function groupChats(
   filter: ChatStatusFilter,
   now: string,
   ungroupedCollapsed = false,
+  pinnedCollapsed = false,
 ) {
   const assigned = new Set<string>();
-  return [...groups, { id: "", name: "", collapsed: ungroupedCollapsed, threadKeys: [] }]
+  const pinned = threads.filter(
+    (thread) => thread.pinnedAt !== null && thread.pinnedAt !== undefined,
+  );
+  return [
+    ...(pinned.length
+      ? [
+          {
+            id: PINNED_CHAT_GROUP_ID,
+            name: "",
+            collapsed: pinnedCollapsed,
+            threadKeys: pinned.map(chatKey),
+          },
+        ]
+      : []),
+    ...groups,
+    { id: "", name: "", collapsed: ungroupedCollapsed, threadKeys: [] },
+  ]
     .map((group) => {
       const keys = new Set(group.threadKeys);
       const members = threads.filter((thread) => {

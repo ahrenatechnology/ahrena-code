@@ -1,3 +1,7 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { type ChatGroupSyncState, type ChatGroupMutation } from "@t3tools/contracts";
+import { mergeChatGroupState, mutateChatGroupState } from "@t3tools/shared/chatGroups";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import {
   DEFAULT_SERVER_SETTINGS,
   type McpServerName,
@@ -356,6 +360,18 @@ function ensureProviderInstanceMutationAllowed(
   return Effect.void;
 }
 
+const changeChatGroups = (
+  current: ServerSettings,
+  change: ChatGroupMutation | { action: "merge"; state: ChatGroupSyncState },
+  actor: string,
+) => ({
+  ...current,
+  chatGroupSync:
+    change.action === "merge"
+      ? mergeChatGroupState(current.chatGroupSync, change.state)
+      : mutateChatGroupState(current.chatGroupSync, change, actor),
+});
+
 export class ServerSettingsService extends Context.Service<
   ServerSettingsService,
   {
@@ -371,6 +387,10 @@ export class ServerSettingsService extends Context.Service<
     readonly updateSettings: (
       patch: ServerSettingsPatch,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+
+    readonly updateChatGroups: (
+      change: ChatGroupMutation | { action: "merge"; state: ChatGroupSyncState },
+    ) => Effect.Effect<ChatGroupSyncState, ServerSettingsError>;
 
     readonly updateProviderInstance: (
       mutation: ProviderInstanceMutation,
@@ -404,6 +424,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   overrides: DeepPartial<ServerSettings> = {},
   managedPolicy?: ManagedPolicySummary,
 ) {
+  const random = yield* SecureRandom.SecureRandom;
   const { automaticGitFetchInterval, providerHealthRefreshInterval, ...overridesForMerge } =
     overrides;
   const merged = deepMerge(DEFAULT_SERVER_SETTINGS, overridesForMerge);
@@ -441,6 +462,20 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       updateTestSettings((currentSettings) =>
         Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
       ),
+    updateChatGroups: Effect.fn("ServerSettings.updateChatGroups")(function* (change) {
+      const actor = yield* random.uuidV4();
+      return (yield* updateTestSettings((current) =>
+        Effect.try({
+          try: () => changeChatGroups(current, change, actor),
+          catch: (cause) =>
+            new ServerSettingsError({
+              settingsPath: "test settings",
+              operation: "write-file",
+              cause,
+            }),
+        }),
+      )).chatGroupSync;
+    }),
     updateProviderInstance: (mutation, patch = {}) =>
       updateTestSettings((currentSettings) =>
         Effect.gen(function* () {
@@ -464,7 +499,10 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
 export const layerTest = (
   overrides: DeepPartial<ServerSettings> = {},
   managedPolicy?: ManagedPolicySummary,
-) => Layer.effect(ServerSettingsService, makeTest(overrides, managedPolicy));
+) =>
+  Layer.effect(ServerSettingsService, makeTest(overrides, managedPolicy)).pipe(
+    Layer.provide(NodeCrypto.layer),
+  );
 
 // Accept retired token delivery only on load so one old value cannot reset all settings.
 const PersistedResponseStreamingMode = Schema.Union([
@@ -925,6 +963,7 @@ function foldLegacyProjectSettings(
 }
 
 const make = Effect.gen(function* () {
+  const random = yield* SecureRandom.SecureRandom;
   const { settingsPath } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const pathService = yield* Path.Path;
@@ -1735,6 +1774,16 @@ const make = Effect.gen(function* () {
           Effect.as(applyServerSettingsPatch(current, patch)),
         ),
       ),
+    updateChatGroups: Effect.fn("ServerSettings.updateChatGroups")(function* (change) {
+      const actor = yield* random.uuidV4();
+      return (yield* updateAndPersistSettings({}, (current) =>
+        Effect.try({
+          try: () => changeChatGroups(current, change, actor),
+          catch: (cause) =>
+            new ServerSettingsError({ settingsPath, operation: "write-file", cause }),
+        }),
+      )).chatGroupSync;
+    }),
     updateProviderInstance: (mutation, patch = {}) =>
       updateAndPersistSettings(patch, (current) =>
         Effect.gen(function* () {
