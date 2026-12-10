@@ -11201,7 +11201,9 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const tasks = yield* ScheduledTaskService.ScheduledTaskService;
       const fileSystem = yield* FileSystem.FileSystem;
-      const destination = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-thread-move-" });
+      const destination = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "ahrena-thread-move-",
+      });
       const newProjectId = ProjectId.make("move-thread-destination");
       yield* projects.create({
         commandId: CommandId.make("move-thread-project"),

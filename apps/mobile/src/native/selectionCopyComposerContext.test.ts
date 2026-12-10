@@ -27,9 +27,9 @@ describe("writeCopiedSelectionComposerContext", () => {
   it("attaches context metadata and canonicalizes matched record labels for plain and markdown copies", () => {
     const attach = vi.fn().mockResolvedValue(undefined);
     const copied =
-      "Check [short](t3-context://v1/file/file_1) and [other](t3-context://v1/file/unknown_id)";
+      "Check [short](ahrena-context://v1/file/file_1) and [other](ahrena-context://v1/file/unknown_id)";
     const canonical =
-      "Check [index.ts](ahrena-context://v1/file/file_1) and [other](t3-context://v1/file/unknown_id)";
+      "Check [index.ts](t3-context://v1/file/file_1) and [other](ahrena-context://v1/file/unknown_id)";
 
     expect(
       writeCopiedSelectionComposerContext({ format: "plain", text: copied }, fragment, attach),

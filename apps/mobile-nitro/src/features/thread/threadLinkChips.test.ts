@@ -33,28 +33,26 @@ function titles(entries: Record<string, ThreadLinkTitle>) {
 describe("thread link chips", () => {
   it("writes a link with its thread's current title and gives that link a chip entry", () => {
     const live = liveThreadLinkMarkdown(
-      "See [old name](t3-thread://v1/t1) and <t3-thread://v1/t2>.",
+      "See [old name](ahrena-thread://v1/t1) and <ahrena-thread://v1/t2>.",
       environmentId,
       titles({ t1: "Fix the build", t2: "Ship it" }),
       resolve as never,
     );
-    expect(live).toBe(
-      "See [Fix the build](ahrena-thread://v1/t1) and [Ship it](ahrena-thread://v1/t2).",
-    );
+    expect(live).toBe("See [Fix the build](t3-thread://v1/t1) and [Ship it](t3-thread://v1/t2).");
     expect(threadLinkEntries(live, look).map((entry) => entry.url)).toEqual([
-      "ahrena-thread://v1/t1",
-      "ahrena-thread://v1/t2",
+      "t3-thread://v1/t1",
+      "t3-thread://v1/t2",
     ]);
   });
 
   it("leaves a thread nobody can name as plain text, with no chip", () => {
     const live = liveThreadLinkMarkdown(
-      "Gone: <t3-thread://v1/t9> and [docs](https://example.com).",
+      "Gone: <ahrena-thread://v1/t9> and [docs](https://example.com).",
       environmentId,
       titles({}),
       resolve as never,
     );
-    expect(live).not.toContain("t3-thread://");
+    expect(live).not.toContain("ahrena-thread://");
     expect(threadLinkEntries(live, look)).toEqual([]);
   });
 });

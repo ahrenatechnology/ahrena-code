@@ -58,7 +58,7 @@ it.effect("list includes delegated threads across pages and still leaves out sub
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-list-" });
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "ahrena-thread-list-" });
     yield* persistServerRuntimeState({
       path: path.join(baseDir, "userdata", "server-runtime.json"),
       state: yield* makePersistedServerRuntimeState({
@@ -158,7 +158,7 @@ it.effect(
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = yield* fs
-        .makeTempDirectoryScoped({ prefix: "t3-thread-project-path-" })
+        .makeTempDirectoryScoped({ prefix: "ahrena-thread-project-path-" })
         .pipe(Effect.flatMap((directory) => fs.realPath(directory)));
       const home = path.join(root, "home");
       const cwd = path.join(root, "current");
@@ -577,7 +577,7 @@ it.live("resolves a path inside a git worktree of the project's repository to th
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-thread-worktree-" });
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "ahrena-thread-worktree-" });
     const repo = path.join(root, "sample");
     const worktree = path.join(root, "worktrees", "sample", "t3-8ff64c24");
     const feature = path.join(root, "wt", "feature");

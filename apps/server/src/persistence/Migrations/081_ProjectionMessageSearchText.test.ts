@@ -48,10 +48,10 @@ it.layer(NodeSqliteClient.layer({ filename: ":memory:" }))(
         `;
         yield* insertMessage(
           "quoted",
-          `${quote.replace("ahrena-citation:", "t3-citation:")} quiet silver lantern`,
+          `${quote.replace("t3-citation:", "ahrena-citation:")} quiet silver lantern`,
         );
         yield* insertMessage("plain", "quiet silver lantern");
-        yield* insertMessage("invalid", "[Assistant quote](t3-citation://v1/not-a-citation)");
+        yield* insertMessage("invalid", "[Assistant quote](ahrena-citation://v1/not-a-citation)");
         yield* insertMessage("unreadable", 20261001);
         yield* insertMessage(
           "accented",

@@ -1,12 +1,12 @@
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
-  LEGACY_COMPOSER_CONTEXT_CLIPBOARD_MIME,
+  AHRENA_COMPOSER_CONTEXT_CLIPBOARD_MIME,
   ComposerContextClipboardFragment,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-export { COMPOSER_CONTEXT_CLIPBOARD_MIME, LEGACY_COMPOSER_CONTEXT_CLIPBOARD_MIME };
+export { COMPOSER_CONTEXT_CLIPBOARD_MIME, AHRENA_COMPOSER_CONTEXT_CLIPBOARD_MIME };
 
 const MAX_FRAGMENT_CHARS = 16_000_000;
 const decodeFragment = Schema.decodeUnknownOption(ComposerContextClipboardFragment);
@@ -26,9 +26,9 @@ export function encodeComposerContextClipboardHtml(
   html?: string,
 ): string {
   if (html !== undefined)
-    return `<div data-ahrena-context-fragment="${encodeURIComponent(fragment)}">${html}</div>`;
+    return `<div data-t3-context-fragment="${encodeURIComponent(fragment)}">${html}</div>`;
   const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  return `<pre data-ahrena-context-fragment="${encodeURIComponent(fragment)}">${escaped}</pre>`;
+  return `<pre data-t3-context-fragment="${encodeURIComponent(fragment)}">${escaped}</pre>`;
 }
 
 export function decodeComposerContextClipboardHtml(

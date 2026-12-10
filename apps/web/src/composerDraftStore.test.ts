@@ -544,7 +544,7 @@ describe("composerDraftStore context persistence", () => {
     store.addTerminalContexts(threadRef, [terminal]);
     store.addPreviewAnnotation(threadRef, annotation);
     const terminalLink = formatTerminalContextReference(terminal);
-    const prompt = `Inspect ${terminalLink}. Apply [Retry note](t3-context://v1/preview-annotation/preview-annotation_retry-note). Compare ${terminalLink} again.`;
+    const prompt = `Inspect ${terminalLink}. Apply [Retry note](ahrena-context://v1/preview-annotation/preview-annotation_retry-note). Compare ${terminalLink} again.`;
     store.setPrompt(threadRef, prompt);
     let state = useComposerDraftStore.getState();
     const merge = useComposerDraftStore.persist.getOptions().merge!;
@@ -555,7 +555,7 @@ describe("composerDraftStore context persistence", () => {
         useComposerDraftStore.getInitialState(),
       );
       const draft = state.draftsByThreadKey[scopedThreadKey(threadRef)];
-      expect(draft?.prompt).toBe(prompt.replaceAll("t3-context:", "ahrena-context:"));
+      expect(draft?.prompt).toBe(prompt.replaceAll("ahrena-context:", "t3-context:"));
       expect(draft?.terminalContexts).toEqual([terminal]);
       expect(draft?.previewAnnotations).toEqual([annotation]);
     }
@@ -614,7 +614,7 @@ describe("composerDraftStore thread contexts", () => {
     expect(draft?.threadContexts).toEqual([attached]);
     expect(attached.label).toBe("Fix login flow");
     expect(draft?.prompt).toBe(
-      `Compare with [${attached.label}](ahrena-context://v1/thread/${attached.contextId}) `,
+      `Compare with [${attached.label}](t3-context://v1/thread/${attached.contextId}) `,
     );
 
     const merge = useComposerDraftStore.persist.getOptions().merge!;
@@ -648,7 +648,7 @@ describe("composerDraftStore environment contexts", () => {
     expect(draft?.environmentContexts).toEqual([vps]);
     expect(vps.label).toBe("Hetzner vps");
     expect(draft?.prompt).toBe(
-      `Run it on [${vps.label}](ahrena-context://v1/environment/${vps.contextId}) `,
+      `Run it on [${vps.label}](t3-context://v1/environment/${vps.contextId}) `,
     );
 
     const merge = useComposerDraftStore.persist.getOptions().merge!;
@@ -1674,7 +1674,7 @@ describe("composerDraftStore inline context references", () => {
     text: "Why?",
     diff: "const x = 1;",
   };
-  const reviewLink = "[b.ts L4](ahrena-context://v1/review-comment/review-comment_rc-1)";
+  const reviewLink = "[b.ts L4](t3-context://v1/review-comment/review-comment_rc-1)";
 
   beforeEach(() => {
     resetComposerDraftStore();
@@ -1695,8 +1695,8 @@ describe("composerDraftStore inline context references", () => {
 describe("composerDraftStore attachment references", () => {
   const threadId = ThreadId.make("thread-attachment-refs");
   const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
-  const fileLink = "[notes.txt](t3-context://v1/file/file_file-1)";
-  const imageLink = "[shot.png](t3-context://v1/image/image_img-1)";
+  const fileLink = "[notes.txt](ahrena-context://v1/file/file_file-1)";
+  const imageLink = "[shot.png](ahrena-context://v1/image/image_img-1)";
 
   beforeEach(() => {
     resetComposerDraftStore();

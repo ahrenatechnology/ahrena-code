@@ -2,7 +2,7 @@ import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { type ComposerContextClipboardFragment, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
-  LEGACY_COMPOSER_CONTEXT_CLIPBOARD_MIME,
+  AHRENA_COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
@@ -17,7 +17,7 @@ const thread = {
 const clipboard = (data: Record<string, string>) =>
   readPastedComposerClipboard({ getData: (type) => data[type] ?? "" });
 const chip = (title: string) =>
-  `[${title}](ahrena-context://v1/thread/${threadContextRecord(thread, title).contextId})`;
+  `[${title}](t3-context://v1/thread/${threadContextRecord(thread, title).contextId})`;
 
 /** Imports every record it is offered, as the composer does for a thread its agent can read. */
 const importAll =
@@ -28,7 +28,7 @@ const importAll =
   };
 
 describe("importPastedComposerText", () => {
-  it.each([COMPOSER_CONTEXT_CLIPBOARD_MIME, LEGACY_COMPOSER_CONTEXT_CLIPBOARD_MIME])(
+  it.each([COMPOSER_CONTEXT_CLIPBOARD_MIME, AHRENA_COMPOSER_CONTEXT_CLIPBOARD_MIME])(
     "pastes a copied thread link back using %s",
     (mime) => {
       const target = threadChipCopyTarget(thread, "Fix the login flow");
@@ -47,7 +47,7 @@ describe("importPastedComposerText", () => {
 
   it("makes a chip of a v2 link pasted without Ahrena's clipboard format", () => {
     const text = importPastedComposerText(
-      clipboard({ "text/plain": "[Login](t3-thread://v2/env-1/thread-1)" }),
+      clipboard({ "text/plain": "[Login](ahrena-thread://v2/env-1/thread-1)" }),
       importAll([]),
     );
     expect(text).toBe(chip("Login"));

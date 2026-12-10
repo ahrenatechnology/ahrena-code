@@ -1,5 +1,5 @@
 import {
-  LEGACY_MCP_APP_DOCUMENT_MESSAGE,
+  AHRENA_MCP_APP_DOCUMENT_MESSAGE,
   MCP_APP_DOCUMENT_MESSAGE,
   MCP_APP_DOCUMENT_TIMEOUT_MS,
 } from "@t3tools/shared/mcpApp";
@@ -40,7 +40,7 @@ export function attachMcpAppDocumentLink(
     if (port === undefined) {
       const candidate = event.ports[0];
       if (
-        ![MCP_APP_DOCUMENT_MESSAGE, LEGACY_MCP_APP_DOCUMENT_MESSAGE].includes(
+        ![MCP_APP_DOCUMENT_MESSAGE, AHRENA_MCP_APP_DOCUMENT_MESSAGE].includes(
           event.data?.ahrena ?? event.data?.t3,
         ) ||
         event.data?.proof !== proof ||

@@ -8,7 +8,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-const CITATION_PROTOCOL = "ahrena-citation:";
+const CITATION_PROTOCOL = "t3-citation:";
 const CITATION_HREF_PREFIX = `${CITATION_PROTOCOL}//v1/`;
 // Percent encoding needs up to nine characters per UTF-16 code unit; 1k covers keys and offsets.
 const MAX_CITATION_HREF_LENGTH =
@@ -19,7 +19,7 @@ const MAX_CITATION_HREF_LENGTH =
       2 * ASSISTANT_CITATION_CONTEXT_LENGTH) +
   1_000;
 const CITATION_LINK = new RegExp(
-  String.raw`\[Assistant quote\]\(((?:ahrena-citation|t3-citation)://v1/[^\s)]{1,${MAX_CITATION_HREF_LENGTH - CITATION_HREF_PREFIX.length}})\)`,
+  String.raw`\[Assistant quote\]\(((?:t3-citation|ahrena-citation)://v1/[^\s)]{1,${MAX_CITATION_HREF_LENGTH - CITATION_HREF_PREFIX.length}})\)`,
   "g",
 );
 const decodeCitation = Schema.decodeUnknownOption(AssistantCitation);
@@ -56,7 +56,7 @@ export function formatAssistantCitationHref(citation: AssistantCitation): string
 }
 
 export function parseAssistantCitationHref(href: string): AssistantCitation | null {
-  href = href.replace(/^t3-citation:/, CITATION_PROTOCOL);
+  href = href.replace(/^ahrena-citation:/, CITATION_PROTOCOL);
   if (!href.startsWith(CITATION_HREF_PREFIX) || href.length > MAX_CITATION_HREF_LENGTH) {
     return null;
   }

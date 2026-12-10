@@ -2964,7 +2964,7 @@ function UserMessageContent(props: UserMessageContentProps) {
     const label = available
       ? displayLabel(ref.label, ref.contextId)
       : gt`${{ label: ref.label }} (unavailable)`;
-    return `[${label}](t3-context://v1/${ref.kind}/${ref.contextId})`;
+    return `[${label}](ahrena-context://v1/${ref.kind}/${ref.contextId})`;
   });
   const onLinkPress = (href: string) => {
     const reference = parseComposerContextHref(href);

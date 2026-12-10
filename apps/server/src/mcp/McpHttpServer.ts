@@ -261,7 +261,7 @@ const withModeLimit = (
 ): McpInvocationContext.McpInvocationScope | undefined => {
   const header =
     request.headers[McpInvocationContext.MODE_LIMIT_HEADER] ??
-    request.headers[McpInvocationContext.LEGACY_MODE_LIMIT_HEADER];
+    request.headers[McpInvocationContext.AHRENA_MODE_LIMIT_HEADER];
   if (header === undefined || invocation.client === undefined) return invocation;
   const limit = parseModeLimit(header);
   return Option.isNone(limit)

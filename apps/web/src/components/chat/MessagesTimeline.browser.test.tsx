@@ -364,7 +364,7 @@ describe("MessagesTimeline work rows", () => {
           thread: {
             threadId: "older-thread",
             title: "Recorded title",
-            link: `[Recorded title](t3-thread://v2/${targetEnvironment}/older-thread)`,
+            link: `[Recorded title](ahrena-thread://v2/${targetEnvironment}/older-thread)`,
           },
         },
         outputOmitted: true,

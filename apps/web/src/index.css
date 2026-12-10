@@ -449,8 +449,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(ahrena-m
 
 /* Paint find results without changing rendered markdown or copied text. File find has its own
    names and marker, so it and thread find can be open at the same time. */
-[data-thread-find-highlights]::highlight(ahrena-thread-find),
-[data-thread-find-highlights] ::highlight(ahrena-thread-find),
+[data-thread-find-highlights]::highlight(t3-thread-find),
+[data-thread-find-highlights] ::highlight(t3-thread-find),
 [data-file-find-highlights]::highlight(ahrena-file-find),
 [data-file-find-highlights] ::highlight(ahrena-file-find) {
   color: var(--app-theme-search-match-foreground, oklch(0.216164 0.028283 77.423));
@@ -462,8 +462,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(ahrena-m
   }
 }
 
-[data-thread-find-highlights]::highlight(ahrena-thread-find-active),
-[data-thread-find-highlights] ::highlight(ahrena-thread-find-active),
+[data-thread-find-highlights]::highlight(t3-thread-find-active),
+[data-thread-find-highlights] ::highlight(t3-thread-find-active),
 [data-file-find-highlights]::highlight(ahrena-file-find-active),
 [data-file-find-highlights] ::highlight(ahrena-file-find-active) {
   color: var(--app-theme-search-match-active-foreground, oklch(0.216164 0.028283 77.423));

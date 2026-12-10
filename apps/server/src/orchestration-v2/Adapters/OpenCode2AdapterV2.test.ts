@@ -3340,7 +3340,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
                 },
                 { tool: `${server}.html_render`, status: "completed", input: pages[0] },
                 {
-                  tool: "ahrena-thread_other.html_render",
+                  tool: "t3-thread_other.html_render",
                   status: "completed",
                   input: pages[1],
                 },

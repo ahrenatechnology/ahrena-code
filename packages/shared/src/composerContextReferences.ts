@@ -18,13 +18,13 @@ import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
 import { graphemeCutIndex, trimCutPrefix } from "./String.ts";
 import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from "./threadLinks.ts";
 
-const CONTEXT_PROTOCOL = "ahrena-context:";
+const CONTEXT_PROTOCOL = "t3-context:";
 const COMPOSER_CONTEXT_HREF_PREFIX = `${CONTEXT_PROTOCOL}//v1/`;
 const CONTEXT_KIND_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
 const CONTEXT_ID_PATTERN = /^[a-z0-9_-]{1,128}$/i;
 const MAX_LINK_LABEL_LENGTH = 512;
 const CONTEXT_LINK = new RegExp(
-  String.raw`(!?)\[([^[\]\n]{0,${MAX_LINK_LABEL_LENGTH}})\]\(((?:ahrena-context|t3-context)://v1/[^\s)]{1,200})\)`,
+  String.raw`(!?)\[([^[\]\n]{0,${MAX_LINK_LABEL_LENGTH}})\]\(((?:t3-context|ahrena-context)://v1/[^\s)]{1,200})\)`,
   "g",
 );
 
@@ -65,7 +65,7 @@ export function formatComposerContextHref(kind: ComposerContextKind, contextId: 
 export function parseComposerContextHref(
   href: string,
 ): { kind: ComposerContextKind; contextId: ComposerContextId } | null {
-  href = href.replace(/^t3-context:/, CONTEXT_PROTOCOL);
+  href = href.replace(/^ahrena-context:/, CONTEXT_PROTOCOL);
   if (!href.startsWith(COMPOSER_CONTEXT_HREF_PREFIX)) return null;
   const rest = href.slice(COMPOSER_CONTEXT_HREF_PREFIX.length);
   const parts = rest.split("/");
@@ -233,7 +233,7 @@ export function collectComposerContextReferences(
   text: string,
 ): ComposerContextReferenceOccurrence[] {
   const occurrences: ComposerContextReferenceOccurrence[] = [];
-  if (!text.includes("](ahrena-context:") && !text.includes("](t3-context:")) return occurrences;
+  if (!text.includes("](t3-context:") && !text.includes("](ahrena-context:")) return occurrences;
   const fences = codeRanges(text);
   let fenceIndex = 0;
   for (const match of text.matchAll(CONTEXT_LINK)) {

@@ -24,7 +24,7 @@ const citation: AssistantCitation = {
 };
 
 const legacyHref =
-  "t3-citation://v1/a/b/c?text=A+quote+%26+a+newline.%0A&start=0&end=21&prefix=&suffix=+Next.";
+  "ahrena-citation://v1/a/b/c?text=A+quote+%26+a+newline.%0A&start=0&end=21&prefix=&suffix=+Next.";
 const legacyCitation: AssistantCitation = {
   version: 1,
   environmentId: EnvironmentId.make("a"),
@@ -37,7 +37,7 @@ const legacyCitation: AssistantCitation = {
   suffix: " Next.",
 };
 
-const canonicalHref = legacyHref.replace("t3-citation:", "ahrena-citation:");
+const canonicalHref = legacyHref.replace("ahrena-citation:", "t3-citation:");
 
 function readProviderContext(expanded: string): unknown {
   return JSON.parse(
@@ -59,7 +59,7 @@ describe("assistant citation references", () => {
     const href = formatAssistantCitationHref(citation);
     expect(parseAssistantCitationHref(href)).toEqual(citation);
     expect(href).toMatch(
-      /^ahrena-citation:\/\/v1\/environment%2Fremote\/thread%3Aone\/assistant%3Fone\?/,
+      /^t3-citation:\/\/v1\/environment%2Fremote\/thread%3Aone\/assistant%3Fone\?/,
     );
     expect(href).not.toContain("localhost");
     const marker = serializeAssistantCitation(citation);
@@ -83,7 +83,7 @@ describe("assistant citation references", () => {
     ]);
   });
 
-  it.each(["t3-citation://v2/a/b/c?text=quote&start=0&end=5&prefix=&suffix="])(
+  it.each(["ahrena-citation://v2/a/b/c?text=quote&start=0&end=5&prefix=&suffix="])(
     "leaves invalid or unsupported references unchanged: %s",
     (href) => {
       expect(parseAssistantCitationHref(href)).toBeNull();
@@ -142,7 +142,7 @@ describe("assistant citation references", () => {
     expect(expanded).toContain("citation.comment is a user-authored request or comment");
     expect(expanded.match(/<\/assistant_citations>/g)).toHaveLength(1);
     expect(expanded).not.toContain("<other>");
-    expect(expanded).not.toContain("t3-citation://");
+    expect(expanded).not.toContain("ahrena-citation://");
   });
 
   it("replaces each marker once, including adjacent and repeated citations", () => {

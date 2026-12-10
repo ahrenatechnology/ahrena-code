@@ -1,5 +1,5 @@
 import {
-  LEGACY_MCP_APP_DOCUMENT_MESSAGE,
+  AHRENA_MCP_APP_DOCUMENT_MESSAGE,
   MCP_APP_DOCUMENT_MESSAGE,
   MCP_APP_DOCUMENT_TIMEOUT_MS,
 } from "@t3tools/shared/mcpApp";
@@ -107,7 +107,7 @@ it("reports a loaded document that sends no bootstrap", () => {
   }
 });
 
-it.each([{ ahrena: MCP_APP_DOCUMENT_MESSAGE }, { t3: LEGACY_MCP_APP_DOCUMENT_MESSAGE }])(
+it.each([{ ahrena: MCP_APP_DOCUMENT_MESSAGE }, { t3: AHRENA_MCP_APP_DOCUMENT_MESSAGE }])(
   "relays confirmed messages only while the document is live: %j",
   (identity) => {
     const relay = runRelay();

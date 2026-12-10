@@ -912,7 +912,7 @@ internal class SelectionAwareEditText(
     val payload = T3ComposerClipboard.read(context)
     return when {
       !payload["fragment"].isNullOrEmpty() ||
-        (payload["html"]?.contains("data-ahrena-context-fragment=") == true || payload["html"]?.contains("data-t3-context-fragment=") == true) -> pasteContext(payload)
+        (payload["html"]?.contains("data-t3-context-fragment=") == true || payload["html"]?.contains("data-ahrena-context-fragment=") == true) -> pasteContext(payload)
       pasteImagesOrInterceptedText() -> true
       isSingleItemClip() && T3ComposerClipboard.hasThreadLink(payload["text"].orEmpty()) ->
         pasteContext(payload)

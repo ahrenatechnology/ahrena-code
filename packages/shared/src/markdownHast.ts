@@ -173,8 +173,8 @@ export function rehypePreserveImageSourceMeta() {
 const IMAGE_SRC_PROTOCOLS = [
   ...(defaultSchema.protocols?.src ?? []),
   "file",
-  "ahrena-context",
   "t3-context",
+  "ahrena-context",
 ];
 const NORMALIZED_HREF_SCHEMES = new Set([...(defaultSchema.protocols?.href ?? []), "file"]);
 
@@ -245,12 +245,12 @@ export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
       ...(defaultSchema.protocols?.href ?? []),
       "file",
       "sandbox",
-      "ahrena-citation",
       "t3-citation",
-      "ahrena-context",
+      "ahrena-citation",
       "t3-context",
+      "ahrena-context",
       THREAD_LINK_PROTOCOL,
-      "t3-thread",
+      "ahrena-thread",
       // Scheme only: the renderer's URL transform checks the rest of the link shape.
       ...LOCAL_FILE_LINK_SCHEMES,
     ],

@@ -1,5 +1,5 @@
 import {
-  LEGACY_MCP_APP_DOCUMENT_MESSAGE,
+  AHRENA_MCP_APP_DOCUMENT_MESSAGE,
   MCP_APP_DOCUMENT_MESSAGE,
   MCP_APP_DOCUMENT_TIMEOUT_MS,
 } from "@t3tools/shared/mcpApp";
@@ -40,7 +40,7 @@ window.addEventListener("message",function(e){
   }
   if(e.source!==frame.contentWindow)return;
   if(!port){
-    if(!e.data||![${scriptValue(MCP_APP_DOCUMENT_MESSAGE)},${scriptValue(LEGACY_MCP_APP_DOCUMENT_MESSAGE)}].includes(e.data.ahrena??e.data.t3)||e.data.proof!==proof||e.ports.length!==1){
+    if(!e.data||![${scriptValue(MCP_APP_DOCUMENT_MESSAGE)},${scriptValue(AHRENA_MCP_APP_DOCUMENT_MESSAGE)}].includes(e.data.ahrena??e.data.t3)||e.data.proof!==proof||e.ports.length!==1){
       for(var candidate of e.ports)candidate.close();
       stop("unlinked");
       return;

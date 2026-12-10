@@ -65,8 +65,8 @@ export interface McpClientCaller {
  * the limits of the agent it calls for. It can only narrow (see
  * `clientModeCeiling`), so a client gains nothing by sending a broad one.
  */
-export const MODE_LIMIT_HEADER = "ahrena-mode-limit";
-export const LEGACY_MODE_LIMIT_HEADER = "t3-mode-limit";
+export const MODE_LIMIT_HEADER = "t3-mode-limit";
+export const AHRENA_MODE_LIMIT_HEADER = "ahrena-mode-limit";
 
 /**
  * `Ahrena-Link-Expires-At: <ISO time>` answers a peer link's request with when its
@@ -182,7 +182,7 @@ export interface McpInvocationScope {
 }
 
 /**
- * Ahrena Code renders `ahrena-thread://` links as thread chips. Other MCP clients cannot open them, so
+ * Ahrena Code renders `t3-thread://` links as thread chips. Other MCP clients cannot open them, so
  * they get the hosted link Copy thread copies, which opens the thread in either app or a browser.
  * A known `title` labels the chip for clients that cannot load this environment's threads.
  */

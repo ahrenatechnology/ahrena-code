@@ -26,11 +26,11 @@ See [Install Ahrena Code](./install.md#command-line) for installation (`curl -fs
 
 ## Threads, projects, and workflows
 
-| Command           | Description                                                                                                                                                                                                   |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ahrena thread`   | Script threads on the host (`start`, `send`, `show`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-t3-thread). |
-| `ahrena project`  | Manage projects on the host (e.g. `ahrena project add <path> --track <folder>`).                                                                                                                              |
-| `ahrena workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                        |
+| Command           | Description                                                                                                                                                                                                       |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ahrena thread`   | Script threads on the host (`start`, `send`, `show`, `list`; supports `--wait`, `--json`, `--worktree`, `--provider`, `--model`, `--option`). See [Host scripts](./outside-agents.md#host-scripts-ahrena-thread). |
+| `ahrena project`  | Manage projects on the host (e.g. `ahrena project add <path> --track <folder>`).                                                                                                                                  |
+| `ahrena workflow` | Start and steer durable workflows (`start`, `list`, `show`, `resume`, `cancel`, `questions`, `signal`, `withdraw`, `hooks`, `store`). See [Workflows](./workflows.md).                                            |
 
 ## Environments, auth, themes, and policy
 

@@ -12,7 +12,7 @@ import {
   MessageId,
   NodeId,
   ORCHESTRATION_PROTOCOL_HEADER,
-  LEGACY_ORCHESTRATION_PROTOCOL_HEADER,
+  AHRENA_ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
   OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
@@ -253,19 +253,19 @@ it.effect("exports full history with size, scope, and missing-thread checks", ()
 
     expect(
       (yield* read(thread.id, {
-        [LEGACY_ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+        [AHRENA_ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
       })).status,
     ).toBe(200);
     expect((yield* read(thread.id, {})).status).toBe(400);
     expect(
       (yield* read(thread.id, {
-        [LEGACY_ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+        [AHRENA_ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
         [ORCHESTRATION_PROTOCOL_HEADER]: "invalid",
       })).status,
     ).toBe(400);
     expect(
       (yield* read(thread.id, {
-        [LEGACY_ORCHESTRATION_PROTOCOL_HEADER]: "invalid",
+        [AHRENA_ORCHESTRATION_PROTOCOL_HEADER]: "invalid",
         [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
       })).status,
     ).toBe(200);

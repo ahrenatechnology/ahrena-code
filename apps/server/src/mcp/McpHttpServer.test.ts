@@ -1858,8 +1858,8 @@ it.effect(
             const headers = {
               accept: "application/json, text/event-stream",
               authorization: `Bearer ${clientToken}`,
-              ...(limit === undefined ? {} : { "t3-mode-limit": limit }),
-              ...(canonical === undefined ? {} : { "ahrena-mode-limit": canonical }),
+              ...(limit === undefined ? {} : { "ahrena-mode-limit": limit }),
+              ...(canonical === undefined ? {} : { "t3-mode-limit": canonical }),
             };
             const initialize = yield* httpClient.post("/mcp", {
               headers,

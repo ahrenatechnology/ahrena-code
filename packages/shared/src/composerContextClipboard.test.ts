@@ -39,11 +39,11 @@ describe("composerContextClipboard", () => {
     });
     const html = encodeComposerContextClipboardHtml("<script> & café", raw);
     expect(html).toContain("&lt;script&gt; &amp; café");
-    expect(html).toContain("data-ahrena-context-fragment=");
+    expect(html).toContain("data-t3-context-fragment=");
     expect(html).not.toContain("<script>");
     expect(decodeComposerContextClipboardHtml(html)).toEqual(JSON.parse(raw));
     expect(
-      decodeComposerContextClipboardHtml('<pre data-t3-context-fragment="%ZZ">bad</pre>'),
+      decodeComposerContextClipboardHtml('<pre data-ahrena-context-fragment="%ZZ">bad</pre>'),
     ).toBeNull();
     expect(decodeComposerContextClipboardHtml("<p>Ordinary clipboard</p>")).toBeNull();
   });
@@ -69,7 +69,7 @@ describe("composerContextClipboard", () => {
     expect(decodeComposerContextClipboardHtml(html)).toEqual(JSON.parse(raw));
     expect(
       decodeComposerContextClipboardHtml(
-        `<pre data-t3-context-fragment='${encodeURIComponent(raw).replaceAll("'", "%27")}'>x</pre>`,
+        `<pre data-ahrena-context-fragment='${encodeURIComponent(raw).replaceAll("'", "%27")}'>x</pre>`,
       ),
     ).toEqual(JSON.parse(raw));
   });
