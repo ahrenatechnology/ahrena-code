@@ -10227,6 +10227,7 @@
   "bd43ef78050fc7b2": [["hours"], " ч ", ["minutes"], " мин"],
   "d982aa7a55f924d6": [["minutes"], " мин"],
   "288031dec53431e0": [["hours"], " ч"],
+  "356fc4d031115832": "Показать промпт агента",
   "d36e2ba6ee80c105": "Промпт агента",
   "c6d825a6c2276ae0": "Канонические инструкции роли Ahrena. Инструкции провайдера и проекта являются отдельными слоями. Только для чтения.",
   "6e9e138beef3189b": "Не удалось загрузить промпт агента.",
@@ -10250,7 +10251,6 @@
   "ad2fc3d632955060": "Original T3 behavior, with the native provider agents and tools.",
   "28a0ed288fd8a532": "Selected agent",
   "1c41847f7e7f821a": "Use the original T3 instructions without an Ahrena role.",
-  "356fc4d031115832": "Показать промпт агента",
   "9fe050727823d828": "The change applies to the next turn. History and files are preserved.",
   "c90ca63d9e6f2d2f": "Versioned Ahrena Framework",
   "67c7327c5b72ff59": "Finish or stop the current turn before changing the agent.",
@@ -22873,6 +22873,42 @@
   "a294d1740aa48375": "Нажмите сочетание…",
   "9648647691fbd9e4": "Изменить сочетание",
   "5d79960ab601b701": "Выбрать сочетание",
+  "fa1e61afd4f72f56": "Could not open diagnostic chat",
+  "e05f828b4ca93e88": "Opening...",
+  "54221a3fb6d1cf4e": "Open diagnostic chat",
+  "3543ab7d4bb7c779": "Review storage cleanup",
+  "c4f6724774f374c7": "View processes",
+  "50eac5cad8ee9c8e": "CPU wait time (60-second average)",
+  "c571514d2e51ea2b": "Load per CPU (1-minute average, not utilization)",
+  "1732b912530e37ea": "Memory full-stall time (10-second average)",
+  "e625458a7ba275a3": "Agent group memory full-stall time (10-second average)",
+  "3455b3bb8f0c665b": "System memory pressure level (1 normal, 2 warning, 4 critical)",
+  "9310333d9353cc98": "Disk I/O full-stall time (60-second average)",
+  "41af7d8ea18f603e": "Free disk space on the affected storage volume",
+  "f0ab207c4821c61f": [["value"], " load/CPU"],
+  "141766e675bdedce": ["Level ", ["value"]],
+  "b8108e8166913214": [["value"], "% stalled time"],
+  "cdf4cff2b94a0303": "Current measurement unavailable",
+  "cecc87b679c7a2ec": ["Last measurement: ", ["value"]],
+  "b641c90ac88fdd00": ["Current measurement: ", ["value"]],
+  "c6976fc0b3cb33d4": [
+    ["metric"],
+    ". ",
+    ["current"],
+    ". Observed range: ",
+    ["low"],
+    " to ",
+    ["high"],
+    ". Dashed line: severe entry threshold ",
+    ["threshold"],
+    "."
+  ],
+  "e20cce26096bf358": ["Threshold (dashed): below ", ["threshold"], "."],
+  "d1aaaa1da204b765": ["Threshold (dashed): at or above ", ["threshold"], "."],
+  "f9ff6f4764d9826e": "Telemetry unavailable.",
+  "9ac130f0c6e24f94": "Stale data. Current conditions are unknown.",
+  "09a5879db91d25ed": "Latest reading unavailable.",
+  "2b4375368da91705": "Waiting for more samples.",
   "2fbd421139ce3c29": "Назад",
   "c4828c33d09ed09c": "Вперёд",
   "fa603f138deb8661": "Главная Ahrena Code",
@@ -22901,64 +22937,18 @@
   "ba96aa0a018ba351": "Перетащите папки, чтобы добавить проекты",
   "48fd5559566d388a": "Скрыть уведомление",
   "8331636ba4228be0": [["agent"], " (общий)"],
-  "c153f5c952ec25fd": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " машины требуют внимания"],
-        "many": [["count"], " машин требуют внимания"],
-        "one": [["count"], " машина требует внимания"],
-        "other": [["count"], " машины требуют внимания"]
-      }
-    ]
-  ],
-  "dbf65348c52b51c2": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["На ", ["count"], " машине мало памяти"],
-        "other": ["На ", ["count"], " машинах мало памяти"]
-      }
-    ]
-  ],
-  "a7bebb258ce00a08": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["На ", ["count"], " машине почти закончилось место на диске"],
-        "other": ["На ", ["count"], " машинах почти закончилось место на диске"]
-      }
-    ]
-  ],
-  "363c45212a7c270b": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " машины перегружены"],
-        "many": [["count"], " машин перегружены"],
-        "one": [["count"], " машина перегружена"],
-        "other": [["count"], " машины перегружены"]
-      }
-    ]
-  ],
   "a5f1381358ff85c4": "Мало памяти",
   "17cd422cc04c96ad": ["На ", ["name"], " мало памяти"],
   "ac73cf5a2fe2e009": ["На ", ["name"], " почти нет места на диске"],
-  "d931ea4a823c5243": "Машина перегружена",
-  "20de429f218cecde": [["name"], " перегружен"],
-  "cc68f10e6c5a1150": "Агенты постоянно ждут, пока система освобождает память, и могут перестать отвечать. Остановка самого крупного агента поможет остальным.",
-  "86bfd4007360f1b2": "Когда диск заполнится, агенты начнут завершаться с ошибкой. Удалите ненужные рабочие деревья.",
-  "f92908dfc5218873": [
-    "Там, где Ahrena Code хранит данные и рабочие деревья, осталось ",
-    ["free"],
-    ". Когда место закончится, агенты начнут завершаться с ошибкой. Удалите ненужные рабочие деревья."
-  ],
-  "79c1175191d93fb9": "Большую часть времени работа ждёт свободного процессора, поэтому агенты и сборки работают медленно.",
-  "a6932d527b6e3772": "Большую часть времени работа ждёт чтения и записи на диск, поэтому агенты работают медленно.",
+  "393b7b5f76f8bfd5": "CPU pressure",
+  "2d2ac9774501d0c7": [["name"], ": CPU pressure"],
+  "cca7e0fc85808525": "Disk I/O pressure",
+  "3c18b13f6b97bdbd": [["name"], ": disk I/O pressure"],
+  "280f7d8ae4954e1e": "Low memory is stalling work. Stop unused memory-heavy agents.",
+  "6677fb0c76782197": "Storage is nearly full. Remove unused worktrees or files.",
+  "2a78661e3d33b8ad": "CPU contention is slowing work. Reduce concurrent builds or agents.",
+  "2a7e6cfcd4fcbfcd": "Disk waits are slowing work. Check disk-heavy processes before stopping anything.",
+  "bee0acc44c22233a": ["Memory: ", ["usage"]],
   "3bcac46e6636e88c": [
     [
       "count",
@@ -22975,6 +22965,9 @@
   "4845d80ee1fe19a3": "Пока не пройдёт",
   "8ecce321b138f497": "На 1 час",
   "ade891d044b9530c": "До завтра",
+  "b126a065b3ae013d": "Severe pressure",
+  "1e8f300b36e0b647": "Agent resource usage",
+  "9f71a11da28f91ff": "Memory usage does not identify the cause of disk I/O waits.",
   "7737f15cc36390b8": ", ждёт вас",
   "47b0ec14afc8d78e": ", ошибка",
   "d65c42826207b5ea": ", готово",
@@ -22987,15 +22980,14 @@
   "fb3e47fd490abb12": "Очистить поиск тредов",
   "dc86c8aff6df73a3": ["Новый тред в текущем проекте: Shift+клик (", ["shortcut"], ")"],
   "632c589328065f7f": "Новый тред в текущем проекте: Shift+клик",
-  "0470729a34dd357e": [
-    "Использует ",
+  "931acbc83c0ef2f9": [
     ["usage"],
-    ", пока этой машине не хватает памяти. Его остановка поможет остальным."
+    " while this machine is low on memory. Consider stopping work you no longer need."
   ],
-  "1b5ae1eb8c0df5a5": [
-    "Использует ",
+  "95fe8ed6d00f60bd": [
+    "Using ",
     ["usage"],
-    ", пока эта машина перегружена. Его остановка поможет остальным."
+    " while this machine has CPU pressure. Consider reducing concurrent work."
   ],
   "1e873c0ae926ec7a": [
     [

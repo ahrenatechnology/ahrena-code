@@ -10303,6 +10303,7 @@
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "m"],
   "d982aa7a55f924d6": [["minutes"], "m"],
   "288031dec53431e0": [["hours"], "h"],
+  "356fc4d031115832": "Pokaż prompt agenta",
   "d36e2ba6ee80c105": "Prompt agenta",
   "c6d825a6c2276ae0": "Kanoniczne instrukcje roli Ahrena. Instrukcje dostawcy i projektu stanowią osobne warstwy. Tylko do odczytu.",
   "6e9e138beef3189b": "Nie udało się załadować promptu agenta.",
@@ -10326,7 +10327,6 @@
   "ad2fc3d632955060": "Original T3 behavior, with the native provider agents and tools.",
   "28a0ed288fd8a532": "Selected agent",
   "1c41847f7e7f821a": "Use the original T3 instructions without an Ahrena role.",
-  "356fc4d031115832": "Pokaż prompt agenta",
   "9fe050727823d828": "The change applies to the next turn. History and files are preserved.",
   "c90ca63d9e6f2d2f": "Versioned Ahrena Framework",
   "67c7327c5b72ff59": "Finish or stop the current turn before changing the agent.",
@@ -23056,6 +23056,42 @@
   "a294d1740aa48375": "Naciśnij skrót…",
   "9648647691fbd9e4": "Zmień skrót",
   "5d79960ab601b701": "Wybierz skrót",
+  "fa1e61afd4f72f56": "Could not open diagnostic chat",
+  "e05f828b4ca93e88": "Opening...",
+  "54221a3fb6d1cf4e": "Open diagnostic chat",
+  "3543ab7d4bb7c779": "Review storage cleanup",
+  "c4f6724774f374c7": "View processes",
+  "50eac5cad8ee9c8e": "CPU wait time (60-second average)",
+  "c571514d2e51ea2b": "Load per CPU (1-minute average, not utilization)",
+  "1732b912530e37ea": "Memory full-stall time (10-second average)",
+  "e625458a7ba275a3": "Agent group memory full-stall time (10-second average)",
+  "3455b3bb8f0c665b": "System memory pressure level (1 normal, 2 warning, 4 critical)",
+  "9310333d9353cc98": "Disk I/O full-stall time (60-second average)",
+  "41af7d8ea18f603e": "Free disk space on the affected storage volume",
+  "f0ab207c4821c61f": [["value"], " load/CPU"],
+  "141766e675bdedce": ["Level ", ["value"]],
+  "b8108e8166913214": [["value"], "% stalled time"],
+  "cdf4cff2b94a0303": "Current measurement unavailable",
+  "cecc87b679c7a2ec": ["Last measurement: ", ["value"]],
+  "b641c90ac88fdd00": ["Current measurement: ", ["value"]],
+  "c6976fc0b3cb33d4": [
+    ["metric"],
+    ". ",
+    ["current"],
+    ". Observed range: ",
+    ["low"],
+    " to ",
+    ["high"],
+    ". Dashed line: severe entry threshold ",
+    ["threshold"],
+    "."
+  ],
+  "e20cce26096bf358": ["Threshold (dashed): below ", ["threshold"], "."],
+  "d1aaaa1da204b765": ["Threshold (dashed): at or above ", ["threshold"], "."],
+  "f9ff6f4764d9826e": "Telemetry unavailable.",
+  "9ac130f0c6e24f94": "Stale data. Current conditions are unknown.",
+  "09a5879db91d25ed": "Latest reading unavailable.",
+  "2b4375368da91705": "Waiting for more samples.",
   "2fbd421139ce3c29": "Wstecz",
   "c4828c33d09ed09c": "Do przodu",
   "fa603f138deb8661": "Strona główna Ahrena Code",
@@ -23084,66 +23120,18 @@
   "ba96aa0a018ba351": "Upuść foldery, aby dodać projekty",
   "48fd5559566d388a": "Odrzuć powiadomienie",
   "8331636ba4228be0": [["agent"], " (współdzielony)"],
-  "c153f5c952ec25fd": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " maszyny wymagają uwagi"],
-        "many": [["count"], " maszyn wymaga uwagi"],
-        "one": [["count"], " maszyna wymaga uwagi"],
-        "other": [["count"], " maszyny wymagają uwagi"]
-      }
-    ]
-  ],
-  "dbf65348c52b51c2": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " maszyny mają mało pamięci"],
-        "many": [["count"], " maszyn ma mało pamięci"],
-        "one": [["count"], " maszyna ma mało pamięci"],
-        "other": [["count"], " maszyny mają mało pamięci"]
-      }
-    ]
-  ],
-  "a7bebb258ce00a08": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Na ", ["count"], " maszynie prawie brak miejsca na dysku"],
-        "other": ["Na ", ["count"], " maszynach prawie brak miejsca na dysku"]
-      }
-    ]
-  ],
-  "363c45212a7c270b": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " maszyny są przeciążone"],
-        "many": [["count"], " maszyn jest przeciążonych"],
-        "one": [["count"], " maszyna jest przeciążona"],
-        "other": [["count"], " maszyny są przeciążone"]
-      }
-    ]
-  ],
   "a5f1381358ff85c4": "Mało pamięci",
   "17cd422cc04c96ad": [["name"], " ma mało pamięci"],
   "ac73cf5a2fe2e009": ["Na ", ["name"], " prawie brak miejsca na dysku"],
-  "d931ea4a823c5243": "Maszyna przeciążona",
-  "20de429f218cecde": [["name"], " jest przeciążona"],
-  "cc68f10e6c5a1150": "Agenci ciągle czekają, aż system zwolni pamięć, więc mogą przestać odpowiadać. Zatrzymanie największego agenta pomoże pozostałym.",
-  "86bfd4007360f1b2": "Gdy dysk się zapełni, agenci przestaną działać. Usuń niepotrzebne worktree.",
-  "f92908dfc5218873": [
-    "Zostało ",
-    ["free"],
-    " tam, gdzie Ahrena Code trzyma dane i worktree. Gdy miejsce się skończy, agenci przestaną działać. Usuń niepotrzebne worktree."
-  ],
-  "79c1175191d93fb9": "Praca przez większość czasu czeka na wolny procesor, więc agenci i kompilacje działają wolno.",
-  "a6932d527b6e3772": "Praca przez większość czasu czeka na odczyty i zapisy dysku, więc agenci działają wolno.",
+  "393b7b5f76f8bfd5": "CPU pressure",
+  "2d2ac9774501d0c7": [["name"], ": CPU pressure"],
+  "cca7e0fc85808525": "Disk I/O pressure",
+  "3c18b13f6b97bdbd": [["name"], ": disk I/O pressure"],
+  "280f7d8ae4954e1e": "Low memory is stalling work. Stop unused memory-heavy agents.",
+  "6677fb0c76782197": "Storage is nearly full. Remove unused worktrees or files.",
+  "2a78661e3d33b8ad": "CPU contention is slowing work. Reduce concurrent builds or agents.",
+  "2a7e6cfcd4fcbfcd": "Disk waits are slowing work. Check disk-heavy processes before stopping anything.",
+  "bee0acc44c22233a": ["Memory: ", ["usage"]],
   "3bcac46e6636e88c": [
     [
       "count",
@@ -23160,6 +23148,9 @@
   "4845d80ee1fe19a3": "Do ustąpienia problemu",
   "8ecce321b138f497": "Na 1 godzinę",
   "ade891d044b9530c": "Do jutra",
+  "b126a065b3ae013d": "Severe pressure",
+  "1e8f300b36e0b647": "Agent resource usage",
+  "9f71a11da28f91ff": "Memory usage does not identify the cause of disk I/O waits.",
   "7737f15cc36390b8": ", potrzebuje Ciebie",
   "47b0ec14afc8d78e": ", niepowodzenie",
   "d65c42826207b5ea": ", gotowe",
@@ -23172,15 +23163,14 @@
   "fb3e47fd490abb12": "Wyczyść wyszukiwanie wątków",
   "dc86c8aff6df73a3": ["Nowy wątek w bieżącym projekcie: Shift+klik (", ["shortcut"], ")"],
   "632c589328065f7f": "Nowy wątek w bieżącym projekcie: Shift+klik",
-  "0470729a34dd357e": [
-    "Zajmuje ",
+  "931acbc83c0ef2f9": [
     ["usage"],
-    ", gdy tej maszynie brakuje pamięci. Zatrzymanie go pomoże pozostałym."
+    " while this machine is low on memory. Consider stopping work you no longer need."
   ],
-  "1b5ae1eb8c0df5a5": [
-    "Zajmuje ",
+  "95fe8ed6d00f60bd": [
+    "Using ",
     ["usage"],
-    ", gdy ta maszyna jest przeciążona. Zatrzymanie go pomoże pozostałym."
+    " while this machine has CPU pressure. Consider reducing concurrent work."
   ],
   "1e873c0ae926ec7a": [
     [
