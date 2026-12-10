@@ -8,7 +8,7 @@ import {
   openNewChatWithDraft,
 } from "../../navigation/rootNavigation.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
-import { t3Platform } from "../../platform/native.ts";
+import { ahrenaPlatform } from "../../platform/native.ts";
 import { addSharedAttachmentFiles } from "../../state/composerAttachments.ts";
 import { readComposerDraft, waitForComposerDraftsLoaded } from "../../state/composerDrafts.ts";
 import { environmentCatalog } from "../../state/environments.ts";
@@ -62,7 +62,7 @@ async function applyShareToTarget(
 }
 
 async function cleanupShareFiles(uris: ReadonlyArray<string>): Promise<void> {
-  const platform = t3Platform();
+  const platform = ahrenaPlatform();
   await Promise.all(uris.map((uri) => platform.removeFileAtUri(uri).catch(() => undefined)));
 }
 
@@ -98,7 +98,7 @@ async function presentShare(share: ParsedIncomingShare): Promise<boolean> {
 }
 
 async function ingestOnce(): Promise<void> {
-  const platform = t3Platform();
+  const platform = ahrenaPlatform();
   let payloads;
   try {
     payloads = platform.getIncomingSharePayloads();
@@ -166,7 +166,7 @@ export function installIncomingShareRuntime(): () => void {
   if (installed) return () => {};
   installed = true;
 
-  const platform = t3Platform();
+  const platform = ahrenaPlatform();
   try {
     platform.setIncomingShareListener(() => triggerIngest());
   } catch {}

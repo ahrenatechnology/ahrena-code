@@ -115,7 +115,7 @@ export const NITRO_LICENSES: ReadonlyArray<LicenseEntry> = [
   {
     key: "apple-speech-t3voice",
     name: "Apple Speech engine (adapted from @react-native-ai/apple)",
-    version: msg`vendored in ${{ module: "T3Voice" }}`,
+    version: msg`vendored in ${{ module: "AhrenaVoice" }}`,
     license: "MIT",
     source: "https://github.com/callstackincubator/ai",
     noticeText: mitNotice("Copyright (c) Callstack"),

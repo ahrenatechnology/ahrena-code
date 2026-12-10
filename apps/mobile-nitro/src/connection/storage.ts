@@ -30,7 +30,7 @@ import * as Semaphore from "effect/Semaphore";
 import { msg } from "gt-i18n";
 
 import { m as mNow } from "../i18n/messages.ts";
-import { t3Platform } from "../platform/native.ts";
+import { ahrenaPlatform } from "../platform/native.ts";
 import { markStartupPhase } from "../platform/startupTrace.ts";
 
 const CONNECTION_CATALOG_KEY = "t3code.connection-catalog.v1";
@@ -63,7 +63,7 @@ const makeCatalog = Effect.gen(function* () {
     const raw = yield* Effect.try({
       try: () => {
         markStartupPhase("Connection catalog read started");
-        const item = t3Platform().getSecureItem(CONNECTION_CATALOG_KEY);
+        const item = ahrenaPlatform().getSecureItem(CONNECTION_CATALOG_KEY);
         markStartupPhase("Connection catalog read finished");
         return item;
       },
@@ -85,7 +85,7 @@ const makeCatalog = Effect.gen(function* () {
         const next = transform(yield* load);
         const raw = yield* encodeCatalog(next).pipe(Effect.mapError(catalogError("encode")));
         yield* Effect.try({
-          try: () => t3Platform().setSecureItem(CONNECTION_CATALOG_KEY, raw),
+          try: () => ahrenaPlatform().setSecureItem(CONNECTION_CATALOG_KEY, raw),
           catch: catalogError("save"),
         });
         yield* Ref.set(cached, Option.some(next));

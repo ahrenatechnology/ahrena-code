@@ -16,7 +16,7 @@ import { loadDeviceId, loadOrCreateDeviceId } from "../../connection/backgroundA
 import { connectionAtomRuntime } from "../../connection/runtime.ts";
 import { m } from "../../i18n/messages.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
-import { t3Platform } from "../../platform/native.ts";
+import { ahrenaPlatform } from "../../platform/native.ts";
 import { markStartupPhase } from "../../platform/startupTrace.ts";
 import { readPreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -107,7 +107,7 @@ function setState(next: PushRegistrationState): void {
 function readPushToken(): Promise<string | null> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(lastPushToken), PUSH_TOKEN_WAIT_MS);
-    t3Platform()
+    ahrenaPlatform()
       .registerForPushNotifications()
       .then(
         (token) => {
@@ -126,7 +126,7 @@ function isLiveActivitiesEnabled(): boolean {
 }
 
 function appUrlScheme(bundleId: string): string {
-  return bundleId.endsWith(".dev") ? "t3nitro-dev" : "t3nitro";
+  return bundleId.endsWith(".dev") ? "ahrenanitro-dev" : "ahrenanitro";
 }
 
 async function registerOnce(overrideLiveActivities?: boolean): Promise<void> {
@@ -134,13 +134,13 @@ async function registerOnce(overrideLiveActivities?: boolean): Promise<void> {
   const expected = generation;
   if (current === null) return;
   const liveActivitiesEnabled = overrideLiveActivities ?? isLiveActivitiesEnabled();
-  const build = t3Platform().getAppBuild();
+  const build = ahrenaPlatform().getAppBuild();
   const isAndroid = build.apsEnvironment === "";
   const deviceId = loadOrCreateDeviceId();
 
   if (isAndroid) {
     try {
-      t3Platform().configureAndroidAgentNotifications(
+      ahrenaPlatform().configureAndroidAgentNotifications(
         deviceId,
         current.accountId,
         appUrlScheme(build.bundleId),
@@ -151,14 +151,14 @@ async function registerOnce(overrideLiveActivities?: boolean): Promise<void> {
     }
   }
 
-  const permission = await t3Platform().getNotificationPermission();
+  const permission = await ahrenaPlatform().getNotificationPermission();
   // Android FCM data delivery is independent of notification permission; iOS requires permission.
   const pushToken = permission === "granted" || isAndroid ? await readPushToken() : null;
   const parsedMajor = Number.parseInt(build.systemVersion.split(".")[0] ?? "", 10);
   const payload: RelayDeviceRegistrationRequest = isAndroid
     ? {
         deviceId,
-        // oxlint-disable-next-line t3code/no-untranslated-copy -- stored by the relay as the device's name
+        // oxlint-disable-next-line ahrena/no-untranslated-copy -- stored by the relay as the device's name
         label: build.deviceName.trim() || "Android device",
         platform: "android",
         androidApiLevel: Number.isFinite(parsedMajor) ? Math.max(parsedMajor, 24) : 26,
@@ -176,7 +176,7 @@ async function registerOnce(overrideLiveActivities?: boolean): Promise<void> {
       }
     : {
         deviceId,
-        // oxlint-disable-next-line t3code/no-untranslated-copy -- stored by the relay as the device's name
+        // oxlint-disable-next-line ahrena/no-untranslated-copy -- stored by the relay as the device's name
         label: build.deviceName.trim() || "iOS device",
         platform: "ios",
         iosMajorVersion: Number.isFinite(parsedMajor) ? Math.max(parsedMajor, 18) : 18,
@@ -248,7 +248,7 @@ function ensureLiveActivityTokenListener(): void {
   if (liveActivityTokenListenerInstalled || Platform.OS !== "ios") return;
   liveActivityTokenListenerInstalled = true;
   try {
-    t3Platform().setLiveActivityPushTokenListener((_activityId, pushToken) => {
+    ahrenaPlatform().setLiveActivityPushTokenListener((_activityId, pushToken) => {
       if (pushToken) void registerLiveActivityTokenWithRelay(pushToken).catch(() => undefined);
     });
   } catch {
@@ -303,7 +303,7 @@ async function reconcileAgentActivityAndLiveActivities(): Promise<void> {
     return;
   }
 
-  const platform = t3Platform();
+  const platform = ahrenaPlatform();
   try {
     platform.dismissEndedAgentLiveActivities();
   } catch {}
@@ -379,12 +379,12 @@ export function armLiveActivityForLocalWork(input: {
 
   void (async () => {
     try {
-      const platform = t3Platform();
+      const platform = ahrenaPlatform();
       if (platform.getActiveAgentLiveActivityIds().length > 0) return;
       const nowIso = new Date().toISOString();
       const props = {
         text: agentActivityText(1, m),
-        title: "T3 Code",
+        title: "Ahrena Code",
         subtitle: m(msg("Agent work in progress")),
         activeCount: 1,
         updatedAt: nowIso,
@@ -448,7 +448,7 @@ export async function updateLiveActivityRegistrationPreference(enabled: boolean)
   acceptedSignature = null;
   if (!enabled && Platform.OS === "ios") {
     try {
-      await t3Platform().endAllAgentLiveActivities();
+      await ahrenaPlatform().endAllAgentLiveActivities();
     } catch {}
   }
   if (session === null) return;
@@ -458,13 +458,13 @@ export async function updateLiveActivityRegistrationPreference(enabled: boolean)
   }
 }
 
-/** Reads a fresh Clerk relay token from the active T3 Connect session, or null when signed out. */
+/** Reads a fresh Clerk relay token from the active Ahrena Connect session, or null when signed out. */
 export async function readPushSessionClerkToken(): Promise<string | null> {
   if (session === null) return null;
   return session.readClerkToken().catch(() => null);
 }
 
-/** Follows the T3 Connect session: registers on sign-in, stops on sign-out. */
+/** Follows the Ahrena Connect session: registers on sign-in, stops on sign-out. */
 export function setPushRegistrationSession(next: PushRegistrationSession | null): void {
   const sameAccount = next !== null && session !== null && next.accountId === session.accountId;
   session = next;
@@ -490,10 +490,10 @@ export function setPushRegistrationSession(next: PushRegistrationSession | null)
     stopForegroundListener = null;
     if (Platform.OS === "android") {
       try {
-        t3Platform().clearAndroidAgentNotifications();
+        ahrenaPlatform().clearAndroidAgentNotifications();
       } catch {}
     } else if (Platform.OS === "ios") {
-      void t3Platform()
+      void ahrenaPlatform()
         .endAllAgentLiveActivities()
         .catch(() => undefined);
     }
@@ -533,12 +533,12 @@ function toPermission(value: string): NotificationPermission {
 }
 
 export async function readNotificationPermission(): Promise<NotificationPermission> {
-  return toPermission(await t3Platform().getNotificationPermission());
+  return toPermission(await ahrenaPlatform().getNotificationPermission());
 }
 
 /** Asks for notification access when undetermined, and registers the token once granted. */
 export async function requestNotificationPermission(): Promise<NotificationPermission> {
-  const permission = toPermission(await t3Platform().requestNotificationPermission());
+  const permission = toPermission(await ahrenaPlatform().requestNotificationPermission());
   if (permission === "granted") await refreshPushRegistration();
   return permission;
 }

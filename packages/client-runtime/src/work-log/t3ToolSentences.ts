@@ -2,9 +2,9 @@ import { msg, select, part, type Msg } from "gt-i18n";
 
 /**
  * Whole sentences for each Ahrena Code MCP tool row, keyed by the tool's labels from
- * `@ahrena/shared/t3McpToolPresentation`.
+ * `@ahrena/shared/ahrenaMcpToolPresentation`.
  */
-export interface T3ToolSentence {
+export interface AhrenaToolSentence {
   readonly detail: (values: { status: string }) => string | Msg;
   readonly changeRequest?: (values: {
     status: string;
@@ -13,11 +13,14 @@ export interface T3ToolSentence {
   }) => string | Msg;
 }
 
-export function t3ToolSentence(labels: ReadonlyArray<string>): T3ToolSentence | undefined {
+export function t3ToolSentence(labels: ReadonlyArray<string>): AhrenaToolSentence | undefined {
   return T3_TOOL_SENTENCES.get(labels.join("\n"));
 }
 
-const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T3ToolSentence>([
+const T3_TOOL_SENTENCES: ReadonlyMap<string, AhrenaToolSentence> = new Map<
+  string,
+  AhrenaToolSentence
+>([
   [
     "Link\nLinking\nLinked\na pull request",
     {

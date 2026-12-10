@@ -75,7 +75,7 @@ const repositoryIdentity = {
   provider: SourceControlProviderKind.make("github"),
   owner: "t3tools",
   name: "t3code",
-  displayName: "T3 Code",
+  displayName: "Ahrena Code",
 };
 
 function makeProject(
@@ -288,7 +288,7 @@ describe("buildProjectGroups", () => {
       repositoryIdentity: null,
       updatedAt: "2026-07-01T00:00:00.000Z",
     });
-    const fresh = makeProject("fresh", "/work/t3code/", {
+    const fresh = makeProject("fresh", "/work/ahrena/", {
       updatedAt: "2026-07-02T00:00:00.000Z",
     });
 

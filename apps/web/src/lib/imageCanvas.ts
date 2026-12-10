@@ -1,8 +1,5 @@
 import { fitImageAttachmentSize } from "@ahrena/client-runtime/image-attachment-size";
-import {
-  IMAGE_DIMENSIONS_HEADER_BYTES,
-  readImageDimensions,
-} from "@ahrena/shared/imageDimensions";
+import { IMAGE_DIMENSIONS_HEADER_BYTES, readImageDimensions } from "@ahrena/shared/imageDimensions";
 
 // Canvas work shared by the main thread and imageCompression.worker.ts, so it imports no UI code.
 

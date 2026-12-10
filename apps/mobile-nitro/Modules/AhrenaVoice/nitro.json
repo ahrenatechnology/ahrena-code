@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "t3voice"],
+  "apple": {
+    "moduleName": "AhrenaVoice"
+  },
+  "android": {
+    "namespace": ["app", "t3voice"],
+    "cxxLibName": "AhrenaVoice"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

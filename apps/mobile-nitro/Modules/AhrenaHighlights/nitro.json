@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "ahrenahighlights"],
+  "apple": {
+    "moduleName": "AhrenaHighlights"
+  },
+  "android": {
+    "namespace": ["app", "ahrenahighlights"],
+    "cxxLibName": "AhrenaHighlights"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm", "**/lexer"]
+}

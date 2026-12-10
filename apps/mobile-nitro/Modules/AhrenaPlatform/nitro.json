@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "ahrenaplatform"],
+  "apple": {
+    "moduleName": "AhrenaPlatform"
+  },
+  "android": {
+    "namespace": ["app", "ahrenaplatform"],
+    "cxxLibName": "AhrenaPlatform"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

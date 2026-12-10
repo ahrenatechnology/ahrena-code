@@ -30,7 +30,7 @@ import { msg } from "gt-i18n";
 
 import { useThreadPicks } from "../modelPicker/ModelPicker.tsx";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
-import { randomUUID, t3Platform } from "../../platform/native.ts";
+import { randomUUID, ahrenaPlatform } from "../../platform/native.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import {
   environmentThreadDetails,
@@ -75,7 +75,9 @@ export function useComposerLocalCommands(threadRef: ScopedThreadRef, hasThread: 
         : shell === null || config === null
           ? m(msg("Side chats are not ready yet. Try again in a moment."))
           : config.environment.capabilities.sideChats !== true
-            ? m(msg`Update this environment's ${{ product: "T3 Code" }} server to use side chats.`)
+            ? m(
+                msg`Update this environment's ${{ product: "Ahrena Code" }} server to use side chats.`,
+              )
             : worktreePending
               ? m(msg("Available once the thread's worktree is set up."))
               : null;
@@ -118,9 +120,9 @@ function waitForThreadShell(ref: ScopedThreadRef): Promise<boolean> {
 }
 
 const unconfirmedForks = makeUnconfirmedSideChatForks(() => ({
-  getItem: (key) => t3Platform().getSecureItem(key) ?? null,
-  setItem: (key, value) => t3Platform().setSecureItem(key, value),
-  removeItem: (key) => t3Platform().removeSecureItem(key),
+  getItem: (key) => ahrenaPlatform().getSecureItem(key) ?? null,
+  setItem: (key, value) => ahrenaPlatform().setSecureItem(key, value),
+  removeItem: (key) => ahrenaPlatform().removeSecureItem(key),
 }));
 
 /**

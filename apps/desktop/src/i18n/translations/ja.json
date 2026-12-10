@@ -41,25 +41,25 @@
   "a7cd80781293a798": "今回の起動では Windows バックエンドを使用し、次回アプリの起動時に WSL を再試行します。",
   "1d2cdba7f33a334f": "WSL バックエンドを起動できませんでした",
   "e75e1b7dc0ea739a": "Ahrena Code を開けるように Windows バックエンドに切り替えます。WSL ディストリビューションを修正したら、設定 > 共有とアクセスで WSL バックエンドを再度有効にしてください。",
-  "ad9099aa5c38b505": "バックグラウンドサービスなどの別の Ahrena Code サーバーがこのデータディレクトリを使用しているか、古いバックグラウンドサービスがこのディレクトリ用に設定されています。そのサーバーを停止するか、`t3 update` を試してください。古いランチャーが更新できない場合は、`t3 service uninstall` を実行し、必要に応じて最新の CLI から `t3 service install` で再インストールしてください。`t3` がない、または古い場合は `npx t3@latest` を使い、各コマンドにサービスの Ahrena Code ホームを指定した `--base-dir` を渡してください。その後、Ahrena Code を開き直してください。別の T3CODE_HOME を設定して、実行中のサーバーとペアリングすることもできます。",
-  "2323c52ae11f4b0d": [
+  "a2c19cf35075639e": "バックグラウンドサービスなどの別の Ahrena Code サーバーがこのデータディレクトリを使用しているか、古いバックグラウンドサービスがこのディレクトリ用に設定されています。そのサーバーを停止するか、`ahrena update` を試してください。古いランチャーが更新できない場合は、`ahrena service uninstall` を実行し、必要に応じて最新の CLI から `ahrena service install` で再インストールしてください。`t3` がない、または古い場合は `npx t3@latest` を使い、各コマンドにサービスの Ahrena Code ホームを指定した `--base-dir` を渡してください。その後、Ahrena Code を開き直してください。別の T3CODE_HOME を設定して、実行中のサーバーとペアリングすることもできます。",
+  "d63a24f408f9a9ef": [
     "Ahrena Code のバックグラウンドサービスがこの Ahrena Code ホームを使用しています (PID ",
     ["pid"],
     "、ポート ",
     ["port"],
     "、バージョン ",
     ["version"],
-    ")。この Ahrena Code ホームを指定した `--base-dir` を付けて `t3 service uninstall` で停止し、Ahrena Code を開き直してください。別の T3CODE_HOME を設定して、実行中のサーバーとペアリングすることもできます。"
+    ")。この Ahrena Code ホームを指定した `--base-dir` を付けて `ahrena service uninstall` で停止し、Ahrena Code を開き直してください。別の T3CODE_HOME を設定して、実行中のサーバーとペアリングすることもできます。"
   ],
-  "0d9319fce899d1c6": [
+  "9abfbc47a4d254a6": [
     "Ahrena Code のバックグラウンドサービスがこの Ahrena Code ホームを使用しています (PID ",
     ["pid"],
     "、ポート ",
     ["port"],
-    ")。この Ahrena Code ホームを指定した `--base-dir` を付けて `t3 service uninstall` で停止し、Ahrena Code を開き直してください。別の T3CODE_HOME を設定して、実行中のサーバーとペアリングすることもできます。"
+    ")。この Ahrena Code ホームを指定した `--base-dir` を付けて `ahrena service uninstall` で停止し、Ahrena Code を開き直してください。別の T3CODE_HOME を設定して、実行中のサーバーとペアリングすることもできます。"
   ],
-  "383e1001f38031d0": [
-    "別の Ahrena Code サーバー (`t3 serve` や SSH 経由で起動したものなど) がこの Ahrena Code ホームを使用しています (PID ",
+  "d0fbc4e64a597ec2": [
+    "別の Ahrena Code サーバー (`ahrena serve` や SSH 経由で起動したものなど) がこの Ahrena Code ホームを使用しています (PID ",
     ["pid"],
     "、ポート ",
     ["port"],
@@ -67,8 +67,8 @@
     ["version"],
     ")。別のマシンの Ahrena Code アプリが SSH 経由で起動した場合、そのアプリが再起動します。そのアプリで SSH 環境を削除するか切断するか、アプリを終了してください。その後サーバーを停止し、Ahrena Code を開き直してください。別の T3CODE_HOME を設定して、実行中のサーバーとペアリングすることもできます。"
   ],
-  "9f9888b80dd89fdc": [
-    "別の Ahrena Code サーバー (`t3 serve` や SSH 経由で起動したものなど) がこの Ahrena Code ホームを使用しています (PID ",
+  "835f4f55c3c2bc56": [
+    "別の Ahrena Code サーバー (`ahrena serve` や SSH 経由で起動したものなど) がこの Ahrena Code ホームを使用しています (PID ",
     ["pid"],
     "、ポート ",
     ["port"],

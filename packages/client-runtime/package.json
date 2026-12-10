@@ -790,7 +790,6 @@
     "test": "vp test run"
   },
   "dependencies": {
-    "@pierre/diffs": "catalog:",
     "@ahrena/contracts": "workspace:*",
     "@ahrena/issue-tracker-linear": "workspace:*",
     "@ahrena/provider-acp-registry": "workspace:*",
@@ -805,6 +804,7 @@
     "@ahrena/shared": "workspace:*",
     "@ahrena/source-control-core": "workspace:*",
     "@ahrena/source-control-definitions": "workspace:*",
+    "@pierre/diffs": "catalog:",
     "@zip.js/zip.js": "2.25.0",
     "effect": "catalog:",
     "emojibase-data": "18.0.0",

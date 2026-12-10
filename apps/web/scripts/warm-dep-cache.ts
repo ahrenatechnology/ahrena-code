@@ -7,17 +7,18 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import { optimizeDeps, resolveConfig } from "vite";
+import { brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
 
 const webRoot = NodePath.dirname(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)));
 
 const configStart = performance.now();
 const config = await resolveConfig({ root: webRoot, logLevel: "error" }, "serve");
-if (process.env.T3CODE_STARTUP_PROFILE_DIR) {
+if (brandEnvironmentValue(process.env, "AHRENA_CODE_STARTUP_PROFILE_DIR")) {
   performance.measure("web.warmDepCache.resolveConfig", { start: configStart });
 }
 const optimizeStart = performance.now();
 await optimizeDeps(config);
-if (process.env.T3CODE_STARTUP_PROFILE_DIR) {
+if (brandEnvironmentValue(process.env, "AHRENA_CODE_STARTUP_PROFILE_DIR")) {
   performance.measure("web.warmDepCache.optimizeDeps", { start: optimizeStart });
 }
 console.log("[warm-dep-cache] web dependency cache is warm");

@@ -12,7 +12,7 @@ import { Text, View } from "nitro-ui-renderer";
 import type { SettingsRoutes } from "../../routes.ts";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { environmentCacheSize } from "../../connection/cache.ts";
-import { openUrl, t3Platform } from "../../platform/native.ts";
+import { openUrl, ahrenaPlatform } from "../../platform/native.ts";
 import { clearEnvironmentCaches } from "../../state/clientCache.ts";
 import { environmentCatalog, environmentPresentations } from "../../state/environments.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
@@ -45,28 +45,28 @@ export function AboutScreen() {
         footer={
           isAndroid
             ? m(
-                msg`${{ product: "T3 Code" }} for Android, built on NitroUI. It shares ${{ package: "@ahrena/client-runtime" }} with the other clients.`,
+                msg`${{ product: "Ahrena Code" }} for Android, built on NitroUI. It shares ${{ package: "@ahrena/client-runtime" }} with the other clients.`,
               )
             : m(
-                msg`${{ product: "T3 Code" }} for iOS, built on NitroUI. It shares ${{ package: "@ahrena/client-runtime" }} with the other clients.`,
+                msg`${{ product: "Ahrena Code" }} for iOS, built on NitroUI. It shares ${{ package: "@ahrena/client-runtime" }} with the other clients.`,
               )
         }
       >
         <GroupedRow
           icon="info.circle"
           title={m(msg("Version"))}
-          detail={t3Platform().appVersion()}
+          detail={ahrenaPlatform().appVersion()}
         />
         <GroupedRow
           icon="atom"
           title={m(msg("Renderer"))}
-          // oxlint-disable-next-line t3code/no-untranslated-copy -- framework name and version
+          // oxlint-disable-next-line ahrena/no-untranslated-copy -- framework name and version
           detail="Nitro UI 0.4.0"
         />
         <GroupedRow
           icon="cpu"
           title={m(msg("JavaScript engine"))}
-          // oxlint-disable-next-line t3code/no-untranslated-copy -- engine name
+          // oxlint-disable-next-line ahrena/no-untranslated-copy -- engine name
           detail="Hermes"
         />
         <GroupedRow
@@ -104,7 +104,7 @@ export function AboutScreen() {
               detail={
                 presentation.serverConfig === null
                   ? m(msg("Not connected"))
-                  : `T3 Code ${presentation.serverConfig.environment.serverVersion}`
+                  : `Ahrena Code ${presentation.serverConfig.environment.serverVersion}`
               }
             />
           ))}
@@ -475,7 +475,7 @@ export function LegalScreen() {
 }
 
 function appIdentity() {
-  const version = t3Platform().appVersion();
+  const version = ahrenaPlatform().appVersion();
   const match = version.match(/^([^(]+?)(?:\s*\(([^)]+)\))?$/);
   return {
     version: match?.[1]?.trim() || version || "0.0.0",
@@ -543,7 +543,7 @@ export function DiagnosticsScreen() {
         key="connection-traces"
         title={m(msg("Connection diagnostics"))}
         footer={m(
-          msg`When the app connects to a computer through ${{ product: "T3 Connect" }}, it records how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code.`,
+          msg`When the app connects to a computer through ${{ product: "Ahrena Connect" }}, it records how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code.`,
         )}
       >
         <ToggleRow

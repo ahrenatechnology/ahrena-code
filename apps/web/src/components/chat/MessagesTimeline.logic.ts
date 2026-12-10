@@ -74,7 +74,7 @@ import {
 import type { ThreadRunSummary } from "@ahrena/client-runtime/state/shell";
 import type { ThreadHistoryGapSeam } from "@ahrena/client-runtime/state/threads";
 import type { ToolCallVisibility } from "@ahrena/contracts/settings";
-import { resolveT3McpToolDefinition } from "@ahrena/shared/t3McpToolPresentation";
+import { resolveAhrenaMcpToolDefinition } from "@ahrena/shared/ahrenaMcpToolPresentation";
 import { compactDynamicToolOutput } from "@ahrena/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@ahrena/shared/htmlRender";
 import { mcpAppReferencesEqual, type McpAppReference } from "@ahrena/shared/mcpApp";
@@ -658,7 +658,7 @@ type MessagesTimelineRowContent =
       label: string;
       tokenCounts: ReturnType<typeof contextCompactionTokenCounts>;
       active: boolean;
-      /** Replaces "Context compacted" when T3 Code compacted without being asked. */
+      /** Replaces "Context compacted" when Ahrena Code compacted without being asked. */
       title?: string;
       /** The compaction finished, so `title` names it. */
       compacted?: true;
@@ -1578,7 +1578,7 @@ function withoutSubagentDelegationRows(entries: ReadonlyArray<TimelineEntry>) {
       item?.type !== "dynamic_tool" ||
       item.runId === null ||
       (item.status !== "running" && item.status !== "completed") ||
-      resolveT3McpToolDefinition(item.toolName)?.summaryAction !== "delegate"
+      resolveAhrenaMcpToolDefinition(item.toolName)?.summaryAction !== "delegate"
     )
       return true;
     const output = compactDynamicToolOutput(item.output);

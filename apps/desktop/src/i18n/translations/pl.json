@@ -39,25 +39,25 @@
   "a7cd80781293a798": "Przy tym uruchomieniu Ahrena Code użyje backendu Windows i spróbuje ponownie z WSL przy następnym starcie aplikacji.",
   "1d2cdba7f33a334f": "Nie udało się uruchomić backendu WSL",
   "e75e1b7dc0ea739a": "Przechodzimy na backend Windows, aby Ahrena Code mógł się otworzyć. Po naprawieniu dystrybucji WSL włącz ponownie backend WSL w Ustawienia > Udostępnianie i dostęp.",
-  "ad9099aa5c38b505": "Inny serwer Ahrena Code, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zatrzymaj ten serwer lub wykonaj `t3 update`. Jeśli starszy program uruchamiający nie może się zaktualizować, wykonaj `t3 service uninstall`, a opcjonalnie zainstaluj ponownie poleceniem `t3 service install` z aktualnego interfejsu CLI. Użyj `npx t3@latest`, jeśli polecenie `t3` nie istnieje lub jest nieaktualne, i do każdego polecenia przekaż `--base-dir` z katalogiem domowym Ahrena Code usługi. Następnie otwórz Ahrena Code ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem.",
-  "2323c52ae11f4b0d": [
+  "a2c19cf35075639e": "Inny serwer Ahrena Code, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zatrzymaj ten serwer lub wykonaj `ahrena update`. Jeśli starszy program uruchamiający nie może się zaktualizować, wykonaj `ahrena service uninstall`, a opcjonalnie zainstaluj ponownie poleceniem `ahrena service install` z aktualnego interfejsu CLI. Użyj `npx t3@latest`, jeśli polecenie `t3` nie istnieje lub jest nieaktualne, i do każdego polecenia przekaż `--base-dir` z katalogiem domowym Ahrena Code usługi. Następnie otwórz Ahrena Code ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem.",
+  "d63a24f408f9a9ef": [
     "Usługa w tle Ahrena Code korzysta z tego katalogu domowego Ahrena Code (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", wersja ",
     ["version"],
-    "). Zatrzymaj ją poleceniem `t3 service uninstall`, przekazując `--base-dir` z tym katalogiem domowym Ahrena Code, a następnie otwórz Ahrena Code ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
+    "). Zatrzymaj ją poleceniem `ahrena service uninstall`, przekazując `--base-dir` z tym katalogiem domowym Ahrena Code, a następnie otwórz Ahrena Code ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
   ],
-  "0d9319fce899d1c6": [
+  "9abfbc47a4d254a6": [
     "Usługa w tle Ahrena Code korzysta z tego katalogu domowego Ahrena Code (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Zatrzymaj ją poleceniem `t3 service uninstall`, przekazując `--base-dir` z tym katalogiem domowym Ahrena Code, a następnie otwórz Ahrena Code ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
+    "). Zatrzymaj ją poleceniem `ahrena service uninstall`, przekazując `--base-dir` z tym katalogiem domowym Ahrena Code, a następnie otwórz Ahrena Code ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
   ],
-  "383e1001f38031d0": [
-    "Inny serwer Ahrena Code (na przykład `t3 serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego Ahrena Code (PID ",
+  "d0fbc4e64a597ec2": [
+    "Inny serwer Ahrena Code (na przykład `ahrena serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego Ahrena Code (PID ",
     ["pid"],
     ", port ",
     ["port"],
@@ -65,8 +65,8 @@
     ["version"],
     "). Jeśli aplikacja Ahrena Code na innym komputerze uruchomiła go przez SSH, ta aplikacja zrestartuje go ponownie: usuń lub rozłącz tam to środowisko SSH albo zamknij tę aplikację. Następnie zatrzymaj serwer i otwórz Ahrena Code ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
   ],
-  "9f9888b80dd89fdc": [
-    "Inny serwer Ahrena Code (na przykład `t3 serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego Ahrena Code (PID ",
+  "835f4f55c3c2bc56": [
+    "Inny serwer Ahrena Code (na przykład `ahrena serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego Ahrena Code (PID ",
     ["pid"],
     ", port ",
     ["port"],

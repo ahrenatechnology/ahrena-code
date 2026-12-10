@@ -1,0 +1,20 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["AhrenaNativeControlsModule", "AhrenaKeyboardCommandsModule"],
+    "appDelegateSubscribers": [
+      "AhrenaWorkspaceOrientationSubscriber",
+      "AhrenaMenuDismissTouchGateSubscriber",
+      "AhrenaBackgroundGraceSubscriber"
+    ]
+  },
+  "android": {
+    "modules": [
+      "expo.modules.t3nativecontrols.AhrenaNativeControlsModule",
+      "expo.modules.t3nativecontrols.AhrenaWorkspaceNavigationModule",
+      "expo.modules.t3nativecontrols.AhrenaKeyboardCommandsModule",
+      "expo.modules.t3nativecontrols.AhrenaFoldPostureModule",
+      "expo.modules.t3nativecontrols.AhrenaSecretInputModule"
+    ]
+  }
+}

@@ -9,10 +9,10 @@ interface ObserverProps extends ViewProps {
 function resolveObserver() {
   try {
     const module = requireOptionalNativeModule<{
-      readonly ViewPrototypes?: { readonly T3NativeControls_LayoutMetrics?: unknown };
-    }>("T3NativeControls");
-    if (!module?.ViewPrototypes?.T3NativeControls_LayoutMetrics) return null;
-    return requireNativeView<ObserverProps>("T3NativeControls", "LayoutMetrics");
+      readonly ViewPrototypes?: { readonly AhrenaNativeControls_LayoutMetrics?: unknown };
+    }>("AhrenaNativeControls");
+    if (!module?.ViewPrototypes?.AhrenaNativeControls_LayoutMetrics) return null;
+    return requireNativeView<ObserverProps>("AhrenaNativeControls", "LayoutMetrics");
   } catch {
     return null;
   }

@@ -1,7 +1,4 @@
-import {
-  BearerConnectionTarget,
-  PrimaryConnectionTarget,
-} from "@ahrena/client-runtime/connection";
+import { BearerConnectionTarget, PrimaryConnectionTarget } from "@ahrena/client-runtime/connection";
 import type { EnvironmentCatalogState } from "@ahrena/client-runtime/state/connections";
 import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "@ahrena/client-runtime/state/shell";
 import { EnvironmentId } from "@ahrena/contracts";

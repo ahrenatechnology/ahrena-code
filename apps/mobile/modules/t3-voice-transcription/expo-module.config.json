@@ -1,10 +1,10 @@
 {
   "platforms": ["apple", "android"],
   "apple": {
-    "modules": ["T3VoiceTranscriptionModule"],
-    "podspecPath": "ios/T3VoiceTranscription.podspec"
+    "modules": ["AhrenaVoiceTranscriptionModule"],
+    "podspecPath": "ios/AhrenaVoiceTranscription.podspec"
   },
   "android": {
-    "modules": ["expo.modules.t3voicetranscription.T3VoiceTranscriptionModule"]
+    "modules": ["expo.modules.t3voicetranscription.AhrenaVoiceTranscriptionModule"]
   }
 }

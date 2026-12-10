@@ -39,11 +39,11 @@ import {
 } from "./presentation.ts";
 import type { ToolCallVisibility } from "@ahrena/contracts/settings";
 import {
-  resolveT3McpToolDefinition,
-  type T3McpToolLogo,
-  type T3McpToolPresentation,
-} from "@ahrena/shared/t3McpToolPresentation";
-import { resolveT3McpToolPresentation } from "@ahrena/shared/t3McpToolPresentationCopy";
+  resolveAhrenaMcpToolDefinition,
+  type AhrenaMcpToolLogo,
+  type AhrenaMcpToolPresentation,
+} from "@ahrena/shared/ahrenaMcpToolPresentation";
+import { resolveAhrenaMcpToolPresentation } from "@ahrena/shared/ahrenaMcpToolPresentationCopy";
 import type {
   ChatAttachment,
   MessageId,
@@ -121,7 +121,7 @@ export interface ThreadFeedActivity {
     | "warning"
     | "wrench"
     | "zap";
-  readonly logo: T3McpToolLogo | null;
+  readonly logo: AhrenaMcpToolLogo | null;
   readonly toolLike: boolean;
   readonly prominent: boolean;
   readonly status: "success" | "failure" | "neutral" | null;
@@ -244,7 +244,7 @@ type ThreadFeedEntryContent =
       readonly toolIcon?: WorkLogPresentationEntry["toolIcon"];
       /** The group's tool source, so a client can show an icon the provider didn't send. */
       readonly toolSourceKey?: string;
-      readonly summaryToolIcon?: "browser" | "device" | "t3-code" | "pull-request";
+      readonly summaryToolIcon?: "browser" | "device" | "ahrena-code" | "pull-request";
       readonly hasFailure: boolean;
       readonly live: boolean;
       readonly shimmer: boolean;
@@ -654,19 +654,19 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
 function itemToolPresentation(
   item: OrchestrationV2TurnItem,
   resolve: M,
-): T3McpToolPresentation | null {
+): AhrenaMcpToolPresentation | null {
   if (item.type !== "dynamic_tool") {
     return null;
   }
   return (
-    resolveT3McpToolPresentation(item.toolName, item.input, resolve) ??
-    resolveT3McpToolPresentation(item.title, item.input, resolve)
+    resolveAhrenaMcpToolPresentation(item.toolName, item.input, resolve) ??
+    resolveAhrenaMcpToolPresentation(item.title, item.input, resolve)
   );
 }
 
 function itemSummary(
   item: OrchestrationV2TurnItem,
-  toolPresentation: T3McpToolPresentation | null,
+  toolPresentation: AhrenaMcpToolPresentation | null,
   resolve: M,
 ): string {
   if (item.type === "notification") return item.summary;
@@ -1215,7 +1215,7 @@ function groupAdjacentActivities(
         item.type === "dynamic_tool" &&
         item.runId !== null &&
         (item.status === "running" || item.status === "completed") &&
-        resolveT3McpToolDefinition(item.toolName)?.summaryAction === "delegate" &&
+        resolveAhrenaMcpToolDefinition(item.toolName)?.summaryAction === "delegate" &&
         !workEntryDisplayIndicatesToolFailure(entry.activity.workEntry)
       ) {
         const output = compactDynamicToolOutput(item.output);

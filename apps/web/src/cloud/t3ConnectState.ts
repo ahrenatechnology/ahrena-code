@@ -39,8 +39,8 @@ export function cloudChangeReplacesLink(
 const TUNNEL_HOSTNAME = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
 
 /**
- * An environment's MCP URL on its T3 Connect tunnel, or null. This machine reports its own
- * tunnel hostname; a saved machine's comes from T3 Connect, and only a tunnel counts there,
+ * An environment's MCP URL on its Ahrena Connect tunnel, or null. This machine reports its own
+ * tunnel hostname; a saved machine's comes from Ahrena Connect, and only a tunnel counts there,
  * since a publish-only link registers its local address as `manual`.
  */
 export function t3ConnectMcpUrl(input: {
@@ -58,8 +58,8 @@ export function t3ConnectMcpUrl(input: {
     : null;
 }
 
-/** Where T3 Connect can be turned on for an environment: from here, only by policy, or on its host. */
-export type T3ConnectTurnOn =
+/** Where Ahrena Connect can be turned on for an environment: from here, only by policy, or on its host. */
+export type AhrenaConnectTurnOn =
   | { readonly kind: "here" }
   | { readonly kind: "policy"; readonly reason: string }
   | { readonly kind: "on-host" };
@@ -68,13 +68,13 @@ export type T3ConnectTurnOn =
  * Settings and the MCP wizard share this, so a Turn on control shows only where linking works.
  * `linkableHere` is the environment's own answer for this session (its link state).
  */
-export function resolveT3ConnectTurnOn(input: {
+export function resolveAhrenaConnectTurnOn(input: {
   readonly linkableHere: boolean;
   readonly cloudConfigured: boolean;
   readonly canReadRelay: boolean;
   readonly canWriteRelay: boolean;
   readonly connectDenial: string | undefined;
-}): T3ConnectTurnOn {
+}): AhrenaConnectTurnOn {
   if (input.connectDenial !== undefined) return { kind: "policy", reason: input.connectDenial };
   return input.linkableHere && input.cloudConfigured && input.canReadRelay && input.canWriteRelay
     ? { kind: "here" }

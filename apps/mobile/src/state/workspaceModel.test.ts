@@ -1,8 +1,5 @@
 import { type EnvironmentShellSummary } from "@ahrena/client-runtime/state/shell";
-import {
-  BearerConnectionProfile,
-  BearerConnectionTarget,
-} from "@ahrena/client-runtime/connection";
+import { BearerConnectionProfile, BearerConnectionTarget } from "@ahrena/client-runtime/connection";
 import { EnvironmentId } from "@ahrena/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";

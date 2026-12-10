@@ -21,17 +21,19 @@ import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
+import { brandEnvironmentValue } from "@ahrena/shared/brandEnvironment";
 
 const repoEnv = loadRepoEnv();
 Object.assign(process.env, repoEnv);
 
 // Signal single-origin dev explicitly; loadRepoEnv can restore deleted URL keys from .env.
-const isSingleOriginDev = process.env.T3CODE_SINGLE_ORIGIN_DEV === "1";
+const isSingleOriginDev =
+  brandEnvironmentValue(process.env, "AHRENA_CODE_SINGLE_ORIGIN_DEV") === "1";
 
 const port = Number(process.env.PORT ?? 5733);
 // The dev runner names the address its announced URL uses; a HOST from .env must not move the
 // bind elsewhere, where another account could serve that URL.
-const runnerHost = process.env.T3CODE_DEV_WEB_HOST?.trim();
+const runnerHost = brandEnvironmentValue(process.env, "AHRENA_CODE_DEV_WEB_HOST")?.trim();
 const inheritedHost = process.env.HOST?.trim();
 // Desktop dev pins HMR with HOST equal to the runner's host; any other HOST is ignored then.
 const explicitHost = runnerHost && inheritedHost !== runnerHost ? undefined : inheritedHost;
@@ -48,9 +50,11 @@ const configuredRelayTracingDataset = repoEnv.VITE_RELAY_OTLP_TRACES_DATASET?.tr
 const configuredRelayTracingToken = repoEnv.VITE_RELAY_OTLP_TRACES_TOKEN?.trim() || "";
 const configuredHostedAppChannel = process.env.VITE_HOSTED_APP_CHANNEL?.trim() || "";
 const configuredReleaseChannel =
-  process.env.T3CODE_BUILT_DEV === "1" ? "dev" : process.env.VITE_RELEASE_CHANNEL?.trim() || "";
+  brandEnvironmentValue(process.env, "AHRENA_CODE_BUILT_DEV") === "1"
+    ? "dev"
+    : process.env.VITE_RELEASE_CHANNEL?.trim() || "";
 const configuredDesktopUpdateRepository =
-  process.env.T3CODE_DESKTOP_UPDATE_REPOSITORY?.trim() ||
+  brandEnvironmentValue(process.env, "AHRENA_CODE_DESKTOP_UPDATE_REPOSITORY")?.trim() ||
   process.env.GITHUB_REPOSITORY?.trim() ||
   "";
 const configuredHostedAppUrl = (() => {
@@ -66,13 +70,17 @@ const configuredHostedAppUrl = (() => {
   }
   return undefined;
 })();
-const sourcemapEnv = process.env.T3CODE_WEB_SOURCEMAP?.trim().toLowerCase();
+const sourcemapEnv = brandEnvironmentValue(process.env, "AHRENA_CODE_WEB_SOURCEMAP")
+  ?.trim()
+  .toLowerCase();
 
 // `vp run dev --share --built` rebuilds on every change. The license manifest
 // is about 2 s of each build, and nothing in that mode reads it.
-const builtDev = process.env.T3CODE_BUILT_DEV === "1";
+const builtDev = brandEnvironmentValue(process.env, "AHRENA_CODE_BUILT_DEV") === "1";
 
-const bundledDevEnv = process.env.T3CODE_BUNDLED_DEV?.trim().toLowerCase();
+const bundledDevEnv = brandEnvironmentValue(process.env, "AHRENA_CODE_BUNDLED_DEV")
+  ?.trim()
+  .toLowerCase();
 const bundledDev = bundledDevEnv === "1" || bundledDevEnv === "true";
 
 // Bundled dev and `build --watch` pass Rolldown `exclude` but not Vite's default `ignored`, so
@@ -215,8 +223,8 @@ function resolveDevProxyTarget(
 }
 
 const devProxyTarget = resolveDevProxyTarget(
-  process.env.T3CODE_PORT,
-  process.env.T3CODE_HOST,
+  brandEnvironmentValue(process.env, "AHRENA_CODE_PORT"),
+  brandEnvironmentValue(process.env, "AHRENA_CODE_HOST"),
   configuredWsUrl,
 );
 
@@ -387,7 +395,9 @@ function bootstrapTitlePlugin(): Plugin {
 }
 
 // Allow Tailnet hosts for sharing; Tailscale-controlled DNS prevents attacker rebinding.
-const configuredAllowedHosts = (process.env.T3CODE_DEV_ALLOWED_HOSTS ?? "")
+const configuredAllowedHosts = (
+  brandEnvironmentValue(process.env, "AHRENA_CODE_DEV_ALLOWED_HOSTS") ?? ""
+)
   .split(",")
   .map((entry) => entry.trim())
   .filter((entry) => entry.length > 0);

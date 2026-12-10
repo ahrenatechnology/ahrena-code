@@ -41,7 +41,7 @@ const portraitSrc = (name: string) => `${import.meta.env.BASE_URL}agents/cartoon
 const nameOf = (id: AgentId, autoName = "") => {
   if (id === AHRENA_AUTO_ID) return autoName;
   const name = FRAMEWORK_AGENTS.find((agent) => agent.id === id)?.name;
-  return name ? name[0]!.toUpperCase() + name.slice(1) : "T3";
+  return name ? name[0]!.toUpperCase() + name.slice(1) : "Ahrena";
 };
 const selectionOf = (id: AgentId): FrameworkAgentSelection | null =>
   id ? { id, revision: FRAMEWORK_REVISION } : null;
@@ -315,10 +315,10 @@ export function AgentShelf(props: {
                   }}
                 >
                   <span className="flex items-center justify-between gap-2">
-                    <strong>{gt`T3 · compatibility`}</strong>
+                    <strong>{gt`Ahrena · compatibility`}</strong>
                     {picked === null && <CheckIcon className="size-4 text-primary" />}
                   </span>
-                  <span className="text-xs leading-relaxed text-muted-foreground">{gt`Original T3 behavior, with the native provider agents and tools.`}</span>
+                  <span className="text-xs leading-relaxed text-muted-foreground">{gt`Standard Ahrena behavior, with the native provider agents and tools.`}</span>
                 </button>
               </div>
               <aside className="min-w-0 space-y-3 rounded-xl border border-border p-4">
@@ -341,7 +341,7 @@ export function AgentShelf(props: {
                   {picked === AHRENA_AUTO_ID
                     ? gt`Choose and delegate to the right agent for each step, preserving context.`
                     : (selected?.description ??
-                      gt`Use the original T3 instructions without an Ahrena role.`)}
+                      gt`Use the standard Ahrena instructions without an Ahrena role.`)}
                 </p>
                 {picked === AHRENA_AUTO_ID && (
                   <AgentPromptDialog name="auto" source="Ahrena Auto · global instructions" />
@@ -377,7 +377,7 @@ export function AgentShelf(props: {
                 <p
                   role="status"
                   className="text-sm text-muted-foreground"
-                >{gt`Ahrena roles currently support Claude and Codex. Select T3 compatibility for this provider.`}</p>
+                >{gt`Ahrena roles currently support Claude and Codex. Select Ahrena compatibility for this provider.`}</p>
               )}
             {feedback && (
               <p role="status" className="text-sm">

@@ -176,12 +176,12 @@ describe("LinearIssueTracker", () => {
   it.effect("lists a team's issues as summaries keyed by identifier", () =>
     Effect.gen(function* () {
       const { tracker, requests } = fakeLinear({
-        T3Viewer: () => ({
+        AhrenaViewer: () => ({
           viewer: JULIUS,
           organization: { urlKey: "acme" },
           teams: { nodes: [] },
         }),
-        T3Issues: (variables) => {
+        AhrenaIssues: (variables) => {
           expect(variables.filter).toMatchObject({
             team: { key: { eq: "ENG" } },
             state: { type: { nin: ["completed", "canceled", "duplicate"] } },
@@ -242,7 +242,7 @@ describe("LinearIssueTracker", () => {
       // Linear's reset header is an absolute time in epoch milliseconds.
       const resetAt = 4_102_444_800_000;
       const limited = fakeLinear({
-        T3Issues: () =>
+        AhrenaIssues: () =>
           new Response(JSON.stringify({ errors: [{ message: "Rate limited" }] }), {
             status: 429,
             headers: {
@@ -267,12 +267,12 @@ describe("LinearIssueTracker", () => {
   it.effect("reads an issue with its comments, reactions, history and linked pull requests", () =>
     Effect.gen(function* () {
       const { tracker } = fakeLinear({
-        T3Viewer: () => ({
+        AhrenaViewer: () => ({
           viewer: JULIUS,
           organization: { urlKey: "acme" },
           teams: { nodes: [] },
         }),
-        T3Issue: () => ({
+        AhrenaIssue: () => ({
           issue: issue("ENG-7", {
             comments: {
               nodes: [
@@ -371,7 +371,7 @@ describe("LinearIssueTracker", () => {
       const updates: Array<Record<string, unknown>> = [];
       const { tracker } = fakeLinear(
         {
-          T3Team: () => ({
+          AhrenaTeam: () => ({
             teams: {
               nodes: [
                 {
@@ -394,7 +394,7 @@ describe("LinearIssueTracker", () => {
             },
             issueLabels: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
           }),
-          T3IssueUpdate: (variables) => {
+          AhrenaIssueUpdate: (variables) => {
             updates.push(variables);
             return { issueUpdate: { success: true } };
           },
@@ -408,7 +408,7 @@ describe("LinearIssueTracker", () => {
       expect(unauthenticated.reason).toBe("unauthenticated");
 
       const connected = fakeLinear({
-        T3Team: () => ({
+        AhrenaTeam: () => ({
           teams: {
             nodes: [
               {
@@ -431,8 +431,8 @@ describe("LinearIssueTracker", () => {
           },
           issueLabels: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
         }),
-        T3Issue: (variables) => ({ issue: bareDetail(String(variables.id)) }),
-        T3IssueUpdate: (variables) => {
+        AhrenaIssue: (variables) => ({ issue: bareDetail(String(variables.id)) }),
+        AhrenaIssueUpdate: (variables) => {
           updates.push(variables);
           return { issueUpdate: { success: true } };
         },

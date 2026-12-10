@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["AhrenaTerminalModule"],
+    "podspecPath": "AhrenaTerminalNative.podspec"
+  },
+  "android": {
+    "modules": ["expo.modules.ahrenaterminal.AhrenaTerminalModule"]
+  }
+}

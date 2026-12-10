@@ -271,7 +271,7 @@ function SvgFileChip(props: ComponentProps<typeof FileChip>) {
         }
       : null,
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the local SVG file into a data URL and ignores the result after cleanup
+  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- reads the local SVG file into a data URL and ignores the result after cleanup
   useEffect(() => {
     const file = preview?.file;
     if (!file) return;

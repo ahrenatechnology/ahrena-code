@@ -38,7 +38,7 @@ import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navi
 import { Text, TextInput, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
-import { t3Platform } from "../../platform/native.ts";
+import { ahrenaPlatform } from "../../platform/native.ts";
 import type { SettingsRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
@@ -240,7 +240,7 @@ function LocalModelMethodRow(props: {
       : canManage
         ? m(msg("No model installed · Choose one to download"))
         : m(
-            msg`No model installed · Add one using ${{ product: "T3 Code" }} on ${{ environment: props.label }}`,
+            msg`No model installed · Add one using ${{ product: "Ahrena Code" }} on ${{ environment: props.label }}`,
           );
 
   return (
@@ -511,7 +511,7 @@ export function VoiceScreen() {
             permission === "undetermined"
               ? m(msg("Allow microphone access to record and to see your microphones."))
               : m(
-                  msg`Turn on microphone access for ${{ product: "T3 Code" }} in Settings to use voice input.`,
+                  msg`Turn on microphone access for ${{ product: "Ahrena Code" }} in Settings to use voice input.`,
                 )
           }
         >
@@ -528,7 +528,7 @@ export function VoiceScreen() {
                   .requestMicrophonePermission()
                   .then(() => setPermission(readMicPermission()));
               } else {
-                t3Platform().openAppSettings();
+                ahrenaPlatform().openAppSettings();
               }
             }}
           />

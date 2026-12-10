@@ -28,7 +28,7 @@ import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navi
 import { type EdgeInsets, Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
-import { randomUUID, t3Platform } from "../../platform/native.ts";
+import { randomUUID, ahrenaPlatform } from "../../platform/native.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { useAssetUrlState } from "../../state/assets.ts";
 import { mcpAppEnvironment } from "../../state/mcpApps.ts";
@@ -46,7 +46,7 @@ import { mcpAppRelayDocument } from "./mcpAppRelayDocument.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
 const ROW_BOTTOM_MARGIN = 8;
-const PRODUCT_NAME = "T3 Code";
+const PRODUCT_NAME = "Ahrena Code";
 const INLINE_MAX_HEIGHT = 420;
 const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
 
@@ -85,7 +85,7 @@ function storedToolCall(
 }
 
 function hostVersion(): string {
-  return t3Platform().getAppBuild().version || "0.0.0";
+  return ahrenaPlatform().getAppBuild().version || "0.0.0";
 }
 
 function CenteredNote(props: { readonly text: string; readonly bordered?: boolean }) {
@@ -297,7 +297,7 @@ export function McpAppFrame(props: {
         platform: "mobile",
         locale: Intl.DateTimeFormat().resolvedOptions().locale,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        userAgent: `t3-code/${hostVersion()}`,
+        userAgent: `ahrena-code/${hostVersion()}`,
         deviceCapabilities: { touch: true, hover: false },
         safeAreaInsets: isFullscreen
           ? { top: 0, right: insets.right, bottom: 0, left: insets.left }
@@ -357,7 +357,7 @@ export function McpAppFrame(props: {
           throw declined();
         }
         requireCurrentDocument();
-        if (!(await t3Platform().openURL(url))) {
+        if (!(await ahrenaPlatform().openURL(url))) {
           throw new McpAppHostRefusal({ message: "The link could not be opened." });
         }
       },

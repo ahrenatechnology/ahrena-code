@@ -1,11 +1,6 @@
 import { scopeProjectRef } from "@ahrena/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@ahrena/client-runtime/state/shell";
-import type {
-  EnvironmentId,
-  ModelSelection,
-  ProjectId,
-  ScopedProjectRef,
-} from "@ahrena/contracts";
+import type { EnvironmentId, ModelSelection, ProjectId, ScopedProjectRef } from "@ahrena/contracts";
 import type { ComposerThreadDraftState, DraftThreadEnvMode } from "../composerDraftStore";
 
 type ComposerModelSelectionState = Pick<

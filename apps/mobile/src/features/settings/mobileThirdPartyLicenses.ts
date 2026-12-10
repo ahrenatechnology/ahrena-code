@@ -9,7 +9,7 @@ let cachedManifest: ThirdPartyLicenseManifest | undefined;
 
 export function getMobileThirdPartyLicenses(): ThirdPartyLicenseManifest {
   if (cachedManifest) return cachedManifest;
-  const generatedManifest: unknown = require("@t3tools/mobile-third-party-licenses");
+  const generatedManifest: unknown = require("@ahrena/mobile-third-party-licenses");
   cachedManifest = decodeThirdPartyLicenseManifest(generatedManifest, m);
   return cachedManifest;
 }

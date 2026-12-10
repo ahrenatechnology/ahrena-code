@@ -1,8 +1,8 @@
 import { mFallback, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
-import type { T3McpToolSummaryAction } from "@ahrena/shared/t3McpToolPresentation";
+import type { AhrenaMcpToolSummaryAction } from "@ahrena/shared/ahrenaMcpToolPresentation";
 
-export interface T3ToolSummaryCall {
+export interface AhrenaToolSummaryCall {
   readonly input: unknown;
   readonly output: unknown;
   readonly outcome: "completed" | "failed" | "unfinished";
@@ -72,8 +72,8 @@ export function t3ToolResultIndicatesFailure(output: unknown): boolean {
 
 // A row's static past-tense verb ("Opened a pull request") is wrong when the call reports another outcome.
 export function t3ToolOutcomeLabel(
-  action: T3McpToolSummaryAction,
-  call: T3ToolSummaryCall,
+  action: AhrenaMcpToolSummaryAction,
+  call: AhrenaToolSummaryCall,
   resolve: M = mFallback,
 ): string | undefined {
   if (
@@ -98,7 +98,7 @@ export function t3ToolOutcomeLabel(
           : Array.isArray(output?.checks) &&
             (output.checks.length === 0 ||
               output.checks.some((check) => asRecord(check)?.rerun !== true));
-  return contradicted ? summarizeT3ToolCalls(action, [call], resolve).label : undefined;
+  return contradicted ? summarizeAhrenaToolCalls(action, [call], resolve).label : undefined;
 }
 
 function countEntities(ids: ReadonlyArray<string | undefined>): number {
@@ -127,9 +127,9 @@ function pullRequestCount(
   return count;
 }
 
-export function summarizeT3ToolCalls(
-  action: T3McpToolSummaryAction,
-  calls: ReadonlyArray<T3ToolSummaryCall>,
+export function summarizeAhrenaToolCalls(
+  action: AhrenaMcpToolSummaryAction,
+  calls: ReadonlyArray<AhrenaToolSummaryCall>,
   resolve: M = mFallback,
 ): { label: string; failedCount: number } {
   const results = calls.map((call) => {

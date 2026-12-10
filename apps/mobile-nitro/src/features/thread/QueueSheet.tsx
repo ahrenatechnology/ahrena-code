@@ -15,7 +15,7 @@ import {
   restoreTrailingTokenSpace,
 } from "@ahrena/shared/composerInlineTokens";
 import { markdownMathRanges } from "@ahrena/shared/markdownMath";
-import { T3UIKit } from "app-t3uikit";
+import { AhrenaUIKit } from "app-ahrenauikit";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 import { msg, plural, part } from "gt-i18n";
@@ -214,7 +214,7 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
                 <View layout={{ flex: 1, gap: 2 }}>
                   {attribution === "t3code" ? (
                     <Text fontSize={11} fontWeight="medium" color={theme.muted}>
-                      {m(msg("Sent by T3 Code"))}
+                      {m(msg("Sent by Ahrena Code"))}
                     </Text>
                   ) : null}
                   <Text
@@ -307,8 +307,8 @@ function ThreadQueue(props: { readonly target: QueueTarget }) {
   );
 }
 
-let native: T3UIKit | undefined;
-const uikit = () => (native ??= new T3UIKit());
+let native: AhrenaUIKit | undefined;
+const uikit = () => (native ??= new AhrenaUIKit());
 let sheet: ViewController | undefined;
 
 /** Opens the native "Queued" sheet for a thread. Its React root is created once and reused. */

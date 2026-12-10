@@ -1,10 +1,6 @@
 import type { FilesystemEntryMetadata } from "@ahrena/contracts";
 import { filePreviewDelimiter } from "@ahrena/shared/delimitedPreview";
-import {
-  joinPath,
-  resolveMarkdownLinkPath,
-  resolvePathLinkTarget,
-} from "@ahrena/shared/fileLinks";
+import { joinPath, resolveMarkdownLinkPath, resolvePathLinkTarget } from "@ahrena/shared/fileLinks";
 import {
   isWorkspaceAudioPreviewPath,
   isWorkspaceVideoPreviewPath,

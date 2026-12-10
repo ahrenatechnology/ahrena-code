@@ -1,0 +1,9 @@
+{
+  "name": "@ahrena/mobile-highlights-native",
+  "version": "0.0.0",
+  "private": true,
+  "types": "./src/AhrenaHighlights.nitro.ts",
+  "peerDependencies": {
+    "react-native-nitro-modules": "*"
+  }
+}

@@ -1,7 +1,4 @@
-import {
-  mapAtomCommandResult,
-  type AtomCommandResult,
-} from "@ahrena/client-runtime/state/runtime";
+import { mapAtomCommandResult, type AtomCommandResult } from "@ahrena/client-runtime/state/runtime";
 import type { PreviewSessionSnapshot, ScopedThreadRef } from "@ahrena/contracts";
 
 import type { BrowserSettingsReadError, OpenPreviewMutation } from "~/browser/openFileInPreview";

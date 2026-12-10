@@ -1,6 +1,6 @@
 import {
   t3ConnectTroubleshootingUrl,
-  type T3ConnectTroubleshootingSection,
+  type AhrenaConnectTroubleshootingSection,
 } from "@ahrena/contracts";
 import type { RelayEnvironmentStatusResponse } from "@ahrena/contracts/relay";
 import * as DateTime from "effect/DateTime";
@@ -169,7 +169,7 @@ function steps(
   resolve: M,
 ): string[] {
   const checkHost = resolve(
-    msg`On ${{ host }}, check Settings > Sharing & access or run \`t3 connect status\`.`,
+    msg`On ${{ host }}, check Settings > Sharing & access or run \`ahrena connect status\`.`,
   );
   switch (located.cause) {
     case "offline":
@@ -193,7 +193,7 @@ function steps(
               msg`On a device already connected to ${{ host }}, open Settings > Sharing & access and approve this device.`,
             ),
         resolve(
-          msg`Or run \`t3 auth connect-device approve ${{ code: code ?? "<code>" }}\` on ${{ host }}.`,
+          msg`Or run \`ahrena auth connect-device approve ${{ code: code ?? "<code>" }}\` on ${{ host }}.`,
         ),
       ];
     }
@@ -292,12 +292,12 @@ function steps(
 function helpSection(
   located: Located,
   failure: ConnectionAttemptError | null,
-): T3ConnectTroubleshootingSection {
+): AhrenaConnectTroubleshootingSection {
   switch (located.cause) {
     case "offline":
       return "this-device-cant-reach-t3-connect";
     case "outdated":
-      return "the-host-runs-an-older-t3-code";
+      return "the-host-runs-an-older-ahrena-code";
     case "clock_skew":
       return "the-clock-is-off";
     case "session_pending":
@@ -313,7 +313,7 @@ function helpSection(
       return "the-hosts-tunnel-is-offline";
     case "origin_unreachable":
     case "invalid_response":
-      return "the-tunnel-works-but-t3-code-does-not-answer";
+      return "the-tunnel-works-but-ahrena-code-does-not-answer";
     case "dns":
     case "tls":
     case "refused":
@@ -339,7 +339,7 @@ function helpSection(
     case "server":
       return failure?.reason === "authentication" || failure?.reason === "permission"
         ? "sign-in-account-or-link-problems"
-        : "the-tunnel-works-but-t3-code-does-not-answer";
+        : "the-tunnel-works-but-ahrena-code-does-not-answer";
   }
 }
 

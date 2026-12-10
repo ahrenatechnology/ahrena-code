@@ -99,7 +99,7 @@ import {
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
-import { RemoveT3ConnectEnvironmentDialog } from "../clerk/RemoveT3ConnectEnvironmentDialog";
+import { RemoveAhrenaConnectEnvironmentDialog } from "../clerk/RemoveAhrenaConnectEnvironmentDialog";
 import { authEnvironment } from "~/state/auth";
 import { environmentCatalog } from "~/connection/catalog";
 import {
@@ -785,11 +785,11 @@ function ConnectionsSettingsContent({
 
   // Removing a Ahrena Code Connect route preserves account registration; use a separate dialog pointing to
   // deregistration.
-  const [pendingT3ConnectRemoval, setPendingT3ConnectRemoval] =
+  const [pendingAhrenaConnectRemoval, setPendingAhrenaConnectRemoval] =
     useState<EnvironmentPresentation | null>(null);
   const handleRemoveSavedBackend = async (environment: EnvironmentPresentation) => {
     if (environment.relayManaged && hasCloudPublicConfig()) {
-      setPendingT3ConnectRemoval(environment);
+      setPendingAhrenaConnectRemoval(environment);
       return;
     }
     const confirmed = await requestConfirmDialog(
@@ -1960,14 +1960,14 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         )}
       </SettingsSection>
       {hasCloudPublicConfig() ? (
-        <RemoveT3ConnectEnvironmentDialog
-          environmentLabel={pendingT3ConnectRemoval?.label ?? null}
-          environmentId={pendingT3ConnectRemoval?.environmentId ?? null}
-          onCancel={() => setPendingT3ConnectRemoval(null)}
+        <RemoveAhrenaConnectEnvironmentDialog
+          environmentLabel={pendingAhrenaConnectRemoval?.label ?? null}
+          environmentId={pendingAhrenaConnectRemoval?.environmentId ?? null}
+          onCancel={() => setPendingAhrenaConnectRemoval(null)}
           onConfirm={() => {
-            if (!pendingT3ConnectRemoval) return;
-            setPendingT3ConnectRemoval(null);
-            void removeSavedBackend(pendingT3ConnectRemoval);
+            if (!pendingAhrenaConnectRemoval) return;
+            setPendingAhrenaConnectRemoval(null);
+            void removeSavedBackend(pendingAhrenaConnectRemoval);
           }}
         />
       ) : null}

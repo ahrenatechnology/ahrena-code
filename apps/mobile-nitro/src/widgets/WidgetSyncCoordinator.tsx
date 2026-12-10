@@ -9,7 +9,7 @@ import { Platform } from "nitro-ui-core";
 
 import { useLocale, useMessages, type MessageResolver } from "../i18n/messages.ts";
 import { currentAppState, onAppStateChange } from "../platform/deviceSignals.ts";
-import { t3Platform } from "../platform/native.ts";
+import { ahrenaPlatform } from "../platform/native.ts";
 import {
   environmentCatalog,
   environmentPresentations,
@@ -42,7 +42,7 @@ function makeSnapshotAtom(resolve: MessageResolver) {
   return Atom.make((get) =>
     buildSubscriptionUsageSnapshot(
       get(environmentPresentations.presentationsWithProvidersAtom),
-      "t3nitro://settings/usage?tab=limits",
+      "ahrenanitro://settings/usage?tab=limits",
       Platform.OS === "android" ? Infinity : 6,
       resolve,
     ),
@@ -75,7 +75,7 @@ const refreshableEnvironmentsAtom = Atom.make((get) =>
 );
 
 const subscriptionUsageWidgetPresence = createWidgetPresenceTracker(() =>
-  t3Platform().hasInstalledWidget("SubscriptionUsage"),
+  ahrenaPlatform().hasInstalledWidget("SubscriptionUsage"),
 );
 
 function installSubscriptionUsageRefresh(): () => void {
@@ -142,7 +142,7 @@ export function WidgetSyncCoordinator() {
           theme: createWidgetTheme(preferences.theme, { light, dark }),
         };
         const deadlines = subscriptionUsageDeadlines(snapshot, Date.now());
-        t3Platform().setWidgetSnapshot("SubscriptionUsage", JSON.stringify(payload), deadlines);
+        ahrenaPlatform().setWidgetSnapshot("SubscriptionUsage", JSON.stringify(payload), deadlines);
       } catch {
         // Non-fatal if widget host is unavailable.
       }

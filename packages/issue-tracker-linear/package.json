@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@ahrena/contracts": "workspace:*",
+    "@ahrena/shared": "workspace:*",
     "@ahrena/source-control-core": "workspace:*",
     "effect": "catalog:"
   },

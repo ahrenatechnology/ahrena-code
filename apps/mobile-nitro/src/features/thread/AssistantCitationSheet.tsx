@@ -11,7 +11,7 @@ import {
   createAssistantTextSelector,
   withAssistantCitationComment,
 } from "@ahrena/shared/assistantCitations";
-import { T3UIKit } from "app-t3uikit";
+import { AhrenaUIKit } from "app-ahrenauikit";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useState } from "react";
@@ -71,9 +71,9 @@ type CitationSheetTarget =
 
 const sheetTargetAtom = Atom.make<CitationSheetTarget | null>(null).pipe(Atom.keepAlive);
 let sheet: ViewController | undefined;
-let native: T3UIKit | undefined;
+let native: AhrenaUIKit | undefined;
 let sessions = 0;
-const uikit = () => (native ??= new T3UIKit());
+const uikit = () => (native ??= new AhrenaUIKit());
 
 function presentCitationSheet(target: CitationSheetTarget, title: string) {
   appAtomRegistry.set(sheetTargetAtom, target);

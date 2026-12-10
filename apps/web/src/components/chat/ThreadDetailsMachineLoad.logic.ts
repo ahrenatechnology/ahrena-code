@@ -22,7 +22,7 @@ interface HostDiskEntry {
   readonly usedBytes: number;
   readonly totalBytes: number;
   readonly usedPercent: number;
-  readonly isT3Storage: boolean;
+  readonly isAhrenaStorage: boolean;
 }
 
 export interface HostStorageSummary {
@@ -61,7 +61,7 @@ export function summarizeHostStorage(
       usedBytes,
       totalBytes: entry.totalBytes,
       usedPercent: percentUsed(usedBytes, entry.totalBytes),
-      isT3Storage: entry.isT3Storage === true,
+      isAhrenaStorage: entry.isAhrenaStorage === true,
     });
   }
   const usedAllBytes = Math.max(0, totalAllBytes - freeAllBytes);

@@ -1,10 +1,10 @@
 {
   "platforms": ["apple", "android"],
   "apple": {
-    "modules": ["T3ReviewDiffModule"],
-    "podspecPath": "T3ReviewDiffNative.podspec"
+    "modules": ["AhrenaReviewDiffModule"],
+    "podspecPath": "AhrenaReviewDiffNative.podspec"
   },
   "android": {
-    "modules": ["expo.modules.t3reviewdiff.T3ReviewDiffModule"]
+    "modules": ["expo.modules.ahrenareviewdiff.AhrenaReviewDiffModule"]
   }
 }

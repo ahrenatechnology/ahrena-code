@@ -1,10 +1,7 @@
 import { useGT } from "gt-react";
 import { useEffect, useRef } from "react";
 import type { PhoneViewer } from "@ahrena/client-runtime/device/phone-viewer";
-import type {
-  DeviceAccessorySource,
-  DeviceModelSource,
-} from "@ahrena/client-runtime/device/model";
+import type { DeviceAccessorySource, DeviceModelSource } from "@ahrena/client-runtime/device/model";
 import type { DeviceShapeProfile } from "@ahrena/client-runtime/device/shape-profile";
 import type { createPhoneInteraction } from "@ahrena/client-runtime/device/phone-interaction";
 import type { DeviceScreenSize, DeviceStreamClient } from "@ahrena/client-runtime/device/stream";
@@ -35,13 +32,13 @@ export function DevicePhoneViewport(props: {
   const accessoryRef = useRef(props.accessory);
   const { source, onFrameListener, client, onInputCancel, onResetReady, onUnavailable } = props;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes the fold angle into the imperative 3D phone viewer
+  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- pushes the fold angle into the imperative 3D phone viewer
   useEffect(() => {
     foldAngleRef.current = props.foldAngle;
     viewerRef.current?.setFoldAngle(props.foldAngle);
   }, [props.foldAngle]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes screen, profile, model and accessory changes into the imperative 3D phone viewer
+  // oxlint-disable-next-line ahrena/no-unreasoned-state-sync -- pushes screen, profile, model and accessory changes into the imperative 3D phone viewer
   useEffect(() => {
     screenRef.current = props.screen;
     profileRef.current = props.profile;

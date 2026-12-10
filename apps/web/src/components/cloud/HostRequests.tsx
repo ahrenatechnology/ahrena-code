@@ -25,8 +25,8 @@ import { ClerkUserProfileRow } from "../clerk/ClerkUserProfilePage";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 
-/** Machines asking to join this account through `t3 connect --for`. Hidden when there are none. */
-export function T3ConnectHostRequests() {
+/** Machines asking to join this account through `ahrena connect --for`. Hidden when there are none. */
+export function AhrenaConnectHostRequests() {
   const gt = useGT();
   const m = useMessages();
   const now = Date.parse(`${useNowMinute()}:00.000Z`);

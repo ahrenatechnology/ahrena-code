@@ -1,9 +1,6 @@
 import type { EnvironmentProject } from "@ahrena/client-runtime/state/shell";
 import type { VcsRef } from "@ahrena/client-runtime/state/vcs";
-import {
-  type AtomCommandResult,
-  mapAtomCommandResult,
-} from "@ahrena/client-runtime/state/runtime";
+import { type AtomCommandResult, mapAtomCommandResult } from "@ahrena/client-runtime/state/runtime";
 import type {
   VcsListRefsInput,
   VcsListRefsResult,

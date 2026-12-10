@@ -25,7 +25,7 @@ import {
   threadRecentUse,
 } from "@ahrena/shared/paletteSearch";
 import { searchMatchHintLabel } from "@ahrena/shared/paletteSearchCopy";
-import { T3UIKit } from "app-t3uikit";
+import { AhrenaUIKit } from "app-ahrenauikit";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import {
@@ -849,8 +849,8 @@ function CommandPaletteContent() {
 
 const NO_THREAD_SHELL = Atom.make(null);
 
-let nativeUIKit: T3UIKit | undefined;
-const uikit = () => (nativeUIKit ??= new T3UIKit());
+let nativeUIKit: AhrenaUIKit | undefined;
+const uikit = () => (nativeUIKit ??= new AhrenaUIKit());
 let paletteController: ViewController | undefined;
 
 export function registerCommandPaletteCommandRunner(

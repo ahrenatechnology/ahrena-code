@@ -34,7 +34,7 @@ const electronApp = vi.hoisted(() => {
   electronModule.exports = {
     app: {
       getVersion: () => "1.0.0",
-      getName: () => "T3 Code",
+      getName: () => "Ahrena Code",
       isPackaged: true,
       relaunch: () => {
         state.relaunches += 1;
@@ -85,7 +85,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
         autoUpdater.logger = null;
         Object.assign(autoUpdater, {
           downloadedUpdateHelper: {
-            file: path.join(dir, "t3-code_1.0.1_amd64.deb"),
+            file: path.join(dir, "ahrena-code_1.0.1_amd64.deb"),
             downloadedFileInfo: { isAdminRightsRequired: false },
           },
         });
@@ -118,7 +118,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
 
         assert.strictEqual(
           (yield* fileSystem.readFileString(installedPath)).trim(),
-          `-i ${path.join(dir, "t3-code_1.0.1_amd64.deb")}`,
+          `-i ${path.join(dir, "ahrena-code_1.0.1_amd64.deb")}`,
         );
         assert.strictEqual(electronApp.relaunches, 1);
       }).pipe(Effect.provide([ElectronUpdater.layer, NodeServices.layer])),

@@ -1,8 +1,4 @@
-import {
-  chunkTerminalWrite,
-  terminalWritePhase,
-  type TerminalWriteInput,
-} from "@ahrena/contracts";
+import { chunkTerminalWrite, terminalWritePhase, type TerminalWriteInput } from "@ahrena/contracts";
 
 import { encodeTerminalPaste } from "./terminalInput.ts";
 

@@ -1,3 +1,4 @@
+import { withBrandEnvironmentAliases } from "@ahrena/shared/brandEnvironment";
 import * as Brand from "effect/Brand";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -105,7 +106,7 @@ export interface DesktopBackendStartConfig extends BackendProcessContext {
   };
   readonly runningDistro?: string;
   readonly wslRuntimeId?: string;
-  readonly wslT3Home?: string | null;
+  readonly wslAhrenaHome?: string | null;
 }
 
 export interface PreflightFailure {
@@ -516,7 +517,7 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
   }
   const command = ChildProcess.make(options.executablePath, options.args, {
     cwd: options.cwd,
-    env: options.env,
+    env: withBrandEnvironmentAliases(options.env),
     extendEnv: options.extendEnv,
     stdin: options.bootstrapDelivery === "stdin" ? bootstrapStream : "ignore",
     stdout: options.captureOutput ? "pipe" : "inherit",
@@ -1117,7 +1118,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
               yield* wslEnvironment.pruneRuntimes(
                 config.value.runningDistro,
                 config.value.wslRuntimeId,
-                config.value.wslT3Home ?? null,
+                config.value.wslAhrenaHome ?? null,
               );
             }
           }),

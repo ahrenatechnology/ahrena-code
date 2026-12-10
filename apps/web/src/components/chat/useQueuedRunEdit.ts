@@ -3,10 +3,7 @@ import { trimMessageText } from "@ahrena/shared/model";
 import { thrownErrorMessage } from "@ahrena/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  makeQueuedRunEditStore,
-  makeQueuedRunsAtom,
-} from "@ahrena/client-runtime/queued-run-edit";
+import { makeQueuedRunEditStore, makeQueuedRunsAtom } from "@ahrena/client-runtime/queued-run-edit";
 import type { ComposerDispatchMode } from "@ahrena/client-runtime/state/composer-dispatch";
 import type { ThreadStructure } from "@ahrena/client-runtime/state/shell";
 import { deriveThreadQueueWorkflowState } from "@ahrena/client-runtime/state/thread-workflows";

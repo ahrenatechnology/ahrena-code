@@ -43,25 +43,25 @@
   "a7cd80781293a798": "Ahrena Code utilisera le backend Windows pour ce lancement et réessaiera WSL au prochain démarrage de l’app.",
   "1d2cdba7f33a334f": "Le backend WSL n’a pas pu démarrer",
   "e75e1b7dc0ea739a": "Retour au backend Windows pour que Ahrena Code puisse s’ouvrir. Réactivez le backend WSL depuis Paramètres > Partage et accès une fois la distribution WSL réparée.",
-  "ad9099aa5c38b505": "Un autre serveur Ahrena Code, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `t3 update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `t3 service uninstall` puis, si besoin, réinstallez avec `t3 service install` depuis une CLI à jour. Utilisez `npx t3@latest` si `t3` est absent ou obsolète, et passez `--base-dir` avec le home Ahrena Code du service à chaque commande. Rouvrez ensuite Ahrena Code. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution.",
-  "2323c52ae11f4b0d": [
+  "a2c19cf35075639e": "Un autre serveur Ahrena Code, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `ahrena update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `ahrena service uninstall` puis, si besoin, réinstallez avec `ahrena service install` depuis une CLI à jour. Utilisez `npx t3@latest` si `t3` est absent ou obsolète, et passez `--base-dir` avec le home Ahrena Code du service à chaque commande. Rouvrez ensuite Ahrena Code. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution.",
+  "d63a24f408f9a9ef": [
     "Le service en arrière-plan de Ahrena Code utilise ce home Ahrena Code (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Arrêtez-le avec `t3 service uninstall` en passant `--base-dir` avec ce home Ahrena Code, puis rouvrez Ahrena Code. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+    "). Arrêtez-le avec `ahrena service uninstall` en passant `--base-dir` avec ce home Ahrena Code, puis rouvrez Ahrena Code. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
-  "0d9319fce899d1c6": [
+  "9abfbc47a4d254a6": [
     "Le service en arrière-plan de Ahrena Code utilise ce home Ahrena Code (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Arrêtez-le avec `t3 service uninstall` en passant `--base-dir` avec ce home Ahrena Code, puis rouvrez Ahrena Code. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+    "). Arrêtez-le avec `ahrena service uninstall` en passant `--base-dir` avec ce home Ahrena Code, puis rouvrez Ahrena Code. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
-  "383e1001f38031d0": [
-    "Un autre serveur Ahrena Code (par exemple `t3 serve`, ou un serveur démarré via SSH) utilise ce home Ahrena Code (PID ",
+  "d0fbc4e64a597ec2": [
+    "Un autre serveur Ahrena Code (par exemple `ahrena serve`, ou un serveur démarré via SSH) utilise ce home Ahrena Code (PID ",
     ["pid"],
     ", port ",
     ["port"],
@@ -69,8 +69,8 @@
     ["version"],
     "). Si une app Ahrena Code sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez Ahrena Code. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
-  "9f9888b80dd89fdc": [
-    "Un autre serveur Ahrena Code (par exemple `t3 serve`, ou un serveur démarré via SSH) utilise ce home Ahrena Code (PID ",
+  "835f4f55c3c2bc56": [
+    "Un autre serveur Ahrena Code (par exemple `ahrena serve`, ou un serveur démarré via SSH) utilise ce home Ahrena Code (PID ",
     ["pid"],
     ", port ",
     ["port"],

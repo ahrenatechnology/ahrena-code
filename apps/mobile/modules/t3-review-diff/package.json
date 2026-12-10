@@ -5,12 +5,12 @@
   "expo-module": {
     "ios": {
       "modules": [
-        "T3ReviewDiffModule"
+        "AhrenaReviewDiffModule"
       ]
     },
     "android": {
       "modules": [
-        "expo.modules.t3reviewdiff.T3ReviewDiffModule"
+        "expo.modules.ahrenareviewdiff.AhrenaReviewDiffModule"
       ]
     }
   }

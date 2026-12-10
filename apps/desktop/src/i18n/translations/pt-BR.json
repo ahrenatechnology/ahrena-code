@@ -27,7 +27,7 @@
   "529e5f17ff9eba46": "A política gerenciada da sua organização impediu o Ahrena Code de iniciar. Envie os detalhes abaixo para o administrador de TI.",
   "2640e49b956c0638": "O Ahrena Code não pôde iniciar",
   "2a1bb6d6e945a5e9": "Copiar detalhes",
-  "36376190a4b2e0fa": "Sair",
+  "36376190a4b2e0fa": "Encerrar",
   "8ac85f6f6b935f15": "O servidor não gerou saída.",
   "62f4c5f8459167d8": [
     "Versão ",
@@ -39,25 +39,25 @@
   "a7cd80781293a798": "O Ahrena Code vai usar o backend do Windows nesta execução e tentar o WSL de novo na próxima vez que o app iniciar.",
   "1d2cdba7f33a334f": "O backend do WSL não pôde iniciar",
   "e75e1b7dc0ea739a": "Usando o backend do Windows para que o Ahrena Code possa abrir. Reative o backend do WSL em Configurações > Compartilhamento e acesso quando a distro do WSL for corrigida.",
-  "ad9099aa5c38b505": "Outro servidor do Ahrena Code, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou tente `t3 update`. Se o inicializador mais antigo não conseguir atualizar, execute `t3 service uninstall` e, se quiser, reinstale com `t3 service install` a partir de uma CLI atual. Use `npx t3@latest` se o `t3` estiver ausente ou desatualizado e passe `--base-dir` com o Ahrena Code home do serviço em cada comando. Depois, reabra o Ahrena Code. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução.",
-  "2323c52ae11f4b0d": [
+  "a2c19cf35075639e": "Outro servidor do Ahrena Code, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou tente `ahrena update`. Se o inicializador mais antigo não conseguir atualizar, execute `ahrena service uninstall` e, se quiser, reinstale com `ahrena service install` a partir de uma CLI atual. Use `npx t3@latest` se o `t3` estiver ausente ou desatualizado e passe `--base-dir` com o Ahrena Code home do serviço em cada comando. Depois, reabra o Ahrena Code. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução.",
+  "d63a24f408f9a9ef": [
     "O serviço em segundo plano do Ahrena Code está usando este Ahrena Code home (PID ",
     ["pid"],
     ", porta ",
     ["port"],
     ", versão ",
     ["version"],
-    "). Pare-o com `t3 service uninstall`, passando `--base-dir` com este Ahrena Code home, e reabra o Ahrena Code. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
+    "). Pare-o com `ahrena service uninstall`, passando `--base-dir` com este Ahrena Code home, e reabra o Ahrena Code. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
   ],
-  "0d9319fce899d1c6": [
+  "9abfbc47a4d254a6": [
     "O serviço em segundo plano do Ahrena Code está usando este Ahrena Code home (PID ",
     ["pid"],
     ", porta ",
     ["port"],
-    "). Pare-o com `t3 service uninstall`, passando `--base-dir` com este Ahrena Code home, e reabra o Ahrena Code. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
+    "). Pare-o com `ahrena service uninstall`, passando `--base-dir` com este Ahrena Code home, e reabra o Ahrena Code. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
   ],
-  "383e1001f38031d0": [
-    "Outro servidor do Ahrena Code (por exemplo, `t3 serve` ou um iniciado por SSH) está usando este Ahrena Code home (PID ",
+  "d0fbc4e64a597ec2": [
+    "Outro servidor do Ahrena Code (por exemplo, `ahrena serve` ou um iniciado por SSH) está usando este Ahrena Code home (PID ",
     ["pid"],
     ", porta ",
     ["port"],
@@ -65,8 +65,8 @@
     ["version"],
     "). Se um app do Ahrena Code em outra máquina o iniciou por SSH, esse app o reinicia: remova ou desconecte esse ambiente SSH lá ou feche esse app. Depois, pare o servidor e reabra o Ahrena Code. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
   ],
-  "9f9888b80dd89fdc": [
-    "Outro servidor do Ahrena Code (por exemplo, `t3 serve` ou um iniciado por SSH) está usando este Ahrena Code home (PID ",
+  "835f4f55c3c2bc56": [
+    "Outro servidor do Ahrena Code (por exemplo, `ahrena serve` ou um iniciado por SSH) está usando este Ahrena Code home (PID ",
     ["pid"],
     ", porta ",
     ["port"],

@@ -7,10 +7,7 @@ import type {
   ScopedThreadRef,
 } from "@ahrena/contracts";
 import { mediaFileReference } from "@ahrena/client-runtime/media-reference";
-import {
-  type AtomCommandResult,
-  mapAtomCommandResult,
-} from "@ahrena/client-runtime/state/runtime";
+import { type AtomCommandResult, mapAtomCommandResult } from "@ahrena/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";

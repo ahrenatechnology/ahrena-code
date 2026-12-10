@@ -1,0 +1,20 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "cxxNamespace": ["ahrenahighlights"],
+  "ios": {
+    "iosModuleName": "AhrenaHighlightsNative"
+  },
+  "android": {
+    "androidNamespace": ["ahrenahighlights"],
+    "androidCxxLibName": "ahrenahighlights"
+  },
+  "autolinking": {
+    "AhrenaHighlights": {
+      "all": {
+        "language": "c++",
+        "implementationClassName": "HybridAhrenaHighlights"
+      }
+    }
+  },
+  "ignorePaths": ["node_modules", "Vendor"]
+}

@@ -13,7 +13,7 @@ const kindOf = (url: string) => sourceControlClients.parseChangeRequestUrl(url)?
 
 describe("sourceControlClients.parseChangeRequestUrl", () => {
   it("reads a GitHub pull request, lower-casing the repository", () => {
-    expect(parse("https://github.com/T3Tools/T3Code/pull/123")).toEqual({
+    expect(parse("https://github.com/AhrenaTools/AhrenaCode/pull/123")).toEqual({
       host: "github.com",
       repository: "t3tools/t3code",
       number: 123,
@@ -22,7 +22,7 @@ describe("sourceControlClients.parseChangeRequestUrl", () => {
 
   it("reads a GitCafe pull request at its canonical /pull/ path and the older /pulls/ path", () => {
     for (const path of ["pull", "pulls"]) {
-      const url = `https://git.cafe/PingDotGG/T3Code/${path}/23897`;
+      const url = `https://git.cafe/PingDotGG/AhrenaCode/${path}/23897`;
       expect(parse(url), path).toEqual({
         host: "git.cafe",
         repository: "pingdotgg/t3code",
@@ -160,7 +160,7 @@ describe("sourceControlClients.isSameChangeRequest", () => {
     expect(
       sourceControlClients.isSameChangeRequest(
         linked,
-        "https://github.com/PingDotGG/T3Code/pull/42/files",
+        "https://github.com/PingDotGG/AhrenaCode/pull/42/files",
       ),
     ).toBe(true);
   });
@@ -189,10 +189,10 @@ describe("sourceControlClients.recognizeRemote", () => {
 describe("sourceControlClients repository keys", () => {
   // Persisted as `repositoryIdentity.canonicalKey` and in thread pull request keys.
   it.each([
-    ["git@github.com:T3Tools/T3Code.git", "github.com/t3tools/t3code"],
+    ["git@github.com:AhrenaTools/AhrenaCode.git", "github.com/t3tools/t3code"],
     ["ssh://git@gitlab.company.com:2222/team/project.git", "gitlab.company.com/team/project"],
     [
-      "git@ssh.dev.azure.com:v3/T3Tools/Platform/T3Code",
+      "git@ssh.dev.azure.com:v3/AhrenaTools/Platform/AhrenaCode",
       "dev.azure.com/t3tools/platform/_git/t3code",
     ],
   ])("keys %s as %s", (remote, key) => {

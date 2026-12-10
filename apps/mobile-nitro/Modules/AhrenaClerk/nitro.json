@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "t3clerk"],
+  "apple": {
+    "moduleName": "AhrenaClerk"
+  },
+  "android": {
+    "namespace": ["app", "t3clerk"],
+    "cxxLibName": "AhrenaClerk"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}
