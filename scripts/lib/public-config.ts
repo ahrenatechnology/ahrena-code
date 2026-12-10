@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
-export interface T3CodePublicConfig {
+export interface AhrenaCodePublicConfig {
   readonly clerkPublishableKey: string | undefined;
   readonly clerkJwtTemplate: string | undefined;
   readonly clerkCliOAuthClientId: string | undefined;
@@ -101,7 +101,7 @@ export function loadRepoEnv({
   };
 }
 
-function resolvePublicConfig(...sources: readonly Environment[]): T3CodePublicConfig {
+function resolvePublicConfig(...sources: readonly Environment[]): AhrenaCodePublicConfig {
   return {
     clerkPublishableKey: firstNonEmpty(
       sources,
@@ -157,7 +157,7 @@ function resolvePublicConfig(...sources: readonly Environment[]): T3CodePublicCo
 function firstNonEmpty(sources: readonly Environment[], ...names: readonly string[]) {
   for (const source of sources) {
     for (const name of names) {
-      const value = source[name]?.trim();
+      const value = (source[name.replace(/^T3CODE_/, "AHRENA_CODE_")] ?? source[name])?.trim();
       if (value) {
         return value;
       }

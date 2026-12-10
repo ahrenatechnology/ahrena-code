@@ -17,11 +17,11 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
-    "@effect/platform-node": "catalog:",
     "@ahrena/contracts": "workspace:*",
     "@ahrena/provider-core": "workspace:*",
     "@ahrena/shared": "workspace:*",
     "@ahrena/source-control-core": "workspace:*",
+    "@effect/platform-node": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {

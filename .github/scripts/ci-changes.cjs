@@ -21,14 +21,14 @@ const RUNS_EVERYTHING = [
 // Includes cross-package reads absent from package.json dependencies.
 const EXTRA_OWNERS = [
   // Vite configs and tsconfigs of these apps import scripts/lib directly.
-  [/^scripts\/lib\//, ["@ahrena/desktop", "@ahrena/mobile", "@ahrena/web", "t3"]],
+  [/^scripts\/lib\//, ["@ahrena/desktop", "@ahrena/mobile", "@ahrena/web", "ahrena-code"]],
   // scripts/build-desktop-artifact.ts reads the GNOME extension manifest.
   [/^apps\/desktop\/gnome-extension\//, ["@ahrena/scripts"]],
   [/^native\/browser-secret\//, ["@ahrena/desktop"]],
   [/^native\/kde-snap-shot\//, ["@ahrena/desktop"]],
   [/^native\/libghostty-vt\//, ["@ahrena/web", "@ahrena/mobile-nitro"]],
   // apps/server/src/cloud/ConnectReachability.test.ts checks the guide's headings.
-  [/^docs\/user\/t3-connect-troubleshooting\.md$/, ["t3"]],
+  [/^docs\/user\/t3-connect-troubleshooting\.md$/, ["ahrena-code"]],
   // apps/mobile-nitro imports/bundles/symlinks shared catalogs, assets, browser streams, and native sources from apps/mobile.
   [/^apps\/mobile\/gt\.config\.json$/, ["@ahrena/mobile-nitro"]],
   [/^apps\/mobile\/src\/i18n\/translations\//, ["@ahrena/mobile-nitro"]],
@@ -37,9 +37,9 @@ const EXTRA_OWNERS = [
     /^apps\/mobile\/src\/features\/(browser\/preview-stream|devices\/device-stream)\.browser\.ts$/,
     ["@ahrena/mobile-nitro"],
   ],
-  [/^apps\/mobile\/modules\/(t3-highlights|t3-terminal)\//, ["@ahrena/mobile-nitro"]],
+  [/^apps\/mobile\/modules\/(ahrena-highlights|ahrena-terminal)\//, ["@ahrena/mobile-nitro"]],
   [
-    /^apps\/mobile\/modules\/t3-preview-tunnel\/ios\/T3SocksListener\.swift$/,
+    /^apps\/mobile\/modules\/t3-preview-tunnel\/ios\/AhrenaSocksListener\.swift$/,
     ["@ahrena/mobile-nitro"],
   ],
 ];
@@ -48,13 +48,13 @@ const RUST = /^native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)\//;
 // These tests read other packages without declaring dependencies.
 const TEST_ONLY_DEPS = {
   // Evals import the server's source to test its real model-facing text.
-  "@ahrena/evals": ["t3"],
+  "@ahrena/evals": ["ahrena-code"],
   "@ahrena/provider-pi": ["@ahrena/client-runtime"],
   "@ahrena/scripts": [
     "@ahrena/desktop",
     "@ahrena/mobile",
     "@ahrena/web",
-    "t3",
+    "ahrena-code",
     "@ahrena/provider-cursor",
   ],
 };
@@ -79,7 +79,7 @@ const DESKTOP_LAUNCH = [
   /^scripts\/(smoke-desktop-app\.ts|fixtures\/desktop-launch\/)/,
 ];
 
-const OWN_TEST_JOB = new Set(["t3", "@ahrena/web", "@ahrena/monorepo"]);
+const OWN_TEST_JOB = new Set(["ahrena-code", "@ahrena/web", "@ahrena/monorepo"]);
 
 function readWorkspace() {
   const patterns = [];
@@ -189,13 +189,13 @@ function decide(files, packages, full) {
     affected: [...affected].sort(),
     outputs: {
       typecheck: affected.size > 0,
-      build: has("@ahrena/desktop") || has("t3") || has("@ahrena/web") || desktopLaunch,
+      build: has("@ahrena/desktop") || has("ahrena-code") || has("@ahrena/web") || desktopLaunch,
       desktop_launch: desktopLaunch,
       test: tested.length > 0,
       // Empty means every package the Test job covers.
       test_packages: everything ? "" : tested.map((pkg) => pkg.name).join(" "),
       test_web: has("@ahrena/web"),
-      test_server: has("t3"),
+      test_server: has("ahrena-code"),
       rust: everything || rust,
       release_smoke: scriptsChanged,
       mobile_native: files === null || files.some((file) => MOBILE_NATIVE.test(file)),

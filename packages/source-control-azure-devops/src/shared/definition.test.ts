@@ -92,9 +92,9 @@ describe("Azure DevOps repository keys", () => {
 
   it("gives a repository the same key over SSH as over HTTPS", () => {
     for (const remote of [
-      "git@ssh.dev.azure.com:v3/T3Tools/Platform/T3Code",
-      "ssh://git@ssh.dev.azure.com:22/v3/T3Tools/Platform/T3Code",
-      "https://T3Tools@dev.azure.com/T3Tools/Platform/_git/T3Code",
+      "git@ssh.dev.azure.com:v3/AhrenaTools/Platform/AhrenaCode",
+      "ssh://git@ssh.dev.azure.com:22/v3/AhrenaTools/Platform/AhrenaCode",
+      "https://AhrenaTools@dev.azure.com/AhrenaTools/Platform/_git/AhrenaCode",
     ]) {
       expect(registry.repositoryKeyFromRemote(remote), remote).toBe(
         "dev.azure.com/t3tools/platform/_git/t3code",

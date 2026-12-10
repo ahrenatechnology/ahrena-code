@@ -61,6 +61,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { brandEnvironmentValue, withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
 
 const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
 const DESKTOP_APP_ID = "technology.ahrena.code";
@@ -1268,22 +1269,27 @@ function normalizePasskeyRpDomain(value: string): string {
 export function resolveMacPasskeySigningConfiguration(
   env: Readonly<Record<string, string | undefined>>,
 ): MacPasskeySigningConfiguration {
-  const teamId = env.T3CODE_APPLE_TEAM_ID?.trim().toUpperCase() ?? "";
+  const teamId =
+    brandEnvironmentValue(env, "AHRENA_CODE_APPLE_TEAM_ID")?.trim().toUpperCase() ?? "";
   if (!APPLE_TEAM_ID_PATTERN.test(teamId)) {
     throw new InvalidAppleTeamIdError({ teamId });
   }
 
-  const provisioningProfilePath = env.T3CODE_MACOS_PROVISIONING_PROFILE?.trim() ?? "";
+  const provisioningProfilePath =
+    brandEnvironmentValue(env, "AHRENA_CODE_MACOS_PROVISIONING_PROFILE")?.trim() ?? "";
   if (provisioningProfilePath.length === 0) {
     throw new MissingMacPasskeyProvisioningProfileError();
   }
 
-  const configuredRpDomains = env.T3CODE_CLERK_PASSKEY_RP_DOMAINS?.trim();
+  const configuredRpDomains = brandEnvironmentValue(
+    env,
+    "AHRENA_CODE_CLERK_PASSKEY_RP_DOMAINS",
+  )?.trim();
   let rpDomains: readonly string[];
   if (configuredRpDomains) {
     rpDomains = configuredRpDomains.split(",").map(normalizePasskeyRpDomain);
   } else {
-    const publishableKey = env.T3CODE_CLERK_PUBLISHABLE_KEY?.trim();
+    const publishableKey = brandEnvironmentValue(env, "AHRENA_CODE_CLERK_PUBLISHABLE_KEY")?.trim();
     if (!publishableKey) {
       // Local-only forks can sign without claiming a third-party login domain.
       return { appId: DESKTOP_APP_ID, teamId, rpDomains: [], provisioningProfilePath };
@@ -1655,18 +1661,44 @@ const AzureTrustedSigningOptionsConfig = Config.all({
 });
 
 const BuildEnvConfig = Config.all({
-  platform: Config.schema(BuildPlatform, "T3CODE_DESKTOP_PLATFORM").pipe(Config.option),
-  target: Config.String("T3CODE_DESKTOP_TARGET").pipe(Config.option),
-  arch: Config.schema(BuildArch, "T3CODE_DESKTOP_ARCH").pipe(Config.option),
-  version: Config.String("T3CODE_DESKTOP_VERSION").pipe(Config.option),
-  outputDir: Config.String("T3CODE_DESKTOP_OUTPUT_DIR").pipe(Config.option),
-  skipBuild: Config.Boolean("T3CODE_DESKTOP_SKIP_BUILD").pipe(Config.withDefault(false)),
-  keepStage: Config.Boolean("T3CODE_DESKTOP_KEEP_STAGE").pipe(Config.withDefault(false)),
-  signed: Config.Boolean("T3CODE_DESKTOP_SIGNED").pipe(Config.withDefault(false)),
-  verbose: Config.Boolean("T3CODE_DESKTOP_VERBOSE").pipe(Config.withDefault(false)),
-  mockUpdates: Config.Boolean("T3CODE_DESKTOP_MOCK_UPDATES").pipe(Config.withDefault(false)),
-  mockUpdateServerPort: Config.String("T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT").pipe(Config.option),
-  wslRuntime: Config.String("T3CODE_DESKTOP_WSL_RUNTIME").pipe(Config.option),
+  platform: withLegacyBrandConfig(
+    Config.schema(BuildPlatform, "AHRENA_CODE_DESKTOP_PLATFORM"),
+    () => Config.schema(BuildPlatform, "T3CODE_DESKTOP_PLATFORM"),
+  ).pipe(Config.option),
+  target: withLegacyBrandConfig(Config.String("AHRENA_CODE_DESKTOP_TARGET"), () =>
+    Config.String("T3CODE_DESKTOP_TARGET"),
+  ).pipe(Config.option),
+  arch: withLegacyBrandConfig(Config.schema(BuildArch, "AHRENA_CODE_DESKTOP_ARCH"), () =>
+    Config.schema(BuildArch, "T3CODE_DESKTOP_ARCH"),
+  ).pipe(Config.option),
+  version: withLegacyBrandConfig(Config.String("AHRENA_CODE_DESKTOP_VERSION"), () =>
+    Config.String("T3CODE_DESKTOP_VERSION"),
+  ).pipe(Config.option),
+  outputDir: withLegacyBrandConfig(Config.String("AHRENA_CODE_DESKTOP_OUTPUT_DIR"), () =>
+    Config.String("T3CODE_DESKTOP_OUTPUT_DIR"),
+  ).pipe(Config.option),
+  skipBuild: withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_DESKTOP_SKIP_BUILD"), () =>
+    Config.Boolean("T3CODE_DESKTOP_SKIP_BUILD"),
+  ).pipe(Config.withDefault(false)),
+  keepStage: withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_DESKTOP_KEEP_STAGE"), () =>
+    Config.Boolean("T3CODE_DESKTOP_KEEP_STAGE"),
+  ).pipe(Config.withDefault(false)),
+  signed: withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_DESKTOP_SIGNED"), () =>
+    Config.Boolean("T3CODE_DESKTOP_SIGNED"),
+  ).pipe(Config.withDefault(false)),
+  verbose: withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_DESKTOP_VERBOSE"), () =>
+    Config.Boolean("T3CODE_DESKTOP_VERBOSE"),
+  ).pipe(Config.withDefault(false)),
+  mockUpdates: withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_DESKTOP_MOCK_UPDATES"), () =>
+    Config.Boolean("T3CODE_DESKTOP_MOCK_UPDATES"),
+  ).pipe(Config.withDefault(false)),
+  mockUpdateServerPort: withLegacyBrandConfig(
+    Config.String("AHRENA_CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT"),
+    () => Config.String("T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT"),
+  ).pipe(Config.option),
+  wslRuntime: withLegacyBrandConfig(Config.String("AHRENA_CODE_DESKTOP_WSL_RUNTIME"), () =>
+    Config.String("T3CODE_DESKTOP_WSL_RUNTIME"),
+  ).pipe(Config.option),
 });
 
 const MockUpdateServerPortSchema = Schema.NumberFromString.check(
@@ -1937,11 +1969,13 @@ const rustTargetIsInstalled = Effect.fn("rustTargetIsInstalled")(function* (targ
 export const preflightLinuxDesktopBuild = Effect.fn("preflightLinuxDesktopBuild")(function* (
   arch: typeof BuildArch.Type = "x64",
 ) {
-  const reuseResourceMonitor = yield* Config.Boolean("T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR").pipe(
-    Config.withDefault(false),
-  );
-  const reuseCaptureHelpers = yield* Config.Boolean(
-    "T3CODE_DESKTOP_REUSE_LINUX_CAPTURE_HELPERS",
+  const reuseResourceMonitor = yield* withLegacyBrandConfig(
+    Config.Boolean("AHRENA_CODE_DESKTOP_REUSE_RESOURCE_MONITOR"),
+    () => Config.Boolean("T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR"),
+  ).pipe(Config.withDefault(false));
+  const reuseCaptureHelpers = yield* withLegacyBrandConfig(
+    Config.Boolean("AHRENA_CODE_DESKTOP_REUSE_LINUX_CAPTURE_HELPERS"),
+    () => Config.Boolean("T3CODE_DESKTOP_REUSE_LINUX_CAPTURE_HELPERS"),
   ).pipe(Config.withDefault(false));
   const needsRust = !reuseResourceMonitor || !reuseCaptureHelpers;
   const rustTarget = resolveResourceMonitorRustTargets("linux", arch)[0]!;
@@ -1978,9 +2012,10 @@ export const preflightMacDesktopBuild = Effect.fn("preflightMacDesktopBuild")(fu
   arch: typeof BuildArch.Type,
 ) {
   const rustTargets = resolveResourceMonitorRustTargets("mac", arch);
-  const reuseResourceMonitor = yield* Config.Boolean("T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR").pipe(
-    Config.withDefault(false),
-  );
+  const reuseResourceMonitor = yield* withLegacyBrandConfig(
+    Config.Boolean("AHRENA_CODE_DESKTOP_REUSE_RESOURCE_MONITOR"),
+    () => Config.Boolean("T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR"),
+  ).pipe(Config.withDefault(false));
   const checks = yield* Effect.all(
     {
       rust: reuseResourceMonitor
@@ -2035,8 +2070,9 @@ function windowsVswherePrerequisiteScript(arch: typeof BuildArch.Type): string {
 export const preflightWindowsDesktopBuild = Effect.fn("preflightWindowsDesktopBuild")(
   function* (input: { readonly arch: typeof BuildArch.Type; readonly bundlesWslRuntime: boolean }) {
     const rustTarget = resolveResourceMonitorRustTargets("win", input.arch)[0]!;
-    const reuseResourceMonitor = yield* Config.Boolean(
-      "T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR",
+    const reuseResourceMonitor = yield* withLegacyBrandConfig(
+      Config.Boolean("AHRENA_CODE_DESKTOP_REUSE_RESOURCE_MONITOR"),
+      () => Config.Boolean("T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR"),
     ).pipe(Config.withDefault(false));
     const python = yield* resolvePythonForNodeGyp();
     const checks = yield* Effect.all(
@@ -2230,7 +2266,11 @@ export const copyDirectoryPreservingSymlinks = Effect.fn("copyDirectoryPreservin
 export const verifyPackagedBundleIsSelfContained = Effect.fn("verifyPackagedBundleIsSelfContained")(
   function* (input: { readonly asarPath: string; readonly verbose: boolean }) {
     // A PR preview's bundle is untrusted and this job may hold signing secrets, so never run it.
-    if (yield* Config.Boolean("T3CODE_DESKTOP_UNTRUSTED_BUNDLE").pipe(Config.withDefault(false))) {
+    if (
+      yield* withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_DESKTOP_UNTRUSTED_BUNDLE"), () =>
+        Config.Boolean("T3CODE_DESKTOP_UNTRUSTED_BUNDLE"),
+      ).pipe(Config.withDefault(false))
+    ) {
       yield* Effect.log(
         "[desktop-artifact] Skipped the bundle self-check for an untrusted bundle.",
       );
@@ -2321,9 +2361,10 @@ export const stageLinuxCaptureHelper = Effect.fn("stageLinuxCaptureHelper")(func
   const path = yield* Path.Path;
   const [rustTarget] = resolveResourceMonitorRustTargets("linux", input.arch);
   // CI skips Rust on helper-cache hits; allow reuse without rebuilding.
-  const reuseHelpers = yield* Config.Boolean("T3CODE_DESKTOP_REUSE_LINUX_CAPTURE_HELPERS").pipe(
-    Config.withDefault(false),
-  );
+  const reuseHelpers = yield* withLegacyBrandConfig(
+    Config.Boolean("AHRENA_CODE_DESKTOP_REUSE_LINUX_CAPTURE_HELPERS"),
+    () => Config.Boolean("T3CODE_DESKTOP_REUSE_LINUX_CAPTURE_HELPERS"),
+  ).pipe(Config.withDefault(false));
   const binaryPath = path.join(
     input.repoRoot,
     `native/${input.backend}-snap-shot/target`,
@@ -2384,9 +2425,10 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
   const manifestPath = path.join(input.repoRoot, "native/resource-monitor/Cargo.toml");
   const executableName = resourceMonitorExecutableName(input.platform);
   const rustTargets = resolveResourceMonitorRustTargets(input.platform, input.arch);
-  const reuseResourceMonitor = yield* Config.Boolean("T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR").pipe(
-    Config.withDefault(false),
-  );
+  const reuseResourceMonitor = yield* withLegacyBrandConfig(
+    Config.Boolean("AHRENA_CODE_DESKTOP_REUSE_RESOURCE_MONITOR"),
+    () => Config.Boolean("T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR"),
+  ).pipe(Config.withDefault(false));
   const builtBinaries: string[] = [];
 
   for (const rustTarget of rustTargets) {
@@ -2742,7 +2784,10 @@ export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig"
   updateChannel: "latest" | "nightly",
 ) {
   const env = yield* Config.all({
-    updateRepository: Config.String("T3CODE_DESKTOP_UPDATE_REPOSITORY").pipe(Config.option),
+    updateRepository: withLegacyBrandConfig(
+      Config.String("AHRENA_CODE_DESKTOP_UPDATE_REPOSITORY"),
+      () => Config.String("T3CODE_DESKTOP_UPDATE_REPOSITORY"),
+    ).pipe(Config.option),
     githubRepository: Config.String("GITHUB_REPOSITORY").pipe(Config.option),
   });
   const rawRepo = (
@@ -2993,7 +3038,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       desktop: {
         entry: {
           // Match Electron's WM_CLASS from setDesktopName so docks use this launcher.
-          StartupWMClass: "com.t3tools.T3Code",
+          StartupWMClass: "com.t3tools.AhrenaCode",
         },
       },
     };

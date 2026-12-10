@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
 
 interface MockUpdateServerConfig {
   readonly port: number;
@@ -18,10 +19,12 @@ const resolveMockUpdateServerConfig = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* Config.all({
-    port: Config.Port("T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT").pipe(Config.withDefault(3000)),
-    root: Config.String("T3CODE_DESKTOP_MOCK_UPDATE_SERVER_ROOT").pipe(
-      Config.withDefault("../release-mock"),
-    ),
+    port: withLegacyBrandConfig(Config.Port("AHRENA_CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT"), () =>
+      Config.Port("T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT"),
+    ).pipe(Config.withDefault(3000)),
+    root: withLegacyBrandConfig(Config.String("AHRENA_CODE_DESKTOP_MOCK_UPDATE_SERVER_ROOT"), () =>
+      Config.String("T3CODE_DESKTOP_MOCK_UPDATE_SERVER_ROOT"),
+    ).pipe(Config.withDefault("../release-mock")),
   });
 
   const resolvedRoot = path.resolve(import.meta.dirname, config.root);

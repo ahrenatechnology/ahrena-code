@@ -9,7 +9,7 @@ import {
   t3OrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
 
-describe("T3 device instructions", () => {
+describe("Ahrena device instructions", () => {
   it("reach OpenCode and Cursor only when the session holds device access", () => {
     assert.include(t3OrchestrationSystemPrompt(true, true), AHRENA_CODE_DEVICE_TOOL_INSTRUCTIONS);
     assert.notInclude(t3OrchestrationSystemPrompt(true, false), "## Ahrena Code devices");
@@ -88,10 +88,10 @@ it("requires canonical delegation in Auto without changing compatibility instruc
   const auto = t3CodeOrchestrationSections(true, true, true).join("\n");
   assert.include(auto, "Every work request requires a canonical specialist");
   assert.include(auto, "Use Themis for unclear scope");
-  assert.notInclude(auto, "Ordinary coding tasks need no T3 tools");
+  assert.notInclude(auto, "Ordinary coding tasks need no Ahrena tools");
   assert.notInclude(auto, "use your native tool when the child");
   assert.include(
     t3CodeOrchestrationSections().join("\n"),
-    "Ordinary coding tasks need no T3 tools",
+    "Ordinary coding tasks need no Ahrena tools",
   );
 });

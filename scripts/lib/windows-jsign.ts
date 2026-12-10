@@ -11,6 +11,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
 
 // Upstream failures worth another attempt: Azure's `InternalError` (seen in
 // release runs on both the certificate chain and the sign call), HTTP 429/5xx,
@@ -55,7 +56,9 @@ const runJsign = Effect.fn("runJsign")(function* (jsign: string, args: ReadonlyA
 
 export const signWithJsign = Effect.fn("signWithJsign")(function* (file: string) {
   const { jsign, endpoint, account, profile } = yield* Config.all({
-    jsign: Config.String("T3CODE_JSIGN").pipe(Config.withDefault("jsign")),
+    jsign: withLegacyBrandConfig(Config.String("AHRENA_CODE_JSIGN"), () =>
+      Config.String("T3CODE_JSIGN"),
+    ).pipe(Config.withDefault("jsign")),
     endpoint: Config.String("AZURE_TRUSTED_SIGNING_ENDPOINT"),
     account: Config.String("AZURE_TRUSTED_SIGNING_ACCOUNT_NAME"),
     profile: Config.String("AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME"),
