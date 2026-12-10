@@ -179,7 +179,7 @@ jobs:
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
-          install-args: --filter=@ahrena/desktop... --filter=t3... --filter=@ahrena/scripts...
+          install-args: --filter=@ahrena/desktop... --filter=ahrena-code... --filter=@ahrena/scripts...
           save-pnpm-store: ${{ inputs.save_pnpm_store }}
         env:
           pnpm_config_cache_dir: ${{ runner.temp }}/pnpm-metadata

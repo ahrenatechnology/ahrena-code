@@ -295,7 +295,7 @@ jobs:
           sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config build-essential
 
       - name: Test
-        run: vp run --parallel --concurrency-limit 4 --filter '!t3' --filter '!@ahrena/monorepo' --filter '!@ahrena/web' test
+        run: vp run --parallel --concurrency-limit 4 --filter '!ahrena-code' --filter '!@ahrena/monorepo' --filter '!@ahrena/web' test
 
   # Web browser tests time out when they share a runner with the other package
   # suites: Chromium gets too little CPU and diff workers miss their 10s start budget.
@@ -553,7 +553,7 @@ jobs:
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
-          install-args: --filter=t3... --filter=@ahrena/web... --filter=@ahrena/desktop... --filter=@ahrena/scripts...
+          install-args: --filter=ahrena-code... --filter=@ahrena/web... --filter=@ahrena/desktop... --filter=@ahrena/scripts...
         env:
           pnpm_config_cache_dir: ${{ runner.temp }}/pnpm-metadata
 

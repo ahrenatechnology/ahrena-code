@@ -38,6 +38,7 @@ export function loadRepoEnv({
     ...baseEnv,
     ...(config.clerkPublishableKey
       ? {
+          AHRENA_CODE_CLERK_PUBLISHABLE_KEY: config.clerkPublishableKey,
           T3CODE_CLERK_PUBLISHABLE_KEY: config.clerkPublishableKey,
           VITE_CLERK_PUBLISHABLE_KEY: config.clerkPublishableKey,
           EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: config.clerkPublishableKey,
@@ -45,6 +46,7 @@ export function loadRepoEnv({
       : {}),
     ...(config.clerkJwtTemplate
       ? {
+          AHRENA_CODE_CLERK_JWT_TEMPLATE: config.clerkJwtTemplate,
           T3CODE_CLERK_JWT_TEMPLATE: config.clerkJwtTemplate,
           VITE_CLERK_JWT_TEMPLATE: config.clerkJwtTemplate,
           EXPO_PUBLIC_CLERK_JWT_TEMPLATE: config.clerkJwtTemplate,
@@ -52,48 +54,57 @@ export function loadRepoEnv({
       : {}),
     ...(config.clerkCliOAuthClientId
       ? {
+          AHRENA_CODE_CLERK_CLI_OAUTH_CLIENT_ID: config.clerkCliOAuthClientId,
           T3CODE_CLERK_CLI_OAUTH_CLIENT_ID: config.clerkCliOAuthClientId,
           VITE_CLERK_CLI_OAUTH_CLIENT_ID: config.clerkCliOAuthClientId,
         }
       : {}),
     ...(config.relayUrl
       ? {
+          AHRENA_CODE_RELAY_URL: config.relayUrl,
           T3CODE_RELAY_URL: config.relayUrl,
+          VITE_AHRENA_CODE_RELAY_URL: config.relayUrl,
           VITE_T3CODE_RELAY_URL: config.relayUrl,
         }
       : {}),
     ...(config.mobileOtlpTracesUrl
       ? {
+          AHRENA_CODE_MOBILE_OTLP_TRACES_URL: config.mobileOtlpTracesUrl,
           T3CODE_MOBILE_OTLP_TRACES_URL: config.mobileOtlpTracesUrl,
           EXPO_PUBLIC_OTLP_TRACES_URL: config.mobileOtlpTracesUrl,
         }
       : {}),
     ...(config.mobileOtlpTracesDataset
       ? {
+          AHRENA_CODE_MOBILE_OTLP_TRACES_DATASET: config.mobileOtlpTracesDataset,
           T3CODE_MOBILE_OTLP_TRACES_DATASET: config.mobileOtlpTracesDataset,
           EXPO_PUBLIC_OTLP_TRACES_DATASET: config.mobileOtlpTracesDataset,
         }
       : {}),
     ...(config.mobileOtlpTracesToken
       ? {
+          AHRENA_CODE_MOBILE_OTLP_TRACES_TOKEN: config.mobileOtlpTracesToken,
           T3CODE_MOBILE_OTLP_TRACES_TOKEN: config.mobileOtlpTracesToken,
           EXPO_PUBLIC_OTLP_TRACES_TOKEN: config.mobileOtlpTracesToken,
         }
       : {}),
     ...(config.relayClientOtlpTracesUrl
       ? {
+          AHRENA_CODE_RELAY_CLIENT_OTLP_TRACES_URL: config.relayClientOtlpTracesUrl,
           T3CODE_RELAY_CLIENT_OTLP_TRACES_URL: config.relayClientOtlpTracesUrl,
           VITE_RELAY_OTLP_TRACES_URL: config.relayClientOtlpTracesUrl,
         }
       : {}),
     ...(config.relayClientOtlpTracesDataset
       ? {
+          AHRENA_CODE_RELAY_CLIENT_OTLP_TRACES_DATASET: config.relayClientOtlpTracesDataset,
           T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET: config.relayClientOtlpTracesDataset,
           VITE_RELAY_OTLP_TRACES_DATASET: config.relayClientOtlpTracesDataset,
         }
       : {}),
     ...(config.relayClientOtlpTracesToken
       ? {
+          AHRENA_CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN: config.relayClientOtlpTracesToken,
           T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN: config.relayClientOtlpTracesToken,
           VITE_RELAY_OTLP_TRACES_TOKEN: config.relayClientOtlpTracesToken,
         }
@@ -157,7 +168,11 @@ function resolvePublicConfig(...sources: readonly Environment[]): AhrenaCodePubl
 function firstNonEmpty(sources: readonly Environment[], ...names: readonly string[]) {
   for (const source of sources) {
     for (const name of names) {
-      const value = (source[name.replace(/^T3CODE_/, "AHRENA_CODE_")] ?? source[name])?.trim();
+      const value = (
+        source[
+          name.replace(/^T3CODE_/, "AHRENA_CODE_").replace(/^VITE_T3CODE_/, "VITE_AHRENA_CODE_")
+        ] ?? source[name]
+      )?.trim();
       if (value) {
         return value;
       }
