@@ -65,7 +65,8 @@ export interface McpClientCaller {
  * the limits of the agent it calls for. It can only narrow (see
  * `clientModeCeiling`), so a client gains nothing by sending a broad one.
  */
-export const MODE_LIMIT_HEADER = "t3-mode-limit";
+export const MODE_LIMIT_HEADER = "ahrena-mode-limit";
+export const LEGACY_MODE_LIMIT_HEADER = "t3-mode-limit";
 
 /**
  * `T3-Link-Expires-At: <ISO time>` answers a peer link's request with when its

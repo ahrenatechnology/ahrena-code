@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   ORCHESTRATION_PROTOCOL_HEADER,
+  LEGACY_ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
   ProjectId,
   ThreadId,
@@ -290,6 +291,9 @@ describe("authenticated environment HTTP requests", () => {
       expect(new Headers(call.init.headers).get("dpop")).toBe("proof-1");
       expect(call.init.credentials).toBeUndefined();
       if (loader.path.startsWith("/api/orchestration/")) {
+        expect(new Headers(call.init.headers).get(LEGACY_ORCHESTRATION_PROTOCOL_HEADER)).toBe(
+          ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+        );
         expect(new Headers(call.init.headers).get(ORCHESTRATION_PROTOCOL_HEADER)).toBe(
           ORCHESTRATION_PROTOCOL_VERSION_TEXT,
         );

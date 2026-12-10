@@ -144,7 +144,7 @@
         "@ahrena/mobile-terminal-native",
       ],
     },
-    "apps/mobile/modules/t3-highlights": {
+    "apps/mobile/modules/ahrena-highlights": {
       // Nitrogen discovers HybridObject specifications by filename.
       "entry": ["src/*.nitro.ts!"],
     },

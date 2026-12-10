@@ -1765,7 +1765,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         });
         yield* harness.firstTerminal;
         // What the person answered in the app stays with the request Ahrena Code made, and with
-        // no other: a request under T3's server name that Ahrena Code did not make gets none.
+        // no other: a request under Ahrena's server name that Ahrena Code did not make gets none.
         if (ownAsked !== undefined) {
           const kept = yield* sessions.takeApprovalRequest(harness.threadId, ownAsked);
           if (expected.own) assert.deepInclude(kept, { approved: true });

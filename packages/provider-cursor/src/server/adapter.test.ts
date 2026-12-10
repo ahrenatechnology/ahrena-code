@@ -1241,7 +1241,7 @@ describe("CursorAdapterV2", () => {
         "the fresh agent after a rollback has been told nothing",
       );
 
-      // A team MCP policy blocks T3's server. A retry that fails for another reason leaves the
+      // A team MCP policy blocks Ahrena's server. A retry that fails for another reason leaves the
       // block to be found, and told, on the next turn.
       teamBlocksT3 = true;
       outage = true;
@@ -1249,7 +1249,7 @@ describe("CursorAdapterV2", () => {
       assert.deepEqual(
         yield* send(false, false),
         told(false, false, true),
-        "a turn without T3's server leaves out its instructions",
+        "a turn without Ahrena's server leaves out its instructions",
       );
       assert.isUndefined(sentServers.at(-1));
       assert.property(sentServers.at(-2), "ahrena-code");

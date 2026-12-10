@@ -458,7 +458,7 @@ it.effect("scrubs the caller's private values and sends only the event contract"
           "agent.feedback",
           {
             kind: "bug",
-            subject: "t3 thread show",
+            subject: "ahrena thread show",
             userRequested: false,
             trace: null,
             source: "mcp",
@@ -467,7 +467,7 @@ it.effect("scrubs the caller's private values and sends only the event contract"
           },
         ],
       ]);
-      // Not a T3 tool or command, so filed under general: the agent's word for it is not sent.
+      // Not a Ahrena tool or command, so filed under general: the agent's word for it is not sent.
       yield* feedback.submit({ ...input, subject: "agent-device" }, { source: "cli" });
       expect((yield* Ref.get(events))[1]).toEqual([
         "agent.feedback",
@@ -502,7 +502,7 @@ it.effect("scrubs the caller's private values and sends only the event contract"
         { subject: "ahrena_thread_read", userRequested: false, sent: false, threadId: null },
         { subject: "ahrena_thread_read", userRequested: false, sent: true, threadId },
         { subject: "general", userRequested: false, sent: true, threadId: null },
-        { subject: "t3 thread show", userRequested: false, sent: true, threadId },
+        { subject: "ahrena thread show", userRequested: false, sent: true, threadId },
         { subject: "ahrena_thread_read", userRequested: true, sent: false, threadId },
       ]);
     }).pipe(Effect.provide(layer));

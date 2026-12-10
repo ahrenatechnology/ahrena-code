@@ -950,7 +950,7 @@ const make = Effect.fn("makeHostResources")(function* () {
         ? NodeOS.loadavg()[0]! / Math.max(1, NodeOS.availableParallelism())
         : null;
     const previous = yield* Ref.get(levels);
-    // Host PSI also counts tasks a cgroup outside T3 holds back at its own cpu.max, so a level it
+    // Host PSI also counts tasks a cgroup outside Ahrena holds back at its own cpu.max, so a level it
     // would raise is checked against the CPUs and the quotas the server itself has.
     const cgroup =
       cpuSome !== null && cpuPsiLevel(previous.cpu, cpuSome) !== "none"

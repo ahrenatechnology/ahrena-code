@@ -1,4 +1,4 @@
-// Labs: agents reach the HTTP MCP servers T3 signed in to through T3's own endpoint,
+// Labs: agents reach the HTTP MCP servers Ahrena signed in to through Ahrena's own endpoint,
 // /mcp/up/<name>. Provider config holds only that URL and the session's T3 bearer; T3 adds
 // the upstream's token on the last hop (McpGatewayHttp).
 import {
@@ -36,7 +36,7 @@ interface ThreadBinding {
   readonly routed: ReadonlySet<string>;
   /** Upstream MCP session ids each routed server issued to this credential. */
   readonly sessions: Map<string, Set<string>>;
-  /** Routed servers T3 holds no usable grant for, as the relay last found. */
+  /** Routed servers Ahrena holds no usable grant for, as the relay last found. */
   readonly signInRequired: Set<string>;
   /** Done once the binding is replaced or revoked; open relays end with it. */
   readonly revoked: Deferred.Deferred<void>;
@@ -47,7 +47,7 @@ export interface McpGatewayRouteInput {
   readonly providerInstanceId: ProviderInstanceId;
   readonly threadId: ThreadId;
   readonly credentialId: string;
-  /** T3's own MCP endpoint, `…/mcp`, as the session reaches it. */
+  /** Ahrena's own MCP endpoint, `…/mcp`, as the session reaches it. */
   readonly endpoint: string;
   readonly authorizationHeader: string;
   readonly tools: McpProviderSessionTools;
@@ -74,7 +74,7 @@ export class McpGateway extends Context.Service<
      * for pointed at the gateway. Off, or for another provider, the tools come back unchanged.
      */
     readonly route: (input: McpGatewayRouteInput) => Effect.Effect<McpProviderSessionTools>;
-    /** A server T3 itself signs in to for this thread's gateway sessions on this provider. */
+    /** A server Ahrena itself signs in to for this thread's gateway sessions on this provider. */
     readonly signInTarget: (
       threadId: ThreadId,
       providerInstanceId: ProviderInstanceId,
@@ -93,7 +93,7 @@ export class McpGateway extends Context.Service<
     readonly revokeCredential: (credentialId: string) => Effect.Effect<void>;
     /** Ends every open relay so the next request is checked against current settings. */
     readonly policyChanged: Effect.Effect<void>;
-    /** Ends open relays to one server, such as after T3 signs out of it; others keep running. */
+    /** Ends open relays to one server, such as after Ahrena signs out of it; others keep running. */
     readonly serverChanged: (name: string) => Effect.Effect<void>;
     /** Threads whose current route offers this server, routed through T3 or not yet. */
     readonly threadsOffering: (name: string) => Effect.Effect<ReadonlyArray<ThreadId>>;

@@ -8,7 +8,7 @@ import {
 } from "./ahrenaMcpToolPresentation.ts";
 
 describe("resolveAhrenaMcpToolPresentation", () => {
-  it("recognizes every T3 tool across provider prefixes and completion suffixes", () => {
+  it("recognizes every Ahrena tool across provider prefixes and completion suffixes", () => {
     expect(canonicalAhrenaMcpToolName("t3_external_tool")).toBe("t3_external_tool");
     for (const tool of AHRENA_MCP_TOOL_NAMES) {
       const legacy = tool.replace(/^ahrena_/, "t3_");

@@ -1849,12 +1849,17 @@ it.effect(
           ),
         );
         /** Starts a thread as the client, with `limit` as T3-Mode-Limit; the HTTP status or the outcome. */
-        const start = (limit: string | undefined, args: Record<string, string> = {}) =>
+        const start = (
+          limit: string | undefined,
+          args: Record<string, string> = {},
+          canonical?: string,
+        ) =>
           Effect.gen(function* () {
             const headers = {
               accept: "application/json, text/event-stream",
               authorization: `Bearer ${clientToken}`,
               ...(limit === undefined ? {} : { "t3-mode-limit": limit }),
+              ...(canonical === undefined ? {} : { "ahrena-mode-limit": canonical }),
             };
             const initialize = yield* httpClient.post("/mcp", {
               headers,
@@ -1889,6 +1894,13 @@ it.effect(
 
         // Approved for auto: without the header the client keeps its ceiling.
         expect(yield* start(undefined)).toBe("auto/default");
+        expect(yield* start(undefined, {}, "approval-required/plan")).toBe(
+          "approval-required/plan",
+        );
+        expect(yield* start("auto/default", {}, "approval-required/plan")).toBe(
+          "approval-required/plan",
+        );
+        expect(yield* start("auto/default", {}, "invalid")).toBe(400);
         // The header narrows both modes, and asking above it is refused.
         expect(yield* start("approval-required/plan")).toBe("approval-required/plan");
         expect(yield* start("approval-required/plan", { runtimeMode: "auto" })).toBe(

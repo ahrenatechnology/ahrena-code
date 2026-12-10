@@ -297,7 +297,7 @@ export function buildPiRpcLaunch(input: {
     args.push("--extension", input.extensionPath);
   }
   const environment = { ...input.environment };
-  // MCP credentials belong to this T3 session; discard inherited server/parent credentials.
+  // MCP credentials belong to this Ahrena session; discard inherited server/parent credentials.
   delete environment[AHRENA_MCP_URL_ENV];
   delete environment[AHRENA_MCP_BEARER_ENV];
   delete environment[T3_PI_MCP_EXTENSION_PATH_ENV];

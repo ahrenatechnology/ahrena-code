@@ -58,6 +58,7 @@ import {
 import {
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_HEADER,
+  LEGACY_ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
 } from "./environment.ts";
 import {
@@ -125,8 +126,15 @@ const OptionalBearerHeaders = Schema.Struct({
 const OrchestrationProtocolHeaders = Schema.Struct({
   authorization: Schema.optionalKey(Schema.String),
   dpop: Schema.optionalKey(Schema.String),
-  [ORCHESTRATION_PROTOCOL_HEADER]: Schema.Literal(ORCHESTRATION_PROTOCOL_VERSION_TEXT),
-});
+  [ORCHESTRATION_PROTOCOL_HEADER]: Schema.optionalKey(Schema.String),
+  [LEGACY_ORCHESTRATION_PROTOCOL_HEADER]: Schema.optionalKey(Schema.String),
+}).check(
+  Schema.makeFilter(
+    (headers) =>
+      (headers[ORCHESTRATION_PROTOCOL_HEADER] ?? headers[LEGACY_ORCHESTRATION_PROTOCOL_HEADER]) ===
+        ORCHESTRATION_PROTOCOL_VERSION_TEXT || "Unsupported orchestration protocol version.",
+  ),
+);
 
 const OptionalDpopProofHeaders = Schema.Struct({
   dpop: Schema.optionalKey(Schema.String),

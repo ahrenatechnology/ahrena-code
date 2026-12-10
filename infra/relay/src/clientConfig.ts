@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import { withLegacyBrandConfig } from "@ahrena/shared/brandEnvironment";
 
 export interface RelayClientConfig {
   readonly url: string | undefined;
@@ -101,7 +102,10 @@ export const PublishClientConfig = Alchemy.Action(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const override = yield* Config.String("T3CODE_RELAY_CLIENT_CONFIG_ENV").pipe(Config.option);
+    const override = yield* withLegacyBrandConfig(
+      Config.String("AHRENA_CODE_RELAY_CLIENT_CONFIG_ENV"),
+      () => Config.String("T3CODE_RELAY_CLIENT_CONFIG_ENV"),
+    ).pipe(Config.option);
     const repoRootEnv = path.fromFileUrl(new URL("../../../.env", import.meta.url));
     const target = Option.isSome(override) ? override.value : yield* repoRootEnv;
     return Effect.fn(function* (input: RelayClientConfig) {

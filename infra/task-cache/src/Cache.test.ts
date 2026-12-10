@@ -71,7 +71,7 @@ it.effect("rejects anonymous and invalid Basic requests before admission", () =>
     for (const operation of ["store", "telemetry", "fetch"]) {
       for (const authorization of [undefined, `Basic ${btoa("attacker:invalid")}`]) {
         const response = yield* cache.handle(
-          new Request(`https://cache.example/projects/t3code/${operation}`, {
+          new Request(`https://cache.example/projects/ahrena/${operation}`, {
             method: "POST",
             headers: authorization ? { authorization } : {},
           }),

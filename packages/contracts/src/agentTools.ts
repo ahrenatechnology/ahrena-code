@@ -10,10 +10,10 @@ import {
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 /**
- * MCP servers and skill switches that T3 applies to every provider session.
+ * MCP servers and skill switches that Ahrena applies to every provider session.
  *
  * A server here is injected into each session next to the built-in `ahrena-code`
- * server; T3 never writes a provider's own config files. Servers a provider
+ * server; Ahrena never writes a provider's own config files. Servers a provider
  * already loads from its own config keep working untouched.
  */
 
@@ -24,9 +24,9 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
  */
 const MCP_SERVER_NAME_PATTERN = /^[a-z][a-z0-9_-]*$/;
 const MCP_SERVER_NAME_MAX_CHARS = 48;
-/** T3's own server, which every session already gets. */
+/** Ahrena's own server, which every session already gets. */
 const AHRENA_MCP_SERVER_NAME = "ahrena-code";
-/** Reserved for T3's own servers: Codex also gets a direct-only `ahrena-code-direct`. */
+/** Reserved for Ahrena's own servers: Codex also gets a direct-only `ahrena-code-direct`. */
 const RESERVED_MCP_SERVER_NAMES: ReadonlySet<string> = new Set([
   AHRENA_MCP_SERVER_NAME,
   "ahrena-code-direct",
@@ -252,12 +252,12 @@ export type AgentMcpServerSource = typeof AgentMcpServerSource.Type;
 export const AgentMcpServer = Schema.Struct({
   /** The agent's name for it, which T3 may not accept as is. */
   name: Schema.String,
-  /** Absent when T3 can't run it: `sse` servers predate the HTTP transport T3 speaks. */
+  /** Absent when Ahrena can't run it: `sse` servers predate the HTTP transport T3 speaks. */
   transport: Schema.optionalKey(McpServerTransport),
   unsupported: Schema.optionalKey(Schema.Literal("sse")),
   /** Variables and headers whose written values the user enters again. */
   valuesToEnter: Schema.Array(Schema.String),
-  /** Settings T3 keeps no place for, such as a working folder or timeouts. */
+  /** Settings Ahrena keeps no place for, such as a working folder or timeouts. */
   dropped: Schema.Array(Schema.String),
   sources: Schema.Array(AgentMcpServerSource),
   /** Its icon as a small data URL: the one it advertises, else its site's favicon. */

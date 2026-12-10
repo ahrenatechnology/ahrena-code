@@ -1,6 +1,6 @@
 /**
  * MCP server icons for Settings → Tools, sent as data URLs so clients load no arbitrary hosts. A
- * server T3 is signed in to is asked for the icon it advertises (`serverInfo.icons`, over
+ * server Ahrena is signed in to is asked for the icon it advertises (`serverInfo.icons`, over
  * `effect/ai`'s McpClient); otherwise, or failing that, the configured address's favicon.
  */
 import * as Clock from "effect/Clock";
@@ -73,7 +73,7 @@ export class McpServerIcons extends Context.Service<
   {
     /**
      * A data URL for the server at this address, or undefined when it shows none. `headers` are
-     * the ones an MCP request to it carries once signed in, T3's token included: with them, the
+     * the ones an MCP request to it carries once signed in, Ahrena's token included: with them, the
      * icon it advertises comes first.
      */
     readonly iconFor: (
