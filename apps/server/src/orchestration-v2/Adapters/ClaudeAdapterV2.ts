@@ -16488,7 +16488,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     detail: `Claude session ${nativeThreadId} has no conversation to resume.`,
                   });
                 }
-                // A session imported from the terminal has history but no T3
+                // A session imported from the terminal has history but no Ahrena
                 // provider turns; opening it with sessionId fails "already in use".
                 if (transcript === "conversation") {
                   yield* Ref.update(openedNativeThreads, (current) =>

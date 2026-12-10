@@ -1608,7 +1608,7 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Beta: Claude and Codex predict the next prompt after completed turns. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  /** Beta: agents reach HTTP MCP servers Ahrena signed in to through T3, which adds the sign-in. */
+  /** Beta: agents reach HTTP MCP servers Ahrena signed in to through Ahrena, which adds the sign-in. */
   mcpGatewayEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -1731,7 +1731,7 @@ export const ServerSettings = Schema.Struct({
 
   /** Sent by the Usage tab with each summary request to this environment; edit in settings.json. Invalid values are ignored. */
   usageModelFilter: ForwardCompatibleOptional(UsageModelFilter),
-  /** MCP servers T3 adds to every provider session, keyed by server name. */
+  /** MCP servers Ahrena adds to every provider session, keyed by server name. */
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** Skill names hidden from every agent on this environment. */
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
@@ -2414,7 +2414,7 @@ export function requiredScopesForServerSettingsPatch(
       key === "usageLimitSources" ||
       key === "textGenerators" ||
       key === "secretProviders" ||
-      // A server is a command T3 runs for every agent, like a provider binary.
+      // A server is a command Ahrena runs for every agent, like a provider binary.
       key === "mcpServers"
     ) {
       changesProviders = true;

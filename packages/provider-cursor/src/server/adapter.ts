@@ -3131,7 +3131,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                 : cursorMcpServers(mcpSession);
               const hasDeviceTools =
                 mcpServers !== undefined && mcpSession?.capabilities?.has("device") === true;
-              // A replay resends the stopped request as written, T3 instructions included.
+              // A replay resends the stopped request as written, Ahrena instructions included.
               const { message, prompt, runtimeInstructions } =
                 resume === "native"
                   ? {

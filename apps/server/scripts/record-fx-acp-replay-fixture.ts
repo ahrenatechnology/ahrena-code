@@ -178,7 +178,7 @@ function wireToEntries(wire: ReadonlyArray<WireMessage>): {
   return { entries, droppedFrames };
 }
 
-/** Replaces T3-owned request content. User prompt text, clientCapabilities, and _meta stay. */
+/** Replaces Ahrena-owned request content. User prompt text, clientCapabilities, and _meta stay. */
 function normalizeOutboundFrame(frame: Record<string, unknown>, runtimeInstructions: string) {
   const params = isRecord(frame.params) ? frame.params : undefined;
   if (params === undefined) return frame;

@@ -24,7 +24,7 @@ import {
   type SampleRun,
   shellRequest,
   summarize,
-  t3SystemAppend,
+  ahrenaSystemAppend,
   withDevices,
 } from "./run.ts";
 import { briefRoute, gradeDevice } from "./device-grading.ts";
@@ -299,16 +299,16 @@ it("rebuilds the template from this checkout and sends a child Ahrena's task pro
   const system = base.system.map((block) => String(block.text));
   assert.deepEqual(system.slice(0, 2), [
     "You are Claude Code.",
-    `Main prompt.\n - Primary working directory: /home/user/app\n\n${t3SystemAppend("claude-sonnet-5-5")}`,
+    `Main prompt.\n - Primary working directory: /home/user/app\n\n${ahrenaSystemAppend("claude-sonnet-5-5")}`,
   ]);
   // The eval offers the device tools, so Claude's append carries the device block.
-  assert.include(t3SystemAppend("claude-sonnet-5-5"), "## Ahrena Code devices");
+  assert.include(ahrenaSystemAppend("claude-sonnet-5-5"), "## Ahrena Code devices");
   assert.equal(base.environment.cwd, "/home/user/app");
   assert.include(system[2], "model named Sonnet 5.5. The exact model ID is claude-sonnet-5-5.");
   const deferred = system[2]?.split("Load them first:\n")[1]?.split("\n\n")[0]?.split("\n") ?? [];
   assert.includeMembers(deferred, ["Monitor", "mcp__ahrena-code__delegate_task"]);
   assert.notInclude(deferred, "mcp__ahrena-code__retired_tool");
-  // A delegated child is never offered the tools T3 hides from subagents.
+  // A delegated child is never offered the tools Ahrena hides from subagents.
   assert.include(deferred, "mcp__ahrena-code__watch_pull_request");
   const child = buildBase(template, {
     model: "claude-sonnet-5-5",

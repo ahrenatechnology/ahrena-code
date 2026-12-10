@@ -419,7 +419,7 @@ export const OpenCodeDriver: ProviderDriver<
         connection.events,
         loadOpenCode2DirectoryCatalog(connection.client, machineDirectory(connection)),
       );
-    // Locations whose scan T3 saw end on the current server; a scan is announced only once.
+    // Locations whose scan Ahrena saw end on the current server; a scan is announced only once.
     let scans = { url: "", scanned: new Set<string>() };
     // Skills that appear after a location's scan, such as a new SKILL.md or an MCP server's skills,
     // are announced by another skill.updated.
@@ -537,7 +537,7 @@ export const OpenCodeDriver: ProviderDriver<
             stream._tag === "None" || seen.has(directory),
             processEnv,
           );
-          // A location loaded before T3 watched never announces its scan; wait for it only once.
+          // A location loaded before Ahrena watched never announces its scan; wait for it only once.
           seen.add(directory);
           listed.set(directory, cwd);
           // The listener rescans a listed location itself; a first read may miss what it announced.

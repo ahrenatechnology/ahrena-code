@@ -386,7 +386,7 @@ const make = Effect.gen(function* () {
         if (owners.get(key) === attempt) owners.delete(key);
       };
       if (attempt?.owner === "t3") {
-        // Labs, the provider instance and the server must all still route through T3.
+        // Labs, the provider instance and the server must all still route through Ahrena.
         const target = yield* gatewayTarget(input);
         if (target === undefined) {
           forget();

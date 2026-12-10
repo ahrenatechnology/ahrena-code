@@ -346,7 +346,7 @@ export function McpAppFrame(props: {
         });
       },
       openLink: async (url) => {
-        // WebViews cannot prove user activation; confirm links so a timer cannot leave T3.
+        // WebViews cannot prove user activation; confirm links so a timer cannot leave Ahrena.
         if (
           !(await confirm(
             mNow(msg`Open a link from ${{ server: app.server }}?`),

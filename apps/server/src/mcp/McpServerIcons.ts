@@ -151,7 +151,7 @@ const make = Effect.gen(function* () {
   );
 
   /**
-   * An advertised icon T3 may fetch: inline data, or an address on the server's own origin. One
+   * An advertised icon Ahrena may fetch: inline data, or an address on the server's own origin. One
    * elsewhere could name a private address behind a public host, so it isn't followed.
    */
   const advertisedImage = (
@@ -201,7 +201,7 @@ const make = Effect.gen(function* () {
     ) {
       return cached.icon;
     }
-    // Only addresses T3 would contact for the server itself.
+    // Only addresses Ahrena would contact for the server itself.
     const destination = parseCredentialDestination(url);
     if (destination === undefined) return undefined;
     const icon = yield* lookUp(destination, headers);

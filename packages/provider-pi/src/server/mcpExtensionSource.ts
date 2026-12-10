@@ -1,4 +1,4 @@
-// No T3 imports inside the string; resolve Pi and typebox from the user's Pi install.
+// No Ahrena imports inside the string; resolve Pi and typebox from the user's Pi install.
 import { AHRENA_CODE_ORCHESTRATION_INSTRUCTIONS } from "@ahrena/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@ahrena/provider-core/server/runtimeInstructions";
 

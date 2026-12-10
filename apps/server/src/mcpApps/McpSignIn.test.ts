@@ -32,7 +32,7 @@ const harness = (options: {
   readonly enabled: boolean;
   /** Ahrena's discovery finds no OAuth sign-in for the server. */
   readonly t3CantSignIn?: boolean;
-  /** T3 refused where the server sends its sign-in. */
+  /** Ahrena refused where the server sends its sign-in. */
   readonly untrusted?: boolean;
   /** Settings no longer have the server the route was recorded for. */
   readonly removed?: boolean;
@@ -188,7 +188,7 @@ it.effect("keeps the agent's own sign-in when Labs is off or Ahrena can't sign t
 
 it.effect("finishes a sign-in only with the owner that started it", () =>
   Effect.gen(function* () {
-    // Without a T3 start, a pasted address goes to the agent, never to Ahrena's OAuth.
+    // Without a Ahrena start, a pasted address goes to the agent, never to Ahrena's OAuth.
     const unstarted = harness({ enabled: true });
     yield* (yield* unstarted.signIn).complete({ ...input, callbackUrl });
     assert.deepStrictEqual(unstarted.calls.t3Completed, []);
@@ -207,7 +207,7 @@ it.effect("never falls back to the agent when T3 refused to trust the sign-in se
 
 it.effect("checks the server against current settings, and spares a session already routed", () =>
   Effect.gen(function* () {
-    // Removed since the route was recorded: T3 no longer signs it in; the agent's own card does.
+    // Removed since the route was recorded: Ahrena no longer signs it in; the agent's own card does.
     const removed = harness({ enabled: true, removed: true });
     const started = yield* (yield* removed.signIn).start(input);
     assert.strictEqual(started.authorizationUrl, "https://agent.example/authorize");

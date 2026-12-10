@@ -1,4 +1,4 @@
-// T3 ingest retains events and deduplicates retries by UUID.
+// Ahrena ingest retains events and deduplicates retries by UUID.
 import * as HostProcess from "@ahrena/shared/HostProcess";
 import { isCiEnvironment, isDoNotTrackSet } from "@ahrena/shared/otelEnvironment";
 import type { ClientOs } from "@ahrena/contracts";

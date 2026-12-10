@@ -24,7 +24,7 @@ const devElectronCommand =
     ? "node scripts/dev-electron.mjs"
     : "exec node scripts/dev-electron.mjs";
 const publicConfigDefine = {
-  __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(
+  __AHRENA_CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(
     brandEnvironmentValue(repoEnv, "AHRENA_CODE_CLERK_PUBLISHABLE_KEY")?.trim() ?? "",
   ),
 };

@@ -163,7 +163,7 @@ export const UsageAccessRequest = Schema.Struct({
   instanceId: ProviderInstanceId,
   driver: ProviderDriverKind,
   provider: UsageProviderKind,
-  /** Folders a grant would let T3 read; empty when finding them would itself read the provider. */
+  /** Folders a grant would let Ahrena read; empty when finding them would itself read the provider. */
   paths: Schema.Array(TrimmedNonEmptyString),
 });
 export type UsageAccessRequest = typeof UsageAccessRequest.Type;

@@ -98,7 +98,7 @@ const decodeKiroExtensionMethods = Schema.decodeUnknownOption(
 );
 
 /**
- * Kiro answers a `/compact` prompt as chat, so T3 compacts with Kiro's own request,
+ * Kiro answers a `/compact` prompt as chat, so Ahrena compacts with Kiro's own request,
  * on deployments whose `initialize` result lists it among Kiro's extension methods.
  */
 const kiroCompactSession = {
@@ -252,7 +252,7 @@ const applyKiroModel = Effect.fn("KiroAdapterV2.applyKiroModel")(function* (
 });
 
 /**
- * Bound on waiting for Kiro to advertise the model T3 just wrote. Kiro 2.27.0
+ * Bound on waiting for Kiro to advertise the model Ahrena just wrote. Kiro 2.27.0
  * sent it 40-90 ms after the write's result.
  */
 const KIRO_MODEL_ADVERT_BOUND = "2 seconds";

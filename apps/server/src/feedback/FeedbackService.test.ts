@@ -483,7 +483,7 @@ it.effect("scrubs the caller's private values and sends only the event contract"
         { ...input, subject: "mcp__ahrena_code__ahrena_thread_read" },
         fromThread,
       );
-      // Codex's second server, for T3 tools kept out of Code Mode, in both of its forms.
+      // Codex's second server, for Ahrena tools kept out of Code Mode, in both of its forms.
       for (const subject of [
         "ahrena-code-direct.ahrena_thread_read",
         "mcp__ahrena-code-direct__ahrena_thread_read",

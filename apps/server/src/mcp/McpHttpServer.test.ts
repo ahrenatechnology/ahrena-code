@@ -1848,7 +1848,7 @@ it.effect(
             ]),
           ),
         );
-        /** Starts a thread as the client, with `limit` as T3-Mode-Limit; the HTTP status or the outcome. */
+        /** Starts a thread as the client, with `limit` as Ahrena-Mode-Limit; the HTTP status or the outcome. */
         const start = (
           limit: string | undefined,
           args: Record<string, string> = {},

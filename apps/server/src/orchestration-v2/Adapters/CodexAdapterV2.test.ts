@@ -3097,7 +3097,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           }),
         )
         .pipe(Effect.forkScoped);
-      // Stop lands after Codex accepted turn/start but before its reply reaches T3.
+      // Stop lands after Codex accepted turn/start but before its reply reaches Ahrena.
       yield* Deferred.await(accepted);
       yield* Fiber.interrupt(starting);
       yield* Deferred.succeed(release, undefined);

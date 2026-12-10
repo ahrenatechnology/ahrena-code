@@ -246,7 +246,7 @@ const PULL_REQUEST_STATE_LABELS = {
   merged: msg({ context: "pull request state" })`merged`,
 } as const;
 
-/** `/`: apps/mobile's T3 and provider commands, then skills. */
+/** `/`: apps/mobile's Ahrena and provider commands, then skills. */
 function slashItems(input: {
   readonly trigger: ComposerTrigger;
   readonly provider: ServerProvider | null;

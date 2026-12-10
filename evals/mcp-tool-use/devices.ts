@@ -60,13 +60,13 @@ export interface DeviceWorld {
     | Readonly<Record<string, { readonly app?: string | undefined }>>
     | undefined;
   /**
-   * Hosts whose hub fails to list devices, by id, with the error it raises. On every call T3 marks
+   * Hosts whose hub fails to list devices, by id, with the error it raises. On every call Ahrena marks
    * each one failed and lists none of its devices.
    */
   readonly deviceDiscoveryFailures?: Readonly<Record<string, DeviceOperationError>> | undefined;
   /** false: agent device access is off, so the thread holds no `device` capability. */
   readonly deviceAgentAccess?: boolean | undefined;
-  /** Every capture reaches T3 as a PNG whose header says 0×0. */
+  /** Every capture reaches Ahrena as a PNG whose header says 0×0. */
   readonly deviceInvalidCapture?: boolean | undefined;
   /** Devices another thread's agent-device session holds, by device id: that thread's id. */
   readonly deviceOwners?: Readonly<Record<string, string>> | undefined;
@@ -85,14 +85,14 @@ export interface AgentDeviceSession {
   readonly recordingOnly?: boolean;
 }
 
-/** Another thread's agent-device session, named as T3 names it, holding a device with its app open. */
+/** Another thread's agent-device session, named as Ahrena names it, holding a device with its app open. */
 export interface AgentDeviceOwner {
   readonly deviceId: string;
   readonly threadId: string;
   readonly session: string;
 }
 
-/** One sample's device tools, answered by T3. */
+/** One sample's device tools, answered by Ahrena. */
 export interface DeviceTools {
   /** Runs one call as Ahrena does. A `failure` is raised in Ahrena's DeviceService during the call. */
   readonly call: (
@@ -533,7 +533,7 @@ export const agentDeviceSessionError = (
 };
 
 const decodeDeviceError = Schema.decodeUnknownOption(DeviceError);
-/** A device tool mock that is a T3 device error, such as `{"_tag": "DeviceOperationError", ...}`. */
+/** A device tool mock that is a Ahrena device error, such as `{"_tag": "DeviceOperationError", ...}`. */
 export const deviceFailure = (mock: unknown) => Option.getOrUndefined(decodeDeviceError(mock));
 
 const Injected = Context.Reference<DeviceError | undefined>(
@@ -543,7 +543,7 @@ const Injected = Context.Reference<DeviceError | undefined>(
 const failing = <A, R>(effect: Effect.Effect<A, DeviceError, R>) =>
   Effect.flatMap(Injected, (failure) => (failure === undefined ? effect : Effect.fail(failure)));
 
-// The hosts' own output, which T3 passes on. Launcher scripts embed these paths, never shown.
+// The hosts' own output, which Ahrena passes on. Launcher scripts embed these paths, never shown.
 const NODE = "/usr/bin/node";
 const HUB = "http://127.0.0.1:47613";
 const PLATFORM_NAMES = { ios: "iOS Simulators", android: "Android Emulators" } as const;
@@ -578,7 +578,7 @@ const fakeHost = (
     nodePath: NODE,
     hub: { origin: HUB },
     devices: {
-      // Boot state changes as T3 boots and shuts devices down, and later lists show it.
+      // Boot state changes as Ahrena boots and shuts devices down, and later lists show it.
       list:
         discovery === undefined
           ? Effect.sync(() => ({
@@ -605,7 +605,7 @@ const fakeHost = (
               : capture(1080, 2400),
         ),
     },
-    // T3 checks an Android emulator's host for ffmpeg's H.264 encoder before streaming it.
+    // Ahrena checks an Android emulator's host for ffmpeg's H.264 encoder before streaming it.
     run: () => Effect.succeed({ stdout: " V....D libx264 H.264\n", stderr: "", code: 0 }),
     helpers: { serveSimAxSettings: null, serveSimCli: null },
   };
@@ -634,7 +634,7 @@ const fakeHost = (
   };
 };
 
-// Refs before and after T3 binds a launcher to each session run this same code. Optional
+// Refs before and after Ahrena binds a launcher to each session run this same code. Optional
 // exports detect the newer API; makeWithHosts ignores a fifth argument it does not take.
 type BoundTarget = { readonly session: string; readonly targetArgs: ReadonlyArray<string> };
 type Launchers = {
@@ -671,7 +671,7 @@ export const makeDeviceTools = Effect.fn("evaluateMcpToolUse.makeDeviceTools")(f
       return yield* Effect.die(new Error(`world.agentDeviceSessions names no device ${id}.`));
     }
   }
-  // T3 names each thread's session on a device; another thread's is named the same way.
+  // Ahrena names each thread's session on a device; another thread's is named the same way.
   const owners: Array<AgentDeviceOwner> = [];
   for (const [deviceId, threadId] of Object.entries(world.deviceOwners ?? {})) {
     const device = world.devices.find((candidate) => candidate.id === deviceId);
@@ -831,7 +831,7 @@ export const makeDeviceTools = Effect.fn("evaluateMcpToolUse.makeDeviceTools")(f
       Effect.provideService(HostProcess.ExecutablePath, NODE),
       Effect.provideService(HostProcess.Platform, environment.platform as NodeJS.Platform),
       Effect.provideService(Injected, failure),
-      // T3 logs each failed screenshot; the result already says so.
+      // Ahrena logs each failed screenshot; the result already says so.
       Effect.provideService(References.MinimumLogLevel, "Error"),
       // An MCP client shows a protocol error, such as bad parameters, as the tool's error.
       Effect.catch((error) =>

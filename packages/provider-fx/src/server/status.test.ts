@@ -285,7 +285,7 @@ describe("checkFxProviderStatus", () => {
       assert.equal(signedOut.draft.auth.status, "unauthenticated");
       assert.equal(signedOut.draft.message, "Run `fx login` to sign in.");
 
-      // An fx whose status output T3 cannot read is not reported as signed out.
+      // An fx whose status output Ahrena cannot read is not reported as signed out.
       const unknown = yield* check({ " status --json": "not json" });
       assert.equal(unknown.draft.status, "warning");
       assert.equal(unknown.draft.auth.status, "unknown");

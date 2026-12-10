@@ -245,14 +245,14 @@ export const AgentMcpServerSource = Schema.Struct({
 export type AgentMcpServerSource = typeof AgentMcpServerSource.Type;
 
 /**
- * A server an agent loads from its own config, as T3 would save it. Written environment and
+ * A server an agent loads from its own config, as Ahrena would save it. Written environment and
  * header values stay behind: they are left empty and sensitive for the user to enter, while
  * `${NAME}` references come along as they are.
  */
 export const AgentMcpServer = Schema.Struct({
-  /** The agent's name for it, which T3 may not accept as is. */
+  /** The agent's name for it, which Ahrena may not accept as is. */
   name: Schema.String,
-  /** Absent when Ahrena can't run it: `sse` servers predate the HTTP transport T3 speaks. */
+  /** Absent when Ahrena can't run it: `sse` servers predate the HTTP transport Ahrena speaks. */
   transport: Schema.optionalKey(McpServerTransport),
   unsupported: Schema.optionalKey(Schema.Literal("sse")),
   /** Variables and headers whose written values the user enters again. */
@@ -268,7 +268,7 @@ export type AgentMcpServer = typeof AgentMcpServer.Type;
 export const AgentMcpServers = Schema.Struct({ servers: Schema.Array(AgentMcpServer) });
 export type AgentMcpServers = typeof AgentMcpServers.Type;
 
-/** A name T3 accepts for a server an agent named `name`, unused among `taken`. */
+/** A name Ahrena accepts for a server an agent named `name`, unused among `taken`. */
 export function suggestMcpServerName(name: string, taken: ReadonlySet<string>): string {
   const base =
     name

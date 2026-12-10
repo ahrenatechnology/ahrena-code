@@ -1,5 +1,5 @@
 // Labs: agents reach the HTTP MCP servers Ahrena signed in to through Ahrena's own endpoint,
-// /mcp/up/<name>. Provider config holds only that URL and the session's T3 bearer; T3 adds
+// /mcp/up/<name>. Provider config holds only that URL and the session's Ahrena bearer; Ahrena adds
 // the upstream's token on the last hop (McpGatewayHttp).
 import {
   type McpHttpTransport,
@@ -85,7 +85,7 @@ export class McpGateway extends Context.Service<
       scope: McpThreadInvocationScope,
       name: string,
     ) => Effect.Effect<McpGatewayRoute | undefined>;
-    /** Whether the thread's routed server waits on a T3 sign-in. */
+    /** Whether the thread's routed server waits on a Ahrena sign-in. */
     readonly signInRequired: (threadId: ThreadId, name: string) => Effect.Effect<boolean>;
     /** Whether the thread's current route sends this server through the gateway. */
     readonly routes: (threadId: ThreadId, name: string) => Effect.Effect<boolean>;
@@ -95,7 +95,7 @@ export class McpGateway extends Context.Service<
     readonly policyChanged: Effect.Effect<void>;
     /** Ends open relays to one server, such as after Ahrena signs out of it; others keep running. */
     readonly serverChanged: (name: string) => Effect.Effect<void>;
-    /** Threads whose current route offers this server, routed through T3 or not yet. */
+    /** Threads whose current route offers this server, routed through Ahrena or not yet. */
     readonly threadsOffering: (name: string) => Effect.Effect<ReadonlyArray<ThreadId>>;
   }
 >()("ahrena-code/mcp/McpGateway") {}
@@ -107,7 +107,7 @@ const asUpstream = (server: ResolvedMcpServer): McpGatewayUpstream | undefined =
 
 /**
  * With the gateway on, every server the provider keeps for itself still loses a client secret
- * from settings: T3 alone decides where that may be sent, whatever the address or sign-in state.
+ * from settings: Ahrena alone decides where that may be sent, whatever the address or sign-in state.
  */
 const withoutConfiguredSecret = (server: ResolvedMcpServer): ResolvedMcpServer => {
   if (server.transport.type !== "http" || server.transport.oauth?.clientSecret === undefined) {

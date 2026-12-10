@@ -122,7 +122,7 @@ function makeWireTee() {
     };
   };
   // Kiro settles every turn through the session/prompt response, so it is
-  // done once each prompt T3 sent has been answered.
+  // done once each prompt Ahrena sent has been answered.
   const kiroHasPendingWork = () => {
     const pending = new Set<string>();
     for (const wireMessage of wire) {
@@ -219,14 +219,14 @@ const T3_INSTRUCTIONS_BODY = /<ahrena_code_instructions>\n[\s\S]*?\n<\/ahrena_co
 // keeps; its model stays pinned and the linking guidance does not.
 const PULL_REQUEST_LINKING_BODY = /<pull_request_linking>\n[\s\S]*?\n<\/pull_request_linking>/u;
 
-/** Replaces T3-owned request content so prompt wording changes do not invalidate recordings. */
+/** Replaces Ahrena-owned request content so prompt wording changes do not invalidate recordings. */
 function normalizeOutboundFrame(frame: Record<string, unknown>, runtimeInstructions: string) {
   const params = isRecord(frame.params) ? frame.params : undefined;
   if (params === undefined) return frame;
   switch (frame.method) {
     case "initialize":
-      // Pin what T3 advertises (fs and terminal capabilities decide whether
-      // Kiro routes file and shell work through T3); the rest is <any>.
+      // Pin what Ahrena advertises (fs and terminal capabilities decide whether
+      // Kiro routes file and shell work through Ahrena); the rest is <any>.
       return {
         ...frame,
         params: Object.fromEntries(

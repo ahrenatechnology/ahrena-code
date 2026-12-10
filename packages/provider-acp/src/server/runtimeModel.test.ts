@@ -1092,7 +1092,7 @@ describe("extractMcpToolCallIdentity", () => {
       input: { threadId: "thread-1" },
     });
 
-    // A bare non-T3 `tool_call` title must not be misclassified as a T3 proxy call.
+    // A bare non-Ahrena `tool_call` title must not be misclassified as a Ahrena proxy call.
     expect(
       extractMcpToolCallIdentity(
         toolCallFromUpdate({
