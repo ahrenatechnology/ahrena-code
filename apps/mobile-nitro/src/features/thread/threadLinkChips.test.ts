@@ -38,10 +38,12 @@ describe("thread link chips", () => {
       titles({ t1: "Fix the build", t2: "Ship it" }),
       resolve as never,
     );
-    expect(live).toBe("See [Fix the build](t3-thread://v1/t1) and [Ship it](t3-thread://v1/t2).");
+    expect(live).toBe(
+      "See [Fix the build](ahrena-thread://v1/t1) and [Ship it](ahrena-thread://v1/t2).",
+    );
     expect(threadLinkEntries(live, look).map((entry) => entry.url)).toEqual([
-      "t3-thread://v1/t1",
-      "t3-thread://v1/t2",
+      "ahrena-thread://v1/t1",
+      "ahrena-thread://v1/t2",
     ]);
   });
 

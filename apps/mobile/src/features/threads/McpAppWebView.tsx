@@ -313,7 +313,7 @@ export function ThreadMcpApp(props: {
       hostVersion: Constants.expoConfig?.version ?? "0.0.0",
       post: (message) =>
         view.injectJavaScript(
-          `window.__t3McpAppReceive&&window.__t3McpAppReceive(${JSON.stringify(message)});true;`,
+          `window.__ahrenaMcpAppReceive&&window.__ahrenaMcpAppReceive(${JSON.stringify(message)});true;`,
         ),
       hostContext,
       callTool: async ({ name, arguments: args }) => {
@@ -624,11 +624,12 @@ export function ThreadMcpApp(props: {
             const message = envelope.message;
             if (
               Predicate.isObject(message) &&
-              (message.t3 === "navigated" || message.t3 === "unlinked")
+              ((message.ahrena ?? message.t3) === "navigated" ||
+                (message.ahrena ?? message.t3) === "unlinked")
             ) {
               currentHost.current = null;
               documentHost.dispose();
-              if (message.t3 === "navigated") setNavigatedAway(true);
+              if ((message.ahrena ?? message.t3) === "navigated") setNavigatedAway(true);
               else setBridgeMissing(true);
               return;
             }

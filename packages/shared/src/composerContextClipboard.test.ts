@@ -39,6 +39,7 @@ describe("composerContextClipboard", () => {
     });
     const html = encodeComposerContextClipboardHtml("<script> & café", raw);
     expect(html).toContain("&lt;script&gt; &amp; café");
+    expect(html).toContain("data-ahrena-context-fragment=");
     expect(html).not.toContain("<script>");
     expect(decodeComposerContextClipboardHtml(html)).toEqual(JSON.parse(raw));
     expect(

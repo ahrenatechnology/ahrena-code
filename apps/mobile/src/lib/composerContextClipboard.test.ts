@@ -272,7 +272,7 @@ describe("mobile context clipboard imports", () => {
       threadId: "local-thread",
     });
     expect(result!.text).toBe(
-      `[Thread](t3-context://v1/thread/${record!.contextId}) <t3-thread://v2/source/foreign-thread>`,
+      `[Thread](ahrena-context://v1/thread/${record!.contextId}) <t3-thread://v2/source/foreign-thread>`,
     );
     expect(
       await importComposerContextClipboard(

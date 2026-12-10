@@ -1,3 +1,4 @@
+import { resolveProjectFilePath } from "../project/AhrenaProjectFileLoader.ts";
 import {
   GitCommandError,
   isRuntimeModeAbove,
@@ -427,7 +428,8 @@ const make = Effect.gen(function* () {
 
   // A project that lays its own thread folder out says so in its `t3.json`.
   const projectFile = (projectRoot: string) =>
-    fileSystem.readFileString(path.join(projectRoot, AHRENA_PROJECT_FILE_NAME)).pipe(
+    resolveProjectFilePath(fileSystem, projectRoot).pipe(
+      Effect.flatMap((filePath) => fileSystem.readFileString(filePath)),
       Effect.map(parseAhrenaProjectFile),
       Effect.orElseSucceed(() => null),
     );

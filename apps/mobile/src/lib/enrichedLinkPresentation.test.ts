@@ -75,7 +75,7 @@ describe("Enriched link presentation", () => {
         link: true,
       },
       {
-        href: "t3-context://v1/thread/thr1",
+        href: "ahrena-context://v1/thread/thr1",
         environmentId: there,
         threadId: "thread_c",
         link: false,

@@ -2,6 +2,7 @@ import { threadChipCopyTarget } from "@ahrena/client-runtime/thread-reference";
 import { type ComposerContextClipboardFragment, EnvironmentId, ThreadId } from "@ahrena/contracts";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
+  LEGACY_COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,
 } from "@ahrena/shared/composerContextClipboard";
 import { threadContextRecord } from "@ahrena/shared/composerContextReferences";
@@ -16,7 +17,7 @@ const thread = {
 const clipboard = (data: Record<string, string>) =>
   readPastedComposerClipboard({ getData: (type) => data[type] ?? "" });
 const chip = (title: string) =>
-  `[${title}](t3-context://v1/thread/${threadContextRecord(thread, title).contextId})`;
+  `[${title}](ahrena-context://v1/thread/${threadContextRecord(thread, title).contextId})`;
 
 /** Imports every record it is offered, as the composer does for a thread its agent can read. */
 const importAll =
@@ -27,19 +28,22 @@ const importAll =
   };
 
 describe("importPastedComposerText", () => {
-  it("pastes a copied thread link back as the chip it was copied from", () => {
-    const target = threadChipCopyTarget(thread, "Fix the login flow");
-    const imported: Array<ComposerContextClipboardFragment> = [];
-    const text = importPastedComposerText(
-      clipboard({
-        "text/plain": `See ${target.value}`,
-        [COMPOSER_CONTEXT_CLIPBOARD_MIME]: encodeComposerContextFragment(target.fragment!)!,
-      }),
-      importAll(imported),
-    );
-    expect(text).toBe(`See ${chip("Fix the login flow")}`);
-    expect(imported.map((fragment) => fragment.records)).toEqual([target.fragment!.records]);
-  });
+  it.each([COMPOSER_CONTEXT_CLIPBOARD_MIME, LEGACY_COMPOSER_CONTEXT_CLIPBOARD_MIME])(
+    "pastes a copied thread link back using %s",
+    (mime) => {
+      const target = threadChipCopyTarget(thread, "Fix the login flow");
+      const imported: Array<ComposerContextClipboardFragment> = [];
+      const text = importPastedComposerText(
+        clipboard({
+          "text/plain": `See ${target.value}`,
+          [mime]: encodeComposerContextFragment(target.fragment!)!,
+        }),
+        importAll(imported),
+      );
+      expect(text).toBe(`See ${chip("Fix the login flow")}`);
+      expect(imported.map((fragment) => fragment.records)).toEqual([target.fragment!.records]);
+    },
+  );
 
   it("makes a chip of a v2 link pasted without Ahrena's clipboard format", () => {
     const text = importPastedComposerText(

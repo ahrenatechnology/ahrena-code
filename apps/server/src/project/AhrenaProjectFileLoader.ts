@@ -3,7 +3,6 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import {
@@ -47,20 +46,24 @@ const logAhrenaProjectFileLoadError = (error: AhrenaProjectFileLoadError) =>
     }),
   );
 
+/** Canonical configuration wins; unreadable canonical files must not select legacy policy. */
+export const resolveProjectFilePath = Effect.fn("AhrenaProjectFileLoader.resolvePath")(function* (
+  fileSystem: FileSystem.FileSystem,
+  workspaceRoot: string,
+) {
+  const canonicalPath = `${workspaceRoot}/${AHRENA_PROJECT_FILE_NAME}`;
+  return (yield* fileSystem.exists(canonicalPath).pipe(Effect.orElseSucceed(() => true)))
+    ? canonicalPath
+    : `${workspaceRoot}/${LEGACY_PROJECT_FILE_NAME}`;
+});
+
 /** @public */
 export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-
   const load: AhrenaProjectFileLoader["Service"]["load"] = Effect.fn(
     "AhrenaProjectFileLoader.load",
   )(function* (workspaceRoot) {
-    const canonicalPath = path.join(workspaceRoot, AHRENA_PROJECT_FILE_NAME);
-    const filePath = (yield* fileSystem
-      .exists(canonicalPath)
-      .pipe(Effect.orElseSucceed(() => true)))
-      ? canonicalPath
-      : path.join(workspaceRoot, LEGACY_PROJECT_FILE_NAME);
+    const filePath = yield* resolveProjectFilePath(fileSystem, workspaceRoot);
     const raw = yield* fileSystem.readFileString(filePath).pipe(
       Effect.asSome,
       Effect.catchTags({

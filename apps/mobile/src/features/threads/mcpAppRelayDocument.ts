@@ -1,4 +1,8 @@
-import { MCP_APP_DOCUMENT_MESSAGE, MCP_APP_DOCUMENT_TIMEOUT_MS } from "@ahrena/shared/mcpApp";
+import {
+  LEGACY_MCP_APP_DOCUMENT_MESSAGE,
+  MCP_APP_DOCUMENT_MESSAGE,
+  MCP_APP_DOCUMENT_TIMEOUT_MS,
+} from "@ahrena/shared/mcpApp";
 
 // Android exposes ReactNativeWebView to every frame. Only the relay knows the secret and can attest activation.
 export function mcpAppRelayDocument(src: string, allow: string, secret: string, proof: string) {
@@ -16,7 +20,7 @@ var dispose=function(){
   if(port){port.onmessage=null;port.close();port=undefined;}
   unconfirmed.clear();
 };
-var stop=function(reason){dispose();send({t3:reason});};
+var stop=function(reason){dispose();send({ahrena:reason,t3:reason});};
 window.addEventListener("pagehide",function(e){if(e.isTrusted&&live)stop(port?"navigated":"unlinked");});
 frame.addEventListener("load",function(){
   if(!live)return;
@@ -27,7 +31,7 @@ frame.addEventListener("load",function(){
 window.addEventListener("message",function(e){
   if(!live||e.source!==frame.contentWindow)return;
   if(!port){
-    if(!e.data||e.data.t3!==${scriptValue(MCP_APP_DOCUMENT_MESSAGE)}||e.data.proof!==proof||e.ports.length!==1){
+    if(!e.data||![${scriptValue(MCP_APP_DOCUMENT_MESSAGE)},${scriptValue(LEGACY_MCP_APP_DOCUMENT_MESSAGE)}].includes(e.data.ahrena??e.data.t3)||e.data.proof!==proof||e.ports.length!==1){
       for(var candidate of e.ports)candidate.close();
       stop("unlinked");
       return;
@@ -49,7 +53,7 @@ window.addEventListener("message",function(e){
   unconfirmed.set(probe,e.data);
   port.postMessage({alive:probe++});
 });
-window.__t3McpAppReceive=function(m){if(live&&port)port.postMessage({message:m,origin:location.origin});};
+window.__t3McpAppReceive=window.__ahrenaMcpAppReceive=function(m){if(live&&port)port.postMessage({message:m,origin:location.origin});};
 frame.setAttribute("sandbox","allow-scripts allow-forms");
 frame.setAttribute("allow",${scriptValue(allow)});
 frame.setAttribute("referrerpolicy","no-referrer");

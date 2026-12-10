@@ -582,11 +582,12 @@ export function McpAppFrame(props: {
             const message = envelope.message;
             if (
               Predicate.isObject(message) &&
-              (message.t3 === "navigated" || message.t3 === "unlinked")
+              ((message.ahrena ?? message.t3) === "navigated" ||
+                (message.ahrena ?? message.t3) === "unlinked")
             ) {
               currentHost.current = null;
               documentHost.dispose();
-              if (message.t3 === "navigated") setNavigatedAway(true);
+              if ((message.ahrena ?? message.t3) === "navigated") setNavigatedAway(true);
               else setBridgeMissing(true);
               return;
             }

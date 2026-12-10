@@ -29,7 +29,7 @@ const ctx = (value: string) => value as ComposerContextId;
 describe("href codec", () => {
   it("round-trips kind and id", () => {
     const href = formatComposerContextHref("review-comment", ctx("ctx_1"));
-    expect(href).toBe("t3-context://v1/review-comment/ctx_1");
+    expect(href).toBe("ahrena-context://v1/review-comment/ctx_1");
     expect(parseComposerContextHref(href)).toEqual({ kind: "review-comment", contextId: "ctx_1" });
   });
 });
@@ -506,7 +506,7 @@ describe("threadLinkContextReferences", () => {
     threadId: ThreadId.make(threadId),
   });
   const reference = (environmentId: string, threadId: string, label: string) =>
-    `[${label}](t3-context://v1/thread/${threadContextRecord(thread(environmentId, threadId), label).contextId})`;
+    `[${label}](ahrena-context://v1/thread/${threadContextRecord(thread(environmentId, threadId), label).contextId})`;
 
   it("makes a chip of a copied link, a v2 link, and a labeled link, titled here", () => {
     const pasted = threadLinkContextReferences(

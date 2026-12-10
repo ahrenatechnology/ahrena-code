@@ -6,6 +6,7 @@ import type {
 } from "@ahrena/contracts";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
+  LEGACY_COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
   decodeComposerContextClipboardHtml,
 } from "@ahrena/shared/composerContextClipboard";
@@ -40,6 +41,7 @@ export function readPastedComposerClipboard(
   const text = restorePastedMarkdownLinks(plain, html);
   const copied =
     decodeComposerContextFragment(clipboardData.getData(COMPOSER_CONTEXT_CLIPBOARD_MIME)) ??
+    decodeComposerContextFragment(clipboardData.getData(LEGACY_COMPOSER_CONTEXT_CLIPBOARD_MIME)) ??
     decodeComposerContextClipboardHtml(html);
   const threads = threadLinkContextReferences(text, copied?.records ?? [], threadTitle);
   const source =

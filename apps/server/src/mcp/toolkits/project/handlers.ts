@@ -1,3 +1,4 @@
+import { resolveProjectFilePath } from "../../../project/AhrenaProjectFileLoader.ts";
 import {
   CommandId,
   linkOriginIsFenced,
@@ -10,7 +11,6 @@ import {
   type TaskFolderError,
   type Project as ProjectRecord,
   type ServerProvider,
-  AHRENA_PROJECT_FILE_NAME,
 } from "@ahrena/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -130,7 +130,7 @@ const projectFileThreadEnvMode = Effect.fn("mcp.projectFileThreadEnvMode")(funct
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const contents = yield* fileSystem
-    .readFileString(`${workspaceRoot}/${AHRENA_PROJECT_FILE_NAME}`)
+    .readFileString(yield* resolveProjectFilePath(fileSystem, workspaceRoot))
     .pipe(Effect.orElseSucceed(() => null));
   return resolveProjectFileBackedSetting(
     "defaultThreadEnvMode",

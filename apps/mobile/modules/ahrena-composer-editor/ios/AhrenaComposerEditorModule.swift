@@ -6,7 +6,7 @@ enum AhrenaComposerClipboard {
 
   // Pasted thread links become chips in JS; packages/shared/src/threadLinks.ts parses them.
   static func hasThreadLink(_ text: String) -> Bool {
-    text.contains("t3-thread://v2/") || text.contains("https://app.t3.codes/threads/")
+    text.contains("ahrena-thread://v2/") || text.contains("t3-thread://v2/") || text.contains("https://app.t3.codes/threads/")
   }
 
   private static func filteredFragment(for text: String, fragment: String) -> (encoded: Data, attribute: String)? {
@@ -33,7 +33,7 @@ enum AhrenaComposerClipboard {
 
   private static func hasContextFragmentAttribute(_ html: String) -> Bool {
     html.range(
-      of: #"^(?:\s*<!DOCTYPE[^>]*>)?\s*<(?:html|div|pre)\b[^>]*\bdata-t3-context-fragment=(?:"[^"]+"|'[^']+')"#,
+      of: #"^(?:\s*<!DOCTYPE[^>]*>)?\s*<(?:html|div|pre)\b[^>]*\bdata-(?:ahrena|t3)-context-fragment=(?:"[^"]+"|'[^']+')"#,
       options: [.regularExpression, .caseInsensitive]
     ) != nil
   }
@@ -45,13 +45,13 @@ enum AhrenaComposerClipboard {
       }
       if let range = html.range(of: #"<html(?=[\s>])"#, options: [.regularExpression, .caseInsensitive]) {
         var updated = html
-        updated.replaceSubrange(range, with: "\(html[range]) data-t3-context-fragment=\"\(attribute)\"")
+        updated.replaceSubrange(range, with: "\(html[range]) data-ahrena-context-fragment=\"\(attribute)\"")
         return Data(updated.utf8)
       }
-      return Data("<div data-t3-context-fragment=\"\(attribute)\">\(html)</div>".utf8)
+      return Data("<div data-ahrena-context-fragment=\"\(attribute)\">\(html)</div>".utf8)
     }
     let escaped = text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
-    return Data("<pre data-t3-context-fragment=\"\(attribute)\">\(escaped)</pre>".utf8)
+    return Data("<pre data-ahrena-context-fragment=\"\(attribute)\">\(escaped)</pre>".utf8)
   }
 
   static func write(text: String, fragment: String) {

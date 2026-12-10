@@ -37,6 +37,8 @@ const legacyCitation: AssistantCitation = {
   suffix: " Next.",
 };
 
+const canonicalHref = legacyHref.replace("t3-citation:", "ahrena-citation:");
+
 function readProviderContext(expanded: string): unknown {
   return JSON.parse(
     expanded.slice(expanded.indexOf("[\n"), expanded.lastIndexOf("\n</assistant_citations>")),
@@ -44,18 +46,20 @@ function readProviderContext(expanded: string): unknown {
 }
 
 describe("assistant citation references", () => {
-  it("preserves legacy v1 link bytes without adding a comment", () => {
+  it("reads legacy v1 links and emits the canonical scheme without adding a comment", () => {
     expect(parseAssistantCitationHref(legacyHref)).toStrictEqual(legacyCitation);
-    expect(formatAssistantCitationHref(legacyCitation)).toBe(legacyHref);
-    expect(formatAssistantCitationHref({ ...legacyCitation, comment: undefined })).toBe(legacyHref);
-    expect(serializeAssistantCitation(legacyCitation)).toBe(`[Assistant quote](${legacyHref})`);
+    expect(formatAssistantCitationHref(legacyCitation)).toBe(canonicalHref);
+    expect(formatAssistantCitationHref({ ...legacyCitation, comment: undefined })).toBe(
+      canonicalHref,
+    );
+    expect(serializeAssistantCitation(legacyCitation)).toBe(`[Assistant quote](${canonicalHref})`);
   });
 
   it("round-trips complete quote data without a server origin", () => {
     const href = formatAssistantCitationHref(citation);
     expect(parseAssistantCitationHref(href)).toEqual(citation);
     expect(href).toMatch(
-      /^t3-citation:\/\/v1\/environment%2Fremote\/thread%3Aone\/assistant%3Fone\?/,
+      /^ahrena-citation:\/\/v1\/environment%2Fremote\/thread%3Aone\/assistant%3Fone\?/,
     );
     expect(href).not.toContain("localhost");
     const marker = serializeAssistantCitation(citation);
@@ -107,13 +111,13 @@ describe("assistant citation references", () => {
     expect(original.comment).toBe("Previous comment");
   });
 
-  it.each([""])("removes cleared comments and restores legacy link bytes: %s", (comment) => {
+  it.each([""])("removes cleared comments and restores canonical link bytes: %s", (comment) => {
     const original = Object.freeze({ ...legacyCitation, comment: "Please change this" });
     const cleared = withAssistantCitationComment(original, comment);
 
     expect(cleared).toStrictEqual(legacyCitation);
     expect(cleared).not.toHaveProperty("comment");
-    expect(formatAssistantCitationHref(cleared)).toBe(legacyHref);
+    expect(formatAssistantCitationHref(cleared)).toBe(canonicalHref);
     expect(withAssistantCitationComment(legacyCitation, comment)).toStrictEqual(legacyCitation);
     expect(original.comment).toBe("Please change this");
   });

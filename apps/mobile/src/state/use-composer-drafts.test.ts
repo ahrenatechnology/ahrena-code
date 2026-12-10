@@ -372,7 +372,9 @@ describe("mobile composer drafts", () => {
       const restored = archived
         ? decoded.cloudDrafts.signedOut.account?.drafts.thread
         : decoded.drafts.thread;
-      expect(restored?.text).toBe("Review these [notes.txt](t3-context://v1/file/legacy-file) ");
+      expect(restored?.text).toBe(
+        "Review these [notes.txt](ahrena-context://v1/file/legacy-file) ",
+      );
       expect(restored?.attachments).toEqual(legacy.attachments);
       expect(restored?.context?.records).toEqual([
         expect.objectContaining({ kind: "file", attachmentId: file.id }),
@@ -624,7 +626,7 @@ describe("mobile composer drafts", () => {
       write.resolve(file);
       expect(await pending).toBe(0);
       const draft = getComposerDraftSnapshot(key);
-      expect(draft.text).toBe("before [pasted-text.txt](t3-context://v1/file/paste) after");
+      expect(draft.text).toBe("before [pasted-text.txt](ahrena-context://v1/file/paste) after");
       expect(draft.attachments).toEqual([file]);
     },
   );
@@ -672,7 +674,7 @@ describe("mobile composer drafts", () => {
       );
       const empty = getComposerDraftSnapshot(key);
       expect(empty.text).toBe(
-        "[clip.mp4](t3-context://v1/file/clip) [notes.txt](t3-context://v1/file/notes) ",
+        "[clip.mp4](ahrena-context://v1/file/clip) [notes.txt](ahrena-context://v1/file/notes) ",
       );
       expect(empty.attachments).toEqual([image, pickedImage, video, notes]);
 
@@ -681,7 +683,7 @@ describe("mobile composer drafts", () => {
       const insertion = captureComposerDraftInsertion(textKey, { start: 8, end: 8 });
       expect(appendComposerDraftAttachments(textKey, [image], { ...options, insertion })).toBe(0);
       expect(getComposerDraftSnapshot(textKey).text).toBe(
-        "Look at ![photo.png](t3-context://v1/image/photo) ",
+        "Look at ![photo.png](ahrena-context://v1/image/photo) ",
       );
     });
   });
@@ -749,7 +751,7 @@ describe("mobile composer drafts", () => {
       fileUri: `file:///notes-${index}.txt`,
     }));
     appendComposerDraftAttachments(key, files, { appendReference: true });
-    const firstLink = "[notes-0.txt](t3-context://v1/file/file-0)";
+    const firstLink = "[notes-0.txt](ahrena-context://v1/file/file-0)";
     const insertion = captureComposerDraftInsertion(key, { start: 0, end: firstLink.length });
     expect(countComposerDraftAttachmentsAfterSelection(key, insertion)).toBe(99);
     expect(getComposerDraftAfterSelection(key, insertion).context?.records).toHaveLength(99);
@@ -813,7 +815,7 @@ describe("mobile composer drafts", () => {
       lineEnd: 1,
       text: "Build failed",
     };
-    const reference = "[Build output](t3-context://v1/terminal/context-terminal)";
+    const reference = "[Build output](ahrena-context://v1/terminal/context-terminal)";
     setComposerDraftText(draftKey, "Fix this next");
     rememberComposerDraftSelection(draftKey, "Fix this next", { start: 4, end: 8 });
     insertComposerDraftContext(draftKey, {
@@ -1140,7 +1142,7 @@ describe("mobile composer drafts", () => {
         type === "image"
           ? { text: "Unsent notes", attachments: [file] }
           : {
-              text: "Unsent notes [notes.pdf](t3-context://v1/file/local-notes) ",
+              text: "Unsent notes [notes.pdf](ahrena-context://v1/file/local-notes) ",
               attachments: [file],
               context: {
                 version: 1,
@@ -1162,7 +1164,7 @@ describe("mobile composer drafts", () => {
       expect(getComposerDraftSnapshot("pending-task:queued-1").text).toBe(
         type === "image"
           ? "Edited queued task"
-          : "Edited queued task [notes.pdf](t3-context://v1/file/local-notes) ",
+          : "Edited queued task [notes.pdf](ahrena-context://v1/file/local-notes) ",
       );
       expect(enqueue).toHaveBeenCalledExactlyOnceWith(queued);
       expect(appAtomRegistry.get(composerCloudDraftsAtom).signedOut).toEqual({});
@@ -1808,7 +1810,7 @@ describe("mobile composer drafts", () => {
 
     expect(freshRegistry.get(fresh.composerDraftsAtom)).toEqual({
       "environment-1:thread-1": {
-        text: "Persisted draft [report.pdf](t3-context://v1/file/file-cold-start) ",
+        text: "Persisted draft [report.pdf](ahrena-context://v1/file/file-cold-start) ",
         attachments: [file],
         context: {
           version: 1,

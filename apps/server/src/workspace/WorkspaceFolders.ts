@@ -14,7 +14,7 @@ import { expandHomePath } from "@ahrena/provider-core/server/pathExpansion";
 import { splitsSurrogatePair } from "@ahrena/shared/assistantCitations";
 import * as HostProcess from "@ahrena/shared/HostProcess";
 import { fromLenientJson } from "@ahrena/shared/schemaJson";
-import { AHRENA_PROJECT_FILE_NAME } from "@ahrena/contracts";
+import { resolveProjectFilePath } from "../project/AhrenaProjectFileLoader.ts";
 import { parseAhrenaProjectFile } from "@ahrena/shared/ahrenaProjectFile";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -345,9 +345,9 @@ export const discoverFolders = Effect.fn("WorkspaceFolders.discover")(function* 
   const root = path.resolve(expandHomePath(workspaceRoot.trim(), yield* HostProcess.HomeDirectory));
   const ignored = (
     parseAhrenaProjectFile(
-      yield* readRegularFile(path.join(root, AHRENA_PROJECT_FILE_NAME)).pipe(
-        Effect.orElseSucceed(() => ""),
-      ),
+      yield* readRegularFile(
+        yield* resolveProjectFilePath(yield* FileSystem.FileSystem, root),
+      ).pipe(Effect.orElseSucceed(() => "")),
     )?.ignoreRepositories ?? []
   ).map((entry) => path.resolve(root, entry));
   // Everything the scan could find would be dropped, so skip the walk.

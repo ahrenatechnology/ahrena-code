@@ -29,7 +29,7 @@ describe("writeCopiedSelectionComposerContext", () => {
     const copied =
       "Check [short](t3-context://v1/file/file_1) and [other](t3-context://v1/file/unknown_id)";
     const canonical =
-      "Check [index.ts](t3-context://v1/file/file_1) and [other](t3-context://v1/file/unknown_id)";
+      "Check [index.ts](ahrena-context://v1/file/file_1) and [other](t3-context://v1/file/unknown_id)";
 
     expect(
       writeCopiedSelectionComposerContext({ format: "plain", text: copied }, fragment, attach),

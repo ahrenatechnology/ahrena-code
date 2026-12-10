@@ -1,5 +1,6 @@
 import {
   AHRENA_PROJECT_FILE_NAME,
+  LEGACY_PROJECT_FILE_NAME,
   VcsProcessTimeoutError,
   type WorktreeSubmodules,
 } from "@ahrena/contracts";
@@ -1187,6 +1188,13 @@ const make = Effect.gen(function* () {
             yield* git(repoRoot, ["show", `HEAD:${AHRENA_PROJECT_FILE_NAME}`], {
               allowNonZeroExit: true,
             }).pipe(
+              Effect.filterOrElse(
+                (result) => result.exitCode === 0,
+                () =>
+                  git(repoRoot, ["show", `HEAD:${LEGACY_PROJECT_FILE_NAME}`], {
+                    allowNonZeroExit: true,
+                  }),
+              ),
               Effect.map((result) =>
                 result.exitCode === 0 && !result.stdoutTruncated
                   ? parseAhrenaProjectFile(result.stdout)

@@ -1,4 +1,8 @@
-import { MCP_APP_DOCUMENT_MESSAGE, MCP_APP_DOCUMENT_TIMEOUT_MS } from "@ahrena/shared/mcpApp";
+import {
+  LEGACY_MCP_APP_DOCUMENT_MESSAGE,
+  MCP_APP_DOCUMENT_MESSAGE,
+  MCP_APP_DOCUMENT_TIMEOUT_MS,
+} from "@ahrena/shared/mcpApp";
 
 const MAX_UNCONFIRMED_MESSAGES = 256;
 
@@ -36,7 +40,9 @@ export function attachMcpAppDocumentLink(
     if (port === undefined) {
       const candidate = event.ports[0];
       if (
-        event.data?.t3 !== MCP_APP_DOCUMENT_MESSAGE ||
+        ![MCP_APP_DOCUMENT_MESSAGE, LEGACY_MCP_APP_DOCUMENT_MESSAGE].includes(
+          event.data?.ahrena ?? event.data?.t3,
+        ) ||
         event.data?.proof !== proof ||
         event.ports.length !== 1 ||
         candidate === undefined

@@ -28,6 +28,7 @@ import { chatMarkdownImageSource } from "@ahrena/shared/markdownHast";
 import { useAtomValue } from "@effect/atom-react";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
+  LEGACY_COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextClipboardHtml,
 } from "@ahrena/shared/composerContextClipboard";
 import {
@@ -811,7 +812,9 @@ function useChatMarkdownState(
     if (!payload) return;
     event.preventDefault();
     event.clipboardData.setData("text/plain", payload.text);
-    const fragment = event.clipboardData.getData(COMPOSER_CONTEXT_CLIPBOARD_MIME);
+    const fragment =
+      event.clipboardData.getData(COMPOSER_CONTEXT_CLIPBOARD_MIME) ||
+      event.clipboardData.getData(LEGACY_COMPOSER_CONTEXT_CLIPBOARD_MIME);
     event.clipboardData.setData(
       "text/html",
       fragment
