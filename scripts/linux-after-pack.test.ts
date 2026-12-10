@@ -5,7 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
-import { removeSharedWriteAccess } from "./linux-after-pack.ts";
+import { createLegacyExecutableAlias, removeSharedWriteAccess } from "./linux-after-pack.ts";
 
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("removeSharedWriteAccess", () => {
   it("removes group and other write access from the packed app only", async () => {
@@ -36,6 +36,23 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("removeSharedWr
       }
       const { mode: resourcesMode } = await NodeFSP.stat(NodePath.join(appOutDir, "resources"));
       expect(resourcesMode & 0o7777).toBe(0o755);
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("legacy executable alias", () => {
+  it("resolves the canonical executable and refuses to overwrite another file", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "ahrena-alias-"));
+    try {
+      await NodeFSP.writeFile(NodePath.join(root, "ahrena-code"), "canonical");
+      await createLegacyExecutableAlias(root);
+      expect(await NodeFSP.readFile(NodePath.join(root, "t3code"), "utf8")).toBe("canonical");
+      await NodeFSP.unlink(NodePath.join(root, "t3code"));
+      await NodeFSP.writeFile(NodePath.join(root, "t3code"), "existing");
+      await expect(createLegacyExecutableAlias(root)).rejects.toMatchObject({ code: "EEXIST" });
+      expect(await NodeFSP.readFile(NodePath.join(root, "t3code"), "utf8")).toBe("existing");
     } finally {
       await NodeFSP.rm(root, { recursive: true, force: true });
     }

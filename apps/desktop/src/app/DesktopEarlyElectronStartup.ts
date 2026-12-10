@@ -32,7 +32,7 @@ export interface EarlyLinuxElectronOptions {
 }
 
 export const resolveLinuxDesktopEntryName = (isDevelopment: boolean): string =>
-  isDevelopment ? "com.t3tools.AhrenaCode.Development.desktop" : "com.t3tools.AhrenaCode.desktop";
+  isDevelopment ? "technology.ahrena.code.Development.desktop" : "technology.ahrena.code.desktop";
 
 const trimNonEmpty = (value: string | undefined): string | null => {
   const trimmed = value?.trim();
