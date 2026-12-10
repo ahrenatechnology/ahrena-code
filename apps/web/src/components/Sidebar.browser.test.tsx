@@ -1090,9 +1090,18 @@ describe("Ahrena chat groups", () => {
     const previousSettings = getClientSettings();
     cleanup.defer(() => __setClientSettingsForTests(previousSettings));
     const proj = project("platform");
-    const idle = { ...threadShell(proj.id, 1), agentSelection: ATHENA_FRAMEWORK_AGENT };
+    const idle = {
+      ...threadShell(proj.id, 1),
+      title: "AWS architecture",
+      agentSelection: ATHENA_FRAMEWORK_AGENT,
+    };
     const waiting = { ...threadShell(proj.id, 2), hasPendingUserInput: true };
-    const ungrouped = threadShell(proj.id, 3);
+    const ungrouped = { ...threadShell(proj.id, 3), title: "AWS credentials" };
+    const pinned = {
+      ...threadShell(proj.id, 4),
+      title: "AWS rollout",
+      pinnedAt: "2026-12-10T00:00:00.000Z",
+    };
     __setClientSettingsForTests({
       ...BASE_CLIENT_SETTINGS,
       sidebarChatGroups: [
@@ -1108,7 +1117,7 @@ describe("Ahrena chat groups", () => {
       ],
     });
     vi.mocked(useProjects).mockReturnValue([proj]);
-    vi.mocked(useQuietThreadShells).mockReturnValue([idle, waiting, ungrouped]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([idle, waiting, ungrouped, pinned]);
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
     vi.mocked(useHandleNewThread).mockReturnValue({
       activeDraftThread: null,
@@ -1129,6 +1138,33 @@ describe("Ahrena chat groups", () => {
         .querySelector('[role="tablist"][aria-label="Thread status"]')
         ?.closest('[data-slot="scroll-area-viewport"]'),
     ).toBeNull();
+    const idleKey = scopedThreadKey(scopeThreadRef(idle.environmentId, idle.id));
+    const cardBefore = screen.container.querySelector(`[data-sidebar-row="${idleKey}"]`)!;
+    const classesBefore = cardBefore.className;
+    const titleBefore = screen.getByText(idle.title, { exact: true });
+    await expect.element(titleBefore).toBeVisible();
+    const search = screen.getByRole("combobox", { name: "Search threads" });
+    await search.fill("aws");
+    await expect.element(screen.getByText(idle.title, { exact: true })).toBeVisible();
+    const cardAfter = screen.container.querySelector(`[data-sidebar-row="${idleKey}"]`)!;
+    expect(cardAfter.className).toBe(classesBefore);
+    expect(cardAfter.getAttribute("data-testid")).toBe("sidebar-row-card");
+    expect(cardAfter.querySelector("mark")?.textContent).toBe("AWS");
+    expect(cardAfter.querySelector('[aria-label="Coordinating agent: Athena"]')).not.toBeNull();
+    await expect.element(screen.getByRole("button", { name: /Pinned/ }).first()).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: /Ungrouped/ }).first()).toBeVisible();
+    await expect.element(screen.getByText(waiting.title, { exact: true })).not.toBeInTheDocument();
+    await userEvent.keyboard("{ArrowDown}");
+    const searchInput = screen.container.querySelector<HTMLInputElement>(
+      '[aria-label="Search threads"]',
+    )!;
+    const activeResult = screen.container.querySelector(
+      `#${searchInput.getAttribute("aria-activedescendant")}`,
+    );
+    expect(activeResult?.getAttribute("data-testid")).toBe("sidebar-row-card");
+    expect(activeResult?.getAttribute("aria-selected")).toBe("true");
+    await search.fill("");
+    expect(screen.container.querySelector(`[data-sidebar-row="${idleKey}"] mark`)).toBeNull();
     await screen.getByRole("button", { name: "More status filters" }).click();
     await expect.element(page.getByRole("menuitemradio", { name: /Snoozed/ })).toBeVisible();
     await page.getByRole("menuitemradio", { name: /Idle/ }).click();

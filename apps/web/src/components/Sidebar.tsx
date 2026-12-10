@@ -1536,6 +1536,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return match ? [[key, match] as const] : [];
     }),
   );
+  const visibleChatOrganization =
+    isSearchingThreads && chatGroupsEnabled
+      ? groupChats(chatGroups, threadSearchResults, "all", chatGroupsNow).filter(
+          (entry) => entry.threads.length > 0,
+        )
+      : chatOrganization;
   const threadSearchResultKeys = threadSearchResults.map((thread) =>
     scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
   );
@@ -3670,7 +3676,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
-          {isSearchingThreads ? (
+          {isSearchingThreads && !chatGroupsEnabled ? (
             threadSearchResults.length > 0 ? (
               <DndContext
                 sensors={dndSensors}
@@ -3795,7 +3801,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               )}
             </div>
           ) : null}
-          {!isSearchingThreads ? (
+          {!isSearchingThreads || chatGroupsEnabled ? (
             <DndContext
               sensors={dndSensors}
               autoScroll={isContextDrag ? false : SIDEBAR_AUTO_SCROLL}
@@ -3805,12 +3811,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               onDragOver={handleThreadDragOver}
               onDragEnd={handleThreadDragEnd}
             >
-              <SortableContext items={sortableIds} strategy={sidebarSortingStrategy}>
+              <SortableContext
+                items={isSearchingThreads ? threadSearchResultKeys : sortableIds}
+                strategy={sidebarSortingStrategy}
+              >
                 <ul
-                  ref={attachTreeRef}
+                  ref={isSearchingThreads ? searchResultsListRef : attachTreeRef}
+                  id={isSearchingThreads ? "sidebar-thread-search-results" : undefined}
+                  aria-label={isSearchingThreads ? gt`Thread search results` : undefined}
                   // Presentation flattens VoiceOver's list interaction boundary while preserving descendant
                   // controls.
-                  role="presentation"
+                  role={isSearchingThreads ? "listbox" : "presentation"}
                   className={cn(
                     "relative flex flex-col gap-px",
                     sidebarListItems.length > 0 && "flex-1",
@@ -3846,7 +3857,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         <SortableThreadRow
                           key={threadKey}
                           sortableId={threadKey}
-                          contextDrag={isContextDrag}
+                          contextDrag={isSearchingThreads || isContextDrag}
                           sortableDisabled={
                             renamingThreadKey === threadKey ||
                             (!chatGroupsEnabled && !draggableThreadKeys.has(threadKey)) ||
@@ -3855,6 +3866,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           thread={thread}
                           variant={rowVariant}
                           organizationStatus={chatGroupsEnabled}
+                          search={
+                            isSearchingThreads
+                              ? {
+                                  query: threadSearchQuery,
+                                  resultId: threadSearchResultId(
+                                    threadSearchResultKeys.indexOf(threadKey),
+                                  ),
+                                  highlighted:
+                                    threadSearchResultKeys[activeSearchResultIndex] === threadKey,
+                                  scrollIntoView:
+                                    scrollActiveSearchResult &&
+                                    threadSearchResultKeys[activeSearchResultIndex] === threadKey,
+                                  onHighlight: () => {
+                                    setScrollActiveSearchResult(false);
+                                    setSearchHighlightKey(threadKey);
+                                  },
+                                  onSelect: () => selectThreadSearchResult(thread),
+                                }
+                              : undefined
+                          }
                           layout={rowLayout}
                           navigationParent={
                             folderRow ??
@@ -3955,8 +3986,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         onDraftContextMenu={handleDraftContextMenu}
                       />,
                     ];
-                    if (chatOrganization) {
-                      for (const entry of chatOrganization) {
+                    if (visibleChatOrganization) {
+                      if (isSearchingThreads) items.length = 0;
+                      for (const entry of visibleChatOrganization) {
                         const expanded = !entry.group.collapsed;
                         items.push(
                           <ChatGroupHeader
@@ -4000,12 +4032,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               ),
                             );
                       }
-                      if (chatOrganization.length === 0)
+                      if (visibleChatOrganization.length === 0)
                         items.push(
                           <li
                             key="empty-chat-filter"
                             className="list-none px-3 py-6 text-xs text-muted-foreground"
-                          >{gt`No threads match this status`}</li>,
+                          >
+                            {isSearchingThreads
+                              ? gt`No threads found`
+                              : gt`No threads match this status`}
+                          </li>,
                         );
                       return items;
                     }
@@ -4181,9 +4217,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     }
                     return items;
                   })()}
-                  {(chatGroupsEnabled
+                  {!isSearchingThreads &&
+                  (chatGroupsEnabled
                     ? chatStatusFilter === "all" || chatStatusFilter === "settled"
-                    : settledShelfExpanded) && hiddenSettledCount > 0 ? (
+                    : settledShelfExpanded) &&
+                  hiddenSettledCount > 0 ? (
                     <li className="list-none">
                       <button
                         type="button"

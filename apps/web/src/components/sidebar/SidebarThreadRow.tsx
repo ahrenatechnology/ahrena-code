@@ -135,7 +135,8 @@ import {
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { useThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
-import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
+import { findSearchTokenRanges } from "@t3tools/shared/paletteSearch";
+import { HighlightedSearchText, ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { preloadThreadPullRequestsPanel } from "../chat/rightPanelSurfacePreload";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -666,6 +667,16 @@ function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: 
 
 type SidebarThreadRowProps = {
   organizationStatus?: boolean;
+  search?:
+    | {
+        query: string;
+        resultId: string;
+        highlighted: boolean;
+        scrollIntoView: boolean;
+        onHighlight: () => void;
+        onSelect: () => void;
+      }
+    | undefined;
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
@@ -839,6 +850,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const leaseLiveStatus = leased && !props.preview;
   const { revealRef } = props;
   const rowRef = (row: HTMLElement | null) => {
+    if (row && props.search?.scrollIntoView) row.scrollIntoView({ block: "nearest" });
     const stopReveal = row === null ? undefined : revealRef?.(row, threadKey);
     const releaseLease = leaseRowRef(row);
     if (!stopReveal) return releaseLease;
@@ -1034,7 +1046,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // A preview's sample thread does not exist on the server, so hovering it fetches nothing.
   const intentPrefetch = props.preview ? NO_INTENT_PREFETCH : threadPrefetch;
   const handleClick = (event: ReactMouseEvent) => {
-    onThreadClick(event, threadRef);
+    if (props.search && !event.metaKey && !event.ctrlKey && !event.shiftKey)
+      props.search.onSelect();
+    else onThreadClick(event, threadRef);
   };
   const handleAcknowledgeWokeClick = (event: ReactMouseEvent) => {
     event.preventDefault();
@@ -1271,7 +1285,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
       dir={textDirection(thread.title)}
     >
-      {thread.title}
+      {props.search ? (
+        <HighlightedSearchText
+          text={thread.title}
+          ranges={findSearchTokenRanges(thread.title, props.search.query)}
+        />
+      ) : (
+        thread.title
+      )}
       {isRegeneratingTitle ? (
         <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
       ) : null}
@@ -2023,8 +2044,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         render={
           <div
             ref={rowRef}
-            role="button"
-            tabIndex={0}
+            role={props.search ? "option" : "button"}
+            id={props.search?.resultId}
+            aria-selected={props.search?.highlighted}
+            onMouseMove={props.search?.onHighlight}
+            tabIndex={props.search ? -1 : 0}
             data-sidebar-row={threadKey}
             data-sidebar-parent={props.navigationParent}
             aria-label={accessibility.label}
