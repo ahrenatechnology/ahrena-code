@@ -62,7 +62,7 @@ export function ChatStatusTabs(props: {
     <div
       role="tablist"
       aria-label={gt`Thread status`}
-      className="mx-2 mb-3 flex overflow-x-auto border-b border-sidebar-border"
+      className="mx-2 mb-3 flex overflow-x-auto border-b border-sidebar-border [&::-webkit-scrollbar]:h-1"
     >
       {keys.map((key, index) => {
         const Icon = icons[key];
