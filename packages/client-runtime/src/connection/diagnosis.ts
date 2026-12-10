@@ -28,7 +28,7 @@ export interface ConnectionDiagnosis {
   readonly hops: ReadonlyArray<ConnectionDiagnosisHop>;
   readonly steps: ReadonlyArray<string>;
   readonly facts: ReadonlyArray<readonly [label: string, value: string]>;
-  /** The troubleshooting guide section for this failure. Null for direct routes, except a pending Ahrena Code Connect sign-in. */
+  /** The troubleshooting guide section for this failure. Null for direct routes, except a pending Ahrena Connect sign-in. */
   readonly moreInfoUrl: string | null;
 }
 
@@ -107,7 +107,7 @@ function headline(
     case "offline":
       return resolve(msg("This device is offline"));
     case "session_pending":
-      return resolve(msg("This device is still loading its Ahrena Code Connect sign-in"));
+      return resolve(msg("This device is still loading its Ahrena Connect sign-in"));
     case "approval_pending":
       return resolve(msg`${{ host }} is waiting for someone to approve this device`);
     case "outdated":
@@ -115,13 +115,13 @@ function headline(
     case "clock_skew":
       return resolve(msg("This device's clock is off"));
     case "not_linked":
-      return resolve(msg`${{ host }} is not linked to your Ahrena Code Connect account`);
+      return resolve(msg`${{ host }} is not linked to your Ahrena Connect account`);
     case "relay_error":
-      return resolve(msg("Ahrena Code Connect returned an error"));
+      return resolve(msg("Ahrena Connect returned an error"));
     case "tunnel_pending":
       return resolve(msg`${{ host }}'s tunnel is still being set up`);
     case "tunnel_not_enabled":
-      return resolve(msg`Ahrena Code Connect is not turned on for ${{ host }}`);
+      return resolve(msg`Ahrena Connect is not turned on for ${{ host }}`);
     case "released":
     case "tunnel_down":
       return resolve(msg`${{ host }}'s tunnel is offline`);
@@ -146,15 +146,15 @@ function headline(
       return resolve(msg("This device could not prepare the connection"));
     case "relay":
       return failure?.reason === "authentication"
-        ? resolve(msg("Ahrena Code Connect did not accept this device's sign-in"))
-        : resolve(msg("This device can't reach Ahrena Code Connect"));
+        ? resolve(msg("Ahrena Connect did not accept this device's sign-in"))
+        : resolve(msg("This device can't reach Ahrena Connect"));
     case "tunnel":
       // The relay already reached the host when this device fails on its own.
       return failure?.reason === "network" ||
         failure?.reason === "transport" ||
         failure?.reason === "timeout"
         ? resolve(msg`This device can't reach ${{ host }}'s tunnel`)
-        : resolve(msg`Ahrena Code Connect could not reach ${{ host }}'s tunnel`);
+        : resolve(msg`Ahrena Connect could not reach ${{ host }}'s tunnel`);
     case "server":
       return failure?.reason === "authentication" || failure?.reason === "permission"
         ? resolve(msg`Ahrena Code on ${{ host }} did not accept this device`)
@@ -209,12 +209,10 @@ function steps(
       return [
         resolve(
           msg(
-            "Check that this device is signed in to the same Ahrena Code Connect account as the host.",
+            "Check that this device is signed in to the same Ahrena Connect account as the host.",
           ),
         ),
-        resolve(
-          msg`On ${{ host }}, open Settings > Sharing & access and turn Ahrena Code Connect on.`,
-        ),
+        resolve(msg`On ${{ host }}, open Settings > Sharing & access and turn Ahrena Connect on.`),
       ];
     case "tunnel_pending":
       return [resolve(msg("Wait a minute. Ahrena Code retries on its own.")), checkHost];
@@ -225,9 +223,7 @@ function steps(
       ];
     case "tunnel_not_enabled":
       return [
-        resolve(
-          msg`On ${{ host }}, open Settings > Sharing & access and turn Ahrena Code Connect on.`,
-        ),
+        resolve(msg`On ${{ host }}, open Settings > Sharing & access and turn Ahrena Connect on.`),
       ];
     case "released":
     case "tunnel_down":
@@ -259,12 +255,10 @@ function steps(
       ];
     case "relay":
       return failure?.reason === "authentication"
-        ? [resolve(msg("Sign out of Ahrena Code Connect and sign in again."))]
+        ? [resolve(msg("Sign out of Ahrena Connect and sign in again."))]
         : [
             resolve(msg("Check this device's internet connection.")),
-            resolve(
-              msg("A VPN, firewall, or ad blocker on this device can block Ahrena Code Connect."),
-            ),
+            resolve(msg("A VPN, firewall, or ad blocker on this device can block Ahrena Connect.")),
           ];
     case "tunnel":
       return failure?.reason === "network" ||
@@ -343,7 +337,7 @@ function helpSection(
   }
 }
 
-const T3_CONNECT_NAME = "Ahrena Code Connect";
+const AHRENA_CONNECT_NAME = "Ahrena Connect";
 
 const HOP_ORDER = {
   relay: ["device", "relay", "tunnel", "server"],
@@ -355,7 +349,7 @@ function hopLabel(hop: ConnectionHop, host: string, resolve: M): string {
     case "device":
       return resolve(msg("This device"));
     case "relay":
-      return T3_CONNECT_NAME;
+      return AHRENA_CONNECT_NAME;
     case "tunnel":
       return resolve(msg`${{ host }} tunnel`);
     case "server":
@@ -416,7 +410,7 @@ export function presentConnectionDiagnosis(
   );
   add(
     resolve(msg({ context: "diagnostics field label" })`Route`),
-    relayPath ? "Ahrena Code Connect" : resolve(msg({ context: "connection route" })`Direct`),
+    relayPath ? "Ahrena Connect" : resolve(msg({ context: "connection route" })`Direct`),
   );
   add(resolve(msg("App version")), input.clientVersion);
   add(resolve(msg("Host version")), input.serverVersion);

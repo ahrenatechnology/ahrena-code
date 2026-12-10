@@ -162,7 +162,7 @@ import {
   RevokeConnectDeviceDialog,
 } from "./RevokeConnectDeviceDialog";
 
-// Sessions Ahrena Code Connect minted for a device signed in to the linked account.
+// Sessions Ahrena Connect minted for a device signed in to the linked account.
 const CLOUD_CONNECT_SESSION_SUBJECT = "cloud-connect";
 const DEFAULT_TAILSCALE_SERVE_PORT = 443;
 const EMPTY_ADVERTISED_ENDPOINTS: ReadonlyArray<AdvertisedEndpoint> = [];
@@ -783,7 +783,7 @@ function ConnectionsSettingsContent({
     }
   };
 
-  // Removing a Ahrena Code Connect route preserves account registration; use a separate dialog pointing to
+  // Removing a Ahrena Connect route preserves account registration; use a separate dialog pointing to
   // deregistration.
   const [pendingAhrenaConnectRemoval, setPendingAhrenaConnectRemoval] =
     useState<EnvironmentPresentation | null>(null);
@@ -800,7 +800,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     if (confirmed === true) await removeSavedBackend(environment);
   };
 
-  // Ahrena Code Connect devices waiting for approval have their own list.
+  // Ahrena Connect devices waiting for approval have their own list.
   const visibleDesktopPairingLinks = desktopPairingLinks.filter(
     (pairingLink) => pairingLink.connectDeviceRequest === undefined,
   );
@@ -815,7 +815,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   const updateAccessSettings = useUpdateEnvironmentSettings(accessEnvironmentId);
   const [pendingConnectRevoke, setPendingConnectRevoke] =
     useState<ConnectDeviceRevokeRequest | null>(null);
-  // With approval off a revoked Ahrena Code Connect device signs straight back in, so offer to turn it
+  // With approval off a revoked Ahrena Connect device signs straight back in, so offer to turn it
   // on. Older servers have no such setting, and revoking there goes ahead as before.
   const connectApprovalOff =
     accessEnvironment?.serverConfig?.settings.requireConnectDeviceApproval === false;
@@ -1569,7 +1569,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 <AlertDialogDescription>
                   {pendingDesktopServerExposureMode === "network-accessible"
                     ? gt`Let your other devices connect to Ahrena Code over the network. Pair devices to give them access. Ahrena Code will restart.`
-                    : gt`Devices connected over your local network will disconnect. Existing tunnels, such as Ahrena Code Connect or Tailscale HTTPS, keep working. Ahrena Code will restart.`}
+                    : gt`Devices connected over your local network will disconnect. Existing tunnels, such as Ahrena Connect or Tailscale HTTPS, keep working. Ahrena Code will restart.`}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

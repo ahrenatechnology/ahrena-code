@@ -514,12 +514,9 @@ export const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     if (now < publishPausedUntilMs) return;
     publishPausedUntilMs = now + retryAfterSeconds * 1_000;
-    yield* Effect.logWarning(
-      "Ahrena Code Connect is rate limiting agent activity; pausing publishes",
-      {
-        retryAfterSeconds,
-      },
-    );
+    yield* Effect.logWarning("Ahrena Connect is rate limiting agent activity; pausing publishes", {
+      retryAfterSeconds,
+    });
     yield* Effect.sleep(retryAfterSeconds * 1_000).pipe(
       Effect.andThen(
         Effect.suspend(() => {
@@ -863,7 +860,7 @@ export const make = Effect.gen(function* () {
         ) {
           rejectedEnvironmentCredential = rejectedCredential;
           return Effect.logWarning(
-            "Ahrena Code Connect rejected this environment's link; agent activity publishing stops until it is linked again",
+            "Ahrena Connect rejected this environment's link; agent activity publishing stops until it is linked again",
           ).pipe(Effect.andThen(cancelPublishRetries));
         }
         if (Option.isSome(error) && isRelayPublishRateLimitedError(error.value)) {
@@ -1021,12 +1018,12 @@ export const make = Effect.gen(function* () {
       switch (startupState) {
         case "waiting-for-link":
           yield* Effect.logInfo(
-            "agent activity publishing standby; waiting for Ahrena Code Connect link reconciliation",
+            "agent activity publishing standby; waiting for Ahrena Connect link reconciliation",
           );
           break;
         case "disabled":
           yield* Effect.logInfo(
-            "agent activity publishing disabled by Ahrena Code Connect configuration",
+            "agent activity publishing disabled by Ahrena Connect configuration",
           );
           break;
         case "enabled":

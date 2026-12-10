@@ -29,9 +29,9 @@ import { relayEnvironmentDiscovery } from "./relay";
 import { connectPairingUrl as connectPairingUrlCommand } from "../connection/onboarding";
 
 const RELAY_REMOVAL_ACCOUNT_NOTE: Record<Discovery.RelayEnvironmentRegistration, string | Msg> = {
-  registered: msg`It stays on your ${{ connect: "Ahrena Connect" }} account and keeps its host space. Deregister it under ${{ account: "T3 Account" }} → ${{ connect: "Ahrena Connect" }} to free it.`,
+  registered: msg`It stays on your ${{ connect: "Ahrena Connect" }} account and keeps its host space. Deregister it under ${{ account: "Ahrena Account" }} → ${{ connect: "Ahrena Connect" }} to free it.`,
   unregistered: msg`It's no longer on your ${{ connect: "Ahrena Connect" }} account.`,
-  unknown: msg`This doesn't change your ${{ connect: "Ahrena Connect" }} account. To deregister it there, use ${{ account: "T3 Account" }} → ${{ connect: "Ahrena Connect" }}.`,
+  unknown: msg`This doesn't change your ${{ connect: "Ahrena Connect" }} account. To deregister it there, use ${{ account: "Ahrena Account" }} → ${{ connect: "Ahrena Connect" }}.`,
 };
 
 const connectionPairingUrlAtom = Atom.make("").pipe(
@@ -209,7 +209,7 @@ export function useRemoteConnections() {
         environmentId,
       );
       const openAccount = {
-        text: m(msg`Open ${{ account: "T3 Account" }}`),
+        text: m(msg`Open ${{ account: "Ahrena Account" }}`),
         onPress: () => navigation.navigate("SettingsAuth"),
       };
       const cancel = { text: m(msg("Cancel")), style: "cancel" } as const;

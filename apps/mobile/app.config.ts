@@ -242,7 +242,7 @@ const config: ExpoConfig = {
   name: variant.appName,
   slug: "ahrena-code",
   platforms: ["ios", "android"],
-  scheme: variant.scheme,
+  scheme: [variant.scheme.replace("t3code", "ahrena-code"), variant.scheme],
   version: brandEnvironmentValue(repoEnv, "AHRENA_CODE_MOBILE_VERSION") ?? "2.5.0",
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.

@@ -466,7 +466,7 @@ function ClerkRow(props: {
 
 let connectPage: ViewController | undefined;
 
-/** Opens apps/mobile's T3 Account sheet. The Ahrena Connect page's React root is made once and reused. */
+/** Opens apps/mobile's Ahrena Account sheet. The Ahrena Connect page's React root is made once and reused. */
 export function openAccount(): void {
   if (connectPage === undefined) {
     connectPage = new ViewController();

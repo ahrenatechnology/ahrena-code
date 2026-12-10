@@ -46,7 +46,7 @@ import { connectCommand, statusCommand, upCommand } from "./cli/up.ts";
 const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
 
 const connectPublicConfigMissingMessage =
-  "Ahrena Code Connect commands are unavailable: this build is missing Ahrena Code Connect public configuration.";
+  "Ahrena Connect commands are unavailable: this build is missing Ahrena Connect public configuration.";
 
 class ConnectPublicConfigMissingError extends CliError.UserError {
   override get message() {
@@ -57,9 +57,7 @@ class ConnectPublicConfigMissingError extends CliError.UserError {
 const connectUnavailableCommand = Command.make("connect", {
   command: Argument.String("command").pipe(Argument.variadic),
 }).pipe(
-  Command.withDescription(
-    "Ahrena Code Connect is unavailable in builds without public configuration.",
-  ),
+  Command.withDescription("Ahrena Connect is unavailable in builds without public configuration."),
   Command.unlisted,
   Command.withHandler(() =>
     Effect.fail(

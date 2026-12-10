@@ -36,7 +36,7 @@ export interface PeerCallLimits {
 
 /**
  * Calls a linked environment's Ahrena Code MCP tools as this environment's outside
- * agent. Each call carries the calling agent's limits in `T3-Mode-Limit`, so
+ * agent. Each call carries the calling agent's limits in `Ahrena-Mode-Limit`, so
  * the peer enforces the narrower of those and the link's own access.
  */
 export class PeerMcpClient extends Context.Service<

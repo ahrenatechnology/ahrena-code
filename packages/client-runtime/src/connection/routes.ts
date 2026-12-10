@@ -224,13 +224,13 @@ function routeAddressKey(route: ConnectionRoute): string | null {
   }
 }
 
-const T3_CONNECT_NAME = "Ahrena Code Connect";
+const AHRENA_CONNECT_NAME = "Ahrena Connect";
 
 /** @public */
 export function connectionRouteLabelText(route: ConnectionRoute, resolve: M = mFallback): string {
   switch (connectionRouteKind(route)) {
     case "relay":
-      return T3_CONNECT_NAME;
+      return AHRENA_CONNECT_NAME;
     case "loopback":
       return resolve(msg("This device"));
     case "lan":
@@ -486,7 +486,7 @@ export function isRelayLearnedRoute(route: ConnectionRoute): boolean {
 
 /**
  * A learned route borrows the credential of the route it was learned over, so
- * it cannot outlive that route: removing Ahrena Code Connect also removes routes learned
+ * it cannot outlive that route: removing Ahrena Connect also removes routes learned
  * through it, and removing a paired address removes routes that borrow its
  * token.
  */

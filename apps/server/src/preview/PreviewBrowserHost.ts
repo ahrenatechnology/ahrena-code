@@ -76,7 +76,7 @@ export class PreviewBrowserRootError extends Schema.TaggedError<PreviewBrowserRo
   {},
 ) {
   override get message(): string {
-    return "Ahrena Code server is running as root; Chrome's sandbox cannot start. Run Ahrena Code as a nonroot user. Otherwise set `T3CODE_SERVER_BROWSER_SANDBOX=0` in the Ahrena Code server's environment and restart the server; this disables Chrome's sandbox. Manual: `T3CODE_SERVER_BROWSER_SANDBOX=0 t3 serve`. Systemd: add `Environment=T3CODE_SERVER_BROWSER_SANDBOX=0` under `[Service]`, reload systemd, then restart the service. `ahrena browser setup` cannot fix root sandboxing.";
+    return "Ahrena Code server is running as root; Chrome's sandbox cannot start. Run Ahrena Code as a nonroot user. Otherwise set `AHRENA_CODE_SERVER_BROWSER_SANDBOX=0` in the Ahrena Code server's environment and restart the server; this disables Chrome's sandbox. Manual: `AHRENA_CODE_SERVER_BROWSER_SANDBOX=0 ahrena serve`. Systemd: add `Environment=AHRENA_CODE_SERVER_BROWSER_SANDBOX=0` under `[Service]`, reload systemd, then restart the service. `ahrena browser setup` cannot fix root sandboxing.";
   }
 }
 

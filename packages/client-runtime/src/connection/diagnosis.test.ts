@@ -62,7 +62,7 @@ describe("presentConnectionDiagnosis", () => {
     ]);
   });
 
-  it("stops at Ahrena Code Connect when this device cannot reach the relay", () => {
+  it("stops at Ahrena Connect when this device cannot reach the relay", () => {
     const failure = mapManagedRelayError(
       new ManagedRelayRequestFailedError({
         action: "connect relay environment",
@@ -70,9 +70,7 @@ describe("presentConnectionDiagnosis", () => {
         cause: new TypeError("Failed to fetch"),
       }),
     );
-    expect(diagnose(backoff(failure))?.headline).toBe(
-      "This device can't reach Ahrena Code Connect",
-    );
+    expect(diagnose(backoff(failure))?.headline).toBe("This device can't reach Ahrena Connect");
     expect(results(backoff(failure))).toEqual([
       "device:ok",
       "relay:failed",

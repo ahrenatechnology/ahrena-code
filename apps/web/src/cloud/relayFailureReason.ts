@@ -7,21 +7,20 @@ import { m } from "../i18n/messages";
 const isRequestFailed = Schema.is(ManagedRelay.ManagedRelayRequestFailedError);
 const isRequestTimeout = Schema.is(ManagedRelay.ManagedRelayRequestTimeoutError);
 
-/** One short line for an error toast saying why a Ahrena Code Connect request failed. */
+/** One short line for an error toast saying why a Ahrena Connect request failed. */
 export function relayFailureReason(cause: unknown): string | null {
   for (let current = cause, depth = 0; current instanceof Error && depth < 4; depth += 1) {
-    if (isRequestTimeout(current)) return m(msg("Ahrena Code Connect timed out. Try again."));
+    if (isRequestTimeout(current)) return m(msg("Ahrena Connect timed out. Try again."));
     if (isRequestFailed(current)) {
       if (current.transportFailed)
-        return m(msg("Could not reach Ahrena Code Connect. Check your network."));
+        return m(msg("Could not reach Ahrena Connect. Check your network."));
       if (current.relayError) {
         return current.relayError._tag === "RelayInternalError"
-          ? m(msg("Ahrena Code Connect is unavailable. Try again."))
+          ? m(msg("Ahrena Connect is unavailable. Try again."))
           : relayRequestFailureDetail(current);
       }
-      if (current.status === 504) return m(msg("Ahrena Code Connect timed out. Try again."));
-      if ((current.status ?? 0) >= 500)
-        return m(msg("Ahrena Code Connect is unavailable. Try again."));
+      if (current.status === 504) return m(msg("Ahrena Connect timed out. Try again."));
+      if ((current.status ?? 0) >= 500) return m(msg("Ahrena Connect is unavailable. Try again."));
       return relayRequestFailureDetail(current);
     }
     current = current.cause;

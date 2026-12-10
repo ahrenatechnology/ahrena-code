@@ -105,8 +105,8 @@ function AhrenaConnectEnvironmentRow(props: {
               </p>
               <p className="mt-4 max-w-xl text-xs leading-4.5 text-muted-foreground">
                 <T>
-                  Ahrena Code Connect access will be revoked, any managed tunnel will be removed,
-                  and a host space will become available. Local connections on your devices are not
+                  Ahrena Connect access will be revoked, any managed tunnel will be removed, and a
+                  host space will become available. Local connections on your devices are not
                   changed.
                 </T>
               </p>
@@ -165,7 +165,7 @@ function AhrenaConnectTunnelUsage() {
               {tunnelUpgradeCopy(usage.upgrade, m)}{" "}
               {usage.upgrade === "link" ? (
                 <InlineButton disabled={t3Chat.pending !== null} onClick={() => void t3Chat.link()}>
-                  {t3Chat.pending === "link" ? gt`Opening…` : gt`Link Ahrena Code Chat`}
+                  {t3Chat.pending === "link" ? gt`Opening…` : gt`Link T3 Chat`}
                 </InlineButton>
               ) : (
                 <a
@@ -174,7 +174,7 @@ function AhrenaConnectTunnelUsage() {
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  <T>Upgrade on Ahrena Code Chat</T>
+                  <T>Upgrade on T3 Chat</T>
                 </a>
               )}
             </>
@@ -230,7 +230,7 @@ export function AhrenaConnectUserProfilePage() {
       toastManager.add({
         type: "success",
         title: gt`Server deregistered`,
-        description: gt`Ahrena Code Connect access was revoked and a host space is now available.`,
+        description: gt`Ahrena Connect access was revoked and a host space is now available.`,
       });
       return;
     }
@@ -285,7 +285,7 @@ export function AhrenaConnectUserProfilePage() {
 
   return (
     <ClerkUserProfilePage
-      title="Ahrena Code Connect"
+      title="Ahrena Connect"
       description={gt`Environments registered to your account. Connections on this device are managed in Settings.`}
       action={
         <ClerkUserProfileRefreshButton
@@ -301,7 +301,7 @@ export function AhrenaConnectUserProfilePage() {
         {environmentsState.error ? (
           <div className="mb-4 border-t border-destructive/35 py-3 text-xs" role="alert">
             <p className="font-medium text-destructive-foreground">
-              <T>Could not load Ahrena Code Connect environments</T>
+              <T>Could not load Ahrena Connect environments</T>
             </p>
             <p className="mt-1 text-xs text-muted-foreground">{environmentsState.error}</p>
           </div>
@@ -334,7 +334,7 @@ export function AhrenaConnectUserProfilePage() {
               </EmptyMedia>
               <EmptyHeader>
                 <EmptyTitle>
-                  <T>No Ahrena Code Connect environments</T>
+                  <T>No Ahrena Connect environments</T>
                 </EmptyTitle>
                 <EmptyDescription>
                   <T>

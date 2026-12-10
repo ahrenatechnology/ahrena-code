@@ -76,7 +76,7 @@ const policies = (): ReadonlyArray<Policy> => [
   {
     id: "Clients",
     title: "Allowed clients",
-    help: "What may connect to Ahrena Code on this machine.\n\nWithout Remote, Ahrena Code only listens on this machine, does not create pairing links, signs out devices that paired earlier, and turns Ahrena Code Connect off. Check at least one client.\n\nDisabled or Not Configured: no restriction.",
+    help: "What may connect to Ahrena Code on this machine.\n\nWithout Remote, Ahrena Code only listens on this machine, does not create pairing links, signs out devices that paired earlier, and turns Ahrena Connect off. Check at least one client.\n\nDisabled or Not Configured: no restriction.",
     elements: [
       {
         kind: "checkbox",
@@ -103,8 +103,8 @@ const policies = (): ReadonlyArray<Policy> => [
   },
   {
     id: "Connect",
-    title: "Allow Ahrena Code Connect",
-    help: "Disabled turns Ahrena Code Connect off and unlinks this machine. Other remote access still follows Allowed clients.\n\nEnabled or Not Configured leaves Ahrena Code Connect available.",
+    title: "Allow Ahrena Connect",
+    help: "Disabled turns Ahrena Connect off and unlinks this machine. Other remote access still follows Allowed clients.\n\nEnabled or Not Configured leaves Ahrena Connect available.",
     toggle: "Connect",
   },
   {

@@ -1275,7 +1275,7 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
   if (isSignedIn && link === null && linkState.isPending) {
     return (
       <p className="text-sm text-muted-foreground">
-        <T>Checking Ahrena Code Connect…</T>
+        <T>Checking Ahrena Connect…</T>
       </p>
     );
   }
@@ -1283,9 +1283,9 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
     return (
       <>
         <p className="text-sm text-foreground">
-          <T>Could not check Ahrena Code Connect.</T>
+          <T>Could not check Ahrena Connect.</T>
         </p>
-        {settingsLink(gt`Check Ahrena Code Connect`)}
+        {settingsLink(gt`Check Ahrena Connect`)}
       </>
     );
   }
@@ -1300,9 +1300,7 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
   if (isSignedIn && shared && reachability === undefined) {
     return (
       <p className="text-sm text-foreground">
-        <T>
-          Ahrena Code Connect is on for this computer. Sign in to the app with the same account.
-        </T>
+        <T>Ahrena Connect is on for this computer. Sign in to the app with the same account.</T>
       </p>
     );
   }
@@ -1312,17 +1310,17 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
       <>
         <p className="text-sm text-foreground">
           {shared
-            ? gt`Ahrena Code Connect is on, but the app cannot reach this computer.`
+            ? gt`Ahrena Connect is on, but the app cannot reach this computer.`
             : gt`Signed in. Share this computer so the app can reach it.`}
         </p>
-        {settingsLink(shared ? gt`Check Ahrena Code Connect` : gt`Set up Ahrena Code Connect`)}
+        {settingsLink(shared ? gt`Check Ahrena Connect` : gt`Set up Ahrena Connect`)}
       </>
     );
   }
   return (
     <>
       <p className="text-sm text-foreground">
-        <T>Sign in to Ahrena Code Connect here, then in the app with the same account.</T>
+        <T>Sign in to Ahrena Connect here, then in the app with the same account.</T>
       </p>
       {loadFailed ? (
         <Button variant="outline" size="xs" onClick={retryClerkLoad}>
@@ -1330,7 +1328,7 @@ function PhoneConnectLink({ environmentId }: { readonly environmentId: Environme
         </Button>
       ) : (
         <Button variant="outline" size="xs" disabled={!isLoaded} onClick={openAuthPrompt}>
-          <T>Sign in to Ahrena Code Connect</T>
+          <T>Sign in to Ahrena Connect</T>
         </Button>
       )}
     </>
@@ -2156,11 +2154,11 @@ function CliPathSetup() {
         {setup.added ? (
           <T>
             Added to <Var>{setup.file}</Var>. Open a new terminal to use{" "}
-            <code className="font-mono">t3</code>.
+            <code className="font-mono">ahrena</code>.
           </T>
         ) : (
           <T>
-            Use <code className="font-mono">t3</code> from any terminal. Adds one line to{" "}
+            Use <code className="font-mono">ahrena</code> from any terminal. Adds one line to{" "}
             <Var>{setup.file}</Var>.
           </T>
         )}

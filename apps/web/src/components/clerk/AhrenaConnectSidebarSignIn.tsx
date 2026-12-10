@@ -5,7 +5,7 @@ import { LogInIcon, RotateCwIcon } from "lucide-react";
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
 import { retryClerkLoad, useClerkLoadFailed } from "./clerkLoadFailure";
-import { T3_CONNECT_ACCOUNT_PAGES } from "./AhrenaConnectAccountPages";
+import { AHRENA_CONNECT_ACCOUNT_PAGES } from "./AhrenaConnectAccountPages";
 import { useAhrenaConnectAuthPrompt } from "./useAhrenaConnectAuthPrompt";
 
 export function AhrenaConnectSidebarSignIn() {
@@ -36,7 +36,7 @@ function ConfiguredAhrenaConnectSidebarAvatar() {
         },
       }}
     >
-      {T3_CONNECT_ACCOUNT_PAGES.map((page) => (
+      {AHRENA_CONNECT_ACCOUNT_PAGES.map((page) => (
         <UserButton.UserProfilePage
           key={page.url}
           label={m(page.label)}
@@ -62,7 +62,7 @@ function ConfiguredAhrenaConnectSidebarSignIn() {
           <SidebarMenuButton onClick={retryClerkLoad}>
             <RotateCwIcon />
             <span>
-              <T>Retry Ahrena Code Connect</T>
+              <T>Retry Ahrena Connect</T>
             </span>
           </SidebarMenuButton>
         </SidebarMenuItem>
@@ -77,7 +77,7 @@ function ConfiguredAhrenaConnectSidebarSignIn() {
         <SidebarMenuButton onClick={openAuthPrompt}>
           <LogInIcon />
           <span>
-            <T>Sign in to Ahrena Code Connect</T>
+            <T>Sign in to Ahrena Connect</T>
           </span>
         </SidebarMenuButton>
       </SidebarMenuItem>

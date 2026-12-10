@@ -65,7 +65,7 @@ No. Ahrena Code focuses on frontier coding agents.
 
 No. Code and prompts go directly from your machine to your chosen provider. With Ahrena Connect, traffic travels over a Cloudflare tunnel (`cloudflared` on your machine); Ahrena's relay coordinates the link without proxying your HTTP/WebSocket sessions.
 
-Ahrena Code sends basic product usage events (provider, model, token totals—no prompts or file contents). Disable with `T3CODE_TELEMETRY_ENABLED=false` or `DO_NOT_TRACK=1`. See [Product usage data](./telemetry.md).
+Ahrena Code sends basic product usage events (provider, model, token totals—no prompts or file contents). Disable with `AHRENA_CODE_TELEMETRY_ENABLED=false` or `DO_NOT_TRACK=1`. See [Product usage data](./telemetry.md).
 
 ## Worktrees are eating my disk. How do I clean them up?
 

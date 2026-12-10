@@ -34,7 +34,7 @@
     ["organization"],
     " não permite conexões de outros dispositivos."
   ],
-  "0c9277346c37bc7c": ["A política de ", ["organization"], " não permite o Ahrena Code Connect."],
+  "26ee57220ff220a5": ["A política de ", ["organization"], " não permite o Ahrena Connect."],
   "ce3cd163937e0408": ["A política de ", ["organization"], " não permite tarefas de webhook."],
   "dd55ffa14363ed2b": [
     "A política de ",
@@ -2653,9 +2653,9 @@
   "01072a167f10eb08": "Compactando…",
   "cd7b04b6cf312a8e": "Compactado automaticamente antes de o cache expirar",
   "29996e99c60908c9": "Contexto compactado antes do envio",
-  "725d9d92c3921368": "Vincule este ambiente ao Ahrena Code Connect para ter uma URL pública.",
-  "484f4a120ac26d98": "Só este computador pode acessar este endereço. Vincule o Ahrena Code Connect para ter uma URL pública.",
-  "75b94e2973d8d473": "Funciona onde o endereço deste ambiente for acessível, por exemplo pelo Tailscale ou pelo seu próprio proxy. Vincule o Ahrena Code Connect para ter uma URL pública.",
+  "072623f5378b5740": "Vincule este ambiente ao Ahrena Connect para ter uma URL pública.",
+  "f4644c9ca8dbe758": "Só este computador pode acessar este endereço. Vincule o Ahrena Connect para ter uma URL pública.",
+  "bfcc9c597a637f68": "Funciona onde o endereço deste ambiente for acessível, por exemplo pelo Tailscale ou pelo seu próprio proxy. Vincule o Ahrena Connect para ter uma URL pública.",
   "50bf2c8a1914d74d": "Não está mais registrado neste servidor",
   "ff740b9a85183f7a": "Executa como parte de outros workflows",
   "3a22d6e521b377c5": "Iniciado manualmente",
@@ -2693,7 +2693,7 @@
   ],
   "f2364cf2e915fb11": "Não foi possível criar a prova de autorização do websocket.",
   "fa218ed09d743bea": "Seu login na nuvem mudou. Entre novamente para autorizar o ambiente.",
-  "a1db4c0cf24df250": "Aguardando o login do Ahrena Code Connect carregar.",
+  "fcec5299df355e7e": "Aguardando o login do Ahrena Connect carregar.",
   "84d2e00915e85ac4": "Não foi possível criar a prova de autorização do ambiente.",
   "bb92b468263bf828": "Não foi possível carregar a chave de autorização do ambiente.",
   "10a08bee0ec77b65": "Tempo esgotado ao renovar a credencial do ambiente.",
@@ -2708,14 +2708,14 @@
     " para se conectar."
   ],
   "061db4286660c980": "Este dispositivo está offline",
-  "89f164c9e7a85689": "Este dispositivo ainda está carregando o login do Ahrena Code Connect",
+  "3e15db7a9b1ef26c": "Este dispositivo ainda está carregando o login do Ahrena Connect",
   "bc1e9f13486ec3a5": [["host"], " está aguardando alguém aprovar este dispositivo"],
   "b6904143e95c58f0": [["host"], " usa uma versão antiga do Ahrena Code"],
   "1264a8595d7f54c0": "O relógio deste dispositivo está errado",
-  "56c9856139d86555": [["host"], " não está vinculado à sua conta do Ahrena Code Connect"],
-  "d223bbff5525a748": "O Ahrena Code Connect retornou um erro",
+  "f55ccea6555f9347": [["host"], " não está vinculado à sua conta do Ahrena Connect"],
+  "418c4a8613c18b5e": "O Ahrena Connect retornou um erro",
   "9cb566bb725d2984": ["O túnel de ", ["host"], " ainda está sendo configurado"],
-  "013bc9828758e51b": ["O Ahrena Code Connect não está ativado em ", ["host"]],
+  "0026322d2aa7814a": ["O Ahrena Connect não está ativado em ", ["host"]],
   "ec84381209552a7a": ["O túnel de ", ["host"], " está offline"],
   "db1beb430879aea3": ["O túnel funciona, mas o Ahrena Code em ", ["host"], " não respondeu"],
   "5c846d9a9f41a203": ["O Ahrena Code em ", ["host"], " enviou uma resposta inesperada"],
@@ -2724,10 +2724,10 @@
   "89afd6fd3f7e1da0": ["O túnel de ", ["host"], " recusou a conexão"],
   "b55a208cde6310e5": [["host"], " não respondeu a tempo"],
   "0e7c41f9168ff3d4": "Este dispositivo não conseguiu preparar a conexão",
-  "e2900927951e59e9": "O Ahrena Code Connect não aceitou o login deste dispositivo",
-  "4755fb1b6b18b4cc": "Este dispositivo não consegue acessar o Ahrena Code Connect",
+  "fb5c4242cee5eb72": "O Ahrena Connect não aceitou o login deste dispositivo",
+  "001f1b8405c95894": "Este dispositivo não consegue acessar o Ahrena Connect",
   "8f820ec6dbabefd2": ["Este dispositivo não consegue acessar o túnel de ", ["host"]],
-  "bbaa0c0d4a006c8c": ["O Ahrena Code Connect não conseguiu acessar o túnel de ", ["host"]],
+  "576bbb208b57fd87": ["O Ahrena Connect não conseguiu acessar o túnel de ", ["host"]],
   "e42bcefcf071dfbd": ["O Ahrena Code em ", ["host"], " não aceitou este dispositivo"],
   "636c49b78418edbf": ["O Ahrena Code em ", ["host"], " não respondeu"],
   "ab715b9e4dd4874c": [
@@ -2763,11 +2763,11 @@
     ["host"],
     " e tente novamente."
   ],
-  "4cb9c9a2d9af4074": "Verifique se este dispositivo está conectado à mesma conta do Ahrena Code Connect que o host.",
-  "62f5931353e2d47c": [
+  "767bcdcf15eba2e7": "Verifique se este dispositivo está conectado à mesma conta do Ahrena Connect que o host.",
+  "a7395b626aae49e3": [
     "Em ",
     ["host"],
-    ", abra Configurações > Compartilhamento e acesso e ative o Ahrena Code Connect."
+    ", abra Configurações > Compartilhamento e acesso e ative o Ahrena Connect."
   ],
   "f08425385463f7e3": "Aguarde um minuto. O Ahrena Code tenta novamente sozinho.",
   "129248e656939b0b": "Aguarde alguns minutos. O Ahrena Code tenta novamente sozinho.",
@@ -2786,9 +2786,9 @@
     ["host"],
     " deste dispositivo e adicione-o novamente."
   ],
-  "872e49d062ee5d24": "Saia do Ahrena Code Connect e entre novamente.",
+  "b939637f12a35257": "Saia do Ahrena Connect e entre novamente.",
   "e074b845dd506894": "Verifique a conexão com a internet deste dispositivo.",
-  "9fd3776f0ea33cd6": "Uma VPN, um firewall ou um bloqueador de anúncios neste dispositivo pode bloquear o Ahrena Code Connect.",
+  "5a87e6b31956a4f8": "Uma VPN, um firewall ou um bloqueador de anúncios neste dispositivo pode bloquear o Ahrena Connect.",
   "78e71c35396e1200": "Uma VPN, um firewall ou um filtro de DNS neste dispositivo pode bloquear o túnel.",
   "1a91e028fcc66d25": "Tente outra rede ou adicione uma rota direta, como um endereço do Tailscale.",
   "a13e24621d73dee1": [
@@ -2924,7 +2924,7 @@
   "4f334daae8d6f5fd": "Este navegador não consegue receber o stream WebRTC do dispositivo.",
   "f1b60a28c714227b": "Este navegador não consegue decodificar o stream do Android (WebCodecs indisponível).",
   "65dacd78e64ee408": "Este navegador não consegue decodificar o stream deste dispositivo (WebCodecs indisponível).",
-  "88a1a4010bf6d826": "Seu DNS ou firewall pode estar bloqueando o Ahrena Code Connect. Tente outra rede, como outro Wi-Fi ou dados móveis.",
+  "4e6e4d2cee87b672": "Seu DNS ou firewall pode estar bloqueando o Ahrena Connect. Tente outra rede, como outro Wi-Fi ou dados móveis.",
   "6fe2a1d2cdd2b639": "Ele pode estar sobrecarregado, em repouso ou fora da rede.",
   "94bf1f38fc8b649e": [["host"], " não confirmou a mensagem em 60 segundos."],
   "43f8b64a91308514": "URL do Git",
@@ -2961,9 +2961,9 @@
   "c0f95819f7b40c4a": "O relay rejeitou a solicitação autenticada.",
   "d97bd3895f42af39": "O relay rejeitou uma prova de vínculo de ambiente expirada.",
   "ef1c3cc4ca798ef0": ["O relay rejeitou a prova de vínculo do ambiente (", ["reason"], ")."],
-  "084dc6f6d61943fe": "O relay não tem vínculo ativo para este ambiente. Se ele foi removido do Ahrena Code Connect, vincule-o novamente naquela máquina.",
-  "4cd0ddc4795a4cec": "O túnel do Ahrena Code Connect do ambiente ainda está sendo configurado.",
-  "5a5e0d341eebd707": "Este ambiente está vinculado apenas para publicar a atividade dos agentes, então não aceita conexões. Naquele computador, abra Configurações > Compartilhamento e acesso e ative o Ahrena Code Connect.",
+  "cd1ec1dc64c73dd0": "O relay não tem vínculo ativo para este ambiente. Se ele foi removido do Ahrena Connect, vincule-o novamente naquela máquina.",
+  "fe2a30b4ea40636a": "O túnel do Ahrena Connect do ambiente ainda está sendo configurado.",
+  "31403d159b3520e3": "Este ambiente está vinculado apenas para publicar a atividade dos agentes, então não aceita conexões. Naquele computador, abra Configurações > Compartilhamento e acesso e ative o Ahrena Connect.",
   "0185144978496216": ["O relay rejeitou a solicitação de conexão do ambiente (", ["reason"], ")."],
   "7862e9408c2e2094": "O relay rejeitou a solicitação de conexão do ambiente.",
   "a7ae4d73f8f95762": ["O relay não conseguiu acessar o endpoint do ambiente (", ["reason"], ")."],
@@ -2981,10 +2981,10 @@
     ["reason"],
     ")."
   ],
-  "c5500bb0d52761a1": [
+  "4728b27f91d42397": [
     "O relay recusou o vínculo: esta conta já atingiu o máximo de ",
     ["maxTunnels"],
-    " túneis gerenciados. Desvincule um ambiente ou vincule uma conta paga do Ahrena Code Chat nas configurações da sua conta do Ahrena Code Connect na web ou no desktop. O Pro aumenta o limite padrão para ",
+    " túneis gerenciados. Desvincule um ambiente ou vincule uma conta paga do T3 Chat nas configurações da sua conta do Ahrena Connect na web ou no desktop. O Pro aumenta o limite padrão para ",
     ["pro"],
     " e o Premier para ",
     ["premier"],
@@ -3010,7 +3010,7 @@
   "95690dfe04bff138": ["O relay encontrou um erro interno (", ["reason"], ")."],
   "451052f59781a678": "O relay atingiu o tempo limite antes de concluir a solicitação (HTTP 504). Tente novamente em alguns minutos. Se continuar falhando, copie o ID de rastreamento ao relatar o problema.",
   "cd1b7f7fe4209f60": ["O relay retornou um HTTP ", ["status"], " inesperado."],
-  "72e9bd02fada52b3": "Ficou offline por um tempo, então o túnel do Ahrena Code Connect foi removido. Inicie o Ahrena Code naquele computador e atualize-o para a versão mais recente para reconectar.",
+  "6ca54128543b4f44": "Ficou offline por um tempo, então o túnel do Ahrena Connect foi removido. Inicie o Ahrena Code naquele computador e atualize-o para a versão mais recente para reconectar.",
   "2047a3b7ca77f365": "Não foi possível carregar a chave de prova DPoP do relay.",
   "9516251633488486": "A troca do token de acesso DPoP do relay atingiu o tempo limite.",
   "1860144bdea16f13": "A listagem de ambientes do relay atingiu o tempo limite.",
@@ -3024,9 +3024,9 @@
   "fb761922741fe1c4": "O cancelamento do registro de dispositivo móvel no relay atingiu o tempo limite.",
   "3f2f592f75954336": "O registro de Live Activity no relay atingiu o tempo limite.",
   "0cf612f686bb2491": "O snapshot de atividade dos agentes do relay atingiu o tempo limite.",
-  "850aebfc5bbdb005": "A consulta do vínculo com o Ahrena Code Chat no relay atingiu o tempo limite.",
-  "f7def431badd8c44": "A solicitação de vínculo com o Ahrena Code Chat no relay atingiu o tempo limite.",
-  "78c05308dedbdacd": "A desvinculação do Ahrena Code Chat no relay atingiu o tempo limite.",
+  "aac81e62cf8cd19b": "A consulta do vínculo com o T3 Chat no relay atingiu o tempo limite.",
+  "fd16edb8e14be650": "A solicitação de vínculo com o T3 Chat no relay atingiu o tempo limite.",
+  "3757a7e7e6614061": "A desvinculação do T3 Chat no relay atingiu o tempo limite.",
   "ee5ae0984a30bebf": "O carregamento das solicitações de máquinas expirou.",
   "d9496b9763a7f3b3": "A adição da máquina expirou.",
   "54466884913fc9fd": "A rejeição da máquina expirou.",
@@ -3055,12 +3055,12 @@
   "ec24a20f52d9a3a9": "Não foi possível registrar a Live Activity no relay:",
   "3b970dd08cd01ad7": "Não foi possível ler o snapshot de atividade dos agentes do relay.",
   "07e22f29bc10acdc": "Não foi possível ler o snapshot de atividade dos agentes do relay:",
-  "76ea2116ac54e5a9": "Não foi possível ler a conta vinculada do Ahrena Code Chat.",
-  "e3fe65328a29bdeb": "Não foi possível ler a conta vinculada do Ahrena Code Chat:",
-  "57f171ab0036f515": "Não foi possível iniciar a vinculação com o Ahrena Code Chat.",
-  "9c520e5f9db44e57": "Não foi possível iniciar a vinculação com o Ahrena Code Chat:",
-  "350cd14350f9aca5": "Não foi possível desvincular a conta do Ahrena Code Chat.",
-  "7180c301cf32bb9a": "Não foi possível desvincular a conta do Ahrena Code Chat:",
+  "63e5559bcec057a3": "Não foi possível ler a conta vinculada do T3 Chat.",
+  "023665709a4a8cce": "Não foi possível ler a conta vinculada do T3 Chat:",
+  "95d4efeeb910db27": "Não foi possível iniciar a vinculação com o T3 Chat.",
+  "2a84feba2a5a0f50": "Não foi possível iniciar a vinculação com o T3 Chat:",
+  "2574c185a04794cc": "Não foi possível desvincular a conta do T3 Chat.",
+  "9aede2e3f482a399": "Não foi possível desvincular a conta do T3 Chat:",
   "3fee85a44fb6e14e": "Não foi possível carregar as solicitações de máquinas.",
   "56aab9a5adf8bd92": "Não foi possível carregar as solicitações de máquinas:",
   "64d07c90396d11ae": "Não foi possível adicionar a máquina.",
@@ -3070,15 +3070,15 @@
   "732a89aba392f0e2": "O relay concedeu escopos inesperados ao token de acesso DPoP.",
   "5f452876d6f22e93": "Não foi possível criar a prova DPoP do token do relay.",
   "5ccb5d6ac62fb4c4": "Não foi possível criar a prova DPoP da solicitação ao relay.",
-  "644e3cf8b98d0f51": "Não foi possível obter o token de sessão do Ahrena Code Connect.",
-  "fa7a5e9dba7ee5e2": "Tempo esgotado ao obter o token de sessão do Ahrena Code Connect.",
-  "63d67b14bc8a9c6d": "O token de sessão do Ahrena Code Connect não está disponível.",
-  "874d2814e81deb79": "Entre no Ahrena Code Connect antes de cancelar o registro de um ambiente.",
-  "ec9d84b2bbb65251": "Entre no Ahrena Code Connect antes de vincular o Ahrena Code Chat.",
-  "c9c1ccdde856cfdf": "Entre no Ahrena Code Connect antes de desvincular o Ahrena Code Chat.",
-  "9ac28f4bc474b17b": "Entre no Ahrena Code Connect antes de adicionar ou rejeitar uma máquina.",
-  "6ade811c41880732": "Entre no Ahrena Code Connect antes de carregar os dados do relay.",
-  "c6c273ed4b0f9ec3": "Não foi possível carregar os dados do Ahrena Code Connect.",
+  "01788198d0e25b7a": "Não foi possível obter o token de sessão do Ahrena Connect.",
+  "1fd514dc88661aee": "Tempo esgotado ao obter o token de sessão do Ahrena Connect.",
+  "5d7e3a9e8ed585a5": "O token de sessão do Ahrena Connect não está disponível.",
+  "15f32ff108d4e356": "Entre no Ahrena Connect antes de cancelar o registro de um ambiente.",
+  "04ed3e8d01f24b42": "Entre no Ahrena Connect antes de vincular o T3 Chat.",
+  "ee5fab73e9c5ef92": "Entre no Ahrena Connect antes de desvincular o T3 Chat.",
+  "f99ed5bb8b2389b3": "Entre no Ahrena Connect antes de adicionar ou rejeitar uma máquina.",
+  "6f56d4e478b78488": "Entre no Ahrena Connect antes de carregar os dados do relay.",
+  "59e524eb2cf0af0a": "Não foi possível carregar os dados do Ahrena Connect.",
   "3d04fa76db44a4c8": ["Esta conexão exige ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " não está conectado."],
   "0521142bfed308ba": [
@@ -3133,7 +3133,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["'", ["name"], "' excede o limite de anexo de ", ["size"], "."],
-  "c99e88ad83aed43c": "Não foi possível acessar esse ambiente pelo Ahrena Code Connect com esta conta.",
+  "3d510e319c3a026e": "Não foi possível acessar esse ambiente pelo Ahrena Connect com esta conta.",
   "2cab5cc58b8bf952": "As versões das ferramentas de dispositivo não foram verificadas.",
   "faf9a54c3da0cfa0": "Hub de dispositivos",
   "dd60f32ec278b01d": "Ferramentas do agente",
@@ -3432,20 +3432,20 @@
   "bc5b3e98befaf0e5": ["O ambiente ", ["environmentId"], " está offline."],
   "a73d2c3ed489108b": ["O ambiente ", ["environmentId"], " está bloqueado."],
   "c1600e511e771dce": ["O ambiente ", ["environmentId"], " não está conectado."],
-  "90164b8a5bf68c9f": [
-    "Não foi possível confirmar que o servidor voltou em t3@",
+  "27e3d4e1b4579c3e": [
+    "Não foi possível confirmar que o servidor voltou em ahrena-code@",
     ["version"],
     ". Reconecte para verificar o resultado da atualização."
   ],
-  "0c081aa150cccda2": [
-    "A atualização t3@",
+  "e8470ebc3ab994fc": [
+    "A atualização ahrena-code@",
     ["version"],
     " terminou antes de o servidor aceitar a reinicialização."
   ],
   "a21dc78925a16ea3": "O app para desktop voltou sem instalar a atualização preparada.",
-  "a39fc2719a7760d6": ["A atualização t3@", ["version"], " foi aplicada."],
-  "94a4108f41bb9fa7": ["A atualização t3@", ["version"], " foi revertida."],
-  "b0e78051d0f50f7d": ["A atualização t3@", ["version"], " falhou."],
+  "a20f7ea7b7456902": ["A atualização ahrena-code@", ["version"], " foi aplicada."],
+  "4e5dbea6bdad4274": ["A atualização ahrena-code@", ["version"], " foi revertida."],
+  "f5f6dbeb94e70acf": ["A atualização ahrena-code@", ["version"], " falhou."],
   "271334d88b8554f9": "Falha ao atualizar o servidor.",
   "65a0c52354e19a48": [
     "Esta build ",
@@ -5830,9 +5830,9 @@
   "db5c97ba37b447fc": "Ver relay",
   "ab1791be94df42b5": "Inspecionar a conectividade do relay gerenciado.",
   "c4753af3e09f2b90": "Gerenciar relay",
-  "89809cbb60f34cd3": "Atualize as preferências do relay ou desvincule o Ahrena Code Connect.",
+  "efd7b575a484e187": "Atualize as preferências do relay ou desvincule o Ahrena Connect.",
   "131302c65dab486f": "Configurar relay (admin)",
-  "6a031ef36f316988": "Configure ou substitua o Ahrena Code Connect, incluindo o emissor confiável de credenciais de pareamento.",
+  "1683e7c69a377a1e": "Configure ou substitua o Ahrena Connect, incluindo o emissor confiável de credenciais de pareamento.",
   "b71c623f6b725126": "Conecte-se a este ambiente para ver as permissões desta sessão.",
   "e15223b5e89cdd51": "Este ambiente não aceitou sua sessão. Reconecte para tentar novamente.",
   "599f8a0035749616": "Não foi possível verificar suas permissões. Tentando novamente automaticamente.",
@@ -6286,7 +6286,7 @@
     ["port"],
     " roda em outra máquina, e o encaminhamento de portas não está disponível para ela agora."
   ],
-  "c6b5eeaef13da492": "Não foi possível ler o estado do vínculo com o Ahrena Code Connect.",
+  "0cf8fbd8ea13f314": "Não foi possível ler o estado do vínculo com o Ahrena Connect.",
   "1bd3d2043eeca3bf": "Não foi possível abrir o armazenamento da chave DPoP.",
   "2921b05cd53a6a10": "Não foi possível ler a chave DPoP.",
   "5794512fbf5eb6cb": "Não foi possível gravar a chave DPoP.",
@@ -6320,8 +6320,8 @@
     "Não foi possível ler o estado do vínculo do ambiente com a nuvem: ",
     ["detail"]
   ],
-  "6afc3dd044aaa181": "Não foi possível verificar o Ahrena Code Connect.",
-  "a02cfc7e06c2c498": ["Não foi possível verificar o Ahrena Code Connect: ", ["detail"]],
+  "87eb71f46c627cb9": "Não foi possível verificar o Ahrena Connect.",
+  "d00b125aad978aab": ["Não foi possível verificar o Ahrena Connect: ", ["detail"]],
   "b2c710b504122c28": "Não foi possível atualizar as preferências de nuvem do ambiente.",
   "8a14edbbeff4ced8": [
     "Não foi possível atualizar as preferências de nuvem do ambiente: ",
@@ -6329,26 +6329,26 @@
   ],
   "fdbd1c065b321168": "Não foi possível desvincular o ambiente da nuvem.",
   "c95c7a4b64686703": ["Não foi possível desvincular o ambiente da nuvem: ", ["detail"]],
-  "17daf557f4fde701": "Desconectado localmente, mas o Ahrena Code Connect não confirmou a remoção deste ambiente",
+  "94108cc855c1cd7c": "Desconectado localmente, mas o Ahrena Connect não confirmou a remoção deste ambiente",
   "49976d69bc531856": [["name"], " não está configurado."],
   "8644905e6409f91f": [["url"], " falhou"],
   "f8df23da823ee450": "Não foi possível obter a prova de vínculo do ambiente.",
   "0bb9f236205a2fd7": ["Não foi possível obter a prova de vínculo do ambiente: ", ["detail"]],
   "e2899c8054fbb173": "Não foi possível configurar o acesso do ambiente ao relay.",
   "c378c8beacc25fb8": ["Não foi possível configurar o acesso do ambiente ao relay: ", ["detail"]],
-  "1e30a6a35673d4f5": "O Ahrena Code Connect atingiu o tempo limite. Tente novamente.",
-  "a569a044fccad1ad": "Não foi possível acessar o Ahrena Code Connect. Verifique sua rede.",
-  "bbc1c05bba0cb37f": "O Ahrena Code Connect não está disponível. Tente novamente.",
-  "2d5c6af5aa3415a5": "Não foi possível atualizar o acesso ao Ahrena Code Connect.",
+  "4dcce2edb1419b37": "O Ahrena Connect atingiu o tempo limite. Tente novamente.",
+  "5f5abde7d24fd879": "Não foi possível acessar o Ahrena Connect. Verifique sua rede.",
+  "61fab883b128da4a": "O Ahrena Connect não está disponível. Tente novamente.",
+  "bb01e3ac71b0485c": "Não foi possível atualizar o acesso ao Ahrena Connect.",
   "385a9f8ad88f5675": [["message"], " ID de rastreamento: ", ["traceId"]],
-  "8e0ea11a4df42b98": "Não foi possível atualizar o Ahrena Code Connect",
+  "177a0bb27a71504b": "Não foi possível atualizar o Ahrena Connect",
   "2ca15ba9ec14d00b": "Copiar ID de rastreamento",
   "a5f88f29cfa6eec8": "Escolha um ambiente primeiro.",
-  "e6c83c040356d2f6": "Esta conexão precisa de permissão para ver e gerenciar as configurações do Ahrena Code Connect.",
-  "5f0eb7e63f406398": "Aguarde até que as configurações atuais do Ahrena Code Connect possam ser lidas.",
-  "f15bb81af0fa49de": "Desconectado aqui, mas o Ahrena Code Connect ainda o lista. Remova-o em Conta.",
-  "43794b8f7af3ace5": "Entre no Ahrena Code Connect antes de ativar isto.",
-  "19866cd964e6224a": "Esta conexão precisa da permissão para configurar o relay antes de configurar o Ahrena Code Connect.",
+  "49b778cfce39b094": "Esta conexão precisa de permissão para ver e gerenciar as configurações do Ahrena Connect.",
+  "671ef752f901f99d": "Aguarde até que as configurações atuais do Ahrena Connect possam ser lidas.",
+  "1870db806ad40b65": "Desconectado aqui, mas o Ahrena Connect ainda o lista. Remova-o em Conta.",
+  "fe792866ef979b01": "Entre no Ahrena Connect antes de ativar isto.",
+  "1c3a5c2fa0848c4a": "Esta conexão precisa da permissão para configurar o relay antes de configurar o Ahrena Connect.",
   "4dab407e4b5bb516": "Escolha uma pasta na outra máquina.",
   "36ece9a6a959f73c": "Não foi possível iniciar o clone.",
   "26ae99e654c28a70": "Esta máquina",
@@ -7361,19 +7361,19 @@
   "bc8ab792af1d656f": "Execute no seu computador:",
   "0ba14e4e920cfa00": "Ou baixe o app para desktop",
   "0e79b7a6508a6286": "Depois",
-  "363b9991fa23d36b": [
+  "9d0c144cb9edd781": [
     "Pule a instalação se você já tem o ",
     {
       "t": "code",
       "i": 1,
-      "c": "t3"
+      "c": "ahrena"
     },
     ". Se o",
     " ",
     {
       "t": "code",
       "i": 2,
-      "c": "t3"
+      "c": "ahrena"
     },
     " não for encontrado após a instalação, adicione ao seu PATH a pasta indicada pelo instalador."
   ],
@@ -7810,7 +7810,7 @@
   "ec8df24926ead85a": ["Falha ao atualizar ", ["serverLabel"]],
   "29a18fcd5f9d57b0": [["serverLabel"], " atualizado"],
   "4b827101f8a6eebf": ["App para desktop reaberto na versão ", ["version"], "."],
-  "a3bb3a0a88263cca": ["Reconectado em t3@", ["version"], "."],
+  "7e0e0b1bbd082b7a": ["Reconectado em ahrena-code@", ["version"], "."],
   "90d7f42565532a9d": "A API da área de transferência não está disponível ao copiar o comando de atualização.",
   "a44c52a5872e5f6a": "Falha ao copiar o comando de atualização para a área de transferência.",
   "d301890d58e8e79d": "A API da área de transferência não está disponível ao copiar o comando de reinicialização.",
@@ -7823,19 +7823,19 @@
   "4b615738deb70c94": "Atualizar tudo",
   "fcd997c4fbc229c5": "Comando de atualização copiado",
   "8b21f11b7c0996f8": "Comando de reinício copiado",
-  "9aebed060b7e8b35": [
+  "7741919cf54e6c07": [
     "Execute `",
     ["command"],
     "` em ",
     ["serverLabel"],
-    " e reinicie o t3 com as opções de sempre."
+    " e reinicie o ahrena com as opções de sempre."
   ],
-  "966bdcf0e0beaf09": [
-    "Pare o t3 em ",
+  "3fc9618b2d0ecc7e": [
+    "Pare o ahrena em ",
     ["serverLabel"],
     " e reinicie com `",
     ["command"],
-    "` usando o mesmo subcomando e as mesmas opções. Isso não atualiza um comando t3 instalado."
+    "` usando o mesmo subcomando e as mesmas opções. Isso não atualiza um comando ahrena instalado."
   ],
   "bb3c0629dd10fa7b": "Não foi possível copiar o comando de atualização",
   "091d48a77373fa1a": [
@@ -8709,8 +8709,8 @@
     ["appVersion"],
     " e tente novamente."
   ],
-  "d6a97ce5d705f271": "Entre no Ahrena Code Connect para conectar este ambiente.",
-  "fe3a375665631ac7": "A sessão do Ahrena Code Connect não está disponível.",
+  "35ffe80f776e4f38": "Entre no Ahrena Connect para conectar este ambiente.",
+  "9c7d1aad6f955afc": "A sessão do Ahrena Connect não está disponível.",
   "584160a2f4e6cbc8": ["Não foi possível carregar a credencial principal do desktop: ", ["cause"]],
   "a35015b99f6767d7": "Ambientes SSH só estão disponíveis no app para desktop.",
   "56bf3393b6277ba5": ["Não foi possível desconectar o ambiente SSH: ", ["cause"]],
@@ -9190,8 +9190,8 @@
   "1b97c33e42a717f1": "O ambiente do rascunho não está disponível para limpar a transcrição.",
   "1db011556ef33d67": "A transcrição original foi adicionada.",
   "6efe47ed9a984825": "Falha ao limpar a transcrição",
-  "148bdf408bc16284": "O comando t3 não está disponível.",
-  "1fd1fd941607f813": "Falha ao carregar o estado do comando t3.",
+  "ec9708ae5658bbb5": "O comando ahrena não está disponível.",
+  "d8ed9a405b05e73b": "Falha ao carregar o estado do comando t3.",
   "9b0bc9933df21dd0": "O acesso à rede do desktop não está disponível.",
   "cd762e21e23327b2": "Falha ao carregar o estado de exposição do servidor do desktop.",
   "fdc822182cb2f080": "Falha ao carregar os endpoints anunciados do desktop.",
@@ -9236,12 +9236,12 @@
   "47ab21883dc618d5": "Abra esta página em uma janela própria",
   "9da717fbc5b08a6d": "Para sua segurança, logins de agentes não podem ser aprovados dentro de outro site.",
   "292e4d639a9c548c": "Não foi possível carregar o login",
-  "efabec5de9159402": "O login do Ahrena Code Connect não carregou. Verifique sua conexão e tente novamente.",
+  "366bca4071671734": "O login do Ahrena Connect não carregou. Verifique sua conexão e tente novamente.",
   "8083855caa76e0e9": "Login do agente",
-  "a411c32cef431ab0": "Conectando ao Ahrena Code Connect",
+  "bc8d0895bbb9b512": "Conectando ao Ahrena Connect",
   "c676da8becd21c5a": "Um momento enquanto sua conta carrega.",
   "d6c43dfe20214413": "Entre para aprovar",
-  "9dc8795f4e0380b0": "Entre no Ahrena Code Connect com a conta à qual este ambiente está vinculado.",
+  "fd457b1a406f4cd8": "Entre no Ahrena Connect com a conta à qual este ambiente está vinculado.",
   "f1002e7e5d33605c": "Usar um código de login",
   "5913b58cf86d9b58": "Usar outra conta",
   "cbb0ab0547a749c5": "Somente leitura",
@@ -9328,13 +9328,13 @@
   ],
   "c54cc9c75db9dc58": "Aprove apenas um login que você acabou de iniciar.",
   "e9f4b93c4ec30453": "Código de login",
-  "28fad312f5200822": [
+  "890bfb40f38b08f6": [
     "Obtenha um em Usar o Ahrena Code em outro app (MCP), Configurações → Compartilhamento ou com",
     " ",
     {
       "t": "code",
       "i": 1,
-      "c": "t3 auth pairing create"
+      "c": "ahrena auth pairing create"
     },
     " nesta máquina."
   ],
@@ -11758,8 +11758,8 @@
   "9c6f5ea8d239c0b5": "O fork foi criado, mas os dados da thread não chegaram a este cliente. Reconecte e tente abri-la pela barra lateral.",
   "073385b60f0e5c2c": "Os limites de uso não estão disponíveis para este provedor",
   "5f22769ea6e0ca23": "Clientes móveis",
-  "8176149c480f2901": "Tentar o Ahrena Code Connect novamente",
-  "bbb18e2c5cd2c2d6": "Entrar no Ahrena Code Connect",
+  "2a586bf8bc132439": "Tentar o Ahrena Connect novamente",
+  "835e8b975ad13f3d": "Entrar no Ahrena Connect",
   "e6c774f715d65012": "Data do vínculo indisponível",
   "94faa9bf76c95da8": ["Vinculado em ", ["date"]],
   "d72c13c30407b66f": "Túnel gerenciado",
@@ -11768,9 +11768,9 @@
   "531e92cd18322177": "Cancelando o registro…",
   "69ab232e17f6e4b2": "Cancelar registro",
   "e544353b2d8a5979": "Abrindo…",
-  "ea1b3548499cc6db": "Vincular Ahrena Code Chat",
+  "7a4db055ee56bc24": "Vincular T3 Chat",
   "5edb5dd2581f34f0": "Registro do servidor cancelado",
-  "5e88926b6b2aca43": "O acesso ao Ahrena Code Connect foi revogado e um espaço de host está disponível agora.",
+  "e6d9585ccaf732f2": "O acesso ao Ahrena Connect foi revogado e um espaço de host está disponível agora.",
   "899d14ca4313cbfc": "Não foi possível cancelar o registro do servidor.",
   "c99e8d1021a90ea8": "Não foi possível cancelar o registro do servidor",
   "e8205a3b0f0edb04": "Ambientes registrados na sua conta. As conexões deste dispositivo são gerenciadas nas Configurações.",
@@ -11784,7 +11784,7 @@
     },
     "” será removido desta conta."
   ],
-  "d5762a5695ccb161": "O acesso ao Ahrena Code Connect será revogado, os túneis gerenciados serão removidos e um espaço de host ficará disponível. As conexões locais nos seus dispositivos não mudam.",
+  "07c01b20857161b9": "O acesso ao Ahrena Connect será revogado, os túneis gerenciados serão removidos e um espaço de host ficará disponível. As conexões locais nos seus dispositivos não mudam.",
   "ac298836b1483a1a": [
     "Confirme no",
     " ",
@@ -11795,10 +11795,10 @@
     },
     " e selecione Atualizar."
   ],
-  "746218ef6310e724": "Fazer upgrade no Ahrena Code Chat",
-  "f4edcf581cec94b2": "Não foi possível carregar os ambientes do Ahrena Code Connect",
+  "7364ee75aca1673d": "Fazer upgrade no T3 Chat",
+  "f8ac6b4c306c82be": "Não foi possível carregar os ambientes do Ahrena Connect",
   "6e9c36110fff2893": "Carregando ambientes…",
-  "8fd42b8f30e51613": "Nenhum ambiente do Ahrena Code Connect",
+  "caa8051f12cc1b62": "Nenhum ambiente do Ahrena Connect",
   "b3b8897bd3f8412a": "Link an environment from its local Settings to make it available through Ahrena Code Connect.",
   "4640f697bfdc6447": "aprovações",
   "cba84391fe8c5d31": "pedidos de resposta",
@@ -11816,11 +11816,11 @@
   "acde508d4b005bc8": "Carregando clientes móveis",
   "e3fdf96d0915cc82": "Dispositivos móveis que recebem notificações dos seus ambientes.",
   "fe4e834cd36123fe": "Nenhum cliente móvel",
-  "4134b80aee0e8fcf": "Instale o Ahrena Code no seu celular e entre no Ahrena Code Connect para receber notificações push e Live Activities.",
+  "ce6a30c926534695": "Instale o Ahrena Code no seu celular e entre no Ahrena Connect para receber notificações push e Live Activities.",
   "de111af2fe5653a6": "Não foi possível carregar os clientes móveis",
-  "d581e32fc83c4b8f": "Configurações do Ahrena Code Connect",
-  "ab1cc513dc62e86a": "Ele não está mais na sua conta do Ahrena Code Connect.",
-  "3d2c3f1a71520398": "Configurações do Ahrena Code Connect",
+  "1dbf4560cd894965": "Configurações do Ahrena Connect",
+  "8a7336b50e87f45e": "Ele não está mais na sua conta do Ahrena Connect.",
+  "d14e0d30b1e24cea": "Configurações do Ahrena Connect",
   "9bcc27e193d36027": [
     "Remover ",
     {
@@ -11830,16 +11830,17 @@
     " deste dispositivo?"
   ],
   "e4881cc289fa945c": "Isso esquece o pareamento, as credenciais e as threads em cache dele aqui.",
-  "59be6c05b308f14b": [
-    "It stays on your Ahrena Code Connect account and keeps its host space. Deregister it in ",
+  "dc00f84756093231": [
+    "It stays on your Ahrena Connect account and keeps its host space. Deregister it in",
+    " ",
     {
       "i": 1,
       "v": "v"
     },
     " to free it."
   ],
-  "966eb5c531911d4e": [
-    "Isso não altera sua conta do Ahrena Code Connect. Para cancelar o registro lá, use",
+  "dc583f10c52dc5d4": [
+    "Isso não altera sua conta do Ahrena Connect. Para cancelar o registro lá, use",
     " ",
     {
       "i": 1,
@@ -11849,17 +11850,16 @@
   ],
   "3bd17825c03a079e": "Remover deste dispositivo",
   "73cb3f323755bc04": [
-    "Link a paid T3 Chat account for more Ahrena Connect tunnels: up to ",
+    "Vincule uma conta paga do T3 Chat para ter mais túneis do Ahrena Connect: até ",
     ["pro"],
-    " with Pro, ",
+    " com o Pro e ",
     ["premier"],
-    " with Premier."
+    " com o Premier."
   ],
   "b585750ca136f35d": "Não vinculado",
   "9a17753b519411c1": "Você confirma o vínculo no t3.chat.",
   "1cfb37b6d2f91c9e": "Desvinculando…",
   "924e0352121dc0b3": "Desvincular",
-  "7a4db055ee56bc24": "Link T3 Chat",
   "047c980f665d118c": [
     "Premier · até ",
     {
@@ -11869,20 +11869,20 @@
     " túneis"
   ],
   "4b8588ed7561704f": [
-    "Pro · up to ",
+    "Pro · até ",
     {
       "i": 1,
       "v": "v"
     },
-    " tunnels.",
+    " túneis.",
     " ",
     {
       "t": "a",
       "i": 2,
-      "c": "Upgrade on T3 Chat"
+      "c": "Faça upgrade no T3 Chat"
     },
     " ",
-    "to Premier for ",
+    "para o Premier e tenha ",
     {
       "i": 3,
       "v": "v"
@@ -11893,26 +11893,26 @@
     {
       "t": "a",
       "i": 1,
-      "c": "Upgrade on T3 Chat"
+      "c": "Faça upgrade no T3 Chat"
     },
     " ",
-    "for more tunnels"
+    "para ter mais túneis"
   ],
-  "c62b030942233a2e": "Could not load T3 Chat link",
-  "30c03c17d2f4992b": "This Ahrena Connect server does not support T3 Chat linking.",
+  "c62b030942233a2e": "Não foi possível carregar o vínculo com o T3 Chat",
+  "30c03c17d2f4992b": "Este servidor do Ahrena Connect não permite vincular o T3 Chat.",
   "48beca36dbecf6fa": "Não foi possível iniciar o vínculo",
-  "715e57afedb6478f": "Não foi possível desvincular o Ahrena Code Chat",
-  "649ae23e72c67602": "Rota do Ahrena Code Connect adicionada",
+  "242daa80a976a113": "Não foi possível desvincular o T3 Chat",
+  "b28b44ae1d546f42": "Rota do Ahrena Connect adicionada",
   "3012aa4f77a3c1cb": "Ambiente adicionado",
-  "68b4e71b37f8da2b": [
+  "227bc6f0a42c5313": [
     ["environment"],
-    " usa o Ahrena Code Connect como alternativa quando as outras rotas estão inacessíveis."
+    " usa o Ahrena Connect como alternativa quando as outras rotas estão inacessíveis."
   ],
-  "2896c7523fd92db0": ["Conectando a ", ["environment"], " pelo Ahrena Code Connect."],
-  "8f658a1ea86a6f7f": "Não foi possível conectar o ambiente do Ahrena Code Connect.",
+  "89688cae215f899e": ["Conectando a ", ["environment"], " pelo Ahrena Connect."],
+  "b95279dd0fdfc429": "Não foi possível conectar o ambiente do Ahrena Connect.",
   "2b8428279389cdb2": "Não foi possível conectar o ambiente",
   "a96f5ab812199261": "Parece que você está offline.",
-  "d11aa8ba5455996c": "Salvo sem o Ahrena Code Connect",
+  "ba211b0bf7640325": "Salvo sem o Ahrena Connect",
   "3f8d665962f5a2a4": "Não adicionado",
   "129078f5268de503": "Relay online",
   "05ef30f104d234b1": "Relay offline",
@@ -11930,21 +11930,21 @@
   "c0cee12ec0cb6880": "Falta o pedido de autorização no link. Execute `ahrena connect` de novo no terminal e abra a URL recém-exibida.",
   "07f8d431b51259fc": "Autorização pelo navegador",
   "4875506ed308b0d1": "Conectando seu terminal",
-  "138f1a24d42f2a06": "Redirecionando para autorizar o Ahrena Code Connect no seu CLI…",
-  "bd1bc16e7f81b2d8": "Entre para continuar autorizando o Ahrena Code Connect no seu CLI.",
+  "f40ca3cf09d2a950": "Redirecionando para autorizar o Ahrena Connect no seu CLI…",
+  "f2e765f413d450bb": "Entre para continuar autorizando o Ahrena Connect no seu CLI.",
   "b3a5fbbe45a4bf16": "Publicar",
   "08f25beb431e8577": "Conectar dispositivos",
-  "9ae7b2d3e2c3ded5": "Ahrena Code Connect ativado",
-  "bdc29cdba6a44e43": "Este ambiente está disponível para seus outros dispositivos pelo Ahrena Code Connect.",
+  "0218e9b3e4e50175": "Ahrena Connect ativado",
+  "2a36501408de8d75": "Este ambiente está disponível para seus outros dispositivos pelo Ahrena Connect.",
   "383fb443fa6bb964": "Este ambiente publica a atividade dos agentes nos seus clientes móveis.",
-  "2436000268add172": "Configurar o Ahrena Code Connect",
+  "e5a69fd70992ad16": "Configurar o Ahrena Connect",
   "087be4f220cd9c0d": "Ativando…",
   "f60a8d6d329437a6": "Publicar este ambiente",
-  "2f7d51e128207eb5": "Disponibiliza este ambiente para seus outros dispositivos pelo Ahrena Code Connect.",
+  "03e8c1616bfac87d": "Disponibiliza este ambiente para seus outros dispositivos pelo Ahrena Connect.",
   "33a5b339776a29de": "Publicar atividade dos agentes",
   "61b9f342dda10bd9": "Envia a atividade deste ambiente aos seus clientes móveis para notificações push e Live Activities.",
   "597e777d938cc3f1": "Exigir aprovação para novos dispositivos",
-  "d5e975525d6a09e9": "Dispositivos que entram na sua conta do Ahrena Code Connect aguardam até que alguém já conectado aqui os aprove.",
+  "b975547fd49523a6": "Dispositivos que entram na sua conta do Ahrena Connect aguardam até que alguém já conectado aqui os aprove.",
   "830c0d59f168e295": "Conecte seus dispositivos em rede. Publique este ambiente e conecte os demais, tudo em um só lugar.",
   "caaf2ca5395728f5": "Não mostrar novamente",
   "fb4516dffeebe159": "Pronta",
@@ -11997,8 +11997,8 @@
   "cc1b93a186ef9ecd": "Validando o executável",
   "3d8d39f959fa89d0": "Ativando a instalação",
   "3b60fb128c3c1e17": "Instalar o cliente do relay?",
-  "c48cb300945194c9": "O Ahrena Code está preparando este ambiente para acesso seguro pelo Ahrena Code Connect.",
-  "a7a6e75dcb2fdde7": "O Ahrena Code precisa do cliente do relay para disponibilizar este ambiente pelo Ahrena Code Connect.",
+  "183552c8dee5dae9": "O Ahrena Code está preparando este ambiente para acesso seguro pelo Ahrena Connect.",
+  "58bd9a0def5ff5eb": "O Ahrena Code precisa do cliente do relay para disponibilizar este ambiente pelo Ahrena Connect.",
   "6ea64dac7a097177": [["step"], " de ", ["total"]],
   "8ad71d41ce8a808e": "Progresso da instalação do cliente do relay",
   "5819523483142f6b": "Mantenha o Ahrena Code aberto enquanto o cliente do relay é instalado.",
@@ -12013,31 +12013,31 @@
     " localmente."
   ],
   "f042fc0f38af7e57": "Baixar e instalar",
-  "a3313b82fd1b7fbb": [
-    "Vincule o Ahrena Code Chat Pro para ter até ",
+  "07aba5247a9f1d38": [
+    "Vincule o T3 Chat Pro para ter até ",
     ["pro"],
     " túneis ou o Premier para ter até ",
     ["premier"],
     "."
   ],
-  "79749c9a5a8ef366": [
-    "Faça upgrade para o Ahrena Code Chat Pro para ter até ",
+  "7904c3b668421c07": [
+    "Faça upgrade para o T3 Chat Pro para ter até ",
     ["pro"],
     " túneis ou para o Premier para ter até ",
     ["premier"],
     "."
   ],
-  "f28522639da6373c": [
-    "Faça upgrade para o Ahrena Code Chat Premier para ter até ",
+  "7fec460e56c58317": [
+    "Faça upgrade para o T3 Chat Premier para ter até ",
     ["premier"],
     " túneis."
   ],
   "72ed38b42795f9db": [["used"], " de ", ["limit"], " túneis em uso"],
-  "6406de2bdc72ed38": "Túneis do Ahrena Code Connect em uso",
-  "bedfb34cb1946f03": "Mude para o Tailscale ou ganhe mais túneis vinculando sua assinatura do Ahrena Code Chat (desculpe!)",
-  "0dd0dafb1d75a6e3": "Mude para o Tailscale ou ganhe mais túneis fazendo upgrade da sua assinatura do Ahrena Code Chat (desculpe!)",
+  "b7fd4ee77dd0077d": "Túneis do Ahrena Connect em uso",
+  "be7772d0ebb06b2d": "Mude para o Tailscale ou ganhe mais túneis vinculando sua assinatura do T3 Chat (desculpe!)",
+  "a774184c3c531c9b": "Mude para o Tailscale ou ganhe mais túneis fazendo upgrade da sua assinatura do T3 Chat (desculpe!)",
   "a9a310f1ecb28055": "Mude para o Tailscale ou cancele o registro de um ambiente que você não usa mais (desculpe!)",
-  "a19ec225ceb6a957": "Vincular Ahrena Code Chat",
+  "2e8204f5adb9ab51": "Vincular T3 Chat",
   "15d0b952ce2b6cf7": "Gerenciar túneis",
   "2851d4a61427a90d": "Seus túneis acabaram (eles custam dinheiro para nós).",
   "923433741e1c10a2": "Conectado",
@@ -12979,7 +12979,7 @@
   "e97ae06dbdd1bb66": "Acesso",
   "11940688ec3a7047": "Conectar",
   "f5ccb1b5c018dcf4": "Conecte-se a um ambiente primeiro.",
-  "89f9277ebf4552a9": "O Ahrena Code Connect não está disponível nesta versão.",
+  "7db2b5a8cbc6efa8": "O Ahrena Connect não está disponível nesta versão.",
   "3086b6040d9dca6a": "O que o app pode fazer?",
   "b3ef59c48894e675": ["O que ", ["app"], " pode fazer?"],
   "d3be0244005cb3ff": "Executa comandos e edita arquivos sem perguntar",
@@ -12989,16 +12989,16 @@
     "."
   ],
   "cf4ca2ac7999d102": ["Este dispositivo não pode conceder isso em ", ["environment"], "."],
-  "e5dbba5de0ca79e3": ["O Ahrena Code Connect de ", ["environment"], " está offline"],
-  "ae4f1b019e9973ce": ["Não é possível verificar o Ahrena Code Connect em ", ["environment"]],
-  "38c6dc4f4c582d90": "Entrar no Ahrena Code Connect",
+  "3cc06b0189cd20e0": ["O Ahrena Connect de ", ["environment"], " está offline"],
+  "5a4bb3a925233901": ["Não é possível verificar o Ahrena Connect em ", ["environment"]],
+  "769299b63c021557": "Entrar no Ahrena Connect",
   "4f22714726648d59": [
     "Apps como Poke e Claude rodam na nuvem. Eles precisam de um endereço público para acessar ",
     ["environment"],
     "."
   ],
-  "456dae23fd73af39": [
-    "O Ahrena Code Connect dá esse endereço a ",
+  "f28f867029db0372": [
+    "O Ahrena Connect dá esse endereço a ",
     ["environment"],
     ". Cada app ainda precisa da sua aprovação."
   ],
@@ -13006,7 +13006,7 @@
   "873f3750a258dc01": ["Atualize o Ahrena Code em ", ["environment"]],
   "77270e69fabec88c": ["Este dispositivo precisa da permissão Ver relay em ", ["environment"], "."],
   "a9698336bd4db2c3": ["Correção: ", ["fix"]],
-  "e9dab7c43c25a545": ["Ativar o Ahrena Code Connect em ", ["environment"]],
+  "684e47ec90d18eea": ["Ativar o Ahrena Connect em ", ["environment"]],
   "764176096fdf8d5b": [
     ["environment"],
     " ganha um endereço https público, sem configurar o roteador."
@@ -13014,11 +13014,11 @@
   "8997cba2abc2b94f": "Só os apps que você aprovar podem usá-lo. Você pode desativá-lo nas Configurações.",
   "e0ba31a8b02bd1a8": "Ativar",
   "92fb7ae87f357ba8": "Gerenciar túneis",
-  "3674236bcc354e86": "Quando o app abrir a página de login, escolha o que ele pode fazer e aprove com sua conta do Ahrena Code Connect.",
-  "d98e201088a1211d": [
+  "507fdfb0a3fde1d8": "Quando o app abrir a página de login, escolha o que ele pode fazer e aprove com sua conta do Ahrena Connect.",
+  "209c9d188a7bd69b": [
     "Quando ",
     ["app"],
-    " abrir a página de login, escolha o que ele pode fazer e aprove com sua conta do Ahrena Code Connect."
+    " abrir a página de login, escolha o que ele pode fazer e aprove com sua conta do Ahrena Connect."
   ],
   "c9891dc3d7c338f5": "URL",
   "1f2cb8dd96ddd135": "Mensagem",
@@ -13043,8 +13043,8 @@
   "a25aa3b0fd78e5ae": ["Copiar ", ["label"]],
   "af036929f69c9eca": ["Vinculado: ", ["environments"]],
   "9ec433045537acfc": "Verificar novamente",
-  "9440641025ee4b2c": "Verificando o Ahrena Code Connect…",
-  "1e2b7d0463b349d2": "Sua conta do Ahrena Code Connect está sem túneis.",
+  "6805359c74e5ae58": "Verificando o Ahrena Connect…",
+  "4e07e7025c69d296": "Sua conta do Ahrena Connect está sem túneis.",
   "9737c6ee3a7930db": [
     "Reinicie o Ahrena Code em ",
     {
@@ -13095,7 +13095,7 @@
   "aad799ddb3be5d22": "URL copiada",
   "066001599b487d19": ["Copiar mensagem e abrir ", ["app"]],
   "f4b1dbf0f214c2f8": "Mensagem copiada",
-  "9e9be34d1e7b96ec": "Não foi possível acessar o Ahrena Code Connect.",
+  "31ce170dd05e0853": "Não foi possível acessar o Ahrena Connect.",
   "78a3e2dfa09aa9e0": "Esta mídia não está disponível. Tente reabrir a pré-visualização.",
   "8d312dd412580772": "Reconecte-se a este ambiente e tente novamente.",
   "8a46b319e4725444": "Não é possível copiar a imagem. Use uma conexão segura no navegador ou salve a imagem.",
@@ -13294,8 +13294,8 @@
   "7f07dbeb56cf7789": ["Não foi possível verificar os projetos novamente. ", ["error"]],
   "37594e7aadec2c39": "Celular",
   "3a0419ee5dec1878": "App do Ahrena Code para iPhone e Android",
-  "f03f925fa13bc444": "Verificar o Ahrena Code Connect",
-  "856d10b301073ffc": "O Ahrena Code Connect está ativado, mas o app não consegue acessar este computador.",
+  "300f20c9a2f7dde8": "Verificar o Ahrena Connect",
+  "af20a8cf22b059d5": "O Ahrena Connect está ativado, mas o app não consegue acessar este computador.",
   "2a87380f9cfca8b4": "Conectado. Compartilhe este computador para que o app consiga acessá-lo.",
   "cbd74fb932556cd7": "Revise o comando e pressione Enter para executá-lo.",
   "e0d076c5eb27f9e9": "Não foi possível abrir o terminal de configuração.",
@@ -13403,10 +13403,10 @@
   ],
   "88bfef9db1af6f88": "Use o Ahrena Code no seu celular",
   "37c66042ce1906da": "Escaneie com o celular para baixar o app.",
-  "6de5fc618d7799e2": "Não foi possível verificar o Ahrena Code Connect.",
+  "787521dc426f3a8f": "Não foi possível verificar o Ahrena Connect.",
   "7b10d40dd15938e5": "Seu celular consegue acessar este computador. Entre no app com a mesma conta.",
-  "76b8174e45dfc5a3": "O Ahrena Code Connect está ativado neste computador. Entre no app com a mesma conta.",
-  "a01aa7497a83eb86": "Entre no Ahrena Code Connect aqui e depois no app com a mesma conta.",
+  "5383c8a0d3afcd74": "O Ahrena Connect está ativado neste computador. Entre no app com a mesma conta.",
+  "c82adfea44d45db3": "Entre no Ahrena Connect aqui e depois no app com a mesma conta.",
   "fc05a3512bf05489": "Verificando…",
   "8ea6b18a95b11d41": [
     "Execute",
@@ -13423,7 +13423,7 @@
     "neste terminal."
   ],
   "9d9b9624c7bd95df": "Outras pastas",
-  "cf0f6af764c149e2": [
+  "4f44150a41e42130": [
     "Adicionado a ",
     {
       "i": 1,
@@ -13434,16 +13434,16 @@
     {
       "t": "code",
       "i": 2,
-      "c": "t3"
+      "c": "ahrena"
     },
     "."
   ],
-  "aa11fcec9c893353": [
+  "afdc2c74b7351750": [
     "Use ",
     {
       "t": "code",
       "i": 1,
-      "c": "t3"
+      "c": "ahrena"
     },
     " em qualquer terminal. Adiciona uma linha a",
     " ",
@@ -15808,8 +15808,8 @@
   "b9ef8b708adba03c": "Usa a configuração SSH local, o agent e túneis para o backend.",
   "e147ee6a5a38e6cd": "Host",
   "5e11277c0af743da": "Cole uma URL de pareamento completa aqui para preencher os dois campos automaticamente.",
-  "81bbc719a4148671": "Esta máquina está na sua conta do Ahrena Code Connect. Use-a como rota alternativa.",
-  "80eb01b80863204a": "Adicionar Ahrena Code Connect",
+  "8cd2387efc145f7f": "Esta máquina está na sua conta do Ahrena Connect. Use-a como rota alternativa.",
+  "7b3639835a89f05a": "Adicionar Ahrena Connect",
   "5cb52026e1ff75f1": "Host ou alias SSH",
   "41f365a84e96f8ec": "Carregando hosts…",
   "1c39480bc32ff60c": [
@@ -16090,7 +16090,7 @@
   "5247ed94e26abd56": "Redefinir a nomenclatura de branches para o padrão",
   "9a835a956650e76e": "Nomes de branch dos worktrees",
   "74676ac4a7cd9524": "Prefixo do branch",
-  "19d337d9daa26d6c": "Por exemplo, t3 ou t3/ gera t3/add-search. Deixe vazio para não usar prefixo.",
+  "c4286d030c70db39": "Por exemplo, ahrena ou ahrena/ gera ahrena/add-search. Deixe vazio para não usar prefixo.",
   "d6f4fc131b68cf58": "Redefinir o prefixo de branch para o padrão",
   "b61b6fd318d4cd4c": "Sem prefixo",
   "ea59a37d51ad7dd7": "Instruções para nomear branches",
@@ -16314,15 +16314,15 @@
       "v": "v"
     }
   ],
-  "e2965944edd98775": "Não foi possível instalar o t3",
-  "53d25c6a8148e181": "Não foi possível remover o t3",
-  "c5e4d388ae5d901d": "Não foi possível adicionar o t3 ao PATH",
-  "ea55d8e99ad2d023": [
-    "Outro t3 em ",
+  "13fd72acb7a5070b": "Não foi possível instalar o ahrena",
+  "a0d792aa06fcb8e5": "Não foi possível remover o ahrena",
+  "87307e97730f0289": "Não foi possível adicionar o ahrena ao PATH",
+  "90c78fc65fc181c6": [
+    "Outro ahrena em ",
     ["path"],
     " roda primeiro em um novo terminal. Remova-o para usar o do Ahrena Code."
   ],
-  "48af1e2e764a98c5": "Execute o CLI do Ahrena Code como `t3` em qualquer terminal.",
+  "2b6884b7b8855c71": "Execute o CLI do Ahrena Code como `ahrena` em qualquer terminal.",
   "497204e7b2dfae2d": ["Instalado em ", ["path"], ". Abra um novo terminal para usá-lo."],
   "08a21c563e58a6e1": [
     "Instalado em ",
@@ -16332,13 +16332,13 @@
     ". Abra um novo terminal para usá-lo."
   ],
   "0f4950bf5da43e32": ["Instalado em ", ["path"], ", que ainda não está no seu PATH."],
-  "06d1d1d6663b2bf2": [
+  "a348cbf2af95c8af": [
     "Instalado em ",
     ["path"],
-    ", que ainda não está no seu PATH. Adicione a pasta dele ao PATH para executar `t3`."
+    ", que ainda não está no seu PATH. Adicione a pasta dele ao PATH para executar `ahrena`."
   ],
-  "9fcba6ab75be131d": "Remover",
-  "5a7141d30e272792": "Instalar",
+  "dab5036001e60ac9": "Remover",
+  "46aec99179c63292": "Instalar",
   "73076e4b1abe7154": "Modelo do OpenRouter",
   "3dd684fce2f7fd48": "Pesquisar modelos de transcrição",
   "d6a83a50104ff552": "Não foi possível salvar esta alteração. Verifique sua conexão e tente novamente.",
@@ -16485,7 +16485,7 @@
   "c4e68ca143d1cb28": "Trocar de conta",
   "d356add77d113720": "Desconectar",
   "ad6392ce4488c5dc": "Usar o CLI existente",
-  "fd0cb3e939c8e200": "Dispositivos do Ahrena Code Connect",
+  "32330674a34b8a24": "Dispositivos do Ahrena Connect",
   "9cadf972da80c2d7": ["Revogar ", ["name"], "?"],
   "495adccdce09ec07": "Não foi possível revogar o dispositivo",
   "485d8d60c22f0aaa": [
@@ -16516,7 +16516,7 @@
       "v": "v"
     }
   ],
-  "caccf21d175c5fc5": "Nenhum dispositivo se conectou pelo Ahrena Code Connect ainda.",
+  "ec58d292ae4ef2c5": "Nenhum dispositivo se conectou pelo Ahrena Connect ainda.",
   "4de11659532e840c": "Falhou",
   "1bd6cbce8aeaade3": "Não verificado",
   "7c40c7c6662797ee": "A API da área de transferência não está disponível ao copiar o diagnóstico da conexão.",
@@ -16651,7 +16651,7 @@
   "320abbac2c297ca3": "Ativar o acesso à rede?",
   "e3f8e8aa11137a18": "Desativar o acesso à rede?",
   "a3c5cd7a4da2a886": "Permita que seus outros dispositivos se conectem ao Ahrena Code pela rede. Pareie os dispositivos para dar acesso a eles. O Ahrena Code será reiniciado.",
-  "e4f4fd99e05dd447": "Os dispositivos conectados pela sua rede local serão desconectados. Os túneis existentes, como Ahrena Code Connect ou Tailscale HTTPS, continuam funcionando. O Ahrena Code será reiniciado.",
+  "558ca9cf5e68d7ed": "Os dispositivos conectados pela sua rede local serão desconectados. Os túneis existentes, como Ahrena Connect ou Tailscale HTTPS, continuam funcionando. O Ahrena Code será reiniciado.",
   "cbe80eca0e698d0a": "Reiniciar e ativar",
   "2628614d596fcd69": "Reiniciar e desativar",
   "a2d5eb6f5a1d67ea": "Desativar o WSL e voltar para o Windows?",
@@ -17106,9 +17106,9 @@
       }
     ]
   ],
-  "788693addc3bd564": [
+  "d316cf91a1c7348d": [
     ["label"],
-    ", na sua conta do Ahrena Code Connect, não adicionada a este app. ",
+    ", na sua conta do Ahrena Connect, não adicionada a este app. ",
     ["status"]
   ],
   "386326d53cb75a3d": [["status"], ". Vínculos desconhecidos"],
@@ -17601,7 +17601,7 @@
   "ccc1e5c173b087a2": "Barra lateral sem graça (agrupar por projeto)",
   "d15c3375b72fa1de": "Mostra as threads das pastas em duas linhas: o título e, abaixo, os itens que você coloca no cartão de thread da barra lateral em Aparência.",
   "6601877529f4e924": "Linhas de pasta em duas linhas",
-  "41e9276170247ea6": "Share a live thread with a guest who sends messages you approve. Sign in to Ahrena Code Connect to use guest links.",
+  "cac65d5fb48eb3d5": "Share a live thread with a guest who sends messages you approve. Sign in to Ahrena Connect to use guest links.",
   "8d64869059ad6f90": "Links de convidado",
   "1c1929d5704758d3": "Ambientes vinculados",
   "9cdfdb64360d9da3": "Execute workflows de várias etapas a partir de arquivos na pasta workflows da pasta Ahrena Code deste servidor. Abra-os pela paleta de comandos. Enquanto estiver desativado, nada dessa pasta é executado; as execuções aguardam até que seja ativado novamente.",
@@ -17759,7 +17759,7 @@
     ["target"],
     " com acesso total, então obtém o código de pareamento. Nenhum código para colar."
   ],
-  "d7417ba9f3a49bf5": "Em Compartilhamento e acesso de lá, ou t3 pair",
+  "83183668efc3d2e5": "Em Compartilhamento e acesso de lá, ou ahrena pair",
   "6cb06b0b48367329": ["Vincular também ", ["target"], " de volta a ", ["source"]],
   "0af6c0790a164197": [
     "Os agentes de ",
@@ -17991,7 +17991,7 @@
   "0f9de8001f153304": "Automático (misto)",
   "3ce0179b0a9e5c69": "Nenhum provedor disponível",
   "aee9e20e0eff89be": "Onde as novas threads deste projeto começam.",
-  "fe36b9c792852ca1": "Onde as novas threads começam. Os projetos e o t3.json deles podem substituir isso.",
+  "3cfb58e5bc8bad90": "Onde as novas threads começam. Os projetos e o ahrena.json deles podem substituir isso.",
   "7e8a1d4610743a59": "Redefinir o workspace padrão para o padrão",
   "8a0d63098b57730b": "Workspace padrão",
   "8c7ad7f810c97e18": "Indisponível",
@@ -18022,7 +18022,7 @@
   "2d16a9e7dc76fa4f": "Método de merge padrão de pull requests",
   "6654edf7c3238f59": "Último selecionado",
   "79f4de2e5f7f5a95": "Como os novos worktrees deste projeto preenchem os submódulos git.",
-  "f57d3bd76279358a": "Como os novos worktrees preenchem os submódulos git. Os projetos e o t3.json deles podem substituir isso.",
+  "350fd6bb459463fb": "Como os novos worktrees preenchem os submódulos git. Os projetos e o ahrena.json deles podem substituir isso.",
   "cd0d6666e9f8a577": "Redefinir os submódulos de worktrees para o padrão",
   "c6cf90f7bf8cd51f": "Submódulos do worktree",
   "2c2b437431e4cd1d": "Nenhum provedor disponível",
@@ -18845,7 +18845,10 @@
   "217b8df0fc8e3f8c": "A API da área de transferência não está disponível ao copiar a URL do MCP.",
   "1cd9f4b9279781b9": "Falha ao copiar a URL do MCP para a área de transferência.",
   "874677ba5dd6e121": "URL do MCP copiada",
-  "1c2db511899e1153": ["Adicione-a a um agente, ex.: claude mcp add --transport http t3 ", ["url"]],
+  "44fb8b22f5c15004": [
+    "Adicione-a a um agente, ex.: claude mcp add --transport http ahrena ",
+    ["url"]
+  ],
   "2fb402f2177b704f": "Não foi possível copiar a URL do MCP",
   "98bf1d8f67015315": "Não foi possível copiar o ID do trace",
   "5e7f506d8ccf54bb": "Reiniciando",
@@ -18877,45 +18880,45 @@
     "Túnel conectado. Forneça esta URL a um agente hospedado, como o ChatGPT: ",
     ["url"]
   ],
-  "3e8b4fd0aa69c1c2": [
-    "O Ahrena Code Connect está inacessível no momento. Um agente hospedado poderá usar esta URL quando o túnel se recuperar: ",
+  "8a718aaa5856dcd7": [
+    "O Ahrena Connect está inacessível no momento. Um agente hospedado poderá usar esta URL quando o túnel se recuperar: ",
     ["url"]
   ],
   "1172f362d3063199": ["Forneça esta URL a um agente hospedado, como o ChatGPT: ", ["url"]],
   "f43cde9caafdd870": ["Forneça esta URL a um agente em execução nesta máquina: ", ["url"]],
   "b1c1013f48732aec": ["Forneça esta URL a um agente que possa acessar este ambiente: ", ["url"]],
-  "1e23369757967f9f": "Ativar Ahrena Code Connect",
-  "a2426f1dcd5abc69": "Sua sessão não tem permissão para gerenciar o acesso ao Ahrena Code Connect.",
-  "08907686f2ec01e6": "Ahrena Code Connect vinculado",
-  "4e5d06f63d154e87": "Túnel do Ahrena Code Connect desativado",
-  "699fee830561c9a9": "Ahrena Code Connect desvinculado",
-  "85c2a130016a7c5f": "Este ambiente está disponível pelo Ahrena Code Connect.",
+  "fc47d4b63ad6396b": "Ativar Ahrena Connect",
+  "44badddfd50c31dc": "Sua sessão não tem permissão para gerenciar o acesso ao Ahrena Connect.",
+  "0dfd5205de3ecd4c": "Ahrena Connect vinculado",
+  "235a875f705b833e": "Túnel do Ahrena Connect desativado",
+  "e4bd6f96bfedeb00": "Ahrena Connect desvinculado",
+  "1ccb6e5e141e5e26": "Este ambiente está disponível pelo Ahrena Connect.",
   "5fe066e3511629ad": "O túnel gerenciado foi removido. A publicação da atividade dos agentes continua ativada.",
-  "8251d01037b65125": "Este ambiente não está mais disponível pelo Ahrena Code Connect.",
+  "2d2a133c8f60ebeb": "Este ambiente não está mais disponível pelo Ahrena Connect.",
   "5039c51daa949346": "Atividade dos agentes ativada",
   "bb7518996f4e5b4a": "Atividade dos agentes desativada",
   "1dd3bbf9648270cd": "Este ambiente vai parar de publicar a atividade dos agentes.",
   "9e1e1979787e6e67": "Webhooks retidos enquanto offline",
   "2cab47bc07d1607d": "Webhooks não são mais retidos",
-  "3b1ca8c91e5297e4": "O Ahrena Code Connect guarda as requisições de webhook por até 24 horas enquanto este ambiente está offline.",
+  "07b59e18b44e5758": "O Ahrena Connect guarda as requisições de webhook por até 24 horas enquanto este ambiente está offline.",
   "286fdd2dd3d73246": "As requisições a um ambiente offline agora falham. O que já foi retido ainda é entregue.",
-  "575fdd93367141a3": "Entre para disponibilizar este ambiente aos seus outros dispositivos pelo Ahrena Code Connect.",
-  "1e5e8e5eca5056e1": "Este ambiente foi removido do Ahrena Code Connect. Ative-o para vinculá-lo novamente.",
-  "5ea21c5346b741ef": "O Ahrena Code Connect está ativado, mas outros dispositivos não conseguem acessar este ambiente.",
-  "31f51152fd73bcd5": "O Ahrena Code Connect está ativado. A acessibilidade ainda não foi verificada.",
-  "2ab890646473240a": "O Ahrena Code Connect está dessincronizado. Este ambiente está vinculado só para publicar a atividade dos agentes, então outros dispositivos não podem se conectar. Ative o Ahrena Code Connect para corrigir.",
-  "974baf99c7c9a191": "Este ambiente foi removido do Ahrena Code Connect. Execute `ahrena connect link` no host para vinculá-lo novamente.",
+  "c88d84110d8c4520": "Entre para disponibilizar este ambiente aos seus outros dispositivos pelo Ahrena Connect.",
+  "daf79b33e7acd46f": "Este ambiente foi removido do Ahrena Connect. Ative-o para vinculá-lo novamente.",
+  "9a676bfdcc831529": "O Ahrena Connect está ativado, mas outros dispositivos não conseguem acessar este ambiente.",
+  "a7a13f893998c65c": "O Ahrena Connect está ativado. A acessibilidade ainda não foi verificada.",
+  "61ef6da43662c572": "O Ahrena Connect está dessincronizado. Este ambiente está vinculado só para publicar a atividade dos agentes, então outros dispositivos não podem se conectar. Ative o Ahrena Connect para corrigir.",
+  "80fa6be6dac233f0": "Este ambiente foi removido do Ahrena Connect. Execute `ahrena connect link` no host para vinculá-lo novamente.",
   "12c8d17d17bebaf4": "Execute `ahrena connect link` no host e depois reinicie o Ahrena Code lá.",
   "6e2e0ba1e1976ebf": "Entre para enviar a atividade às notificações móveis e às Live Activities.",
-  "f788762d92ef8597": "Envia a atividade às notificações móveis e às Live Activities sem o Ahrena Code Connect.",
+  "e9ab87f7c776c99a": "Envia a atividade às notificações móveis e às Live Activities sem o Ahrena Connect.",
   "d7034d415686736e": "Publicar a atividade dos agentes nos clientes móveis",
-  "774250ec31ed2551": "Guarda as requisições de webhook por até 24 horas enquanto este ambiente está offline e as entrega depois. Desativado: o Ahrena Code Connect só encaminha as requisições e não armazena nada.",
+  "64d5bbe464e01f4a": "Guarda as requisições de webhook por até 24 horas enquanto este ambiente está offline e as entrega depois. Desativado: o Ahrena Connect só encaminha as requisições e não armazena nada.",
   "5f669fd5872b89f4": "Reter requisições de webhook enquanto este ambiente está offline",
-  "3af3ff092316e38b": "Exigir aprovação de novos dispositivos do Ahrena Code Connect",
+  "c1f3fa83bace3ccf": "Exigir aprovação de novos dispositivos do Ahrena Connect",
   "3bcb3fc1a1c35db7": "Sua sessão não tem permissão para gerenciar o acesso.",
-  "36b56d1242bdc13e": "Ahrena Code Connect",
+  "8b902c5fa75818d1": "Ahrena Connect",
   "74e07ef595e2da40": "Para editar estas configurações, pareie esta conexão com as permissões View relay e Manage relay.",
-  "c6d4971dec9077cc": "Clique em “Adicionar ambiente” para parear outro ambiente ou conecte um pelo Ahrena Code Connect.",
+  "7d54d8ff59006ace": "Clique em “Adicionar ambiente” para parear outro ambiente ou conecte um pelo Ahrena Connect.",
   "65bd4de1da736b95": "Clique em “Adicionar ambiente” para parear outro ambiente.",
   "579a261154e2db62": "Copiar URL do MCP",
   "4a1e6124e121d54f": "Copiar ID de rastreamento",
@@ -21261,7 +21264,7 @@
   "ef28651b439c7ef2": "Salvo neste dispositivo. Selecione Todos os projetos para alterar.",
   "4bec371d2bc40155": "Misto entre os ambientes selecionados",
   "3e5dfaef8d5cc08a": "Substituído neste projeto",
-  "d8e7674da43f3186": "Herdado do t3.json do repositório",
+  "a4d399736cf8cb1b": "Herdado do ahrena.json do repositório",
   "c4477849dc0359c1": "Herdado do ambiente",
   "84fa83b8efce4497": ["Herdado de ", ["environment"]],
   "c57cf74f4032f4ac": "Definido no ambiente",
@@ -21406,7 +21409,7 @@
   "d503b7b5c884e329": "títulos gerados de threads prompt estilo personalizado nomenclatura renomear gerar novamente",
   "4a586e2689f2d497": "sobre verificar atualizações baixar instalar atualizar versão",
   "44d8a71d6a8af6ff": "canal de versões estável latest nightly pré-lançamento",
-  "57e546f4a6e5972e": "Comando t3",
+  "9555dbd8ecc6119b": "Comando ahrena",
   "53950e7deed2d40e": "cli terminal shell path instalar linha de comando",
   "91b2507cf21becbe": "App móvel",
   "9fd00997254ee3c0": "celular tablet iPhone iPad iOS Android App Store Google Play QR",

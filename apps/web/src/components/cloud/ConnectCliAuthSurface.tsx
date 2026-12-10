@@ -83,8 +83,8 @@ export function ConnectCliAuthorizeSurface() {
         title={gt`Connecting your terminal`}
         description={
           isSignedIn
-            ? gt`Redirecting to authorize Ahrena Code Connect for your CLI…`
-            : gt`Sign in to continue authorizing Ahrena Code Connect for your CLI.`
+            ? gt`Redirecting to authorize Ahrena Connect for your CLI…`
+            : gt`Sign in to continue authorizing Ahrena Connect for your CLI.`
         }
       />
       {loadFailed ? (

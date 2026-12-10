@@ -26,7 +26,7 @@ Ahrena Connect could not reach the host's tunnel (host is asleep/offline, Ahrena
 
 ## The tunnel works, but Ahrena Code does not answer
 
-The tunnel is up, but Ahrena Code didn't respond on `127.0.0.1` (crashed, starting up, port changed, or `T3CODE_HOST` bound only a non-loopback IP).
+The tunnel is up, but Ahrena Code didn't respond on `127.0.0.1` (crashed, starting up, port changed, or `AHRENA_CODE_HOST` bound only a non-loopback IP).
 
 Restart Ahrena Code on the host (`ahrena service restart` for a background service) and run `ahrena connect status`.
 
