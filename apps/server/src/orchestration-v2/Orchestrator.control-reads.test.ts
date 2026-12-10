@@ -3269,3 +3269,350 @@ it.effect(
       );
     }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect.each(["followup", "status", "result"] as const)(
+  "Ahrena Auto records a durable $0 receipt without duplicating its specialist",
+  (kind) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make(`auto-receipt-${kind}`);
+      const now = yield* DateTime.now;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("receipt:create"),
+        threadId,
+        projectId: ProjectId.make("project:receipt"),
+        title: "Auto continuation",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        agentSelection: DEFAULT_FRAMEWORK_AGENT,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("receipt:first"),
+        threadId,
+        messageId: MessageId.make("receipt:first"),
+        text: "Investigate the API",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+      });
+      const first = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+      yield* orchestrator.dispatch({
+        type: "delegated_task.request",
+        commandId: CommandId.make("receipt:delegate"),
+        parentThreadId: threadId,
+        parentRunId: first.id,
+        parentNodeId: first.rootNodeId!,
+        task: "Investigate the API",
+        handoff: "Read only",
+        agentSelection: ATHENA_FRAMEWORK_AGENT,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      const task = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
+      yield* projections.apply({
+        id: EventId.make("receipt:finish-parent"),
+        type: "run.updated",
+        threadId,
+        occurredAt: now,
+        payload: { ...first, status: "completed", completedAt: now },
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("receipt:next"),
+        threadId,
+        messageId: MessageId.make("receipt:next"),
+        text: "Check the existing findings",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+      });
+      const run = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
+        (run) => run.id !== first.id,
+      )!;
+      if (kind === "followup") {
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("receipt:send"),
+          threadId: task.childThreadId!,
+          senderThreadId: threadId,
+          messageId: MessageId.make("receipt:send"),
+          text: "Include the API history",
+          attachments: [],
+          createdBy: "agent",
+          creationSource: "mcp",
+          dispatchMode: { type: "queue_after_active" },
+        });
+      } else {
+        if (kind === "result")
+          yield* projections.apply({
+            id: EventId.make("receipt:finish-child"),
+            type: "subagent.updated",
+            threadId,
+            occurredAt: now,
+            payload: { ...task, status: "completed", result: "API checked", completedAt: now },
+          });
+        yield* orchestrator.dispatch({
+          type: "auto.specialist.observe",
+          commandId: CommandId.make("receipt:observe"),
+          threadId,
+          runId: run.id,
+          taskId: task.id,
+        });
+      }
+      const saved = yield* projections.getThreadRecords(threadId, ["runs", "subagents"]);
+      assert.deepEqual(saved.runs.find((item) => item.id === run.id)?.autoSpecialistInteraction, {
+        taskId: task.id,
+        kind,
+      });
+      assert.lengthOf(saved.subagents, 1);
+      assert.deepEqual(saved.thread.autoState?.activeAgent, ATHENA_FRAMEWORK_AGENT);
+      assert.equal(saved.thread.autoState?.handoffs, 1);
+      assert.equal(saved.thread.autoState?.sourceMessageId, first.userMessageId);
+      assert.isTrue(
+        Exit.isFailure(
+          yield* Effect.exit(
+            orchestrator.dispatch({
+              type: "auto.specialist.observe",
+              commandId: CommandId.make("receipt:unrelated"),
+              threadId,
+              runId: run.id,
+              taskId: NodeId.make("unrelated-task"),
+            }),
+          ),
+        ),
+      );
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  "recover",
+  "already-retried",
+  "restart-of-recovery",
+  "stopped",
+  "declined",
+  "other-failure",
+  "newer-request",
+  "manual",
+] as const)("Ahrena Auto recovery respects $0", (scenario) =>
+  Effect.gen(function* () {
+    const read = yield* Deferred.make<void>();
+    const layer = makeTestLayer((store) => ({
+      ...store,
+      getThreadRecords: (...args) =>
+        store
+          .getThreadRecords(...args)
+          .pipe(
+            Effect.tap(() =>
+              args[2]?.turnItemTypes?.includes("run_interrupt_request") &&
+              args[1].some((key) => key === "messages")
+                ? Deferred.succeed(read, undefined)
+                : Effect.void,
+            ),
+          ),
+    }));
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("auto-recovery");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("recovery:create"),
+        threadId,
+        projectId: ProjectId.make("project:recovery"),
+        title: "Auto recovery",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        agentSelection: scenario === "manual" ? ATHENA_FRAMEWORK_AGENT : DEFAULT_FRAMEWORK_AGENT,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("recovery:start"),
+        threadId,
+        messageId: MessageId.make(
+          scenario === "already-retried"
+            ? "auto-delegation-recovery:earlier-run"
+            : "recovery:request",
+        ),
+        text: "Explain the existing findings",
+        attachments: [],
+        createdBy: scenario === "already-retried" ? "agent" : "user",
+        creationSource: scenario === "already-retried" ? "server" : "web",
+        dispatchMode: { type: "start_immediately" },
+      });
+      let run = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+      if (scenario === "restart-of-recovery") {
+        const sourceId = RunId.make("recovery:source");
+        yield* projections.apply({
+          id: EventId.make("recovery:move-run"),
+          type: "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...run, ordinal: 2 },
+        });
+        yield* projections.apply({
+          id: EventId.make("recovery:source"),
+          type: "run.created",
+          threadId,
+          occurredAt: now,
+          payload: {
+            ...run,
+            id: sourceId,
+            userMessageId: MessageId.make("auto-delegation-recovery:before"),
+            status: "failed",
+            completedAt: now,
+          },
+        });
+        run = { ...run, ordinal: 2, restartContinuationOfRunId: sourceId };
+      }
+      if (scenario === "newer-request")
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("recovery:newer"),
+          threadId,
+          messageId: MessageId.make("recovery:newer"),
+          text: "Do this instead",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "queue_after_active" },
+        });
+      const base = {
+        id: TurnItemId.make("recovery:error"),
+        threadId,
+        runId: run.id,
+        nodeId: run.rootNodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 10,
+        status: "failed" as const,
+        title: "Provider error",
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+      };
+      const events: OrchestrationV2DomainEvent[] = [
+        {
+          id: EventId.make("recovery:error"),
+          type: "turn-item.updated",
+          threadId,
+          runId: run.id,
+          occurredAt: now,
+          payload: {
+            ...base,
+            type: "error",
+            failure: {
+              class: "validation_error",
+              code:
+                scenario === "other-failure"
+                  ? "provider_unavailable"
+                  : "ahrena_specialist_required",
+              message: "Specialist required",
+              retryable: false,
+            },
+          },
+        },
+      ];
+      if (scenario === "declined") {
+        const requestId = RuntimeRequestId.make("recovery:approval");
+        events.push({
+          id: EventId.make("recovery:approval-item"),
+          type: "turn-item.updated",
+          threadId,
+          runId: run.id,
+          occurredAt: now,
+          payload: {
+            ...base,
+            id: TurnItemId.make("recovery:approval"),
+            ordinal: 11,
+            type: "approval_request",
+            requestId,
+            requestKind: "command",
+          },
+        });
+        events.push({
+          id: EventId.make("recovery:approval"),
+          type: "runtime-request.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: requestId,
+            nodeId: run.rootNodeId!,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "command",
+            status: "resolved",
+            responseCapability: { type: "message" },
+            createdAt: now,
+            resolvedAt: now,
+            decision: "decline",
+          },
+        });
+      }
+      if (scenario === "stopped")
+        events.push({
+          id: EventId.make("recovery:stop"),
+          type: "turn-item.updated",
+          threadId,
+          runId: run.id,
+          occurredAt: now,
+          payload: {
+            ...base,
+            id: TurnItemId.make("recovery:stop"),
+            ordinal: 11,
+            type: "run_interrupt_request",
+            message: "User stopped",
+          },
+        });
+      events.push({
+        id: EventId.make("recovery:failed"),
+        type: "run.updated",
+        threadId,
+        runId: run.id,
+        occurredAt: now,
+        payload: { ...run, status: "failed", completedAt: now },
+      });
+      yield* sink.write({ events });
+      yield* Deferred.await(read);
+      // This dispatch takes the same thread lock after the recovery decision.
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("recovery:barrier"),
+        threadId,
+        title: "Checked recovery",
+      });
+      const saved = yield* projections.getThreadRecords(threadId, ["runs", "messages"]);
+      const recovered = saved.messages.filter(
+        (message) => message.id === `auto-delegation-recovery:${run.id}`,
+      );
+      assert.lengthOf(recovered, scenario === "recover" ? 1 : 0);
+      if (scenario === "recover") {
+        assert.include(recovered[0]!.text, "Explain the existing findings");
+        assert.equal(recovered[0]!.createdBy, "agent");
+        assert.equal(recovered[0]!.creationSource, "server");
+        assert.deepEqual(saved.runs.at(-1)?.modelSelection, modelSelection);
+      }
+    }).pipe(Effect.provide(layer));
+  }),
+);

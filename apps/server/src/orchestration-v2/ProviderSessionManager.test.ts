@@ -8,6 +8,7 @@ import {
   DEFAULT_FRAMEWORK_AGENT,
   ATHENA_FRAMEWORK_AGENT,
   MessageId,
+  NodeId,
   type ModelSelection,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
@@ -5528,93 +5529,183 @@ it.effect(
     }),
 );
 
-it.effect.each([false, true])(
-  "Auto validates specialist handoff in the shared runtime (accepted=%s)",
-  (accepted) =>
-    Effect.gen(function* () {
-      const state = yield* Ref.make(emptyState);
-      yield* Effect.gen(function* () {
-        const eventSink = yield* EventSink.EventSinkV2;
-        const idAllocator = yield* IdAllocator.IdAllocatorV2;
-        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-        const projections = yield* ProjectionStore.ProjectionStoreV2;
-        const now = yield* DateTime.now;
-        const threadId = ThreadId.make(`auto-policy-${accepted}`);
-        const messageId = MessageId.make(`auto-policy-message-${accepted}`);
-        const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+it.effect.each([
+  { name: "no handoff", accepted: false },
+  { name: "current handoff", accepted: true },
+  { name: "historical handoff", accepted: false, historical: true },
+  { name: "accepted followup", accepted: true, interaction: "followup" },
+  { name: "observed status", accepted: true, interaction: "status" },
+  { name: "observed result", accepted: true, interaction: "result" },
+  {
+    name: "restart of completion wake",
+    accepted: true,
+    historical: true,
+    restart: true,
+    completion: true,
+  },
+  { name: "restart without current handoff", accepted: false, historical: true, restart: true },
+  { name: "restart of accepted followup", accepted: true, interaction: "followup", restart: true },
+] as const)("Auto validates specialist handoff: $name", (scenario) =>
+  Effect.gen(function* () {
+    const { accepted } = scenario;
+    const interaction = "interaction" in scenario ? scenario.interaction : undefined;
+    const restart = "restart" in scenario;
+    const historical = "historical" in scenario || interaction !== undefined;
+    const state = yield* Ref.make(emptyState);
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make(`auto-policy-${accepted}`);
+      const messageId = MessageId.make(`auto-policy-message-${accepted}`);
+      const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+      yield* eventSink.write({
+        events: [
+          {
+            ...created,
+            payload: {
+              ...created.payload,
+              agentSelection: DEFAULT_FRAMEWORK_AGENT,
+              autoState:
+                accepted || historical
+                  ? {
+                      activeAgent: ATHENA_FRAMEWORK_AGENT,
+                      sourceMessageId: historical ? MessageId.make("previous-request") : messageId,
+                      handoffs: 1,
+                    }
+                  : null,
+            },
+          },
+        ],
+      });
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const subscriber = yield* runtime.subscribeEvents!;
+      const terminal = yield* subscriber.events.pipe(
+        Stream.filter((event) => event.type === "turn.terminal"),
+        Stream.runHead,
+        Effect.forkScoped,
+      );
+      const providerThread = makeProviderThread({
+        idAllocator,
+        threadId,
+        providerSessionId,
+        now,
+        nativeThreadId: `native-${threadId}`,
+      });
+      const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+      const sourceRunId = idAllocator.derive.run({ threadId, ordinal: 2 });
+      yield* eventSink.write({
+        events: [
+          {
+            id: yield* idAllocator.allocate.event({ threadId }),
+            type: "run.created",
+            threadId,
+            occurredAt: now,
+            payload: {
+              id: restart ? sourceRunId : runId,
+              threadId,
+              ordinal: restart ? 2 : 1,
+              providerInstanceId: modelSelection.instanceId,
+              modelSelection,
+              providerThreadId: providerThread.id,
+              userMessageId: restart ? MessageId.make("restart-source-message") : messageId,
+              rootNodeId: null,
+              activeAttemptId: null,
+              status: "running",
+              requestedAt: now,
+              startedAt: now,
+              completedAt: null,
+              checkpointId: null,
+              contextHandoffId: null,
+              ...(interaction === undefined
+                ? {}
+                : {
+                    autoSpecialistInteraction: {
+                      taskId: NodeId.make("accepted-task"),
+                      kind: interaction,
+                    },
+                  }),
+            },
+          },
+        ],
+      });
+      if ("completion" in scenario)
         yield* eventSink.write({
           events: [
             {
-              ...created,
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "message.updated",
+              threadId,
+              occurredAt: now,
               payload: {
-                ...created.payload,
-                agentSelection: DEFAULT_FRAMEWORK_AGENT,
-                autoState: accepted
-                  ? { activeAgent: ATHENA_FRAMEWORK_AGENT, sourceMessageId: messageId, handoffs: 1 }
-                  : null,
+                id: MessageId.make("restart-source-message"),
+                threadId,
+                runId: sourceRunId,
+                nodeId: null,
+                role: "user",
+                text: "Specialist result",
+                attachments: [],
+                streaming: false,
+                createdBy: "agent",
+                creationSource: "server",
+                createdAt: now,
+                updatedAt: now,
+                delegatedCompletion: {
+                  parentRunId: sourceRunId,
+                  generation: 1,
+                  taskIds: [NodeId.make("accepted-task")],
+                },
               },
             },
           ],
         });
-        const providerSessionId = yield* idAllocator.allocate.providerSession({
-          providerInstanceId: modelSelection.instanceId,
-          threadId,
-        });
-        const runtime = yield* manager.open({
-          threadId,
-          providerSessionId,
-          modelSelection,
-          runtimePolicy,
-        });
-        const subscriber = yield* runtime.subscribeEvents!;
-        const terminal = yield* subscriber.events.pipe(
-          Stream.filter((event) => event.type === "turn.terminal"),
-          Stream.runHead,
-          Effect.forkScoped,
-        );
-        const providerThread = makeProviderThread({
-          idAllocator,
-          threadId,
-          providerSessionId,
-          now,
-          nativeThreadId: `native-${threadId}`,
-        });
-        const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
-        yield* runtime.resumeTurn!({
-          appThread: yield* projections.getThread(threadId),
-          threadId,
-          runId,
-          runOrdinal: 1,
-          providerTurnOrdinal: 1,
-          attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
-          rootNodeId: idAllocator.derive.rootNode({ runId }),
-          providerThread,
-          modelSelection,
-          runtimePolicy,
-          messageId,
-        });
-        const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
-        assert.isDefined(queue);
-        yield* Queue.offer(queue!, {
-          type: "turn.terminal",
+      yield* runtime.resumeTurn!({
+        appThread: yield* projections.getThread(threadId),
+        threadId,
+        runId,
+        runOrdinal: 1,
+        providerTurnOrdinal: 1,
+        attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+        rootNodeId: idAllocator.derive.rootNode({ runId }),
+        providerThread,
+        modelSelection,
+        runtimePolicy,
+        messageId,
+        ...(restart ? { restartContinuationOfRunId: sourceRunId } : {}),
+      });
+      const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
+      assert.isDefined(queue);
+      yield* Queue.offer(queue!, {
+        type: "turn.terminal",
+        driver: CODEX_DRIVER,
+        providerThreadId: providerThread.id,
+        providerTurnId: idAllocator.derive.providerTurn({
           driver: CODEX_DRIVER,
-          providerThreadId: providerThread.id,
-          providerTurnId: idAllocator.derive.providerTurn({
-            driver: CODEX_DRIVER,
-            nativeTurnId: `auto-turn-${accepted}`,
-          }),
-          runOrdinal: 1,
-          status: "completed",
-          failure: null,
-          threadDisposition: "reusable",
-        });
-        const result = yield* Fiber.join(terminal);
-        assert.isTrue(Option.isSome(result));
-        if (Option.isSome(result)) {
-          assert.equal(result.value.status, accepted ? "completed" : "failed");
-          if (result.value.status === "failed")
-            assert.equal(result.value.failure.code, "ahrena_specialist_required");
-        }
-      }).pipe(Effect.provide(layerTest({ state })));
-    }),
+          nativeTurnId: `auto-turn-${accepted}`,
+        }),
+        runOrdinal: 1,
+        status: "completed",
+        failure: null,
+        threadDisposition: "reusable",
+      });
+      const result = yield* Fiber.join(terminal);
+      assert.isTrue(Option.isSome(result));
+      if (Option.isSome(result)) {
+        assert.equal(result.value.status, accepted ? "completed" : "failed");
+        if (result.value.status === "failed")
+          assert.equal(result.value.failure.code, "ahrena_specialist_required");
+      }
+    }).pipe(Effect.provide(layerTest({ state })));
+  }),
 );

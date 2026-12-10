@@ -746,6 +746,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.model-selection.set":
     case "provider-session.detach":
     case "message.dispatch":
+    case "auto.specialist.observe":
     case "notification.delivery.accept":
     case "prepared-run.release":
     case "prepared-run.progress":
@@ -11088,6 +11089,95 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       )
       .at(-1);
     if (message?.runId == null) return;
+    // An accepted send to the canonical child is a handoff too, including a steer into its live run.
+    if (
+      command.createdBy === "agent" &&
+      command.creationSource === "mcp" &&
+      command.senderThreadId
+    ) {
+      const child = yield* projectionStore.getThread(command.threadId);
+      if (
+        child.lineage.relationshipToParent === "subagent" &&
+        child.lineage.parentThreadId === command.senderThreadId &&
+        child.agentSelection &&
+        child.agentSelection.id !== AHRENA_AUTO_ID &&
+        FRAMEWORK_AGENTS.some((agent) => agent.id === child.agentSelection?.id)
+      ) {
+        const parent = yield* projectionStore.getThreadRecords(
+          command.senderThreadId,
+          ["runs", "subagents"],
+          {
+            runStatuses: ["starting", "running", "waiting"],
+          },
+        );
+        const owner = latestExecutedRun(parent.runs);
+        if (
+          parent.thread.agentSelection?.id === AHRENA_AUTO_ID &&
+          parent.subagents.some(
+            (task) =>
+              task.origin === "app_owned" &&
+              task.childThreadId !== child.id &&
+              (task.status === "running" || task.status === "pending" || task.status === "waiting"),
+          )
+        )
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause:
+              "Ahrena Auto already has another active specialist. Continue that task or wait for its result.",
+          });
+        if (
+          parent.thread.agentSelection?.id === AHRENA_AUTO_ID &&
+          owner &&
+          !modelSelectionsEqual(owner.modelSelection, child.modelSelection)
+        )
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "Ahrena Auto follow-ups must preserve the current model and provider account.",
+          });
+        if (
+          parent.thread.agentSelection?.id === AHRENA_AUTO_ID &&
+          parent.thread.autoState &&
+          owner &&
+          modelSelectionsEqual(owner.modelSelection, child.modelSelection) &&
+          parent.subagents.some(
+            (task) => task.origin === "app_owned" && task.childThreadId === child.id,
+          )
+        ) {
+          const task = parent.subagents.find(
+            (task) => task.origin === "app_owned" && task.childThreadId === child.id,
+          )!;
+          yield* emit(
+            events,
+            command,
+          )({
+            type: "run.updated",
+            threadId: parent.thread.id,
+            runId: owner.id,
+            occurredAt: message.createdAt,
+            payload: { ...owner, autoSpecialistInteraction: { taskId: task.id, kind: "followup" } },
+          });
+          yield* emit(
+            events,
+            command,
+          )({
+            type: "thread.metadata-updated",
+            threadId: parent.thread.id,
+            runId: owner.id,
+            occurredAt: message.createdAt,
+            payload: {
+              ...parent.thread,
+              autoState: {
+                ...parent.thread.autoState,
+                activeAgent: child.agentSelection,
+              },
+              updatedAt: message.createdAt,
+            },
+          });
+        }
+      }
+    }
     // Only new attempts can own tasks; steers join an existing snapshot that cannot settle newly bound tasks.
     const startsAttempt = pending.some(
       (event) =>
@@ -17886,6 +17976,55 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.merge_back":
         yield* dispatchThreadMergeBack(command, events);
         break;
+      case "auto.specialist.observe": {
+        const projection = yield* loadProjectionForCommand(command, ["runs", "subagents"], {
+          runIds: [command.runId],
+          subagentIds: [command.taskId],
+        });
+        const run = projection.runs[0];
+        const task = projection.subagents[0];
+        const child =
+          task?.childThreadId == null
+            ? undefined
+            : yield* projectionStore.getThread(task.childThreadId).pipe(mapDispatchError(command));
+        if (
+          projection.thread.agentSelection?.id !== AHRENA_AUTO_ID ||
+          !projection.thread.autoState ||
+          !run ||
+          !isActiveRun(run) ||
+          !task ||
+          task.origin !== "app_owned" ||
+          !child?.agentSelection ||
+          !FRAMEWORK_AGENTS.some((agent) => agent.id === child.agentSelection?.id) ||
+          child.lineage.parentThreadId !== command.threadId
+        )
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause:
+              "Auto observations require an active parent run and its canonical specialist task.",
+          });
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "run.updated",
+          threadId: command.threadId,
+          runId: run.id,
+          occurredAt: yield* DateTime.now,
+          payload: {
+            ...run,
+            autoSpecialistInteraction:
+              run.autoSpecialistInteraction?.kind === "followup"
+                ? run.autoSpecialistInteraction
+                : {
+                    taskId: task.id,
+                    kind: task.status === "completed" && task.result !== null ? "result" : "status",
+                  },
+          },
+        });
+        break;
+      }
       case "delegated_task.request":
         yield* dispatchDelegatedTaskRequest(command, events, effects);
         break;
@@ -18510,6 +18649,78 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
   });
+  const recoverAutoDelegation = Effect.fn("Orchestrator.recoverAutoDelegation")(function* (
+    threadId: ThreadId,
+    run: OrchestrationV2Run,
+  ) {
+    const projection = yield* projectionStore.getThreadRecords(
+      threadId,
+      ["runs", "messages", "turnItems"],
+      {
+        messageIds: [run.userMessageId],
+        turnItemRunIds: [run.id],
+        turnItemTypes: ["error", "run_interrupt_request", "approval_request"],
+      },
+    );
+    const message = projection.messages[0];
+    if (
+      projection.thread.agentSelection?.id !== AHRENA_AUTO_ID ||
+      projection.thread.deletedAt !== null ||
+      projection.thread.archivedAt !== null ||
+      projection.runs.some(
+        (candidate) => candidate.ordinal > run.ordinal || isActiveRun(candidate),
+      ) ||
+      projection.turnItems.some((item) => item.type === "run_interrupt_request") ||
+      !projection.turnItems.some(
+        (item) => item.type === "error" && item.failure.code === "ahrena_specialist_required",
+      ) ||
+      message === undefined ||
+      message.delegatedCompletion !== undefined ||
+      projection.thread.autoState?.sourceMessageId === run.userMessageId ||
+      projection.runs.find((candidate) => candidate.id === run.id)?.autoSpecialistInteraction !==
+        undefined ||
+      (message.creationSource === "server" && message.id.startsWith("auto-delegation-recovery:"))
+    )
+      return;
+    let source = run;
+    const visited = new Set<RunId>();
+    while (source.restartContinuationOfRunId !== undefined && !visited.has(source.id)) {
+      visited.add(source.id);
+      const previous = projection.runs.find(
+        (candidate) => candidate.id === source.restartContinuationOfRunId,
+      );
+      if (previous === undefined) break;
+      if (previous.userMessageId.startsWith("auto-delegation-recovery:")) return;
+      source = previous;
+    }
+    for (const item of projection.turnItems) {
+      if (item.type !== "approval_request") continue;
+      const approval = yield* projectionStore.getRuntimeRequest(threadId, item.requestId);
+      if (
+        approval?.decision === "decline" ||
+        approval?.decision === "cancel" ||
+        approval?.status === "pending"
+      )
+        return;
+    }
+    // A durable message and command ID bound recovery to one attempt, including after replay.
+    yield* dispatchWithReceiptEffect({
+      type: "message.dispatch",
+      commandId: CommandId.make(`command:auto-delegation-recovery:${run.id}`),
+      threadId,
+      messageId: MessageId.make(`auto-delegation-recovery:${run.id}`),
+      text: `The previous Auto turn did not record an accepted specialist handoff for the request below. Recover this request once, preserving its scope and permissions. Check existing delegated tasks first. If its specialist is still working, send the clarification to that child with t3_thread_send instead of creating a duplicate. If a completed specialist result answers the request, read it with task_status or t3_thread_read. Otherwise delegate the request to a canonical specialist with delegate_task and handoff. Do not answer the specialist question yourself or claim acceptance before a successful tool result. Respect Stop, denied permissions and blockers; do not retry a refused action. This is the only automatic recovery attempt.
+
+Original request:
+${message.text}`,
+      attachments: message.attachments,
+      ...(message.context === undefined ? {} : { context: message.context }),
+      createdBy: "agent",
+      creationSource: "server",
+      dispatchMode: { type: "start_immediately" },
+    });
+  });
+
   const handleRunUpdate = Effect.fn("Orchestrator.handleRunUpdate")(
     function* (stored: OrchestrationV2StoredEvent, afterCaptureFailure = false) {
       if (stored.event.type !== "run.updated") return;
@@ -18566,6 +18777,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     const { runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"]);
                     if (latestStartedRun(runs)?.id !== run.id) return;
                   }
+                  if (run.status === "failed") yield* recoverAutoDelegation(threadId, run);
                   yield* startNextQueuedRun(threadId, {
                     endedRunId: run.id,
                     ...(run.status === "failed" ? { failedRunId: run.id } : {}),

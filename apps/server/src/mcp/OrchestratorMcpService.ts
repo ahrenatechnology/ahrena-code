@@ -2210,6 +2210,33 @@ const make = Effect.gen(function* () {
           : pendingTaskApproval(childControls, task.id, childRun),
       waitTimedOut,
     } satisfies OrchestratorMcpDelegateTaskResult;
+    const autoParent = yield* loadCallerRecords(scope.thread.threadId, ["runs"]);
+    if (
+      autoParent.thread.agentSelection?.id === AHRENA_AUTO_ID &&
+      autoParent.thread.autoState &&
+      childControls.thread.agentSelection &&
+      childControls.thread.agentSelection.id !== AHRENA_AUTO_ID
+    ) {
+      const observingRun = ThreadManagementService.latestActiveRun({
+        runs: autoParent.runs.filter(
+          (run) => run.providerInstanceId === scope.thread.providerInstanceId,
+        ),
+      });
+      if (observingRun)
+        yield* threadManagement
+          .dispatch({
+            type: "auto.specialist.observe",
+            commandId: stableCommandId({
+              scope,
+              requestKey: yield* requestKey(undefined),
+              operation: "auto-specialist-observe",
+            }),
+            threadId: scope.thread.threadId,
+            runId: observingRun.id,
+            taskId,
+          })
+          .pipe(Effect.mapError(threadManagementFailure));
+    }
     const response: OrchestratorMcpDelegateTaskResult =
       endsTaskWait(result) || task.completionDelivery?.state === "disposed"
         ? result

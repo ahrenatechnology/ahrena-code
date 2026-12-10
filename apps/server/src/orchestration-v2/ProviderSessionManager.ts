@@ -506,7 +506,12 @@ export const layerWithOptions = (
       const frameworkConfig = yield* Effect.serviceOption(ServerConfig);
       const autoRuns = new Map<
         string,
-        { threadId: ThreadId; messageId: MessageId; restartContinuationOfRunId?: RunId }
+        {
+          threadId: ThreadId;
+          runId: RunId;
+          messageId: MessageId;
+          restartContinuationOfRunId?: RunId;
+        }
       >();
       const fileSystem = yield* FileSystem.FileSystem;
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
@@ -3178,6 +3183,7 @@ export const layerWithOptions = (
                         });
                       autoRuns.set(autoKey, {
                         threadId: input.threadId,
+                        runId: input.runId,
                         messageId: input.message.messageId,
                         ...(input.restartContinuationOfRunId
                           ? { restartContinuationOfRunId: input.restartContinuationOfRunId }
@@ -3225,6 +3231,7 @@ export const layerWithOptions = (
                       if (input.appThread.agentSelection?.id === AHRENA_AUTO_ID)
                         autoRuns.set(key, {
                           threadId: input.threadId,
+                          runId: input.runId,
                           messageId: input.messageId,
                           ...(input.restartContinuationOfRunId
                             ? { restartContinuationOfRunId: input.restartContinuationOfRunId }
@@ -3519,17 +3526,41 @@ export const layerWithOptions = (
                     const thread = yield* projectionStore.getThread(auto.threadId);
                     if (thread.agentSelection?.id !== AHRENA_AUTO_ID) return true;
                     if (!thread.autoState) return false;
-                    if (
-                      thread.autoState.sourceMessageId === auto.messageId ||
-                      auto.restartContinuationOfRunId
-                    )
-                      return true;
+                    if (thread.autoState.sourceMessageId === auto.messageId) return true;
                     const records = yield* projectionStore.getThreadRecords(
                       auto.threadId,
-                      ["messages"],
-                      { messageIds: [auto.messageId] },
+                      ["messages", "runs"],
+                      { messageIds: [auto.messageId], runIds: [auto.runId] },
                     );
-                    return records.messages.some((message) => message.delegatedCompletion != null);
+                    if (records.runs[0]?.autoSpecialistInteraction !== undefined) return true;
+                    if (records.messages.some((message) => message.delegatedCompletion != null))
+                      return true;
+                    let sourceRunId = auto.restartContinuationOfRunId;
+                    const visited = new Set<RunId>();
+                    while (sourceRunId !== undefined && !visited.has(sourceRunId)) {
+                      visited.add(sourceRunId);
+                      const { runs } = yield* projectionStore.getThreadRecords(
+                        auto.threadId,
+                        ["runs"],
+                        { runIds: [sourceRunId] },
+                      );
+                      const source = runs[0];
+                      if (source === undefined) return false;
+                      if (
+                        source.userMessageId === thread.autoState.sourceMessageId ||
+                        source.autoSpecialistInteraction !== undefined
+                      )
+                        return true;
+                      const { messages } = yield* projectionStore.getThreadRecords(
+                        auto.threadId,
+                        ["messages"],
+                        { messageIds: [source.userMessageId] },
+                      );
+                      if (messages.some((message) => message.delegatedCompletion != null))
+                        return true;
+                      sourceRunId = source.restartContinuationOfRunId;
+                    }
+                    return false;
                   }).pipe(Effect.orElseSucceed(() => false));
                   if (!accepted)
                     event = {
