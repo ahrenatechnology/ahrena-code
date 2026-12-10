@@ -135,7 +135,6 @@ it.layer(NodeServices.layer)("build-npm-launcher", (it) => {
         assert.equal(manifest.version, VERSION);
         assert.deepStrictEqual(manifest.bin, {
           ahrena: "./bin/ahrena.mjs",
-          t3: "./bin/ahrena.mjs",
         });
         assert.isUndefined(manifest.dependencies);
         assert.isUndefined(manifest.optionalDependencies);

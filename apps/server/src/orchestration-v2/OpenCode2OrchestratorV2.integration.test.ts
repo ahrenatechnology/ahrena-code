@@ -67,9 +67,9 @@ const labelled = (entry: ProviderReplayEntry, label: string): ProviderReplayEntr
  * No thread's own MCP servers are allowed, since these threads have none.
  */
 const mcpRules = (name: string) => [
-  { action: "ahrena-code-*", resource: "*", effect: "deny" },
+  { action: "ahrena-*", resource: "*", effect: "deny" },
   {
-    action: `ahrena-code-${NodeCrypto.createHash("sha256").update(`thread:${name}`).digest("hex").slice(0, 16)}_*`,
+    action: `ahrena-${NodeCrypto.createHash("sha256").update(`thread:${name}`).digest("hex").slice(0, 16)}_*`,
     resource: "*",
     effect: "allow",
   },

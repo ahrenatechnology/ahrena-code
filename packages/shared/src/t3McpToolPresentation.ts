@@ -577,7 +577,7 @@ function parseT3McpToolName(value: string): string | null {
   if (Object.hasOwn(AHRENA_MCP_TOOLS, canonicalAhrenaMcpToolName(candidate)))
     return canonicalAhrenaMcpToolName(candidate);
   // OpenCode 2 thread prefixes can contain underscores; choose the longest known tool-name suffix.
-  if (!/^(?:ahrena|ahrena-code|t3-code)-[0-9a-f]{16}_/i.test(label)) return null;
+  if (!/^(?:ahrena-[0-9a-f]{16}_|(?:ahrena-code|t3-code)-)/i.test(label)) return null;
   let longest: string | null = null;
   for (const tool of Object.keys(AHRENA_MCP_TOOLS)) {
     if (label.endsWith(`_${tool}`) && tool.length > (longest?.length ?? 0)) longest = tool;

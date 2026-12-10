@@ -39,7 +39,7 @@ export function npmLauncherPackageManifest(version: string, databaseMigration: n
       "Ahrena Code CLI. Downloads the self-contained executable for this platform from the GitHub Release.",
     license: serverPackageJson.license,
     repository: serverPackageJson.repository,
-    bin: { ahrena: "./bin/ahrena.mjs", t3: "./bin/ahrena.mjs" },
+    bin: { ahrena: "./bin/ahrena.mjs" },
     files: ["bin", "dist"],
     engines: { node: ">=20.11" },
     ahrenaCode: { databaseMigration },
