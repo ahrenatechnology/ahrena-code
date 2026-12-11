@@ -37,6 +37,7 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 }));
 
 import { useWorkspaceTabsStore } from "~/workspaceTabsStore";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { useComposerDraftStore } from "~/composerDraftStore";
 
 it("switches and closes tabs without deleting drafts or starting tasks, including Labs round trips", async () => {
@@ -95,4 +96,32 @@ it("switches and closes tabs without deleting drafts or starting tasks, includin
     ),
   ).toHaveLength(0);
   expect(app.container.querySelectorAll("[data-chat-column]")).toHaveLength(1);
+  await userEvent.click(page.getByRole("button", { name: "New workspace tab" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Files", exact: true }));
+  await expect.element(page.getByRole("tab", { name: /^Files/ })).toBeVisible();
+  const surfaceSearch = router.state.location.search.workspaceSurface;
+  expect(surfaceSearch).toBeTruthy();
+  await userEvent.click(page.getByRole("tab", { name: /Thread workspace-first/ }));
+  expect(router.state.location.search.workspaceSurface).toBeUndefined();
+  await userEvent.click(page.getByRole("tab", { name: /^Files/ }));
+  expect(router.state.location.search.workspaceSurface).toBe(surfaceSearch);
+  await userEvent.click(page.getByRole("tab", { name: /Thread workspace-second/ }));
+  expect(router.state.location.search.workspaceSurface).toBeUndefined();
+  await userEvent.click(page.getByRole("tab", { name: /^Files/ }));
+  expect(router.state.location.pathname).toContain(first.id);
+  expect(router.state.location.search.workspaceSurface).toBe(surfaceSearch);
+  await userEvent.click(page.getByRole("button", { name: "Workspace tab actions" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Move tab left" }));
+  expect(useWorkspaceTabsStore.getState().tabs[1]?.surfaceId).toBe(surfaceSearch);
+  const savedTabs = useWorkspaceTabsStore.getState().tabs;
+  useWorkspaceTabsStore.setState({ tabs: savedTabs });
+  await useWorkspaceTabsStore.persist.rehydrate();
+  expect(useWorkspaceTabsStore.getState().tabs).toEqual(savedTabs);
+  await updateClientSettings({ centralWorkspaceTabsEnabled: false });
+  const ownerPanel = Object.values(useRightPanelStore.getState().byThreadKey).find((panel) =>
+    panel?.surfaces.some((surface) => surface.id === surfaceSearch),
+  );
+  expect(ownerPanel).toBeDefined();
+  expect(ownerPanel?.maximized ?? false).toBe(false);
+  expect(useWorkspaceTabsStore.getState().tabs).toEqual(savedTabs);
 });

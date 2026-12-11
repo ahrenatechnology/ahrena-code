@@ -137,7 +137,11 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
       merge: (saved, current) => {
         if (!saved || typeof saved !== "object") return current;
         const data = saved as Partial<WorkspaceTabsState>;
-        const tabs = Array.isArray(data.tabs) ? data.tabs.filter(validTab) : [];
+        const tabs = Array.isArray(data.tabs)
+          ? data.tabs
+              .filter(validTab)
+              .filter((tab, index, all) => all.findIndex((entry) => entry.id === tab.id) === index)
+          : [];
         return {
           ...current,
           tabs,

@@ -263,6 +263,8 @@ export function ThreadRouteView({
 
   return (
     <SidebarInset
+      id={workspaceTabs ? "workspace-active-panel" : undefined}
+      role={workspaceTabs ? "tabpanel" : undefined}
       className={
         workspaceTabs
           ? "min-h-0 flex-1 overflow-hidden overscroll-y-none"

@@ -118,6 +118,10 @@ const timelineStorage = createDeferredStorage(
 const TIMELINE_STORAGE_KEY = "ahrena:workspace-timeline:v1";
 let restoredPositions = false;
 
+export function flushWorkspaceTimelinePositions() {
+  timelineStorage.flush();
+}
+
 export function readTimelinePosition(threadKey: string) {
   if (!restoredPositions && getClientSettings().centralWorkspaceTabsEnabled) {
     restoredPositions = true;

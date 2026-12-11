@@ -46,6 +46,7 @@ import { Button } from "./ui/button";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from "./ui/menu";
 import { addBrowserSurface } from "./preview/addBrowserSurface";
 import { toastManager } from "./ui/toast";
+import { flushWorkspaceTimelinePositions } from "./chat/timelineScrollAnchoring";
 
 export function WorkspaceTabs({
   target,
@@ -56,6 +57,7 @@ export function WorkspaceTabs({
 }) {
   const gt = useGT();
   const restored = useRef(false);
+  const tabListRef = useRef<HTMLDivElement>(null);
   const enabled = useClientSettings((settings) => settings.centralWorkspaceTabsEnabled);
   const tabs = useWorkspaceTabsStore((state) => state.tabs);
   const activeId = useWorkspaceTabsStore((state) => state.activeId);
@@ -73,6 +75,41 @@ export function WorkspaceTabs({
   const browserAvailable = usePreviewAvailable(ref?.environmentId ?? null);
   const canBrowse = useEnvironmentScope(ref?.environmentId ?? null, AuthPreviewOperateScope);
   const openPreview = useAtomCommand(previewEnvironment.open);
+
+  async function focus(tab: WorkspaceTab) {
+    if (!getClientSettings().centralWorkspaceTabsEnabled) return;
+    if (tab.target.kind === "draft") {
+      useWorkspaceTabsStore.getState().open(tab);
+      await navigate({
+        to: "/draft/$draftId",
+        params: buildDraftThreadRouteParams(tab.target.draftId),
+      });
+    } else {
+      const owner = tab.target.threadRef;
+      const panelStore = useRightPanelStore.getState();
+      if (tab.surfaceId) {
+        if (tab.surfaceId === "files") panelStore.open(owner, "files");
+        const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, owner);
+        if (!panel.surfaces.some((surface) => surface.id === tab.surfaceId)) {
+          toastManager.add({ type: "info", title: gt`This panel is no longer available` });
+          return;
+        }
+        panelStore.activateSurface(owner, tab.surfaceId);
+        panelStore.show(owner);
+      }
+      if (!tab.surfaceId) {
+        const panel = selectThreadRightPanelState(panelStore.byThreadKey, owner);
+        if (panel.maximized) panelStore.close(owner);
+      }
+      useWorkspaceTabsStore.getState().open(tab);
+      panelStore.setMaximized(owner, Boolean(tab.surfaceId));
+      await navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(owner),
+        search: tab.surfaceId ? { workspaceSurface: tab.surfaceId } : {},
+      });
+    }
+  }
 
   const syncRoute = useEffectEvent(
     (
@@ -113,6 +150,7 @@ export function WorkspaceTabs({
           panelStore.setMaximized(target.threadRef, true);
           return;
         }
+        if (panel.maximized) panelStore.close(target.threadRef);
         panelStore.setMaximized(target.threadRef, false);
       }
       state.open({ id: workspaceTabId(target), target, title });
@@ -167,42 +205,15 @@ export function WorkspaceTabs({
     }
   }, [enabled]);
 
-  async function focus(tab: WorkspaceTab) {
-    if (!getClientSettings().centralWorkspaceTabsEnabled) return;
-    if (tab.target.kind === "draft") {
-      useWorkspaceTabsStore.getState().open(tab);
-      await navigate({
-        to: "/draft/$draftId",
-        params: buildDraftThreadRouteParams(tab.target.draftId),
-      });
-    } else {
-      const owner = tab.target.threadRef;
-      const panelStore = useRightPanelStore.getState();
-      if (tab.surfaceId) {
-        const panel = selectThreadRightPanelState(panelStore.byThreadKey, owner);
-        if (!panel.surfaces.some((surface) => surface.id === tab.surfaceId)) {
-          toastManager.add({ type: "info", title: gt`This panel is no longer available` });
-          return;
-        }
-        panelStore.activateSurface(owner, tab.surfaceId);
-        panelStore.show(owner);
-      }
-      useWorkspaceTabsStore.getState().open(tab);
-      panelStore.setMaximized(owner, Boolean(tab.surfaceId));
-      await navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(owner),
-        search: tab.surfaceId ? { workspaceSurface: tab.surfaceId } : {},
-      });
-    }
-  }
   async function close(tab: WorkspaceTab) {
     if (!getClientSettings().centralWorkspaceTabsEnabled) return;
     const wasActive = useWorkspaceTabsStore.getState().activeId === tab.id;
     const next = useWorkspaceTabsStore.getState().close(tab.id);
     if (!wasActive) return;
-    if (tab.target.kind === "server")
+    if (tab.target.kind === "server") {
+      if (tab.surfaceId) useRightPanelStore.getState().close(tab.target.threadRef);
       useRightPanelStore.getState().setMaximized(tab.target.threadRef, false);
+    }
     if (next) await focus(next);
     else await navigate({ to: "/" });
   }
@@ -267,6 +278,22 @@ export function WorkspaceTabs({
       dispose();
     };
   }, [enabled, background]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists the last scroll position before navigation or page shutdown
+  useEffect(() => {
+    if (!enabled) return;
+    window.addEventListener("pagehide", flushWorkspaceTimelinePositions);
+    return () => {
+      window.removeEventListener("pagehide", flushWorkspaceTimelinePositions);
+      flushWorkspaceTimelinePositions();
+    };
+  }, [enabled]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the selected tab visible when the strip overflows
+  useEffect(() => {
+    if (!enabled) return;
+    tabListRef.current
+      ?.querySelector<HTMLElement>('[aria-selected="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [enabled, activeId, tabs.length]);
   if (!enabled) return null;
   return (
     <div
@@ -275,7 +302,8 @@ export function WorkspaceTabs({
       data-workspace-tabs
     >
       <div
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+        ref={tabListRef}
+        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [&::-webkit-scrollbar]:h-1"
         role="tablist"
         aria-label={gt`Workspace tabs`}
       >
@@ -302,6 +330,7 @@ export function WorkspaceTabs({
               type="button"
               role="tab"
               aria-selected={tab.id === activeId}
+              aria-controls="workspace-active-panel"
               tabIndex={tab.id === activeId ? 0 : -1}
               className="flex max-w-56 items-center gap-2 rounded-md px-2 py-2 text-xs hover:bg-accent aria-selected:bg-accent"
               onClick={() => void focus(tab)}
