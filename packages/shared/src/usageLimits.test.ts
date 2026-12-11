@@ -1,6 +1,7 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
@@ -92,6 +93,46 @@ describe("new thread model fallback", () => {
     expect(resolveNewThreadModelSelection({ ...defaults, ...overrides }).selection).toEqual(
       expected,
     );
+  });
+  it.each([
+    ["active project policy", true, true, "project-a", false],
+    ["Labs disabled", false, true, "project-a", true],
+    ["policy disabled", true, false, "project-a", true],
+    ["different project", true, true, "project-b", true],
+    ["no project", true, true, null, true],
+  ] as const)("respects %s", (_name, labsEnabled, enabled, project, usesFallback) => {
+    const projectId = ProjectId.make("project-a");
+    const settings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      providerInstances: {
+        [fallback.instanceId]: { driver: available.driver, enabled: true, config: {} },
+      },
+      projectProviderRecoveryEnabled: labsEnabled,
+      projectProviderPolicies: {
+        [projectId]: {
+          environmentId: EnvironmentId.make("environment-a"),
+          projectId,
+          revision: 1,
+          enabled,
+          targets: [selection, fallback],
+          triggers: ["subscription_quota" as const],
+          maxSwitches: 2,
+          billingMode: "subscription_only" as const,
+        },
+      },
+    };
+    const input = {
+      ...defaults,
+      settings,
+      projectId: project === null ? null : ProjectId.make(project),
+    };
+    const result = resolveNewThreadModelSelection(input);
+    expect(result.selection).toEqual(usesFallback ? fallback : selection);
+    expect(result.fallback !== null).toBe(usesFallback);
+    expect(resolveNewThreadModelSelection({ ...input, explicitSelection: selection })).toEqual({
+      selection,
+      fallback: null,
+    });
   });
   it.each([
     { enabled: false },

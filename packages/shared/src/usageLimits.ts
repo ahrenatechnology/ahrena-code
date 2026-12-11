@@ -90,6 +90,11 @@ export function resolveNewThreadModelSelection(input: {
   const selection = input.explicitSelection ?? input.defaultSelection;
   const unchanged = { selection, fallback: null };
   if (input.explicitSelection || !selection || !input.fallbackSelection) return unchanged;
+  const policy =
+    input.projectId == null ? undefined : input.settings?.projectProviderPolicies[input.projectId];
+  // An allowed account is not proof that another turn cannot consume paid credits.
+  // Project recovery must use its eligibility checks, never the legacy quota shortcut.
+  if (input.settings?.projectProviderRecoveryEnabled && policy?.enabled) return unchanged;
   const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
   const window = exhaustedUsageWindow(provider, input.now, selection.model);
   const fallback = input.providers.find(
