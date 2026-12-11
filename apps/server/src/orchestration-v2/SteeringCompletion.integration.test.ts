@@ -2673,7 +2673,7 @@ it.effect.each(["auto", "deferred", "promote-edited"] as const)(
           const text = `${"x".repeat(80_000)}${citation}`;
           // Context excerpts are not part of the limit, matching the web composer's check.
           const largeContextText =
-            "Read [one](t3-context://v1/terminal/one) and [two](t3-context://v1/terminal/two)";
+            "Read [one](ahrena-context://v1/terminal/one) and [two](ahrena-context://v1/terminal/two)";
           const context = {
             version: 1 as const,
             records: (["one", "two"] as const).map((id) => ({
@@ -3398,7 +3398,7 @@ it.effect("replays an accepted steer after its target turn completes", () =>
       assert.equal(fresh._tag, "ThreadManagementNoSteerableRunError");
       yield* worker.drain();
       assert.deepEqual(steered, [
-        `[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]\n\n${input.text}`,
+        `[Ahrena Code: this message came through Ahrena Code's tools, not from the user typing in this chat.]\n\n${input.text}`,
       ]);
       assert.lengthOf(started, 1);
     }).pipe(

@@ -10,7 +10,13 @@ import { makeComponentLogger } from "./DesktopObservability.ts";
 // AppImage mounts change each run; the launcher must mount the image itself.
 const { logInfo, logWarning } = makeComponentLogger("desktop-cli-shim");
 
-export const MARKER = "Written by Ahrena Code: runs the desktop app's bundled t3 CLI.";
+export const MARKER = "Written by Ahrena Code: runs the desktop app's bundled Ahrena CLI.";
+const LEGACY_MARKERS = [
+  "Written by T3 Code: runs the desktop app's bundled t3 CLI.",
+  "Written by Ahrena Code: runs the desktop app's bundled t3 CLI.",
+];
+export const isOwnedShim = (content: string) =>
+  [MARKER, ...LEGACY_MARKERS].some((marker) => content.includes(marker));
 
 const SERVER_ENTRY = "apps/server/dist/bin.mjs";
 
@@ -37,7 +43,7 @@ export const renderCliShim = (input: {
     const utf8 = [target.executable, target.entry, input.shimPath, input.t3Home].some((value) =>
       [...value].some((character) => character.codePointAt(0)! > 0x7f),
     );
-    const restore = utf8 ? ["chcp %t3_codepage% >nul"] : [];
+    const restore = utf8 ? ["chcp %ahrena_codepage% >nul"] : [];
     return [
       "@echo off",
       `rem ${MARKER}`,
@@ -46,12 +52,15 @@ export const renderCliShim = (input: {
       // Ctrl-C skips codepage restoration, so switch to UTF-8 only for non-ASCII install paths.
       ...(utf8
         ? [
-            `for /f "tokens=2 delims=:." %%c in ('chcp') do set "t3_codepage=%%c"`,
+            `for /f "tokens=2 delims=:." %%c in ('chcp') do set "ahrena_codepage=%%c"`,
             "chcp 65001 >nul",
           ]
         : []),
-      `set "T3CODE_CLI_PATH=${cmdText(input.shimPath)}"`,
+      `set "AHRENA_CODE_CLI_PATH=${cmdText(input.shimPath)}"`,
+      'set "T3CODE_CLI_PATH=%AHRENA_CODE_CLI_PATH%"',
+      'if defined AHRENA_CODE_HOME set "T3CODE_HOME=%AHRENA_CODE_HOME%"',
       `if not defined T3CODE_HOME set "T3CODE_HOME=${cmdText(input.t3Home)}"`,
+      'set "AHRENA_CODE_HOME=%T3CODE_HOME%"',
       'set "ELECTRON_RUN_AS_NODE=1"',
       // Electron's Windows executable starts without stdin; this tells the CLI to reopen the console.
       'set "T3CODE_DESKTOP_CLI_LAUNCHER=1"',
@@ -71,9 +80,11 @@ export const renderCliShim = (input: {
   const header = [
     "#!/bin/sh",
     `# ${MARKER}`,
-    `export T3CODE_CLI_PATH=${shellWord(input.shimPath)}`,
+    `export AHRENA_CODE_CLI_PATH=${shellWord(input.shimPath)}`,
+    'export T3CODE_CLI_PATH="$AHRENA_CODE_CLI_PATH"',
     `home=${shellWord(input.t3Home)}`,
-    'export T3CODE_HOME="${T3CODE_HOME:-$home}"',
+    'export AHRENA_CODE_HOME="${AHRENA_CODE_HOME-${T3CODE_HOME-$home}}"',
+    'export T3CODE_HOME="$AHRENA_CODE_HOME"',
     "export ELECTRON_RUN_AS_NODE=1",
     `app=${shellWord(target.kind === "appimage" ? target.appImage : target.executable)}`,
     'if [ ! -x "$app" ]; then',
@@ -164,7 +175,7 @@ export const launcherPath = (environment: DesktopEnvironment.DesktopEnvironment[
   environment.path.join(
     environment.baseDir,
     "bin",
-    environment.platform === "win32" ? "t3.cmd" : "t3",
+    environment.platform === "win32" ? "ahrena.cmd" : "ahrena",
   );
 
 export const install = Effect.gen(function* () {
@@ -189,8 +200,8 @@ export const install = Effect.gen(function* () {
 
   return yield* Effect.gen(function* () {
     const existing = yield* fs.readFileString(shimPath).pipe(Effect.option);
-    if (Option.isSome(existing) && !existing.value.includes(MARKER)) {
-      yield* logWarning("leaving a t3 launcher the app did not write", { shimPath });
+    if (Option.isSome(existing) && !isOwnedShim(existing.value)) {
+      yield* logWarning("leaving an Ahrena launcher the app did not write", { shimPath });
       return Option.none<string>();
     }
     if (Option.getOrUndefined(existing) !== content) {
@@ -199,14 +210,15 @@ export const install = Effect.gen(function* () {
       const staging = `${shimPath}.${process.pid}.${yield* Random.nextIntBetween(0, 0xffffff)}.tmp`;
       yield* fs.writeFileString(staging, content, { mode: 0o755 });
       yield* fs.rename(staging, shimPath);
-      yield* logInfo("installed t3 launcher", { shimPath });
+      yield* logInfo("installed Ahrena launcher", { shimPath });
     }
     return Option.some(shimPath);
   }).pipe(
     Effect.catchCause((cause) =>
-      logWarning("could not install t3 launcher", { shimPath, cause: Cause.pretty(cause) }).pipe(
-        Effect.as(Option.none<string>()),
-      ),
+      logWarning("could not install Ahrena launcher", {
+        shimPath,
+        cause: Cause.pretty(cause),
+      }).pipe(Effect.as(Option.none<string>())),
     ),
     Effect.withSpan("desktop.cliShim.install"),
   );

@@ -40,6 +40,19 @@ const target = (graph: WorkflowGraph, edge: { readonly to: string }) =>
 const outline = (graph: WorkflowGraph) =>
   graph.nodes.map((node) => `${node.kind}:${node.name ?? node.pattern ?? node.label}`);
 
+it("recognizes canonical and legacy workflow namespaces without treating external objects as the API", () => {
+  for (const namespace of ["Ahrena", "T3"]) {
+    for (const source of [
+      `${namespace}.workflow("example", { version: 1, payload: Schema.Struct({}) }, Effect.fn(function* () { yield* ${namespace}.step("work", Effect.succeed(1)); }));`,
+      `const { workflow: define, step: run } = ${namespace}; define("example", { version: 1, payload: Schema.Struct({}) }, Effect.fn(function* () { yield* run("work", Effect.succeed(1)); }));`,
+    ]) {
+      const graph = only(source);
+      assert.isDefined(find(graph, "step", "work"));
+    }
+  }
+  assert.lengthOf(readWorkflowGraphs(`External.workflow("example", {}, () => {});`).graphs, 0);
+});
+
 it.effect("#126/AC-1 an entry node carries each trigger in the words a summary gives", () =>
   Effect.gen(function* () {
     const todo = only(yield* fixture("scheduled-agent-then-approval.ts"));

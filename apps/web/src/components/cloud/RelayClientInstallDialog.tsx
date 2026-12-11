@@ -73,8 +73,8 @@ export function RelayClientInstallDialog() {
           </DialogTitle>
           <DialogDescription>
             {isInstalling
-              ? gt`Ahrena Code is preparing this environment for secure access through Ahrena Code Connect.`
-              : gt`Ahrena Code needs the relay client to make this environment available through Ahrena Code Connect.`}
+              ? gt`Ahrena Code is preparing this environment for secure access through Ahrena Connect.`
+              : gt`Ahrena Code needs the relay client to make this environment available through Ahrena Connect.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel scrollFade={false}>

@@ -164,7 +164,7 @@ export function mcpAppToolCallableByApp(meta: unknown): boolean {
   return !Array.isArray(visibility) || visibility.includes("app");
 }
 
-/** Block undeclared origins, including self, which would expose T3's API. */
+/** Block undeclared origins, including self, which would expose Ahrena's API. */
 export function mcpAppContentSecurityPolicy(csp: McpAppCsp | undefined): string {
   const resources = csp?.resourceDomains?.join(" ") ?? "";
   const list = (domains: ReadonlyArray<string> | undefined, fallback: string) =>
@@ -252,6 +252,7 @@ export function injectMcpAppCookieBootstrap(html: string): string {
 }
 
 export const MCP_APP_DOCUMENT_MESSAGE = "t3-mcp-app-document";
+export const AHRENA_MCP_APP_DOCUMENT_MESSAGE = "ahrena-mcp-app-document";
 export const MCP_APP_DOCUMENT_TIMEOUT_MS = 5_000;
 
 /**
@@ -286,7 +287,7 @@ port.onmessage=function(event){
   if("alive" in data)post({alive:data.alive});
   else window.dispatchEvent(new MessageEvent("message",{data:data.message,origin:data.origin,source:host}));
 };
-host.postMessage({t3:${JSON.stringify(MCP_APP_DOCUMENT_MESSAGE)},proof:${JSON.stringify(proof ?? null).replace(/</g, "\\u003c")}},"*",[channel.port2]);
+host.postMessage({t3:${JSON.stringify(MCP_APP_DOCUMENT_MESSAGE)},ahrena:${JSON.stringify(AHRENA_MCP_APP_DOCUMENT_MESSAGE)},proof:${JSON.stringify(proof ?? null).replace(/</g, "\\u003c")}},"*",[channel.port2]);
 })();</script>`;
   // Preserve captured CSP ahead of executable code, including this bootstrap.
   const prefix =

@@ -193,7 +193,7 @@ const SUMMARY_TOOL_SYMBOL = {
   browser: "safari",
   device: "iphone",
   "pull-request": "arrow.triangle.pull",
-  "t3-code": "sparkles",
+  "ahrena-code": "sparkles",
 } as const;
 
 // apps/mobile's toolGroupSummarySymbolName.
@@ -480,7 +480,7 @@ const UserMessage = memo(function UserMessage(props: {
             color={theme.muted}
             layout={USER_ATTRIBUTION_LAYOUT}
           >
-            {m(msg("Sent by T3 Code"))}
+            {m(msg("Sent by Ahrena Code"))}
           </Text>
         ) : presentation.attribution === "guest" ? (
           <GuestMessageName name={presentation.guestName ?? m(msg("Guest"))} />

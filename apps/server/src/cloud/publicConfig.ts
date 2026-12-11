@@ -11,6 +11,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
+import { brandEnvironmentValue, withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 declare const __T3CODE_BUILD_RELAY_URL__: string | undefined;
 declare const __T3CODE_BUILD_CHANNEL__: "nightly" | "latest" | undefined;
@@ -91,10 +92,15 @@ export function resolveRelayClientTracingConfig(
     return null;
   }
 
-  const tracesUrl = env.T3CODE_RELAY_CLIENT_OTLP_TRACES_URL?.trim() || fallback.tracesUrl;
+  const tracesUrl =
+    brandEnvironmentValue(env, "AHRENA_CODE_RELAY_CLIENT_OTLP_TRACES_URL")?.trim() ||
+    fallback.tracesUrl;
   const tracesDataset =
-    env.T3CODE_RELAY_CLIENT_OTLP_TRACES_DATASET?.trim() || fallback.tracesDataset;
-  const tracesToken = env.T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN?.trim() || fallback.tracesToken;
+    brandEnvironmentValue(env, "AHRENA_CODE_RELAY_CLIENT_OTLP_TRACES_DATASET")?.trim() ||
+    fallback.tracesDataset;
+  const tracesToken =
+    brandEnvironmentValue(env, "AHRENA_CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN")?.trim() ||
+    fallback.tracesToken;
   const normalizedTracesUrl = normalizeSecureUrl(tracesUrl);
   return normalizedTracesUrl && tracesDataset && tracesToken
     ? { tracesUrl: normalizedTracesUrl, tracesDataset, tracesToken }
@@ -102,7 +108,9 @@ export function resolveRelayClientTracingConfig(
 }
 
 function makeRelayUrlConfig(fallback = buildTimeRelayUrl) {
-  const runtimeConfig = Config.NonEmptyString("T3CODE_RELAY_URL");
+  const runtimeConfig = withLegacyBrandConfig(Config.NonEmptyString("AHRENA_CODE_RELAY_URL"), () =>
+    Config.NonEmptyString("T3CODE_RELAY_URL"),
+  );
   return (fallback ? runtimeConfig.pipe(Config.withDefault(fallback)) : runtimeConfig).pipe(
     Config.mapEffect(validateRelayUrl),
   );
@@ -118,7 +126,7 @@ export const hostedAppUrlConfig = makePublicValueConfig(
 const NIGHTLY_HOSTED_APP_URL = "https://nightly.app.t3.codes";
 
 /**
- * Where agent sign-ins on the T3 Connect address are approved. A nightly build defaults to the
+ * Where agent sign-ins on the Ahrena Connect address are approved. A nightly build defaults to the
  * nightly hosted app, which ships the same approval page; app.t3.codes serves stable.
  */
 export const agentApprovalAppUrlConfig = makePublicValueConfig(
@@ -219,7 +227,10 @@ export function makeCloudCliOAuthConfig({
 export const cloudCliOAuthConfig = makeCloudCliOAuthConfig();
 
 export const hasCloudPublicConfig = Boolean(
-  (normalizeSecureRelayUrl(process.env.T3CODE_RELAY_URL ?? "") ?? buildTimeRelayUrl) &&
-  (process.env.T3CODE_CLERK_PUBLISHABLE_KEY?.trim() || buildTimeClerkPublishableKey) &&
-  (process.env.T3CODE_CLERK_CLI_OAUTH_CLIENT_ID?.trim() || buildTimeClerkCliOAuthClientId),
+  (normalizeSecureRelayUrl(brandEnvironmentValue(process.env, "AHRENA_CODE_RELAY_URL") ?? "") ??
+    buildTimeRelayUrl) &&
+  (brandEnvironmentValue(process.env, "AHRENA_CODE_CLERK_PUBLISHABLE_KEY")?.trim() ||
+    buildTimeClerkPublishableKey) &&
+  (brandEnvironmentValue(process.env, "AHRENA_CODE_CLERK_CLI_OAUTH_CLIENT_ID")?.trim() ||
+    buildTimeClerkCliOAuthClientId),
 );

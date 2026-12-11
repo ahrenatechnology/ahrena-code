@@ -271,7 +271,7 @@ export interface OrchestratorMcpServiceShape {
 export class OrchestratorMcpService extends Context.Service<
   OrchestratorMcpService,
   OrchestratorMcpServiceShape
->()("t3/mcp/OrchestratorMcpService") {}
+>()("ahrena-code/mcp/OrchestratorMcpService") {}
 
 export const isThreadManagementError = Schema.is(ThreadManagementService.ThreadManagementError);
 
@@ -3253,7 +3253,7 @@ const make = Effect.gen(function* () {
           if (!isTerminalTaskStatus(status.status))
             return yield* failure(
               "invalid_request",
-              `No new delegation was accepted. Existing specialist task ${status.taskId} in child ${status.childThreadId} is ${status.status}. Continue that task with t3_thread_send for related scope. For unrelated work, call task_status with completeCoordination:true to report a blocked outcome, state that the work has not started and wait for the current specialist; do not claim completion or retry delegate_task while it remains active.`,
+              `No new delegation was accepted. Existing specialist task ${status.taskId} in child ${status.childThreadId} is ${status.status}. Continue that task with ahrena_thread_send for related scope. For unrelated work, call task_status with completeCoordination:true to report a blocked outcome, state that the work has not started and wait for the current specialist; do not claim completion or retry delegate_task while it remains active.`,
             );
         }
       }

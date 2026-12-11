@@ -1,7 +1,7 @@
 /* oxlint-disable shadcn/no-raw-colors -- Approved brand artwork keeps its colors across user themes. */
 import type { SVGProps } from "react";
 
-export function T3Wordmark(props: SVGProps<SVGSVGElement>) {
+export function AhrenaWordmark(props: SVGProps<SVGSVGElement>) {
   return (
     <svg {...props} viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
       <rect width="32" height="32" rx="8" fill="#f47720" />

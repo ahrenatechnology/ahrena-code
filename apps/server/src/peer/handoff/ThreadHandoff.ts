@@ -107,7 +107,7 @@ export class ThreadHandoff extends Context.Service<
     /** Settles one thread's move now: what the follower does when its turn ends. */
     readonly settle: (threadId: ThreadId) => Effect.Effect<void>;
   }
->()("t3/peer/handoff/ThreadHandoff") {}
+>()("ahrena-code/peer/handoff/ThreadHandoff") {}
 
 /** A failure the other environment reported, carried as the move's own. */
 const STILL_FENCED =
@@ -230,7 +230,10 @@ const make = Effect.gen(function* () {
         >;
         readonly nextCursor: number | null;
       } = yield* forwarding
-        .call(scope, ProjectToolkit.tools.t3_project_list, environmentId, { limit: 100, cursor })
+        .call(scope, ProjectToolkit.tools.ahrena_project_list, environmentId, {
+          limit: 100,
+          cursor,
+        })
         .pipe(Effect.mapError(fromRemote));
       for (const { id, title, workspaceRoot, repositoryIdentity } of page.projects) {
         if (repositoryIdentity?.canonicalKey === key) {
@@ -311,7 +314,7 @@ const make = Effect.gen(function* () {
     packed: HandoffGit.HandoffPackage,
   ) {
     const prepared = yield* forwarding
-      .call(scope, AttachmentToolkit.tools.t3_attachment_prepare_upload, environmentId, {
+      .call(scope, AttachmentToolkit.tools.ahrena_attachment_prepare_upload, environmentId, {
         upload: {
           type: "file",
           name: `${packed.snapshot.slice(0, 12)}.bundle`,
@@ -448,7 +451,7 @@ const make = Effect.gen(function* () {
         packed === undefined ? undefined : yield* upload(scope, handoff.environmentId, packed);
       const importThere = forwarding.call(
         scope,
-        ProjectToolkit.tools.t3_thread_import,
+        ProjectToolkit.tools.ahrena_thread_import,
         handoff.environmentId,
         {
           source: {

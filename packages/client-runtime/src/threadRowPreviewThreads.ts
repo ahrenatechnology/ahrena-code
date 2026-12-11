@@ -65,7 +65,7 @@ const TITLES = [
 ] as const;
 
 const BRANCHES = [
-  "t3/mobile-workflows",
+  "ahrena/mobile-workflows",
   "fix/deploy-check",
   "feature/settings-rename",
   "perf/build-cache",

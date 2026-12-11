@@ -1,4 +1,7 @@
-import { ORCHESTRATION_PROTOCOL_HEADER } from "@t3tools/contracts";
+import {
+  ORCHESTRATION_PROTOCOL_HEADER,
+  AHRENA_ORCHESTRATION_PROTOCOL_HEADER,
+} from "@t3tools/contracts";
 
 export const browserApiCorsAllowedMethods = ["GET", "POST", "OPTIONS"] as const;
 export const browserApiCorsAllowedHeaders = [
@@ -11,6 +14,7 @@ export const browserApiCorsAllowedHeaders = [
   "if-none-match",
   "if-modified-since",
   ORCHESTRATION_PROTOCOL_HEADER,
+  AHRENA_ORCHESTRATION_PROTOCOL_HEADER,
 ] as const;
 export const browserApiCorsExposedHeaders = ["etag"] as const;
 

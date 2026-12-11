@@ -11,10 +11,10 @@
 
 using namespace facebook::react;
 
-@interface T3SourceTextView : UITextView
+@interface AhrenaSourceTextView : UITextView
 @end
 
-@implementation T3SourceTextView
+@implementation AhrenaSourceTextView
 - (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
   // Read-only UITextViews must still allow selecting the whole file.
   if (action == @selector(selectAll:)) {
@@ -25,26 +25,26 @@ using namespace facebook::react;
 }
 @end
 
-@protocol T3SourceTextOutsideTapTarget <NSObject>
+@protocol AhrenaSourceTextOutsideTapTarget <NSObject>
 - (void)clearSelectionForOutsideTapWithHitView:(UIView *)hitView;
 @end
 
-@interface T3SourceTextOutsideTapCoordinator
+@interface AhrenaSourceTextOutsideTapCoordinator
     : NSObject <UIGestureRecognizerDelegate>
 
 - (instancetype)initWithWindow:(UIWindow *)window;
-- (void)addTarget:(id<T3SourceTextOutsideTapTarget>)target;
-- (void)removeTarget:(id<T3SourceTextOutsideTapTarget>)target;
+- (void)addTarget:(id<AhrenaSourceTextOutsideTapTarget>)target;
+- (void)removeTarget:(id<AhrenaSourceTextOutsideTapTarget>)target;
 
 @end
 
-static const void *T3SourceTextOutsideTapCoordinatorKey =
-    &T3SourceTextOutsideTapCoordinatorKey;
+static const void *AhrenaSourceTextOutsideTapCoordinatorKey =
+    &AhrenaSourceTextOutsideTapCoordinatorKey;
 
-@implementation T3SourceTextOutsideTapCoordinator {
+@implementation AhrenaSourceTextOutsideTapCoordinator {
   __weak UIWindow *_window;
   UITapGestureRecognizer *_recognizer;
-  NSHashTable<id<T3SourceTextOutsideTapTarget>> *_targets;
+  NSHashTable<id<AhrenaSourceTextOutsideTapTarget>> *_targets;
 }
 
 - (instancetype)initWithWindow:(UIWindow *)window {
@@ -61,11 +61,11 @@ static const void *T3SourceTextOutsideTapCoordinatorKey =
   return self;
 }
 
-- (void)addTarget:(id<T3SourceTextOutsideTapTarget>)target {
+- (void)addTarget:(id<AhrenaSourceTextOutsideTapTarget>)target {
   [_targets addObject:target];
 }
 
-- (void)removeTarget:(id<T3SourceTextOutsideTapTarget>)target {
+- (void)removeTarget:(id<AhrenaSourceTextOutsideTapTarget>)target {
   [_targets removeObject:target];
   if (_targets.count > 0) {
     return;
@@ -73,9 +73,9 @@ static const void *T3SourceTextOutsideTapCoordinatorKey =
 
   UIWindow *window = _window;
   [window removeGestureRecognizer:_recognizer];
-  if (objc_getAssociatedObject(window, T3SourceTextOutsideTapCoordinatorKey) ==
+  if (objc_getAssociatedObject(window, AhrenaSourceTextOutsideTapCoordinatorKey) ==
       self) {
-    objc_setAssociatedObject(window, T3SourceTextOutsideTapCoordinatorKey, nil,
+    objc_setAssociatedObject(window, AhrenaSourceTextOutsideTapCoordinatorKey, nil,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   }
 }
@@ -91,7 +91,7 @@ static const void *T3SourceTextOutsideTapCoordinatorKey =
   if (hitView == nil) {
     return;
   }
-  for (id<T3SourceTextOutsideTapTarget> target in _targets.allObjects) {
+  for (id<AhrenaSourceTextOutsideTapTarget> target in _targets.allObjects) {
     [target clearSelectionForOutsideTapWithHitView:hitView];
   }
 }
@@ -104,26 +104,26 @@ static const void *T3SourceTextOutsideTapCoordinatorKey =
 
 @end
 
-static T3SourceTextOutsideTapCoordinator *
-T3SourceTextOutsideTapCoordinatorForWindow(UIWindow *window) {
-  T3SourceTextOutsideTapCoordinator *coordinator =
-      objc_getAssociatedObject(window, T3SourceTextOutsideTapCoordinatorKey);
+static AhrenaSourceTextOutsideTapCoordinator *
+AhrenaSourceTextOutsideTapCoordinatorForWindow(UIWindow *window) {
+  AhrenaSourceTextOutsideTapCoordinator *coordinator =
+      objc_getAssociatedObject(window, AhrenaSourceTextOutsideTapCoordinatorKey);
   if (coordinator == nil) {
     coordinator =
-        [[T3SourceTextOutsideTapCoordinator alloc] initWithWindow:window];
-    objc_setAssociatedObject(window, T3SourceTextOutsideTapCoordinatorKey,
+        [[AhrenaSourceTextOutsideTapCoordinator alloc] initWithWindow:window];
+    objc_setAssociatedObject(window, AhrenaSourceTextOutsideTapCoordinatorKey,
                              coordinator, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   }
   return coordinator;
 }
 
-@interface T3SourceText () <RCTT3SourceTextViewProtocol, UITextViewDelegate,
-                            T3SourceTextOutsideTapTarget>
+@interface T3SourceText () <RCTAhrenaSourceTextViewProtocol, UITextViewDelegate,
+                            AhrenaSourceTextOutsideTapTarget>
 @end
 
 @implementation T3SourceText {
   UIView *_view;
-  T3SourceTextView *_textView;
+  AhrenaSourceTextView *_textView;
   BOOL _textLayoutNeedsUpdate;
   T3SourceTextShadowNode::ConcreteState::Shared _state;
   __weak UIWindow *_outsideTapWindow;
@@ -142,7 +142,7 @@ T3SourceTextOutsideTapCoordinatorForWindow(UIWindow *window) {
     _view = [[UIView alloc] init];
     self.contentView = _view;
     self.clipsToBounds = YES;
-    _textView = [[T3SourceTextView alloc] init];
+    _textView = [[AhrenaSourceTextView alloc] init];
     _textView.scrollEnabled = NO;
     _textView.editable = NO;
     _textView.textContainerInset = UIEdgeInsetsZero;
@@ -162,26 +162,26 @@ T3SourceTextOutsideTapCoordinatorForWindow(UIWindow *window) {
   [super didMoveToWindow];
   if (_outsideTapWindow == self.window)
     return;
-  T3SourceTextOutsideTapCoordinator *coordinator = objc_getAssociatedObject(
-      _outsideTapWindow, T3SourceTextOutsideTapCoordinatorKey);
+  AhrenaSourceTextOutsideTapCoordinator *coordinator = objc_getAssociatedObject(
+      _outsideTapWindow, AhrenaSourceTextOutsideTapCoordinatorKey);
   [coordinator removeTarget:self];
   _outsideTapWindow = self.window;
   if (_outsideTapWindow != nil) {
-    [T3SourceTextOutsideTapCoordinatorForWindow(_outsideTapWindow)
+    [AhrenaSourceTextOutsideTapCoordinatorForWindow(_outsideTapWindow)
         addTarget:self];
   }
 }
 
 - (void)dealloc {
-  T3SourceTextOutsideTapCoordinator *coordinator = objc_getAssociatedObject(
-      _outsideTapWindow, T3SourceTextOutsideTapCoordinatorKey);
+  AhrenaSourceTextOutsideTapCoordinator *coordinator = objc_getAssociatedObject(
+      _outsideTapWindow, AhrenaSourceTextOutsideTapCoordinatorKey);
   [coordinator removeTarget:self];
 }
 
 - (void)prepareForRecycle {
   [super prepareForRecycle];
-  T3SourceTextOutsideTapCoordinator *coordinator = objc_getAssociatedObject(
-      _outsideTapWindow, T3SourceTextOutsideTapCoordinatorKey);
+  AhrenaSourceTextOutsideTapCoordinator *coordinator = objc_getAssociatedObject(
+      _outsideTapWindow, AhrenaSourceTextOutsideTapCoordinatorKey);
   [coordinator removeTarget:self];
   _outsideTapWindow = nil;
   _state.reset();
@@ -241,16 +241,16 @@ T3SourceTextOutsideTapCoordinatorForWindow(UIWindow *window) {
   }
   if (oldViewProps.ellipsizeMode != newViewProps.ellipsizeMode) {
     switch (newViewProps.ellipsizeMode) {
-    case T3SourceTextEllipsizeMode::Head:
+    case AhrenaSourceTextEllipsizeMode::Head:
       _textView.textContainer.lineBreakMode = NSLineBreakByTruncatingHead;
       break;
-    case T3SourceTextEllipsizeMode::Middle:
+    case AhrenaSourceTextEllipsizeMode::Middle:
       _textView.textContainer.lineBreakMode = NSLineBreakByTruncatingMiddle;
       break;
-    case T3SourceTextEllipsizeMode::Tail:
+    case AhrenaSourceTextEllipsizeMode::Tail:
       _textView.textContainer.lineBreakMode = NSLineBreakByTruncatingTail;
       break;
-    case T3SourceTextEllipsizeMode::Clip:
+    case AhrenaSourceTextEllipsizeMode::Clip:
       _textView.textContainer.lineBreakMode = NSLineBreakByClipping;
       break;
     }
@@ -296,7 +296,7 @@ T3SourceTextOutsideTapCoordinatorForWindow(UIWindow *window) {
               static_cast<int>(NSMaxRange(range))});
 }
 
-Class<RCTComponentViewProtocol> T3SourceTextCls(void) {
+Class<RCTComponentViewProtocol> AhrenaSourceTextCls(void) {
   return T3SourceText.class;
 }
 @end

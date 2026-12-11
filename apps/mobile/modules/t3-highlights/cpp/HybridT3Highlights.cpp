@@ -20,7 +20,7 @@ std::optional<std::shared_ptr<ArrayBuffer>> HybridT3Highlights::tokenize(SourceT
 
   std::lock_guard lock(lexerMutex);
   const uint32_t* records = nullptr;
-  const int64_t count = t3_highlights_tokenize(reinterpret_cast<const uint8_t*>(source.utf8.data()),
+  const int64_t count = ahrena_highlights_tokenize(reinterpret_cast<const uint8_t*>(source.utf8.data()),
                                                source.utf8.size(), languageId, &records);
   if (count < 0) return std::nullopt;
   const auto byteCount = static_cast<size_t>(count) * sizeof(uint32_t);

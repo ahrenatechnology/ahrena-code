@@ -3,14 +3,15 @@ import type { Messages } from "./en";
 
 export const pl: Messages = {
   layout: {
-    defaultTitle: "T3 Code",
-    defaultDescription: "T3 Code. Open source'owa płaszczyzna sterowania dla agentów kodujących.",
+    defaultTitle: "Ahrena Code",
+    defaultDescription:
+      "Ahrena Code. Open source'owa płaszczyzna sterowania dla agentów kodujących.",
     socialImageAlt:
-      "T3 Code: open source'owa płaszczyzna sterowania dla agentów kodujących, z Claude Code, Codex, OpenCode, Grok Build, Muse Code i Antigravity.",
-    homeLabel: "Strona główna T3 Code",
+      "Ahrena Code: open source'owa płaszczyzna sterowania dla agentów kodujących, z Claude Code, Codex, OpenCode, Grok Build, Muse Code i Antigravity.",
+    homeLabel: "Strona główna Ahrena Code",
     docs: "Dokumentacja",
     download: "Pobierz",
-    starsLabel: "Oznacz T3 Code gwiazdką na GitHubie, {stars} gwiazdek",
+    starsLabel: "Oznacz Ahrena Code gwiazdką na GitHubie, {stars} gwiazdek",
     githubStars: "{stars} gwiazdek na GitHubie",
     language: "Język",
     mitLicensed: "Licencja MIT",
@@ -21,8 +22,8 @@ export const pl: Messages = {
     security: "Bezpieczeństwo",
   },
   home: {
-    title: "T3 Code | Open source'owa płaszczyzna sterowania dla agentów kodujących",
-    description: "T3 Code. Open source'owa płaszczyzna sterowania dla agentów kodujących.",
+    title: "Ahrena Code | Open source'owa płaszczyzna sterowania dla agentów kodujących",
+    description: "Ahrena Code. Open source'owa płaszczyzna sterowania dla agentów kodujących.",
     heroTitle: ["Open source'owa", "płaszczyzna sterowania", "dla agentów kodujących."],
     heroSub:
       "Orkiestruj Claude Code, Codex, Antigravity, OpenCode, Grok Build i Muse Code z jednego miejsca. Używaj własnej subskrypcji. Sforkuj całość.",
@@ -33,14 +34,15 @@ export const pl: Messages = {
     downloadForAndroid: "Pobierz na Androida",
     sourceLink: "Ukradnij nasz kod (legalnie)",
     alsoOnPhone: "Dostępne też na telefonie:",
-    screenshotAlt: "T3 Code uruchamiający subagenty Claude, Codex, Muse i Gemini w jednym wątku",
+    screenshotAlt:
+      "Ahrena Code uruchamiający subagenty Claude, Codex, Muse i Gemini w jednym wątku",
     endorsementsTitle: "Tolerowany przez ponad {users} programistów",
     endorsementsSub: "Niektórzy nawet tweetowali o tym.",
     endorsementsLabel: "Opinie programistów",
     readPost: "Przeczytaj post {handle} na X",
     harnessTitle: "Przynieś własną subskrypcję",
     harnessBody:
-      "T3 Code nie odsprzedaje tokenów. Podłącz Claude Code, Codex, Antigravity, OpenCode, Grok Build lub Muse Code z danymi uwierzytelniającymi, które już masz. My nimi orkiestrujemy, a Ty zachowujesz swój plan.",
+      "Ahrena Code nie odsprzedaje tokenów. Podłącz Claude Code, Codex, Antigravity, OpenCode, Grok Build lub Muse Code z danymi uwierzytelniającymi, które już masz. My nimi orkiestrujemy, a Ty zachowujesz swój plan.",
     googleSignIn: "Logowanie Google",
     harnessPoints: [
       "Bez odsprzedaży kluczy. Bez limitów.",
@@ -48,7 +50,7 @@ export const pl: Messages = {
       "Kolejne harnessy wypuszczamy co tydzień.",
     ],
     gitVisualLabel:
-      "Ilustracja przepływu Git w T3 Code: przegląd diffa, commit i push zmian oraz otwarcie pull requesta.",
+      "Ilustracja przepływu Git w Ahrena Code: przegląd diffa, commit i push zmian oraz otwarcie pull requesta.",
     prReady: "Gotowy",
     prCommits: "3 commity",
     viewDiff: "Zobacz diff",
@@ -77,22 +79,22 @@ export const pl: Messages = {
     browseSource: "Przeglądaj kod źródłowy",
     ctaTitle: "Twoi agenci zasługują na coś lepszego niż terminal.",
     ctaSub:
-      "T3 Code jest darmowy, open source i szybki. Zainstaluj go, podłącz harness, za który już płacisz, i pozwól agentom zabrać się do pracy.",
+      "Ahrena Code jest darmowy, open source i szybki. Zainstaluj go, podłącz harness, za który już płacisz, i pozwól agentom zabrać się do pracy.",
     otherPlatforms: "Inne platformy",
   },
   download: {
-    title: "Pobierz T3 Code na macOS, Windows i Linux | T3 Code",
+    title: "Pobierz Ahrena Code na macOS, Windows i Linux | Ahrena Code",
     description:
-      "Pobierz oficjalną aplikację desktopową T3 Code na macOS, Windows lub Linux albo pobierz aplikacje na iOS i Androida. t3.codes to jedyna oficjalna strona pobierania.",
+      "Dostępne wydania Ahrena Code znajdziesz w repozytorium GitHub Ahrena Technology. Łącza do sklepów mobilnych dotyczą aplikacji projektu źródłowego.",
     breadcrumb: "Pobierz",
-    heading: "Pobierz T3 Code",
+    heading: "Pobierz Ahrena Code",
     channelLabel: "Kanał wydań",
     stable: "Stabilna",
     nightly: "Nightly",
     intelNote: "Masz Maca z Intelem? {link}.",
     intelLink: "Pobierz wersję x64",
     armNote: "Masz ARM? Pobierz arm64: {deb} lub {appimage}.",
-    mobile: "Mobile",
+    mobile: "Aplikacje mobilne projektu źródłowego",
     iphoneIpad: "iPhone i iPad",
     terminal: "Terminal",
     tryOnce: "Albo wypróbuj bez instalacji:",

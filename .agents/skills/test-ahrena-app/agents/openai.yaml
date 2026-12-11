@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ahrena App Testing"
+  short_description: "Test web and desktop in Ahrena's Browser panel"
+  default_prompt: "Use $test-ahrena-app to verify the affected web or desktop flow through Ahrena's Browser panel."

@@ -126,7 +126,7 @@ function isLiveActivitiesEnabled(): boolean {
 }
 
 function appUrlScheme(bundleId: string): string {
-  return bundleId.endsWith(".dev") ? "t3nitro-dev" : "t3nitro";
+  return bundleId.endsWith(".dev") ? "ahrenanitro-dev" : "ahrenanitro";
 }
 
 async function registerOnce(overrideLiveActivities?: boolean): Promise<void> {
@@ -384,7 +384,7 @@ export function armLiveActivityForLocalWork(input: {
       const nowIso = new Date().toISOString();
       const props = {
         text: agentActivityText(1, m),
-        title: "T3 Code",
+        title: "Ahrena Code",
         subtitle: m(msg("Agent work in progress")),
         activeCount: 1,
         updatedAt: nowIso,
@@ -458,13 +458,13 @@ export async function updateLiveActivityRegistrationPreference(enabled: boolean)
   }
 }
 
-/** Reads a fresh Clerk relay token from the active T3 Connect session, or null when signed out. */
+/** Reads a fresh Clerk relay token from the active Ahrena Connect session, or null when signed out. */
 export async function readPushSessionClerkToken(): Promise<string | null> {
   if (session === null) return null;
   return session.readClerkToken().catch(() => null);
 }
 
-/** Follows the T3 Connect session: registers on sign-in, stops on sign-out. */
+/** Follows the Ahrena Connect session: registers on sign-in, stops on sign-out. */
 export function setPushRegistrationSession(next: PushRegistrationSession | null): void {
   const sameAccount = next !== null && session !== null && next.accountId === session.accountId;
   session = next;

@@ -180,7 +180,7 @@ function HideOption(props: { readonly label: string; readonly onPress: () => voi
       onPress={props.onPress}
       className="active:opacity-70"
     >
-      <AppText textRole="footnote" className="font-t3-medium text-primary-text">
+      <AppText textRole="footnote" className="font-ahrena-medium text-primary-text">
         {props.label}
       </AppText>
     </Pressable>
@@ -228,7 +228,7 @@ function kindExplanation(gt: GT, kind: HostPressureKind, pressure: HostPressure 
     case "disk":
       return pressure === null || pressure.diskFreeBytes === null
         ? gt`Agents fail once the disk is full. Remove worktrees you no longer need.`
-        : gt`${{ free: formatBytes(pressure.diskFreeBytes) }} left where T3 Code keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need.`;
+        : gt`${{ free: formatBytes(pressure.diskFreeBytes) }} left where Ahrena Code keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need.`;
     case "cpu":
       return gt`Work waits for a free CPU most of the time, so agents and builds run slowly.`;
     case "io":
@@ -248,7 +248,7 @@ function SingleMachineDetails(props: {
       {props.entry.kinds.map((kind, index) => (
         <View key={kind} className="gap-1">
           {props.entry.kinds.length > 1 && startsTitleGroup(props.entry.kinds, index) ? (
-            <AppText textRole="footnote" className="font-t3-medium text-foreground">
+            <AppText textRole="footnote" className="font-ahrena-medium text-foreground">
               {kindTitle(gt, kind, props.machineName)}
             </AppText>
           ) : null}
@@ -288,7 +288,7 @@ function MachinesDetails(props: {
       {props.strained.map((entry) => (
         <View key={entry.environmentId} className="gap-2 border-t border-border pt-2">
           <View className="gap-0.5">
-            <AppText textRole="footnote" className="font-t3-medium text-foreground">
+            <AppText textRole="footnote" className="font-ahrena-medium text-foreground">
               {entry.label}
             </AppText>
             {kinds.length > 1 ? (
@@ -394,7 +394,7 @@ function HostPressureAgentRow(props: {
           }}
           className={`active:opacity-70 ${stopping ? "opacity-50" : ""}`}
         >
-          <AppText textRole="footnote" className="font-t3-medium text-danger-foreground">
+          <AppText textRole="footnote" className="font-ahrena-medium text-danger-foreground">
             {stopping ? gt`Stopping...` : gt`Force stop`}
           </AppText>
         </Pressable>

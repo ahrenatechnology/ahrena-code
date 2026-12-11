@@ -56,7 +56,7 @@ static os_log_t T3MarkdownPerformanceLog()
 // Left out: the async render queue and render pacer, smooth stream pacing and arrival effects,
 // block slots, task list toggles and text press events.
 
-static UIColor *_Nullable T3ColorFromHex(id value)
+static UIColor *_Nullable AhrenaColorFromHex(id value)
 {
   if (![value isKindOfClass:[NSString class]]) {
     return nil;
@@ -78,21 +78,21 @@ static UIColor *_Nullable T3ColorFromHex(id value)
                          alpha:(rgba & 0xFF) / 255.0];
 }
 
-static NSString *T3String(id value)
+static NSString *AhrenaString(id value)
 {
   return [value isKindOfClass:[NSString class]] ? value : @"";
 }
 
-static id _Nullable T3ParseJSON(NSString *json)
+static id _Nullable AhrenaParseJSON(NSString *json)
 {
   NSData *data = [json dataUsingEncoding:NSUTF8StringEncoding];
   return data != nil ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
 }
 
 /** A link icon by its path in the bundled `icons` folder; the fork's icon loader reads it as a file. */
-static NSString *T3IconPath(id name)
+static NSString *AhrenaIconPath(id name)
 {
-  NSString *relative = T3String(name);
+  NSString *relative = AhrenaString(name);
   if (relative.length == 0) {
     return @"";
   }
@@ -111,15 +111,15 @@ static NSString *T3IconPath(id name)
 }
 
 /** One `linkVariants` entry: `pattern` (ICU), or `url` for exactly that link. */
-static LinkVariantConfig *_Nullable T3LinkVariant(id value)
+static LinkVariantConfig *_Nullable AhrenaLinkVariant(id value)
 {
   if (![value isKindOfClass:[NSDictionary class]]) {
     return nil;
   }
   NSDictionary *entry = value;
-  NSString *pattern = T3String(entry[@"pattern"]);
+  NSString *pattern = AhrenaString(entry[@"pattern"]);
   if (pattern.length == 0) {
-    NSString *url = T3String(entry[@"url"]);
+    NSString *url = AhrenaString(entry[@"url"]);
     if (url.length == 0) {
       return nil;
     }
@@ -127,15 +127,15 @@ static LinkVariantConfig *_Nullable T3LinkVariant(id value)
   }
   LinkVariantConfig *variant = [[LinkVariantConfig alloc] init];
   variant.pattern = pattern;
-  variant.color = T3ColorFromHex(entry[@"color"]);
+  variant.color = AhrenaColorFromHex(entry[@"color"]);
   variant.underline = NO;
-  variant.fontFamily = T3String(entry[@"fontFamily"]);
-  NSString *icon = T3IconPath(entry[@"icon"]);
-  UIColor *tint = T3ColorFromHex(entry[@"iconTint"]);
+  variant.fontFamily = AhrenaString(entry[@"fontFamily"]);
+  NSString *icon = AhrenaIconPath(entry[@"icon"]);
+  UIColor *tint = AhrenaColorFromHex(entry[@"iconTint"]);
   NSDictionary *pillValue = entry[@"pill"];
   if ([pillValue isKindOfClass:[NSDictionary class]]) {
     LinkPillConfig *pill = [[LinkPillConfig alloc] init];
-    pill.label = T3String(pillValue[@"label"]);
+    pill.label = AhrenaString(pillValue[@"label"]);
     pill.iconUri = icon;
     pill.iconTintColor = tint;
     pill.borderRadius = [pillValue[@"radius"] doubleValue];
@@ -153,14 +153,14 @@ static LinkVariantConfig *_Nullable T3LinkVariant(id value)
   return variant;
 }
 
-static NSArray<LinkVariantConfig *> *T3LinkVariants(id value)
+static NSArray<LinkVariantConfig *> *AhrenaLinkVariants(id value)
 {
   if (![value isKindOfClass:[NSArray class]]) {
     return @[];
   }
   NSMutableArray<LinkVariantConfig *> *variants = [NSMutableArray arrayWithCapacity:[value count]];
   for (id entry in value) {
-    LinkVariantConfig *variant = T3LinkVariant(entry);
+    LinkVariantConfig *variant = AhrenaLinkVariant(entry);
     if (variant != nil) {
       [variants addObject:variant];
     }
@@ -185,9 +185,9 @@ static NSArray<LinkVariantConfig *> *T3LinkVariants(id value)
 @implementation T3MarkdownWarmEntry
 @end
 
-static const NSUInteger kT3WarmCacheLimit = 32;
-static const NSUInteger kT3TextViewPoolLimit = 6;
-static const NSUInteger kT3BlockViewPoolLimit = 3;
+static const NSUInteger kAhrenaWarmCacheLimit = 32;
+static const NSUInteger kAhrenaTextViewPoolLimit = 6;
+static const NSUInteger kAhrenaBlockViewPoolLimit = 3;
 
 /** A parsed style JSON. Views showing the same style share it, and the configs derived from it. */
 @interface T3MarkdownStyle : NSObject
@@ -223,13 +223,13 @@ static const NSUInteger kT3BlockViewPoolLimit = 3;
   if (self = [super init]) {
     _renderedSegments = [NSCache new];
     _renderedSegments.countLimit = 128;
-    _warmEntries = [NSMutableArray arrayWithCapacity:kT3WarmCacheLimit];
-    _textViewPool = [NSMutableArray arrayWithCapacity:kT3TextViewPoolLimit];
-    _codeBlockPool = [NSMutableArray arrayWithCapacity:kT3BlockViewPoolLimit];
-    _tablePool = [NSMutableArray arrayWithCapacity:kT3BlockViewPoolLimit];
-    _blockquotePool = [NSMutableArray arrayWithCapacity:kT3BlockViewPoolLimit];
+    _warmEntries = [NSMutableArray arrayWithCapacity:kAhrenaWarmCacheLimit];
+    _textViewPool = [NSMutableArray arrayWithCapacity:kAhrenaTextViewPoolLimit];
+    _codeBlockPool = [NSMutableArray arrayWithCapacity:kAhrenaBlockViewPoolLimit];
+    _tablePool = [NSMutableArray arrayWithCapacity:kAhrenaBlockViewPoolLimit];
+    _blockquotePool = [NSMutableArray arrayWithCapacity:kAhrenaBlockViewPoolLimit];
 #if ENRICHED_MARKDOWN_MATH
-    _mathPool = [NSMutableArray arrayWithCapacity:kT3BlockViewPoolLimit];
+    _mathPool = [NSMutableArray arrayWithCapacity:kAhrenaBlockViewPoolLimit];
 #endif
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(purgePools)
@@ -321,7 +321,7 @@ static const NSUInteger kT3BlockViewPoolLimit = 3;
     }
   }
   [_warmEntries addObject:entry];
-  while (_warmEntries.count > kT3WarmCacheLimit) {
+  while (_warmEntries.count > kAhrenaWarmCacheLimit) {
     T3MarkdownWarmEntry *evicted = _warmEntries.firstObject;
     [_warmEntries removeObjectAtIndex:0];
     for (UIView *view in evicted.views) {
@@ -333,25 +333,25 @@ static const NSUInteger kT3BlockViewPoolLimit = 3;
 - (void)recycleSegmentView:(UIView *)view
 {
   if ([view isKindOfClass:[EnrichedMarkdownInternalText class]]) {
-    if (_textViewPool.count < kT3TextViewPoolLimit) {
+    if (_textViewPool.count < kAhrenaTextViewPoolLimit) {
       [_textViewPool addObject:(EnrichedMarkdownInternalText *)view];
     }
   } else if ([view isKindOfClass:[ENRMCodeBlockContainerView class]]) {
-    if (_codeBlockPool.count < kT3BlockViewPoolLimit) {
+    if (_codeBlockPool.count < kAhrenaBlockViewPoolLimit) {
       [_codeBlockPool addObject:(ENRMCodeBlockContainerView *)view];
     }
   } else if ([view isKindOfClass:[TableContainerView class]]) {
-    if (_tablePool.count < kT3BlockViewPoolLimit) {
+    if (_tablePool.count < kAhrenaBlockViewPoolLimit) {
       [_tablePool addObject:(TableContainerView *)view];
     }
   } else if ([view isKindOfClass:[ENRMBlockquoteContainerView class]]) {
-    if (_blockquotePool.count < kT3BlockViewPoolLimit) {
+    if (_blockquotePool.count < kAhrenaBlockViewPoolLimit) {
       [_blockquotePool addObject:(ENRMBlockquoteContainerView *)view];
     }
   }
 #if ENRICHED_MARKDOWN_MATH
   else if ([view isKindOfClass:[ENRMMathContainerView class]]) {
-    if (_mathPool.count < kT3BlockViewPoolLimit) {
+    if (_mathPool.count < kAhrenaBlockViewPoolLimit) {
       [_mathPool addObject:(ENRMMathContainerView *)view];
     }
   }
@@ -372,7 +372,7 @@ static const NSUInteger kT3BlockViewPoolLimit = 3;
   if (cached != nil) {
     return cached;
   }
-  NSDictionary *style = T3ParseJSON(json);
+  NSDictionary *style = AhrenaParseJSON(json);
   if (![style isKindOfClass:[NSDictionary class]]) {
     return nil;
   }
@@ -390,7 +390,7 @@ static const NSUInteger kT3BlockViewPoolLimit = 3;
       if ([value isKindOfClass:[NSDictionary class]]) {
         [(NSDictionary *)value enumerateKeysAndObjectsUsingBlock:^(NSString *token, id hex, BOOL *innerStop) {
           NSUInteger index = [tokens indexOfObject:token];
-          UIColor *color = T3ColorFromHex(hex);
+          UIColor *color = AhrenaColorFromHex(hex);
           if (index != NSNotFound && color != nil) {
             [config setCodeBlockSyntaxColor:color forToken:(NSInteger)index];
           }
@@ -399,11 +399,11 @@ static const NSUInteger kT3BlockViewPoolLimit = 3;
       return;
     }
     if ([key isEqualToString:@"linkVariants"]) {
-      [config setLinkVariants:T3LinkVariants(value)];
+      [config setLinkVariants:AhrenaLinkVariants(value)];
       return;
     }
     if ([key isEqualToString:@"inlineCodeLinkPattern"]) {
-      NSString *pattern = T3String(value);
+      NSString *pattern = AhrenaString(value);
       result.inlineCodeLinkRegex =
           pattern.length > 0 ? [ENRMLinkRegexConfig cachedConfigWithPattern:pattern caseInsensitive:NO dotAll:NO]
                              : nil;
@@ -421,7 +421,7 @@ static const NSUInteger kT3BlockViewPoolLimit = 3;
     }
     id resolved = value;
     if ([key hasSuffix:@"Color"] && [value isKindOfClass:[NSString class]]) {
-      resolved = T3ColorFromHex(value);
+      resolved = AhrenaColorFromHex(value);
       if (resolved == nil) {
         return;
       }
@@ -455,7 +455,7 @@ static const NSUInteger kT3BlockViewPoolLimit = 3;
   if (cached != nil) {
     return cached;
   }
-  NSArray<LinkVariantConfig *> *variants = T3LinkVariants(T3ParseJSON(linksJSON));
+  NSArray<LinkVariantConfig *> *variants = AhrenaLinkVariants(AhrenaParseJSON(linksJSON));
   StyleConfig *config = _config;
   if (variants.count > 0) {
     config = [_config copy];
@@ -472,7 +472,7 @@ static const NSUInteger kT3BlockViewPoolLimit = 3;
   if (linksJSON.length == 0 || ![linksJSON containsString:@"textLinkPattern"]) {
     return nil;
   }
-  id entries = T3ParseJSON(linksJSON);
+  id entries = AhrenaParseJSON(linksJSON);
   if (![entries isKindOfClass:[NSArray class]]) {
     return nil;
   }
@@ -480,7 +480,7 @@ static const NSUInteger kT3BlockViewPoolLimit = 3;
     if (![entry isKindOfClass:[NSDictionary class]]) {
       continue;
     }
-    NSString *pattern = T3String(entry[@"textLinkPattern"]);
+    NSString *pattern = AhrenaString(entry[@"textLinkPattern"]);
     if (pattern.length > 0) {
       return [ENRMLinkRegexConfig cachedConfigWithPattern:pattern caseInsensitive:NO dotAll:NO];
     }
@@ -549,9 +549,9 @@ static void *kT3MarkdownGeometryContext = &kT3MarkdownGeometryContext;
 static CGFloat sLastMeasuredWidth = 0;
 
 /** In front of the cache key of a document rendered with its soft breaks kept. */
-static NSString *const kT3SoftBreaksKeyMarker = @"\x1E";
+static NSString *const kAhrenaSoftBreaksKeyMarker = @"\x1E";
 
-static NSString *T3DocumentCacheKey(NSString *markdown, NSString *linksJSON)
+static NSString *AhrenaDocumentCacheKey(NSString *markdown, NSString *linksJSON)
 {
   if (linksJSON.length == 0) {
     return markdown;
@@ -562,12 +562,12 @@ static NSString *T3DocumentCacheKey(NSString *markdown, NSString *linksJSON)
 // ENRMTapRecognizer is UITapGestureRecognizer, and a text view holds UIKit's own, so this view's
 // recognizer is found by name. Matching by class retargeted one of UIKit's instead: a tap on a
 // link then never reached textTapped:, and UIKit acted on the link by itself.
-static NSString *const T3TextTapRecognizerName = @"T3MarkdownTextTap";
+static NSString *const AhrenaTextTapRecognizerName = @"T3MarkdownTextTap";
 
-static void T3BindTextTapRecognizer(EnrichedMarkdownInternalText *view, id target, SEL action)
+static void AhrenaBindTextTapRecognizer(EnrichedMarkdownInternalText *view, id target, SEL action)
 {
   for (UIGestureRecognizer *recognizer in view.textView.gestureRecognizers) {
-    if ([recognizer.name isEqualToString:T3TextTapRecognizerName]) {
+    if ([recognizer.name isEqualToString:AhrenaTextTapRecognizerName]) {
       [recognizer removeTarget:nil action:NULL];
       if (target != nil && action != NULL) {
         [recognizer addTarget:target action:action];
@@ -577,12 +577,12 @@ static void T3BindTextTapRecognizer(EnrichedMarkdownInternalText *view, id targe
   }
   if (target != nil && action != NULL) {
     ENRMTapRecognizer *tap = [[ENRMTapRecognizer alloc] initWithTarget:target action:action];
-    tap.name = T3TextTapRecognizerName;
+    tap.name = AhrenaTextTapRecognizerName;
     [view.textView addGestureRecognizer:tap];
   }
 }
 
-static void T3SyncTextSegmentViewport(EnrichedMarkdownInternalText *text, ENRMVisibleArea *area, BOOL forceLayout,
+static void AhrenaSyncTextSegmentViewport(EnrichedMarkdownInternalText *text, ENRMVisibleArea *area, BOOL forceLayout,
                                       BOOL refresh)
 {
   text.visibleArea = area;
@@ -601,7 +601,7 @@ static void T3SyncTextSegmentViewport(EnrichedMarkdownInternalText *text, ENRMVi
   }
 }
 
-static void T3SyncCodeBlockViewport(ENRMCodeBlockContainerView *codeBlock, ENRMVisibleArea *area, BOOL forceLayout)
+static void AhrenaSyncCodeBlockViewport(ENRMCodeBlockContainerView *codeBlock, ENRMVisibleArea *area, BOOL forceLayout)
 {
   BOOL needsLayout = forceLayout;
   if (!needsLayout && codeBlock.bounds.size.width > 0) {
@@ -630,10 +630,10 @@ static void T3SyncCodeBlockViewport(ENRMCodeBlockContainerView *codeBlock, ENRMV
   [codeBlock updateViewportInVisibleArea:area];
 }
 
-static void T3UpdateNestedViewports(UIView *view, ENRMVisibleArea *area, BOOL forceLayout, BOOL refresh)
+static void AhrenaUpdateNestedViewports(UIView *view, ENRMVisibleArea *area, BOOL forceLayout, BOOL refresh)
 {
   if ([view isKindOfClass:[ENRMCodeBlockContainerView class]]) {
-    T3SyncCodeBlockViewport((ENRMCodeBlockContainerView *)view, area, forceLayout);
+    AhrenaSyncCodeBlockViewport((ENRMCodeBlockContainerView *)view, area, forceLayout);
     return;
   }
   if (forceLayout && [view isKindOfClass:[ENRMBlockquoteContainerView class]]) {
@@ -642,11 +642,11 @@ static void T3UpdateNestedViewports(UIView *view, ENRMVisibleArea *area, BOOL fo
   }
   for (UIView *subview in view.subviews) {
     if ([subview isKindOfClass:[EnrichedMarkdownInternalText class]]) {
-      T3SyncTextSegmentViewport((EnrichedMarkdownInternalText *)subview, area, forceLayout, refresh);
+      AhrenaSyncTextSegmentViewport((EnrichedMarkdownInternalText *)subview, area, forceLayout, refresh);
     } else if ([subview isKindOfClass:[ENRMCodeBlockContainerView class]]) {
-      T3SyncCodeBlockViewport((ENRMCodeBlockContainerView *)subview, area, forceLayout);
+      AhrenaSyncCodeBlockViewport((ENRMCodeBlockContainerView *)subview, area, forceLayout);
     } else if (![subview isKindOfClass:[UITextView class]]) {
-      T3UpdateNestedViewports(subview, area, forceLayout, refresh);
+      AhrenaUpdateNestedViewports(subview, area, forceLayout, refresh);
     }
   }
 }
@@ -794,7 +794,7 @@ static void T3UpdateNestedViewports(UIView *view, ENRMVisibleArea *area, BOOL fo
     }
     text.visibleArea = _visibleArea;
     text.textView.delegate = self;
-    T3BindTextTapRecognizer(text, self, @selector(textTapped:));
+    AhrenaBindTextTapRecognizer(text, self, @selector(textTapped:));
     [self configureStreamingEffectsOfTextSegment:text];
   } else if ([view isKindOfClass:[TableContainerView class]]) {
     TableContainerView *table = (TableContainerView *)view;
@@ -853,7 +853,7 @@ static void T3UpdateNestedViewports(UIView *view, ENRMVisibleArea *area, BOOL fo
     EnrichedMarkdownInternalText *text = (EnrichedMarkdownInternalText *)view;
     text.visibleArea = nil;
     text.textView.delegate = nil;
-    T3BindTextTapRecognizer(text, nil, NULL);
+    AhrenaBindTextTapRecognizer(text, nil, NULL);
     ENRMMarkdownTextView *textView = (ENRMMarkdownTextView *)text.textView;
     [textView.streamingEffects reset];
     [textView streamingEffectsChanged];
@@ -1276,13 +1276,13 @@ static void T3UpdateNestedViewports(UIView *view, ENRMVisibleArea *area, BOOL fo
 {
   NSMutableArray<ENRMLinkContextMenuEntry *> *entries = [NSMutableArray array];
   NSMutableDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *itemIds = [NSMutableDictionary dictionary];
-  id custom = _linkMenusJSON.length > 0 ? T3ParseJSON(_linkMenusJSON) : nil;
+  id custom = _linkMenusJSON.length > 0 ? AhrenaParseJSON(_linkMenusJSON) : nil;
   if ([custom isKindOfClass:[NSArray class]]) {
     for (id value in (NSArray *)custom) {
       if (![value isKindOfClass:[NSDictionary class]]) {
         continue;
       }
-      NSString *url = T3String(value[@"url"]);
+      NSString *url = AhrenaString(value[@"url"]);
       NSArray *itemValues = value[@"items"];
       if (url.length == 0 || ![itemValues isKindOfClass:[NSArray class]]) {
         continue;
@@ -1293,14 +1293,14 @@ static void T3UpdateNestedViewports(UIView *view, ENRMVisibleArea *area, BOOL fo
         if (![itemValue isKindOfClass:[NSDictionary class]]) {
           continue;
         }
-        NSString *itemId = T3String(itemValue[@"id"]);
-        NSString *label = T3String(itemValue[@"label"]);
+        NSString *itemId = AhrenaString(itemValue[@"id"]);
+        NSString *label = AhrenaString(itemValue[@"label"]);
         if (itemId.length == 0 || label.length == 0) {
           continue;
         }
         ENRMLinkContextMenuItem *menuItem = [[ENRMLinkContextMenuItem alloc] init];
         menuItem.text = label;
-        menuItem.icon = T3String(itemValue[@"icon"]) ?: @"";
+        menuItem.icon = AhrenaString(itemValue[@"icon"]) ?: @"";
         menuItem.disabled = [itemValue[@"disabled"] boolValue];
         [items addObject:menuItem];
         ids[label] = itemId;
@@ -1489,7 +1489,7 @@ static void T3UpdateNestedViewports(UIView *view, ENRMVisibleArea *area, BOOL fo
   NSMutableSet<NSString *> *ids = [NSMutableSet set];
   NSMutableDictionary<NSString *, NSNumber *> *heights = [NSMutableDictionary dictionary];
   if (_blockSlotsJSON.length > 0) {
-    id parsed = T3ParseJSON(_blockSlotsJSON);
+    id parsed = AhrenaParseJSON(_blockSlotsJSON);
     if ([parsed isKindOfClass:[NSDictionary class]]) {
       [(NSDictionary *)parsed enumerateKeysAndObjectsUsingBlock:^(id key, id value, BOOL *stop) {
         if ([key isKindOfClass:[NSString class]] && [value isKindOfClass:[NSNumber class]]) {
@@ -1587,14 +1587,14 @@ static void T3UpdateNestedViewports(UIView *view, ENRMVisibleArea *area, BOOL fo
 
   NSString *sourceMarkdown = (_streaming || _pacedMarkdown != nil) ? (_pacedMarkdown ?: _markdown) : _markdown;
   NSString *docKey = (!_streaming && _pacedMarkdown == nil && _activeBlockSlotIds.count == 0)
-                         ? T3DocumentCacheKey(sourceMarkdown, _linksJSON)
+                         ? AhrenaDocumentCacheKey(sourceMarkdown, _linksJSON)
                          : nil;
   // The same text parses differently with soft breaks kept, so it is cached apart, under a marker
   // no other key starts with: a document that itself starts with it is not cached.
   if (docKey != nil) {
     if (_preserveSoftBreaks) {
-      docKey = [kT3SoftBreaksKeyMarker stringByAppendingString:docKey];
-    } else if ([docKey hasPrefix:kT3SoftBreaksKeyMarker]) {
+      docKey = [kAhrenaSoftBreaksKeyMarker stringByAppendingString:docKey];
+    } else if ([docKey hasPrefix:kAhrenaSoftBreaksKeyMarker]) {
       docKey = nil;
     }
   }
@@ -2032,11 +2032,11 @@ static void T3UpdateNestedViewports(UIView *view, ENRMVisibleArea *area, BOOL fo
   }
   for (UIView *segment in _segmentViews) {
     if ([segment isKindOfClass:[EnrichedMarkdownInternalText class]]) {
-      T3SyncTextSegmentViewport((EnrichedMarkdownInternalText *)segment, _visibleArea, forceLayout, NO);
+      AhrenaSyncTextSegmentViewport((EnrichedMarkdownInternalText *)segment, _visibleArea, forceLayout, NO);
     } else if ([segment isKindOfClass:[ENRMCodeBlockContainerView class]]) {
-      T3SyncCodeBlockViewport((ENRMCodeBlockContainerView *)segment, _visibleArea, forceLayout);
+      AhrenaSyncCodeBlockViewport((ENRMCodeBlockContainerView *)segment, _visibleArea, forceLayout);
     } else {
-      T3UpdateNestedViewports(segment, _visibleArea, forceLayout, NO);
+      AhrenaUpdateNestedViewports(segment, _visibleArea, forceLayout, NO);
     }
   }
 }
@@ -2060,11 +2060,11 @@ static void T3UpdateNestedViewports(UIView *view, ENRMVisibleArea *area, BOOL fo
   }
   for (UIView *segment in _segmentViews) {
     if ([segment isKindOfClass:[EnrichedMarkdownInternalText class]]) {
-      T3SyncTextSegmentViewport((EnrichedMarkdownInternalText *)segment, _visibleArea, forceLayout, YES);
+      AhrenaSyncTextSegmentViewport((EnrichedMarkdownInternalText *)segment, _visibleArea, forceLayout, YES);
     } else if ([segment isKindOfClass:[ENRMCodeBlockContainerView class]]) {
-      T3SyncCodeBlockViewport((ENRMCodeBlockContainerView *)segment, _visibleArea, forceLayout);
+      AhrenaSyncCodeBlockViewport((ENRMCodeBlockContainerView *)segment, _visibleArea, forceLayout);
     } else {
-      T3UpdateNestedViewports(segment, _visibleArea, forceLayout, YES);
+      AhrenaUpdateNestedViewports(segment, _visibleArea, forceLayout, YES);
     }
   }
 }
@@ -2086,7 +2086,7 @@ static NSMutableSet<NSString *> *sPrewarmInFlightKeys;
 static NSMutableArray<NSDictionary *> *sIdleWarmQueue;
 static BOOL sIdleWarmScheduled = NO;
 
-static void T3RunIdleWarmStep(void)
+static void AhrenaRunIdleWarmStep(void)
 {
   if (sIdleWarmQueue.count == 0) {
     sIdleWarmScheduled = NO;
@@ -2096,7 +2096,7 @@ static void T3RunIdleWarmStep(void)
   BOOL (^check)(void) = task[@"isIdle"];
   if (check != nil && !check()) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(120 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
-      T3RunIdleWarmStep();
+      AhrenaRunIdleWarmStep();
     });
     return;
   }
@@ -2126,7 +2126,7 @@ static void T3RunIdleWarmStep(void)
 
   if (sIdleWarmQueue.count > 0) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8 * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
-      T3RunIdleWarmStep();
+      AhrenaRunIdleWarmStep();
     });
   } else {
     sIdleWarmScheduled = NO;
@@ -2147,8 +2147,8 @@ static void T3RunIdleWarmStep(void)
     return;
   }
   NSString *safeLinks = linksJSON ?: @"";
-  NSString *docKey = T3DocumentCacheKey(markdown, safeLinks);
-  if ([docKey hasPrefix:kT3SoftBreaksKeyMarker] || [style hasWarmEntryForKey:docKey]) {
+  NSString *docKey = AhrenaDocumentCacheKey(markdown, safeLinks);
+  if ([docKey hasPrefix:kAhrenaSoftBreaksKeyMarker] || [style hasWarmEntryForKey:docKey]) {
     return;
   }
 
@@ -2185,7 +2185,7 @@ static void T3RunIdleWarmStep(void)
       [sPrewarmInFlightKeys removeObject:docKey];
       return;
     }
-    if (sIdleWarmQueue.count >= kT3WarmCacheLimit) {
+    if (sIdleWarmQueue.count >= kAhrenaWarmCacheLimit) {
       NSDictionary *dropped = sIdleWarmQueue.firstObject;
       [sIdleWarmQueue removeObjectAtIndex:0];
       [sPrewarmInFlightKeys removeObject:dropped[@"docKey"]];
@@ -2202,7 +2202,7 @@ static void T3RunIdleWarmStep(void)
     if (!sIdleWarmScheduled) {
       sIdleWarmScheduled = YES;
       dispatch_async(dispatch_get_main_queue(), ^{
-        T3RunIdleWarmStep();
+        AhrenaRunIdleWarmStep();
       });
     }
   };

@@ -37,20 +37,15 @@ export function AboutScreen() {
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const m = useMessages();
-  const isAndroid = Platform.OS === "android";
   return (
     <SettingsPage>
       <GroupedSection
         title={m(msg({ context: "settings section about this mobile app" })`App`)}
-        footer={
-          isAndroid
-            ? m(
-                msg`${{ product: "T3 Code" }} for Android, built on NitroUI. It shares ${{ package: "@t3tools/client-runtime" }} with the other clients.`,
-              )
-            : m(
-                msg`${{ product: "T3 Code" }} for iOS, built on NitroUI. It shares ${{ package: "@t3tools/client-runtime" }} with the other clients.`,
-              )
-        }
+        footer={m(
+          msg(
+            "Ahrena Code is an unofficial fork of T3 Code, originally developed by T3 Tools, Inc. and its contributors. Not affiliated with or endorsed by T3 Tools, Inc.",
+          ),
+        )}
       >
         <GroupedRow
           icon="info.circle"
@@ -89,7 +84,7 @@ export function AboutScreen() {
         />
         <GroupedRow
           icon="doc.text"
-          title={m(msg("Legal"))}
+          title={m(msg("T3 service policies"))}
           chevron
           onPress={() => navigation.push("Legal", undefined)}
         />
@@ -104,7 +99,7 @@ export function AboutScreen() {
               detail={
                 presentation.serverConfig === null
                   ? m(msg("Not connected"))
-                  : `T3 Code ${presentation.serverConfig.environment.serverVersion}`
+                  : `Ahrena Code ${presentation.serverConfig.environment.serverVersion}`
               }
             />
           ))}
@@ -543,7 +538,7 @@ export function DiagnosticsScreen() {
         key="connection-traces"
         title={m(msg("Connection diagnostics"))}
         footer={m(
-          msg`When the app connects to a computer through ${{ product: "T3 Connect" }}, it records how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code.`,
+          msg`When the app connects to a computer through ${{ product: "Ahrena Connect" }}, it records how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code.`,
         )}
       >
         <ToggleRow

@@ -51,7 +51,7 @@ const boldTerminalText = (value: string): string => `\u001b[1m${value}\u001b[22m
 
 function formatLoopbackAuthorizationPrompt(authorizationUrl: string): string {
   return [
-    "Open this URL to authorize Ahrena Code Connect:",
+    "Open this URL to authorize Ahrena Connect:",
     `  ${authorizationUrl}`,
     "",
     `Press ${boldTerminalText("Enter")} to open it in your browser.`,
@@ -198,7 +198,7 @@ export class CloudCliCredentialRemovalError extends Schema.TaggedError<CloudCliC
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Could not remove the stored Ahrena Code Connect CLI credential.";
+    return "Could not remove the stored Ahrena Connect CLI credential.";
   }
 }
 
@@ -216,10 +216,10 @@ export class CloudCliCredentialRefreshError extends Schema.TaggedError<CloudCliC
 
   override get message(): string {
     return this.requiresLogin
-      ? `Could not refresh the Ahrena Code Connect CLI credential${
+      ? `Could not refresh the Ahrena Connect CLI credential${
           this.oauthErrorCode === undefined ? "" : ` (OAuth error: ${this.oauthErrorCode})`
-        }. Run \`t3 connect login\` to authorize again.`
-      : "Could not refresh the Ahrena Code Connect CLI credential.";
+        }. Run \`ahrena connect login\` to authorize again.`
+      : "Could not refresh the Ahrena Connect CLI credential.";
   }
 }
 
@@ -230,7 +230,7 @@ export class CloudCliCredentialReadError extends Schema.TaggedError<CloudCliCred
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Could not read the stored Ahrena Code Connect CLI credential.";
+    return "Could not read the stored Ahrena Connect CLI credential.";
   }
 }
 
@@ -239,7 +239,7 @@ export class CloudCliAuthorizationError extends Schema.TaggedError<CloudCliAutho
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Could not authorize the Ahrena Code Connect CLI.";
+    return "Could not authorize the Ahrena Connect CLI.";
   }
 }
 
@@ -248,7 +248,7 @@ export class CloudCliAuthorizationTimeoutError extends Schema.TaggedError<CloudC
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Timed out waiting for Ahrena Code Connect authorization.";
+    return "Timed out waiting for Ahrena Connect authorization.";
   }
 }
 
@@ -257,7 +257,7 @@ export class CloudCliAuthorizationDeniedError extends Schema.TaggedError<CloudCl
   {},
 ) {
   override get message(): string {
-    return "Ahrena Code Connect authorization was denied in the browser.";
+    return "Ahrena Connect authorization was denied in the browser.";
   }
 }
 
@@ -285,7 +285,7 @@ export class CloudCliTokenManager extends Context.Service<
     readonly store: (token: PersistedToken) => Effect.Effect<void, CloudCliTokenManagerError>;
     readonly clear: Effect.Effect<void, CloudCliTokenManagerError>;
   }
->()("t3/cloud/CliTokenManager/CloudCliTokenManager") {}
+>()("ahrena-code/cloud/CliTokenManager/CloudCliTokenManager") {}
 
 function stringToBytes(value: string): Uint8Array {
   return new TextEncoder().encode(value);
@@ -523,7 +523,7 @@ export const make = Effect.gen(function* () {
         const url = new URL(request.originalUrl, metadata.redirectUri);
         const code = url.searchParams.get("code");
         if (url.searchParams.get("state") !== state || !code) {
-          return HttpServerResponse.text("Invalid Ahrena Code Connect authorization callback.", {
+          return HttpServerResponse.text("Invalid Ahrena Connect authorization callback.", {
             status: 400,
           });
         }

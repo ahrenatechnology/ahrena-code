@@ -21,7 +21,7 @@ export interface ConnectDeviceRevokeRequest {
 }
 
 /**
- * With approval off, a revoked Ahrena Code Connect device signs straight back in, so revoking offers to
+ * With approval off, a revoked Ahrena Connect device signs straight back in, so revoking offers to
  * turn approval on first.
  */
 export function RevokeConnectDeviceDialog({

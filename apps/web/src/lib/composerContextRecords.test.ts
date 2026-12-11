@@ -315,7 +315,7 @@ describe("composerContextRecords", () => {
 
   it("resolves structured context directly and upgrades legacy text otherwise", () => {
     const structured = resolveUserMessageContext({
-      text: "hi [b.ts L4](t3-context://v1/review-comment/rc-1)",
+      text: "hi [b.ts L4](ahrena-context://v1/review-comment/rc-1)",
       context: {
         version: 1,
         records: [
@@ -358,7 +358,7 @@ describe("producer ids that do not fit the grammar", () => {
     expect(record.contextId).toMatch(/^review-comment_pull-request-finding-42-[0-9a-f]{16}$/);
     expect(
       resolveUserMessageContext({
-        text: `[b.ts L1](t3-context://v1/review-comment/${record.contextId})`,
+        text: `[b.ts L1](ahrena-context://v1/review-comment/${record.contextId})`,
         context: { version: 1, records: [record] },
       }).recordsById.has(record.contextId),
     ).toBe(true);
@@ -397,7 +397,7 @@ describe("selectedMessageContextFragment", () => {
   it("carries only records for chips inside the selection", () => {
     const fragment = selectedMessageContextFragment({
       ...input,
-      markdown: `see [b.ts L4](t3-context://v1/review-comment/${review.contextId})`,
+      markdown: `see [b.ts L4](ahrena-context://v1/review-comment/${review.contextId})`,
     });
 
     expect(fragment).toContain(review.contextId);

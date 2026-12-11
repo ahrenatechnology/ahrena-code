@@ -14,6 +14,7 @@ import {
   readPosixLauncherTarget,
   resolveLauncherPath,
 } from "../cloud/pinnedRuntime.ts";
+import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 
 const PINNED_RUNTIME_ENTRY = /^(.*)\/runtime\/versions\/[^/]+\/t3$/;
 
@@ -41,7 +42,12 @@ export function detectCliRunner(entryPath: string): CliRunner | null {
 const InstallManifest = Schema.Struct({
   name: Schema.String,
   version: Schema.String,
-  bin: Schema.optionalKey(Schema.Struct({ t3: Schema.String })),
+  bin: Schema.optionalKey(
+    Schema.Struct({
+      ahrena: Schema.optionalKey(Schema.String),
+      t3: Schema.optionalKey(Schema.String),
+    }),
+  ),
 });
 const decodeInstallManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(InstallManifest));
 
@@ -50,7 +56,10 @@ const decodeInstallManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(I
  * version to avoid claiming another `t3` invocation is the npm install.
  */
 export const resolveEntryPath = Effect.gen(function* () {
-  const npmLauncher = (yield* HostProcess.Environment).T3CODE_NPM_LAUNCHER_PATH?.trim();
+  const npmLauncher = brandEnvironmentValue(
+    yield* HostProcess.Environment,
+    "AHRENA_CODE_NPM_LAUNCHER_PATH",
+  )?.trim();
   if (npmLauncher) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -59,7 +68,7 @@ export const resolveEntryPath = Effect.gen(function* () {
       .pipe(Effect.flatMap(decodeInstallManifest), Effect.option);
     if (
       Option.isSome(manifest) &&
-      manifest.value.name === "t3" &&
+      ["ahrena-code", "t3"].includes(manifest.value.name) &&
       manifest.value.version === packageJson.version
     ) {
       return npmLauncher;
@@ -91,7 +100,7 @@ export const resolveServerInstallation = Effect.gen(function* () {
     const target = Option.isSome(link)
       ? path.resolve(path.dirname(launcher), link.value)
       : yield* readPosixLauncherTarget(launcher);
-    // Keep the home as the launcher spells it; `t3 update` only repoints launchers into that spelling.
+    // Keep the home as the launcher spells it; `ahrena update` only repoints launchers into that spelling.
     const linked = target === undefined ? null : PINNED_RUNTIME_ENTRY.exec(target);
     if (!linked || (yield* fs.realPath(linked[1] || "/")) !== (runtime[1] || "/")) return null;
     return {
@@ -100,7 +109,10 @@ export const resolveServerInstallation = Effect.gen(function* () {
       baseDir: linked[1] || "/",
     } satisfies ServerInstallation;
   }
-  const match = /^(.*)\/lib\/node_modules\/t3\/(?:dist\/bin\.mjs|bin\/t3\.mjs)$/.exec(entry);
+  const match =
+    /^(.*)\/lib\/node_modules\/(ahrena-code|t3)\/(?:dist\/bin\.mjs|bin\/(?:ahrena|t3)\.mjs)$/.exec(
+      entry,
+    );
   if (!match) {
     const runner = detectCliRunner(entry);
     return runner === null
@@ -116,13 +128,16 @@ export const resolveServerInstallation = Effect.gen(function* () {
   )
     return null;
 
-  const packageRoot = path.join(prefix, "lib/node_modules/t3");
+  const packageRoot = path.join(prefix, "lib/node_modules", match[2]!);
   const manifest = yield* fs
     .readFileString(path.join(packageRoot, "package.json"))
     .pipe(Effect.flatMap(decodeInstallManifest));
-  if (manifest.name !== "t3" || !manifest.bin) return null;
-  const bin = yield* fs.realPath(path.join(packageRoot, manifest.bin.t3));
-  const globalBin = yield* fs.realPath(path.join(prefix, "bin/t3"));
+  if (manifest.name !== match[2] || !manifest.bin) return null;
+  const binName = manifest.bin.ahrena ? "ahrena" : "t3";
+  const binPath = manifest.bin[binName];
+  if (!binPath) return null;
+  const bin = yield* fs.realPath(path.join(packageRoot, binPath));
+  const globalBin = yield* fs.realPath(path.join(prefix, "bin", binName));
   if (globalBin !== bin || bin !== entry) return null;
   return { kind: "npm-global", prefix } satisfies ServerInstallation;
 }).pipe(Effect.orElseSucceed(() => null));
@@ -130,7 +145,7 @@ export const resolveServerInstallation = Effect.gen(function* () {
 /** The original package spec is unavailable at startup; infer its channel from the version. */
 function suggestedPackageSpec(version: string): string {
   const channel = /^[^-+]+-(nightly|preview)\./.exec(version)?.[1];
-  return channel === undefined ? "t3" : `t3@${channel}`;
+  return channel === undefined ? "ahrena-code" : `ahrena-code@${channel}`;
 }
 
 function formatCliCommand(input: {
@@ -140,7 +155,7 @@ function formatCliCommand(input: {
 }): string {
   const runner = detectCliRunner(input.entryPath);
   if (runner === null) {
-    return `t3 ${input.subcommand}`;
+    return `ahrena ${input.subcommand}`;
   }
   return `${runner} ${suggestedPackageSpec(input.version)} ${input.subcommand}`;
 }
@@ -166,7 +181,10 @@ export const hostShellWord = (platform: NodeJS.Platform, value: string) =>
 /** Script installs have no single launcher; desktop shims and standalone binaries do. */
 const resolveInstallLauncher = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
-  const shim = (yield* HostProcess.Environment).T3CODE_CLI_PATH?.trim();
+  const shim = brandEnvironmentValue(
+    yield* HostProcess.Environment,
+    "AHRENA_CODE_CLI_PATH",
+  )?.trim();
   if (shim && (yield* fs.exists(shim).pipe(Effect.orElseSucceed(() => false)))) {
     return Option.some(shim);
   }
@@ -189,36 +207,41 @@ export const resolveHostCliCommand = Effect.fn("invocation.resolveHostCliCommand
     // An empty subcommand names the root `t3` command.
     [prefix.trimEnd(), ...args.map((arg) => hostShellWord(platform, arg))].join(" ");
   const command = yield* resolveCliCommand(subcommand);
-  if (command !== `t3 ${subcommand}`) return { command: withArgs(command), launcher: false };
-  const onPath = yield* resolveCommandPath("t3");
-  if (onPath !== null) {
-    const shim = (yield* HostProcess.Environment).T3CODE_CLI_PATH?.trim();
-    const fs = yield* FileSystem.FileSystem;
-    const real = (file: string) => fs.realPath(file).pipe(Effect.orElseSucceed(() => null));
-    // Windows `t3.cmd` shims are text files that never realpath to the executable they run.
-    const own = shim
-      ? yield* real(shim)
-      : platform !== "win32" && (yield* HostProcess.IsExecutable)
-        ? yield* resolveEntryPath.pipe(
-            Effect.flatMap((entry) =>
-              real(entry).pipe(Effect.map((resolved) => resolved ?? entry)),
-            ),
-          )
-        : null;
-    if (own === null || own === (yield* real(onPath))) {
-      const path = yield* Path.Path;
-      const searchPath = (yield* HostProcess.Environment).PATH ?? "";
-      // With an empty or relative PATH entry, plain `t3` depends on the directory it runs from.
-      const cwdDependent =
-        platform !== "win32" &&
-        searchPath.length > 0 &&
-        searchPath.split(":").some((entry) => !path.isAbsolute(entry));
-      const outsideSystemPath =
-        systemPathOnly && !ROOT_PATH_DIRECTORIES.includes(path.dirname(onPath));
-      if (!cwdDependent && !outsideSystemPath)
-        return { command: withArgs(command), launcher: false };
-      const quoted = hostShellWord(platform, path.resolve(onPath));
-      return { command: withArgs(`${quoted} ${subcommand}`), launcher: false };
+  if (command !== `ahrena ${subcommand}`) return { command: withArgs(command), launcher: false };
+  for (const commandName of ["ahrena", "t3"]) {
+    const onPath = yield* resolveCommandPath(commandName);
+    if (onPath !== null) {
+      const shim = brandEnvironmentValue(
+        yield* HostProcess.Environment,
+        "AHRENA_CODE_CLI_PATH",
+      )?.trim();
+      const fs = yield* FileSystem.FileSystem;
+      const real = (file: string) => fs.realPath(file).pipe(Effect.orElseSucceed(() => null));
+      // Windows `t3.cmd` shims are text files that never realpath to the executable they run.
+      const own = shim
+        ? yield* real(shim)
+        : platform !== "win32" && (yield* HostProcess.IsExecutable)
+          ? yield* resolveEntryPath.pipe(
+              Effect.flatMap((entry) =>
+                real(entry).pipe(Effect.map((resolved) => resolved ?? entry)),
+              ),
+            )
+          : null;
+      if (own === null || own === (yield* real(onPath))) {
+        const path = yield* Path.Path;
+        const searchPath = (yield* HostProcess.Environment).PATH ?? "";
+        // With an empty or relative PATH entry, plain `t3` depends on the directory it runs from.
+        const cwdDependent =
+          platform !== "win32" &&
+          searchPath.length > 0 &&
+          searchPath.split(":").some((entry) => !path.isAbsolute(entry));
+        const outsideSystemPath =
+          systemPathOnly && !ROOT_PATH_DIRECTORIES.includes(path.dirname(onPath));
+        if (!cwdDependent && !outsideSystemPath)
+          return { command: withArgs(`${commandName} ${subcommand}`), launcher: false };
+        const quoted = hostShellWord(platform, path.resolve(onPath));
+        return { command: withArgs(`${quoted} ${subcommand}`), launcher: false };
+      }
     }
   }
   const launcher = yield* resolveInstallLauncher;
