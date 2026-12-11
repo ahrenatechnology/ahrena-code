@@ -233,12 +233,14 @@ function IconStat({
   label,
   value,
   detail,
+  explanatory = false,
   tone = "default",
 }: {
   icon: ReactNode;
   label: string;
   value: string;
   detail?: string | undefined;
+  explanatory?: boolean;
   tone?: "default" | "warning" | "danger";
 }) {
   return (
@@ -251,7 +253,8 @@ function IconStat({
       </div>
       <div
         className={cn(
-          "mt-2.5 truncate font-mono text-2xl font-semibold tracking-tighter tabular-nums text-foreground",
+          "mt-2.5 font-mono font-semibold tabular-nums text-foreground",
+          explanatory ? "text-sm leading-5" : "truncate text-2xl tracking-tighter",
           tone === "warning" && "text-warning-foreground",
           tone === "danger" && "text-destructive",
         )}
@@ -259,7 +262,9 @@ function IconStat({
         {value}
       </div>
       {detail ? (
-        <div className="mt-1.5 truncate text-3xs text-muted-foreground/60">{detail}</div>
+        <div className={cn("mt-1.5 text-3xs text-muted-foreground/60", !explanatory && "truncate")}>
+          {detail}
+        </div>
       ) : null}
     </div>
   );
@@ -1180,11 +1185,18 @@ function ResourceTelemetryDiagnosticsBody({
               icon={<GaugeIcon className="size-3.5" />}
               label={gt`CPU speed limit`}
               value={
-                snapshot
-                  ? speedLimit === null
-                    ? gt`Not reported`
-                    : `${speedLimit.toFixed(0)}%`
-                  : "..."
+                !snapshot
+                  ? "..."
+                  : speedLimit !== null
+                    ? `${speedLimit.toFixed(0)}%`
+                    : snapshot.health.desktop.status === "unavailable"
+                      ? gt`Unavailable here`
+                      : snapshot.health.desktop.status === "degraded" ||
+                          snapshot.health.desktop.status === "stopped"
+                        ? gt`Monitor interrupted`
+                        : snapshot.health.desktop.status === "starting"
+                          ? gt`Starting monitor`
+                          : gt`No limit reported by the system`
               }
               detail={
                 !snapshot
@@ -1192,14 +1204,15 @@ function ResourceTelemetryDiagnosticsBody({
                   : speedLimit !== null
                     ? gt`${{ thermalState: snapshot.power.thermalState }} thermal state`
                     : snapshot.health.desktop.status === "unavailable"
-                      ? gt`Not available from this environment`
+                      ? gt`This environment does not provide this measurement`
                       : snapshot.health.desktop.status === "degraded" ||
                           snapshot.health.desktop.status === "stopped"
                         ? gt`Desktop telemetry interrupted`
                         : snapshot.health.desktop.status === "starting"
                           ? gt`Waiting for desktop telemetry`
-                          : gt`No CPU limit event received`
+                          : gt`The system has not sent a measurement. This does not confirm that the CPU is unrestricted.`
               }
+              explanatory={snapshot !== null && speedLimit === null}
               tone={speedLimit !== null && speedLimit < 80 ? "warning" : "default"}
             />
           </div>
