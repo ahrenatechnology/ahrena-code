@@ -16239,7 +16239,7 @@
   "51bd15d8252ba5c0": "文件选择器：切换显示",
   "cee9ef2f56b8a6fe": "项目搜索：切换显示",
   "f5ba039534aba954": "用量：显示或隐藏",
-  "ebd9a5ea8891d75f": "Workflows: Open",
+  "ebd9a5ea8891d75f": "工作流：打开",
   "29da4b42e31e8c18": "主题：选择",
   "3c179a2c2a4a2564": "外观：循环切换",
   "5e3be85aabbe71d4": "主题编辑器：切换显示",
@@ -20179,8 +20179,7 @@
       "count",
       "plural",
       {
-        "one": ["Workflows, ", ["count"], " question waiting for you"],
-        "other": ["Workflows, ", ["count"], " questions waiting for you"]
+        "other": ["工作流，", ["count"], " 个问题等你处理"]
       }
     ]
   ],

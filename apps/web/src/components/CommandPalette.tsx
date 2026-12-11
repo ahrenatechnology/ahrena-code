@@ -137,7 +137,10 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useScratchProject } from "../hooks/useScratchProject";
-import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
+import {
+  readWorkflowsQueueSearch,
+  useWorkflowEnvironmentIds,
+} from "./workflows/useWorkflowEnvironmentIds";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "../lib/triageTarget";
 import { useNewProject } from "../hooks/useNewProject";
@@ -1931,7 +1934,10 @@ function OpenCommandPaletteDialog(props: {
       icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "workflows.open",
       run: async () => {
-        await navigate({ to: "/workflows" });
+        await navigate({
+          to: "/workflows",
+          search: readWorkflowsQueueSearch(router.latestLocation),
+        });
       },
     });
   }

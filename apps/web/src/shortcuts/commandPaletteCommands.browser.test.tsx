@@ -8,12 +8,27 @@ import { useCommandPaletteMount, useCommandPaletteStore } from "../commandPalett
 import { useThemeEditorStore } from "../components/settings/themeEditorStore";
 import { installCommandPaletteCommands } from "./commandPaletteCommands";
 
-const workflowEnvironments = vi.hoisted(() => ({ ids: [] as ReadonlyArray<string> }));
-vi.mock("../components/workflows/useWorkflowEnvironmentIds", () => ({
-  readWorkflowEnvironmentIds: () => workflowEnvironments.ids,
-  useWorkflowEnvironmentIds: () => workflowEnvironments.ids,
-  useWorkflowsStarting: () => false,
+const workflowEnvironments = vi.hoisted(() => ({
+  ids: [] as ReadonlyArray<string>,
+  waiting: [] as ReadonlyArray<{ environmentId: string; questions: number }>,
 }));
+vi.mock("../components/workflows/useWorkflowEnvironmentIds", async () => {
+  const { workflowsQueueSearch } = await import("../components/workflows/workflowInbox.logic");
+  return {
+    readWorkflowEnvironmentIds: () => workflowEnvironments.ids,
+    readWorkflowsQueueSearch: (location: { pathname: string; search: unknown }) =>
+      workflowsQueueSearch({
+        waiting: workflowEnvironments.waiting.map((entry) => ({
+          environmentId: EnvironmentId.make(entry.environmentId),
+          questions: entry.questions,
+        })),
+        primaryEnvironmentId: null,
+        location,
+      }),
+    useWorkflowEnvironmentIds: () => workflowEnvironments.ids,
+    useWorkflowsStarting: () => false,
+  };
+});
 
 const keybindings = compileResolvedKeybindingsConfig([
   { key: "mod+k", command: "commandPalette.toggle" },
@@ -27,8 +42,12 @@ function MountedPalette() {
   return null;
 }
 
-function setup(workflowEnvironmentIds: ReadonlyArray<string> = []) {
+function setup(
+  workflowEnvironmentIds: ReadonlyArray<string> = [],
+  waiting: ReadonlyArray<{ environmentId: string; questions: number }> = [],
+) {
   workflowEnvironments.ids = workflowEnvironmentIds.map((id) => EnvironmentId.make(id));
+  workflowEnvironments.waiting = waiting;
   useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
   useThemeEditorStore.setState(useThemeEditorStore.getInitialState(), true);
 }
@@ -61,11 +80,34 @@ describe("command palette shortcuts", () => {
     expect(useCommandPaletteStore.getState().open).toBe(false);
   });
 
-  it("opens the Workflows page on Needs you, or back to it from the page, only while an environment has workflows on", async () => {
+  it("opens Workflows on Needs you in an environment with questions waiting, from anywhere", async () => {
+    setup(
+      ["environment-a", "environment-b"],
+      [
+        { environmentId: "environment-a", questions: 0 },
+        { environmentId: "environment-b", questions: 2 },
+      ],
+    );
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    await using screen = await render(<MountedPalette />, { router: "/usage" });
+    using commands = new DisposableStack();
+    commands.defer(
+      installCommandPaletteCommands(screen.router!, { keybindings: () => keybindings }),
+    );
+
+    await userEvent.keyboard("{Control>}{Shift>}w{/Shift}{/Control}");
+
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.search).toEqual({ view: "queue", env: "environment-b" }),
+    );
+    expect(screen.router!.state.location.pathname).toBe("/workflows");
+  });
+
+  it("returns to Needs you from the Workflows page, keeping its environment, only while an environment has workflows on", async () => {
     setup(["environment-a"]);
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     await using screen = await render(<MountedPalette />, {
-      router: "/workflows?run=run-1&definitions=true",
+      router: "/workflows?env=environment-a&run=run-1&definitions=true",
     });
     using commands = new DisposableStack();
     commands.defer(
@@ -75,7 +117,9 @@ describe("command palette shortcuts", () => {
 
     await userEvent.keyboard("{Control>}{Shift>}w{/Shift}{/Control}");
 
-    await vi.waitFor(() => expect(screen.router!.state.location.search).toEqual({ view: "queue" }));
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.search).toEqual({ view: "queue", env: "environment-a" }),
+    );
     expect(screen.router!.state.location.pathname).toBe("/workflows");
     expect(useCommandPaletteStore.getState().open).toBe(false);
   });

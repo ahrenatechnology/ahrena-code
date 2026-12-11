@@ -1,10 +1,11 @@
-import type { WorkflowRunsSnapshot } from "@t3tools/contracts";
+import { EnvironmentId, type WorkflowRunsSnapshot } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   countWaitingWorkflowQuestions,
   workflowInboxNext,
   workflowInboxRows,
+  workflowsQueueSearch,
 } from "./workflowInbox.logic";
 
 const run = (runId: string, title: string, url: string) => ({
@@ -81,5 +82,68 @@ describe("workflow inbox queue", () => {
     expect(countWaitingWorkflowQuestions([snapshot, empty, null, snapshot])).toBe(6);
     expect(countWaitingWorkflowQuestions([empty, null])).toBe(0);
     expect(countWaitingWorkflowQuestions([])).toBe(0);
+  });
+
+  describe("workflowsQueueSearch", () => {
+    const a = EnvironmentId.make("environment-a");
+    const b = EnvironmentId.make("environment-b");
+    const c = EnvironmentId.make("environment-c");
+    const elsewhere = { pathname: "/", search: {} };
+
+    it("opens the primary environment when it has questions waiting", () => {
+      const waiting = [
+        { environmentId: a, questions: 2 },
+        { environmentId: b, questions: 1 },
+      ];
+      expect(
+        workflowsQueueSearch({ waiting, primaryEnvironmentId: b, location: elsewhere }),
+      ).toEqual({ view: "queue", env: b });
+    });
+
+    it("opens the first environment with questions when the primary has none", () => {
+      const waiting = [
+        { environmentId: a, questions: 0 },
+        { environmentId: b, questions: 0 },
+        { environmentId: c, questions: 3 },
+      ];
+      expect(
+        workflowsQueueSearch({ waiting, primaryEnvironmentId: a, location: elsewhere }),
+      ).toEqual({ view: "queue", env: c });
+    });
+
+    it("leaves the page's default environment when none has questions waiting", () => {
+      const waiting = [{ environmentId: a, questions: 0 }];
+      expect(
+        workflowsQueueSearch({ waiting, primaryEnvironmentId: a, location: elsewhere }),
+      ).toEqual({ view: "queue" });
+      expect(
+        workflowsQueueSearch({ waiting: [], primaryEnvironmentId: null, location: elsewhere }),
+      ).toEqual({ view: "queue" });
+    });
+
+    it("keeps the environment the Workflows page is already on", () => {
+      const waiting = [{ environmentId: a, questions: 4 }];
+      expect(
+        workflowsQueueSearch({
+          waiting,
+          primaryEnvironmentId: a,
+          location: { pathname: "/workflows", search: { env: "environment-b", run: "run-1" } },
+        }),
+      ).toEqual({ view: "queue", env: "environment-b" });
+      expect(
+        workflowsQueueSearch({
+          waiting,
+          primaryEnvironmentId: a,
+          location: { pathname: "/workflows", search: {} },
+        }),
+      ).toEqual({ view: "queue", env: a });
+      expect(
+        workflowsQueueSearch({
+          waiting,
+          primaryEnvironmentId: a,
+          location: { pathname: "/usage", search: { env: "environment-b" } },
+        }),
+      ).toEqual({ view: "queue", env: a });
+    });
   });
 });

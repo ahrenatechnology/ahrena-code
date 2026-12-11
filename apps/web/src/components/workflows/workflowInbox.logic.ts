@@ -9,6 +9,7 @@ import {
 } from "@t3tools/client-runtime/workflows";
 import {
   workflowQuestionKey,
+  type EnvironmentId,
   type WorkflowQuestion,
   type WorkflowRun,
   type WorkflowRunSubject,
@@ -79,6 +80,32 @@ export function countWaitingWorkflowQuestions(
   snapshots: ReadonlyArray<WorkflowRunsSnapshot | null>,
 ): number {
   return snapshots.reduce((total, snapshot) => total + (snapshot?.questions.length ?? 0), 0);
+}
+
+/** The questions waiting on the person in one environment. */
+export interface WorkflowEnvironmentWaiting {
+  readonly environmentId: EnvironmentId;
+  readonly questions: number;
+}
+
+/**
+ * Where the Workflows entry points open: the Needs you view in an environment with questions
+ * waiting, the primary one first. With none waiting the page picks its own; already on the page,
+ * its environment stays.
+ */
+export function workflowsQueueSearch(input: {
+  readonly waiting: ReadonlyArray<WorkflowEnvironmentWaiting>;
+  readonly primaryEnvironmentId: EnvironmentId | null;
+  readonly location: { readonly pathname: string; readonly search: unknown };
+}): { readonly view: "queue"; readonly env?: string } {
+  const search = input.location.search as { readonly env?: unknown } | null;
+  if (input.location.pathname === "/workflows" && typeof search?.env === "string") {
+    return { view: "queue", env: search.env };
+  }
+  const asking = input.waiting.filter((entry) => entry.questions > 0);
+  const target =
+    asking.find((entry) => entry.environmentId === input.primaryEnvironmentId) ?? asking[0];
+  return target === undefined ? { view: "queue" } : { view: "queue", env: target.environmentId };
 }
 
 const firstQuestion = (node: WorkflowRunNode): WorkflowQuestion | undefined =>

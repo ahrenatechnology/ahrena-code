@@ -14,7 +14,7 @@ import {
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { serverEnvironment } from "../../state/server";
 import { expectsPrimaryEnvironment } from "../../state/shell";
-import { countWaitingWorkflowQuestions } from "./workflowInbox.logic";
+import { countWaitingWorkflowQuestions, workflowsQueueSearch } from "./workflowInbox.logic";
 import { environmentStarting } from "./workflowsStartup.logic";
 
 const workflowEnvironmentIdsAtom = Atom.make((get) => {
@@ -23,15 +23,21 @@ const workflowEnvironmentIdsAtom = Atom.make((get) => {
   return connectedIds.filter((id) => configs.get(id)?.settings.workflowsEnabled === true);
 });
 
-// The page's own subscriptions, read together: one number, so a row changing re-renders nothing.
-const waitingWorkflowQuestionsAtom = Atom.make((get) => {
+// The page's own subscriptions, read together: one list, so a row changing re-renders nothing.
+const waitingByEnvironmentAtom = Atom.make((get) => {
   const ids = get(workflowEnvironmentIdsAtom);
-  if (ids.length === 0) return 0;
-  const live = get(serverEnvironment.workflowsLiveAcross(JSON.stringify(ids)));
-  return countWaitingWorkflowQuestions(
-    live.map(({ result }) => Option.getOrNull(AsyncResult.value(result))),
+  if (ids.length === 0) return [];
+  return get(serverEnvironment.workflowsLiveAcross(JSON.stringify(ids))).map(
+    ({ environmentId, result }) => ({
+      environmentId,
+      questions: countWaitingWorkflowQuestions([Option.getOrNull(AsyncResult.value(result))]),
+    }),
   );
 });
+
+const waitingWorkflowQuestionsAtom = Atom.make((get) =>
+  get(waitingByEnvironmentAtom).reduce((total, { questions }) => total + questions, 0),
+);
 
 const environmentStartingAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) => {
@@ -79,4 +85,16 @@ export function useWorkflowsStarting(asked: EnvironmentId | null): boolean {
 
 export function readWorkflowEnvironmentIds(): ReadonlyArray<EnvironmentId> {
   return appAtomRegistry.get(workflowEnvironmentIdsAtom);
+}
+
+/** Where the shortcut, the sidebar entry and the palette open Workflows, from where the person is. */
+export function readWorkflowsQueueSearch(location: {
+  readonly pathname: string;
+  readonly search: unknown;
+}) {
+  return workflowsQueueSearch({
+    waiting: appAtomRegistry.get(waitingByEnvironmentAtom),
+    primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
+    location,
+  });
 }

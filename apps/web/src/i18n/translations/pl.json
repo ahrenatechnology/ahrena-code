@@ -18891,7 +18891,7 @@
   "51bd15d8252ba5c0": "Selektor plików: Przełącz",
   "cee9ef2f56b8a6fe": "Wyszukiwanie w projekcie: Przełącz",
   "f5ba039534aba954": "Użycie: Przełącznik",
-  "ebd9a5ea8891d75f": "Workflows: Open",
+  "ebd9a5ea8891d75f": "Przepływy pracy: Otwórz",
   "29da4b42e31e8c18": "Motyw: Wybierz",
   "3c179a2c2a4a2564": "Wygląd: Przełączaj",
   "5e3be85aabbe71d4": "Edytor motywów: Przełącz",
@@ -23103,8 +23103,10 @@
       "count",
       "plural",
       {
-        "one": ["Workflows, ", ["count"], " question waiting for you"],
-        "other": ["Workflows, ", ["count"], " questions waiting for you"]
+        "one": ["Przepływy pracy, ", ["count"], " pytanie czeka na Ciebie"],
+        "few": ["Przepływy pracy, ", ["count"], " pytania czekają na Ciebie"],
+        "many": ["Przepływy pracy, ", ["count"], " pytań czeka na Ciebie"],
+        "other": ["Przepływy pracy, ", ["count"], " pytania czeka na Ciebie"]
       }
     ]
   ],

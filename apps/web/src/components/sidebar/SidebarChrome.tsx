@@ -8,7 +8,7 @@ import {
 import type { ReactNode } from "react";
 import { part, plural, T, useGT } from "gt-react";
 import { memo } from "react";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
@@ -43,6 +43,7 @@ import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPr
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
 import {
+  readWorkflowsQueueSearch,
   useWaitingWorkflowQuestionCount,
   useWorkflowEnvironmentIds,
 } from "../workflows/useWorkflowEnvironmentIds";
@@ -226,7 +227,6 @@ function SidebarUtilityItem({
   icon: ReactNode;
   label: string;
   onClick: () => void;
-  /** A count drawn on the icon, with the name that says it to a screen reader; none draws nothing. */
   badge?: { readonly count: number; readonly label: string };
 }) {
   const shownBadge = badge !== undefined && badge.count > 0 ? badge : null;
@@ -285,6 +285,7 @@ function SidebarWorkflowsItem({ onOpen }: { onOpen: () => void }) {
 
 const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const navigate = useNavigate();
+  const router = useRouter();
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
@@ -324,7 +325,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
 
   const handleWorkflowsClick = () => {
     closeMobileSidebar();
-    void navigate({ to: "/workflows", search: { view: "queue" } });
+    void navigate({
+      to: "/workflows",
+      search: readWorkflowsQueueSearch(router.latestLocation),
+    });
   };
 
   const handleBackClick = () => {

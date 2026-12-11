@@ -16524,7 +16524,7 @@
   "51bd15d8252ba5c0": "파일 선택기: 전환",
   "cee9ef2f56b8a6fe": "프로젝트 검색: 전환",
   "f5ba039534aba954": "사용량: 표시 전환",
-  "ebd9a5ea8891d75f": "Workflows: Open",
+  "ebd9a5ea8891d75f": "워크플로: 열기",
   "29da4b42e31e8c18": "테마: 선택",
   "3c179a2c2a4a2564": "모양: 순환",
   "5e3be85aabbe71d4": "테마 편집기: 전환",
@@ -20520,8 +20520,7 @@
       "count",
       "plural",
       {
-        "one": ["Workflows, ", ["count"], " question waiting for you"],
-        "other": ["Workflows, ", ["count"], " questions waiting for you"]
+        "other": ["워크플로, 답변을 기다리는 질문 ", ["count"], "개"]
       }
     ]
   ],

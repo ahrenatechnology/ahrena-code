@@ -17550,7 +17550,7 @@
   "51bd15d8252ba5c0": "Sélecteur de fichiers : afficher/masquer",
   "cee9ef2f56b8a6fe": "Recherche dans le projet : afficher/masquer",
   "f5ba039534aba954": "Utilisation : Afficher ou masquer",
-  "ebd9a5ea8891d75f": "Workflows: Open",
+  "ebd9a5ea8891d75f": "Workflows : Ouvrir",
   "29da4b42e31e8c18": "Thème : sélectionner",
   "3c179a2c2a4a2564": "Apparence : alterner",
   "5e3be85aabbe71d4": "Éditeur de thème : afficher/masquer",
@@ -21691,8 +21691,8 @@
       "count",
       "plural",
       {
-        "one": ["Workflows, ", ["count"], " question waiting for you"],
-        "other": ["Workflows, ", ["count"], " questions waiting for you"]
+        "one": ["Workflows, ", ["count"], " question vous attend"],
+        "other": ["Workflows, ", ["count"], " questions vous attendent"]
       }
     ]
   ],
