@@ -683,3 +683,117 @@ it.effect(
       }).pipe(Effect.scoped, Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))));
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
+
+// A file that registers two versions of one name, the second with a name and version the source
+// does not spell out.
+const shipped = `const { workflow, step } = T3;
+const NAME = ["sh", "ip"].join("");
+const VERSION = Number("2");
+export default [
+  workflow("ship", { version: 1, payload: Schema.Struct({}), returns: Schema.Void }, () =>
+    step("pack", { returns: Schema.Void }, Effect.void),
+  ),
+  workflow(NAME, { version: VERSION, payload: Schema.Struct({}), returns: Schema.Void }, () =>
+    step("pack-and-label", { returns: Schema.Void }, Effect.void),
+  ),
+];
+`;
+
+/** The runtime over a folder whose changes are announced by hand, and what it takes to wait for one. */
+const watched = Effect.fn("watched")(function* () {
+  const changed = yield* Queue.unbounded<FileSystem.WatchEvent>();
+  const folder = yield* setup((fileSystem) => ({
+    ...fileSystem,
+    watch: () => Stream.fromQueue(changed),
+  }));
+  const write = (name: string, contents: string) =>
+    folder.fileSystem
+      .writeFileString(folder.at(name), contents)
+      .pipe(Effect.andThen(Queue.offer(changed, { _tag: "Update", path: folder.at(name) })));
+  return { ...folder, write };
+});
+
+/** The names of a graph's nodes other than its entries. */
+const stepsOf = (graph: {
+  readonly nodes: ReadonlyArray<{ kind: string; name?: string | undefined }>;
+}) => graph.nodes.filter((node) => node.kind !== "trigger").map((node) => node.name);
+
+it.effect("#126/AC-1 workflows.graph serves the graph of a registered workflow", () =>
+  Effect.gen(function* () {
+    const { runtime } = yield* watched();
+    yield* Effect.gen(function* () {
+      const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+      const graph = yield* definitions.graph("hold", 1);
+      assert.strictEqual(graph.workflow, "hold");
+      assert.strictEqual(graph.version, 1);
+      assert.deepStrictEqual(
+        graph.entries.map((id) => graph.nodes.find((node) => node.id === id)?.label),
+        ["started by hand"],
+      );
+      assert.deepStrictEqual(stepsOf(graph), ["go"]);
+      // A workflow nobody registered is refused in words that name only the request.
+      const missing = yield* Effect.flip(definitions.graph("nothing", 7));
+      assert.strictEqual(missing.message, "No workflow nothing@7 is registered.");
+    }).pipe(Effect.provide(runtime), Effect.scoped);
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "#126/AC-5 each workflow of a file gets its own graph, also when its name is computed",
+  () =>
+    Effect.gen(function* () {
+      const { runtime, write } = yield* watched();
+      yield* Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+        const before = (yield* definitions.read).revision;
+        yield* write("ship.ts", shipped);
+        yield* Workflows.wholeLists(workflows.watch).pipe(
+          Stream.filter((snapshot) => (snapshot.definition?.revision ?? 0) > before),
+          Stream.runHead,
+        );
+        const first = yield* definitions.graph("ship", 1);
+        const second = yield* definitions.graph("ship", 2);
+        assert.deepStrictEqual(
+          [first.workflow, first.version, stepsOf(first)],
+          ["ship", 1, ["pack"]],
+        );
+        assert.deepStrictEqual(
+          [second.workflow, second.version, stepsOf(second)],
+          ["ship", 2, ["pack-and-label"]],
+        );
+      }).pipe(
+        Effect.provide(runtime),
+        Effect.scoped,
+        Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("#126/AC-6 a file that no longer loads is read from the version that did", () =>
+  Effect.gen(function* () {
+    const { runtime, write } = yield* watched();
+    yield* Effect.gen(function* () {
+      const workflows = yield* Workflows.Workflows;
+      const definitions = yield* WorkflowRuntime.WorkflowDefinitions;
+      const after = (revision: number) =>
+        Workflows.wholeLists(workflows.watch).pipe(
+          Stream.filter((snapshot) => (snapshot.definition?.revision ?? 0) > revision),
+          Stream.runHead,
+        );
+      const first = (yield* definitions.read).revision;
+      yield* write("ship.ts", shipped);
+      yield* after(first);
+      const good = yield* definitions.graph("ship", 2);
+      const second = (yield* definitions.read).revision;
+      yield* write("ship.ts", "T3.workflow(\n  'x',\n];\n");
+      yield* after(second);
+      assert.isTrue((yield* definitions.read).files.some((file) => file.problems.length > 0));
+      assert.deepStrictEqual(yield* definitions.graph("ship", 2), good);
+    }).pipe(
+      Effect.provide(runtime),
+      Effect.scoped,
+      Effect.raceFirst(Effect.forever(TestClock.adjust("1 second"))),
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);

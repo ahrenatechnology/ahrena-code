@@ -3,15 +3,19 @@
 // not keeps its last good version running. With no definitions there is no engine, unless runs
 // from before are kept: then one with nothing registered serves their history.
 import * as NodeAsyncHooks from "node:async_hooks";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- a source is hashed in one synchronous call, with no service to provide.
+import * as NodeCrypto from "node:crypto";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the CommonJS cache is cleared in the same tick as the import.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeURL from "node:url";
 
-import type {
-  WorkflowDefinitionChangeResult,
-  WorkflowDefinitionFiles,
-  WorkflowDefinitionProblem,
+import {
+  type WorkflowDefinitionChangeResult,
+  type WorkflowDefinitionFiles,
+  type WorkflowDefinitionProblem,
+  type WorkflowGraph,
+  WorkflowRequestError,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
@@ -36,6 +40,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { watchDirectoryPath } from "../watchDirectoryReplacements.ts";
 import { engineTag, text, type WorkflowDefinition } from "./workflow.ts";
 import type * as WorkflowEngine from "./WorkflowEngine.ts";
+import type { WorkflowGraphReading } from "./WorkflowGraphReader.ts";
 import * as WorkflowAgentThreads from "./WorkflowAgentThreads.ts";
 import * as WorkflowForge from "./WorkflowForge.ts";
 import * as Workflows from "./Workflows.ts";
@@ -78,8 +83,30 @@ export class WorkflowDefinitions extends Context.Service<
     readonly save: (name: string, source: string) => Effect.Effect<WorkflowDefinitionChangeResult>;
     /** Take a file away, unless runs still need what it defines. */
     readonly remove: (name: string) => Effect.Effect<WorkflowDefinitionChangeResult>;
+    /**
+     * The graph of a workflow, read from the source that loaded, which is the last good version
+     * of its file while the one on disk does not load. Computed on request and never run.
+     */
+    readonly graph: (
+      workflow: string,
+      version: number,
+    ) => Effect.Effect<WorkflowGraph, WorkflowRequestError>;
   }
 >()("t3/workflows/WorkflowRuntime/WorkflowDefinitions") {}
+
+/** Where a definition came from: the line it was registered at and the source of its file. */
+const origins = new WeakMap<object, { line?: number; source?: string }>();
+
+/** The line of the code that called the function this is called from, in the file at `file`. */
+const callerLine = (file: string): number | undefined => {
+  // Frames: this function, the wrapper, then the file's own call.
+  const frame = new Error().stack?.split("\n").at(3);
+  if (frame === undefined) return undefined;
+  const base = NodeURL.pathToFileURL(file).href;
+  if (!frame.includes(file) && !frame.includes(base)) return undefined;
+  const at = /:(\d+):\d+\)?$/.exec(frame.trim());
+  return at === null ? undefined : Number(at[1]);
+};
 
 const isDefinition = (value: unknown): value is WorkflowDefinition =>
   typeof value === "object" &&
@@ -164,7 +191,11 @@ const within = <A>(work: Promise<A>, ms: number): Promise<A | undefined> => {
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 };
 
-const evaluate = async (url: string, evaluation: Evaluation): Promise<ReadonlyArray<unknown>> => {
+const evaluate = async (
+  url: string,
+  evaluation: Evaluation,
+  file: string,
+): Promise<ReadonlyArray<unknown>> => {
   const api = await import("./api.ts");
   const { Duration, Effect: effect, Option: option, Schedule, Schema: schema, ...t3 } = api;
   const workflow = ((...input: Parameters<typeof api.workflow>) => {
@@ -175,6 +206,8 @@ const evaluate = async (url: string, evaluation: Evaluation): Promise<ReadonlyAr
       );
     }
     const definition = api.workflow(...input);
+    const line = callerLine(file);
+    origins.set(definition, line === undefined ? {} : { line });
     current.registered.push(definition);
     return definition;
   }) as typeof api.workflow;
@@ -239,7 +272,7 @@ export const loadDefinitions = Effect.fn("WorkflowRuntime.loadDefinitions")(func
       forget(file);
       reloadImports();
       importsOf.set(`?${load}`, imports);
-      return within(evaluate(url, evaluation), deadlineMs).finally(() => {
+      return within(evaluate(url, evaluation, file), deadlineMs).finally(() => {
         evaluation.open = false;
         importsOf.delete(`?${load}`);
         forget(file);
@@ -478,7 +511,11 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
         ),
   );
   /** The workflows the file at `from` defines, or what is wrong with it as the file `name`. */
-  const load = Effect.fn("WorkflowRuntime.load")(function* (from: string, name: string) {
+  const load = Effect.fn("WorkflowRuntime.load")(function* (
+    from: string,
+    name: string,
+    source: string,
+  ) {
     const load = ++loads;
     const imports = new Set<string>();
     const definitions = yield* loadDefinitions(from, load, imports).pipe(
@@ -488,6 +525,9 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     const helpers = [...imports].toSorted();
     if (definitions._tag === "Failure") {
       return { problem: loadProblem(definitions.failure, from, name), helpers } as const;
+    }
+    for (const definition of definitions.success) {
+      origins.set(definition, { ...origins.get(definition), source });
     }
     // Alone and with no runs to keep, a file can only be wrong by defining a version twice.
     const twice = definitionProblems([{ name, definitions: definitions.success }], [])[0];
@@ -537,7 +577,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
       if (Option.isNone(source)) continue;
       if (seen.get(name) === (yield* snapshot(source.value, helpers.get(name) ?? []))) continue;
       changed = true;
-      const loaded = yield* load(file, name);
+      const loaded = yield* load(file, name, source.value);
       helpers.set(name, loaded.helpers);
       seen.set(name, yield* snapshot(source.value, loaded.helpers));
       if (loaded.definitions === undefined) {
@@ -809,7 +849,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     // Beside the real file, so what it imports resolves the same way. The dot keeps it out.
     const draft = path.join(directory, `.${name}.check-${loads + 1}${path.extname(name)}`);
     const checked = yield* fileSystem.writeFileString(draft, source).pipe(
-      Effect.andThen(load(draft, name)),
+      Effect.andThen(load(draft, name, source)),
       Effect.ensuring(Effect.ignore(fileSystem.remove(draft))),
       Effect.catchTags({
         PlatformError: (error) =>
@@ -841,10 +881,52 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     return yield* taken(name);
   });
 
+  /** The graphs read from one source, by its hash: the same source is read once. */
+  const graphs = new Map<string, WorkflowGraphReading>();
+  const graph = Effect.fn("WorkflowDefinitions.graph")(function* (
+    workflow: string,
+    version: number,
+  ) {
+    const unknown = new WorkflowRequestError({
+      message: `No workflow ${workflow}@${version} is registered.`,
+    });
+    const siblings = [...good.values()].find((defined) =>
+      defined.some((definition) => definition.name === workflow && definition.version === version),
+    );
+    const target = siblings?.find(
+      (definition) => definition.name === workflow && definition.version === version,
+    );
+    const source = target === undefined ? undefined : origins.get(target)?.source;
+    if (siblings === undefined || target === undefined || source === undefined)
+      return yield* unknown;
+    // The reader brings in the TypeScript compiler, so it is loaded when a graph is first asked for.
+    const reader = yield* Effect.promise(() => import("./WorkflowGraphReader.ts"));
+    const hash = NodeCrypto.createHash("sha256").update(source).digest("hex");
+    const reading = graphs.get(hash) ?? reader.readWorkflowGraphs(source);
+    graphs.set(hash, reading);
+    const registered = siblings.map((definition) => ({
+      name: definition.name,
+      version: definition.version,
+      ...origins.get(definition),
+    }));
+    const found = reader.graphFor(reading, registered, {
+      name: workflow,
+      version,
+      ...origins.get(target),
+    });
+    return (
+      found ??
+      (yield* new WorkflowRequestError({
+        message: `The graph of ${workflow}@${version} could not be read from its file.`,
+      }))
+    );
+  });
+
   return Context.make(Workflows.Workflows, service).pipe(
     Context.add(
       WorkflowDefinitions,
       WorkflowDefinitions.of({
+        graph,
         read: Effect.gen(function* () {
           const files = yield* Effect.forEach(
             yield* Effect.orElseSucceed(names, () => []),
@@ -921,6 +1003,9 @@ export const gate = Effect.fn("WorkflowRuntime.gate")(function* <E, R>(
     }),
     remove: Effect.fn("WorkflowDefinitions.remove")(function* () {
       return yield* Effect.succeed({ changed: false, problems: [off] });
+    }),
+    graph: Effect.fn("WorkflowDefinitions.graph")(function* () {
+      return yield* new WorkflowRequestError({ message: Workflows.OFF });
     }),
   });
   const offContext = Context.make(Workflows.Workflows, Workflows.off).pipe(
@@ -1048,6 +1133,9 @@ export const gate = Effect.fn("WorkflowRuntime.gate")(function* <E, R>(
           }),
           remove: Effect.fn("WorkflowDefinitions.remove")(function* (name) {
             return yield* (yield* definitions).remove(name);
+          }),
+          graph: Effect.fn("WorkflowDefinitions.graph")(function* (workflow, version) {
+            return yield* (yield* definitions).graph(workflow, version);
           }),
         }),
       ),
