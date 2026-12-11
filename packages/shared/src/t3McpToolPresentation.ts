@@ -519,10 +519,19 @@ const AHRENA_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
 };
 
+const ADDITIONAL_AHRENA_MCP_TOOL_NAMES = new Set([
+  "ahrena_feedback",
+  "ahrena_groups_list",
+  "ahrena_groups_update",
+]);
+
 /** Only known first-party names are normalized; external MCP names are never rewritten. */
 export function canonicalAhrenaMcpToolName(name: string): string {
   const candidate = name.startsWith("t3_") ? `ahrena_${name.slice(3)}` : name;
-  return Object.hasOwn(AHRENA_MCP_TOOLS, candidate) ? candidate : name;
+  return Object.hasOwn(AHRENA_MCP_TOOLS, candidate) ||
+    ADDITIONAL_AHRENA_MCP_TOOL_NAMES.has(candidate)
+    ? candidate
+    : name;
 }
 
 export const AHRENA_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(AHRENA_MCP_TOOLS));

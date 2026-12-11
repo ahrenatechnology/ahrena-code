@@ -171,6 +171,14 @@ it.effect(
 it.effect("agent context matches the committed budget", () =>
   Effect.gen(function* () {
     const mcp = yield* McpServer.McpServer;
+    expect(
+      mcp.tools
+        .filter(
+          ({ tool }) =>
+            tool.name.startsWith("t3_") && canonicalAhrenaMcpToolName(tool.name) === tool.name,
+        )
+        .map(({ tool }) => tool.name),
+    ).toEqual([]);
     const measured = {
       claudeSystemAppendBytes: utf8Bytes(claudeSystemAppend()),
       codexAdditionalContextBytes: utf8Bytes(codexAdditionalContext()),
