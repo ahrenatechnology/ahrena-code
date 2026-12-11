@@ -317,19 +317,18 @@ class FlowBuilder {
       .slice(statement.getStart(this.scope.file), statement.statement.getStart(this.scope.file))
       .replace(/\s+/g, " ")
       .trim();
-    this.group("repeat", label, lineOf(this.scope, statement), false, () =>
-      this.within(() => this.statement(statement.statement)),
+    this.group(
+      { kind: "repeat", label, line: lineOf(this.scope, statement), parallel: false },
+      () => this.within(() => this.statement(statement.statement)),
     );
   }
 
   /** Draw `read` inside a group, unless it draws nothing. A repeat leads back to its first node. */
   private group(
-    kind: WorkflowGraphGroup["kind"],
-    label: string,
-    line: number,
-    parallel: boolean,
+    spec: Pick<WorkflowGraphGroup, "kind" | "label" | "line" | "parallel">,
     read: () => void,
   ) {
+    const { kind, label, line, parallel } = spec;
     const id = `g${this.groups.length + 1}`;
     const parent = this.frames.at(-1)?.id;
     const frame: GroupFrame = { id, first: undefined };
@@ -494,7 +493,7 @@ class FlowBuilder {
         first === undefined
           ? "pool"
           : (namingOf(this.scope, first).name ?? written(this.scope, first));
-      this.group("pool", pool, line, false, () => {
+      this.group({ kind: "pool", label: pool, line, parallel: false }, () => {
         this.node({ kind: "queue", label: `queue ${pool}`, line, pool });
         if (third !== undefined) this.effect(third, true);
       });
@@ -549,8 +548,14 @@ class FlowBuilder {
       .map((argument) => unwrap(argument))
       .find((argument) => ts.isArrowFunction(argument) || ts.isFunctionExpression(argument));
     if (fn === undefined) return;
-    this.group("repeat", written(this.scope, label), lineOf(this.scope, call), parallel, () =>
-      this.within(() => this.readFunction(fn)),
+    this.group(
+      {
+        kind: "repeat",
+        label: written(this.scope, label),
+        line: lineOf(this.scope, call),
+        parallel,
+      },
+      () => this.within(() => this.readFunction(fn)),
     );
   }
 
@@ -597,7 +602,7 @@ class FlowBuilder {
   private sideBySide(items: ReadonlyArray<ts.Expression>, label: string, line: number) {
     const before = this.ends;
     const after: Array<End> = [];
-    this.group("parallel", label, line, false, () => {
+    this.group({ kind: "parallel", label, line, parallel: false }, () => {
       for (const item of items) {
         this.ends = before.map((end) => ({ ...end, from: end.from, kind: "parallel" }));
         const start = this.nodes.length;
