@@ -46,6 +46,7 @@ import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
   getClientSettings,
   startModelPreferencesMigration,
+  startChatGroupSynchronization,
   subscribeClientSettings,
 } from "./hooks/useSettings";
 import { syncBrowserChromeTheme } from "./hooks/useTheme";
@@ -288,6 +289,7 @@ export function startAppServices(): AppRouter {
   startBrowserChromeThemeSync(router);
   startDefaultThemeAdoption();
   startModelPreferencesMigration();
+  startChatGroupSynchronization();
   startGitHubStarPromptSync();
   startAgentOpenedPreviews();
   if (isElectron) startElectronBrowserHost();

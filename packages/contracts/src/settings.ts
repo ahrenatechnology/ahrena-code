@@ -1,3 +1,4 @@
+import { ChatGroupSyncState, EMPTY_CHAT_GROUP_STATE } from "./chatGroups.ts";
 import { ReadAloudPreference, ReadAloudSettings } from "./readAloud.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
@@ -563,6 +564,23 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   proactivePanelsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   showSkillsInSlashMenu: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  sidebarChatGroupSync: Schema.NullOr(ChatGroupSyncState).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  sidebarChatGroups: Schema.Array(
+    Schema.Struct({
+      id: TrimmedNonEmptyString,
+      name: TrimmedNonEmptyString,
+      threadKeys: Schema.Array(Schema.String),
+      collapsed: Schema.Boolean,
+    }),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  sidebarPinnedGroupIds: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  sidebarPinnedCollapsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  sidebarUngroupedCollapsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  sidebarChatGroupsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   boringSidebarMultilineRows: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -1446,6 +1464,9 @@ export const CloudSpeechCredentials = Schema.Struct({
 import { FrameworkAgentSelection } from "./frameworkAgents.ts";
 
 export const ServerSettings = Schema.Struct({
+  chatGroupSync: ChatGroupSyncState.pipe(
+    Schema.withDecodingDefault(Effect.succeed(EMPTY_CHAT_GROUP_STATE)),
+  ),
   frameworkAgentDefaults: Schema.optionalKey(
     Schema.Record(ProjectId, Schema.NullOr(FrameworkAgentSelection)),
   ),
@@ -2496,6 +2517,21 @@ export const ClientSettingsPatch = Schema.Struct({
   sideThreadOpenTarget: Schema.optionalKey(SideThreadOpenTarget),
   proactivePanelsEnabled: Schema.optionalKey(Schema.Boolean),
   showSkillsInSlashMenu: Schema.optionalKey(Schema.Boolean),
+  sidebarChatGroupSync: Schema.optionalKey(Schema.NullOr(ChatGroupSyncState)),
+  sidebarChatGroups: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: TrimmedNonEmptyString,
+        name: TrimmedNonEmptyString,
+        threadKeys: Schema.Array(Schema.String),
+        collapsed: Schema.Boolean,
+      }),
+    ),
+  ),
+  sidebarPinnedGroupIds: Schema.optionalKey(Schema.Array(Schema.String)),
+  sidebarPinnedCollapsed: Schema.optionalKey(Schema.Boolean),
+  sidebarUngroupedCollapsed: Schema.optionalKey(Schema.Boolean),
+  sidebarChatGroupsEnabled: Schema.optionalKey(Schema.Boolean),
   boringSidebarEnabled: Schema.optionalKey(Schema.Boolean),
   boringSidebarMultilineRows: Schema.optionalKey(Schema.Boolean),
   toolCallVisibility: Schema.optionalKey(ToolCallVisibility),

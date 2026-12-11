@@ -1,5 +1,7 @@
+import type { ChatGroupMcpMutation } from "@t3tools/contracts";
+import * as ChatGroupsMcpService from "../../ChatGroupsMcpService.ts";
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
-import { OrchestratorToolkit } from "./tools.ts";
+import { OrchestratorToolkit, ChatGroupsToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
@@ -13,7 +15,30 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 
+const chatGroupHandlers = {
+  ahrena_groups_list: McpToolAccess.readsAsCaller(({ groupId }: { groupId?: string | undefined }) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const groups = yield* ChatGroupsMcpService.ChatGroupsMcpService;
+      const result = yield* groups.list(scope);
+      return groupId === undefined
+        ? result
+        : { groups: result.groups.filter((group) => group.id === groupId) };
+    }),
+  ),
+  ahrena_groups_update: McpToolAccess.writesEnvironment(
+    ({ mutation }: { mutation: typeof ChatGroupMcpMutation.Type }) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const groups = yield* ChatGroupsMcpService.ChatGroupsMcpService;
+        return yield* groups.update(scope, mutation);
+      }),
+  ),
+};
+export const chatGroupsLayer = McpToolAccess.toLayer(ChatGroupsToolkit, chatGroupHandlers);
+
 const handlers = {
+  ...chatGroupHandlers,
   orchestrator_capabilities: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;

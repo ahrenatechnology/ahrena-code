@@ -135,7 +135,7 @@ export interface ThreadActionMenuState {
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
-export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean {
+export function threadActionRequiresOperate(action: string): boolean {
   return ![
     "find",
     "new-thread-on-branch",

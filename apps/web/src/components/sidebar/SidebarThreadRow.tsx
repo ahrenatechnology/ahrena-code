@@ -1,3 +1,6 @@
+import { ThreadCoordinator } from "./ThreadCoordinator";
+import { ChatStateIndicator } from "./ChatGroupControls";
+import { chatStatus } from "../../sidebarChatGroups";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
@@ -132,7 +135,8 @@ import {
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { useThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
-import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
+import { findSearchTokenRanges } from "@t3tools/shared/paletteSearch";
+import { HighlightedSearchText, ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { preloadThreadPullRequestsPanel } from "../chat/rightPanelSurfacePreload";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -662,6 +666,17 @@ function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: 
 }
 
 type SidebarThreadRowProps = {
+  organizationStatus?: boolean;
+  search?:
+    | {
+        query: string;
+        resultId: string;
+        highlighted: boolean;
+        scrollIntoView: boolean;
+        onHighlight: () => void;
+        onSelect: () => void;
+      }
+    | undefined;
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
@@ -791,6 +806,7 @@ const NO_INTENT_PREFETCH = {
 } as const;
 
 export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
+  const organizationNow = `${useNowMinute()}:00.000Z`;
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -834,6 +850,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const leaseLiveStatus = leased && !props.preview;
   const { revealRef } = props;
   const rowRef = (row: HTMLElement | null) => {
+    if (row && props.search?.scrollIntoView) row.scrollIntoView({ block: "nearest" });
     const stopReveal = row === null ? undefined : revealRef?.(row, threadKey);
     const releaseLease = leaseRowRef(row);
     if (!stopReveal) return releaseLease;
@@ -1029,7 +1046,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // A preview's sample thread does not exist on the server, so hovering it fetches nothing.
   const intentPrefetch = props.preview ? NO_INTENT_PREFETCH : threadPrefetch;
   const handleClick = (event: ReactMouseEvent) => {
-    onThreadClick(event, threadRef);
+    if (props.search && !event.metaKey && !event.ctrlKey && !event.shiftKey)
+      props.search.onSelect();
+    else onThreadClick(event, threadRef);
   };
   const handleAcknowledgeWokeClick = (event: ReactMouseEvent) => {
     event.preventDefault();
@@ -1266,7 +1285,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
       dir={textDirection(thread.title)}
     >
-      {thread.title}
+      {props.search ? (
+        <HighlightedSearchText
+          text={thread.title}
+          ranges={findSearchTokenRanges(thread.title, props.search.query)}
+        />
+      ) : (
+        thread.title
+      )}
       {isRegeneratingTitle ? (
         <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
       ) : null}
@@ -1997,6 +2023,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
         "list-none py-0.5 [content-visibility:auto]",
+        props.organizationStatus && "my-1 rounded-md border-l-4 border-transparent",
+        props.organizationStatus &&
+          chatStatus(thread, organizationNow) === "attention" &&
+          "border border-primary bg-primary/10",
+        props.organizationStatus &&
+          chatStatus(thread, organizationNow) === "working" &&
+          "border-l-info bg-info/5",
+        props.organizationStatus &&
+          chatStatus(thread, organizationNow) === "snoozed" &&
+          "border border-dashed border-muted-foreground/50",
+
         sortable?.isDragging && "relative z-20",
       )}
       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
@@ -2007,8 +2044,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         render={
           <div
             ref={rowRef}
-            role="button"
-            tabIndex={0}
+            role={props.search ? "option" : "button"}
+            id={props.search?.resultId}
+            aria-selected={props.search?.highlighted}
+            onMouseMove={props.search?.onHighlight}
+            tabIndex={props.search ? -1 : 0}
             data-sidebar-row={threadKey}
             data-sidebar-parent={props.navigationParent}
             aria-label={accessibility.label}
@@ -2026,12 +2066,25 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           />
         }
       >
+        {props.organizationStatus ? (
+          <div className="flex items-center justify-between gap-2 px-(--sidebar-row-content-inset) pt-2">
+            <ThreadCoordinator thread={thread} />
+            <span className="flex shrink-0 flex-col items-end gap-0.5">
+              <ChatStateIndicator status={chatStatus(thread, organizationNow)} />
+              {props.snoozeWakeLabelText ? (
+                <span className="text-2xs text-muted-foreground">{props.snoozeWakeLabelText}</span>
+              ) : null}
+            </span>
+          </div>
+        ) : null}
         {/* Set through a class, not an inline height: without app CSS (browser tests), the
             unstyled contents would overflow a fixed height onto the next card. */}
         <div
           className={cn(
             "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
-            titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
+            titleGrows || props.organizationStatus
+              ? "min-h-(--sidebar-card-height)"
+              : "h-(--sidebar-card-height)",
           )}
           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
         >
@@ -2132,20 +2185,46 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         render={
                           <button
                             type="button"
-                            aria-label={gt`Settle thread`}
-                            onClick={handleSettleClick}
+                            aria-label={
+                              variantAction === "unsettle"
+                                ? gt`Unsettle thread`
+                                : variantAction === "unsnooze"
+                                  ? gt`Wake thread now`
+                                  : gt`Settle thread`
+                            }
+                            onClick={
+                              variantAction === "unsettle"
+                                ? handleUnsettleClick
+                                : variantAction === "unsnooze"
+                                  ? handleUnsnoozeClick
+                                  : handleSettleClick
+                            }
                             onPointerDown={handleActionPointerDown}
                             className="-mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
                           />
                         }
                         label={
                           <>
-                            <T>Settle thread</T>
+                            {variantAction === "unsettle"
+                              ? gt`Unsettle thread`
+                              : variantAction === "unsnooze"
+                                ? gt`Wake thread now`
+                                : gt`Settle thread`}
                           </>
                         }
                       >
-                        <CheckIcon className="size-3.5" />
-                        <T>Settle</T>
+                        {variantAction === "unsettle" ? (
+                          <Undo2Icon className="size-3.5" />
+                        ) : variantAction === "unsnooze" ? (
+                          <AlarmClockOffIcon className="size-3.5" />
+                        ) : (
+                          <CheckIcon className="size-3.5" />
+                        )}
+                        {variantAction === "unsettle"
+                          ? gt`Unsettle`
+                          : variantAction === "unsnooze"
+                            ? gt`Wake`
+                            : gt`Settle`}
                       </SharedTooltipTrigger>
                     ) : null}
                   </span>

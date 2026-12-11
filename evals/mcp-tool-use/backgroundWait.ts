@@ -1,3 +1,4 @@
+import * as ChatGroupsMcpService from "../../apps/server/src/mcp/ChatGroupsMcpService.ts";
 // @effect-diagnostics nodeBuiltinImport:off
 /**
  * T3's real `t3_background_wait` handler and ThreadManagementService over a Claude session.
@@ -102,6 +103,7 @@ export const makeBackgroundWait = Effect.fn("evaluateMcpToolUse.makeBackgroundWa
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provide(Layer.mock(OrchestratorMcpService.OrchestratorMcpService)({})),
       Layer.provide(Layer.mock(ThreadMetadataMcpService.ThreadMetadataMcpService)({})),
+      Layer.provide(Layer.mock(ChatGroupsMcpService.ChatGroupsMcpService)({})),
       Layer.provide(threads),
       Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
       Layer.provide(

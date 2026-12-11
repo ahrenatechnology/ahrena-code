@@ -747,6 +747,10 @@
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"
+    },
+    "./chatGroups": {
+      "types": "./src/chatGroups.ts",
+      "import": "./src/chatGroups.ts"
     }
   },
   "scripts": {

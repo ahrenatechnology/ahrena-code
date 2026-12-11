@@ -112,6 +112,44 @@ function strictSecretReferencePaths(
 }
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings", (it) => {
+  it.effect(
+    "merges chat groups durably without replacing settings or resurrecting removed groups",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const service = yield* ServerSettingsModule.ServerSettingsService;
+          const config = yield* ServerConfig.ServerConfig;
+          const fs = yield* FileSystem.FileSystem;
+          const before = yield* service.getSettings;
+          yield* service.updateChatGroups({
+            action: "create",
+            groupId: "platform",
+            name: "Platform",
+          });
+          const offline = yield* service.updateChatGroups({
+            action: "move",
+            groupId: "platform",
+            threadKeys: ["local:chat", "remote:chat"],
+          });
+          const changes = yield* service.subscribeChanges;
+          yield* service.updateChatGroups({
+            action: "rename",
+            groupId: "platform",
+            name: "Platform work",
+          });
+          const emitted = Option.getOrThrow(yield* Stream.runHead(changes));
+          assert.equal(emitted.chatGroupSync.groups.platform?.name, "Platform work");
+          yield* service.updateChatGroups({ action: "remove", groupId: "platform" });
+          yield* service.updateChatGroups({ action: "merge", state: offline });
+          const saved = yield* decodeServerSettingsJson(
+            yield* fs.readFileString(config.settingsPath),
+          );
+          assert.equal(saved.chatGroupSync.groups.platform?.deleted, true);
+          assert.deepEqual(saved.chatGroupSync.chats, offline.chats);
+          assert.deepEqual(saved.providerInstances, before.providerInstances);
+        }),
+      ).pipe(Effect.provide(layerServerSettings())),
+  );
   it.effect("persists and broadcasts model preferences to other connected clients", () =>
     Effect.scoped(
       Effect.gen(function* () {

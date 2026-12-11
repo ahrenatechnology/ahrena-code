@@ -1,3 +1,9 @@
+import { randomUUID } from "../lib/utils";
+import {
+  mergeChatGroupState,
+  updateChatGroupState,
+  chatGroupsFromState,
+} from "@t3tools/shared/chatGroups";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useRef, useSyncExternalStore, use } from "react";
 import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
@@ -213,6 +219,11 @@ export function persistClientSettingsPatch(
   patch: ClientSettingsPatch,
   persist: (settings: ClientSettings) => Promise<void> = defaultClientSettingsPersistence,
 ): Promise<void> {
+  if (patch.sidebarChatGroups !== undefined) {
+    return persistClientSettingsUpdate((current) => ({ ...current, ...patch }), persist).then(
+      () => undefined,
+    );
+  }
   // Patches queued before hydration must publish before newer optimistic patches.
   const deferPatch =
     clientSettingsHydrationStatus !== "ready" || deferredClientSettingsPatchCount > 0;
@@ -258,7 +269,20 @@ export async function persistClientSettingsUpdate(
     }
     for (;;) {
       const current = getClientSettingsSnapshot();
-      const next = update(current);
+      const updated = update(current);
+      const next =
+        updated.sidebarChatGroups !== current.sidebarChatGroups &&
+        updated.sidebarChatGroupSync === current.sidebarChatGroupSync
+          ? {
+              ...updated,
+              sidebarChatGroupSync: updateChatGroupState(
+                current.sidebarChatGroupSync,
+                current.sidebarChatGroups,
+                updated.sidebarChatGroups,
+                randomUUID(),
+              ),
+            }
+          : updated;
       await persist(next);
       if (getClientSettingsSnapshot() === current) {
         replaceClientSettingsSnapshot(next);
@@ -397,6 +421,86 @@ export function startModelPreferencesMigration(): () => void {
   ];
   migrateModelPreferences();
   return () => {
+    for (const unsubscribe of unsubscribes) unsubscribe();
+  };
+}
+
+const chatGroupSyncTargetsAtom = Atom.make((get) =>
+  get(modelPreferencesMigrationTargetsAtom).filter((target) => {
+    get(environmentSession.sessionStateAtom(target.environmentId));
+    return get(serverEnvironment.configValueAtom(target.environmentId))?.chatGroupsVersion === 1;
+  }),
+);
+
+/** Merge durable organization only; account, thread and provider state never enters this channel. */
+export function startChatGroupSynchronization(): () => void {
+  const active = new Set<EnvironmentId>();
+  const attempted = new Map<EnvironmentId, string>();
+  let disposed = false;
+  const synchronize = () => {
+    if (disposed || !getClientSettingsHydratedSnapshot()) return;
+    for (const target of appAtomRegistry.get(chatGroupSyncTargetsAtom)) {
+      if (
+        active.has(target.environmentId) ||
+        !readEnvironmentScope(target.environmentId, AuthSettingsWriteScope)
+      )
+        continue;
+      const remote = target.settings.chatGroupSync;
+      const snapshot = getClientSettingsSnapshot();
+      const key = JSON.stringify([
+        target.generation,
+        snapshot.sidebarChatGroupSync,
+        snapshot.sidebarChatGroups,
+        remote,
+      ]);
+      if (attempted.get(target.environmentId) === key) continue;
+      attempted.set(target.environmentId, key);
+      active.add(target.environmentId);
+      void (async () => {
+        const current = getClientSettingsSnapshot();
+        const seed =
+          current.sidebarChatGroupSync ??
+          updateChatGroupState(null, [], current.sidebarChatGroups, randomUUID());
+        const merged = mergeChatGroupState(seed, remote);
+        if (merged !== current.sidebarChatGroupSync) {
+          await persistClientSettingsUpdate((latest) => {
+            const state = mergeChatGroupState(latest.sidebarChatGroupSync ?? seed, remote);
+            const collapsed = new Map(latest.sidebarChatGroups.map((g) => [g.id, g.collapsed]));
+            return {
+              ...latest,
+              sidebarChatGroupSync: state,
+              sidebarChatGroups: chatGroupsFromState(state).map((g) => ({
+                ...g,
+                collapsed: collapsed.get(g.id) ?? false,
+              })),
+            };
+          });
+        }
+        const state = getClientSettingsSnapshot().sidebarChatGroupSync;
+        if (!disposed && state && mergeChatGroupState(remote, state) !== remote) {
+          await runAtomCommand(appAtomRegistry, serverEnvironment.syncChatGroups, {
+            environmentId: target.environmentId,
+            input: { state },
+          });
+        }
+      })()
+        .catch((error) =>
+          console.error("[CHAT_GROUPS] Synchronization failed", safeErrorLogAttributes(error)),
+        )
+        .finally(() => {
+          active.delete(target.environmentId);
+          synchronize();
+        });
+    }
+  };
+  const unsubscribes = [
+    appAtomRegistry.subscribe(chatGroupSyncTargetsAtom, synchronize),
+    subscribeClientSettings(synchronize),
+    subscribeClientSettingsHydration(synchronize),
+  ];
+  synchronize();
+  return () => {
+    disposed = true;
     for (const unsubscribe of unsubscribes) unsubscribe();
   };
 }

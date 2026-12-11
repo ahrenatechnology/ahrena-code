@@ -1,3 +1,9 @@
+import {
+  chatStatus,
+  groupChats,
+  moveChatsToGroup,
+  PINNED_CHAT_GROUP_ID,
+} from "../sidebarChatGroups";
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
@@ -832,5 +838,99 @@ describe("resolveScopedNewThreadProjectRef", () => {
         viewed: { environmentId: "env-remote", projectId: "api-remote" },
       }),
     ).toBe(remote);
+  });
+});
+
+describe("chat group organization", () => {
+  it("keeps equal thread ids on different environments separate and removes only membership", () => {
+    const first = makeThreadFixture({
+      id: ThreadId.make("same"),
+      environmentId: EnvironmentId.make("local"),
+    });
+    const second = makeThreadFixture({
+      id: ThreadId.make("same"),
+      environmentId: EnvironmentId.make("remote"),
+    });
+    const key = scopedThreadKey(scopeThreadRef(first.environmentId, first.id));
+    const groups = moveChatsToGroup(
+      [{ id: "platform", name: "Platform", threadKeys: [], collapsed: true }],
+      [key, key],
+      "platform",
+    );
+    const entries = groupChats(groups, [first, second], "all", "2026-12-10T12:00:00Z");
+    expect(entries[0]?.threads).toEqual([first]);
+    expect(entries[1]?.threads).toEqual([second]);
+    expect(groups[0]?.threadKeys).toEqual([key]);
+    expect(moveChatsToGroup(groups, [key], null)[0]?.threadKeys).toEqual([]);
+    expect(groupChats([], [first, second], "all", "2026-12-10T12:00:00Z")[0]?.threads).toEqual([
+      first,
+      second,
+    ]);
+  });
+  it("shows pinned chats first without losing their original group when unpinned", () => {
+    const chat = makeThreadFixture({
+      id: ThreadId.make("pinned-chat"),
+      environmentId: EnvironmentId.make("local"),
+      pinnedAt: "2026-12-10T12:00:00Z",
+    });
+    const groups = [
+      {
+        id: "platform",
+        name: "Platform",
+        collapsed: false,
+        threadKeys: [scopedThreadKey(scopeThreadRef(chat.environmentId, chat.id))],
+      },
+    ];
+    const pinned = groupChats(groups, [chat], "all", "2026-12-10T12:00:00Z");
+    expect(pinned[0]?.group.id).toBe(PINNED_CHAT_GROUP_ID);
+    expect(pinned[0]?.threads).toEqual([chat]);
+    expect(pinned[1]?.threads).toEqual([]);
+    const unpinned = { ...chat, pinnedAt: null };
+    expect(groupChats(groups, [unpinned], "all", "2026-12-10T12:00:00Z")[0]?.threads).toEqual([
+      unpinned,
+    ]);
+    expect(groups[0]?.threadKeys).toHaveLength(1);
+  });
+  it("pins multiple groups without moving chats and restores their original order on unpin", () => {
+    const chat = makeThreadFixture({
+      id: ThreadId.make("pinned"),
+      environmentId: EnvironmentId.make("local"),
+      pinnedAt: "2026-12-10T12:00:00Z",
+    });
+    const groups = ["first", "second", "third"].map((id) => ({
+      id,
+      name: id,
+      collapsed: true,
+      threadKeys: [],
+    }));
+    const now = "2026-12-10T12:00:00Z";
+    const organized = groupChats(groups, [chat], "all", now, false, false, ["third", "second"]);
+    expect(organized.map((entry) => entry.group.id)).toEqual([
+      PINNED_CHAT_GROUP_ID,
+      "second",
+      "third",
+      "first",
+      "",
+    ]);
+    expect(organized[1]?.group.collapsed).toBe(true);
+    expect(groupChats(groups, [chat], "all", now).map((entry) => entry.group.id)).toEqual([
+      PINNED_CHAT_GROUP_ID,
+      "first",
+      "second",
+      "third",
+      "",
+    ]);
+    expect(groups.map((group) => group.id)).toEqual(["first", "second", "third"]);
+  });
+  it("keeps an approval visible ahead of a snooze and lets elapsed snoozes return", () => {
+    const snoozed = makeThreadFixture({
+      snoozedUntil: "2026-12-10T13:00:00Z",
+      snoozedAt: "2026-12-10T11:00:00Z",
+    });
+    expect(chatStatus(snoozed, "2026-12-10T12:00:00Z")).toBe("snoozed");
+    expect(chatStatus(snoozed, "2026-12-10T14:00:00Z")).toBe("idle");
+    expect(chatStatus({ ...snoozed, hasPendingApprovals: true }, "2026-12-10T12:00:00Z")).toBe(
+      "attention",
+    );
   });
 });

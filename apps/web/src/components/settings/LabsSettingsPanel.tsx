@@ -1,3 +1,4 @@
+import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
 import { msg } from "gt-react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { useAuth } from "@clerk/react";
@@ -38,6 +39,7 @@ export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt`Beta`}>
+        <ChatGroupsRow />
         <BoringSidebarRow />
         {/* Clerk is only mounted when this build has Ahrena Code Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
@@ -471,6 +473,27 @@ function AgentFeedbackRow() {
             ))}
           </SelectPopup>
         </Select>
+      }
+    />
+  );
+}
+
+function ChatGroupsRow() {
+  const gt = useGT();
+  const enabled = useClientSettings((settings) => settings.sidebarChatGroupsEnabled);
+  return (
+    <SettingsRow
+      title={gt`Chat groups and status tabs`}
+      devicePreference
+      description={gt`Organize chats across repositories. Turn off to use the original sidebar without deleting your groups.`}
+      control={
+        <Switch
+          checked={enabled}
+          aria-label={gt`Chat groups and status tabs`}
+          onCheckedChange={(checked) => {
+            void updateClientSettings({ sidebarChatGroupsEnabled: checked });
+          }}
+        />
       }
     />
   );

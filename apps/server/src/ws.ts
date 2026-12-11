@@ -2477,6 +2477,7 @@ export const layerWsRpc = (
           frameworkCatalogRevision: FRAMEWORK_REVISION,
           frameworkAutoVersion: 1 as const,
           frameworkUniversalVersion: 1 as const,
+          chatGroupsVersion: 1 as const,
           keybindingsConfigPath: config.keybindingsConfigPath,
           keybindings: keybindingsConfig.keybindings,
           issues: keybindingsConfig.issues,
@@ -3666,6 +3667,8 @@ export const layerWsRpc = (
           Effect.map(serverSettings.getSettings, (settings) =>
             ServerSettings.redactServerSettingsForClient(settings, settingsClient),
           ),
+        [WS_METHODS.chatGroupsSync]: ({ state }) =>
+          serverSettings.updateChatGroups({ action: "merge", state }),
         [WS_METHODS.serverUpdateSettings]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* ({
