@@ -36,9 +36,11 @@ type HandoffShell = Pick<EnvironmentThreadShell, "environmentId" | "id" | "hando
 
 /** Why the composer is closed while a thread moves away, or null when it is open. */
 export function threadHandoffSendBlockReason(
-  shell: Pick<EnvironmentThreadShell, "handoff"> | null | undefined,
+  shell: Pick<EnvironmentThreadShell, "handoff" | "explicitHandoff"> | null | undefined,
   resolve: MessageResolver = m,
 ): string | null {
+  if (shell?.explicitHandoff?.status === "committed")
+    return resolve(msg("This task continues in another chat"));
   const handoff = shell?.handoff;
   if (!threadHandoffClosesComposer(handoff)) return null;
   return handoff.state === "departing"

@@ -22805,5 +22805,17 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "1ec1d0e5f1f3b568": "Continue in a new chat…",
+  "da2990a251bd07f1": "Handoff ready",
+  "86dee81f09bd950c": "Review handoff",
+  "5c43fa1d1117262f": "This task continues in another chat",
+  "f1039b24f31556bf": "Continued from another chat",
+  "bf99f74b3d5437e8": "Open linked chat",
+  "31240234dba0e137": "Reduce context and continue the same task.",
+  "d267c8a0638aa8be": "Prepare handoff",
+  "2d8abf3b42a865d7": "Continue this task in a new chat, with a summary and a link to this conversation.",
+  "d124cddd8c89cf24": "The summary preserves recent decisions, references and unfinished work. Your original conversation stays available.",
+  "5e910233a580031e": "Stay in this chat",
+  "4f1b8f40d353f50d": "Continue in a new chat"
 }

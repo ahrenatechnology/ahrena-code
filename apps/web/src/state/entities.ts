@@ -614,3 +614,10 @@ export function readResponseSubagents(
       "Agent",
   }));
 }
+
+export function readEnvironmentSupportsExplicitHandoff(environmentId: EnvironmentId): boolean {
+  return (
+    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
+      .explicitThreadHandoff === true
+  );
+}

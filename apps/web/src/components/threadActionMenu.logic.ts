@@ -26,6 +26,7 @@ export type ThreadActionMenuId =
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
+  | "continue-new-chat"
   | "copy"
   | "copy-path"
   | "copy-branch"
@@ -129,6 +130,7 @@ export interface ThreadActionMenuState {
   readonly canShareWithGuest?: boolean;
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
   readonly canContinueElsewhere?: boolean;
+  readonly canContinueNewChat?: boolean;
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
@@ -260,6 +262,16 @@ export function buildThreadActionMenuItems(
             id: "move-workspace" as const,
             label: resolve(msg("Move to project…")),
             icon: "folder",
+            disabled: state.isRunning,
+          },
+        ]
+      : []),
+    ...(state.canContinueNewChat
+      ? [
+          {
+            id: "continue-new-chat" as const,
+            label: resolve(msg("Continue in a new chat…")),
+            icon: "arrow-right",
             disabled: state.isRunning,
           },
         ]

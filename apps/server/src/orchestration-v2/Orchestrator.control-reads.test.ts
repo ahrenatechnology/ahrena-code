@@ -3616,3 +3616,90 @@ it.effect.each([
     }).pipe(Effect.provide(layer));
   }),
 );
+
+it.effect(
+  "same-agent delegation requires a distinct lane and prevents duplicate and recursive lanes",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const parentThreadId = ThreadId.make("same-agent-lane-parent");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("lane-create"),
+        threadId: parentThreadId,
+        projectId: ProjectId.make("lane-project"),
+        title: "Deliver feature",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        agentSelection: ATHENA_FRAMEWORK_AGENT,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("lane-start"),
+        threadId: parentThreadId,
+        messageId: MessageId.make("lane-user"),
+        text: "Implement the feature and plan independent follow-up work",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+      const run = parent.runs[0]!;
+      const request = {
+        type: "delegated_task.request" as const,
+        commandId: CommandId.make("lane-missing"),
+        parentThreadId,
+        parentRunId: run.id,
+        parentNodeId: run.rootNodeId!,
+        task: "Plan the follow-up",
+        modelSelection,
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+        createdBy: "agent" as const,
+        creationSource: "mcp" as const,
+      };
+      assert.equal(
+        (yield* orchestrator.dispatch(request).pipe(Effect.flip))._tag,
+        "OrchestratorDispatchError",
+      );
+      const lane = {
+        objective: "Plan follow-up migration",
+        reason: "Independent planning while the parent implements",
+        expectedOutcome: "Return migration plan and risks",
+      };
+      const accepted = { ...request, commandId: CommandId.make("lane-accepted"), lane };
+      yield* orchestrator.dispatch(accepted);
+      yield* orchestrator.dispatch(accepted);
+      const after = yield* orchestrator.getThreadProjection(parentThreadId);
+      assert.lengthOf(after.subagents, 1);
+      const childId = after.subagents[0]!.childThreadId!;
+      const child = yield* orchestrator.getThreadProjection(childId);
+      assert.deepEqual(child.thread.taskLane, lane);
+      assert.deepEqual(child.thread.agentSelection, ATHENA_FRAMEWORK_AGENT);
+      assert.equal(
+        (yield* orchestrator
+          .dispatch({ ...accepted, commandId: CommandId.make("lane-duplicate") })
+          .pipe(Effect.flip))._tag,
+        "OrchestratorDispatchError",
+      );
+      const childRun = child.runs[0]!;
+      assert.equal(
+        (yield* orchestrator
+          .dispatch({
+            ...accepted,
+            commandId: CommandId.make("lane-cycle"),
+            parentThreadId: childId,
+            parentRunId: childRun.id,
+            parentNodeId: childRun.rootNodeId!,
+          })
+          .pipe(Effect.flip))._tag,
+        "OrchestratorDispatchError",
+      );
+    }).pipe(Effect.provide(layerTest)),
+);

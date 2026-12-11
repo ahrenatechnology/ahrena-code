@@ -1,7 +1,10 @@
+import { HandoffBuilder, isExplicitHandoffRequest } from "./ExplicitHandoff.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
 import {
   AuthProvidersManageScope,
+  CommandId,
+  ThreadId,
   type ChatAttachment,
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
@@ -132,6 +135,39 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   incoming: OrchestrationV2Command,
   sender: { readonly managesProviders: boolean },
 ) {
+  if (
+    incoming.type === "message.dispatch" &&
+    (yield* HandoffBuilder) &&
+    incoming.createdBy === "user" &&
+    !incoming.notification &&
+    !incoming.delegatedCompletion &&
+    !incoming.guestMessageId &&
+    !incoming.scheduledTaskId &&
+    !incoming.senderThreadId &&
+    !incoming.linkedSender &&
+    !incoming.context?.guest &&
+    !incoming.attachments?.length &&
+    isExplicitHandoffRequest(incoming.text)
+  ) {
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const targetThreadId = ThreadId.make(`handoff:${incoming.commandId}`);
+    yield* threads.dispatch({
+      type: "thread.metadata.update",
+      commandId: incoming.commandId,
+      threadId: incoming.threadId,
+      handoffAction: { type: "prepare", targetThreadId, reason: incoming.text },
+    });
+    return yield* threads.dispatch({
+      type: "thread.fork",
+      commandId: CommandId.make(`handoff-commit:${incoming.commandId}`),
+      sourceThreadId: incoming.threadId,
+      targetThreadId,
+      sourcePoint: { type: "latest_stable" },
+      handoffIntentId: incoming.commandId,
+      createdBy: "user",
+      creationSource: incoming.creationSource,
+    });
+  }
   const command =
     incoming.type === "message.dispatch"
       ? yield* withGuestAttachments(incoming)
