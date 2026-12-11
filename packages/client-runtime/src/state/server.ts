@@ -2182,7 +2182,7 @@ export function createServerEnvironmentAtoms<R, E>(
         return Atom.make((get) => snapshot(get)?.definition?.revision);
       },
     }),
-    // The graph of one workflow's last good version: it changes only when the files load again.
+    // The graph of the last good version changes only when the files load again.
     workflowGraph: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:workflows:graph",
       tag: WS_METHODS.workflowsGraph,

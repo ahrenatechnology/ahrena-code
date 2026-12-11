@@ -34,6 +34,7 @@ import {
 } from "./WorkflowDefinitionEditor.logic";
 import { WorkflowGraphSectionQuery } from "./WorkflowGraphSectionQuery";
 import { WorkflowGraphView } from "./WorkflowGraphView";
+import { WorkflowProblemList } from "./WorkflowProblemList";
 import { graphsOfFile } from "./workflowGraph.logic";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
 
@@ -63,34 +64,6 @@ const markersOf = (problems: ReadonlyArray<WorkflowDefinitionProblem>): Array<Ma
         ],
   );
 
-function ProblemList({
-  title,
-  problems,
-}: {
-  readonly title: string;
-  readonly problems: ReadonlyArray<WorkflowDefinitionProblem>;
-}) {
-  return (
-    <div role="alert" className="shrink-0 border-b bg-destructive/4 px-4 py-2 text-xs">
-      <p className="font-medium text-destructive-foreground">{title}</p>
-      <ul className="mt-1 max-h-32 space-y-1 overflow-auto text-muted-foreground">
-        {problems.map((problem) => (
-          <li key={`${problem.line}:${problem.message}`} className="whitespace-pre-wrap">
-            {problem.line === undefined ? null : (
-              <span className="font-mono text-foreground">
-                <T>
-                  Line <Var>{problem.line}</Var>:
-                </T>{" "}
-              </span>
-            )}
-            {problem.message}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 function Surface({
   environmentId,
   name,
@@ -114,7 +87,6 @@ function Surface({
   readonly onDisk: ReadonlyArray<WorkflowDefinitionProblem>;
   /** What a file that is not on disk yet starts as. */
   readonly draft?: string;
-  /** The workflows (`name@version`) of the file's last version that loaded. Absent for a file not on disk: it has no graph to offer. */
   readonly workflows?: ReadonlyArray<string>;
   /** The environment is away: the draft stays, and nothing is sent until it is back. */
   readonly offline: boolean;
@@ -153,10 +125,10 @@ function Surface({
   const saving = savingText !== null;
   const [savedOnce, setSavedOnce] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  // Which of the file's two views is up. Local, so switching never leaves the route: the draft stays
-  // mounted below and the unsaved-changes blocker has nothing to ask about.
+  // The view is local state so switching never trips the unsaved-changes blocker.
   const [view, setView] = useState<"code" | "graph">("code");
   const graphShown = workflows !== undefined && view === "graph";
+  const graphs = graphsOfFile(workflows ?? []);
   // Set once the file is deleted, so leaving it does not ask about a draft of a file that is gone.
   const released = useRef(false);
   // A delete answered after the user moved on (this editor is keyed by file) must not close what is open now.
@@ -325,14 +297,18 @@ function Surface({
           </Button>
         </div>
       ) : null}
-      {onDisk.length > 0 && problems.length === 0 && !graphShown ? (
-        <ProblemList
-          title={gt`The file on disk does not load. The last version that did keeps running.`}
+      {onDisk.length > 0 && problems.length === 0 ? (
+        <WorkflowProblemList
+          title={
+            graphShown
+              ? gt`The file on disk does not load. This is the graph of the last version that did.`
+              : gt`The file on disk does not load. The last version that did keeps running.`
+          }
           problems={onDisk}
         />
       ) : null}
       {problems.length > 0 ? (
-        <ProblemList
+        <WorkflowProblemList
           title={
             written
               ? gt`Saved, but it does not run yet.`
@@ -342,20 +318,22 @@ function Surface({
         />
       ) : null}
       {failure === null ? null : (
-        <ProblemList title={gt`Could not save`} problems={[{ message: failure }]} />
+        <WorkflowProblemList title={gt`Could not save`} problems={[{ message: failure }]} />
       )}
       {graphShown ? (
         <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-auto">
-          <WorkflowGraphView
-            sections={graphsOfFile(workflows)}
-            renderSection={(ref) => (
-              <WorkflowGraphSectionQuery environmentId={environmentId} {...ref} />
-            )}
-            problems={onDisk}
-          />
+          <WorkflowGraphView empty={graphs.length === 0}>
+            {graphs.map((ref) => (
+              <WorkflowGraphSectionQuery
+                key={`${ref.workflow}@${ref.version}`}
+                environmentId={environmentId}
+                {...ref}
+              />
+            ))}
+          </WorkflowGraphView>
         </div>
       ) : null}
-      {/* Hidden, not unmounted, while the graph shows: the draft and the editor's undo history stay. */}
+      {/* Hidden, not unmounted, so the draft and the editor's undo history stay. */}
       <div className={cn("flex min-h-0 flex-1 flex-col", graphShown && "hidden")}>
         <EditProvider createEditor={createEditor}>
           <Virtualizer
@@ -502,13 +480,13 @@ export default function WorkflowDefinitionEditor({
         </div>
       )}
       {query.error === null || away !== null ? null : (
-        <ProblemList
+        <WorkflowProblemList
           title={gt`Could not read the workflow files`}
           problems={[{ message: query.error }]}
         />
       )}
       {problems.length === 0 && refused === null ? null : (
-        <ProblemList
+        <WorkflowProblemList
           title={
             refused !== null
               ? refused.deleted

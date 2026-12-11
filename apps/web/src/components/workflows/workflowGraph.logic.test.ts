@@ -25,7 +25,6 @@ const graphOf = (parts: Partial<WorkflowGraph>): WorkflowGraph => ({
   ...parts,
 });
 
-/** A shape for comparing: node ids with their branches, groups with their items. */
 const outline = (items: ReadonlyArray<GraphItem>): ReadonlyArray<unknown> =>
   items.map((item) =>
     item.shape === "group"
@@ -33,6 +32,11 @@ const outline = (items: ReadonlyArray<GraphItem>): ReadonlyArray<unknown> =>
       : item.branches.length === 0
         ? item.node.id
         : { node: item.node.id, to: item.branches.map((b) => [b.condition, b.target.id]) },
+  );
+
+const joinedIds = (items: ReadonlyArray<GraphItem>): ReadonlyArray<string> =>
+  items.flatMap((item) =>
+    item.joined ? [item.shape === "group" ? item.group.id : item.node.id] : [],
   );
 
 describe("layoutWorkflowGraph", () => {
@@ -92,6 +96,67 @@ describe("layoutWorkflowGraph", () => {
       "n2",
       "n3",
     ]);
+  });
+
+  it("#127/AC-4 draws no connector after a stop or into a branch target: only a sequence edge links two cards", () => {
+    const layout = layoutWorkflowGraph(
+      graphOf({
+        nodes: [
+          node("n1", "step", { name: "prepare" }),
+          node("n2", "ask", { name: "approve" }),
+          node("n3", "stop", { label: "not approved" }),
+          node("n4", "agent", { name: "fix-them" }),
+        ],
+        edges: [
+          { from: "n1", to: "n2", kind: "sequence" },
+          { from: "n2", to: "n3", kind: "branch", condition: "answer.choice === 'no'" },
+          { from: "n2", to: "n4", kind: "branch", condition: "else" },
+        ],
+      }),
+    );
+    expect(joinedIds(layout.body)).toEqual(["n2"]);
+  });
+
+  it("#127/AC-4 draws a connector from a trigger to the first card it leads to, and none between triggers", () => {
+    const layout = layoutWorkflowGraph(
+      graphOf({
+        entries: ["t1", "t2"],
+        nodes: [
+          node("t1", "trigger", { label: "daily" }),
+          node("t2", "trigger", { label: "webhook" }),
+          node("n3", "step", { name: "go" }),
+        ],
+        edges: [
+          { from: "t1", to: "n3", kind: "sequence" },
+          { from: "t2", to: "n3", kind: "sequence" },
+        ],
+      }),
+    );
+    expect(joinedIds(layout.triggers)).toEqual([]);
+    expect(joinedIds(layout.body)).toEqual(["n3"]);
+  });
+
+  it("#127/AC-4 joins a group to the card before it and the card after it when a sequence or parallel edge enters and leaves its members", () => {
+    const layout = layoutWorkflowGraph(
+      graphOf({
+        nodes: [
+          node("n1", "step", { name: "prepare" }),
+          node("n2", "agent", { name: "a", group: "g1" }),
+          node("n3", "agent", { name: "b", group: "g1" }),
+          node("n4", "step", { name: "after" }),
+        ],
+        groups: [{ id: "g1", kind: "parallel", label: "all", line: 3 }],
+        edges: [
+          { from: "n1", to: "n2", kind: "parallel" },
+          { from: "n1", to: "n3", kind: "parallel" },
+          { from: "n2", to: "n4", kind: "sequence" },
+          { from: "n3", to: "n4", kind: "sequence" },
+        ],
+      }),
+    );
+    expect(joinedIds(layout.body)).toEqual(["g1", "n4"]);
+    const group = layout.body[1];
+    expect(group?.shape === "group" ? joinedIds(group.items) : null).toEqual([]);
   });
 
   it("#127/AC-3 a step named at run time is one repeated group, nested groups stay nested", () => {

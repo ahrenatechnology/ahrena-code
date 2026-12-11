@@ -22600,6 +22600,7 @@
   "b2b0196ed100a298": "Ungespeicherte Änderungen",
   "e2c568e32501dd8e": "Gespeichert und aktiv",
   "922cbc054ebf9333": "Ansicht dieser Datei",
+  "a8443160ad1eded9": "Die Datei auf der Festplatte lässt sich nicht laden. Dies ist der Graph der letzten Version, die geladen wurde.",
   "b02e4541d711fc02": "Die Datei auf der Festplatte lässt sich nicht laden. Die letzte funktionierende Version läuft weiter.",
   "9bede76932d0f612": "Gespeichert, läuft aber noch nicht.",
   "a452844ccad82afd": "Nicht gespeichert. Auf dem Server hat sich nichts geändert.",
@@ -22620,14 +22621,6 @@
   "975bae8637348e11": "Diese Dateien passen nicht zusammen. Was bisher lief, läuft weiter.",
   "f1b07f6969cbae2f": "Dateiname",
   "3a7cb50c01031bdc": "Definiert keine Workflows",
-  "40fb3e84f3a54aca": [
-    "Zeile ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ":"
-  ],
   "2be385b6a7d07c28": "Code",
   "9c3ec1e8b54fbd47": "Graph",
   "d94eb9ab3201b641": "Löschen",
@@ -22653,16 +22646,19 @@
   "8e97cf734b4463e7": "Erstellen",
   "2ec0d5108fd6cebe": "Noch keine Workflows. Erstelle hier die erste Datei oder bitte einen Agenten, eine in diesem Ordner zu schreiben.",
   "5601350626e8cfe9": "Lässt sich nicht laden",
-  "7d0b77f5a0a6e80e": "Auslöser",
-  "0b2f41ab1f563681": "Schritt",
-  "f8962773eb6a6afc": "Frage",
-  "d9f1c0bf64d2b1a0": "Warten",
-  "7745768b62abc859": "Pause",
-  "921deeb79099f5e6": "Aufruf",
-  "a3179f5e5c329688": "Warten auf Pull Request",
-  "2565c25ba3b91bc2": "Nicht sichtbar",
-  "d7d74ac6a9f96f6a": "Stoppen",
-  "65ae1d201eebbc6c": "Ende",
+  "a5f19ece7d52ed89": "Auslöser",
+  "32f7c4accf3b315b": "Schritt",
+  "082b2c93fb34c8e4": "Agent",
+  "c527750acb555446": "Frage",
+  "12c59f20622daee3": "Warten",
+  "d052ce8efe3740ec": "Pause",
+  "1f300b1a0e96923f": "Warteschlange",
+  "440bbefb1d5001dc": "Aufruf",
+  "011f66aa9fa86731": "Warten auf Pull Request",
+  "c45ef5e51310775e": "Nicht sichtbar",
+  "c72704f818abfbb8": "Stopp",
+  "d297cfb64fe2c3f0": "Übersprung",
+  "41656188b84aeae2": "Ende",
   "03a48e0b2deddffb": "try",
   "24dade21a951f200": "bei Ende",
   "26b8918280e1734d": [
@@ -22712,7 +22708,6 @@
       "v": "v"
     }
   ],
-  "67cebc06867b0a28": "Die Datei auf der Festplatte lässt sich nicht laden. Dies ist der Graph der letzten Version, die geladen wurde.",
   "ee94d0011f0cc695": "Es gibt keinen Graphen: Keine Version dieser Datei wurde geladen, oder sie definiert keine Workflows.",
   "4ac409f8bf70ce6e": "Sonstige",
   "7d6347e616f3d1dd": "Workflow-Ausführungen konnten nicht geladen werden",
@@ -22890,6 +22885,14 @@
   "e5f0a740f34abf81": "Lauf öffnen",
   "b64bad46b0393fcc": "Lauf lesen",
   "8779da9f65deb1b4": "filtern",
+  "40fb3e84f3a54aca": [
+    "Zeile ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ":"
+  ],
   "115c69de3202f664": "Öffnen",
   "a7cada74ffde72c4": [
     [
@@ -22926,6 +22929,7 @@
   "381cb077d77f652c": "Abgebrochen",
   "44d2da5f43eb82da": "Zurück zur Liste der Ausführungen",
   "653d4c0672c71cf7": "Ausführung abbrechen",
+  "d7d74ac6a9f96f6a": "Stoppen",
   "3ef72248aecef948": ["dauerte ", ["duration"]],
   "4de86ef104523c56": ["bisher ", ["duration"]],
   "21e5f768537773a1": "Was die Ausführung berührt hat",

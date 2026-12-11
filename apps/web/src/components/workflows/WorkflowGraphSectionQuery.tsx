@@ -1,19 +1,17 @@
 import type { EnvironmentId } from "@t3tools/contracts";
+import type { ReactNode } from "react";
 
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { Section } from "./WorkflowGraphView";
 import { graphStateOf, type WorkflowRef } from "./workflowGraph.logic";
 
-/**
- * One workflow's section, reading its graph from the server. It mounts only while the Graph view is
- * up, so the code view asks for nothing.
- */
+/** Mounts only while the Graph view is up, so the code view asks for nothing. */
 export function WorkflowGraphSectionQuery({
   environmentId,
   workflow,
   version,
-}: WorkflowRef & { readonly environmentId: EnvironmentId }) {
+}: WorkflowRef & { readonly environmentId: EnvironmentId }): ReactNode {
   const query = useEnvironmentQuery(
     serverEnvironment.workflowGraph({ environmentId, input: { workflow, version } }),
   );

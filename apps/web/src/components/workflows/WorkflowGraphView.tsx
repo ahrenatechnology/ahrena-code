@@ -1,13 +1,9 @@
-import type {
-  WorkflowDefinitionProblem,
-  WorkflowGraph,
-  WorkflowGraphGroup,
-  WorkflowGraphNode,
-} from "@t3tools/contracts";
-import { Fragment, type ReactNode } from "react";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import type { WorkflowGraph, WorkflowGraphGroup, WorkflowGraphNode } from "@t3tools/contracts";
+import type { ReactNode } from "react";
+import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 
 import { cn } from "~/lib/utils";
+import { WorkflowProblemList } from "./WorkflowProblemList";
 import {
   layoutWorkflowGraph,
   type GraphGroupItem,
@@ -23,20 +19,23 @@ export interface WorkflowGraphSection extends WorkflowRef {
 }
 
 const KIND_LABELS = {
-  trigger: msg("Trigger"),
-  step: msg("Step"),
-  agent: msg("Agent"),
-  ask: msg("Ask"),
-  wait: msg("Wait"),
-  sleep: msg("Sleep"),
-  queue: msg("Queue"),
-  invoke: msg("Invoke"),
-  pullRequestWait: msg("Pull request wait"),
-  opaque: msg("Not visible"),
-  stop: msg("Stop"),
-  skip: msg("Skip"),
-  end: msg("End"),
-} satisfies Record<WorkflowGraphNode["kind"], string>;
+  trigger: msg({ context: "kind of node in a workflow graph" })`Trigger`,
+  step: msg({ context: "kind of node in a workflow graph" })`Step`,
+  agent: msg({ context: "kind of node in a workflow graph" })`Agent`,
+  ask: msg({ context: "kind of node in a workflow graph" })`Ask`,
+  wait: msg({ context: "kind of node in a workflow graph" })`Wait`,
+  sleep: msg({ context: "kind of node in a workflow graph" })`Sleep`,
+  queue: msg({ context: "kind of node in a workflow graph" })`Queue`,
+  invoke: msg({ context: "kind of node in a workflow graph" })`Invoke`,
+  pullRequestWait: msg({ context: "kind of node in a workflow graph" })`Pull request wait`,
+  opaque: msg({ context: "kind of node in a workflow graph" })`Not visible`,
+  stop: msg({ context: "kind of node in a workflow graph" })`Stop`,
+  skip: msg({ context: "kind of node in a workflow graph" })`Skip`,
+  end: msg({ context: "kind of node in a workflow graph" })`End`,
+} satisfies Record<WorkflowGraphNode["kind"], string | Msg>;
+
+const JOINED =
+  "before:absolute before:-top-3 before:left-4 before:h-3 before:w-px before:bg-border";
 
 const nameOf = (node: WorkflowGraphNode) => node.name ?? node.pattern ?? node.label;
 
@@ -55,7 +54,8 @@ function NodeCard({ item }: { readonly item: GraphNodeItem }) {
   return (
     <li
       className={cn(
-        "relative rounded-lg border bg-card px-3 py-2 text-sm not-first:before:absolute not-first:before:-top-3 not-first:before:left-4 not-first:before:h-3 not-first:before:w-px not-first:before:bg-border",
+        "relative rounded-lg border bg-card px-3 py-2 text-sm",
+        item.joined && JOINED,
         node.kind === "opaque" && "border-dashed",
       )}
     >
@@ -119,7 +119,7 @@ function GroupTitle({ group }: { readonly group: WorkflowGraphGroup }) {
 
 function GroupFrame({ item }: { readonly item: GraphGroupItem }) {
   return (
-    <li className="relative rounded-lg border border-dashed p-2 not-first:before:absolute not-first:before:-top-3 not-first:before:left-4 not-first:before:h-3 not-first:before:w-px not-first:before:bg-border">
+    <li className={cn("relative rounded-lg border border-dashed p-2", item.joined && JOINED)}>
       <p className="mb-2 font-mono text-xs text-muted-foreground">
         <GroupTitle group={item.group} />
       </p>
@@ -145,25 +145,11 @@ function Items({ items }: { readonly items: ReadonlyArray<GraphItem> }) {
 function Gaps({ gaps }: { readonly gaps: WorkflowGraph["gaps"] }) {
   if (gaps.length === 0) return null;
   return (
-    <div className="text-xs text-muted-foreground">
-      <p className="font-medium">
-        <T>What the reading could not see</T>
-      </p>
-      <ul className="mt-1 space-y-1">
-        {gaps.map((gap) => (
-          <li key={`${gap.line}:${gap.message}`} className="whitespace-pre-wrap">
-            {gap.line === undefined ? null : (
-              <span className="font-mono text-foreground">
-                <T>
-                  Line <Var>{gap.line}</Var>:
-                </T>{" "}
-              </span>
-            )}
-            {gap.message}
-          </li>
-        ))}
-      </ul>
-    </div>
+    <WorkflowProblemList
+      tone="muted"
+      title={<T>What the reading could not see</T>}
+      problems={gaps}
+    />
   );
 }
 
@@ -194,7 +180,7 @@ function SectionBody({ state }: { readonly state: WorkflowGraphState }) {
   );
 }
 
-export function Section({ section }: { readonly section: WorkflowGraphSection }) {
+export function Section({ section }: { readonly section: WorkflowGraphSection }): ReactNode {
   return (
     <section className="space-y-3">
       <h2 className="flex items-baseline gap-2">
@@ -212,40 +198,16 @@ export function Section({ section }: { readonly section: WorkflowGraphSection })
 
 /** The workflows of one definitions file drawn read-only, top to bottom. It holds no state and no way to change a graph. */
 export function WorkflowGraphView({
-  sections,
-  renderSection,
-  problems,
+  empty,
+  children,
 }: {
-  readonly sections: ReadonlyArray<WorkflowRef>;
-  /** Draws one workflow's section; the view stays free of where the graphs come from. */
-  readonly renderSection: (ref: WorkflowRef) => ReactNode;
-  /** Why the file on disk does not load; the graphs are then those of its last version that did. */
-  readonly problems: ReadonlyArray<WorkflowDefinitionProblem>;
-}) {
+  /** The file's last good version defines no workflows. */
+  readonly empty: boolean;
+  readonly children: ReactNode;
+}): ReactNode {
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 p-4">
-      {problems.length === 0 ? null : (
-        <div role="alert" className="rounded-lg border bg-destructive/4 px-3 py-2 text-xs">
-          <p className="font-medium text-destructive-foreground">
-            <T>The file on disk does not load. This is the graph of the last version that did.</T>
-          </p>
-          <ul className="mt-1 space-y-1 text-muted-foreground">
-            {problems.map((problem) => (
-              <li key={`${problem.line}:${problem.message}`} className="whitespace-pre-wrap">
-                {problem.line === undefined ? null : (
-                  <span className="font-mono text-foreground">
-                    <T>
-                      Line <Var>{problem.line}</Var>:
-                    </T>{" "}
-                  </span>
-                )}
-                {problem.message}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {sections.length === 0 ? (
+      {empty ? (
         <p className="text-sm text-muted-foreground">
           <T>
             There is no graph to show: no version of this file has loaded, or it defines no
@@ -253,9 +215,7 @@ export function WorkflowGraphView({
           </T>
         </p>
       ) : (
-        sections.map((ref) => (
-          <Fragment key={`${ref.workflow}@${ref.version}`}>{renderSection(ref)}</Fragment>
-        ))
+        children
       )}
     </div>
   );

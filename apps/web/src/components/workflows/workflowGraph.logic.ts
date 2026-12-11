@@ -8,12 +8,15 @@ export interface GraphBranch {
 
 export interface GraphNodeItem {
   readonly shape: "node";
+  /** A flow edge leads here from the card before it, so a connector is drawn between them. */
+  readonly joined: boolean;
   readonly node: WorkflowGraphNode;
   readonly branches: ReadonlyArray<GraphBranch>;
 }
 
 export interface GraphGroupItem {
   readonly shape: "group";
+  readonly joined: boolean;
   readonly group: WorkflowGraphGroup;
   readonly items: ReadonlyArray<GraphItem>;
 }
@@ -33,7 +36,11 @@ interface Container {
 
 const container = (): Container => ({ items: [], groups: new Map() });
 
-/** Turns one graph into what the view draws. Only branch edges are listed on a node: the order of the nodes is the flow. */
+/**
+ * Turns one graph into what the view draws: the nodes in source order, each listing its branch edges.
+ * Two consecutive cards are joined only when a sequence or parallel edge leads from the first (or
+ * any member of a group) to the second; a stop or a branch target is not led on from by position.
+ */
 export function layoutWorkflowGraph(graph: WorkflowGraph): GraphLayout {
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
   const groups = new Map(graph.groups.map((group) => [group.id, group]));
@@ -41,6 +48,7 @@ export function layoutWorkflowGraph(graph: WorkflowGraph): GraphLayout {
 
   const itemOf = (node: WorkflowGraphNode): GraphNodeItem => ({
     shape: "node",
+    joined: false,
     node,
     branches: graph.edges.flatMap((edge) => {
       const target = nodes.get(edge.to);
@@ -64,14 +72,41 @@ export function layoutWorkflowGraph(graph: WorkflowGraph): GraphLayout {
     if (known !== undefined) return known;
     const created = container();
     parent.groups.set(groupId, created);
-    parent.items.push({ shape: "group", group, items: created.items });
+    parent.items.push({ shape: "group", joined: false, group, items: created.items });
     return created;
   };
 
   for (const node of graph.nodes) {
     if (!entries.has(node.id)) into(node.group).items.push(itemOf(node));
   }
-  return { triggers, body: root.items };
+  const nodesOf = (item: GraphItem): ReadonlyArray<string> =>
+    item.shape === "node" ? [item.node.id] : item.items.flatMap(nodesOf);
+  const flows = new Set(
+    graph.edges.flatMap((edge) =>
+      edge.kind === "sequence" || edge.kind === "parallel" ? [`${edge.from}>${edge.to}`] : [],
+    ),
+  );
+  const leads = (from: GraphItem, to: GraphItem) => {
+    const targets = nodesOf(to);
+    return nodesOf(from).some((id) => targets.some((target) => flows.has(`${id}>${target}`)));
+  };
+  const link = (items: ReadonlyArray<GraphItem>, before?: GraphItem): ReadonlyArray<GraphItem> =>
+    items.map((item, index) => {
+      const previous = index === 0 ? before : items[index - 1];
+      const joined = previous !== undefined && leads(previous, item);
+      return item.shape === "group"
+        ? { ...item, joined, items: link(item.items) }
+        : { ...item, joined };
+    });
+
+  const lastTrigger = triggers.at(-1);
+  return {
+    triggers: triggers.map((item, index) => ({
+      ...item,
+      joined: index > 0 && leads(triggers[index - 1]!, item),
+    })),
+    body: link(root.items, lastTrigger),
+  };
 }
 
 /** One workflow of a file, at the version whose graph is drawn. */
