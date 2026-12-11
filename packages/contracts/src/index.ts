@@ -86,3 +86,5 @@ export * from "./readAloud.ts";
 
 export * from "./frameworkAgents.ts";
 export * from "./projectProviderPolicy.ts";
+
+export * from "./agentCatalog.ts";
