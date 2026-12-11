@@ -86,7 +86,7 @@ it.layer(layerTest)("ProjectFaviconResolverLive", (it) => {
   });
 
   describe("resolvePath", () => {
-    it.effect("prefers a t3.json iconPath over well-known files", () =>
+    it.effect("prefers an explicit ahrena.json iconPath over t3.json and well-known files", () =>
       Effect.gen(function* () {
         const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
         const path = yield* Path.Path;

@@ -1,6 +1,6 @@
 import {
   AHRENA_PROJECT_FILE_NAME,
-  LEGACY_PROJECT_FILE_NAME,
+  T3_PROJECT_FILE_NAME,
   VcsProcessTimeoutError,
   type WorktreeSubmodules,
 } from "@t3tools/contracts";
@@ -1191,7 +1191,7 @@ const make = Effect.gen(function* () {
               Effect.filterOrElse(
                 (result) => result.exitCode === 0,
                 () =>
-                  git(repoRoot, ["show", `HEAD:${LEGACY_PROJECT_FILE_NAME}`], {
+                  git(repoRoot, ["show", `HEAD:${T3_PROJECT_FILE_NAME}`], {
                     allowNonZeroExit: true,
                   }),
               ),

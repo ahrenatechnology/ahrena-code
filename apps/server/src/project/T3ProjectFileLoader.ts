@@ -6,7 +6,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import {
-  LEGACY_PROJECT_FILE_NAME,
+  T3_PROJECT_FILE_NAME,
   AHRENA_PROJECT_FILE_NAME,
   type T3ProjectFile,
 } from "@t3tools/contracts";
@@ -54,7 +54,7 @@ export const resolveProjectFilePath = Effect.fn("T3ProjectFileLoader.resolvePath
   const canonicalPath = `${workspaceRoot}/${AHRENA_PROJECT_FILE_NAME}`;
   return (yield* fileSystem.exists(canonicalPath).pipe(Effect.orElseSucceed(() => true)))
     ? canonicalPath
-    : `${workspaceRoot}/${LEGACY_PROJECT_FILE_NAME}`;
+    : `${workspaceRoot}/${T3_PROJECT_FILE_NAME}`;
 });
 
 /** @public */

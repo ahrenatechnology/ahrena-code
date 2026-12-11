@@ -7,7 +7,6 @@ import type { ProjectScopedServerSettingKey, ServerSettings } from "./settings.t
 
 export const AHRENA_PROJECT_FILE_NAME = "ahrena.json";
 export const T3_PROJECT_FILE_NAME = "t3.json";
-export const LEGACY_PROJECT_FILE_NAME = T3_PROJECT_FILE_NAME;
 
 export const AHRENA_PROJECT_FILE_SCHEMA_URL = "https://t3.codes/schema/t3.json";
 

@@ -105,7 +105,7 @@ export const make = Effect.gen(function* () {
           "Ahrena Code is an unofficial fork of T3 Code, originally developed by T3 Tools, Inc. and its contributors. Not affiliated with or endorsed by T3 Tools, Inc.",
         ),
       ),
-      website: "https://github.com/pingdotgg/t3code",
+      website: "https://github.com/ahrenatechnology/ahrena-code",
       applicationVersion: environment.appVersion,
       version: Option.getOrElse(commitHash, () => "unknown"),
     });

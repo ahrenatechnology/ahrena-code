@@ -469,8 +469,8 @@ export default defineConfig({
                     "../../server/*",
                     "../../../client/*",
                     "../../../server/*",
-                    "@ahrena/source-control-*/client/*",
-                    "@ahrena/source-control-*/server/*",
+                    "@t3tools/source-control-*/client/*",
+                    "@t3tools/source-control-*/server/*",
                   ],
                   message:
                     "Shared forge definitions load on the server and every client; keep UI and server code out.",
@@ -490,7 +490,7 @@ export default defineConfig({
               patterns: [
                 {
                   group: [
-                    "@ahrena/source-control-*/client/*",
+                    "@t3tools/source-control-*/client/*",
                     "../client/*",
                     "../../client/*",
                     "../../../client/*",

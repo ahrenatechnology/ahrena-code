@@ -32,7 +32,7 @@ import {
   GitCommandError,
   type GitCommandFailureReason,
   AHRENA_PROJECT_FILE_NAME,
-  LEGACY_PROJECT_FILE_NAME,
+  T3_PROJECT_FILE_NAME,
   type ReviewBranchCommitsInput,
   type ReviewDiffChangeType,
   type ReviewDiffFileContentsInput,
@@ -8280,7 +8280,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         allowNonZeroExit: true,
       });
     const canonical = yield* read(AHRENA_PROJECT_FILE_NAME);
-    return canonical.exitCode === 0 ? canonical : yield* read(LEGACY_PROJECT_FILE_NAME);
+    return canonical.exitCode === 0 ? canonical : yield* read(T3_PROJECT_FILE_NAME);
   });
 
   // A new worktree has no files yet, so t3.json and its pattern file come from the ref itself.

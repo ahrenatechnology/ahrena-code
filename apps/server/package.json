@@ -8,8 +8,7 @@
     "directory": "apps/server"
   },
   "bin": {
-    "ahrena": "./dist/bin.mjs",
-    "t3": "./dist/bin.mjs"
+    "ahrena": "./dist/bin.mjs"
   },
   "files": [
     "dist"

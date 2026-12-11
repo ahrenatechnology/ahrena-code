@@ -355,7 +355,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     Option.getOrUndefined(
       resolveOptionPrecedence(
         explicitBaseDir,
-        Option.fromUndefinedOr(bootstrap?.t3Home ?? bootstrap?.t3Home),
+        Option.fromUndefinedOr(bootstrap?.ahrenaHome ?? bootstrap?.t3Home),
       ),
     ),
   );
