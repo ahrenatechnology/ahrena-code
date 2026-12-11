@@ -18510,6 +18510,45 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* replayCommandReceipt(command, existingReceipt.value);
     }
 
+    const selectingAgent =
+      (command.type === "thread.create" ||
+        command.type === "thread.metadata.update" ||
+        command.type === "delegated_task.request") &&
+      command.agentSelection != null;
+    const startingHandoff =
+      (command.type === "thread.metadata.update" && command.handoffAction?.type === "prepare") ||
+      (command.type === "thread.fork" && command.handoffIntentId !== undefined);
+    if (selectingAgent || startingHandoff) {
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      let selectionChanged = selectingAgent;
+      if (command.type === "thread.metadata.update" && selectingAgent) {
+        const current = yield* findThread(command.threadId);
+        selectionChanged = current?.agentSelection?.id !== command.agentSelection?.id;
+      }
+      if (command.type === "delegated_task.request" && selectingAgent) {
+        const parent = yield* findThread(command.parentThreadId);
+        // Already-selected chats keep their delegation flow when Labs is turned off.
+        selectionChanged = parent?.agentSelection == null;
+      }
+      const disabled =
+        startingHandoff && !settings.explicitHandoffEnabled
+          ? "Continuation handoffs"
+          : selectionChanged && !settings.frameworkAgentCatalogEnabled
+            ? "Ahrena agent catalog"
+            : selectionChanged &&
+                "agentSelection" in command &&
+                command.agentSelection?.id === AHRENA_AUTO_ID &&
+                !settings.frameworkAutoEnabled
+              ? "Ahrena Auto"
+              : undefined;
+      if (disabled !== undefined)
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `${disabled} is disabled in this environment's Settings → Labs. Existing chats and work are preserved.`,
+        });
+    }
+
     // Recheck under the lock; the user may have raised modes since sender preflight.
     const limit = yield* DispatchModeLimit;
     if (limit !== undefined) {
