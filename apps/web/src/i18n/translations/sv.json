@@ -22379,6 +22379,8 @@
   "ce090394867122c2": "Lämna utan att spara? Dina ändringar i filen går förlorade.",
   "b2b0196ed100a298": "Osparade ändringar",
   "e2c568e32501dd8e": "Sparad och körs",
+  "922cbc054ebf9333": "Hur filen visas",
+  "a8443160ad1eded9": "Filen på disken laddas inte. Det här är grafen för den senaste versionen som laddades.",
   "b02e4541d711fc02": "Filen på disken går inte att läsa in. Den senaste versionen som gick att läsa in körs vidare.",
   "9bede76932d0f612": "Sparad, men den körs inte än.",
   "a452844ccad82afd": "Inte sparad. Inget ändrades på servern.",
@@ -22400,14 +22402,8 @@
   "975bae8637348e11": "De här filerna passar inte ihop. Det som kördes förut körs vidare.",
   "f1b07f6969cbae2f": "Filnamn",
   "3a7cb50c01031bdc": "Definierar inga arbetsflöden",
-  "40fb3e84f3a54aca": [
-    "Rad ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ":"
-  ],
+  "2be385b6a7d07c28": "Kod",
+  "9c3ec1e8b54fbd47": "Graf",
   "d94eb9ab3201b641": "Ta bort",
   "84c900d1ae72adc6": "Spara",
   "5912d817be03247a": "Filen ändrades på disken medan du redigerade. Om du sparar ersätts den ändringen.",
@@ -22431,6 +22427,68 @@
   "8e97cf734b4463e7": "Skapa",
   "2ec0d5108fd6cebe": "Inga arbetsflöden än. Skapa den första filen här, eller be en agent skriva en i den mappen.",
   "5601350626e8cfe9": "Går inte att läsa in",
+  "a5f19ece7d52ed89": "Utlösare",
+  "32f7c4accf3b315b": "Steg",
+  "082b2c93fb34c8e4": "Agent",
+  "c527750acb555446": "Fråga",
+  "12c59f20622daee3": "Väntan",
+  "d052ce8efe3740ec": "Vila",
+  "1f300b1a0e96923f": "Kö",
+  "440bbefb1d5001dc": "Anrop",
+  "011f66aa9fa86731": "Väntan på pull request",
+  "c45ef5e51310775e": "Inte synlig",
+  "c72704f818abfbb8": "Stopp",
+  "d297cfb64fe2c3f0": "Överhoppning",
+  "41656188b84aeae2": "Slut",
+  "4006e0e3b56de804": "vid avslut",
+  "26b8918280e1734d": [
+    "Startar ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "4cec731cca755465": [
+    "Väntar på en plats i ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "df75a23cc2f6c05f": "parallella",
+  "950bd10d544f72ba": [
+    "pool ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "dbe968818cac0695": [
+    "upprepa ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", omgångarna körs samtidigt"
+  ],
+  "f9c1cf20323a5be6": [
+    "upprepa ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d24cc590e88f4318": "Vad läsningen inte kunde se",
+  "1a1e1a197c13438b": "Laddar grafen…",
+  "82fdc8ac80d8608c": "Den här grafen kunde inte läsas",
+  "c660dec13e637186": [
+    "version ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ee94d0011f0cc695": "Det finns ingen graf att visa: ingen version av filen har laddats, eller så definierar den inga arbetsflöden.",
   "4ac409f8bf70ce6e": "Övrigt",
   "7d6347e616f3d1dd": "Kunde inte läsa in arbetsflödeskörningarna",
   "e9afc8b777d5ad22": "Den här körningen finns inte här",
@@ -22607,6 +22665,14 @@
   "e5f0a740f34abf81": "öppna körning",
   "b64bad46b0393fcc": "läs körningen",
   "8779da9f65deb1b4": "filtrera",
+  "40fb3e84f3a54aca": [
+    "Rad ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ":"
+  ],
   "115c69de3202f664": "Öppna",
   "a7cada74ffde72c4": [
     [

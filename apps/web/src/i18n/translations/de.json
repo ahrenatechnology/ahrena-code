@@ -22599,6 +22599,8 @@
   "ce090394867122c2": "Ohne Speichern verlassen? Deine Änderungen an dieser Datei gehen verloren.",
   "b2b0196ed100a298": "Ungespeicherte Änderungen",
   "e2c568e32501dd8e": "Gespeichert und aktiv",
+  "922cbc054ebf9333": "Ansicht dieser Datei",
+  "a8443160ad1eded9": "Die Datei auf der Festplatte lässt sich nicht laden. Dies ist der Graph der letzten Version, die geladen wurde.",
   "b02e4541d711fc02": "Die Datei auf der Festplatte lässt sich nicht laden. Die letzte funktionierende Version läuft weiter.",
   "9bede76932d0f612": "Gespeichert, läuft aber noch nicht.",
   "a452844ccad82afd": "Nicht gespeichert. Auf dem Server hat sich nichts geändert.",
@@ -22619,14 +22621,8 @@
   "975bae8637348e11": "Diese Dateien passen nicht zusammen. Was bisher lief, läuft weiter.",
   "f1b07f6969cbae2f": "Dateiname",
   "3a7cb50c01031bdc": "Definiert keine Workflows",
-  "40fb3e84f3a54aca": [
-    "Zeile ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ":"
-  ],
+  "2be385b6a7d07c28": "Code",
+  "9c3ec1e8b54fbd47": "Graph",
   "d94eb9ab3201b641": "Löschen",
   "84c900d1ae72adc6": "Speichern",
   "5912d817be03247a": "Die Datei wurde auf der Festplatte geändert, während du sie bearbeitet hast. Speichern ersetzt diese Änderung.",
@@ -22650,6 +22646,68 @@
   "8e97cf734b4463e7": "Erstellen",
   "2ec0d5108fd6cebe": "Noch keine Workflows. Erstelle hier die erste Datei oder bitte einen Agenten, eine in diesem Ordner zu schreiben.",
   "5601350626e8cfe9": "Lässt sich nicht laden",
+  "a5f19ece7d52ed89": "Auslöser",
+  "32f7c4accf3b315b": "Schritt",
+  "082b2c93fb34c8e4": "Agent",
+  "c527750acb555446": "Frage",
+  "12c59f20622daee3": "Warten",
+  "d052ce8efe3740ec": "Pause",
+  "1f300b1a0e96923f": "Warteschlange",
+  "440bbefb1d5001dc": "Aufruf",
+  "011f66aa9fa86731": "Warten auf Pull Request",
+  "c45ef5e51310775e": "Nicht sichtbar",
+  "c72704f818abfbb8": "Stopp",
+  "d297cfb64fe2c3f0": "Übersprung",
+  "41656188b84aeae2": "Ende",
+  "4006e0e3b56de804": "am Ende",
+  "26b8918280e1734d": [
+    "Startet ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "4cec731cca755465": [
+    "Wartet auf einen Platz in ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "df75a23cc2f6c05f": "parallel",
+  "950bd10d544f72ba": [
+    "Pool ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "dbe968818cac0695": [
+    "wiederhole ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", Runden laufen gleichzeitig"
+  ],
+  "f9c1cf20323a5be6": [
+    "wiederhole ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d24cc590e88f4318": "Was das Lesen nicht erkennen konnte",
+  "1a1e1a197c13438b": "Der Graph wird geladen…",
+  "82fdc8ac80d8608c": "Dieser Graph konnte nicht gelesen werden",
+  "c660dec13e637186": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ee94d0011f0cc695": "Es gibt keinen Graphen: Keine Version dieser Datei wurde geladen, oder sie definiert keine Workflows.",
   "4ac409f8bf70ce6e": "Sonstige",
   "7d6347e616f3d1dd": "Workflow-Ausführungen konnten nicht geladen werden",
   "e9afc8b777d5ad22": "Diesen Lauf gibt es hier nicht",
@@ -22826,6 +22884,14 @@
   "e5f0a740f34abf81": "Lauf öffnen",
   "b64bad46b0393fcc": "Lauf lesen",
   "8779da9f65deb1b4": "filtern",
+  "40fb3e84f3a54aca": [
+    "Zeile ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ":"
+  ],
   "115c69de3202f664": "Öffnen",
   "a7cada74ffde72c4": [
     [
