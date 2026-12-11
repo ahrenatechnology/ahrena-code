@@ -1,5 +1,12 @@
 # Ahrena Code docs
 
+This fork retains upstream documentation and technical names for synchronization.
+The Ahrena distribution exposes the `ahrena` command; use it in place of `t3` in
+inherited CLI examples. Existing T3 installations can still be recognized for
+compatibility. T3 service URLs and store listings belong to the upstream project.
+
+Maintainers: [upstream synchronization and attribution](./internals/upstream-sync.md).
+
 ## Using Ahrena Code
 
 New to Ahrena Code? Start with the **[User Guide & Index](./user/README.md)** for how Ahrena Code works, prerequisites, expectations, and the complete directory of feature guides.
