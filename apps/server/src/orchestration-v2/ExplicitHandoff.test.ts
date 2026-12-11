@@ -1,3 +1,6 @@
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import { OrchestratorMcpDelegateTaskInput } from "@t3tools/contracts";
 import * as ServerSettings from "../serverSettings.ts";
 import { DEFAULT_FRAMEWORK_AGENT, ATHENA_FRAMEWORK_AGENT } from "@t3tools/contracts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
@@ -44,6 +47,8 @@ it("recognizes only direct explicit handoff requests", () => {
   ])
     assert.isFalse(isExplicitHandoffRequest(text), text);
 });
+
+const decodeDelegateTask = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskInput);
 
 const source = ThreadId.make("explicit-source");
 const target = ThreadId.make("explicit-target");
@@ -175,6 +180,7 @@ it.effect("Stop invalidates a prepared handoff without creating a destination", 
 );
 
 function testLayer(name: string) {
+  const settings = ServerSettings.layerTest();
   return ProviderReplayHarness.layerWithRegistry(
     { name },
     ProviderAdapterRegistry.layerFromAdapters([
@@ -186,8 +192,8 @@ function testLayer(name: string) {
         openSession: () => Effect.die("Provider execution is paused for inspection"),
       },
     ]),
-    { runEffectWorker: false },
-  );
+    { runEffectWorker: false, serverSettings: settings },
+  ).pipe(Layer.provideMerge(settings));
 }
 
 it.effect("a declined handoff cannot be revived and Stop after commit stops the destination", () =>
@@ -447,4 +453,80 @@ it.effect(
         source,
       );
     }).pipe(Effect.provide(testLayer("labs-preserve-work"))),
+);
+
+it.effect(
+  "MCP rejects Auto children while Labs preserves existing Auto specialist delegation",
+  () =>
+    Effect.gen(function* () {
+      for (const autoParent of [false, true]) {
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* seed;
+          const settings = yield* ServerSettings.ServerSettingsService;
+          const sink = yield* EventSink.EventSinkV2;
+          yield* orchestrator.dispatch({
+            type: "thread.metadata.update",
+            commandId: CommandId.make("parent-role"),
+            threadId: source,
+            agentSelection: autoParent ? DEFAULT_FRAMEWORK_AGENT : ATHENA_FRAMEWORK_AGENT,
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("parent-start"),
+            threadId: source,
+            messageId: MessageId.make("parent-message"),
+            text: "Review this task",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const run = (yield* orchestrator.getThreadProjection(source)).runs.at(-1)!;
+          yield* sink.write({
+            events: [
+              {
+                id: EventId.make("parent-running"),
+                type: "run.updated",
+                threadId: source,
+                runId: run.id,
+                occurredAt: yield* DateTime.now,
+                payload: { ...run, status: "running" },
+              },
+            ],
+          });
+          yield* settings.updateSettings({
+            frameworkAutoEnabled: false,
+            frameworkAgentCatalogEnabled: !autoParent,
+          });
+          const dispatch = orchestrator.dispatch({
+            type: "delegated_task.request",
+            commandId: CommandId.make("child-selection"),
+            parentThreadId: source,
+            parentRunId: run.id,
+            parentNodeId: run.rootNodeId!,
+            task: "Review the change",
+            modelSelection: run.modelSelection,
+            agentSelection: ATHENA_FRAMEWORK_AGENT,
+            handoff: "Objective: review. Decisions: none. Artifacts: none. Remaining: review.",
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            completionWake: "always",
+            createdBy: "agent",
+            creationSource: "mcp",
+          });
+          if (autoParent) {
+            yield* dispatch;
+            assert.lengthOf((yield* orchestrator.getThreadProjection(source)).subagents, 1);
+          } else {
+            assert.throws(() =>
+              decodeDelegateTask({
+                task: "Start an Auto child",
+                agentSelection: DEFAULT_FRAMEWORK_AGENT,
+              }),
+            );
+            assert.lengthOf((yield* orchestrator.getThreadProjection(source)).subagents, 0);
+          }
+        }).pipe(Effect.provide(testLayer(`labs-delegation-${autoParent}`)));
+      }
+    }),
 );
