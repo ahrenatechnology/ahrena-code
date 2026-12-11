@@ -95,7 +95,9 @@ export function AgentShelf(props: {
   const currentId = current?.id ?? null;
   const displayId =
     currentId === AHRENA_AUTO_ID && !isDraft
-      ? (props.thread?.autoState?.activeAgent.id ?? AHRENA_AUTO_ID)
+      ? (props.thread?.autoState?.coordinatorAgent?.id ??
+        props.thread?.autoState?.activeAgent.id ??
+        AHRENA_AUTO_ID)
       : currentId;
   const currentAgent = FRAMEWORK_AGENTS.find((agent) => agent.id === displayId);
   const selected = FRAMEWORK_AGENTS.find((agent) => agent.id === picked);

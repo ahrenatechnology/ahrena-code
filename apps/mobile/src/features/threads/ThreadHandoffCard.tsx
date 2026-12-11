@@ -125,7 +125,27 @@ export function ThreadHandoffCard({ thread }: { readonly thread: EnvironmentThre
     return <AdoptMovedThread thread={thread} canAdopt={canAdopt} />;
   }
   if (handoff === null || (handoff.state === "failed" && dismissed === handoff.handoffId)) {
-    return null;
+    const continuation = thread.explicitHandoff;
+    const linkedChat =
+      continuation?.status === "committed" ? continuation.targetThreadId : thread.continuationFrom;
+    if (!linkedChat) return null;
+    return (
+      <View className="mx-3 mb-2 gap-2 rounded-xl border border-border-subtle bg-screen p-3">
+        <Text className="text-sm font-t3-bold text-foreground">
+          {continuation?.status === "committed"
+            ? gt`This task continues in another chat`
+            : gt`Continued from another chat`}
+        </Text>
+        {continuation?.status === "committed" ? (
+          <Text className="text-sm text-foreground-secondary">{continuation.reason}</Text>
+        ) : null}
+        <Button
+          label={gt`Open linked chat`}
+          size="compact"
+          onPress={() => openThread({ environmentId: thread.environmentId, threadId: linkedChat })}
+        />
+      </View>
+    );
   }
   const machine = handoff.label;
 

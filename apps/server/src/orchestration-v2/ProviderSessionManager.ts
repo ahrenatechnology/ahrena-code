@@ -1,3 +1,8 @@
+import {
+  autoInteractionAllowsCompletion,
+  AUTO_COORDINATION_ACTION_TYPES,
+  isAutoSpecialistAction,
+} from "../ahrena/autoOutcome.ts";
 import { frameworkInstructions, frameworkTurnText } from "../ahrena/frameworkRuntime.ts";
 import { ServerConfig } from "../config.ts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
@@ -506,7 +511,12 @@ export const layerWithOptions = (
       const frameworkConfig = yield* Effect.serviceOption(ServerConfig);
       const autoRuns = new Map<
         string,
-        { threadId: ThreadId; messageId: MessageId; restartContinuationOfRunId?: RunId }
+        {
+          threadId: ThreadId;
+          runId: RunId;
+          messageId: MessageId;
+          restartContinuationOfRunId?: RunId;
+        }
       >();
       const fileSystem = yield* FileSystem.FileSystem;
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
@@ -3178,6 +3188,7 @@ export const layerWithOptions = (
                         });
                       autoRuns.set(autoKey, {
                         threadId: input.threadId,
+                        runId: input.runId,
                         messageId: input.message.messageId,
                         ...(input.restartContinuationOfRunId
                           ? { restartContinuationOfRunId: input.restartContinuationOfRunId }
@@ -3225,6 +3236,7 @@ export const layerWithOptions = (
                       if (input.appThread.agentSelection?.id === AHRENA_AUTO_ID)
                         autoRuns.set(key, {
                           threadId: input.threadId,
+                          runId: input.runId,
                           messageId: input.messageId,
                           ...(input.restartContinuationOfRunId
                             ? { restartContinuationOfRunId: input.restartContinuationOfRunId }
@@ -3519,17 +3531,56 @@ export const layerWithOptions = (
                     const thread = yield* projectionStore.getThread(auto.threadId);
                     if (thread.agentSelection?.id !== AHRENA_AUTO_ID) return true;
                     if (!thread.autoState) return false;
-                    if (
-                      thread.autoState.sourceMessageId === auto.messageId ||
-                      auto.restartContinuationOfRunId
-                    )
-                      return true;
                     const records = yield* projectionStore.getThreadRecords(
                       auto.threadId,
-                      ["messages"],
-                      { messageIds: [auto.messageId] },
+                      ["messages", "runs"],
+                      { messageIds: [auto.messageId], runIds: [auto.runId] },
                     );
-                    return records.messages.some((message) => message.delegatedCompletion != null);
+                    const interaction = records.runs[0]?.autoSpecialistInteraction;
+                    if (interaction?.resolution !== undefined) {
+                      const actions = yield* projectionStore.getThreadRecords(
+                        auto.threadId,
+                        ["turnItems"],
+                        {
+                          turnItemRunIds: [auto.runId],
+                          turnItemTypes: [...AUTO_COORDINATION_ACTION_TYPES],
+                        },
+                      );
+                      if (actions.turnItems.some(isAutoSpecialistAction)) return false;
+                    }
+                    if (interaction?.workPending === true)
+                      return autoInteractionAllowsCompletion(interaction);
+                    if (thread.autoState.sourceMessageId === auto.messageId) return true;
+                    if (autoInteractionAllowsCompletion(interaction)) return true;
+                    if (records.messages.some((message) => message.delegatedCompletion != null))
+                      return true;
+                    let sourceRunId = auto.restartContinuationOfRunId;
+                    const visited = new Set<RunId>();
+                    while (sourceRunId !== undefined && !visited.has(sourceRunId)) {
+                      visited.add(sourceRunId);
+                      const { runs } = yield* projectionStore.getThreadRecords(
+                        auto.threadId,
+                        ["runs"],
+                        { runIds: [sourceRunId] },
+                      );
+                      const source = runs[0];
+                      if (source === undefined) return false;
+                      if (source.autoSpecialistInteraction?.workPending === true) return false;
+                      if (
+                        source.userMessageId === thread.autoState.sourceMessageId ||
+                        autoInteractionAllowsCompletion(source.autoSpecialistInteraction, false)
+                      )
+                        return true;
+                      const { messages } = yield* projectionStore.getThreadRecords(
+                        auto.threadId,
+                        ["messages"],
+                        { messageIds: [source.userMessageId] },
+                      );
+                      if (messages.some((message) => message.delegatedCompletion != null))
+                        return true;
+                      sourceRunId = source.restartContinuationOfRunId;
+                    }
+                    return false;
                   }).pipe(Effect.orElseSucceed(() => false));
                   if (!accepted)
                     event = {

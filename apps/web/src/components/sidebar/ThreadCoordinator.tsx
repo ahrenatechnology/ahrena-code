@@ -6,7 +6,9 @@ import { useGT } from "gt-react";
 export function ThreadCoordinator({ thread }: { thread: EnvironmentThreadShell }) {
   const gt = useGT();
   const automatic = thread.agentSelection?.id === AHRENA_AUTO_ID;
-  const id = automatic ? thread.autoState?.activeAgent.id : thread.agentSelection?.id;
+  const id = automatic
+    ? (thread.autoState?.coordinatorAgent?.id ?? thread.autoState?.activeAgent.id)
+    : thread.agentSelection?.id;
   const agent = FRAMEWORK_AGENTS.find((candidate) => candidate.id === id);
   const name = agent
     ? agent.name[0]!.toUpperCase() + agent.name.slice(1)

@@ -93,7 +93,7 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
 
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
-    "Start one child agent with `task`. Optional `agentSelection` applies a canonical Ahrena role. Ahrena Auto requires it and `handoff` (objective, decisions, artifacts, remaining work); omit target. No automatic parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
+    "Start one child agent with `task`. Optional `agentSelection` applies a canonical Ahrena role. A same-role child needs `lane` with a distinct objective, reason and expectedOutcome, returning results to its parent. Never use delegation to continue the same task or reduce context. Ahrena Auto requires it and `handoff` (objective, decisions, artifacts, remaining work); omit target. No automatic parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
   parameters: OrchestratorMcpDelegateTaskInput,
   success: OrchestratorMcpDelegateTaskResult,
   failure: OrchestratorMcpFailure,
@@ -107,7 +107,7 @@ const DelegateTaskTool = Tool.make("delegate_task", {
 
 const TaskStatusTool = Tool.make("task_status", {
   description:
-    "Read one delegated task you started. Do not call it on a running task before its completion wakes you. `workState`: working, waiting_for_children, result_available. A finished turn with live child work is not done. `summary`: final result. Reading it marks it delivered.",
+    "Read your task once on request or completion; never poll. Live children are not done. Reading results marks delivery. Auto completeCoordination:true resolves coordination/blockers, not new work.",
   parameters: OrchestratorMcpTaskStatusInput,
   success: OrchestratorMcpDelegateTaskResult,
   failure: OrchestratorMcpFailure,

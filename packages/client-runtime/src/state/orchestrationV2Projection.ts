@@ -375,7 +375,11 @@ export function applyOrchestrationV2ProjectionEvent(
         event.payload.output === undefined && known?.output !== undefined
           ? { ...event.payload, output: known.output }
           : event.payload;
-      const next = { ...base, runs: upsertEntity(base.runs, run) };
+      const recorded =
+        known?.autoSpecialistInteraction === undefined
+          ? run
+          : { ...run, autoSpecialistInteraction: known.autoSpecialistInteraction };
+      const next = { ...base, runs: upsertEntity(base.runs, recorded) };
       const visible = { ...next, visibleTurnItems: activeVisibleTurnItems(next) };
       const wasQueued = known?.status === "queued";
       return wasQueued && event.payload.status !== "queued"
@@ -391,6 +395,15 @@ export function applyOrchestrationV2ProjectionEvent(
                 ...run,
                 restartCancelledBackgroundWork: event.payload.restartCancelledBackgroundWork,
               }
+            : run,
+        ),
+      };
+    case "run.auto-interaction-recorded":
+      return {
+        ...base,
+        runs: base.runs.map((run) =>
+          run.id === event.payload.runId
+            ? { ...run, autoSpecialistInteraction: event.payload.interaction }
             : run,
         ),
       };
