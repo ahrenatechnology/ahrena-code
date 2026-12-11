@@ -1,3 +1,4 @@
+import { presentAutoRecoveryItem } from "./turnItemPresentation.ts";
 import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import {
@@ -56,16 +57,24 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       ? {}
       : { onAnswer: options.onCheckpointDiffAnswer };
   const shellState = options.shellState;
-  const liveTurnItem = createEnvironmentRpcQueryAtomFamily(runtime, {
+  const readTurnItem = Effect.fn("orchestration.readTurnItem")(function* (
+    input: OrchestrationV2GetTurnItemInput,
+  ) {
+    const result = yield* request(ORCHESTRATION_V2_WS_METHODS.getTurnItem, input);
+    return result.item === null
+      ? result
+      : { ...result, item: presentAutoRecoveryItem(result.item) };
+  });
+  const liveTurnItem = createEnvironmentQueryAtomFamily(runtime, {
     label: "environment-data:orchestration:turn-item",
-    tag: ORCHESTRATION_V2_WS_METHODS.getTurnItem,
+    execute: readTurnItem,
     staleTimeMs: 60_000,
     idleTtlMs: 60_000,
   });
   // A settled item's revision is its updatedAt, so the answer for it never goes stale.
-  const settledTurnItem = createEnvironmentRpcQueryAtomFamily(runtime, {
+  const settledTurnItem = createEnvironmentQueryAtomFamily(runtime, {
     label: "environment-data:orchestration:turn-item",
-    tag: ORCHESTRATION_V2_WS_METHODS.getTurnItem,
+    execute: readTurnItem,
     staleTimeMs: Number.POSITIVE_INFINITY,
     idleTtlMs: 5 * 60_000,
   });

@@ -30,7 +30,7 @@ type PackageManifest = typeof PackageManifest.Type;
 const decodeManifest = Schema.decodeUnknownSync(Schema.fromJsonString(PackageManifest));
 
 describe("shouldBundleCliDependency", () => {
-  it("leaves native addons and their dlopen wrappers external", () => {
+  it("leaves filesystem-backed runtime dependencies external", () => {
     for (const id of [
       "node-pty",
       "ffi-rs",
@@ -42,9 +42,12 @@ describe("shouldBundleCliDependency", () => {
       "koffi",
       "@clerk/electron-passkeys",
       "node-addon-api",
+      "typescript",
+      "typescript/lib/typescript.js",
     ]) {
       assert.strictEqual(shouldBundleCliDependency(id), false, id);
     }
+    assert.strictEqual(shouldBundleCliDependency("typescript-auto-import-cache"), true);
   });
 });
 
