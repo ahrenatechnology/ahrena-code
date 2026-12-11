@@ -18813,6 +18813,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         dispatch,
       );
     }
+    if (command.type === "thread.fork" && command.handoffIntentId !== undefined) {
+      // Validate under the source lock before locking a caller-supplied destination: a
+      // reversed destination must never invert Stop's source-to-continuation lock order.
+      return yield* threadDispatch.withLock(
+        command.sourceThreadId,
+        Effect.gen(function* () {
+          const source = yield* findThread(command.sourceThreadId);
+          const intent = source?.explicitHandoff;
+          const builder = yield* HandoffBuilder;
+          if (
+            !builder ||
+            !intent ||
+            intent.builderSessionId !== builder ||
+            intent.intentId !== command.handoffIntentId ||
+            intent.targetThreadId !== command.targetThreadId ||
+            command.sourceThreadId === command.targetThreadId ||
+            command.sideChat ||
+            intent.status === "cancelled"
+          ) {
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: "No matching builder handoff intent.",
+            });
+          }
+          return yield* dispatch;
+        }),
+      );
+    }
     // A fork holds its source's lock, so a source deletion and its fork never interleave. A
     // parent's lock comes before its side chats' locks. A side chat fork from a side chat or a
     // fork onto an existing thread would invert that order; dispatch rejects both, so they skip it.
@@ -18821,7 +18850,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const target = yield* findThread(command.targetThreadId);
       const skipsSourceLock =
         source === null ||
-        (target !== null && command.handoffIntentId === undefined) ||
+        target !== null ||
         (command.sideChat === true && source.lineage.sideChat === true);
       return yield* skipsSourceLock
         ? dispatch
