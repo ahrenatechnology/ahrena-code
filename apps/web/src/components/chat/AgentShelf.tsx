@@ -69,6 +69,14 @@ export function AgentShelf(props: {
   const filtersEnabled = useClientSettings((settings) => settings.agentFiltersEnabled);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const catalogEnabled = useEnvironmentSettings(
+    props.environmentId,
+    (settings) => settings.frameworkAgentCatalogEnabled,
+  );
+  const autoEnabled = useEnvironmentSettings(
+    props.environmentId,
+    (settings) => settings.frameworkAutoEnabled,
+  );
   const defaults = useEnvironmentSettings(
     props.environmentId,
     (settings) => settings.frameworkAgentDefaults,
@@ -79,10 +87,11 @@ export function AgentShelf(props: {
   const isDraft = typeof props.target === "string" || props.routeKind === "draft";
   const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
   const serverSupported = config?.frameworkCatalogRevision === FRAMEWORK_REVISION;
-  const autoSupported = config?.frameworkAutoVersion === 1;
+  const autoSupported = config?.frameworkAutoVersion === 1 && autoEnabled;
   const supported =
     supportsFrameworkAgents(props.provider, config?.frameworkUniversalVersion === 1) &&
-    serverSupported;
+    serverSupported &&
+    catalogEnabled;
   const projectDefault =
     props.projectId && defaults && Object.hasOwn(defaults, props.projectId)
       ? defaults[props.projectId]
@@ -382,6 +391,13 @@ export function AgentShelf(props: {
                 role="status"
                 className="text-sm text-muted-foreground"
               >{gt`Finish or stop the current turn before changing the agent.`}</p>
+            )}
+            {(!catalogEnabled || !autoEnabled) && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {!catalogEnabled
+                  ? gt`New agent selections are disabled in this environment’s Settings → Labs. Existing chats and saved choices are preserved.`
+                  : gt`New Auto selections are disabled in this environment’s Settings → Labs. Existing Auto chats continue.`}
+              </p>
             )}
             {!serverSupported && (
               <p role="status" className="text-sm text-muted-foreground">

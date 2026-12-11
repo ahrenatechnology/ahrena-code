@@ -553,6 +553,27 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta tabs chat browser documents workspace")],
   },
   {
+    id: "framework-agent-catalog",
+    title: msg("Ahrena agent catalog"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("Ahrena experimental agents continuation")],
+  },
+  {
+    id: "framework-auto",
+    title: msg("Ahrena Auto"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("Ahrena experimental agents continuation")],
+  },
+  {
+    id: "explicit-handoff",
+    title: msg("Continuation handoffs"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("Ahrena experimental agents continuation")],
+  },
+  {
     id: "boring-sidebar",
     title: msg("Boring sidebar (group by project)"),
     to: "/settings/labs",

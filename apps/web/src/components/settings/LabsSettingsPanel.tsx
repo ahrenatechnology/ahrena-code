@@ -1,3 +1,4 @@
+import { AhrenaLabsSettings } from "./AhrenaLabsSettings";
 import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
 import { msg } from "gt-react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -40,6 +41,7 @@ export function LabsSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt`Beta`}>
         <WorkspaceTabsRow />
+        <AhrenaLabsSettings />
         <ChatGroupsRow />
         <AgentFiltersRow />
         <BoringSidebarRow />
