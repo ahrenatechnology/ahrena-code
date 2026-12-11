@@ -104,6 +104,20 @@ it.each([true, false])(
     if (groups) {
       await expect.element(page.getByRole("button", { name: /^Infrastructure/ })).toBeVisible();
       await expect.element(page.getByRole("button", { name: /^Ungrouped/ })).toBeVisible();
+      await userEvent.type(page.getByRole("combobox", { name: "Search threads" }), "Coordinator");
+      await vi.waitFor(() =>
+        expect(document.querySelectorAll('[data-testid="sidebar-row-card"]')).toHaveLength(1),
+      );
+      await expect.element(page.getByRole("button", { name: /^Infrastructure/ })).toBeVisible();
+      await userEvent.click(page.getByRole("tab", { name: /^Working/ }));
+      await vi.waitFor(() =>
+        expect(document.querySelectorAll('[data-testid="sidebar-row-card"]')).toHaveLength(0),
+      );
+      await userEvent.click(page.getByRole("tab", { name: /^All/ }));
+      await vi.waitFor(() =>
+        expect(document.querySelectorAll('[data-testid="sidebar-row-card"]')).toHaveLength(1),
+      );
+      await userEvent.clear(page.getByRole("combobox", { name: "Search threads" }));
     }
     await userEvent.click(page.getByRole("button", { name: "Specialty", exact: true }));
     await userEvent.click(page.getByRole("checkbox", { name: "AWS", exact: true }));
