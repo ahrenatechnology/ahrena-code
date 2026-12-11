@@ -289,7 +289,7 @@ export function WorkspaceTabs({
   }, [enabled]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the selected tab visible when the strip overflows
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !activeId || tabs.length === 0) return;
     tabListRef.current
       ?.querySelector<HTMLElement>('[aria-selected="true"]')
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
