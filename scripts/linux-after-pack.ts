@@ -53,5 +53,16 @@ export async function removeSharedWriteAccess(path: string): Promise<void> {
 // Never replace an existing file: a conflicting artifact must fail packaging.
 export async function createLegacyExecutableAlias(appOutDir: string): Promise<void> {
   await NodeFSP.access(NodePath.join(appOutDir, "ahrena-code"));
-  await NodeFSP.symlink("ahrena-code", NodePath.join(appOutDir, "t3code"));
+  const aliasPath = NodePath.join(appOutDir, "t3code");
+  try {
+    await NodeFSP.symlink("ahrena-code", aliasPath);
+  } catch (error) {
+    if (
+      (error as NodeJS.ErrnoException).code === "EEXIST" &&
+      (await NodeFSP.lstat(aliasPath)).isSymbolicLink() &&
+      (await NodeFSP.readlink(aliasPath)) === "ahrena-code"
+    )
+      return;
+    throw error;
+  }
 }

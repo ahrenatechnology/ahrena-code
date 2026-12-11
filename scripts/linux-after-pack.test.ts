@@ -48,7 +48,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("legacy executa
     try {
       await NodeFSP.writeFile(NodePath.join(root, "ahrena-code"), "canonical");
       await createLegacyExecutableAlias(root);
+      await createLegacyExecutableAlias(root);
+      expect(await NodeFSP.readlink(NodePath.join(root, "t3code"))).toBe("ahrena-code");
       expect(await NodeFSP.readFile(NodePath.join(root, "t3code"), "utf8")).toBe("canonical");
+      await NodeFSP.unlink(NodePath.join(root, "t3code"));
+      await NodeFSP.symlink("elsewhere", NodePath.join(root, "t3code"));
+      await expect(createLegacyExecutableAlias(root)).rejects.toMatchObject({ code: "EEXIST" });
+      expect(await NodeFSP.readlink(NodePath.join(root, "t3code"))).toBe("elsewhere");
       await NodeFSP.unlink(NodePath.join(root, "t3code"));
       await NodeFSP.writeFile(NodePath.join(root, "t3code"), "existing");
       await expect(createLegacyExecutableAlias(root)).rejects.toMatchObject({ code: "EEXIST" });
