@@ -42,6 +42,31 @@ export const HostPressureSevereSince = Schema.Struct({
 });
 export type HostPressureSevereSince = typeof HostPressureSevereSince.Type;
 
+export const HostPressureMetric = Schema.Literals([
+  "cpu-wait",
+  "cpu-load",
+  "memory-wait",
+  "agent-memory-wait",
+  "memory-level",
+  "io-wait",
+  "disk-free",
+]);
+export type HostPressureMetric = typeof HostPressureMetric.Type;
+
+export const HostPressureSeries = Schema.Struct({
+  kind: HostPressureKind,
+  metric: HostPressureMetric,
+  /** Severe entry threshold, not the lower recovery threshold. */
+  threshold: Schema.Number,
+  points: Schema.Array(
+    Schema.Struct({
+      at: NonNegativeInt,
+      value: Schema.NullOr(Schema.Number),
+    }),
+  ),
+});
+export type HostPressureSeries = typeof HostPressureSeries.Type;
+
 /** Whether work on the machine is stalling, by cause. Busy is not stalling. */
 export const HostPressure = Schema.Struct({
   memory: HostPressureLevel,
@@ -57,6 +82,8 @@ export const HostPressure = Schema.Struct({
   heaviestAgents: Schema.Array(HostPressureAgent),
   /** Older servers omit it. */
   severeSince: Schema.optionalKey(HostPressureSevereSince),
+  /** Bounded two-minute history of the alert metrics; older servers omit it. */
+  telemetry: Schema.optionalKey(Schema.Array(HostPressureSeries)),
 });
 export type HostPressure = typeof HostPressure.Type;
 

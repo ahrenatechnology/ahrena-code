@@ -259,6 +259,15 @@ export class ClerkPasskeyNativePackageMissingError extends Schema.TaggedError<Cl
   }
 }
 
+export class UnsignedMacDesktopBuildError extends Schema.TaggedError<UnsignedMacDesktopBuildError>()(
+  "UnsignedMacDesktopBuildError",
+  {},
+) {
+  override get message(): string {
+    return "Ahrena Code macOS packages require Developer ID signing to preserve privacy permissions across updates. Configure the release signing credentials; use dev:desktop for unsigned development.";
+  }
+}
+
 export class UnsupportedHostBuildPlatformError extends Schema.TaggedError<UnsupportedHostBuildPlatformError>()(
   "UnsupportedHostBuildPlatformError",
   {
@@ -1685,7 +1694,7 @@ const BuildEnvConfig = Config.all({
   ).pipe(Config.withDefault(false)),
   signed: withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_DESKTOP_SIGNED"), () =>
     Config.Boolean("T3CODE_DESKTOP_SIGNED"),
-  ).pipe(Config.withDefault(false)),
+  ).pipe(Config.option),
   verbose: withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_DESKTOP_VERBOSE"), () =>
     Config.Boolean("T3CODE_DESKTOP_VERBOSE"),
   ).pipe(Config.withDefault(false)),
@@ -1774,7 +1783,11 @@ export const resolveBuildOptions = Effect.fn("resolveBuildOptions")(function* (
 
   const skipBuild = resolveBooleanFlag(input.skipBuild, env.skipBuild);
   const keepStage = resolveBooleanFlag(input.keepStage, env.keepStage);
-  const signed = resolveBooleanFlag(input.signed, env.signed);
+  const signed = mergeOptions(input.signed, env.signed, platform === "mac");
+  // TCC remembers the signing identity; ad hoc releases reset microphone consent on upgrade.
+  if (platform === "mac" && !signed) {
+    return yield* new UnsignedMacDesktopBuildError();
+  }
   const verbose = resolveBooleanFlag(input.verbose, env.verbose);
 
   const mockUpdates = resolveBooleanFlag(input.mockUpdates, env.mockUpdates);
@@ -4452,7 +4465,7 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
   ),
   signed: Flag.Boolean("signed").pipe(
     Flag.withDescription(
-      "Enable signing/notarization discovery; Windows uses Azure Trusted Signing (env: T3CODE_DESKTOP_SIGNED).",
+      "Signing is required on macOS; Windows optionally uses Azure Trusted Signing (env: T3CODE_DESKTOP_SIGNED).",
     ),
     Flag.optional,
   ),
