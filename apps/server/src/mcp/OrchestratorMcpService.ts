@@ -215,6 +215,7 @@ export interface OrchestratorMcpServiceShape {
   readonly taskStatus: (
     scope: McpInvocationScope,
     taskId: NodeId,
+    completeCoordination?: boolean,
   ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
   readonly cancelTask: (
     scope: McpInvocationScope,
@@ -2019,9 +2020,13 @@ const make = Effect.gen(function* () {
     waitTimedOut = false,
     acknowledgeTerminal = false,
     acknowledgementOperation = "task-status-acknowledge",
+    autoOutcome?: "work-request" | "coordination",
   ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
     yield* requireCapability(scope);
-    const task = (yield* loadTasks(scope.thread.threadId, [taskId])).find(
+    const parentRecords = yield* loadThreadRecords(scope.thread.threadId, ["subagents"], {
+      subagentIds: [taskId],
+    });
+    const task = parentRecords.subagents.find(
       (candidate) =>
         candidate.id === taskId &&
         candidate.origin === "app_owned" &&
@@ -2210,10 +2215,62 @@ const make = Effect.gen(function* () {
           : pendingTaskApproval(childControls, task.id, childRun),
       waitTimedOut,
     } satisfies OrchestratorMcpDelegateTaskResult;
+    let coordinationOutcome: OrchestratorMcpDelegateTaskResult["coordinationOutcome"];
+    if (
+      parentRecords.thread.agentSelection?.id === AHRENA_AUTO_ID &&
+      parentRecords.thread.autoState &&
+      childControls.thread.agentSelection &&
+      childControls.thread.agentSelection.id !== AHRENA_AUTO_ID
+    ) {
+      const autoParent = yield* loadCallerRecords(scope.thread.threadId, ["runs"]);
+      const observingRun = ThreadManagementService.latestActiveRun({
+        runs: autoParent.runs.filter(
+          (run) => run.providerInstanceId === scope.thread.providerInstanceId,
+        ),
+      });
+      if (observingRun) {
+        const observation = yield* threadManagement
+          .dispatch({
+            type: "auto.specialist.observe",
+            commandId: stableCommandId({
+              scope,
+              requestKey: yield* requestKey(undefined),
+              operation: "auto-specialist-observe",
+            }),
+            threadId: scope.thread.threadId,
+            runId: observingRun.id,
+            taskId,
+            ...(autoOutcome === "work-request" && !isTerminalTaskStatus(status)
+              ? { workBlocked: true as const }
+              : {}),
+            ...(autoOutcome === "coordination" ? { completeCoordination: true as const } : {}),
+          })
+          .pipe(Effect.mapError(threadManagementFailure));
+        const recorded = observation.storedEvents.find(
+          (item) => item.event.type === "run.auto-interaction-recorded",
+        );
+        if (
+          autoOutcome === "coordination" &&
+          recorded?.event.type === "run.auto-interaction-recorded" &&
+          recorded.event.payload.interaction.resolution
+        )
+          coordinationOutcome = {
+            kind: recorded.event.payload.interaction.resolution,
+            workAccepted: false,
+            taskId,
+          };
+      }
+    }
+    if (autoOutcome === "coordination" && coordinationOutcome === undefined)
+      return yield* failure(
+        "invalid_request",
+        "Coordination completion requires an active Auto run and a verified canonical task.",
+      );
+    const verified = { ...result, ...(coordinationOutcome ? { coordinationOutcome } : {}) };
     const response: OrchestratorMcpDelegateTaskResult =
       endsTaskWait(result) || task.completionDelivery?.state === "disposed"
-        ? result
-        : { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
+        ? verified
+        : { ...verified, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
     if (
       acknowledgeTerminal &&
       isTerminalTaskStatus(status) &&
@@ -3093,6 +3150,12 @@ const make = Effect.gen(function* () {
           : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
       if (input.target !== undefined && environmentId !== undefined) {
         const { parent } = yield* loadThreadCaller(callerScope, "delegate_task");
+        if (parent.thread.agentSelection && parent.thread.agentSelection.id !== AHRENA_AUTO_ID) {
+          return yield* failure(
+            "invalid_request",
+            "Canonical role delegation currently requires the local environment. Omit target.environmentId.",
+          );
+        }
         if (parent.thread.agentSelection?.id === AHRENA_AUTO_ID) {
           return yield* failure(
             "invalid_request",
@@ -3168,6 +3231,32 @@ const make = Effect.gen(function* () {
         parent.thread.interactionMode,
         input.interactionMode,
       );
+      if (parent.thread.agentSelection?.id === AHRENA_AUTO_ID && !isRetryOfAcceptedDelegation) {
+        const { subagents } = yield* loadThreadRecords(scope.thread.threadId, ["subagents"]);
+        const active = subagents.find(
+          (task) =>
+            task.origin === "app_owned" &&
+            task.childThreadId !== null &&
+            (task.status === "running" || task.status === "pending" || task.status === "waiting"),
+        );
+        if (active) {
+          // Read the actual blocker through the same status/receipt protocol as task_status.
+          // A refused new delegation must not make reporting that blocker fail validation too.
+          const status = yield* readTask(
+            scope,
+            active.id,
+            false,
+            false,
+            "auto-blocked-work",
+            "work-request",
+          );
+          if (!isTerminalTaskStatus(status.status))
+            return yield* failure(
+              "invalid_request",
+              `No new delegation was accepted. Existing specialist task ${status.taskId} in child ${status.childThreadId} is ${status.status}. Continue that task with t3_thread_send for related scope. For unrelated work, call task_status with completeCoordination:true to report a blocked outcome, state that the work has not started and wait for the current specialist; do not claim completion or retry delegate_task while it remains active.`,
+            );
+        }
+      }
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
       if (
         input.isolation === "worktree" &&
@@ -3256,6 +3345,7 @@ const make = Effect.gen(function* () {
               parentRunId: parentRun.id,
               parentNodeId,
               task: taskPrompt(input),
+              ...(input.lane ? { lane: input.lane } : {}),
               ...(input.agentSelection ? { agentSelection: input.agentSelection } : {}),
               ...(input.handoff ? { handoff: input.handoff } : {}),
               ...(title === undefined ? {} : { title }),
@@ -3312,10 +3402,19 @@ const make = Effect.gen(function* () {
         }),
       );
     }),
-    taskStatus: Effect.fn("OrchestratorMcpService.taskStatus")(function* (callerScope, taskId) {
-      const scope = yield* requireThreadScope(callerScope, "task_status");
-      return yield* readTask(scope, taskId, false, true);
-    }),
+    taskStatus: Effect.fn("OrchestratorMcpService.taskStatus")(
+      function* (callerScope, taskId, completeCoordination) {
+        const scope = yield* requireThreadScope(callerScope, "task_status");
+        return yield* readTask(
+          scope,
+          taskId,
+          false,
+          true,
+          "task-status-acknowledge",
+          completeCoordination ? "coordination" : undefined,
+        );
+      },
+    ),
     cancelTask: Effect.fn("OrchestratorMcpService.cancelTask")(function* (callerScope, input) {
       const scope = yield* requireThreadScope(callerScope, "task_cancel");
       const current = yield* readTask(scope, input.taskId);

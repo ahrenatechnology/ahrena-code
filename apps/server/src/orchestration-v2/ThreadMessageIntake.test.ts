@@ -1,3 +1,4 @@
+import { HandoffBuilder } from "./ExplicitHandoff.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFS from "node:fs";
@@ -255,5 +256,35 @@ it.effect("a queued /logout edit without provider management must keep an attach
     ]);
     expect(captured[1]).not.toHaveProperty("attachments");
     expect(captured[2]).not.toHaveProperty("attachments");
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect("only a direct builder message can enter the explicit handoff flow", () =>
+  Effect.gen(function* () {
+    for (const scenario of [
+      { builder: true, text: "faça um handoff", expected: "thread.metadata.update" },
+      { builder: false, text: "faça um handoff", expected: "message.dispatch" },
+      { builder: true, text: "não faça um handoff", expected: "message.dispatch" },
+      { builder: true, text: "> faça um handoff", expected: "message.dispatch" },
+    ]) {
+      const captured: OrchestrationV2ServerCommand[] = [];
+      yield* dispatchCommand({
+        type: "message.dispatch",
+        commandId: CommandId.make(`intake:${scenario.text}:${scenario.builder}`),
+        threadId: ThreadId.make("intake-handoff"),
+        messageId: MessageId.make("intake-message"),
+        text: scenario.text,
+        attachments: [],
+        context: { version: 1, records: [] },
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      }).pipe(
+        Effect.provide(layerFailingDispatch(captured)),
+        Effect.provideService(HandoffBuilder, scenario.builder ? "builder-session" : undefined),
+        Effect.result,
+      );
+      expect(captured[0]?.type).toBe(scenario.expected);
+    }
   }).pipe(Effect.provide(layerIntakeTest)),
 );

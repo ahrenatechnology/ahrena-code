@@ -1155,6 +1155,9 @@ function preserveRunRecordedFields(
   if (current === undefined) return next;
   return {
     ...next,
+    ...(current.autoSpecialistInteraction === undefined
+      ? {}
+      : { autoSpecialistInteraction: current.autoSpecialistInteraction }),
     ...(next.delegatedCompletion === undefined && current.delegatedCompletion !== undefined
       ? { delegatedCompletion: current.delegatedCompletion }
       : {}),
@@ -1283,6 +1286,15 @@ export function applyToProjection(
           ),
         ),
       });
+    case "run.auto-interaction-recorded":
+      return {
+        ...base,
+        runs: base.runs.map((run) =>
+          run.id === event.payload.runId
+            ? { ...run, autoSpecialistInteraction: event.payload.interaction }
+            : run,
+        ),
+      };
     case "run.background-work-cancelled":
       return {
         ...base,
@@ -1545,6 +1557,9 @@ const encodeThreadUpdatedAt = Schema.encodeEffect(
 const encodeRunPayload = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2RunJsonSchema));
 const encodeRestartCancelledBackgroundWork = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2RunJsonSchema.fields.restartCancelledBackgroundWork),
+);
+const encodeAutoInteraction = Schema.encodeEffect(
+  Schema.fromJsonString(OrchestrationV2RunJsonSchema.fields.autoSpecialistInteraction),
 );
 const encodeRunOutput = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2RunJsonSchema.fields.output),
@@ -2190,6 +2205,14 @@ export function threadShellFromProjection(
       ? {}
       : { workflowRun: projection.thread.workflowRun }),
     ...(projection.thread.handoff === undefined ? {} : { handoff: projection.thread.handoff }),
+    ...(projection.thread.explicitHandoff === undefined
+      ? {}
+      : { explicitHandoff: projection.thread.explicitHandoff }),
+    ...(projection.thread.continuationFrom === undefined
+      ? {}
+      : { continuationFrom: projection.thread.continuationFrom }),
+    ...(projection.thread.taskLane === undefined ? {} : { taskLane: projection.thread.taskLane }),
+
     latestRunId: latestRun?.id ?? null,
     latestRunRequestedAt: latestRun?.requestedAt ?? null,
     latestRunStartedAt: latestRun?.startedAt ?? null,
@@ -2529,6 +2552,14 @@ function shellFromState(input: {
       ? {}
       : { workflowRun: input.state.thread.workflowRun }),
     ...(input.state.thread.handoff === undefined ? {} : { handoff: input.state.thread.handoff }),
+    ...(input.state.thread.explicitHandoff === undefined
+      ? {}
+      : { explicitHandoff: input.state.thread.explicitHandoff }),
+    ...(input.state.thread.continuationFrom === undefined
+      ? {}
+      : { continuationFrom: input.state.thread.continuationFrom }),
+    ...(input.state.thread.taskLane === undefined ? {} : { taskLane: input.state.thread.taskLane }),
+
     latestRunId: input.state.latestRunId,
     latestRunRequestedAt: input.state.latestRunRequestedAt,
     latestRunStartedAt: input.state.latestRunStartedAt,
@@ -2683,6 +2714,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         )
         ELSE ${payload}
       END
+    `;
+    const keepRecordedAutoInteraction = (payload: Statement.Fragment) => sql`
+      CASE WHEN json_type(orchestration_v2_projection_runs.payload_json, '$.autoSpecialistInteraction') IS NOT NULL
+      THEN json_set(${payload}, '$.autoSpecialistInteraction', orchestration_v2_projection_runs.payload_json -> '$.autoSpecialistInteraction')
+      ELSE ${payload} END
     `;
     // Only a submission sets the output; a lifecycle write carries it as it was when read.
     const keepRecordedRunOutput = (payload: Statement.Fragment) => sql`
@@ -3000,7 +3036,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 payload_json = ${keepRecordedRunOutput(
                   keepRecordedRunField(
                     keepRecordedRunField(
-                      keepRecordedRunField(sql`excluded.payload_json`, "$.delegatedCompletion"),
+                      keepRecordedRunField(
+                        keepRecordedAutoInteraction(sql`excluded.payload_json`),
+                        "$.delegatedCompletion",
+                      ),
                       "$.restartCancelledBackgroundWork",
                     ),
                     "$.explicitQueue",
@@ -3023,6 +3062,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               )
               WHERE run_id = ${event.payload.runId} AND thread_id = ${event.threadId}
             `;
+              break;
+            }
+            case "run.auto-interaction-recorded": {
+              const interaction = yield* encodeAutoInteraction(event.payload.interaction);
+              yield* sql`UPDATE orchestration_v2_projection_runs
+                SET payload_json = json_set(payload_json, '$.autoSpecialistInteraction', json(${interaction}))
+                WHERE run_id = ${event.payload.runId} AND thread_id = ${event.threadId}`;
               break;
             }
             case "run.output-submitted": {
@@ -11212,6 +11258,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   settledOverride: thread.settledOverride,
                   settledAt: thread.settledAt,
                   ...(thread.handoff === undefined ? {} : { handoff: thread.handoff }),
+                  ...(thread.explicitHandoff === undefined
+                    ? {}
+                    : { explicitHandoff: thread.explicitHandoff }),
+                  ...(thread.continuationFrom === undefined
+                    ? {}
+                    : { continuationFrom: thread.continuationFrom }),
+                  ...(thread.taskLane === undefined ? {} : { taskLane: thread.taskLane }),
+
                   pullRequests: thread.pullRequests ?? [],
                 })),
                 Effect.tap((thread) =>

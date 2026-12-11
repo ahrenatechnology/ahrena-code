@@ -238,6 +238,9 @@ export interface EnvironmentThreadShell {
   readonly snoozedAt: string | null;
   readonly agentSelection?: import("@t3tools/contracts").FrameworkAgentSelection | null;
   readonly autoState?: import("@t3tools/contracts").FrameworkAutoState | null;
+  readonly explicitHandoff?: import("@t3tools/contracts").ExplicitThreadHandoff | null;
+  readonly continuationFrom?: ThreadId;
+  readonly taskLane?: import("@t3tools/contracts").DistinctTaskLane;
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecovery | null;
   readonly pinnedAt: string | null;
   readonly autoSettleDisabledAt?: string | null;
@@ -426,6 +429,9 @@ export function presentThreadShell(
     snoozedAt: nullableIso(thread.snoozedAt ?? null),
     agentSelection: thread.agentSelection ?? null,
     autoState: thread.autoState ?? null,
+    explicitHandoff: thread.explicitHandoff ?? null,
+    ...(thread.continuationFrom === undefined ? {} : { continuationFrom: thread.continuationFrom }),
+    ...(thread.taskLane === undefined ? {} : { taskLane: thread.taskLane }),
     limitRecovery: thread.limitRecovery ?? null,
     pinnedAt: nullableIso(thread.pinnedAt ?? null),
     autoSettleDisabledAt: nullableIso(thread.autoSettleDisabledAt ?? null),

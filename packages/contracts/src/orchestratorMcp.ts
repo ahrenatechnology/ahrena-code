@@ -38,6 +38,7 @@ import { secretRequestPageUrl } from "./secretRequest.ts";
 import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
 import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
 import {
+  DistinctTaskLane,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
@@ -172,6 +173,7 @@ export type OrchestratorMcpTerminalDelegatedTaskStatus =
   typeof OrchestratorMcpTerminalDelegatedTaskStatus.Type;
 
 export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
+  lane: Schema.optional(DistinctTaskLane),
   agentSelection: Schema.optional(FrameworkSpecialistSelection),
   handoff: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16000))),
   task: OrchestratorMcpPrompt,
@@ -220,6 +222,13 @@ const OrchestratorMcpExecutedModel = Schema.NullOr(Schema.String).annotate({
 });
 
 export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
+  coordinationOutcome: Schema.optional(
+    Schema.Struct({
+      kind: Schema.Literals(["coordination", "blocked"]),
+      workAccepted: Schema.Literal(false),
+      taskId: NodeId,
+    }),
+  ),
   taskId: NodeId,
   /** Null for a task that runs in a linked environment; see `remoteChild`. */
   childThreadId: Schema.NullOr(ThreadId),
@@ -264,6 +273,7 @@ export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTa
 
 export const OrchestratorMcpTaskStatusInput = Schema.Struct({
   taskId: NodeId,
+  completeCoordination: Schema.optional(Schema.Boolean),
 });
 export type OrchestratorMcpTaskStatusInput = typeof OrchestratorMcpTaskStatusInput.Type;
 

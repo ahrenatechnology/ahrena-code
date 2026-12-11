@@ -1,3 +1,4 @@
+import { openExplicitHandoffDialog } from "../state/explicitHandoff";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
@@ -39,6 +40,7 @@ import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orc
 import { readEnvironmentScope } from "../state/session";
 import {
   readEnvironmentServerConfigLoaded,
+  readEnvironmentSupportsExplicitHandoff,
   readEnvironmentSupportsAutoSettleOptOut,
   readThreadShell,
   useProjects,
@@ -159,6 +161,11 @@ export function useThreadActionMenu(input: {
         thread.lineage.relationshipToParent !== "subagent" &&
         threadCanStartHandoff(thread.handoff) &&
         readCanMoveThreadWorkspace(threadRef.environmentId),
+      canContinueNewChat:
+        readEnvironmentSupportsExplicitHandoff(threadRef.environmentId) &&
+        thread.lineage.relationshipToParent !== "subagent" &&
+        thread.explicitHandoff?.status !== "committed" &&
+        threadCanStartHandoff(thread.handoff),
       canContinueElsewhere:
         threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
@@ -282,6 +289,9 @@ export function useThreadActionMenu(input: {
           return;
         case "move-workspace":
           openThreadWorkspaceDialog(threadRef, "project");
+          return;
+        case "continue-new-chat":
+          openExplicitHandoffDialog(threadRef);
           return;
         case "continue-elsewhere":
           openThreadHandoffDialog(threadRef);

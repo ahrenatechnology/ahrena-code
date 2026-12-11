@@ -249,6 +249,10 @@ export interface FakeThread {
   /** The first is the thread's active provider thread. */
   readonly providerThreads?: ReadonlyArray<OrchestrationV2ProviderThread>;
   readonly issues?: OrchestrationV2ThreadShell["issues"];
+  readonly agentSelection?: OrchestrationV2ThreadShell["agentSelection"];
+  readonly autoState?: OrchestrationV2ThreadShell["autoState"];
+  readonly explicitHandoff?: OrchestrationV2ThreadShell["explicitHandoff"];
+  readonly continuationFrom?: ThreadId;
   readonly pullRequests?: OrchestrationV2ThreadShell["pullRequests"];
   /** Makes this a thread a linked environment's agent started, delegated from that thread. */
   readonly linkOrigin?: OrchestrationV2ThreadShell["linkOrigin"];
@@ -302,6 +306,10 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     worktreePath: null,
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
+    ...(thread.agentSelection === undefined ? {} : { agentSelection: thread.agentSelection }),
+    ...(thread.autoState === undefined ? {} : { autoState: thread.autoState }),
+    ...(thread.explicitHandoff === undefined ? {} : { explicitHandoff: thread.explicitHandoff }),
+    ...(thread.continuationFrom === undefined ? {} : { continuationFrom: thread.continuationFrom }),
     ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
     ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
     ...(thread.delegatedFrom === undefined ? {} : { delegatedFrom: thread.delegatedFrom }),
@@ -353,6 +361,8 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       title: shell.title,
       providerInstanceId: shell.providerInstanceId,
       modelSelection: shell.modelSelection,
+      ...(shell.agentSelection === undefined ? {} : { agentSelection: shell.agentSelection }),
+      ...(shell.autoState === undefined ? {} : { autoState: shell.autoState }),
       runtimeMode: shell.runtimeMode,
       interactionMode: shell.interactionMode,
       branch: shell.branch,

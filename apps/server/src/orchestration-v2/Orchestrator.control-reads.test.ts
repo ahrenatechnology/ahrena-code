@@ -3192,14 +3192,27 @@ it.effect(
       const replayed = yield* projections.getThreadProjection(parentThreadId);
       assert.lengthOf(replayed.subagents, 1);
       assert.equal(replayed.thread.autoState?.handoffs, 1);
-      assert.isTrue(
-        Exit.isFailure(
-          yield* Effect.exit(
-            orchestrator.dispatch({ ...request, commandId: CommandId.make("auto:overlap") }),
-          ),
-        ),
-      );
       const now = yield* DateTime.now;
+      for (const status of ["running", "pending", "waiting"] as const) {
+        yield* projections.apply({
+          id: EventId.make(`auto:active-${status}`),
+          type: "subagent.updated",
+          threadId: parentThreadId,
+          runId: run.id,
+          occurredAt: now,
+          payload: { ...task, status, updatedAt: now },
+        });
+        assert.isTrue(
+          Exit.isFailure(
+            yield* Effect.exit(
+              orchestrator.dispatch({
+                ...request,
+                commandId: CommandId.make(`auto:overlap-${status}`),
+              }),
+            ),
+          ),
+        );
+      }
       yield* projections.apply({
         id: EventId.make("auto:finished"),
         type: "subagent.updated",
@@ -3239,6 +3252,8 @@ it.effect(
       const second = yield* projections.getThreadProjection(parentThreadId);
       assert.equal(second.messages.length, first.messages.length);
       assert.equal(second.thread.autoState?.activeAgent.id, themis.id);
+      assert.deepEqual(second.thread.autoState?.coordinatorAgent, ATHENA_FRAMEWORK_AGENT);
+      assert.deepEqual(second.thread.agentSelection, DEFAULT_FRAMEWORK_AGENT);
       assert.equal(second.thread.autoState?.handoffs, 2);
       assert.isTrue(second.turnItems.some((item) => item.title?.includes("athena → themis")));
       const secondTask = second.subagents.find((item) => item.id !== task.id)!;
@@ -3266,6 +3281,522 @@ it.effect(
             }),
           ),
         ),
+      );
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["followup", "status", "result", "coordination", "blocked", "stopped"] as const)(
+  "Ahrena Auto records a durable $0 receipt without duplicating its specialist",
+  (kind) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make(`auto-receipt-${kind}`);
+      const now = yield* DateTime.now;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("receipt:create"),
+        threadId,
+        projectId: ProjectId.make("project:receipt"),
+        title: "Auto continuation",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        agentSelection: DEFAULT_FRAMEWORK_AGENT,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("receipt:first"),
+        threadId,
+        messageId: MessageId.make("receipt:first"),
+        text: "Investigate the API",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+      });
+      const first = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+      yield* orchestrator.dispatch({
+        type: "delegated_task.request",
+        commandId: CommandId.make("receipt:delegate"),
+        parentThreadId: threadId,
+        parentRunId: first.id,
+        parentNodeId: first.rootNodeId!,
+        task: "Investigate the API",
+        handoff: "Read only",
+        agentSelection: ATHENA_FRAMEWORK_AGENT,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      const task = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
+      yield* projections.apply({
+        id: EventId.make("receipt:finish-parent"),
+        type: "run.updated",
+        threadId,
+        occurredAt: now,
+        payload: { ...first, status: "completed", completedAt: now },
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("receipt:next"),
+        threadId,
+        messageId: MessageId.make("receipt:next"),
+        text: "Check the existing findings",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+      });
+      const run = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
+        (run) => run.id !== first.id,
+      )!;
+      if (kind === "followup") {
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("receipt:send"),
+          threadId: task.childThreadId!,
+          senderThreadId: threadId,
+          messageId: MessageId.make("receipt:send"),
+          text: "Include the API history",
+          attachments: [],
+          createdBy: "agent",
+          creationSource: "mcp",
+          dispatchMode: { type: "queue_after_active" },
+        });
+      } else {
+        if (kind === "result")
+          yield* projections.apply({
+            id: EventId.make("receipt:finish-child"),
+            type: "subagent.updated",
+            threadId,
+            occurredAt: now,
+            payload: { ...task, status: "completed", result: "API checked", completedAt: now },
+          });
+        if (kind === "blocked")
+          yield* orchestrator.dispatch({
+            type: "auto.specialist.observe",
+            commandId: CommandId.make("receipt:blocked"),
+            threadId,
+            runId: run.id,
+            taskId: task.id,
+            workBlocked: true,
+          });
+        if (kind === "stopped") {
+          yield* orchestrator.dispatch({
+            type: "thread.stop",
+            commandId: CommandId.make("receipt:stop"),
+            threadId,
+            stopDelegatedTasks: false,
+          });
+          assert.isTrue(
+            Exit.isFailure(
+              yield* Effect.exit(
+                orchestrator.dispatch({
+                  type: "auto.specialist.observe",
+                  commandId: CommandId.make("receipt:stopped-result"),
+                  threadId,
+                  runId: run.id,
+                  taskId: task.id,
+                  completeCoordination: true,
+                }),
+              ),
+            ),
+          );
+          return;
+        }
+        yield* orchestrator.dispatch({
+          type: "auto.specialist.observe",
+          commandId: CommandId.make("receipt:observe"),
+          threadId,
+          runId: run.id,
+          taskId: task.id,
+          ...(kind === "coordination" || kind === "blocked" ? { completeCoordination: true } : {}),
+        });
+      }
+      const saved = yield* projections.getThreadRecords(threadId, ["runs", "subagents"]);
+      assert.deepEqual(saved.runs.find((item) => item.id === run.id)?.autoSpecialistInteraction, {
+        taskId: task.id,
+        kind: kind === "coordination" || kind === "blocked" ? "status" : kind,
+        ...(kind === "coordination" ? { resolution: "coordination" } : {}),
+        ...(kind === "blocked" ? { resolution: "blocked", workPending: true } : {}),
+      });
+      assert.lengthOf(saved.subagents, 1);
+      assert.deepEqual(saved.thread.autoState?.activeAgent, ATHENA_FRAMEWORK_AGENT);
+      assert.equal(saved.thread.autoState?.handoffs, 1);
+      assert.equal(saved.thread.autoState?.sourceMessageId, first.userMessageId);
+      assert.isTrue(
+        Exit.isFailure(
+          yield* Effect.exit(
+            orchestrator.dispatch({
+              type: "auto.specialist.observe",
+              commandId: CommandId.make("receipt:unrelated"),
+              threadId,
+              runId: run.id,
+              taskId: NodeId.make("unrelated-task"),
+            }),
+          ),
+        ),
+      );
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  "recover",
+  "active-specialist",
+  "already-retried",
+  "restart-of-recovery",
+  "stopped",
+  "declined",
+  "other-failure",
+  "newer-request",
+  "manual",
+] as const)("Ahrena Auto recovery respects $0", (scenario) =>
+  Effect.gen(function* () {
+    const read = yield* Deferred.make<void>();
+    const layer = makeTestLayer((store) => ({
+      ...store,
+      getThreadRecords: (...args) =>
+        store
+          .getThreadRecords(...args)
+          .pipe(
+            Effect.tap(() =>
+              args[2]?.turnItemTypes?.includes("run_interrupt_request") &&
+              args[1].some((key) => key === "messages")
+                ? Deferred.succeed(read, undefined)
+                : Effect.void,
+            ),
+          ),
+    }));
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("auto-recovery");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("recovery:create"),
+        threadId,
+        projectId: ProjectId.make("project:recovery"),
+        title: "Auto recovery",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        agentSelection: scenario === "manual" ? ATHENA_FRAMEWORK_AGENT : DEFAULT_FRAMEWORK_AGENT,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      if (scenario === "active-specialist") {
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("recovery:earlier"),
+          threadId,
+          messageId: MessageId.make("recovery:earlier"),
+          text: "Investigate the API",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "start_immediately" },
+        });
+        const earlier = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+        yield* orchestrator.dispatch({
+          type: "delegated_task.request",
+          commandId: CommandId.make("recovery:delegate"),
+          parentThreadId: threadId,
+          parentRunId: earlier.id,
+          parentNodeId: earlier.rootNodeId!,
+          task: "Investigate the API",
+          handoff: "Read only",
+          agentSelection: ATHENA_FRAMEWORK_AGENT,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        yield* projections.apply({
+          id: EventId.make("recovery:earlier-finished"),
+          type: "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...earlier, status: "completed", completedAt: now },
+        });
+      }
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("recovery:start"),
+        threadId,
+        messageId: MessageId.make(
+          scenario === "already-retried"
+            ? "auto-delegation-recovery:earlier-run"
+            : "recovery:request",
+        ),
+        text: "Explain the existing findings",
+        attachments: [],
+        createdBy: scenario === "already-retried" ? "agent" : "user",
+        creationSource: scenario === "already-retried" ? "server" : "web",
+        dispatchMode: { type: "start_immediately" },
+      });
+      let run = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.at(-1)!;
+      if (scenario === "restart-of-recovery") {
+        const sourceId = RunId.make("recovery:source");
+        yield* projections.apply({
+          id: EventId.make("recovery:move-run"),
+          type: "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...run, ordinal: 2 },
+        });
+        yield* projections.apply({
+          id: EventId.make("recovery:source"),
+          type: "run.created",
+          threadId,
+          occurredAt: now,
+          payload: {
+            ...run,
+            id: sourceId,
+            userMessageId: MessageId.make("auto-delegation-recovery:before"),
+            status: "failed",
+            completedAt: now,
+          },
+        });
+        run = { ...run, ordinal: 2, restartContinuationOfRunId: sourceId };
+      }
+      if (scenario === "newer-request")
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("recovery:newer"),
+          threadId,
+          messageId: MessageId.make("recovery:newer"),
+          text: "Do this instead",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "queue_after_active" },
+        });
+      const base = {
+        id: TurnItemId.make("recovery:error"),
+        threadId,
+        runId: run.id,
+        nodeId: run.rootNodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 10,
+        status: "failed" as const,
+        title: "Provider error",
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+      };
+      const events: OrchestrationV2DomainEvent[] = [
+        {
+          id: EventId.make("recovery:error"),
+          type: "turn-item.updated",
+          threadId,
+          runId: run.id,
+          occurredAt: now,
+          payload: {
+            ...base,
+            type: "error",
+            failure: {
+              class: "validation_error",
+              code:
+                scenario === "other-failure"
+                  ? "provider_unavailable"
+                  : "ahrena_specialist_required",
+              message: "Specialist required",
+              retryable: false,
+            },
+          },
+        },
+      ];
+      if (scenario === "declined") {
+        const requestId = RuntimeRequestId.make("recovery:approval");
+        events.push({
+          id: EventId.make("recovery:approval-item"),
+          type: "turn-item.updated",
+          threadId,
+          runId: run.id,
+          occurredAt: now,
+          payload: {
+            ...base,
+            id: TurnItemId.make("recovery:approval"),
+            ordinal: 11,
+            type: "approval_request",
+            requestId,
+            requestKind: "command",
+          },
+        });
+        events.push({
+          id: EventId.make("recovery:approval"),
+          type: "runtime-request.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: requestId,
+            nodeId: run.rootNodeId!,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "command",
+            status: "resolved",
+            responseCapability: { type: "message" },
+            createdAt: now,
+            resolvedAt: now,
+            decision: "decline",
+          },
+        });
+      }
+      if (scenario === "stopped")
+        events.push({
+          id: EventId.make("recovery:stop"),
+          type: "turn-item.updated",
+          threadId,
+          runId: run.id,
+          occurredAt: now,
+          payload: {
+            ...base,
+            id: TurnItemId.make("recovery:stop"),
+            ordinal: 11,
+            type: "run_interrupt_request",
+            message: "User stopped",
+          },
+        });
+      events.push({
+        id: EventId.make("recovery:failed"),
+        type: "run.updated",
+        threadId,
+        runId: run.id,
+        occurredAt: now,
+        payload: { ...run, status: "failed", completedAt: now },
+      });
+      yield* sink.write({ events });
+      yield* Deferred.await(read);
+      // This dispatch takes the same thread lock after the recovery decision.
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("recovery:barrier"),
+        threadId,
+        title: "Checked recovery",
+      });
+      const saved = yield* projections.getThreadRecords(threadId, ["runs", "messages"]);
+      const recovered = saved.messages.filter(
+        (message) => message.id === `auto-delegation-recovery:${run.id}`,
+      );
+      assert.lengthOf(
+        recovered,
+        scenario === "recover" || scenario === "active-specialist" ? 1 : 0,
+      );
+      if (scenario === "recover" || scenario === "active-specialist") {
+        assert.include(recovered[0]!.text, "Explain the existing findings");
+        assert.equal(recovered[0]!.createdBy, "agent");
+        assert.equal(recovered[0]!.creationSource, "server");
+        assert.deepEqual(saved.runs.at(-1)?.modelSelection, modelSelection);
+        if (scenario === "active-specialist") {
+          const { subagents } = yield* projections.getThreadRecords(threadId, ["subagents"]);
+          assert.lengthOf(subagents, 1);
+          assert.include(recovered[0]!.text, subagents[0]!.id);
+          assert.include(recovered[0]!.text, "Unrelated work remains unstarted");
+          assert.include(recovered[0]!.text, "Only when no specialist remains active");
+        }
+      }
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect(
+  "same-agent delegation requires a distinct lane and prevents duplicate and recursive lanes",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const parentThreadId = ThreadId.make("same-agent-lane-parent");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("lane-create"),
+        threadId: parentThreadId,
+        projectId: ProjectId.make("lane-project"),
+        title: "Deliver feature",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        agentSelection: ATHENA_FRAMEWORK_AGENT,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("lane-start"),
+        threadId: parentThreadId,
+        messageId: MessageId.make("lane-user"),
+        text: "Implement the feature and plan independent follow-up work",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+      const run = parent.runs[0]!;
+      const request = {
+        type: "delegated_task.request" as const,
+        commandId: CommandId.make("lane-missing"),
+        parentThreadId,
+        parentRunId: run.id,
+        parentNodeId: run.rootNodeId!,
+        task: "Plan the follow-up",
+        modelSelection,
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+        createdBy: "agent" as const,
+        creationSource: "mcp" as const,
+      };
+      assert.equal(
+        (yield* orchestrator.dispatch(request).pipe(Effect.flip))._tag,
+        "OrchestratorDispatchError",
+      );
+      const lane = {
+        objective: "Plan follow-up migration",
+        reason: "Independent planning while the parent implements",
+        expectedOutcome: "Return migration plan and risks",
+      };
+      const accepted = { ...request, commandId: CommandId.make("lane-accepted"), lane };
+      yield* orchestrator.dispatch(accepted);
+      yield* orchestrator.dispatch(accepted);
+      const after = yield* orchestrator.getThreadProjection(parentThreadId);
+      assert.lengthOf(after.subagents, 1);
+      const childId = after.subagents[0]!.childThreadId!;
+      const child = yield* orchestrator.getThreadProjection(childId);
+      assert.deepEqual(child.thread.taskLane, lane);
+      assert.deepEqual(child.thread.agentSelection, ATHENA_FRAMEWORK_AGENT);
+      assert.equal(
+        (yield* orchestrator
+          .dispatch({ ...accepted, commandId: CommandId.make("lane-duplicate") })
+          .pipe(Effect.flip))._tag,
+        "OrchestratorDispatchError",
+      );
+      const childRun = child.runs[0]!;
+      assert.equal(
+        (yield* orchestrator
+          .dispatch({
+            ...accepted,
+            commandId: CommandId.make("lane-cycle"),
+            parentThreadId: childId,
+            parentRunId: childRun.id,
+            parentNodeId: childRun.rootNodeId!,
+          })
+          .pipe(Effect.flip))._tag,
+        "OrchestratorDispatchError",
       );
     }).pipe(Effect.provide(layerTest)),
 );
