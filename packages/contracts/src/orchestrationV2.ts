@@ -566,6 +566,7 @@ import { FrameworkAgentSelection, FrameworkSpecialistSelection } from "./framewo
 
 export const FrameworkAutoState = Schema.Struct({
   activeAgent: FrameworkSpecialistSelection,
+  coordinatorAgent: Schema.optional(FrameworkSpecialistSelection),
   sourceMessageId: MessageId,
   handoffs: NonNegativeInt,
 });

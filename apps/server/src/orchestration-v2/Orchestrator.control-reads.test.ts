@@ -3239,6 +3239,8 @@ it.effect(
       const second = yield* projections.getThreadProjection(parentThreadId);
       assert.equal(second.messages.length, first.messages.length);
       assert.equal(second.thread.autoState?.activeAgent.id, themis.id);
+      assert.deepEqual(second.thread.autoState?.coordinatorAgent, ATHENA_FRAMEWORK_AGENT);
+      assert.deepEqual(second.thread.agentSelection, DEFAULT_FRAMEWORK_AGENT);
       assert.equal(second.thread.autoState?.handoffs, 2);
       assert.isTrue(second.turnItems.some((item) => item.title?.includes("athena → themis")));
       const secondTask = second.subagents.find((item) => item.id !== task.id)!;

@@ -1,6 +1,12 @@
 import "../index.css";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { CommandId, ThreadId } from "@t3tools/contracts";
+import {
+  ATHENA_FRAMEWORK_AGENT,
+  DEFAULT_FRAMEWORK_AGENT,
+  FRAMEWORK_REVISION,
+  CommandId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
@@ -157,4 +163,40 @@ it("commits the reviewed intent and its fixed destination", async () => {
       }),
     ]),
   );
+});
+
+it("keeps Athena visible in the main chat while Daedalus executes a delegation", async () => {
+  const history = threadWithHistory("stable-coordinator", 2);
+  const thread = {
+    ...history,
+    agentSelection: DEFAULT_FRAMEWORK_AGENT,
+    autoState: {
+      coordinatorAgent: ATHENA_FRAMEWORK_AGENT,
+      activeAgent: {
+        id: "ahrena-engineering-frontend:daedalus" as const,
+        revision: FRAMEWORK_REVISION,
+      } as const,
+      sourceMessageId: history.runs[0]!.userMessageId,
+      handoffs: 2,
+    },
+  };
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    providers: [CODEX_PROVIDER],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect
+    .element(page.getByRole("button", { name: "Open agent shelf" }))
+    .toHaveTextContent("Auto· Athena");
+  await expect
+    .element(page.getByRole("button", { name: "Open agent shelf" }))
+    .not.toHaveTextContent("Daedalus");
 });

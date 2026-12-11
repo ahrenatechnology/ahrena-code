@@ -7904,6 +7904,8 @@
   ],
   "fda0450ccea561e4": "Isso apaga permanentemente o histórico de conversa dessas threads.",
   "2f1902bea5d4da3c": "Falha ao excluir as threads",
+  "acddde18cffaf642": "Mover para grupo",
+  "6e877b0f8c1cf78e": "Sem grupo",
   "d8110806b37e275e": "Não foi possível criar a thread",
   "d83ad0e030e11756": "Projeto criado",
   "34a59f5a86403a52": "Não foi possível transformar a thread em projeto",
@@ -7927,6 +7929,7 @@
   "90ed733a01d81862": ["Nenhuma thread ativa em ", ["project"]],
   "88ebc386a522f422": "Ainda não há threads nestes projetos",
   "cbe7b2d6bc34a814": ["Ainda não há threads em ", ["project"]],
+  "c52d5913d1c30061": "Nenhum chat corresponde a este status",
   "9d9449dceadb1b2c": [
     [
       "count",
@@ -8649,6 +8652,7 @@
   "a63790d180d14271": "Gerar título novamente",
   "9d28d58651b90271": "Marcar como não lida",
   "37217296b2d03faf": "Mover para projeto…",
+  "1ec1d0e5f1f3b568": "Continuar em novo chat…",
   "73b1134b02efda15": "Continuar em outra máquina…",
   "c3f232dde5df8094": "Mostrar todos os projetos",
   "67e4f470a455ad23": ["Filtrar por ", ["project"]],
@@ -9873,6 +9877,17 @@
   "2b36dc7c5be8ad4e": "Próxima mídia",
   "49e543f73bb88d18": "Reconecte-se a este ambiente e abra a mídia novamente.",
   "d6b607cda6d4b09c": "O ambiente retornou uma URL de mídia inválida.",
+  "da2990a251bd07f1": "Handoff pronto",
+  "86dee81f09bd950c": "Revisar handoff",
+  "5c43fa1d1117262f": "Esta tarefa continua em outro chat",
+  "f1039b24f31556bf": "Continuação de outro chat",
+  "bf99f74b3d5437e8": "Abrir chat vinculado",
+  "31240234dba0e137": "Reduzir contexto e continuar a mesma tarefa.",
+  "d267c8a0638aa8be": "Preparar handoff",
+  "2d8abf3b42a865d7": "Continuar esta tarefa em um novo chat, com um resumo e link para esta conversa.",
+  "d124cddd8c89cf24": "O resumo preserva decisões recentes, referências e trabalho pendente. A conversa original continua disponível.",
+  "5e910233a580031e": "Ficar neste chat",
+  "4f1b8f40d353f50d": "Continuar em novo chat",
   "3139a50f5db7a690": "Enviar este relatório para a equipe do Ahrena Code?",
   "87d0ae0723ba75d1": "Isto é tudo o que sai da sua máquina. Nada é enviado até você clicar em Enviar.",
   "bf19826f81484328": "Incluir a conversa",
@@ -17615,6 +17630,8 @@
   "eaa192350a5a77de": "Checkout rápido de worktree",
   "c883c4e2a030429c": "As máquinas selecionadas usam modos diferentes de feedback dos agentes.",
   "81db114dcfa23e26": "Feedback dos agentes",
+  "3fc634c8ac8ffaef": "Grupos de chats e abas de status",
+  "fb1a1ba200a9d0bb": "Organize chats entre repositórios. Desative para usar a sidebar original sem apagar seus grupos.",
   "daceff9537627bc9": [
     "Share a live thread with a guest who sends messages you approve. Needs Ahrena Code Connect: sign in and link this machine in",
     " ",
@@ -21550,6 +21567,24 @@
   "a294d1740aa48375": "Pressione o atalho…",
   "9648647691fbd9e4": "Alterar atalho",
   "5d79960ab601b701": "Escolher atalho",
+  "4b4347a583a51a97": "Precisa de você",
+  "0308bab3285da649": "Adiadas",
+  "8e4718c779c60cce": "Concluídas",
+  "77c0f975e83753fb": "Problemas",
+  "256148f1a73c1d67": "Status dos chats",
+  "7b79d961477d4e6b": "Atenção",
+  "e62bd54fd0c2647c": "Mais filtros de status",
+  "e383e5fef833243b": "Renomear grupo",
+  "c2cb29128044e0d2": "Novo grupo",
+  "7b98707c8c155288": "Os grupos organizam chats entre ambientes conectados. Repositórios, contas e histórico das conversas permanecem inalterados.",
+  "1d712cbfb1c36bc6": "Nome do grupo",
+  "54182e3ac0810b4a": "Grupos",
+  "420555db7725881f": "Chats fixados",
+  "64771e4da8a15f3c": "Novo chat no grupo",
+  "0221865211b9d262": "Opções do grupo",
+  "41a56c46e2dd681d": "Desafixar grupo",
+  "4da8560a17b4d404": "Fixar grupo",
+  "a84ad33dc6483e51": "Desagrupar chats",
   "fa1e61afd4f72f56": "Não foi possível abrir o diagnóstico",
   "e05f828b4ca93e88": "Abrindo...",
   "54221a3fb6d1cf4e": "Abrir diagnóstico",
@@ -21710,6 +21745,10 @@
   ],
   "4eee0e126aaba815": "Dispensar notificação de despertar",
   "2e39e8c8279662d7": "Despertar thread agora",
+  "cd23bfc604d8ef62": "Reabrir chat",
+  "ac6c0977de8b4c37": "Reabrir",
+  "6a80d673b6819ae7": "Retomar",
+  "c83302e59dd9c71f": "Concluir",
   "a8f30f631e2b010e": "Aguardando sincronização com o ambiente",
   "374dac09151d4578": "Pendente",
   "aca5896600bf173e": "Você está com outro branch em checkout no momento.",
@@ -21829,6 +21868,8 @@
       "v": "v"
     }
   ],
+  "ef9ebe846369d219": ["Agente coordenador: ", ["name"]],
+  "5b8e7604828ddd24": ["Auto · ", ["name"]],
   "bd552766bcbbe3b3": "App desktop",
   "d34613bf880c6c24": "Nada para atualizar",
   "9f1635a2f4fa4dad": [
@@ -23110,112 +23151,5 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
-  "acddde18cffaf642": "Mover para grupo",
-  "6e877b0f8c1cf78e": "Sem grupo",
-  "c52d5913d1c30061": "Nenhum chat corresponde a este status",
-  "3fc634c8ac8ffaef": "Grupos de chats e abas de status",
-  "fb1a1ba200a9d0bb": "Organize chats entre repositórios. Desative para usar a sidebar original sem apagar seus grupos.",
-  "4b4347a583a51a97": "Precisa de você",
-  "0308bab3285da649": "Adiadas",
-  "8e4718c779c60cce": "Concluídas",
-  "77c0f975e83753fb": "Problemas",
-  "256148f1a73c1d67": "Status dos chats",
-  "7b79d961477d4e6b": "Atenção",
-  "e62bd54fd0c2647c": "Mais filtros de status",
-  "e383e5fef833243b": "Renomear grupo",
-  "c2cb29128044e0d2": "Novo grupo",
-  "7b98707c8c155288": "Os grupos organizam chats entre ambientes conectados. Repositórios, contas e histórico das conversas permanecem inalterados.",
-  "1d712cbfb1c36bc6": "Nome do grupo",
-  "54182e3ac0810b4a": "Grupos",
-  "420555db7725881f": "Chats fixados",
-  "64771e4da8a15f3c": "Novo chat no grupo",
-  "0221865211b9d262": "Opções do grupo",
-  "41a56c46e2dd681d": "Desafixar grupo",
-  "4da8560a17b4d404": "Fixar grupo",
-  "a84ad33dc6483e51": "Desagrupar chats",
-  "c153f5c952ec25fd": [
-    [
-      "count"
-    ],
-    " máquinas precisam de atenção"
-  ],
-  "dbf65348c52b51c2": [
-    [
-      "count"
-    ],
-    " máquinas estão com pouca memória"
-  ],
-  "a7bebb258ce00a08": [
-    [
-      "count"
-    ],
-    " máquinas estão quase sem espaço em disco"
-  ],
-  "363c45212a7c270b": [
-    [
-      "count"
-    ],
-    " máquinas estão sobrecarregadas"
-  ],
-  "d931ea4a823c5243": "Máquina sobrecarregada",
-  "20de429f218cecde": [
-    [
-      "name"
-    ],
-    " está sobrecarregado"
-  ],
-  "cc68f10e6c5a1150": "Os agentes ficam esperando enquanto o sistema libera memória, então podem parar de responder. Parar o maior agente ajuda os demais.",
-  "86bfd4007360f1b2": "Os agentes falham quando o disco enche. Remova os worktrees de que você não precisa mais.",
-  "f92908dfc5218873": [
-    "Restam ",
-    [
-      "free"
-    ],
-    " onde o Ahrena Code guarda seus dados e worktrees. Os agentes falham quando ele enche. Remova os worktrees de que você não precisa mais."
-  ],
-  "79c1175191d93fb9": "O trabalho espera por uma CPU livre a maior parte do tempo, então agentes e builds ficam lentos.",
-  "a6932d527b6e3772": "O trabalho espera por leituras e gravações no disco a maior parte do tempo, então os agentes ficam lentos.",
-  "0470729a34dd357e": [
-    "Usando ",
-    [
-      "usage"
-    ],
-    " enquanto esta máquina está com pouca memória. Pará-lo ajuda os demais."
-  ],
-  "1b5ae1eb8c0df5a5": [
-    "Usando ",
-    [
-      "usage"
-    ],
-    " enquanto esta máquina está sobrecarregada. Pará-lo ajuda os demais."
-  ],
-  "cd23bfc604d8ef62": "Reabrir chat",
-  "ac6c0977de8b4c37": "Reabrir",
-  "6a80d673b6819ae7": "Retomar",
-  "c83302e59dd9c71f": "Concluir",
-  "ef9ebe846369d219": [
-    "Agente coordenador: ",
-    [
-      "name"
-    ]
-  ],
-  "5b8e7604828ddd24": [
-    "Auto · ",
-    [
-      "name"
-    ]
-  ],
-  "1ec1d0e5f1f3b568": "Continuar em novo chat…",
-  "da2990a251bd07f1": "Handoff pronto",
-  "86dee81f09bd950c": "Revisar handoff",
-  "5c43fa1d1117262f": "Esta tarefa continua em outro chat",
-  "f1039b24f31556bf": "Continuação de outro chat",
-  "bf99f74b3d5437e8": "Abrir chat vinculado",
-  "31240234dba0e137": "Reduzir contexto e continuar a mesma tarefa.",
-  "d267c8a0638aa8be": "Preparar handoff",
-  "2d8abf3b42a865d7": "Continuar esta tarefa em um novo chat, com um resumo e link para esta conversa.",
-  "d124cddd8c89cf24": "O resumo preserva decisões recentes, referências e trabalho pendente. A conversa original continua disponível.",
-  "5e910233a580031e": "Ficar neste chat",
-  "4f1b8f40d353f50d": "Continuar em novo chat"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
 }

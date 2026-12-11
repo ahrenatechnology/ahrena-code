@@ -7842,6 +7842,8 @@
   ],
   "fda0450ccea561e4": "Det här rensar konversationshistoriken för de här trådarna permanent.",
   "2f1902bea5d4da3c": "Det gick inte att ta bort trådarna",
+  "acddde18cffaf642": "Flytta till grupp",
+  "6e877b0f8c1cf78e": "Utan grupp",
   "d8110806b37e275e": "Kunde inte skapa tråd",
   "d83ad0e030e11756": "Projektet skapades",
   "34a59f5a86403a52": "Kunde inte göra om tråden till ett projekt",
@@ -7865,6 +7867,7 @@
   "90ed733a01d81862": ["Inga aktiva trådar i ", ["project"]],
   "88ebc386a522f422": "Inga trådar i de här projekten än",
   "cbe7b2d6bc34a814": ["Inga trådar i ", ["project"], " än"],
+  "c52d5913d1c30061": "Inga chattar matchar denna status",
   "9d9449dceadb1b2c": [
     [
       "count",
@@ -8567,6 +8570,7 @@
   "a63790d180d14271": "Generera om titel",
   "9d28d58651b90271": "Markera som oläst",
   "37217296b2d03faf": "Flytta till projekt…",
+  "1ec1d0e5f1f3b568": "Fortsätt i en ny chatt…",
   "73b1134b02efda15": "Fortsätt på en annan dator…",
   "c3f232dde5df8094": "Visa alla projekt",
   "67e4f470a455ad23": ["Filtrera efter ", ["project"]],
@@ -9789,6 +9793,17 @@
   "2b36dc7c5be8ad4e": "Nästa media",
   "49e543f73bb88d18": "Återanslut till den här miljön och öppna mediet igen.",
   "d6b607cda6d4b09c": "Miljön returnerade en ogiltig media-URL.",
+  "da2990a251bd07f1": "Överlämningen är klar",
+  "86dee81f09bd950c": "Granska överlämningen",
+  "5c43fa1d1117262f": "Den här uppgiften fortsätter i en annan chatt",
+  "f1039b24f31556bf": "Fortsättning från en annan chatt",
+  "bf99f74b3d5437e8": "Öppna länkad chatt",
+  "31240234dba0e137": "Minska kontexten och fortsätt samma uppgift.",
+  "d267c8a0638aa8be": "Förbered överlämning",
+  "2d8abf3b42a865d7": "Fortsätt den här uppgiften i en ny chatt med en sammanfattning och en länk till samtalet.",
+  "d124cddd8c89cf24": "Sammanfattningen bevarar senaste beslut, referenser och återstående arbete. Det ursprungliga samtalet finns kvar.",
+  "5e910233a580031e": "Stanna i den här chatten",
+  "4f1b8f40d353f50d": "Fortsätt i en ny chatt",
   "3139a50f5db7a690": "Skicka den här rapporten till Ahrena Code-teamet?",
   "87d0ae0723ba75d1": "Det här är allt som lämnar din dator. Inget skickas förrän du trycker på Skicka.",
   "bf19826f81484328": "Ta med konversationen",
@@ -17500,6 +17515,8 @@
   "eaa192350a5a77de": "Snabb utcheckning av worktree",
   "c883c4e2a030429c": "De valda datorerna använder olika lägen för återkoppling från agenter.",
   "81db114dcfa23e26": "Återkoppling från agenter",
+  "3fc634c8ac8ffaef": "Chattgrupper och statusflikar",
+  "fb1a1ba200a9d0bb": "Organisera chattar mellan kodarkiv. Stäng av för att använda det ursprungliga sidofältet utan att ta bort grupper.",
   "daceff9537627bc9": [
     "Share a live thread with a guest who sends messages you approve. Needs Ahrena Code Connect: sign in and link this machine in",
     " ",
@@ -21431,6 +21448,24 @@
   "a294d1740aa48375": "Tryck på kortkommando…",
   "9648647691fbd9e4": "Ändra kortkommando",
   "5d79960ab601b701": "Välj kortkommando",
+  "4b4347a583a51a97": "Behöver dig",
+  "0308bab3285da649": "Uppskjutna",
+  "8e4718c779c60cce": "Avslutade",
+  "77c0f975e83753fb": "Problem",
+  "256148f1a73c1d67": "Chattstatus",
+  "7b79d961477d4e6b": "Uppmärksamhet",
+  "e62bd54fd0c2647c": "Fler statusfilter",
+  "e383e5fef833243b": "Byt namn på grupp",
+  "c2cb29128044e0d2": "Ny grupp",
+  "7b98707c8c155288": "Grupper organiserar chattar mellan anslutna miljöer. Kodförråd, konton och konversationshistorik förblir oförändrade.",
+  "1d712cbfb1c36bc6": "Gruppnamn",
+  "54182e3ac0810b4a": "Grupper",
+  "420555db7725881f": "Fästa chattar",
+  "64771e4da8a15f3c": "Ny chatt i grupp",
+  "0221865211b9d262": "Gruppalternativ",
+  "41a56c46e2dd681d": "Lossa grupp",
+  "4da8560a17b4d404": "Fäst grupp",
+  "a84ad33dc6483e51": "Ta bort chattgruppering",
   "fa1e61afd4f72f56": "Could not open diagnostic chat",
   "e05f828b4ca93e88": "Opening...",
   "54221a3fb6d1cf4e": "Open diagnostic chat",
@@ -21591,6 +21626,10 @@
   ],
   "4eee0e126aaba815": "Stäng aviseringen Väckt",
   "2e39e8c8279662d7": "Väck tråden nu",
+  "cd23bfc604d8ef62": "Öppna chatten igen",
+  "ac6c0977de8b4c37": "Öppna igen",
+  "6a80d673b6819ae7": "Återuppta",
+  "c83302e59dd9c71f": "Avsluta",
   "a8f30f631e2b010e": "Väntar på synkronisering med sin miljö",
   "374dac09151d4578": "Väntar",
   "aca5896600bf173e": "Du har en annan gren utcheckad just nu.",
@@ -21710,6 +21749,8 @@
       "v": "v"
     }
   ],
+  "ef9ebe846369d219": ["Samordnande agent: ", ["name"]],
+  "5b8e7604828ddd24": ["Auto · ", ["name"]],
   "bd552766bcbbe3b3": "Skrivbordsapp",
   "d34613bf880c6c24": "Inget att uppdatera",
   "9f1635a2f4fa4dad": [
@@ -22956,111 +22997,5 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
-  "acddde18cffaf642": "Flytta till grupp",
-  "6e877b0f8c1cf78e": "Utan grupp",
-  "c52d5913d1c30061": "Inga chattar matchar denna status",
-  "3fc634c8ac8ffaef": "Chattgrupper och statusflikar",
-  "fb1a1ba200a9d0bb": "Organisera chattar mellan kodarkiv. Stäng av för att använda det ursprungliga sidofältet utan att ta bort grupper.",
-  "4b4347a583a51a97": "Behöver dig",
-  "0308bab3285da649": "Uppskjutna",
-  "8e4718c779c60cce": "Avslutade",
-  "77c0f975e83753fb": "Problem",
-  "256148f1a73c1d67": "Chattstatus",
-  "7b79d961477d4e6b": "Uppmärksamhet",
-  "e62bd54fd0c2647c": "Fler statusfilter",
-  "e383e5fef833243b": "Byt namn på grupp",
-  "c2cb29128044e0d2": "Ny grupp",
-  "7b98707c8c155288": "Grupper organiserar chattar mellan anslutna miljöer. Kodförråd, konton och konversationshistorik förblir oförändrade.",
-  "1d712cbfb1c36bc6": "Gruppnamn",
-  "54182e3ac0810b4a": "Grupper",
-  "420555db7725881f": "Fästa chattar",
-  "64771e4da8a15f3c": "Ny chatt i grupp",
-  "0221865211b9d262": "Gruppalternativ",
-  "41a56c46e2dd681d": "Lossa grupp",
-  "4da8560a17b4d404": "Fäst grupp",
-  "a84ad33dc6483e51": "Ta bort chattgruppering",
-  "c153f5c952ec25fd": [
-    [
-      "count"
-    ],
-    " datorer behöver uppmärksamhet"
-  ],
-  "dbf65348c52b51c2": [
-    [
-      "count"
-    ],
-    " datorer har ont om minne"
-  ],
-  "a7bebb258ce00a08": [
-    [
-      "count"
-    ],
-    " datorer har nästan slut på diskutrymme"
-  ],
-  "363c45212a7c270b": [
-    [
-      "count"
-    ],
-    " datorer är överbelastade"
-  ],
-  "d931ea4a823c5243": "Datorn är överbelastad",
-  "20de429f218cecde": [
-    [
-      "name"
-    ],
-    " är överbelastad"
-  ],
-  "cc68f10e6c5a1150": "Agenterna väntar hela tiden medan systemet frigör minne och kan sluta svara. Att stoppa den största agenten hjälper resten.",
-  "86bfd4007360f1b2": "Agenterna misslyckas när disken är full. Ta bort worktrees du inte längre behöver.",
-  "f92908dfc5218873": [
-    [
-      "free"
-    ],
-    " kvar där Ahrena Code sparar sina data och worktrees. Agenterna misslyckas när det är fullt. Ta bort worktrees du inte längre behöver."
-  ],
-  "79c1175191d93fb9": "Arbetet väntar på en ledig processor större delen av tiden, så agenter och byggen går långsamt.",
-  "a6932d527b6e3772": "Arbetet väntar på läsningar och skrivningar till disken större delen av tiden, så agenterna går långsamt.",
-  "0470729a34dd357e": [
-    "Använder ",
-    [
-      "usage"
-    ],
-    " medan den här datorn har ont om minne. Att stoppa agenten hjälper resten."
-  ],
-  "1b5ae1eb8c0df5a5": [
-    "Använder ",
-    [
-      "usage"
-    ],
-    " medan den här datorn är överbelastad. Att stoppa den hjälper resten."
-  ],
-  "cd23bfc604d8ef62": "Öppna chatten igen",
-  "ac6c0977de8b4c37": "Öppna igen",
-  "6a80d673b6819ae7": "Återuppta",
-  "c83302e59dd9c71f": "Avsluta",
-  "ef9ebe846369d219": [
-    "Samordnande agent: ",
-    [
-      "name"
-    ]
-  ],
-  "5b8e7604828ddd24": [
-    "Auto · ",
-    [
-      "name"
-    ]
-  ],
-  "1ec1d0e5f1f3b568": "Fortsätt i en ny chatt…",
-  "da2990a251bd07f1": "Överlämningen är klar",
-  "86dee81f09bd950c": "Granska överlämningen",
-  "5c43fa1d1117262f": "Den här uppgiften fortsätter i en annan chatt",
-  "f1039b24f31556bf": "Fortsättning från en annan chatt",
-  "bf99f74b3d5437e8": "Öppna länkad chatt",
-  "31240234dba0e137": "Minska kontexten och fortsätt samma uppgift.",
-  "d267c8a0638aa8be": "Förbered överlämning",
-  "2d8abf3b42a865d7": "Fortsätt den här uppgiften i en ny chatt med en sammanfattning och en länk till samtalet.",
-  "d124cddd8c89cf24": "Sammanfattningen bevarar senaste beslut, referenser och återstående arbete. Det ursprungliga samtalet finns kvar.",
-  "5e910233a580031e": "Stanna i den här chatten",
-  "4f1b8f40d353f50d": "Fortsätt i en ny chatt"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
 }

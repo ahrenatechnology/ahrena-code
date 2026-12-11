@@ -8676,6 +8676,8 @@
   ],
   "fda0450ccea561e4": "To trwale czyści historię konwersacji tych wątków.",
   "2f1902bea5d4da3c": "Nie udało się usunąć wątków",
+  "acddde18cffaf642": "Przenieś do grupy",
+  "6e877b0f8c1cf78e": "Bez grupy",
   "d8110806b37e275e": "Nie udało się utworzyć wątku",
   "d83ad0e030e11756": "Projekt utworzony",
   "34a59f5a86403a52": "Nie udało się przekształcić wątku w projekt",
@@ -8699,6 +8701,7 @@
   "90ed733a01d81862": ["Brak aktywnych wątków w ", ["project"]],
   "88ebc386a522f422": "Nie ma jeszcze wątków w tych projektach",
   "cbe7b2d6bc34a814": ["Nie ma jeszcze wątków w ", ["project"]],
+  "c52d5913d1c30061": "Brak czatów o tym stanie",
   "9d9449dceadb1b2c": [
     [
       "count",
@@ -9524,6 +9527,7 @@
   "a63790d180d14271": "Wygeneruj ponownie tytuł",
   "9d28d58651b90271": "Oznacz jako nieprzeczytane",
   "37217296b2d03faf": "Przenieś do projektu…",
+  "1ec1d0e5f1f3b568": "Kontynuuj w nowym czacie…",
   "73b1134b02efda15": "Kontynuuj na innym komputerze…",
   "c3f232dde5df8094": "Pokaż wszystkie projekty",
   "67e4f470a455ad23": ["Filtruj według ", ["project"]],
@@ -10810,6 +10814,17 @@
   "2b36dc7c5be8ad4e": "Następne multimedia",
   "49e543f73bb88d18": "Połącz ponownie z tym środowiskiem i otwórz multimedia ponownie.",
   "d6b607cda6d4b09c": "Środowisko zwróciło nieprawidłowy adres URL multimediów.",
+  "da2990a251bd07f1": "Przekazanie gotowe",
+  "86dee81f09bd950c": "Sprawdź przekazanie",
+  "5c43fa1d1117262f": "To zadanie jest kontynuowane w innym czacie",
+  "f1039b24f31556bf": "Kontynuacja innego czatu",
+  "bf99f74b3d5437e8": "Otwórz powiązany czat",
+  "31240234dba0e137": "Ogranicz kontekst i kontynuuj to samo zadanie.",
+  "d267c8a0638aa8be": "Przygotuj przekazanie",
+  "2d8abf3b42a865d7": "Kontynuuj to zadanie w nowym czacie z podsumowaniem i linkiem do tej rozmowy.",
+  "d124cddd8c89cf24": "Podsumowanie zachowuje ostatnie decyzje, odniesienia i niedokończoną pracę. Oryginalna rozmowa pozostaje dostępna.",
+  "5e910233a580031e": "Pozostań w tym czacie",
+  "4f1b8f40d353f50d": "Kontynuuj w nowym czacie",
   "3139a50f5db7a690": "Wysłać ten raport zespołowi Ahrena Code?",
   "87d0ae0723ba75d1": "To wszystko, co opuszcza Twój komputer. Nic nie zostanie wysłane, dopóki nie naciśniesz Wyślij.",
   "bf19826f81484328": "Dołącz rozmowę",
@@ -19009,6 +19024,8 @@
   "eaa192350a5a77de": "Szybki checkout worktree",
   "c883c4e2a030429c": "Wybrane komputery używają różnych trybów informacji zwrotnej agentów.",
   "81db114dcfa23e26": "Informacje zwrotne agentów",
+  "3fc634c8ac8ffaef": "Grupy czatów i karty stanu",
+  "fb1a1ba200a9d0bb": "Organizuj czaty między repozytoriami. Wyłącz, aby użyć oryginalnego paska bocznego bez usuwania grup.",
   "daceff9537627bc9": [
     "Share a live thread with a guest who sends messages you approve. Needs Ahrena Code Connect: sign in and link this machine in",
     " ",
@@ -23058,6 +23075,24 @@
   "a294d1740aa48375": "Naciśnij skrót…",
   "9648647691fbd9e4": "Zmień skrót",
   "5d79960ab601b701": "Wybierz skrót",
+  "4b4347a583a51a97": "Wymaga uwagi",
+  "0308bab3285da649": "Odłożone",
+  "8e4718c779c60cce": "Zakończone",
+  "77c0f975e83753fb": "Problemy",
+  "256148f1a73c1d67": "Stan czatów",
+  "7b79d961477d4e6b": "Uwaga",
+  "e62bd54fd0c2647c": "Więcej filtrów statusu",
+  "e383e5fef833243b": "Zmień nazwę grupy",
+  "c2cb29128044e0d2": "Nowa grupa",
+  "7b98707c8c155288": "Grupy organizują czaty w połączonych środowiskach. Repozytoria, konta i historia rozmów pozostają bez zmian.",
+  "1d712cbfb1c36bc6": "Nazwa grupy",
+  "54182e3ac0810b4a": "Grupy",
+  "420555db7725881f": "Przypięte czaty",
+  "64771e4da8a15f3c": "Nowy czat w grupie",
+  "0221865211b9d262": "Opcje grupy",
+  "41a56c46e2dd681d": "Odepnij grupę",
+  "4da8560a17b4d404": "Przypnij grupę",
+  "a84ad33dc6483e51": "Rozgrupuj czaty",
   "fa1e61afd4f72f56": "Could not open diagnostic chat",
   "e05f828b4ca93e88": "Opening...",
   "54221a3fb6d1cf4e": "Open diagnostic chat",
@@ -23228,6 +23263,10 @@
   ],
   "4eee0e126aaba815": "Ukryj powiadomienie o obudzeniu",
   "2e39e8c8279662d7": "Obudź wątek teraz",
+  "cd23bfc604d8ef62": "Otwórz czat ponownie",
+  "ac6c0977de8b4c37": "Otwórz ponownie",
+  "6a80d673b6819ae7": "Wznów",
+  "c83302e59dd9c71f": "Zakończ",
   "a8f30f631e2b010e": "Oczekiwanie na synchronizację ze swoim środowiskiem",
   "374dac09151d4578": "Oczekujące",
   "aca5896600bf173e": "Obecnie znajdujesz się na innej gałęzi.",
@@ -23361,6 +23400,8 @@
       "v": "v"
     }
   ],
+  "ef9ebe846369d219": ["Agent koordynujący: ", ["name"]],
+  "5b8e7604828ddd24": ["Auto · ", ["name"]],
   "bd552766bcbbe3b3": "Aplikacja desktopowa",
   "d34613bf880c6c24": "Nic do zaktualizowania",
   "9f1635a2f4fa4dad": [
@@ -24701,206 +24742,5 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
-  "acddde18cffaf642": "Przenieś do grupy",
-  "6e877b0f8c1cf78e": "Bez grupy",
-  "c52d5913d1c30061": "Brak czatów o tym stanie",
-  "3fc634c8ac8ffaef": "Grupy czatów i karty stanu",
-  "fb1a1ba200a9d0bb": "Organizuj czaty między repozytoriami. Wyłącz, aby użyć oryginalnego paska bocznego bez usuwania grup.",
-  "4b4347a583a51a97": "Wymaga uwagi",
-  "0308bab3285da649": "Odłożone",
-  "8e4718c779c60cce": "Zakończone",
-  "77c0f975e83753fb": "Problemy",
-  "256148f1a73c1d67": "Stan czatów",
-  "7b79d961477d4e6b": "Uwaga",
-  "e62bd54fd0c2647c": "Więcej filtrów statusu",
-  "e383e5fef833243b": "Zmień nazwę grupy",
-  "c2cb29128044e0d2": "Nowa grupa",
-  "7b98707c8c155288": "Grupy organizują czaty w połączonych środowiskach. Repozytoria, konta i historia rozmów pozostają bez zmian.",
-  "1d712cbfb1c36bc6": "Nazwa grupy",
-  "54182e3ac0810b4a": "Grupy",
-  "420555db7725881f": "Przypięte czaty",
-  "64771e4da8a15f3c": "Nowy czat w grupie",
-  "0221865211b9d262": "Opcje grupy",
-  "41a56c46e2dd681d": "Odepnij grupę",
-  "4da8560a17b4d404": "Przypnij grupę",
-  "a84ad33dc6483e51": "Rozgrupuj czaty",
-  "c153f5c952ec25fd": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [
-          [
-            "count"
-          ],
-          " maszyny wymagają uwagi"
-        ],
-        "many": [
-          [
-            "count"
-          ],
-          " maszyn wymaga uwagi"
-        ],
-        "one": [
-          [
-            "count"
-          ],
-          " maszyna wymaga uwagi"
-        ],
-        "other": [
-          [
-            "count"
-          ],
-          " maszyny wymagają uwagi"
-        ]
-      }
-    ]
-  ],
-  "dbf65348c52b51c2": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [
-          [
-            "count"
-          ],
-          " maszyny mają mało pamięci"
-        ],
-        "many": [
-          [
-            "count"
-          ],
-          " maszyn ma mało pamięci"
-        ],
-        "one": [
-          [
-            "count"
-          ],
-          " maszyna ma mało pamięci"
-        ],
-        "other": [
-          [
-            "count"
-          ],
-          " maszyny mają mało pamięci"
-        ]
-      }
-    ]
-  ],
-  "a7bebb258ce00a08": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Na ",
-          [
-            "count"
-          ],
-          " maszynie prawie brak miejsca na dysku"
-        ],
-        "other": [
-          "Na ",
-          [
-            "count"
-          ],
-          " maszynach prawie brak miejsca na dysku"
-        ]
-      }
-    ]
-  ],
-  "363c45212a7c270b": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [
-          [
-            "count"
-          ],
-          " maszyny są przeciążone"
-        ],
-        "many": [
-          [
-            "count"
-          ],
-          " maszyn jest przeciążonych"
-        ],
-        "one": [
-          [
-            "count"
-          ],
-          " maszyna jest przeciążona"
-        ],
-        "other": [
-          [
-            "count"
-          ],
-          " maszyny są przeciążone"
-        ]
-      }
-    ]
-  ],
-  "d931ea4a823c5243": "Maszyna przeciążona",
-  "20de429f218cecde": [
-    [
-      "name"
-    ],
-    " jest przeciążona"
-  ],
-  "cc68f10e6c5a1150": "Agenci ciągle czekają, aż system zwolni pamięć, więc mogą przestać odpowiadać. Zatrzymanie największego agenta pomoże pozostałym.",
-  "86bfd4007360f1b2": "Gdy dysk się zapełni, agenci przestaną działać. Usuń niepotrzebne worktree.",
-  "f92908dfc5218873": [
-    "Zostało ",
-    [
-      "free"
-    ],
-    " tam, gdzie Ahrena Code trzyma dane i worktree. Gdy miejsce się skończy, agenci przestaną działać. Usuń niepotrzebne worktree."
-  ],
-  "79c1175191d93fb9": "Praca przez większość czasu czeka na wolny procesor, więc agenci i kompilacje działają wolno.",
-  "a6932d527b6e3772": "Praca przez większość czasu czeka na odczyty i zapisy dysku, więc agenci działają wolno.",
-  "0470729a34dd357e": [
-    "Zajmuje ",
-    [
-      "usage"
-    ],
-    ", gdy tej maszynie brakuje pamięci. Zatrzymanie go pomoże pozostałym."
-  ],
-  "1b5ae1eb8c0df5a5": [
-    "Zajmuje ",
-    [
-      "usage"
-    ],
-    ", gdy ta maszyna jest przeciążona. Zatrzymanie go pomoże pozostałym."
-  ],
-  "cd23bfc604d8ef62": "Otwórz czat ponownie",
-  "ac6c0977de8b4c37": "Otwórz ponownie",
-  "6a80d673b6819ae7": "Wznów",
-  "c83302e59dd9c71f": "Zakończ",
-  "ef9ebe846369d219": [
-    "Agent koordynujący: ",
-    [
-      "name"
-    ]
-  ],
-  "5b8e7604828ddd24": [
-    "Auto · ",
-    [
-      "name"
-    ]
-  ],
-  "1ec1d0e5f1f3b568": "Kontynuuj w nowym czacie…",
-  "da2990a251bd07f1": "Przekazanie gotowe",
-  "86dee81f09bd950c": "Sprawdź przekazanie",
-  "5c43fa1d1117262f": "To zadanie jest kontynuowane w innym czacie",
-  "f1039b24f31556bf": "Kontynuacja innego czatu",
-  "bf99f74b3d5437e8": "Otwórz powiązany czat",
-  "31240234dba0e137": "Ogranicz kontekst i kontynuuj to samo zadanie.",
-  "d267c8a0638aa8be": "Przygotuj przekazanie",
-  "2d8abf3b42a865d7": "Kontynuuj to zadanie w nowym czacie z podsumowaniem i linkiem do tej rozmowy.",
-  "d124cddd8c89cf24": "Podsumowanie zachowuje ostatnie decyzje, odniesienia i niedokończoną pracę. Oryginalna rozmowa pozostaje dostępna.",
-  "5e910233a580031e": "Pozostań w tym czacie",
-  "4f1b8f40d353f50d": "Kontynuuj w nowym czacie"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
 }

@@ -7765,6 +7765,8 @@
   ],
   "fda0450ccea561e4": "This permanently clears conversation history for these threads.",
   "2f1902bea5d4da3c": "Failed to delete threads",
+  "acddde18cffaf642": "Move to group",
+  "6e877b0f8c1cf78e": "Ungrouped",
   "d8110806b37e275e": "Could not create thread",
   "d83ad0e030e11756": "Project created",
   "34a59f5a86403a52": "Could not turn thread into a project",
@@ -7788,6 +7790,7 @@
   "90ed733a01d81862": ["No active threads in ", ["project"]],
   "88ebc386a522f422": "No threads in these projects yet",
   "cbe7b2d6bc34a814": ["No threads in ", ["project"], " yet"],
+  "c52d5913d1c30061": "No threads match this status",
   "9d9449dceadb1b2c": [
     [
       "count",
@@ -8471,6 +8474,7 @@
   "a63790d180d14271": "Regenerate title",
   "9d28d58651b90271": "Mark unread",
   "37217296b2d03faf": "Move to project…",
+  "1ec1d0e5f1f3b568": "Continue in a new chat…",
   "73b1134b02efda15": "Continue on another machine…",
   "c3f232dde5df8094": "Show all projects",
   "67e4f470a455ad23": ["Filter by ", ["project"]],
@@ -9678,6 +9682,17 @@
   "2b36dc7c5be8ad4e": "Next media",
   "49e543f73bb88d18": "Reconnect to this environment and open the media again.",
   "d6b607cda6d4b09c": "The environment returned an invalid media URL.",
+  "da2990a251bd07f1": "Handoff ready",
+  "86dee81f09bd950c": "Review handoff",
+  "5c43fa1d1117262f": "This task continues in another chat",
+  "f1039b24f31556bf": "Continued from another chat",
+  "bf99f74b3d5437e8": "Open linked chat",
+  "31240234dba0e137": "Reduce context and continue the same task.",
+  "d267c8a0638aa8be": "Prepare handoff",
+  "2d8abf3b42a865d7": "Continue this task in a new chat, with a summary and a link to this conversation.",
+  "d124cddd8c89cf24": "The summary preserves recent decisions, references and unfinished work. Your original conversation stays available.",
+  "5e910233a580031e": "Stay in this chat",
+  "4f1b8f40d353f50d": "Continue in a new chat",
   "3139a50f5db7a690": "Send this report to the Ahrena Code team?",
   "87d0ae0723ba75d1": "This is everything that leaves your machine. Nothing is sent unless you press Send.",
   "bf19826f81484328": "Include the conversation",
@@ -17378,6 +17393,8 @@
   "eaa192350a5a77de": "Fast worktree checkout",
   "c883c4e2a030429c": "The selected machines use different agent feedback modes.",
   "81db114dcfa23e26": "Agent feedback",
+  "3fc634c8ac8ffaef": "Chat groups and status tabs",
+  "fb1a1ba200a9d0bb": "Organize chats across repositories. Turn off to use the original sidebar without deleting your groups.",
   "daceff9537627bc9": [
     "Share a live thread with a guest who sends messages you approve. Needs Ahrena Code Connect: sign in and link this machine in",
     " ",
@@ -21268,6 +21285,24 @@
   "a294d1740aa48375": "Press shortcut…",
   "9648647691fbd9e4": "Change shortcut",
   "5d79960ab601b701": "Choose shortcut",
+  "4b4347a583a51a97": "Needs you",
+  "0308bab3285da649": "Snoozed",
+  "8e4718c779c60cce": "Settled",
+  "77c0f975e83753fb": "Issues",
+  "256148f1a73c1d67": "Thread status",
+  "7b79d961477d4e6b": "Attention",
+  "e62bd54fd0c2647c": "More status filters",
+  "e383e5fef833243b": "Rename group",
+  "c2cb29128044e0d2": "New group",
+  "7b98707c8c155288": "Groups organize chats across connected environments. Repositories, accounts and conversation history stay unchanged.",
+  "1d712cbfb1c36bc6": "Group name",
+  "54182e3ac0810b4a": "Groups",
+  "420555db7725881f": "Pinned chats",
+  "64771e4da8a15f3c": "New chat in group",
+  "0221865211b9d262": "Group options",
+  "41a56c46e2dd681d": "Unpin group",
+  "4da8560a17b4d404": "Pin group",
+  "a84ad33dc6483e51": "Ungroup chats",
   "fa1e61afd4f72f56": "Could not open diagnostic chat",
   "e05f828b4ca93e88": "Opening...",
   "54221a3fb6d1cf4e": "Open diagnostic chat",
@@ -21428,6 +21463,10 @@
   ],
   "4eee0e126aaba815": "Dismiss Woke notification",
   "2e39e8c8279662d7": "Wake thread now",
+  "cd23bfc604d8ef62": "Unsettle thread",
+  "ac6c0977de8b4c37": "Unsettle",
+  "6a80d673b6819ae7": "Wake",
+  "c83302e59dd9c71f": "Settle",
   "a8f30f631e2b010e": "Waiting to sync with its environment",
   "374dac09151d4578": "Pending",
   "aca5896600bf173e": "You're currently checked out on another branch.",
@@ -21547,6 +21586,8 @@
       "v": "v"
     }
   ],
+  "ef9ebe846369d219": ["Coordinating agent: ", ["name"]],
+  "5b8e7604828ddd24": ["Auto · ", ["name"]],
   "bd552766bcbbe3b3": "Desktop app",
   "d34613bf880c6c24": "Nothing to update",
   "9f1635a2f4fa4dad": [
@@ -22809,111 +22850,5 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide",
-  "acddde18cffaf642": "Move to group",
-  "6e877b0f8c1cf78e": "Ungrouped",
-  "c52d5913d1c30061": "No threads match this status",
-  "3fc634c8ac8ffaef": "Chat groups and status tabs",
-  "fb1a1ba200a9d0bb": "Organize chats across repositories. Turn off to use the original sidebar without deleting your groups.",
-  "4b4347a583a51a97": "Needs you",
-  "0308bab3285da649": "Snoozed",
-  "8e4718c779c60cce": "Settled",
-  "77c0f975e83753fb": "Issues",
-  "256148f1a73c1d67": "Thread status",
-  "7b79d961477d4e6b": "Attention",
-  "e62bd54fd0c2647c": "More status filters",
-  "e383e5fef833243b": "Rename group",
-  "c2cb29128044e0d2": "New group",
-  "7b98707c8c155288": "Groups organize chats across connected environments. Repositories, accounts and conversation history stay unchanged.",
-  "1d712cbfb1c36bc6": "Group name",
-  "54182e3ac0810b4a": "Groups",
-  "420555db7725881f": "Pinned chats",
-  "64771e4da8a15f3c": "New chat in group",
-  "0221865211b9d262": "Group options",
-  "41a56c46e2dd681d": "Unpin group",
-  "4da8560a17b4d404": "Pin group",
-  "a84ad33dc6483e51": "Ungroup chats",
-  "c153f5c952ec25fd": [
-    [
-      "count"
-    ],
-    " machines need attention"
-  ],
-  "dbf65348c52b51c2": [
-    [
-      "count"
-    ],
-    " machines are low on memory"
-  ],
-  "a7bebb258ce00a08": [
-    [
-      "count"
-    ],
-    " machines are almost out of disk space"
-  ],
-  "363c45212a7c270b": [
-    [
-      "count"
-    ],
-    " machines are overloaded"
-  ],
-  "d931ea4a823c5243": "Machine overloaded",
-  "20de429f218cecde": [
-    [
-      "name"
-    ],
-    " is overloaded"
-  ],
-  "cc68f10e6c5a1150": "Agents keep waiting while the system frees up memory, so they may stop responding. Stopping the largest agent helps the rest.",
-  "86bfd4007360f1b2": "Agents fail once the disk is full. Remove worktrees you no longer need.",
-  "f92908dfc5218873": [
-    [
-      "free"
-    ],
-    " left where Ahrena Code keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
-  ],
-  "79c1175191d93fb9": "Work waits for a free CPU most of the time, so agents and builds run slowly.",
-  "a6932d527b6e3772": "Work waits on disk reads and writes most of the time, so agents run slowly.",
-  "0470729a34dd357e": [
-    "Using ",
-    [
-      "usage"
-    ],
-    " while this machine is low on memory. Stopping it helps the rest."
-  ],
-  "1b5ae1eb8c0df5a5": [
-    "Using ",
-    [
-      "usage"
-    ],
-    " while this machine is overloaded. Stopping it helps the rest."
-  ],
-  "cd23bfc604d8ef62": "Unsettle thread",
-  "ac6c0977de8b4c37": "Unsettle",
-  "6a80d673b6819ae7": "Wake",
-  "c83302e59dd9c71f": "Settle",
-  "ef9ebe846369d219": [
-    "Coordinating agent: ",
-    [
-      "name"
-    ]
-  ],
-  "5b8e7604828ddd24": [
-    "Auto · ",
-    [
-      "name"
-    ]
-  ],
-  "1ec1d0e5f1f3b568": "Continue in a new chat…",
-  "da2990a251bd07f1": "Handoff ready",
-  "86dee81f09bd950c": "Review handoff",
-  "5c43fa1d1117262f": "This task continues in another chat",
-  "f1039b24f31556bf": "Continued from another chat",
-  "bf99f74b3d5437e8": "Open linked chat",
-  "31240234dba0e137": "Reduce context and continue the same task.",
-  "d267c8a0638aa8be": "Prepare handoff",
-  "2d8abf3b42a865d7": "Continue this task in a new chat, with a summary and a link to this conversation.",
-  "d124cddd8c89cf24": "The summary preserves recent decisions, references and unfinished work. Your original conversation stays available.",
-  "5e910233a580031e": "Stay in this chat",
-  "4f1b8f40d353f50d": "Continue in a new chat"
+  "f105ebba00bd4f07": "Could not start a review guide"
 }

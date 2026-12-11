@@ -11078,7 +11078,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               "Ahrena Auto requires a canonical role and handoff, the same model/account, no running delegate, and at most eight handoffs per user request.",
           });
         }
+        let coordinatorAgent =
+          autoState?.coordinatorAgent ?? autoState?.activeAgent ?? command.agentSelection;
+        if (!autoState?.coordinatorAgent) {
+          // Recover the original interlocutor for chats created before the coordinator was stored.
+          for (const task of records.subagents.toSorted(
+            (a, b) =>
+              DateTime.toEpochMillis(a.startedAt ?? a.updatedAt) -
+              DateTime.toEpochMillis(b.startedAt ?? b.updatedAt),
+          )) {
+            if (task.origin !== "app_owned" || task.childThreadId === null) continue;
+            const child = yield* findThread(task.childThreadId);
+            if (child?.agentSelection && child.agentSelection.id !== AHRENA_AUTO_ID) {
+              coordinatorAgent = {
+                id: child.agentSelection.id,
+                revision: child.agentSelection.revision,
+              };
+              break;
+            }
+          }
+        }
         autoState = {
+          coordinatorAgent,
           activeAgent: command.agentSelection,
           sourceMessageId,
           handoffs: handoffs + 1,

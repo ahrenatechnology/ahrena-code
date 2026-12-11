@@ -7970,6 +7970,8 @@
   ],
   "fda0450ccea561e4": "Dadurch wird der Gesprächsverlauf dieser Threads dauerhaft gelöscht.",
   "2f1902bea5d4da3c": "Threads konnten nicht gelöscht werden",
+  "acddde18cffaf642": "In Gruppe verschieben",
+  "6e877b0f8c1cf78e": "Ohne Gruppe",
   "d8110806b37e275e": "Thread konnte nicht erstellt werden",
   "d83ad0e030e11756": "Projekt erstellt",
   "34a59f5a86403a52": "Thread konnte nicht in ein Projekt umgewandelt werden",
@@ -7993,6 +7995,7 @@
   "90ed733a01d81862": ["Keine aktiven Threads in ", ["project"]],
   "88ebc386a522f422": "Noch keine Threads in diesen Projekten",
   "cbe7b2d6bc34a814": ["Noch keine Threads in ", ["project"]],
+  "c52d5913d1c30061": "Keine Chats mit diesem Status",
   "9d9449dceadb1b2c": [
     [
       "count",
@@ -8680,6 +8683,7 @@
   "a63790d180d14271": "Titel neu erzeugen",
   "9d28d58651b90271": "Als ungelesen markieren",
   "37217296b2d03faf": "In ein Projekt verschieben…",
+  "1ec1d0e5f1f3b568": "In einem neuen Chat fortfahren…",
   "73b1134b02efda15": "Auf einem anderen Rechner fortsetzen…",
   "c3f232dde5df8094": "Alle Projekte anzeigen",
   "67e4f470a455ad23": ["Nach ", ["project"], " filtern"],
@@ -9932,6 +9936,17 @@
   "2b36dc7c5be8ad4e": "Nächstes Medium",
   "49e543f73bb88d18": "Verbinde dich erneut mit dieser Umgebung und öffne das Medium noch einmal.",
   "d6b607cda6d4b09c": "Die Umgebung hat eine ungültige Medien-URL zurückgegeben.",
+  "da2990a251bd07f1": "Übergabe bereit",
+  "86dee81f09bd950c": "Übergabe prüfen",
+  "5c43fa1d1117262f": "Diese Aufgabe wird in einem anderen Chat fortgesetzt",
+  "f1039b24f31556bf": "Fortsetzung eines anderen Chats",
+  "bf99f74b3d5437e8": "Verknüpften Chat öffnen",
+  "31240234dba0e137": "Kontext reduzieren und dieselbe Aufgabe fortsetzen.",
+  "d267c8a0638aa8be": "Übergabe vorbereiten",
+  "2d8abf3b42a865d7": "Diese Aufgabe in einem neuen Chat mit einer Zusammenfassung und einem Link zu diesem Gespräch fortsetzen.",
+  "d124cddd8c89cf24": "Die Zusammenfassung bewahrt aktuelle Entscheidungen, Referenzen und offene Arbeit. Das ursprüngliche Gespräch bleibt verfügbar.",
+  "5e910233a580031e": "In diesem Chat bleiben",
+  "4f1b8f40d353f50d": "In einem neuen Chat fortfahren",
   "3139a50f5db7a690": "Diesen Bericht an das Ahrena Code-Team senden?",
   "87d0ae0723ba75d1": "Das ist alles, was deinen Rechner verlässt. Erst wenn du auf Senden klickst, wird etwas gesendet.",
   "bf19826f81484328": "Unterhaltung mitsenden",
@@ -17668,6 +17683,8 @@
   "eaa192350a5a77de": "Schneller Worktree-Checkout",
   "c883c4e2a030429c": "Die ausgewählten Rechner verwenden unterschiedliche Modi für Agenten-Feedback.",
   "81db114dcfa23e26": "Agenten-Feedback",
+  "3fc634c8ac8ffaef": "Chatgruppen und Status-Tabs",
+  "fb1a1ba200a9d0bb": "Chats über Repositories hinweg organisieren. Deaktivieren, um die ursprüngliche Seitenleiste ohne Löschen der Gruppen zu nutzen.",
   "daceff9537627bc9": [
     "Share a live thread with a guest who sends messages you approve. Needs Ahrena Code Connect: sign in and link this machine in",
     " ",
@@ -21615,6 +21632,24 @@
   "a294d1740aa48375": "Tastenkürzel drücken…",
   "9648647691fbd9e4": "Tastenkürzel ändern",
   "5d79960ab601b701": "Tastenkürzel wählen",
+  "4b4347a583a51a97": "Benötigt dich",
+  "0308bab3285da649": "Zurückgestellt",
+  "8e4718c779c60cce": "Abgeschlossen",
+  "77c0f975e83753fb": "Probleme",
+  "256148f1a73c1d67": "Chatstatus",
+  "7b79d961477d4e6b": "Aufmerksamkeit",
+  "e62bd54fd0c2647c": "Weitere Statusfilter",
+  "e383e5fef833243b": "Gruppe umbenennen",
+  "c2cb29128044e0d2": "Neue Gruppe",
+  "7b98707c8c155288": "Gruppen organisieren Chats über verbundene Umgebungen hinweg. Repositorys, Konten und Gesprächsverläufe bleiben unverändert.",
+  "1d712cbfb1c36bc6": "Gruppenname",
+  "54182e3ac0810b4a": "Gruppen",
+  "420555db7725881f": "Angeheftete Chats",
+  "64771e4da8a15f3c": "Neuer Chat in Gruppe",
+  "0221865211b9d262": "Gruppenoptionen",
+  "41a56c46e2dd681d": "Gruppe lösen",
+  "4da8560a17b4d404": "Gruppe anheften",
+  "a84ad33dc6483e51": "Chats aus Gruppe lösen",
   "fa1e61afd4f72f56": "Could not open diagnostic chat",
   "e05f828b4ca93e88": "Opening...",
   "54221a3fb6d1cf4e": "Open diagnostic chat",
@@ -21775,6 +21810,10 @@
   ],
   "4eee0e126aaba815": "Aufgeweckt-Hinweis schließen",
   "2e39e8c8279662d7": "Thread jetzt aufwecken",
+  "cd23bfc604d8ef62": "Chat wieder öffnen",
+  "ac6c0977de8b4c37": "Wieder öffnen",
+  "6a80d673b6819ae7": "Reaktivieren",
+  "c83302e59dd9c71f": "Abschließen",
   "a8f30f631e2b010e": "Wartet auf die Synchronisierung mit seiner Umgebung",
   "374dac09151d4578": "Ausstehend",
   "aca5896600bf173e": "Du hast gerade einen anderen Branch ausgecheckt.",
@@ -21894,6 +21933,8 @@
       "v": "v"
     }
   ],
+  "ef9ebe846369d219": ["Koordinierender Agent: ", ["name"]],
+  "5b8e7604828ddd24": ["Auto · ", ["name"]],
   "bd552766bcbbe3b3": "Desktop-App",
   "d34613bf880c6c24": "Nichts zu aktualisieren",
   "9f1635a2f4fa4dad": [
@@ -23173,112 +23214,5 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
-  "acddde18cffaf642": "In Gruppe verschieben",
-  "6e877b0f8c1cf78e": "Ohne Gruppe",
-  "c52d5913d1c30061": "Keine Chats mit diesem Status",
-  "3fc634c8ac8ffaef": "Chatgruppen und Status-Tabs",
-  "fb1a1ba200a9d0bb": "Chats über Repositories hinweg organisieren. Deaktivieren, um die ursprüngliche Seitenleiste ohne Löschen der Gruppen zu nutzen.",
-  "4b4347a583a51a97": "Benötigt dich",
-  "0308bab3285da649": "Zurückgestellt",
-  "8e4718c779c60cce": "Abgeschlossen",
-  "77c0f975e83753fb": "Probleme",
-  "256148f1a73c1d67": "Chatstatus",
-  "7b79d961477d4e6b": "Aufmerksamkeit",
-  "e62bd54fd0c2647c": "Weitere Statusfilter",
-  "e383e5fef833243b": "Gruppe umbenennen",
-  "c2cb29128044e0d2": "Neue Gruppe",
-  "7b98707c8c155288": "Gruppen organisieren Chats über verbundene Umgebungen hinweg. Repositorys, Konten und Gesprächsverläufe bleiben unverändert.",
-  "1d712cbfb1c36bc6": "Gruppenname",
-  "54182e3ac0810b4a": "Gruppen",
-  "420555db7725881f": "Angeheftete Chats",
-  "64771e4da8a15f3c": "Neuer Chat in Gruppe",
-  "0221865211b9d262": "Gruppenoptionen",
-  "41a56c46e2dd681d": "Gruppe lösen",
-  "4da8560a17b4d404": "Gruppe anheften",
-  "a84ad33dc6483e51": "Chats aus Gruppe lösen",
-  "c153f5c952ec25fd": [
-    [
-      "count"
-    ],
-    " Rechner brauchen Aufmerksamkeit"
-  ],
-  "dbf65348c52b51c2": [
-    [
-      "count"
-    ],
-    " Rechner haben wenig Arbeitsspeicher"
-  ],
-  "a7bebb258ce00a08": [
-    [
-      "count"
-    ],
-    " Rechnern geht der Speicherplatz aus"
-  ],
-  "363c45212a7c270b": [
-    [
-      "count"
-    ],
-    " Rechner sind überlastet"
-  ],
-  "d931ea4a823c5243": "Rechner überlastet",
-  "20de429f218cecde": [
-    [
-      "name"
-    ],
-    " ist überlastet"
-  ],
-  "cc68f10e6c5a1150": "Agents warten immer wieder, während das System Arbeitsspeicher freigibt, und reagieren eventuell nicht mehr. Den größten Agent zu stoppen hilft den übrigen.",
-  "86bfd4007360f1b2": "Agents schlagen fehl, sobald die Festplatte voll ist. Entferne Worktrees, die du nicht mehr brauchst.",
-  "f92908dfc5218873": [
-    "Noch ",
-    [
-      "free"
-    ],
-    " frei, wo Ahrena Code seine Daten und Worktrees speichert. Agents schlagen fehl, sobald der Speicher voll ist. Entferne Worktrees, die du nicht mehr brauchst."
-  ],
-  "79c1175191d93fb9": "Die Arbeit wartet die meiste Zeit auf eine freie CPU, daher laufen Agents und Builds langsam.",
-  "a6932d527b6e3772": "Die Arbeit wartet die meiste Zeit auf Lese- und Schreibzugriffe der Festplatte, daher laufen Agents langsam.",
-  "0470729a34dd357e": [
-    "Belegt ",
-    [
-      "usage"
-    ],
-    ", während dieser Rechner wenig Arbeitsspeicher hat. Diesen Agenten zu stoppen hilft den übrigen."
-  ],
-  "1b5ae1eb8c0df5a5": [
-    "Belegt ",
-    [
-      "usage"
-    ],
-    ", während dieser Rechner überlastet ist. Ihn zu stoppen hilft den übrigen."
-  ],
-  "cd23bfc604d8ef62": "Chat wieder öffnen",
-  "ac6c0977de8b4c37": "Wieder öffnen",
-  "6a80d673b6819ae7": "Reaktivieren",
-  "c83302e59dd9c71f": "Abschließen",
-  "ef9ebe846369d219": [
-    "Koordinierender Agent: ",
-    [
-      "name"
-    ]
-  ],
-  "5b8e7604828ddd24": [
-    "Auto · ",
-    [
-      "name"
-    ]
-  ],
-  "1ec1d0e5f1f3b568": "In einem neuen Chat fortfahren…",
-  "da2990a251bd07f1": "Übergabe bereit",
-  "86dee81f09bd950c": "Übergabe prüfen",
-  "5c43fa1d1117262f": "Diese Aufgabe wird in einem anderen Chat fortgesetzt",
-  "f1039b24f31556bf": "Fortsetzung eines anderen Chats",
-  "bf99f74b3d5437e8": "Verknüpften Chat öffnen",
-  "31240234dba0e137": "Kontext reduzieren und dieselbe Aufgabe fortsetzen.",
-  "d267c8a0638aa8be": "Übergabe vorbereiten",
-  "2d8abf3b42a865d7": "Diese Aufgabe in einem neuen Chat mit einer Zusammenfassung und einem Link zu diesem Gespräch fortsetzen.",
-  "d124cddd8c89cf24": "Die Zusammenfassung bewahrt aktuelle Entscheidungen, Referenzen und offene Arbeit. Das ursprüngliche Gespräch bleibt verfügbar.",
-  "5e910233a580031e": "In diesem Chat bleiben",
-  "4f1b8f40d353f50d": "In einem neuen Chat fortfahren"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
 }
