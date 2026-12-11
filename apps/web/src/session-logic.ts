@@ -40,6 +40,8 @@ import type {
 import type { ThreadRunSummary, ThreadRuntimeSummary } from "@t3tools/client-runtime/state/shell";
 import { threadRuntimeHasInterruptibleRun } from "@t3tools/client-runtime/state/thread-execution";
 import {
+  autoRecoveryLabel,
+  presentAutoRecoveryItem,
   turnItemIsWithdrawnReply,
   turnItemIsWorkspacePreparation,
 } from "@t3tools/client-runtime/state/turn-item-presentation";
@@ -335,6 +337,11 @@ function providerErrorPresentation(
   item: Extract<OrchestrationV2TurnItem, { readonly type: "error" }>,
   resolve: MessageResolver = m,
 ): { readonly label: string; readonly detail: string } {
+  if (item.failure.code === "ahrena_specialist_required")
+    return {
+      label: resolve(msg("Auto coordination needs attention")),
+      detail: item.failure.message,
+    };
   if (item.retry === undefined) {
     return {
       label:
@@ -624,8 +631,9 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         : [],
     ),
   );
-  for (const row of input.visibleTurnItems) {
-    const { item } = row;
+  for (const storedRow of input.visibleTurnItems) {
+    const item = presentAutoRecoveryItem(storedRow.item);
+    const row = item === storedRow.item ? storedRow : { ...storedRow, item };
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
     if (item.type === "checkpoint") continue;
     if (turnItemIsWithdrawnReply(item)) continue;
@@ -652,7 +660,10 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
           id: item.id,
           createdAt,
           runId: item.runId,
-          label: item.summary,
+          label:
+            item.source.kind === "system"
+              ? autoRecoveryLabel(item.summary, input.resolve ?? m)
+              : item.summary,
           tone: "info",
           itemType: item.type,
           structuredPayload: item,

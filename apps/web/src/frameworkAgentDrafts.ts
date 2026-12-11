@@ -46,7 +46,16 @@ export function readDraftAgent(
 ): FrameworkAgentSelection | null {
   const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
   if (config?.frameworkCatalogRevision !== FRAMEWORK_REVISION) return null;
+  const settings = appAtomRegistry.get(serverEnvironment.settingsValueAtom(environmentId));
   const checked = (selection: FrameworkAgentSelection | null) => {
+    if (selection && settings?.frameworkAgentCatalogEnabled === false)
+      throw new Error(
+        "Enable the Ahrena agent catalog in this environment's Settings → Labs to use this draft.",
+      );
+    if (selection?.id === AHRENA_AUTO_ID && settings?.frameworkAutoEnabled === false)
+      throw new Error(
+        "Enable Ahrena Auto in this environment's Settings → Labs to use this draft.",
+      );
     if (selection?.id === AHRENA_AUTO_ID && config.frameworkAutoVersion !== 1)
       throw new Error("Update Ahrena Code on this environment to use Ahrena Auto.");
     return selection;
@@ -60,8 +69,9 @@ export function readDraftAgent(
   )?.frameworkAgentDefaults;
   if (defaults && Object.hasOwn(defaults, projectId))
     return defaults[projectId] == null ? null : checked(decodeAgentSelection(defaults[projectId]));
+  if (settings?.frameworkAgentCatalogEnabled === false) return null;
   return supportsFrameworkAgents(driver, config.frameworkUniversalVersion === 1)
-    ? config.frameworkAutoVersion === 1
+    ? config.frameworkAutoVersion === 1 && settings?.frameworkAutoEnabled !== false
       ? DEFAULT_FRAMEWORK_AGENT
       : ATHENA_FRAMEWORK_AGENT
     : null;

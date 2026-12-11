@@ -3498,3 +3498,26 @@ it.each(["hideAll", "hideSuccessful"] as const)(
     expect(legacyCollapsed.some((row) => row.type === "run-fold")).toBe(false);
   },
 );
+
+it.each([true, false])(
+  "keeps legacy recovery audit detail out of the user conversation (server: %s)",
+  (server) => {
+    const item = {
+      ...userMessage(),
+      messageId: MessageId.make("auto-delegation-recovery:failed-run"),
+      createdBy: "agent" as const,
+      creationSource: server ? ("server" as const) : ("web" as const),
+      text: "Internal recovery instructions and original request",
+    };
+    const feed = buildThreadFeed([projected(item, 0)]);
+    expect(feed.some((entry) => entry.type === "message")).toBe(!server);
+    if (server) {
+      const activity = feed.flatMap((entry) =>
+        entry.type === "activity-group" ? entry.activities : [],
+      )[0];
+      expect(activity?.summary).toBe("Auto recovery check");
+      expect(activity?.getFullDetail()).toContain(item.text);
+      expect(item.type).toBe("user_message");
+    }
+  },
+);

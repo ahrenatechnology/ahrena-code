@@ -3450,6 +3450,7 @@ it.effect.each(["followup", "status", "result", "coordination", "blocked", "stop
 it.effect.each([
   "recover",
   "active-specialist",
+  "completed-specialist",
   "already-retried",
   "restart-of-recovery",
   "stopped",
@@ -3460,19 +3461,24 @@ it.effect.each([
 ] as const)("Ahrena Auto recovery respects $0", (scenario) =>
   Effect.gen(function* () {
     const read = yield* Deferred.make<void>();
+    const settledRead = yield* Deferred.make<void>();
     const layer = makeTestLayer((store) => ({
       ...store,
       getThreadRecords: (...args) =>
-        store
-          .getThreadRecords(...args)
-          .pipe(
-            Effect.tap(() =>
-              args[2]?.turnItemTypes?.includes("run_interrupt_request") &&
-              args[1].some((key) => key === "messages")
-                ? Deferred.succeed(read, undefined)
-                : Effect.void,
-            ),
+        store.getThreadRecords(...args).pipe(
+          Effect.tap(() =>
+            args[2]?.turnItemTypes?.includes("notification") &&
+            args[1].some((key) => key === "messages")
+              ? Deferred.succeed(settledRead, undefined)
+              : Effect.void,
           ),
+          Effect.tap(() =>
+            args[2]?.turnItemTypes?.includes("run_interrupt_request") &&
+            args[1].some((key) => key === "messages")
+              ? Deferred.succeed(read, undefined)
+              : Effect.void,
+          ),
+        ),
     }));
     yield* Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -3495,7 +3501,7 @@ it.effect.each([
         createdBy: "user",
         creationSource: "web",
       });
-      if (scenario === "active-specialist") {
+      if (scenario === "active-specialist" || scenario === "completed-specialist") {
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           commandId: CommandId.make("recovery:earlier"),
@@ -3523,6 +3529,16 @@ it.effect.each([
           createdBy: "agent",
           creationSource: "mcp",
         });
+        if (scenario === "completed-specialist") {
+          const task = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
+          yield* projections.apply({
+            id: EventId.make("recovery:specialist-finished"),
+            type: "subagent.updated",
+            threadId,
+            occurredAt: now,
+            payload: { ...task, status: "completed", result: "API checked", completedAt: now },
+          });
+        }
         yield* projections.apply({
           id: EventId.make("recovery:earlier-finished"),
           type: "run.updated",
@@ -3689,19 +3705,116 @@ it.effect.each([
         threadId,
         title: "Checked recovery",
       });
-      const saved = yield* projections.getThreadRecords(threadId, ["runs", "messages"]);
+      const saved = yield* projections.getThreadRecords(threadId, [
+        "runs",
+        "messages",
+        "turnItems",
+      ]);
       const recovered = saved.messages.filter(
         (message) => message.id === `auto-delegation-recovery:${run.id}`,
       );
       assert.lengthOf(
         recovered,
-        scenario === "recover" || scenario === "active-specialist" ? 1 : 0,
+        scenario === "recover" ||
+          scenario === "active-specialist" ||
+          scenario === "completed-specialist"
+          ? 1
+          : 0,
       );
-      if (scenario === "recover" || scenario === "active-specialist") {
+      if (
+        scenario === "recover" ||
+        scenario === "active-specialist" ||
+        scenario === "completed-specialist"
+      ) {
         assert.include(recovered[0]!.text, "Explain the existing findings");
         assert.equal(recovered[0]!.createdBy, "agent");
         assert.equal(recovered[0]!.creationSource, "server");
+        assert.equal(recovered[0]!.notification?.source.kind, "system");
+        assert.equal(recovered[0]!.notification?.detail, recovered[0]!.text);
+        assert.isTrue(
+          saved.turnItems.some(
+            (item) => item.runId === recovered[0]!.runId && item.type === "notification",
+          ),
+        );
+        assert.isFalse(
+          saved.turnItems.some(
+            (item) => item.type === "user_message" && item.messageId === recovered[0]!.id,
+          ),
+        );
         assert.deepEqual(saved.runs.at(-1)?.modelSelection, modelSelection);
+        const recovery = saved.runs.at(-1)!;
+        const originalNotice = saved.turnItems.find(
+          (item) => item.runId === recovery.id && item.type === "notification",
+        )!;
+        if (originalNotice.type !== "notification")
+          throw new Error("Expected recovery notification");
+        yield* projections.apply({
+          id: EventId.make("recovery:other-notice"),
+          type: "turn-item.updated",
+          threadId,
+          runId: recovery.id,
+          occurredAt: now,
+          payload: {
+            ...originalNotice,
+            type: "notification",
+            id: TurnItemId.make("other-notice"),
+            source: { kind: "system" },
+            outcome: "updated",
+            summary: "Unrelated system notice",
+          },
+        });
+        if (scenario !== "recover") {
+          const task = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
+          yield* projections.apply({
+            id: EventId.make("recovery:accepted"),
+            type: "run.auto-interaction-recorded",
+            threadId,
+            runId: recovery.id,
+            occurredAt: now,
+            payload: {
+              runId: recovery.id,
+              interaction: {
+                taskId: task.id,
+                kind: scenario === "active-specialist" ? "followup" : "result",
+              },
+            },
+          });
+        }
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("recovery:finished"),
+              type: "run.updated",
+              threadId,
+              runId: recovery.id,
+              occurredAt: now,
+              payload: { ...recovery, status: "completed", completedAt: now },
+            },
+          ],
+        });
+        yield* Deferred.await(settledRead);
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("recovery:settle-barrier"),
+          threadId,
+          title: "Recovery settled",
+        });
+        const finished = yield* projections.getThreadRecords(threadId, ["turnItems"]);
+        const other = finished.turnItems.find((item) => item.id === "other-notice");
+        assert.equal(
+          other?.type === "notification" ? other.summary : undefined,
+          "Unrelated system notice",
+        );
+        const notice = finished.turnItems.find((item) => item.id === originalNotice.id);
+        assert.equal(
+          notice?.type === "notification" ? notice.summary : undefined,
+          scenario === "active-specialist"
+            ? "Auto recovery: request returned to specialist"
+            : scenario === "completed-specialist"
+              ? "Auto recovery: specialist result received"
+              : "Auto recovery: request still unresolved",
+        );
+
         if (scenario === "active-specialist") {
           const { subagents } = yield* projections.getThreadRecords(threadId, ["subagents"]);
           assert.lengthOf(subagents, 1);
@@ -3799,4 +3912,110 @@ it.effect(
         "OrchestratorDispatchError",
       );
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("cancels an obsolete Auto recovery before draining its queued turn", () =>
+  Effect.gen(function* () {
+    const checked = yield* Deferred.make<void>();
+    const layer = makeTestLayer((store) => ({
+      ...store,
+      getThreadRecords: (...args) =>
+        store
+          .getThreadRecords(...args)
+          .pipe(
+            Effect.tap(() =>
+              args[2]?.turnItemRunIds?.length === 2 &&
+              args[2]?.turnItemTypes?.includes("approval_request")
+                ? Deferred.succeed(checked, undefined)
+                : Effect.void,
+            ),
+          ),
+    }));
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("auto-stale-recovery");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("stale:create"),
+        threadId,
+        projectId: ProjectId.make("project:recovery"),
+        title: "Auto recovery",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        agentSelection: DEFAULT_FRAMEWORK_AGENT,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const send = (id: string) =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(id),
+          threadId,
+          messageId: MessageId.make(id),
+          text: "Check a fictional API",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "start_immediately" },
+        });
+      yield* send("stale:original");
+      const source = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+      yield* projections.apply({
+        id: EventId.make("stale:failed"),
+        type: "run.updated",
+        threadId,
+        occurredAt: now,
+        payload: { ...source, status: "failed", completedAt: now },
+      });
+      yield* send("stale:new-request");
+      const newer = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.at(-1)!;
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("stale:queue"),
+        threadId,
+        messageId: MessageId.make(`auto-delegation-recovery:${source.id}`),
+        text: "Recover original request",
+        attachments: [],
+        notification: {
+          source: { kind: "system" },
+          outcome: "updated",
+          summary: "Auto recovery check",
+        },
+        createdBy: "agent",
+        creationSource: "server",
+        dispatchMode: { type: "queue_after_active" },
+      });
+      const recovery = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.at(-1)!;
+      assert.equal(recovery.status, "queued");
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("stale:newer-done"),
+            type: "run.updated",
+            threadId,
+            occurredAt: now,
+            payload: { ...newer, status: "completed", completedAt: now },
+          },
+        ],
+      });
+      yield* Deferred.await(checked);
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("stale:barrier"),
+        threadId,
+        title: "Checked obsolete recovery",
+      });
+      const saved = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
+        (run) => run.id === recovery.id,
+      )!;
+      assert.equal(saved.status, "cancelled");
+      assert.isNull(saved.startedAt);
+    }).pipe(Effect.provide(layer));
+  }),
 );
