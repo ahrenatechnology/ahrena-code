@@ -1,3 +1,8 @@
+import {
+  autoInteractionAllowsCompletion,
+  AUTO_COORDINATION_ACTION_TYPES,
+  isAutoSpecialistAction,
+} from "../ahrena/autoOutcome.ts";
 import { HandoffBuilder, handoffSummary } from "./ExplicitHandoff.ts";
 import {
   FRAMEWORK_AGENTS,
@@ -11068,7 +11073,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           !command.agentSelection ||
           !command.handoff ||
           !modelSelectionsEqual(command.modelSelection, parentRun.modelSelection) ||
-          records.subagents.some((task) => task.status === "running") ||
+          records.subagents.some(
+            (task) =>
+              task.status === "running" || task.status === "pending" || task.status === "waiting",
+          ) ||
           handoffs >= AHRENA_AUTO_MAX_HANDOFFS
         ) {
           return yield* new OrchestratorDispatchError({
@@ -11227,6 +11235,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       };
       const emitEvent = emit(events, command);
       if (auto) {
+        yield* emitEvent({
+          type: "run.auto-interaction-recorded",
+          threadId: command.parentThreadId,
+          runId: parentRun.id,
+          occurredAt: now,
+          payload: { runId: parentRun.id, interaction: { taskId: taskNodeId, kind: "handoff" } },
+        });
         yield* emitEvent({
           type: "thread.metadata-updated",
           threadId: command.parentThreadId,
@@ -11441,11 +11456,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             events,
             command,
           )({
-            type: "run.updated",
+            type: "run.auto-interaction-recorded",
             threadId: parent.thread.id,
             runId: owner.id,
             occurredAt: message.createdAt,
-            payload: { ...owner, autoSpecialistInteraction: { taskId: task.id, kind: "followup" } },
+            payload: { runId: owner.id, interaction: { taskId: task.id, kind: "followup" } },
           });
           yield* emit(
             events,
@@ -18296,23 +18311,62 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause:
               "Auto observations require an active parent run and its canonical specialist task.",
           });
+        if (yield* stopReachedRun(command, command.threadId, run.id))
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "A stopped Auto run takes no coordination result.",
+          });
+        if (command.completeCoordination === true) {
+          const actions = yield* projectionStore
+            .getThreadRecords(command.threadId, ["turnItems"], {
+              turnItemRunIds: [run.id],
+              turnItemTypes: [...AUTO_COORDINATION_ACTION_TYPES],
+            })
+            .pipe(mapDispatchError(command));
+          if (actions.turnItems.some(isAutoSpecialistAction))
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause:
+                "Specialist actions cannot be completed as coordination. Delegate the work instead.",
+            });
+        }
+        const previous = run.autoSpecialistInteraction;
+        const workPending = command.workBlocked === true || previous?.workPending === true;
+        const resolution =
+          command.completeCoordination === true
+            ? workPending
+              ? ("blocked" as const)
+              : ("coordination" as const)
+            : command.workBlocked === true
+              ? undefined
+              : previous?.taskId === task.id
+                ? previous.resolution
+                : undefined;
         yield* emit(
           events,
           command,
         )({
-          type: "run.updated",
+          type: "run.auto-interaction-recorded",
           threadId: command.threadId,
           runId: run.id,
           occurredAt: yield* DateTime.now,
           payload: {
-            ...run,
-            autoSpecialistInteraction:
-              run.autoSpecialistInteraction?.kind === "followup"
-                ? run.autoSpecialistInteraction
-                : {
-                    taskId: task.id,
-                    kind: task.status === "completed" && task.result !== null ? "result" : "status",
-                  },
+            runId: run.id,
+            interaction: {
+              taskId: task.id,
+              kind: workPending
+                ? "status"
+                : previous?.taskId === task.id &&
+                    (previous.kind === "followup" || previous.kind === "handoff")
+                  ? previous.kind
+                  : task.status === "completed" && task.result !== null
+                    ? "result"
+                    : "status",
+              ...(workPending ? { workPending: true } : {}),
+              ...(resolution === undefined ? {} : { resolution }),
+            },
           },
         });
         break;
@@ -19014,7 +19068,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   ) {
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
-      ["runs", "messages", "turnItems"],
+      ["runs", "messages", "turnItems", "subagents"],
       {
         messageIds: [run.userMessageId],
         turnItemRunIds: [run.id],
@@ -19035,9 +19089,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) ||
       message === undefined ||
       message.delegatedCompletion !== undefined ||
-      projection.thread.autoState?.sourceMessageId === run.userMessageId ||
-      projection.runs.find((candidate) => candidate.id === run.id)?.autoSpecialistInteraction !==
-        undefined ||
+      (projection.thread.autoState?.sourceMessageId === run.userMessageId &&
+        projection.runs.find((candidate) => candidate.id === run.id)?.autoSpecialistInteraction
+          ?.workPending !== true) ||
+      autoInteractionAllowsCompletion(
+        projection.runs.find((candidate) => candidate.id === run.id)?.autoSpecialistInteraction,
+      ) ||
       (message.creationSource === "server" && message.id.startsWith("auto-delegation-recovery:"))
     )
       return;
@@ -19062,13 +19119,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       )
         return;
     }
+    const activeTasks = projection.subagents.filter(
+      (task) =>
+        task.origin === "app_owned" &&
+        task.childThreadId !== null &&
+        (task.status === "running" || task.status === "pending" || task.status === "waiting"),
+    );
+    const activeContext =
+      activeTasks.length === 0
+        ? ""
+        : `The runtime has existing active tasks: ${activeTasks.map((task) => `${task.id} (child ${task.childThreadId}, ${task.status})`).join(", ")}. Read task_status first. For coordination or a blocker, call task_status with completeCoordination:true and report only its verified coordinationOutcome; do not start another delegation. For related work, send the request to that child. Unrelated work remains unstarted until the active task settles. Do not claim that it was delegated or completed.\n\n`;
     // A durable message and command ID bound recovery to one attempt, including after replay.
     yield* dispatchWithReceiptEffect({
       type: "message.dispatch",
       commandId: CommandId.make(`command:auto-delegation-recovery:${run.id}`),
       threadId,
       messageId: MessageId.make(`auto-delegation-recovery:${run.id}`),
-      text: `The previous Auto turn did not record an accepted specialist handoff for the request below. Recover this request once, preserving its scope and permissions. Check existing delegated tasks first. If its specialist is still working, send the clarification to that child with t3_thread_send instead of creating a duplicate. If a completed specialist result answers the request, read it with task_status or t3_thread_read. Otherwise delegate the request to a canonical specialist with delegate_task and handoff. Do not answer the specialist question yourself or claim acceptance before a successful tool result. Respect Stop, denied permissions and blockers; do not retry a refused action. This is the only automatic recovery attempt.
+      text: `${activeContext}The previous Auto turn did not record an accepted specialist handoff for the request below. Recover this request once, preserving its scope and permissions. Check existing delegated tasks first. If its specialist is still working, send the clarification to that child with t3_thread_send instead of creating a duplicate. If a completed specialist result answers the request, read it with task_status or t3_thread_read. Only when no specialist remains active, delegate the request to a canonical specialist with delegate_task and handoff. Do not answer the specialist question yourself or claim acceptance before a successful tool result. Respect Stop, denied permissions and blockers; do not retry a refused action. This is the only automatic recovery attempt.
 
 Original request:
 ${message.text}`,

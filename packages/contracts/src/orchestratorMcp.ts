@@ -222,6 +222,13 @@ const OrchestratorMcpExecutedModel = Schema.NullOr(Schema.String).annotate({
 });
 
 export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
+  coordinationOutcome: Schema.optional(
+    Schema.Struct({
+      kind: Schema.Literals(["coordination", "blocked"]),
+      workAccepted: Schema.Literal(false),
+      taskId: NodeId,
+    }),
+  ),
   taskId: NodeId,
   /** Null for a task that runs in a linked environment; see `remoteChild`. */
   childThreadId: Schema.NullOr(ThreadId),
@@ -266,6 +273,7 @@ export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTa
 
 export const OrchestratorMcpTaskStatusInput = Schema.Struct({
   taskId: NodeId,
+  completeCoordination: Schema.optional(Schema.Boolean),
 });
 export type OrchestratorMcpTaskStatusInput = typeof OrchestratorMcpTaskStatusInput.Type;
 

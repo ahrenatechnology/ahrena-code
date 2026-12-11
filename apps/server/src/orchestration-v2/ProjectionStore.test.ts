@@ -3733,7 +3733,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     "worktree path and title lookups skip deleted threads, and can include archived ones",
     () => threadWorktreePathsIncludeArchivedOnRequest,
   );
-  it.effect("keeps a run's explicit queue marker through a run.updated that omits it", () =>
+  it.effect("keeps queue and specialist receipts through a stale lifecycle update", () =>
     Effect.gen(function* () {
       const store = yield* ProjectionStore.ProjectionStoreV2;
       const threadId = yield* addRolledBackRecoveryCandidate("explicit-queue-stale-update");
@@ -3749,11 +3749,33 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           occurredAt: now,
           payload,
         });
-      yield* update("marked", { ...run, explicitQueue: true });
+      const interaction = { taskId: NodeId.make("accepted-specialist"), kind: "followup" as const };
+      yield* update("marked", {
+        ...run,
+        explicitQueue: true,
+        autoSpecialistInteraction: interaction,
+      });
       yield* update("completed", { ...run, status: "completed", completedAt: now });
       const updated = (yield* store.getThreadProjection(threadId)).runs[0];
       assert.equal(updated?.status, "completed");
       assert.equal(updated?.explicitQueue, true);
+      assert.deepEqual(updated?.autoSpecialistInteraction, interaction);
+      const blocked = {
+        taskId: interaction.taskId,
+        kind: "status" as const,
+        workPending: true as const,
+        resolution: "blocked" as const,
+      };
+      yield* store.apply({
+        id: EventId.make("receipt:blocked"),
+        type: "run.auto-interaction-recorded",
+        threadId,
+        occurredAt: now,
+        payload: { runId: run.id, interaction: blocked },
+      });
+      yield* update("stale-receipt", { ...run, autoSpecialistInteraction: interaction });
+      const retained = (yield* store.getThreadProjection(threadId)).runs[0];
+      assert.deepEqual(retained?.autoSpecialistInteraction, blocked);
     }),
   );
   it.effect("records restart-cancelled work without regressing a run that completed since", () =>
