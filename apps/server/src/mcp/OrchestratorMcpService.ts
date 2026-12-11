@@ -3123,6 +3123,12 @@ const make = Effect.gen(function* () {
           : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
       if (input.target !== undefined && environmentId !== undefined) {
         const { parent } = yield* loadThreadCaller(callerScope, "delegate_task");
+        if (parent.thread.agentSelection && parent.thread.agentSelection.id !== AHRENA_AUTO_ID) {
+          return yield* failure(
+            "invalid_request",
+            "Canonical role delegation currently requires the local environment. Omit target.environmentId.",
+          );
+        }
         if (parent.thread.agentSelection?.id === AHRENA_AUTO_ID) {
           return yield* failure(
             "invalid_request",
@@ -3286,6 +3292,7 @@ const make = Effect.gen(function* () {
               parentRunId: parentRun.id,
               parentNodeId,
               task: taskPrompt(input),
+              ...(input.lane ? { lane: input.lane } : {}),
               ...(input.agentSelection ? { agentSelection: input.agentSelection } : {}),
               ...(input.handoff ? { handoff: input.handoff } : {}),
               ...(title === undefined ? {} : { title }),

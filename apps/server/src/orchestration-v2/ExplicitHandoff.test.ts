@@ -1,0 +1,392 @@
+import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import { ProviderDriverKind } from "@t3tools/contracts";
+import { assert, it } from "@effect/vitest";
+import {
+  CommandId,
+  EventId,
+  MessageId,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import * as TestClock from "effect/testing/TestClock";
+import { HandoffBuilder, isExplicitHandoffRequest } from "./ExplicitHandoff.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as EventSink from "./EventSink.ts";
+import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+
+it("recognizes only direct explicit handoff requests", () => {
+  for (const text of [
+    "faça um handoff",
+    "Por favor, prepare um handoff.",
+    "continue em um novo chat",
+    "please do a handoff",
+  ])
+    assert.isTrue(isExplicitHandoffRequest(text), text);
+  for (const text of [
+    "não faça um handoff",
+    "o que é handoff?",
+    "> faça um handoff",
+    '"faça um handoff"',
+    "O agente disse: faça um handoff",
+    "faça um handoff?",
+    "Faça um handoff se achar melhor",
+    "Continue implementando aqui",
+  ])
+    assert.isFalse(isExplicitHandoffRequest(text), text);
+});
+
+const source = ThreadId.make("explicit-source");
+const target = ThreadId.make("explicit-target");
+const sourceRun = RunId.make("explicit-source-run");
+const intentId = CommandId.make("explicit-prepare");
+const prepare = {
+  type: "thread.metadata.update" as const,
+  commandId: intentId,
+  threadId: source,
+  handoffAction: { type: "prepare" as const, targetThreadId: target, reason: "Reduce context" },
+};
+const commit = {
+  type: "thread.fork" as const,
+  commandId: CommandId.make("explicit-commit"),
+  sourceThreadId: source,
+  targetThreadId: target,
+  sourcePoint: { type: "run" as const, runId: sourceRun },
+  handoffIntentId: intentId,
+  createdBy: "user" as const,
+  creationSource: "web" as const,
+};
+const builder = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(Effect.provideService(HandoffBuilder, "builder-session"));
+const seed = Effect.gen(function* () {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const sink = yield* EventSink.EventSinkV2;
+  const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+  const now = yield* DateTime.now;
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make("explicit-create"),
+    threadId: source,
+    projectId: ProjectId.make("explicit-project"),
+    title: "Finish the implementation",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  yield* sink.write({
+    events: [
+      {
+        id: EventId.make("explicit-source-run"),
+        type: "run.created",
+        threadId: source,
+        runId: sourceRun,
+        occurredAt: now,
+        payload: {
+          id: sourceRun,
+          threadId: source,
+          ordinal: 1,
+          providerInstanceId: modelSelection.instanceId,
+          modelSelection,
+          providerThreadId: null,
+          userMessageId: MessageId.make("explicit-source-message"),
+          rootNodeId: null,
+          activeAttemptId: null,
+          status: "completed",
+          requestedAt: now,
+          startedAt: now,
+          completedAt: now,
+          checkpointId: null,
+          contextHandoffId: null,
+        },
+      },
+    ],
+  });
+  return orchestrator;
+});
+
+it.effect(
+  "requires transport authority, binds the builder, and commits one linked destination",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* seed;
+      assert.equal(
+        (yield* orchestrator.dispatch(prepare).pipe(Effect.flip))._tag,
+        "OrchestratorDispatchError",
+      );
+      yield* builder(orchestrator.dispatch(prepare));
+      assert.equal(
+        (yield* orchestrator.dispatch(commit).pipe(Effect.flip))._tag,
+        "OrchestratorDispatchError",
+      );
+      assert.equal(
+        (yield* orchestrator
+          .dispatch({ ...commit, commandId: CommandId.make("wrong-builder") })
+          .pipe(Effect.provideService(HandoffBuilder, "another-builder"), Effect.flip))._tag,
+        "OrchestratorDispatchError",
+      );
+      yield* builder(orchestrator.dispatch(commit));
+      yield* builder(orchestrator.dispatch(commit));
+      yield* builder(
+        orchestrator.dispatch({ ...commit, commandId: CommandId.make("repeat-commit") }),
+      );
+      const origin = yield* orchestrator.getThreadProjection(source);
+      const destination = yield* orchestrator.getThreadProjection(target);
+      assert.equal(origin.thread.explicitHandoff?.status, "committed");
+      assert.equal(destination.thread.continuationFrom, source);
+      assert.isNull(destination.thread.explicitHandoff);
+      assert.lengthOf(destination.runs, 1);
+      assert.lengthOf(destination.contextTransfers, 0);
+      assert.include(destination.messages[0]!.text, source);
+    }).pipe(Effect.provide(testLayer("explicit-handoff-commit"))),
+);
+
+it.effect("Stop invalidates a prepared handoff without creating a destination", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* seed;
+    yield* builder(orchestrator.dispatch(prepare));
+    yield* orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make("explicit-stop"),
+      threadId: source,
+    });
+    assert.equal(
+      (yield* orchestrator.getThreadProjection(source)).thread.explicitHandoff?.status,
+      "cancelled",
+    );
+    assert.equal(
+      (yield* builder(orchestrator.dispatch(commit)).pipe(Effect.flip))._tag,
+      "OrchestratorDispatchError",
+    );
+    assert.isNull(yield* orchestrator.getThreadShell(target));
+  }).pipe(Effect.provide(testLayer("explicit-handoff-stop"))),
+);
+
+function testLayer(name: string) {
+  return ProviderReplayHarness.layerWithRegistry(
+    { name },
+    ProviderAdapterRegistry.layerFromAdapters([
+      {
+        instanceId: ProviderInstanceId.make("codex"),
+        driver: ProviderDriverKind.make("codex"),
+        getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+        planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+        openSession: () => Effect.die("Provider execution is paused for inspection"),
+      },
+    ]),
+    { runEffectWorker: false },
+  );
+}
+
+it.effect("a declined handoff cannot be revived and Stop after commit stops the destination", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* seed;
+    yield* builder(orchestrator.dispatch(prepare));
+    yield* builder(
+      orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("decline"),
+        threadId: source,
+        handoffAction: { type: "cancel", intentId },
+      }),
+    );
+    assert.equal(
+      (yield* builder(orchestrator.dispatch(commit)).pipe(Effect.flip))._tag,
+      "OrchestratorDispatchError",
+    );
+    const nextIntent = CommandId.make("second-explicit-request");
+    yield* builder(orchestrator.dispatch({ ...prepare, commandId: nextIntent }));
+    yield* builder(
+      orchestrator.dispatch({
+        ...commit,
+        commandId: CommandId.make("second-commit"),
+        handoffIntentId: nextIntent,
+      }),
+    );
+    yield* orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make("stop-committed"),
+      threadId: source,
+    });
+    const destination = yield* orchestrator.getThreadProjection(target);
+    assert.isFalse(
+      destination.runs.some((run) =>
+        ["running", "starting", "preparing", "queued"].includes(run.status),
+      ),
+    );
+  }).pipe(Effect.provide(testLayer("explicit-handoff-decline"))),
+);
+
+it.effect("expires an unused builder intent", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* seed;
+    yield* builder(orchestrator.dispatch(prepare));
+    yield* TestClock.adjust("31 minutes");
+    assert.equal(
+      (yield* builder(orchestrator.dispatch(commit)).pipe(Effect.flip))._tag,
+      "OrchestratorDispatchError",
+    );
+    assert.isNull(yield* orchestrator.getThreadShell(target));
+  }).pipe(Effect.provide(testLayer("explicit-handoff-expiry"))),
+);
+
+it.effect("serializes concurrent commits into one destination and one run", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* seed;
+    yield* builder(orchestrator.dispatch(prepare));
+    yield* Effect.all(
+      [
+        builder(orchestrator.dispatch(commit)),
+        builder(
+          orchestrator.dispatch({ ...commit, commandId: CommandId.make("concurrent-commit") }),
+        ),
+      ],
+      { concurrency: 2 },
+    );
+    const destination = yield* orchestrator.getThreadProjection(target);
+    assert.lengthOf(destination.runs, 1);
+    assert.lengthOf(destination.messages, 1);
+    assert.isNull(destination.thread.explicitHandoff);
+  }).pipe(Effect.provide(testLayer("explicit-handoff-concurrent"))),
+);
+
+it.effect("a normal message invalidates the intent and continues in the current chat", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* seed;
+    yield* builder(orchestrator.dispatch(prepare));
+    yield* builder(
+      orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("continue-here"),
+        threadId: source,
+        messageId: MessageId.make("continue-here-message"),
+        text: "Keep working here",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      }),
+    );
+    const origin = yield* orchestrator.getThreadProjection(source);
+    assert.equal(origin.thread.explicitHandoff?.status, "cancelled");
+    assert.lengthOf(origin.runs, 2);
+    assert.equal(
+      (yield* builder(orchestrator.dispatch(commit)).pipe(Effect.flip))._tag,
+      "OrchestratorDispatchError",
+    );
+    assert.isNull(yield* orchestrator.getThreadShell(target));
+  }).pipe(Effect.provide(testLayer("explicit-handoff-continue-here"))),
+);
+
+it.effect("Stop follows a chain of explicitly requested continuations", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* seed;
+    yield* builder(orchestrator.dispatch(prepare));
+    yield* builder(orchestrator.dispatch(commit));
+    const firstDestination = yield* orchestrator.getThreadProjection(target);
+    const run = firstDestination.runs[0]!;
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make("complete-first-destination"),
+          type: "run.updated",
+          threadId: target,
+          runId: run.id,
+          occurredAt: now,
+          payload: { ...run, status: "completed", completedAt: now },
+        },
+      ],
+    });
+    const finalTarget = ThreadId.make("final-destination");
+    const secondIntent = CommandId.make("chain-explicit-intent");
+    yield* builder(
+      orchestrator.dispatch({
+        ...prepare,
+        commandId: secondIntent,
+        threadId: target,
+        handoffAction: {
+          type: "prepare",
+          targetThreadId: finalTarget,
+          reason: "Builder requested another continuation",
+        },
+      }),
+    );
+    yield* builder(
+      orchestrator.dispatch({
+        ...commit,
+        commandId: CommandId.make("chain-commit"),
+        sourceThreadId: target,
+        targetThreadId: finalTarget,
+        sourcePoint: { type: "run", runId: run.id },
+        handoffIntentId: secondIntent,
+      }),
+    );
+    yield* orchestrator.dispatch({
+      type: "thread.stop",
+      commandId: CommandId.make("stop-entire-chain"),
+      threadId: source,
+    });
+    const destination = yield* orchestrator.getThreadProjection(finalTarget);
+    assert.isFalse(
+      destination.runs.some((candidate) =>
+        ["running", "starting", "preparing", "queued"].includes(candidate.status),
+      ),
+    );
+  }).pipe(Effect.provide(testLayer("explicit-handoff-stop-chain"))),
+);
+
+it.effect("rejects a reversed handoff destination while Stop waits for the source lock", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* seed;
+    yield* builder(orchestrator.dispatch(prepare));
+    yield* builder(orchestrator.dispatch(commit));
+    const locks = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+    const stopStarted = yield* Deferred.make<void>();
+    const stop = yield* locks.withLock(
+      source,
+      Effect.gen(function* () {
+        const stopping = yield* Deferred.succeed(stopStarted, undefined).pipe(
+          Effect.andThen(
+            orchestrator.dispatch({
+              type: "thread.stop",
+              commandId: CommandId.make("stop-during-invalid-handoff"),
+              threadId: source,
+            }),
+          ),
+          Effect.forkChild,
+        );
+        yield* Deferred.await(stopStarted);
+        const rejected = yield* builder(
+          orchestrator.dispatch({
+            ...commit,
+            commandId: CommandId.make("invalid-reverse-handoff"),
+            sourceThreadId: target,
+            targetThreadId: source,
+          }),
+        ).pipe(Effect.flip);
+        assert.equal(rejected._tag, "OrchestratorDispatchError");
+        return stopping;
+      }),
+    );
+    yield* Fiber.join(stop);
+    const destination = yield* orchestrator.getThreadProjection(target);
+    assert.lengthOf(destination.runs, 1);
+    assert.isFalse(
+      destination.runs.some((run) =>
+        ["running", "starting", "preparing", "queued"].includes(run.status),
+      ),
+    );
+  }).pipe(Effect.provide(testLayer("explicit-handoff-reversed-locks"))),
+);

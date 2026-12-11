@@ -2190,6 +2190,14 @@ export function threadShellFromProjection(
       ? {}
       : { workflowRun: projection.thread.workflowRun }),
     ...(projection.thread.handoff === undefined ? {} : { handoff: projection.thread.handoff }),
+    ...(projection.thread.explicitHandoff === undefined
+      ? {}
+      : { explicitHandoff: projection.thread.explicitHandoff }),
+    ...(projection.thread.continuationFrom === undefined
+      ? {}
+      : { continuationFrom: projection.thread.continuationFrom }),
+    ...(projection.thread.taskLane === undefined ? {} : { taskLane: projection.thread.taskLane }),
+
     latestRunId: latestRun?.id ?? null,
     latestRunRequestedAt: latestRun?.requestedAt ?? null,
     latestRunStartedAt: latestRun?.startedAt ?? null,
@@ -2529,6 +2537,14 @@ function shellFromState(input: {
       ? {}
       : { workflowRun: input.state.thread.workflowRun }),
     ...(input.state.thread.handoff === undefined ? {} : { handoff: input.state.thread.handoff }),
+    ...(input.state.thread.explicitHandoff === undefined
+      ? {}
+      : { explicitHandoff: input.state.thread.explicitHandoff }),
+    ...(input.state.thread.continuationFrom === undefined
+      ? {}
+      : { continuationFrom: input.state.thread.continuationFrom }),
+    ...(input.state.thread.taskLane === undefined ? {} : { taskLane: input.state.thread.taskLane }),
+
     latestRunId: input.state.latestRunId,
     latestRunRequestedAt: input.state.latestRunRequestedAt,
     latestRunStartedAt: input.state.latestRunStartedAt,
@@ -11212,6 +11228,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   settledOverride: thread.settledOverride,
                   settledAt: thread.settledAt,
                   ...(thread.handoff === undefined ? {} : { handoff: thread.handoff }),
+                  ...(thread.explicitHandoff === undefined
+                    ? {}
+                    : { explicitHandoff: thread.explicitHandoff }),
+                  ...(thread.continuationFrom === undefined
+                    ? {}
+                    : { continuationFrom: thread.continuationFrom }),
+                  ...(thread.taskLane === undefined ? {} : { taskLane: thread.taskLane }),
+
                   pullRequests: thread.pullRequests ?? [],
                 })),
                 Effect.tap((thread) =>

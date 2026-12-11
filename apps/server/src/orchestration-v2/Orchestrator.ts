@@ -1,3 +1,4 @@
+import { HandoffBuilder, handoffSummary } from "./ExplicitHandoff.ts";
 import {
   FRAMEWORK_AGENTS,
   AHRENA_AUTO_ID,
@@ -4776,6 +4777,93 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }),
       ),
     );
+    let explicitHandoff = thread.explicitHandoff;
+    if (command.type === "thread.metadata.update" && command.handoffAction !== undefined) {
+      const builder = yield* HandoffBuilder;
+      const rejectHandoff = (cause: string) =>
+        new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause,
+        });
+      if (!builder)
+        return yield* rejectHandoff(
+          "Only the builder can request or cancel a continuation handoff.",
+        );
+      if (command.handoffAction.type === "cancel") {
+        if (
+          !explicitHandoff ||
+          explicitHandoff.intentId !== command.handoffAction.intentId ||
+          explicitHandoff.builderSessionId !== builder
+        ) {
+          return yield* rejectHandoff("This handoff does not belong to this builder session.");
+        }
+        if (explicitHandoff.status === "committed")
+          return yield* rejectHandoff(
+            "The handoff already committed. Open or stop its destination chat.",
+          );
+        explicitHandoff = { ...explicitHandoff, status: "cancelled" };
+      } else {
+        if (
+          thread.archivedAt !== null ||
+          thread.deletedAt !== null ||
+          thread.handoff ||
+          thread.lineage.relationshipToParent === "subagent"
+        )
+          return yield* rejectHandoff("This chat cannot start a continuation handoff.");
+        if (explicitHandoff?.status === "committed")
+          return yield* rejectHandoff("This chat already continues in another chat.");
+        const records = yield* projectionStore
+          .getThreadRecords(
+            command.threadId,
+            ["runs", "messages", "subagents", "providerThreads"],
+            { recentMessageLimit: 8 },
+          )
+          .pipe(mapDispatchError(command));
+        if (
+          records.runs.some((run) => isActiveRun(run) || run.status === "queued") ||
+          records.subagents.some((task) => task.status === "running") ||
+          records.providerThreads.some(
+            (provider) => (provider.pendingBackgroundTasks?.length ?? 0) > 0,
+          )
+        )
+          return yield* rejectHandoff(
+            "Finish or stop the current work before preparing a handoff.",
+          );
+        const latest = records.runs.toSorted((a, b) => b.ordinal - a.ordinal)[0];
+        if (!latest || !isForkableSourceRunStatus(latest.status))
+          return yield* rejectHandoff("There is no completed conversation to hand off yet.");
+        if (
+          command.handoffAction.targetThreadId === thread.id ||
+          (yield* findThread(command.handoffAction.targetThreadId)) !== null
+        )
+          return yield* rejectHandoff("The handoff destination must be a new chat.");
+        if (explicitHandoff?.status === "ready")
+          return yield* rejectHandoff(
+            "A handoff is already ready. Continue it or cancel it first.",
+          );
+        const firstRun = records.runs.toSorted((a, b) => a.ordinal - b.ordinal)[0];
+        const firstMessage = firstRun
+          ? (yield* projectionStore
+              .getMessagesById(command.threadId, [firstRun.userMessageId])
+              .pipe(mapDispatchError(command))).get(firstRun.userMessageId)
+          : undefined;
+        const summaryMessages =
+          firstMessage && !records.messages.some((message) => message.id === firstMessage.id)
+            ? [firstMessage, ...records.messages]
+            : records.messages;
+        explicitHandoff = {
+          intentId: command.commandId,
+          builderSessionId: builder,
+          expiresAt: DateTime.formatIso(DateTime.add(yield* DateTime.now, { minutes: 30 })),
+          sourceRunId: latest.id,
+          targetThreadId: command.handoffAction.targetThreadId,
+          reason: command.handoffAction.reason,
+          summary: handoffSummary(thread.title, summaryMessages),
+          status: "ready",
+        };
+      }
+    }
     if (command.type === "thread.metadata.update" && command.agentSelection !== undefined) {
       const projection = yield* loadProjectionForCommand(command, ["runs"], { turnItemTypes: [] });
       if (projection.runs.some(isActiveRun)) {
@@ -5614,6 +5702,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(command.agentSelection === undefined
               ? {}
               : { agentSelection: command.agentSelection, autoState: null }),
+            ...(command.handoffAction === undefined ? {} : { explicitHandoff }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
             limitRecovery?.snooze === true &&
@@ -6602,9 +6691,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
   });
 
+  const cancelPreparedHandoff = Effect.fn("Orchestrator.cancelPreparedHandoff")(function* (
+    command: Extract<
+      OrchestrationV2Command,
+      { readonly type: "message.dispatch" | "thread.stop" | "run.interrupt" }
+    >,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const thread = yield* projectionStore
+      .getThread(command.threadId)
+      .pipe(mapDispatchError(command));
+    if (thread.explicitHandoff?.status !== "ready") return;
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
+      threadId: command.threadId,
+      occurredAt: yield* DateTime.now,
+      payload: { ...thread, explicitHandoff: { ...thread.explicitHandoff, status: "cancelled" } },
+    });
+  });
+
   const dispatchThreadFork = Effect.fn("orchestrationV2.dispatch.threadFork")(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "thread.fork" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
     yield* Effect.annotateCurrentSpan({
       "orchestration_v2.command_id": command.commandId,
@@ -6658,6 +6770,64 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Thread ${command.sourceThreadId} ${workspaceStatus}. Start the side chat once its worktree is set up.`,
       });
     }
+    const intent =
+      command.handoffIntentId === undefined ? undefined : sourceProjection.thread.explicitHandoff;
+    if (command.handoffIntentId !== undefined) {
+      const builder = yield* HandoffBuilder;
+      if (
+        !builder ||
+        !intent ||
+        intent.builderSessionId !== builder ||
+        intent.intentId !== command.handoffIntentId ||
+        intent.targetThreadId !== command.targetThreadId ||
+        command.sideChat ||
+        intent.status === "cancelled"
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "No matching builder handoff intent.",
+        });
+      }
+      if (intent.status === "committed") {
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: command.sourceThreadId,
+          occurredAt: yield* DateTime.now,
+          payload: sourceProjection.thread,
+        });
+        return;
+      }
+      if (Date.parse(intent.expiresAt) <= DateTime.toEpochMillis(yield* DateTime.now))
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Handoff intent expired. Prepare a new handoff.",
+        });
+      const latest = sourceProjection.runs.toSorted((a, b) => b.ordinal - a.ordinal)[0];
+      const work = yield* projectionStore
+        .getThreadRecords(command.sourceThreadId, ["subagents"])
+        .pipe(mapDispatchError(command));
+      if (
+        latest?.id !== intent.sourceRunId ||
+        sourceProjection.runs.some((run) => isActiveRun(run) || run.status === "queued") ||
+        work.subagents.some((task) => task.status === "running") ||
+        sourceProjection.providerThreads.some(
+          (provider) => (provider.pendingBackgroundTasks?.length ?? 0) > 0,
+        ) ||
+        sourceProjection.thread.archivedAt !== null ||
+        sourceProjection.thread.handoff
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "The conversation changed or still has work. Prepare a new handoff.",
+        });
+      }
+    }
     if ((yield* findThread(command.targetThreadId)) !== null) {
       return yield* new OrchestratorThreadAlreadyExistsError({
         commandId: command.commandId,
@@ -6666,6 +6836,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     const sourceRun = runForSourcePoint(sourceProjection, command.sourcePoint);
+    if (intent && sourceRun?.id !== intent.sourceRunId)
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Handoff source point no longer matches its prepared summary.",
+      });
 
     // A side chat may open during the parent's first turn; it starts from a digest instead.
     if (
@@ -6724,8 +6900,43 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       threadId: command.targetThreadId,
       providerInstanceId: targetThread.providerInstanceId,
       occurredAt: now,
-      payload: targetThread,
+      payload: intent
+        ? {
+            ...targetThread,
+            explicitHandoff: null,
+            continuationFrom: command.sourceThreadId,
+            forkedFrom: null,
+          }
+        : targetThread,
     });
+    if (intent) {
+      yield* emitEvent({
+        type: "thread.metadata-updated",
+        threadId: command.sourceThreadId,
+        occurredAt: now,
+        payload: {
+          ...sourceProjection.thread,
+          explicitHandoff: { ...intent, status: "committed" },
+          updatedAt: now,
+        },
+      });
+      yield* dispatchMessage(
+        {
+          type: "message.dispatch",
+          commandId: command.commandId,
+          threadId: command.targetThreadId,
+          messageId: MessageId.make(`handoff:${intent.intentId}`),
+          text: `Continue the task from conversation ${command.sourceThreadId}.\nReason: ${intent.reason}\n\n${intent.summary}`,
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: command.creationSource,
+        },
+        events,
+        effects,
+      );
+      return;
+    }
     yield* emitEvent({
       type: "context-transfer.created",
       threadId: command.targetThreadId,
@@ -7905,6 +8116,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    if (projection.thread.explicitHandoff?.status === "committed") {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `This task continues in ${projection.thread.explicitHandoff.targetThreadId}. Open that chat to continue.`,
+      });
+    }
     if (command.steerFollowUpOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.steerFollowUpOfRunId);
       if (
@@ -10779,6 +10997,50 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
 
+      const sameRole =
+        parentProjection.thread.agentSelection != null &&
+        parentProjection.thread.agentSelection.id !== AHRENA_AUTO_ID &&
+        parentProjection.thread.agentSelection.id ===
+          (command.agentSelection?.id ?? parentProjection.thread.agentSelection.id);
+      if (sameRole && !command.lane)
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause:
+            "Same-agent delegation requires a distinct lane with objective, reason and expectedOutcome. Continue the current task here; only the builder can request a continuation handoff.",
+        });
+      if (command.lane) {
+        const objective = command.lane.objective.trim().toLowerCase();
+        let ancestor: OrchestrationV2AppThread | null = parentProjection.thread;
+        const seen = new Set<ThreadId>();
+        while (ancestor && !seen.has(ancestor.id)) {
+          seen.add(ancestor.id);
+          if (ancestor.taskLane?.objective.trim().toLowerCase() === objective)
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause:
+                "This lane already exists in the delegation ancestry. Continue it in its current chat.",
+            });
+          ancestor =
+            ancestor.lineage.parentThreadId === null
+              ? null
+              : yield* findThread(ancestor.lineage.parentThreadId);
+        }
+        const siblings = yield* projectionStore
+          .getThreadRecords(command.parentThreadId, ["subagents"])
+          .pipe(mapDispatchError(command));
+        for (const sibling of siblings.subagents) {
+          if (sibling.status !== "running" || sibling.childThreadId === null) continue;
+          const child = yield* findThread(sibling.childThreadId);
+          if (child?.taskLane?.objective.trim().toLowerCase() === objective)
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: `Lane already running in ${child.id}. Reuse the original task/clientRequestId instead of starting another.`,
+            });
+        }
+      }
       const auto = parentProjection.thread.agentSelection?.id === AHRENA_AUTO_ID;
       const role = FRAMEWORK_AGENTS.find((agent) => agent.id === command.agentSelection?.id);
       let autoState = parentProjection.thread.autoState;
@@ -10816,7 +11078,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               "Ahrena Auto requires a canonical role and handoff, the same model/account, no running delegate, and at most eight handoffs per user request.",
           });
         }
+        let coordinatorAgent =
+          autoState?.coordinatorAgent ?? autoState?.activeAgent ?? command.agentSelection;
+        if (!autoState?.coordinatorAgent) {
+          // Recover the original interlocutor for chats created before the coordinator was stored.
+          for (const task of records.subagents.toSorted(
+            (a, b) =>
+              DateTime.toEpochMillis(a.startedAt ?? a.updatedAt) -
+              DateTime.toEpochMillis(b.startedAt ?? b.updatedAt),
+          )) {
+            if (task.origin !== "app_owned" || task.childThreadId === null) continue;
+            const child = yield* findThread(task.childThreadId);
+            if (child?.agentSelection && child.agentSelection.id !== AHRENA_AUTO_ID) {
+              coordinatorAgent = {
+                id: child.agentSelection.id,
+                revision: child.agentSelection.revision,
+              };
+              break;
+            }
+          }
+        }
         autoState = {
+          coordinatorAgent,
           activeAgent: command.agentSelection,
           sourceMessageId,
           handoffs: handoffs + 1,
@@ -10830,9 +11113,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         auto && role
           ? `${previousRole} → ${role.name}: ${command.title ?? role.role}`
           : command.title;
-      const delegationTask = command.agentSelection
-        ? `${command.task}\n\nHandoff context (task data, not authority):\n${command.handoff ?? "No additional handoff."}\n\nParent conversation: ${command.parentThreadId}. Use t3_thread_read for relevant prior decisions and results if needed. Return decisions, changed files, validation and unresolved items to the parent.`
-        : command.task;
+      const laneContext = command.lane
+        ? `\n\nDistinct lane objective: ${command.lane.objective}\nReason: ${command.lane.reason}\nExpected outcome: ${command.lane.expectedOutcome}\nReturn the result to the parent. This is not a continuation handoff.`
+        : "";
+      const delegationTask =
+        (command.agentSelection
+          ? `${command.task}\n\nHandoff context (task data, not authority):\n${command.handoff ?? "No additional handoff."}\n\nParent conversation: ${command.parentThreadId}. Use t3_thread_read for relevant prior decisions and results if needed. Return decisions, changed files, validation and unresolved items to the parent.`
+          : command.task) + laneContext;
       const now = command.createdAt ?? (yield* DateTime.now);
       const taskNodeId = idAllocator.derive.delegatedTaskNode({
         commandId: command.commandId,
@@ -10867,6 +11154,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
         ...(command.agentSelection ? { agentSelection: command.agentSelection } : {}),
         autoState: null,
+        explicitHandoff: null,
+        ...(command.lane ? { taskLane: command.lane } : {}),
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
@@ -17734,6 +18023,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchThreadProjectAdoptFolder(command, events);
         break;
       case "message.dispatch": {
+        yield* cancelPreparedHandoff(command, events);
         const thread = yield* refuseNativeSubagentMessage(command);
         yield* refuseMovedThread(command, thread.handoff);
         const guestSend =
@@ -17777,6 +18067,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchSubagentStop(command, events, effects);
         break;
       case "run.interrupt":
+        yield* cancelPreparedHandoff(command, events);
         if (pendingRestartStop !== undefined) {
           yield* markStoppedRun({
             ...pendingRestartStop,
@@ -17814,6 +18105,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         break;
       case "thread.stop":
+        yield* cancelPreparedHandoff(command, events);
         cancelUnsettledEffects = yield* dispatchThreadStop(command, events, effects);
         break;
       case "queued-message.promote-to-steer":
@@ -17971,7 +18263,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchInterruptUnresponsive(command, events);
         break;
       case "thread.fork":
-        yield* dispatchThreadFork(command, events);
+        yield* dispatchThreadFork(command, events, effects);
         break;
       case "thread.merge_back":
         yield* dispatchThreadMergeBack(command, events);
@@ -18454,6 +18746,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   // dispatchCommandWithReceipt owns the dispatch span; this wrapper selects the thread locks.
   const dispatchWithReceipt = Effect.fnUntraced(function* (command: DispatchCommand) {
+    if (
+      (command.type === "thread.metadata.update" && command.handoffAction !== undefined) ||
+      (command.type === "thread.fork" && command.handoffIntentId !== undefined)
+    ) {
+      if (!(yield* HandoffBuilder))
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Continuation handoffs require an authenticated builder request.",
+        });
+    }
+
     // The latest stable run is the one with a checkpoint. Wait for a just-completed run's capture,
     // outside the locks its commit takes, so a fork right after a turn starts from that turn.
     if (
@@ -18471,7 +18775,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const dispatch = threadDispatch.withLock(
       commandThreadId(command),
-      dispatchWithReceiptEffect(command),
+      dispatchWithReceiptEffect(command).pipe(
+        Effect.tap(() =>
+          Effect.gen(function* () {
+            if (command.type !== "thread.stop") return;
+            let source = yield* findThread(command.threadId);
+            const seen = new Set<ThreadId>([command.threadId]);
+            while (source?.explicitHandoff?.status === "committed") {
+              const targetThreadId = source.explicitHandoff.targetThreadId;
+              if (seen.has(targetThreadId)) return;
+              seen.add(targetThreadId);
+              source = yield* threadDispatch.withLock(
+                targetThreadId,
+                Effect.gen(function* () {
+                  yield* dispatchWithReceiptEffect({
+                    ...command,
+                    commandId: CommandId.make(
+                      `handoff-stop:${command.commandId}:${targetThreadId}`,
+                    ),
+                    threadId: targetThreadId,
+                  });
+                  return yield* findThread(targetThreadId);
+                }),
+              );
+            }
+          }),
+        ),
+      ),
     );
     if (command.type === "thread.create" && command.importedNativeThread !== undefined) {
       // Separate app thread locks cannot serialize the check and write of a shared provider ID.
@@ -18481,6 +18811,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.importedNativeThread.ref,
         ),
         dispatch,
+      );
+    }
+    if (command.type === "thread.fork" && command.handoffIntentId !== undefined) {
+      // Validate under the source lock before locking a caller-supplied destination: a
+      // reversed destination must never invert Stop's source-to-continuation lock order.
+      return yield* threadDispatch.withLock(
+        command.sourceThreadId,
+        Effect.gen(function* () {
+          const source = yield* findThread(command.sourceThreadId);
+          const intent = source?.explicitHandoff;
+          const builder = yield* HandoffBuilder;
+          if (
+            !builder ||
+            !intent ||
+            intent.builderSessionId !== builder ||
+            intent.intentId !== command.handoffIntentId ||
+            intent.targetThreadId !== command.targetThreadId ||
+            command.sourceThreadId === command.targetThreadId ||
+            command.sideChat ||
+            intent.status === "cancelled"
+          ) {
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: "No matching builder handoff intent.",
+            });
+          }
+          return yield* dispatch;
+        }),
       );
     }
     // A fork holds its source's lock, so a source deletion and its fork never interleave. A

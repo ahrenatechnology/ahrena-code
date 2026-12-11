@@ -1,3 +1,4 @@
+import { HandoffBuilder } from "./orchestration-v2/ExplicitHandoff.ts";
 import { FRAMEWORK_REVISION } from "@t3tools/contracts";
 import {
   AgentToolsListError,
@@ -2697,7 +2698,10 @@ export const layerWsRpc = (
                             currentSession.scopes.includes(AuthProvidersManageScope),
                         },
                       )
-                  ).pipe(Effect.provide(intakeContext)),
+                  ).pipe(
+                    Effect.provide(intakeContext),
+                    Effect.provideService(HandoffBuilder, currentSessionId),
+                  ),
                 )
                 .pipe(
                   Effect.tap((result) =>

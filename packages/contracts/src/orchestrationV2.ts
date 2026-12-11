@@ -566,10 +566,30 @@ import { FrameworkAgentSelection, FrameworkSpecialistSelection } from "./framewo
 
 export const FrameworkAutoState = Schema.Struct({
   activeAgent: FrameworkSpecialistSelection,
+  coordinatorAgent: Schema.optional(FrameworkSpecialistSelection),
   sourceMessageId: MessageId,
   handoffs: NonNegativeInt,
 });
 export type FrameworkAutoState = typeof FrameworkAutoState.Type;
+
+export const ExplicitThreadHandoff = Schema.Struct({
+  intentId: CommandId,
+  builderSessionId: Schema.String,
+  expiresAt: Schema.String,
+  sourceRunId: RunId,
+  targetThreadId: ThreadId,
+  reason: TrimmedNonEmptyString,
+  summary: Schema.String.check(Schema.isMaxLength(16000)),
+  status: Schema.Literals(["ready", "cancelled", "committed"]),
+});
+export type ExplicitThreadHandoff = typeof ExplicitThreadHandoff.Type;
+
+export const DistinctTaskLane = Schema.Struct({
+  objective: TrimmedNonEmptyString.check(Schema.isMaxLength(2000)),
+  reason: TrimmedNonEmptyString.check(Schema.isMaxLength(2000)),
+  expectedOutcome: TrimmedNonEmptyString.check(Schema.isMaxLength(2000)),
+});
+export type DistinctTaskLane = typeof DistinctTaskLane.Type;
 
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
@@ -620,6 +640,9 @@ export const OrchestrationV2AppThread = Schema.Struct({
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   agentSelection: Schema.optional(Schema.NullOr(FrameworkAgentSelection)),
   autoState: Schema.optional(Schema.NullOr(FrameworkAutoState)),
+  explicitHandoff: Schema.optional(Schema.NullOr(ExplicitThreadHandoff)),
+  continuationFrom: Schema.optional(ThreadId),
+  taskLane: Schema.optional(DistinctTaskLane),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2668,6 +2691,9 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   agentSelection: Schema.optional(Schema.NullOr(FrameworkAgentSelection)),
   autoState: Schema.optional(Schema.NullOr(FrameworkAutoState)),
+  explicitHandoff: Schema.optional(Schema.NullOr(ExplicitThreadHandoff)),
+  continuationFrom: Schema.optional(ThreadId),
+  taskLane: Schema.optional(DistinctTaskLane),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2759,6 +2785,9 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   snoozedAt: OrchestrationV2ThreadShell.fields.snoozedAt,
   agentSelection: OrchestrationV2ThreadShell.fields.agentSelection,
   autoState: OrchestrationV2ThreadShell.fields.autoState,
+  explicitHandoff: OrchestrationV2ThreadShell.fields.explicitHandoff,
+  continuationFrom: OrchestrationV2ThreadShell.fields.continuationFrom,
+  taskLane: OrchestrationV2ThreadShell.fields.taskLane,
   limitRecovery: OrchestrationV2ThreadShell.fields.limitRecovery,
   pinnedAt: OrchestrationV2ThreadShell.fields.pinnedAt,
   autoSettleDisabledAt: OrchestrationV2ThreadShell.fields.autoSettleDisabledAt,
@@ -3837,6 +3866,16 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("thread.metadata.update"),
+    handoffAction: Schema.optional(
+      Schema.Union([
+        Schema.Struct({
+          type: Schema.Literal("prepare"),
+          targetThreadId: ThreadId,
+          reason: TrimmedNonEmptyString.check(Schema.isMaxLength(2000)),
+        }),
+        Schema.Struct({ type: Schema.Literal("cancel"), intentId: CommandId }),
+      ]),
+    ),
     commandId: CommandId,
     threadId: ThreadId,
     title: Schema.optional(TrimmedNonEmptyString),
@@ -4132,6 +4171,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("thread.fork"),
+    handoffIntentId: Schema.optional(CommandId),
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
     sourceThreadId: ThreadId,
@@ -4152,6 +4192,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("delegated_task.request"),
+    lane: Schema.optional(DistinctTaskLane),
     agentSelection: Schema.optional(FrameworkSpecialistSelection),
     handoff: Schema.optional(TrimmedNonEmptyString),
     ...OrchestrationV2CreationFields,

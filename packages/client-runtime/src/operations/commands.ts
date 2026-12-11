@@ -155,6 +155,10 @@ export interface VisitThreadInput extends ThreadCommandInput {
 export type MarkThreadUnreadInput = ThreadCommandInput;
 
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
+  readonly handoffAction?: Extract<
+    OrchestrationV2Command,
+    { type: "thread.metadata.update" }
+  >["handoffAction"];
   readonly agentSelection?: import("@t3tools/contracts").FrameworkAgentSelection | null;
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecoveryUpdate | null;
   readonly title?: string;
@@ -270,6 +274,7 @@ export interface RevertThreadCheckpointInput extends ThreadCommandInput {
 export type StopThreadSessionInput = ThreadCommandInput;
 
 export interface ForkThreadFromRunInput extends CommandMetadata {
+  readonly handoffIntentId?: CommandId;
   readonly sourceThreadId: ThreadId;
   readonly targetThreadId: ThreadId;
   readonly runId: RunId;
@@ -780,10 +785,12 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
       input.regenerateTitle !== undefined ||
       input.linkedPullRequest !== undefined ||
       input.agentSelection !== undefined ||
-      input.limitRecovery !== undefined
+      input.limitRecovery !== undefined ||
+      input.handoffAction !== undefined
     ) {
       result = yield* dispatch({
         type: "thread.metadata.update",
+        ...(input.handoffAction === undefined ? {} : { handoffAction: input.handoffAction }),
         ...(input.agentSelection === undefined ? {} : { agentSelection: input.agentSelection }),
         ...(input.limitRecovery === undefined ? {} : { limitRecovery: input.limitRecovery }),
         commandId,
@@ -1205,6 +1212,7 @@ export const forkThreadFromRun = Effect.fn("EnvironmentCommands.forkThreadFromRu
     sourceThreadId: input.sourceThreadId,
     targetThreadId: input.targetThreadId,
     sourcePoint: { type: "run", runId: input.runId },
+    ...(input.handoffIntentId === undefined ? {} : { handoffIntentId: input.handoffIntentId }),
     ...(input.title === undefined ? {} : { title: input.title }),
   });
 });

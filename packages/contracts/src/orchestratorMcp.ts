@@ -38,6 +38,7 @@ import { secretRequestPageUrl } from "./secretRequest.ts";
 import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
 import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
 import {
+  DistinctTaskLane,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
@@ -172,6 +173,7 @@ export type OrchestratorMcpTerminalDelegatedTaskStatus =
   typeof OrchestratorMcpTerminalDelegatedTaskStatus.Type;
 
 export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
+  lane: Schema.optional(DistinctTaskLane),
   agentSelection: Schema.optional(FrameworkSpecialistSelection),
   handoff: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16000))),
   task: OrchestratorMcpPrompt,

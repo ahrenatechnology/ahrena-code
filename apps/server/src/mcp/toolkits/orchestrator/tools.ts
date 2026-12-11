@@ -93,7 +93,7 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
 
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
-    "Start one child agent with `task`. Optional `agentSelection` applies a canonical Ahrena role. Ahrena Auto requires it and `handoff` (objective, decisions, artifacts, remaining work); omit target. No automatic parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
+    "Start one child agent with `task`. Optional `agentSelection` applies a canonical Ahrena role. A same-role child needs `lane` with a distinct objective, reason and expectedOutcome, returning results to its parent. Never use delegation to continue the same task or reduce context. Ahrena Auto requires it and `handoff` (objective, decisions, artifacts, remaining work); omit target. No automatic parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
   parameters: OrchestratorMcpDelegateTaskInput,
   success: OrchestratorMcpDelegateTaskResult,
   failure: OrchestratorMcpFailure,
