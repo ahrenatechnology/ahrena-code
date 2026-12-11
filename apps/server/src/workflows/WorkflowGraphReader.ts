@@ -9,7 +9,7 @@ import type {
   WorkflowGraphGroup,
   WorkflowGraphNode,
 } from "@t3tools/contracts";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- SEA resolves the staged compiler through createRequire.
+// SEA resolves the staged compiler through createRequire.
 import * as NodeModule from "node:module";
 import type ts from "typescript";
 

@@ -1,7 +1,7 @@
 // What the graph reader knows how to read of a workflow file's syntax, with no part of the file
 // run: the T3 names a file uses, its constants, and the literals that spell a trigger or a name.
 import * as Duration from "effect/Duration";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- SEA resolves the staged compiler through createRequire.
+// SEA resolves the staged compiler through createRequire.
 import * as NodeModule from "node:module";
 import type ts from "typescript";
 
