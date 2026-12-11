@@ -368,7 +368,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleIssuesClick}
             />
           ) : null}
-          <SidebarWorkflowsItem onOpen={handleWorkflowsClick} />
+          {!hiddenEntries.includes("workflows") ? (
+            <SidebarWorkflowsItem onOpen={handleWorkflowsClick} />
+          ) : null}
           {!hiddenEntries.includes("usage") ? (
             <SidebarUtilityItem
               icon={<ChartNoAxesColumnIcon />}

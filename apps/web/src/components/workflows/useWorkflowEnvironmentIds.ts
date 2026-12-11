@@ -91,7 +91,7 @@ export function readWorkflowEnvironmentIds(): ReadonlyArray<EnvironmentId> {
 export function readWorkflowsQueueSearch(location: {
   readonly pathname: string;
   readonly search: unknown;
-}) {
+}): ReturnType<typeof workflowsQueueSearch> {
   return workflowsQueueSearch({
     waiting: appAtomRegistry.get(waitingByEnvironmentAtom),
     primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),

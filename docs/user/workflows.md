@@ -8,6 +8,10 @@ Use a **scheduled task** for a single prompt on a timer or webhook; use a **work
 
 Turn on **Settings → Labs → Workflows** on the server that will run them (or set `"workflowsEnabled": true` in `~/.t3/userdata/settings.json` on headless servers). Existing runs pause while disabled and resume when re-enabled.
 
+## Open Workflows
+
+Click **Workflows** in the sidebar, press `mod+shift+w` (web/desktop outside terminals), or pick **Open workflows** in the command palette. The page opens on the **Needs you** view, and the sidebar entry shows how many questions are waiting for you, with no count when there are none. The entry and the shortcut appear only when a connected environment has workflows on. To hide the entry, turn off **Workflows** in **Settings → General → Navigation entries**; on web, rebind `workflows.open` if your browser intercepts the shortcut (see [Keybindings](./keybindings.md)).
+
 ## Create a workflow
 
 Place `.ts` files in `~/.t3/workflows/` (or the path in `T3CODE_WORKFLOWS`). The server watches the folder and hot-reloads valid edits.
