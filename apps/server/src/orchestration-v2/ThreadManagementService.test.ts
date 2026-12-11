@@ -33,6 +33,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as ServerSettings from "../serverSettings.ts";
+import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
@@ -1361,3 +1362,70 @@ it.effect("Force stop refuses once a newer run has started, before killing anyth
     expect(killed).toBe(false);
   }),
 );
+
+it.effect.each(
+  (["provider.switch", "thread.model-selection.set"] as const).flatMap((type) =>
+    (
+      ["allowed", "outside_allowlist", "wrong_environment", "missing_identity", "labs_off"] as const
+    ).map((scenario) => ({ type, scenario })),
+  ),
+)("guards $type against project policy: $scenario", ({ type, scenario }) => {
+  const projectId = ProjectId.make("project:thread-management:chokepoint");
+  const threadId = ThreadId.make("thread:thread-management:chokepoint");
+  const instanceId = ProviderInstanceId.make("codex_work");
+  const environmentId = EnvironmentId.make("environment:policy");
+  const dispatched: Array<string> = [];
+  const base = layerDispatchChokepointTest(
+    ServerSettings.layerTest({
+      providerInstances: { [instanceId]: { driver: "codex", enabled: true } },
+      projectProviderRecoveryEnabled: scenario !== "labs_off",
+      projectProviderPolicies: {
+        [projectId]: {
+          projectId,
+          environmentId,
+          revision: 1,
+          enabled: true,
+          targets:
+            scenario === "outside_allowlist" || scenario === "labs_off"
+              ? []
+              : [{ instanceId, model: "test" }],
+          triggers: ["subscription_quota"],
+          maxSwitches: 1,
+          billingMode: "subscription_only",
+        },
+      },
+    }),
+  )(dispatched);
+  const layer =
+    scenario === "missing_identity"
+      ? base
+      : base.pipe(
+          Layer.provide(
+            Layer.succeed(ServerEnvironmentIdentity, {
+              getEnvironmentId: Effect.succeed(
+                scenario === "wrong_environment"
+                  ? EnvironmentId.make("environment:elsewhere")
+                  : environmentId,
+              ),
+            }),
+          ),
+        );
+  return Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const result = yield* Effect.result(
+      threads.dispatch({
+        type,
+        commandId: CommandId.make(`command:policy:${type}:${scenario}`),
+        threadId,
+        modelSelection: { instanceId, model: "test" },
+      }),
+    );
+    if (scenario === "allowed" || scenario === "labs_off") {
+      expect(result._tag).toBe("Success");
+      expect(dispatched).toEqual([type]);
+    } else {
+      expect(result._tag).toBe("Failure");
+      expect(dispatched).toEqual([]);
+    }
+  }).pipe(Effect.provide(layer));
+});

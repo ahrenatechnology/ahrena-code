@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
-import { type CommandId, ProjectId } from "./baseSchemas.ts";
+import { type CommandId, EnvironmentId, ProjectId } from "./baseSchemas.ts";
 import {
   ProviderDriverKind,
   ProviderInstanceEnvironment,
@@ -13,6 +13,7 @@ import {
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
+  requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -287,6 +288,69 @@ describe("resolveProjectProviderInstanceEnabled", () => {
       },
     };
     expect(resolveProjectProviderInstanceEnabled(settings, projectId, instanceId)).toBe(false);
+  });
+
+  it("enforces the Labs project allowlist without overriding a provider disable", () => {
+    const other = ProviderInstanceId.make("other-account");
+    const policy = {
+      environmentId: EnvironmentId.make("environment-a"),
+      projectId,
+      revision: 1,
+      enabled: true,
+      targets: [{ instanceId, model: "test-model" }],
+      triggers: ["subscription_quota" as const],
+      maxSwitches: 2,
+      billingMode: "subscription_only" as const,
+    };
+    const settings: ServerSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectProviderRecoveryEnabled: true,
+      projectProviderPolicies: { [projectId]: policy },
+      providerInstances: {
+        [instanceId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+        [other]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+      },
+    };
+    expect(resolveProjectProviderInstanceEnabled(settings, projectId, instanceId)).toBe(true);
+    expect(resolveProjectProviderInstanceEnabled(settings, projectId, other)).toBe(false);
+    expect(
+      resolveProjectProviderInstanceEnabled(
+        { ...settings, projectProviderRecoveryEnabled: false },
+        projectId,
+        other,
+      ),
+    ).toBe(true);
+    expect(
+      resolveProjectProviderInstanceEnabled(settings, ProjectId.make("other-project"), other),
+    ).toBe(true);
+    expect(
+      resolveProjectProviderInstanceEnabled(
+        {
+          ...settings,
+          providerInstances: {
+            [instanceId]: { driver: ProviderDriverKind.make("codex"), enabled: false },
+          },
+        },
+        projectId,
+        instanceId,
+      ),
+    ).toBe(false);
+    expect(() =>
+      decodeServerSettingsPatch({ projectProviderPolicies: { wrong: policy } }),
+    ).toThrow();
+  });
+
+  it("requires execution authority for changing the Labs gate or project policies", () => {
+    for (const patch of [
+      { projectProviderRecoveryEnabled: true },
+      { projectProviderRecoveryEnabled: false },
+      { projectProviderPolicies: {} },
+    ]) {
+      expect(requiredScopesForServerSettingsPatch(patch)).toEqual([
+        "settings:write",
+        "orchestration:operate",
+      ]);
+    }
   });
 });
 

@@ -3,6 +3,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it, vi } from "vite-plus/test";
 import { it as effectIt } from "@effect/vitest";
 import {
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+  type ServerSettings as ServerSettingsValue,
   CheckpointScopeId,
   CommandId,
   ContextHandoffId,
@@ -525,6 +528,8 @@ it.each([
 });
 
 function makeLocalCommandHarness(input: {
+  readonly settings?: () => ServerSettingsValue;
+  readonly beforeDelivery?: () => void;
   readonly text: string;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
@@ -1283,13 +1288,17 @@ function makeLocalCommandHarness(input: {
     ) => Effect.Effect<void, RunExecutionService.RunExecutionServiceV2Error>
   >((runInput) =>
     input.sideChat !== undefined
-      ? (runInput.resume
-          ? runInput.session.resumeTurn!({
-              ...runInput,
-              messageId: runInput.message.messageId,
-            } as never)
-          : runInput.session.startTurn(runInput as never)
-        ).pipe(Effect.orDie)
+      ? Effect.sync(() => input.beforeDelivery?.()).pipe(
+          Effect.andThen(
+            (runInput.resume
+              ? runInput.session.resumeTurn!({
+                  ...runInput,
+                  messageId: runInput.message.messageId,
+                } as never)
+              : runInput.session.startTurn(runInput as never)
+            ).pipe(Effect.orDie),
+          ),
+        )
       : input.failReadsAfterRunning === true || input.previousTurn !== undefined
         ? Effect.suspend(() =>
             providerBusy ? Effect.die("The previous provider turn is still running.") : Effect.void,
@@ -1460,7 +1469,14 @@ function makeLocalCommandHarness(input: {
               };
             }),
         }),
-        layerWorktreeLocation(input.worktreesDir),
+        input.settings === undefined
+          ? layerWorktreeLocation(input.worktreesDir)
+          : Layer.merge(
+              layerWorktreeLocation(input.worktreesDir),
+              Layer.mock(ServerSettings.ServerSettingsService)({
+                getSettings: Effect.sync(input.settings),
+              }),
+            ),
         layerNoTaskFolders,
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
@@ -2903,4 +2919,45 @@ effectIt.effect.each([
       expect.objectContaining({ sentByPerson: false }),
     );
   }),
+);
+
+effectIt.effect.each(["before_start", "before_delivery"] as const)(
+  "revalidates an active project policy %s",
+  (phase) =>
+    Effect.gen(function* () {
+      let restricted = phase === "before_start";
+      const projectId = ProjectId.make("project-native-account-command");
+      const harness = makeLocalCommandHarness({
+        text: "Continue the task",
+        sideChat: { contextRun: "delivered" },
+        beforeDelivery: () => {
+          restricted = true;
+        },
+        settings: () => ({
+          ...DEFAULT_SERVER_SETTINGS,
+          projectProviderRecoveryEnabled: restricted,
+          projectProviderPolicies: {
+            [projectId]: {
+              projectId,
+              environmentId: EnvironmentId.make("environment:policy"),
+              revision: 1,
+              enabled: true,
+              targets: [],
+              triggers: ["subscription_quota"],
+              maxSwitches: 1,
+              billingMode: "subscription_only",
+            },
+          },
+        }),
+      });
+      yield* Effect.exit(harness.start);
+      expect(restricted).toBe(true);
+      expect(harness.startRootRun).toHaveBeenCalledTimes(phase === "before_start" ? 0 : 1);
+      expect(harness.startTurn).not.toHaveBeenCalled();
+      if (phase === "before_start") {
+        expect(harness.open).not.toHaveBeenCalled();
+        expect(harness.prepareProviderHandoff).not.toHaveBeenCalled();
+        expect(harness.settledRuns).toEqual(["failed"]);
+      }
+    }),
 );

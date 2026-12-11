@@ -1,6 +1,7 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   DEFAULT_FRAMEWORK_AGENT,
+  EnvironmentId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -714,6 +715,37 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
 
 const encodeAgentSettings = Schema.encodeSync(ServerSettings);
 const decodeAgentSettings = Schema.decodeUnknownSync(ServerSettings);
+it("preserves project provider policies across Labs toggles and replaces only the edited project", () => {
+  const a = ProjectId.make("project-a");
+  const b = ProjectId.make("project-b");
+  const policy = {
+    environmentId: EnvironmentId.make("environment-a"),
+    projectId: a,
+    revision: 1,
+    enabled: true,
+    targets: [{ instanceId: ProviderInstanceId.make("account-a"), model: "test-model" }],
+    triggers: ["subscription_quota" as const],
+    maxSwitches: 2,
+    billingMode: "subscription_only" as const,
+  };
+  const initial = decodeAgentSettings({ projectProviderPolicies: { [a]: policy } });
+  expect(initial.projectProviderRecoveryEnabled).toBe(false);
+  const enabled = applyServerSettingsPatch(initial, { projectProviderRecoveryEnabled: true });
+  const disabled = applyServerSettingsPatch(enabled, { projectProviderRecoveryEnabled: false });
+  const reloaded = decodeAgentSettings(encodeAgentSettings(disabled));
+  expect(reloaded.projectProviderPolicies).toEqual(initial.projectProviderPolicies);
+  const second = applyServerSettingsPatch(reloaded, {
+    projectProviderPolicies: { [b]: { ...policy, projectId: b } },
+  });
+  const replaced = applyServerSettingsPatch(second, {
+    projectProviderPolicies: { [a]: { ...policy, revision: 2, targets: [] } },
+  });
+  expect(replaced.projectProviderPolicies[a]?.targets).toEqual([]);
+  expect(replaced.projectProviderPolicies[b]).toEqual({ ...policy, projectId: b });
+  const removed = applyServerSettingsPatch(replaced, { projectProviderPolicies: { [a]: null } });
+  expect(removed.projectProviderPolicies[a]).toBeUndefined();
+  expect(removed.projectProviderPolicies[b]).toEqual(replaced.projectProviderPolicies[b]);
+});
 it("keeps project agent defaults independent and allows explicit compatibility", () => {
   const a = ProjectId.make("project:agent-a");
   const b = ProjectId.make("project:agent-b");

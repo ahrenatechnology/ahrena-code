@@ -45,6 +45,7 @@ import {
   ProviderOptionSelections,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { ProjectProviderPolicies, ProjectProviderPoliciesPatch } from "./projectProviderPolicy.ts";
 import { ProjectScript, type ProjectMutation } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
@@ -1602,6 +1603,13 @@ export const ServerSettings = Schema.Struct({
   linkedEnvironmentsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Beta: durable workflows from the workflows folder of the T3 home. Off runs none of them. */
   workflowsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Labs: gate project account restrictions without deleting saved policies when disabled. */
+  projectProviderRecoveryEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  projectProviderPolicies: ProjectProviderPolicies.pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   /** Skipped top-level runs kept per workflow; older ones are deleted. */
   workflowSkippedRunsKept: WorkflowSkippedRunsKept.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT)),
@@ -2015,10 +2023,19 @@ export const resolveProviderInstanceEnabled = (
 };
 
 export const resolveProjectProviderInstanceEnabled = (
-  settings: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">,
+  settings: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides"> &
+    Partial<Pick<ServerSettings, "projectProviderRecoveryEnabled" | "projectProviderPolicies">>,
   projectId: ProjectId | null,
   instanceId: ProviderInstanceId,
 ): boolean => {
+  const policy = projectId === null ? undefined : settings.projectProviderPolicies?.[projectId];
+  if (
+    settings.projectProviderRecoveryEnabled === true &&
+    policy?.enabled === true &&
+    (policy.projectId !== projectId ||
+      !policy.targets.some((target) => target.instanceId === instanceId))
+  )
+    return false;
   const instanceConfig = Object.hasOwn(settings.providerInstances, instanceId)
     ? settings.providerInstances[instanceId]
     : undefined;
@@ -2297,6 +2314,8 @@ export const ServerSettingsPatch = Schema.Struct({
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
+  projectProviderRecoveryEnabled: Schema.optionalKey(Schema.Boolean),
+  projectProviderPolicies: Schema.optionalKey(ProjectProviderPoliciesPatch),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   mcpGatewayEnabled: Schema.optionalKey(Schema.Boolean),
@@ -2441,7 +2460,11 @@ export function requiredScopesForServerSettingsPatch(
     ...(changesProviders ? [AuthProvidersManageScope] : []),
     ...(changesAccess ? [AuthAccessWriteScope] : []),
     // Saving a script is choosing a command for the host to run, wherever the patch carries it.
-    ...(carriesProjectScripts(patch) ? [AuthOrchestrationOperateScope] : []),
+    ...(carriesProjectScripts(patch) ||
+    patch.projectProviderPolicies !== undefined ||
+    patch.projectProviderRecoveryEnabled !== undefined
+      ? [AuthOrchestrationOperateScope]
+      : []),
   ];
 }
 

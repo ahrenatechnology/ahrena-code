@@ -14,6 +14,7 @@ export interface ProjectProviderRecoveryInput {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly policy: ProjectProviderPolicy | null;
+  readonly labsEnabled?: boolean;
   readonly reason: ProjectProviderRecoveryReason;
   readonly nowMs: number;
   readonly recovery: {
@@ -69,7 +70,7 @@ export function decideProjectProviderRecovery(
 ): ProjectProviderRecoveryDecision {
   const { policy, recovery } = input;
   if (recovery.stopReason !== "none") return { type: "blocked", reason: recovery.stopReason };
-  if (policy?.enabled !== true) return { type: "disabled" };
+  if (input.labsEnabled !== true || policy?.enabled !== true) return { type: "disabled" };
   if (policy.environmentId !== input.environmentId || policy.projectId !== input.projectId) {
     return { type: "blocked", reason: "scope_changed" };
   }

@@ -29,3 +29,21 @@ export const ProjectProviderPolicy = Schema.Struct({
   billingMode: Schema.Literal("subscription_only"),
 });
 export type ProjectProviderPolicy = typeof ProjectProviderPolicy.Type;
+
+export const ProjectProviderPolicies = Schema.Record(ProjectId, ProjectProviderPolicy).check(
+  Schema.makeFilter(
+    (entries) => Object.entries(entries).every(([id, policy]) => policy.projectId === id),
+    { message: "A provider policy must belong to the project that stores it." },
+  ),
+);
+
+export const ProjectProviderPoliciesPatch = Schema.Record(
+  ProjectId,
+  Schema.NullOr(ProjectProviderPolicy),
+).check(
+  Schema.makeFilter(
+    (entries) =>
+      Object.entries(entries).every(([id, policy]) => policy === null || policy.projectId === id),
+    { message: "A provider policy must belong to the project that stores it." },
+  ),
+);
