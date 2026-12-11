@@ -1,7 +1,9 @@
 // What the graph reader knows how to read of a workflow file's syntax, with no part of the file
 // run: the T3 names a file uses, its constants, and the literals that spell a trigger or a name.
 import * as Duration from "effect/Duration";
-import ts from "typescript";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- SEA resolves the staged compiler through createRequire.
+import * as NodeModule from "node:module";
+import type ts from "typescript";
 
 import {
   daily,
@@ -13,6 +15,8 @@ import {
   type WebhookTrigger,
   webhook,
 } from "./triggers.ts";
+
+const ts: typeof import("typescript") = NodeModule.createRequire(import.meta.url)("typescript");
 
 /** Longest a label or a condition is kept, in characters: a node has to stay drawable. */
 const LABEL_LIMIT = 80;

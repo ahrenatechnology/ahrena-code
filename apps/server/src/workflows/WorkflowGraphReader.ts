@@ -9,7 +9,9 @@ import type {
   WorkflowGraphGroup,
   WorkflowGraphNode,
 } from "@t3tools/contracts";
-import ts from "typescript";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- SEA resolves the staged compiler through createRequire.
+import * as NodeModule from "node:module";
+import type ts from "typescript";
 
 import { triggerText } from "./triggers.ts";
 import {
@@ -32,6 +34,8 @@ import {
   valueOf,
   written,
 } from "./WorkflowGraphSyntax.ts";
+
+const ts: typeof import("typescript") = NodeModule.createRequire(import.meta.url)("typescript");
 
 /** The graph of one `T3.workflow(...)` call, and the line its callee is written on. */
 export interface ReadGraph {
