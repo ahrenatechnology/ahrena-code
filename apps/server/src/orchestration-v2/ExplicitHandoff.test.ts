@@ -180,7 +180,7 @@ it.effect("Stop invalidates a prepared handoff without creating a destination", 
 );
 
 function testLayer(name: string) {
-  const settings = ServerSettings.layerTest();
+  const settings = ServerSettings.layerTest().pipe(Layer.orDie);
   return ProviderReplayHarness.layerWithRegistry(
     { name },
     ProviderAdapterRegistry.layerFromAdapters([
