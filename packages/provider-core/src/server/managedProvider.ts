@@ -332,7 +332,23 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       const { snapshot } = yield* Ref.get(snapshotStateRef);
       if (snapshot.enabled && snapshot.status === "ready") {
         yield* Ref.set(recheckPendingRef, true);
-        return snapshot;
+        // Keep the last usable status and bars, but a failed probe cannot vouch for billing.
+        return yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            const updated = yield* Ref.modify(snapshotStateRef, (state) => {
+              const limits = state.snapshot.usageLimits;
+              if (limits?.billingEvidence === undefined) return [null, state] as const;
+              const { billingEvidence: _billingEvidence, ...remainingLimits } = limits;
+              const next = withUsageLimits(state.snapshot, remainingLimits);
+              return [next, { ...state, snapshot: next, published: true }] as const;
+            });
+            if (updated !== null) {
+              yield* PubSub.publish(changesPubSub, updated);
+              return updated;
+            }
+            return yield* Ref.get(snapshotStateRef).pipe(Effect.map((state) => state.snapshot));
+          }),
+        );
       }
     }
     const deferPublish =

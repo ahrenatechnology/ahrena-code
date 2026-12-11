@@ -250,3 +250,34 @@ describe("codexMessageResetAt", () => {
     }
   });
 });
+
+it("preserves billing observations only from the main Codex probe", () => {
+  const main = {
+    limitId: "codex",
+    credits: { hasCredits: true, unlimited: false },
+    spendControlReached: false,
+  };
+  expect(codexRateLimitsToLimits({ checkedAt, snapshot: main }).billingEvidence).toEqual({
+    source: "codex_rate_limits",
+    checkedAt,
+    hasCredits: true,
+    unlimitedCredits: false,
+    spendControlReached: false,
+  });
+  expect(
+    codexRateLimitsToLimits({ checkedAt, snapshot: { ...main, limitId: "other" } }).billingEvidence,
+  ).toBeUndefined();
+  expect(
+    codexRateLimitsToLimits({
+      checkedAt,
+      snapshot: main,
+      rateLimitsByLimitId: { codex: { credits: null, spendControlReached: null } },
+    }).billingEvidence,
+  ).toBeUndefined();
+  expect(
+    codexRateLimitsToLimits({
+      checkedAt,
+      snapshot: { credits: { hasCredits: false, unlimited: false } },
+    }).billingEvidence,
+  ).toMatchObject({ hasCredits: false, unlimitedCredits: false });
+});

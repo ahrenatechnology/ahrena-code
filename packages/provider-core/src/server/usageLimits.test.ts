@@ -112,3 +112,30 @@ describe("resolveUsageLimitsAfterProbe", () => {
     expect(resolveUsageLimitsAfterProbe({ published: undefined, probed: failed })).toBe(failed);
   });
 });
+
+it("never refreshes billing evidence from window ticks and clears it after a failed probe", () => {
+  const billingEvidence = { source: "claude_usage" as const, checkedAt, extraUsageEnabled: false };
+  const previous = { ...published, billingEvidence };
+  const later = "2026-09-03T12:00:05.000Z";
+  const tick = applyUsageLimitsUpdate({
+    previous,
+    checkedAt: later,
+    update: { windows: [{ ...session, usedPercent: 60 }] },
+  });
+  expect(tick?.checkedAt).toBe(later);
+  expect(tick?.billingEvidence).toEqual(billingEvidence);
+  const failed = { checkedAt: later, windows: [], unavailable: { reason: "probeFailed" as const } };
+  const afterFailure = resolveUsageLimitsAfterProbe({ published: tick, probed: failed });
+  expect(afterFailure?.windows).toEqual(tick?.windows);
+  expect(afterFailure?.billingEvidence).toBeUndefined();
+  expect(
+    resolveUsageLimitsAfterProbe({ published: afterFailure, probed: failed })?.billingEvidence,
+  ).toBeUndefined();
+  const olderProbe = {
+    ...published,
+    billingEvidence: { ...billingEvidence, extraUsageEnabled: true },
+  };
+  expect(
+    resolveUsageLimitsAfterProbe({ published: tick, probed: olderProbe })?.billingEvidence,
+  ).toEqual(olderProbe.billingEvidence);
+});

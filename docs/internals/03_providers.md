@@ -109,3 +109,34 @@ Traps that have broken multiple adapters:
   available) rather than generic failures.
 - **Symlinked workspaces.** Test symlinked paths (such as macOS `/tmp`); providers that compare
   canonical paths break if cwd handling disagrees.
+
+## Project account policies and billing evidence
+
+`projectProviderRecoveryEnabled` is a default-off Labs gate. An enabled entry in
+`projectProviderPolicies` restricts the project's provider instances in its hosting environment.
+Disabling Labs preserves the saved entries. The server revalidates the policy before session setup,
+history injection, and prompt delivery. Text generation (including titles and commit messages) uses
+the same restriction and does not automatically choose another provider while that policy is active.
+Model API text generators cannot satisfy this policy's `subscription_only` billing mode.
+
+`ServerProviderUsageLimits.billingEvidence` records flags from an existing authorized usage probe:
+Claude's `extra_usage.is_enabled`, or Codex's credit availability and spend-control flags. It does
+not expose a monetary balance or read additional credentials. Its `checkedAt` belongs to that probe;
+window notifications do not refresh it. Failed probes, including deferred periodic failures, remove
+the evidence while retaining the last usage bars. Missing fields remain unknown.
+
+These observations do **not** authorize an automatic fallback or prove a per-turn spending ceiling.
+Codex can consume available credits after included usage is exhausted; auto-reload controls purchases,
+not use of an existing balance. Claude Team and seat-based Enterprise can similarly use additional
+credits; usage-based Enterprise may have no included allowance at all. See the official
+[Codex credits guidance](https://help.openai.com/en/articles/12642688-using-credits-for-flexible-usage-in-chatgpt-personal-plans)
+and [Claude Team/Enterprise guidance](https://support.claude.com/en/articles/12005970-manage-usage-credits-for-team-and-seat-based-enterprise-plans).
+Do not infer subscription eligibility from a plan label, a percentage below 100, or a zero balance.
+A fresh observation also cannot prevent a concurrent account administrator from changing billing.
+
+The recovery planner remains non-executing. An executor must establish provider-enforced billing
+eligibility and account/bucket identity, then revalidate project policy, cancellation and durable
+attempt state at dispatch. `usage_limit` also covers transient rate limits: HTTP 429 alone is not
+proof of subscription exhaustion. Context exhaustion still requires explicit handoff, and uncertain
+tool delivery must not be replayed. Existing handoff summaries rendered from stored history are local
+text transformations, not an authorization for another model call.

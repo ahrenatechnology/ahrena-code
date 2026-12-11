@@ -2674,10 +2674,16 @@ export const layer: Layer.Layer<
               ? {}
               : {
                   inject: (history: ProviderAdapter.ProviderAdapterV2HistoricalContext) =>
-                    session.injectHistory!({
-                      providerThread: targetThread,
-                      ...history,
-                    }),
+                    assertProjectProviderAccess.pipe(
+                      Effect.andThen(
+                        Effect.suspend(() =>
+                          session.injectHistory!({
+                            providerThread: targetThread,
+                            ...history,
+                          }),
+                        ),
+                      ),
+                    ),
                 }),
             persist: persistHandoff,
           });
