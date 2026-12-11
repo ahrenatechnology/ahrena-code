@@ -275,7 +275,7 @@ export function AgentShelf(props: {
                   <strong>{gt`Ahrena Auto`}</strong>
                   <span className="text-xs leading-relaxed text-muted-foreground">{gt`Choose and delegate to the right agent for each step, preserving context.`}</span>
                 </button>
-                {agents.length === 0 ? (
+                {filtersEnabled && agents.length === 0 ? (
                   <p className="text-sm text-muted-foreground">{gt`No agents match these filters.`}</p>
                 ) : null}
                 {agents.map((agent) => (
@@ -315,7 +315,7 @@ export function AgentShelf(props: {
                     </span>
                   </button>
                 ))}
-                {agents.length === 0 && (
+                {!filtersEnabled && agents.length === 0 && (
                   <p className="col-span-full py-6 text-center text-sm text-muted-foreground">{gt`No agents found.`}</p>
                 )}
                 <button
