@@ -2182,6 +2182,15 @@ export function createServerEnvironmentAtoms<R, E>(
         return Atom.make((get) => snapshot(get)?.definition?.revision);
       },
     }),
+    // The graph of the last good version changes only when the files load again.
+    workflowGraph: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:workflows:graph",
+      tag: WS_METHODS.workflowsGraph,
+      refreshTrigger: ({ environmentId }) => {
+        const snapshot = liveWorkflowSnapshot(environmentId);
+        return Atom.make((get) => snapshot(get)?.definition?.revision);
+      },
+    }),
     scheduledTasksLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
