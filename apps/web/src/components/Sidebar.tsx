@@ -2,6 +2,7 @@ import {
   EMPTY_AGENT_FILTERS,
   FRAMEWORK_AGENTS,
   matchesAgentFilters,
+  hasAgentFilters,
   coordinatingAgentId,
   type AgentFilters as AgentFilterState,
 } from "@t3tools/contracts";
@@ -528,13 +529,14 @@ function useSidebarThreads(input: {
       ? settledTail.count
       : THREAD_LIST_SETTLED_INITIAL_COUNT;
 
+  const agentFiltering = hasAgentFilters(input.agentFilters);
   const matchesAgent = (thread: EnvironmentThreadShell) =>
     matchesAgentFilters(
       FRAMEWORK_AGENTS.find((agent) => agent.id === coordinatingAgentId(thread)),
       input.agentFilters,
     );
   const partition = partitionSidebarThreads({
-    threads: chatGroupsEnabled ? threads : threads.filter(matchesAgent),
+    threads: chatGroupsEnabled || !agentFiltering ? threads : threads.filter(matchesAgent),
     scopedProjectKeys,
     delegatedUnderParent,
     serverConfigs,
@@ -614,7 +616,7 @@ function useSidebarThreads(input: {
     ...renderedSettledThreads,
   ];
   const chatGroupsNow = `${nowMinute}:00.000Z`;
-  const chatOrganization = chatGroupsEnabled
+  const unfilteredChatOrganization = chatGroupsEnabled
     ? groupChats(
         chatGroups,
         ungroupedOrder,
@@ -623,8 +625,14 @@ function useSidebarThreads(input: {
         ungroupedCollapsed,
         pinnedCollapsed,
         pinnedGroupIds,
-      ).map((entry) => ({ ...entry, threads: entry.threads.filter(matchesAgent) }))
+      )
     : null;
+  const chatOrganization = agentFiltering
+    ? (unfilteredChatOrganization?.map((entry) => ({
+        ...entry,
+        threads: entry.threads.filter(matchesAgent),
+      })) ?? null)
+    : unfilteredChatOrganization;
   const orderedThreads = chatOrganization
     ? chatOrganization.flatMap((entry) => (!entry.group.collapsed ? entry.threads : []))
     : ungroupedOrder;
@@ -1483,9 +1491,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Ranked across environments as the palette ranks them, so one
   // environment's list does not sit above another's better matches; rows
   // lock in place once multi-environment responses settle or the user navigates.
-  const searchCandidates = (
-    isSearchingThreads ? filterSearchableThreads(searchableThreads) : searchableThreads
-  ).filter(matchesThreadAgent);
+  const unfilteredSearchCandidates = isSearchingThreads
+    ? filterSearchableThreads(searchableThreads)
+    : searchableThreads;
+  const searchCandidates = hasAgentFilters(effectiveAgentFilters)
+    ? unfilteredSearchCandidates.filter(matchesThreadAgent)
+    : unfilteredSearchCandidates;
   const searchProjectTitleOf = (thread: EnvironmentThreadShell) => {
     const project = projectByKey.get(`${thread.environmentId}:${thread.projectId}`);
     return project && !project.isScratch ? project.title : null;
