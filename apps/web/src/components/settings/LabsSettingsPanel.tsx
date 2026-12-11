@@ -39,6 +39,7 @@ export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt`Beta`}>
+        <WorkspaceTabsRow />
         <ChatGroupsRow />
         <AgentFiltersRow />
         <BoringSidebarRow />
@@ -514,6 +515,28 @@ function AgentFiltersRow() {
           aria-label={gt`Agent filters`}
           onCheckedChange={(checked) => {
             void updateClientSettings({ agentFiltersEnabled: checked });
+          }}
+        />
+      }
+    />
+  );
+}
+
+function WorkspaceTabsRow() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const enabled = useClientSettings((settings) => settings.centralWorkspaceTabsEnabled);
+  return (
+    <SettingsRow
+      {...searchableSetting("central-workspace-tabs")}
+      devicePreference
+      description={gt`Keep chats, browser pages and documents in central tabs. Turning this off preserves saved tabs, drafts and running tasks.`}
+      control={
+        <Switch
+          checked={enabled}
+          aria-label={gt`Central workspace tabs`}
+          onCheckedChange={(checked) => {
+            void updateClientSettings({ centralWorkspaceTabsEnabled: checked });
           }}
         />
       }

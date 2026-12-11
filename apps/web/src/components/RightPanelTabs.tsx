@@ -140,6 +140,7 @@ export interface RightPanelTabsProps {
   ref?: Ref<RightPanelTabsHandle>;
   mode: PreviewPanelMode;
   maximized?: boolean;
+  centralWorkspace?: boolean;
   open?: boolean;
   restoreFocusOnUnmount?: (origin: HTMLElement | null) => HTMLElement | null;
   keybindings: ResolvedKeybindingsConfig;
@@ -1695,52 +1696,58 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                 onClearSelection={clearSelection}
                 onMove={props.onMoveSurfaces}
               >
-                {props.surfaces.map((surface) => {
-                  const previewTabId = previewTabIdOf(surface, props.previewSessions);
-                  const favicon = previewFaviconOf(
-                    surface,
-                    props.previewSessions,
-                    props.desktopByTabId,
-                  );
-                  return (
-                    <RightPanelTab
-                      key={surface.id}
-                      surface={surface}
-                      dragDisabled={!props.onMoveSurfaces || renamingDevice === surface.id}
-                      active={surface.id === props.activeSurfaceId}
-                      selected={selectedIds.includes(surface.id)}
-                      tabListRef={tabListRef}
-                      pending={props.pendingSurfaceIds.has(surface.id)}
-                      title={surfaceTitle(
-                        surface,
-                        props.previewSessions,
-                        props.terminalLabelsById,
-                        messages,
-                      )}
-                      audio={tabAudioState(
-                        previewTabId ? (props.desktopByTabId[previewTabId] ?? null) : null,
-                      )}
-                      audioRuntimeTabId={
-                        previewTabId ? (props.previewRuntimeTabId?.(previewTabId) ?? null) : null
-                      }
-                      previewUrl={favicon.url}
-                      previewCapturedUrl={favicon.capturedUrl}
-                      theme={resolvedTheme}
-                      environmentId={props.environmentId}
-                      pullRequestStatusSeed={props.pullRequestStatusSeeds?.[surface.id]}
-                      renaming={renamingDevice === surface.id}
-                      canRename={props.onRenameDevice !== undefined}
-                      ownsDesktopTitleBar={ownsDesktopTitleBar}
-                      onActivate={onActivateTab}
-                      onKeepFile={onKeepFileTab}
-                      onClose={onCloseTab}
-                      onAuxClick={onTabAuxClick}
-                      onContextMenu={onTabContextMenu}
-                      onStartRename={onStartRenameTab}
-                      onFinishRename={onFinishRenameTab}
-                    />
-                  );
-                })}
+                {props.surfaces
+                  .filter(
+                    (surface) =>
+                      !props.centralWorkspace ||
+                      !["preview", "file", "files"].includes(surface.kind),
+                  )
+                  .map((surface) => {
+                    const previewTabId = previewTabIdOf(surface, props.previewSessions);
+                    const favicon = previewFaviconOf(
+                      surface,
+                      props.previewSessions,
+                      props.desktopByTabId,
+                    );
+                    return (
+                      <RightPanelTab
+                        key={surface.id}
+                        surface={surface}
+                        dragDisabled={!props.onMoveSurfaces || renamingDevice === surface.id}
+                        active={surface.id === props.activeSurfaceId}
+                        selected={selectedIds.includes(surface.id)}
+                        tabListRef={tabListRef}
+                        pending={props.pendingSurfaceIds.has(surface.id)}
+                        title={surfaceTitle(
+                          surface,
+                          props.previewSessions,
+                          props.terminalLabelsById,
+                          messages,
+                        )}
+                        audio={tabAudioState(
+                          previewTabId ? (props.desktopByTabId[previewTabId] ?? null) : null,
+                        )}
+                        audioRuntimeTabId={
+                          previewTabId ? (props.previewRuntimeTabId?.(previewTabId) ?? null) : null
+                        }
+                        previewUrl={favicon.url}
+                        previewCapturedUrl={favicon.capturedUrl}
+                        theme={resolvedTheme}
+                        environmentId={props.environmentId}
+                        pullRequestStatusSeed={props.pullRequestStatusSeeds?.[surface.id]}
+                        renaming={renamingDevice === surface.id}
+                        canRename={props.onRenameDevice !== undefined}
+                        ownsDesktopTitleBar={ownsDesktopTitleBar}
+                        onActivate={onActivateTab}
+                        onKeepFile={onKeepFileTab}
+                        onClose={onCloseTab}
+                        onAuxClick={onTabAuxClick}
+                        onContextMenu={onTabContextMenu}
+                        onStartRename={onStartRenameTab}
+                        onFinishRename={onFinishRenameTab}
+                      />
+                    );
+                  })}
               </SortableTabList>
               {props.open !== false && canAddSurface ? (
                 <Menu open={addSurfaceMenuOpen} onOpenChange={setAddSurfaceMenuOpen}>

@@ -743,6 +743,9 @@ export default function ChatView(props: ChatViewProps) {
   })();
   const settings = useEnvironmentSettings(environmentId);
   const clientSettingsHydrated = useClientSettingsHydrated();
+  const centralWorkspaceTabsEnabled = useClientSettings(
+    (settings) => settings.centralWorkspaceTabsEnabled,
+  );
   const timestampFormat = settings.timestampFormat;
   const navigate = useNavigate();
   // Selects a quote link's location only: any other navigation would render the outgoing
@@ -4570,6 +4573,7 @@ export default function ChatView(props: ChatViewProps) {
           keybindings={keybindings}
           getShortcutContext={getShortcutContextStable}
           maximized={rightPanelMaximized}
+          centralWorkspace={centralWorkspaceTabsEnabled && rightPanelMaximized}
           layoutControls={
             rightPanelOpen ? (
               <div className="mr-px flex items-center gap-1">

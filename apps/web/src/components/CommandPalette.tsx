@@ -1,3 +1,4 @@
+import { dispatchWorkspaceTabAction, type WorkspaceTabAction } from "../workspaceTabCommands";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -516,6 +517,9 @@ function OpenCommandPaletteDialog(props: {
     setHighlightedItemValue(null);
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
+  const workspaceTabsEnabled = useClientSettings(
+    (settings) => settings.centralWorkspaceTabsEnabled,
+  );
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
   });
@@ -1946,6 +1950,28 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: "/usage" });
     },
   });
+
+  if (workspaceTabsEnabled) {
+    const tabActions = [
+      ["next", gt`Next workspace tab`, "workspace.nextTab"],
+      ["previous", gt`Previous workspace tab`, "workspace.previousTab"],
+      ["close", gt`Close workspace tab`, "workspace.closeTab"],
+      ["reopen", gt`Reopen closed tab`, "workspace.reopenTab"],
+    ] as const;
+    for (const [action, title, shortcutCommand] of tabActions) {
+      actionItems.push({
+        kind: "action",
+        value: `action:workspace-tab:${action}`,
+        title,
+        searchTerms: [title, "tabs", "workspace"],
+        icon: <MonitorIcon className={ITEM_ICON_CLASS} />,
+        shortcutCommand,
+        run: async () => {
+          dispatchWorkspaceTabAction(action satisfies WorkspaceTabAction);
+        },
+      });
+    }
+  }
 
   for (const direction of [1, -1] as const) {
     const title =
