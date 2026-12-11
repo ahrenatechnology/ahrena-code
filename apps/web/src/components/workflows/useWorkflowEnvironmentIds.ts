@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -11,13 +12,25 @@ import {
   environmentUnreachableAtom,
 } from "../../state/presentation";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
+import { serverEnvironment } from "../../state/server";
 import { expectsPrimaryEnvironment } from "../../state/shell";
+import { countWaitingWorkflowQuestions } from "./workflowInbox.logic";
 import { environmentStarting } from "./workflowsStartup.logic";
 
 const workflowEnvironmentIdsAtom = Atom.make((get) => {
   const connectedIds = get(environmentSummaries.connectedEnvironmentIdsAtom);
   const configs = get(environmentPresentations.serverConfigsAtom);
   return connectedIds.filter((id) => configs.get(id)?.settings.workflowsEnabled === true);
+});
+
+// The page's own subscriptions, read together: one number, so a row changing re-renders nothing.
+const waitingWorkflowQuestionsAtom = Atom.make((get) => {
+  const ids = get(workflowEnvironmentIdsAtom);
+  if (ids.length === 0) return 0;
+  const live = get(serverEnvironment.workflowsLiveAcross(JSON.stringify(ids)));
+  return countWaitingWorkflowQuestions(
+    live.map(({ result }) => Option.getOrNull(AsyncResult.value(result))),
+  );
 });
 
 const environmentStartingAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -49,6 +62,11 @@ const workflowsStartingAtom = Atom.family((asked: EnvironmentId | null) =>
 /** The connected environments whose server has workflows turned on in Labs. */
 export function useWorkflowEnvironmentIds(): ReadonlyArray<EnvironmentId> {
   return useAtomValue(workflowEnvironmentIdsAtom);
+}
+
+/** The questions waiting on the person in the connected environments that have workflows on. */
+export function useWaitingWorkflowQuestionCount(): number {
+  return useAtomValue(waitingWorkflowQuestionsAtom);
 }
 
 /**

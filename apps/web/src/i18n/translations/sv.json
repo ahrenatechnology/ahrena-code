@@ -17382,6 +17382,7 @@
   "51bd15d8252ba5c0": "Filväljare: växla",
   "cee9ef2f56b8a6fe": "Projektsökning: växla",
   "f5ba039534aba954": "Användning: Visa eller dölj",
+  "ebd9a5ea8891d75f": "Workflows: Open",
   "29da4b42e31e8c18": "Tema: välj",
   "3c179a2c2a4a2564": "Utseende: växla mellan",
   "5e3be85aabbe71d4": "Temaredigerare: växla",
@@ -21470,6 +21471,16 @@
   "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
   "fa603f138deb8661": "Ahrena Code start",
+  "1bb783f672f45353": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Workflows, ", ["count"], " question waiting for you"],
+        "other": ["Workflows, ", ["count"], " questions waiting for you"]
+      }
+    ]
+  ],
   "aba2fe3ecdb4e1ed": [
     [
       "count",

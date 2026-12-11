@@ -74,6 +74,13 @@ export function workflowInboxRows(snapshot: WorkflowRunsSnapshot): ReadonlyArray
   });
 }
 
+/** The questions waiting on the person across environments; one not yet arrived counts none. */
+export function countWaitingWorkflowQuestions(
+  snapshots: ReadonlyArray<WorkflowRunsSnapshot | null>,
+): number {
+  return snapshots.reduce((total, snapshot) => total + (snapshot?.questions.length ?? 0), 0);
+}
+
 const firstQuestion = (node: WorkflowRunNode): WorkflowQuestion | undefined =>
   node.questions[0] ?? node.children.map(firstQuestion).find((question) => question !== undefined);
 

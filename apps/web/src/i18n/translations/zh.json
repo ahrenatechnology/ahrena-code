@@ -16239,6 +16239,7 @@
   "51bd15d8252ba5c0": "文件选择器：切换显示",
   "cee9ef2f56b8a6fe": "项目搜索：切换显示",
   "f5ba039534aba954": "用量：显示或隐藏",
+  "ebd9a5ea8891d75f": "Workflows: Open",
   "29da4b42e31e8c18": "主题：选择",
   "3c179a2c2a4a2564": "外观：循环切换",
   "5e3be85aabbe71d4": "主题编辑器：切换显示",
@@ -20173,6 +20174,16 @@
   "2fbd421139ce3c29": "后退",
   "c4828c33d09ed09c": "前进",
   "fa603f138deb8661": "Ahrena Code 首页",
+  "1bb783f672f45353": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Workflows, ", ["count"], " question waiting for you"],
+        "other": ["Workflows, ", ["count"], " questions waiting for you"]
+      }
+    ]
+  ],
   "aba2fe3ecdb4e1ed": [
     [
       "count",

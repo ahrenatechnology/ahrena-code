@@ -18692,6 +18692,7 @@
   "51bd15d8252ba5c0": "Выбор файла: показать/скрыть",
   "cee9ef2f56b8a6fe": "Поиск по проекту: показать/скрыть",
   "f5ba039534aba954": "Использование: Показать или скрыть",
+  "ebd9a5ea8891d75f": "Workflows: Open",
   "29da4b42e31e8c18": "Тема: выбрать",
   "3c179a2c2a4a2564": "Оформление: переключить",
   "5e3be85aabbe71d4": "Редактор тем: показать/скрыть",
@@ -22914,6 +22915,16 @@
   "2fbd421139ce3c29": "Назад",
   "c4828c33d09ed09c": "Вперёд",
   "fa603f138deb8661": "Главная Ahrena Code",
+  "1bb783f672f45353": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Workflows, ", ["count"], " question waiting for you"],
+        "other": ["Workflows, ", ["count"], " questions waiting for you"]
+      }
+    ]
+  ],
   "aba2fe3ecdb4e1ed": [
     [
       "count",

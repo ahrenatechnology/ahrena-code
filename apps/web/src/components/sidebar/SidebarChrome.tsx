@@ -1,6 +1,12 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  SettingsIcon,
+  WorkflowIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
-import { T, useGT } from "gt-react";
+import { part, plural, T, useGT } from "gt-react";
 import { memo } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 
@@ -36,6 +42,10 @@ import {
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
+import {
+  useWaitingWorkflowQuestionCount,
+  useWorkflowEnvironmentIds,
+} from "../workflows/useWorkflowEnvironmentIds";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
@@ -205,26 +215,71 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
   );
 }
 
+const BADGE_COUNT_CAP = 99;
+
 function SidebarUtilityItem({
   icon,
   label,
   onClick,
+  badge,
 }: {
   icon: ReactNode;
   label: string;
   onClick: () => void;
+  /** A count drawn on the icon, with the name that says it to a screen reader; none draws nothing. */
+  badge?: { readonly count: number; readonly label: string };
 }) {
+  const shownBadge = badge !== undefined && badge.count > 0 ? badge : null;
   return (
     <SidebarMenuItem className="shrink-0">
       <SharedTooltipTrigger
         render={
-          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
+          <SidebarMenuButton
+            aria-label={shownBadge?.label ?? label}
+            className={shownBadge ? "relative" : undefined}
+            onClick={onClick}
+            size="icon"
+          >
             {icon}
+            {shownBadge ? (
+              <Badge
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-1 -right-1"
+                size="sm"
+                variant="default"
+              >
+                {shownBadge.count > BADGE_COUNT_CAP ? `${BADGE_COUNT_CAP}+` : shownBadge.count}
+              </Badge>
+            ) : null}
           </SidebarMenuButton>
         }
         label={label}
       />
     </SidebarMenuItem>
+  );
+}
+
+function SidebarWorkflowsItem({ onOpen }: { onOpen: () => void }) {
+  const gt = useGT();
+  const reachable = useWorkflowEnvironmentIds().length > 0;
+  const count = useWaitingWorkflowQuestionCount();
+  if (!reachable) return null;
+  return (
+    <SidebarUtilityItem
+      icon={<WorkflowIcon />}
+      label={gt`Workflows`}
+      onClick={onOpen}
+      badge={{
+        count,
+        label: gt`${plural(
+          { count },
+          {
+            one: part`Workflows, ${{ count }} question waiting for you`,
+            other: part`Workflows, ${{ count }} questions waiting for you`,
+          },
+        )}`,
+      }}
+    />
   );
 }
 
@@ -267,6 +322,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/usage" });
   };
 
+  const handleWorkflowsClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/workflows", search: { view: "queue" } });
+  };
+
   const handleBackClick = () => {
     closeMobileSidebar();
     void navigateToMainApp();
@@ -304,6 +364,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleIssuesClick}
             />
           ) : null}
+          <SidebarWorkflowsItem onOpen={handleWorkflowsClick} />
           {!hiddenEntries.includes("usage") ? (
             <SidebarUtilityItem
               icon={<ChartNoAxesColumnIcon />}

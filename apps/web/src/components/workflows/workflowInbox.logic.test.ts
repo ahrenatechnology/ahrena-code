@@ -1,7 +1,11 @@
 import type { WorkflowRunsSnapshot } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { workflowInboxNext, workflowInboxRows } from "./workflowInbox.logic";
+import {
+  countWaitingWorkflowQuestions,
+  workflowInboxNext,
+  workflowInboxRows,
+} from "./workflowInbox.logic";
 
 const run = (runId: string, title: string, url: string) => ({
   runId,
@@ -70,5 +74,12 @@ describe("workflow inbox queue", () => {
     // The last row resolved: the nearest open one before it.
     expect(workflowInboxNext(rows, c, (key) => key === a)).toBe(a);
     expect(workflowInboxNext(rows, c, () => false)).toBeNull();
+  });
+
+  it("counts the questions waiting across environments, and none while one has not arrived", () => {
+    const empty: WorkflowRunsSnapshot = { workflows: [], runs: [], questions: [] };
+    expect(countWaitingWorkflowQuestions([snapshot, empty, null, snapshot])).toBe(6);
+    expect(countWaitingWorkflowQuestions([empty, null])).toBe(0);
+    expect(countWaitingWorkflowQuestions([])).toBe(0);
   });
 });

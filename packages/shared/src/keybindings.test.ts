@@ -31,6 +31,19 @@ describe("KEYBINDINGS_DEFAULTS_DIGEST", () => {
   });
 });
 
+describe("DEFAULT_KEYBINDINGS", () => {
+  it("binds workflows.open to a key no other default uses", () => {
+    const workflows = DEFAULT_KEYBINDINGS.filter((rule) => rule.command === "workflows.open");
+
+    expect(workflows).toEqual([
+      { key: "mod+shift+w", command: "workflows.open", when: "!terminalFocus" },
+    ]);
+    expect(
+      DEFAULT_KEYBINDINGS.filter((rule) => rule.key === "mod+shift+w").map((rule) => rule.command),
+    ).toEqual(["workflows.open"]);
+  });
+});
+
 describe("extractKeybindingOverrides", () => {
   it("returns an empty override list for default keybindings", () => {
     const overrides = extractKeybindingOverrides(DEFAULT_RESOLVED_KEYBINDINGS);
