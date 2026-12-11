@@ -24171,8 +24171,7 @@
   "c72704f818abfbb8": "Zatrzymanie",
   "d297cfb64fe2c3f0": "Pominięcie",
   "41656188b84aeae2": "Koniec",
-  "03a48e0b2deddffb": "try",
-  "24dade21a951f200": "po zakończeniu",
+  "4006e0e3b56de804": "na końcu",
   "26b8918280e1734d": [
     "Uruchamia ",
     {
@@ -24187,7 +24186,7 @@
       "v": "v"
     }
   ],
-  "f6dc21a79b8dfa1b": "równolegle",
+  "df75a23cc2f6c05f": "równoległe",
   "950bd10d544f72ba": [
     "pula ",
     {
@@ -24220,7 +24219,7 @@
       "v": "v"
     }
   ],
-  "ee94d0011f0cc695": "Brak grafu do pokazania: żadna wersja tego pliku nie została wczytana albo nie definiuje przepływów pracy.",
+  "ee94d0011f0cc695": "Brak grafu do pokazania: żadna wersja tego pliku nie została wczytana albo nie definiuje workflowów.",
   "4ac409f8bf70ce6e": "Inne",
   "7d6347e616f3d1dd": "Nie udało się wczytać uruchomień workflowów",
   "e9afc8b777d5ad22": "Tego uruchomienia tu nie ma",

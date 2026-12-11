@@ -39,9 +39,11 @@ const JOINED =
 
 const nameOf = (node: WorkflowGraphNode) => node.name ?? node.pattern ?? node.label;
 
-function Mark({ children }: { readonly children: string }) {
+function Mark({ children, className }: { readonly children: string; readonly className?: string }) {
   return (
-    <span className="rounded-sm border px-1 text-3xs text-muted-foreground uppercase">
+    <span
+      className={cn("rounded-sm border px-1 text-3xs text-muted-foreground uppercase", className)}
+    >
       {children}
     </span>
   );
@@ -62,8 +64,12 @@ function NodeCard({ item }: { readonly item: GraphNodeItem }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">{m(KIND_LABELS[node.kind])}</span>
         <span className="font-mono">{nameOf(node)}</span>
-        {node.try ? <Mark>{gt`try`}</Mark> : null}
-        {node.cleanup ? <Mark>{gt`on end`}</Mark> : null}
+        {node.try ? <Mark className="font-mono normal-case">try</Mark> : null}
+        {node.cleanup ? (
+          <Mark>{gt({
+            context: "mark on a workflow graph node that runs however the run ends",
+          })`on end`}</Mark>
+        ) : null}
       </div>
       {node.invokes === undefined ? null : (
         <p className="mt-1 text-xs text-muted-foreground">
@@ -98,7 +104,9 @@ function NodeCard({ item }: { readonly item: GraphNodeItem }) {
 }
 
 function GroupTitle({ group }: { readonly group: WorkflowGraphGroup }) {
-  if (group.kind === "parallel") return <T>parallel</T>;
+  if (group.kind === "parallel") {
+    return <T context="heading of a group of workflow steps that run at the same time">parallel</T>;
+  }
   if (group.kind === "pool") {
     return (
       <T>
@@ -196,7 +204,7 @@ export function Section({ section }: { readonly section: WorkflowGraphSection })
   );
 }
 
-/** The workflows of one definitions file drawn read-only, top to bottom. It holds no state and no way to change a graph. */
+/** The workflows of one definitions file drawn read-only, top to bottom. */
 export function WorkflowGraphView({
   empty,
   children,

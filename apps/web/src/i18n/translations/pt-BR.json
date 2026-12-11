@@ -22591,8 +22591,7 @@
   "c72704f818abfbb8": "Parada",
   "d297cfb64fe2c3f0": "Pulo",
   "41656188b84aeae2": "Fim",
-  "03a48e0b2deddffb": "try",
-  "24dade21a951f200": "ao terminar",
+  "4006e0e3b56de804": "ao terminar",
   "26b8918280e1734d": [
     "Inicia ",
     {
@@ -22607,7 +22606,7 @@
       "v": "v"
     }
   ],
-  "f6dc21a79b8dfa1b": "paralelo",
+  "df75a23cc2f6c05f": "paralelo",
   "950bd10d544f72ba": [
     "pool ",
     {
@@ -22640,7 +22639,7 @@
       "v": "v"
     }
   ],
-  "ee94d0011f0cc695": "Não há grafo para mostrar: nenhuma versão deste arquivo foi carregada, ou ele não define fluxos de trabalho.",
+  "ee94d0011f0cc695": "Não há grafo para mostrar: nenhuma versão deste arquivo foi carregada, ou ele não define nenhum workflow.",
   "4ac409f8bf70ce6e": "Outras",
   "7d6347e616f3d1dd": "Não foi possível carregar as execuções de workflow",
   "e9afc8b777d5ad22": "Esta execução não está aqui",

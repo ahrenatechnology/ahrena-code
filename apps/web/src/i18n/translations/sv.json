@@ -22440,8 +22440,7 @@
   "c72704f818abfbb8": "Stopp",
   "d297cfb64fe2c3f0": "Överhoppning",
   "41656188b84aeae2": "Slut",
-  "03a48e0b2deddffb": "try",
-  "24dade21a951f200": "vid slut",
+  "4006e0e3b56de804": "vid avslut",
   "26b8918280e1734d": [
     "Startar ",
     {
@@ -22456,7 +22455,7 @@
       "v": "v"
     }
   ],
-  "f6dc21a79b8dfa1b": "parallellt",
+  "df75a23cc2f6c05f": "parallella",
   "950bd10d544f72ba": [
     "pool ",
     {
