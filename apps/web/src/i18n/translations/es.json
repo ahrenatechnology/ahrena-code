@@ -3650,11 +3650,11 @@
   "0494da6b334ce1dc": [["count"], " d"],
   "99176868269d7231": "Más",
   "d45dc451f6f567a2": "Organizar",
-  "768276567a03861e": "Finalizar",
+  "768276567a03861e": "Resolver",
   "9d8419ae066f8832": "Reordenar",
   "a0e3354bdf2fe7d5": "Fijar",
   "08a29ac62ed7b44d": "Desfijar",
-  "912fa18b4e5bb780": "Reabrir",
+  "912fa18b4e5bb780": "Quitar de resueltos",
   "1fd83569bffef27c": "Cancelar posposición",
   "0311ad49db915a1c": "Repositorios",
   "ffb70d35dc17a8fa": "Elegir repositorios",
@@ -7908,8 +7908,6 @@
   ],
   "fda0450ccea561e4": "Esto borra de forma permanente el historial de conversación de estos hilos.",
   "2f1902bea5d4da3c": "No se pudieron eliminar los hilos",
-  "acddde18cffaf642": "Mover a grupo",
-  "6e877b0f8c1cf78e": "Sin grupo",
   "d8110806b37e275e": "No se pudo crear el hilo",
   "d83ad0e030e11756": "Proyecto creado",
   "34a59f5a86403a52": "No se pudo convertir el hilo en un proyecto",
@@ -7933,7 +7931,6 @@
   "90ed733a01d81862": ["No hay hilos activos en ", ["project"]],
   "88ebc386a522f422": "Aún no hay hilos en estos proyectos",
   "cbe7b2d6bc34a814": ["Aún no hay hilos en ", ["project"]],
-  "c52d5913d1c30061": "Ningún chat coincide con este estado",
   "9d9449dceadb1b2c": [
     [
       "count",
@@ -17591,8 +17588,6 @@
   "eaa192350a5a77de": "Checkout rápido de worktrees",
   "c883c4e2a030429c": "Las máquinas seleccionadas usan distintos modos de comentarios de agentes.",
   "81db114dcfa23e26": "Comentarios de agentes",
-  "3fc634c8ac8ffaef": "Grupos de chats y pestañas de estado",
-  "fb1a1ba200a9d0bb": "Organiza chats entre repositorios. Desactiva para usar la barra lateral original sin eliminar tus grupos.",
   "daceff9537627bc9": [
     "Share a live thread with a guest who sends messages you approve. Needs Ahrena Code Connect: sign in and link this machine in",
     " ",
@@ -21543,24 +21538,42 @@
   "a294d1740aa48375": "Pulsa el atajo…",
   "9648647691fbd9e4": "Cambiar atajo",
   "5d79960ab601b701": "Elegir atajo",
-  "4b4347a583a51a97": "Te necesita",
-  "0308bab3285da649": "Pospuestas",
-  "8e4718c779c60cce": "Finalizadas",
-  "77c0f975e83753fb": "Problemas",
-  "256148f1a73c1d67": "Estado de los chats",
-  "7b79d961477d4e6b": "Atención",
-  "e62bd54fd0c2647c": "Más filtros de estado",
-  "e383e5fef833243b": "Renombrar grupo",
-  "c2cb29128044e0d2": "Nuevo grupo",
-  "7b98707c8c155288": "Los grupos organizan chats entre entornos conectados. Los repositorios, las cuentas y el historial de conversaciones no cambian.",
-  "1d712cbfb1c36bc6": "Nombre del grupo",
-  "54182e3ac0810b4a": "Grupos",
-  "420555db7725881f": "Chats fijados",
-  "64771e4da8a15f3c": "Nuevo chat en el grupo",
-  "0221865211b9d262": "Opciones del grupo",
-  "41a56c46e2dd681d": "Desfijar grupo",
-  "4da8560a17b4d404": "Fijar grupo",
-  "a84ad33dc6483e51": "Desagrupar chats",
+  "fa1e61afd4f72f56": "Could not open diagnostic chat",
+  "e05f828b4ca93e88": "Opening...",
+  "54221a3fb6d1cf4e": "Open diagnostic chat",
+  "3543ab7d4bb7c779": "Review storage cleanup",
+  "c4f6724774f374c7": "View processes",
+  "50eac5cad8ee9c8e": "CPU wait time (60-second average)",
+  "c571514d2e51ea2b": "Load per CPU (1-minute average, not utilization)",
+  "1732b912530e37ea": "Memory full-stall time (10-second average)",
+  "e625458a7ba275a3": "Agent group memory full-stall time (10-second average)",
+  "3455b3bb8f0c665b": "System memory pressure level (1 normal, 2 warning, 4 critical)",
+  "9310333d9353cc98": "Disk I/O full-stall time (60-second average)",
+  "41af7d8ea18f603e": "Free disk space on the affected storage volume",
+  "f0ab207c4821c61f": [["value"], " load/CPU"],
+  "141766e675bdedce": ["Level ", ["value"]],
+  "b8108e8166913214": [["value"], "% stalled time"],
+  "cdf4cff2b94a0303": "Current measurement unavailable",
+  "cecc87b679c7a2ec": ["Last measurement: ", ["value"]],
+  "b641c90ac88fdd00": ["Current measurement: ", ["value"]],
+  "c6976fc0b3cb33d4": [
+    ["metric"],
+    ". ",
+    ["current"],
+    ". Observed range: ",
+    ["low"],
+    " to ",
+    ["high"],
+    ". Dashed line: severe entry threshold ",
+    ["threshold"],
+    "."
+  ],
+  "e20cce26096bf358": ["Threshold (dashed): below ", ["threshold"], "."],
+  "d1aaaa1da204b765": ["Threshold (dashed): at or above ", ["threshold"], "."],
+  "f9ff6f4764d9826e": "Telemetry unavailable.",
+  "9ac130f0c6e24f94": "Stale data. Current conditions are unknown.",
+  "09a5879db91d25ed": "Latest reading unavailable.",
+  "2b4375368da91705": "Waiting for more samples.",
   "2fbd421139ce3c29": "Atrás",
   "c4828c33d09ed09c": "Adelante",
   "fa603f138deb8661": "Inicio de Ahrena Code",
@@ -21587,24 +21600,18 @@
   "ba96aa0a018ba351": "Suelta carpetas para añadir proyectos",
   "48fd5559566d388a": "Descartar aviso",
   "8331636ba4228be0": [["agent"], " (compartido)"],
-  "c153f5c952ec25fd": [["count"], " máquinas necesitan atención"],
-  "dbf65348c52b51c2": [["count"], " máquinas tienen poca memoria"],
-  "a7bebb258ce00a08": [["count"], " máquinas casi no tienen espacio en disco"],
-  "363c45212a7c270b": [["count"], " máquinas están sobrecargadas"],
   "a5f1381358ff85c4": "Poca memoria",
   "17cd422cc04c96ad": [["name"], " tiene poca memoria"],
   "ac73cf5a2fe2e009": [["name"], " casi no tiene espacio en disco"],
-  "d931ea4a823c5243": "Equipo sobrecargado",
-  "20de429f218cecde": [["name"], " está sobrecargado"],
-  "cc68f10e6c5a1150": "Los agentes esperan una y otra vez mientras el sistema libera memoria, así que pueden dejar de responder. Detener el agente más grande ayuda al resto.",
-  "86bfd4007360f1b2": "Los agentes fallan cuando el disco se llena. Elimina los worktrees que ya no necesites.",
-  "f92908dfc5218873": [
-    "Quedan ",
-    ["free"],
-    " donde Ahrena Code guarda sus datos y worktrees. Los agentes fallan cuando se llena. Elimina los worktrees que ya no necesites."
-  ],
-  "79c1175191d93fb9": "El trabajo espera una CPU libre la mayor parte del tiempo, así que los agentes y las compilaciones van lentos.",
-  "a6932d527b6e3772": "El trabajo espera la mayor parte del tiempo a lecturas y escrituras del disco, así que los agentes van lentos.",
+  "393b7b5f76f8bfd5": "CPU pressure",
+  "2d2ac9774501d0c7": [["name"], ": CPU pressure"],
+  "cca7e0fc85808525": "Disk I/O pressure",
+  "3c18b13f6b97bdbd": [["name"], ": disk I/O pressure"],
+  "280f7d8ae4954e1e": "Low memory is stalling work. Stop unused memory-heavy agents.",
+  "6677fb0c76782197": "Storage is nearly full. Remove unused worktrees or files.",
+  "2a78661e3d33b8ad": "CPU contention is slowing work. Reduce concurrent builds or agents.",
+  "2a7e6cfcd4fcbfcd": "Disk waits are slowing work. Check disk-heavy processes before stopping anything.",
+  "bee0acc44c22233a": ["Memory: ", ["usage"]],
   "3bcac46e6636e88c": [
     [
       "count",
@@ -21619,6 +21626,9 @@
   "4845d80ee1fe19a3": "Hasta que se resuelva",
   "8ecce321b138f497": "Durante 1 hora",
   "ade891d044b9530c": "Hasta mañana",
+  "b126a065b3ae013d": "Severe pressure",
+  "1e8f300b36e0b647": "Agent resource usage",
+  "9f71a11da28f91ff": "Memory usage does not identify the cause of disk I/O waits.",
   "7737f15cc36390b8": ", te necesita",
   "47b0ec14afc8d78e": ", con errores",
   "d65c42826207b5ea": ", terminado",
@@ -21631,15 +21641,14 @@
   "fb3e47fd490abb12": "Borrar búsqueda de hilos",
   "dc86c8aff6df73a3": ["Nuevo hilo en el proyecto actual: Shift+clic (", ["shortcut"], ")"],
   "632c589328065f7f": "Nuevo hilo en el proyecto actual: Shift+clic",
-  "0470729a34dd357e": [
-    "Usa ",
+  "931acbc83c0ef2f9": [
     ["usage"],
-    " mientras esta máquina tiene poca memoria. Detenerlo ayuda al resto."
+    " while this machine is low on memory. Consider stopping work you no longer need."
   ],
-  "1b5ae1eb8c0df5a5": [
-    "Usa ",
+  "95fe8ed6d00f60bd": [
+    "Using ",
     ["usage"],
-    " mientras esta máquina está sobrecargada. Detenerlo ayuda al resto."
+    " while this machine has CPU pressure. Consider reducing concurrent work."
   ],
   "1e873c0ae926ec7a": [
     [
@@ -21689,10 +21698,6 @@
   ],
   "4eee0e126aaba815": "Descartar notificación de reactivación",
   "2e39e8c8279662d7": "Reactivar hilo ahora",
-  "cd23bfc604d8ef62": "Reabrir chat",
-  "ac6c0977de8b4c37": "Reabrir",
-  "6a80d673b6819ae7": "Reactivar",
-  "c83302e59dd9c71f": "Finalizar",
   "a8f30f631e2b010e": "Esperando para sincronizar con su entorno",
   "374dac09151d4578": "Pendiente",
   "aca5896600bf173e": "Ahora mismo tienes otra rama en el checkout.",
@@ -21706,7 +21711,7 @@
   "4b53176b7af3d87a": "Posponer hilo",
   "9f20632581a1de90": "Fijar",
   "fcd14f3717170dae": "Desfijar",
-  "8e800a9dfe7f9487": "Finalizar",
+  "8e800a9dfe7f9487": "Resolver",
   "dd46b84dfd8849bd": "Quitar de resueltos",
   "5c3e33c17a1c7cf2": "Reactivar",
   "f8fec76a8dea38d4": "Borrador sin enviar",
@@ -21812,8 +21817,6 @@
       "v": "v"
     }
   ],
-  "ef9ebe846369d219": ["Agente coordinador: ", ["name"]],
-  "5b8e7604828ddd24": ["Auto · ", ["name"]],
   "bd552766bcbbe3b3": "App de escritorio",
   "d34613bf880c6c24": "Nada que actualizar",
   "9f1635a2f4fa4dad": [
@@ -23108,6 +23111,101 @@
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
   "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "acddde18cffaf642": "Mover a grupo",
+  "6e877b0f8c1cf78e": "Sin grupo",
+  "c52d5913d1c30061": "Ningún chat coincide con este estado",
+  "3fc634c8ac8ffaef": "Grupos de chats y pestañas de estado",
+  "fb1a1ba200a9d0bb": "Organiza chats entre repositorios. Desactiva para usar la barra lateral original sin eliminar tus grupos.",
+  "4b4347a583a51a97": "Te necesita",
+  "0308bab3285da649": "Pospuestas",
+  "8e4718c779c60cce": "Finalizadas",
+  "77c0f975e83753fb": "Problemas",
+  "256148f1a73c1d67": "Estado de los chats",
+  "7b79d961477d4e6b": "Atención",
+  "e62bd54fd0c2647c": "Más filtros de estado",
+  "e383e5fef833243b": "Renombrar grupo",
+  "c2cb29128044e0d2": "Nuevo grupo",
+  "7b98707c8c155288": "Los grupos organizan chats entre entornos conectados. Los repositorios, las cuentas y el historial de conversaciones no cambian.",
+  "1d712cbfb1c36bc6": "Nombre del grupo",
+  "54182e3ac0810b4a": "Grupos",
+  "420555db7725881f": "Chats fijados",
+  "64771e4da8a15f3c": "Nuevo chat en el grupo",
+  "0221865211b9d262": "Opciones del grupo",
+  "41a56c46e2dd681d": "Desfijar grupo",
+  "4da8560a17b4d404": "Fijar grupo",
+  "a84ad33dc6483e51": "Desagrupar chats",
+  "c153f5c952ec25fd": [
+    [
+      "count"
+    ],
+    " máquinas necesitan atención"
+  ],
+  "dbf65348c52b51c2": [
+    [
+      "count"
+    ],
+    " máquinas tienen poca memoria"
+  ],
+  "a7bebb258ce00a08": [
+    [
+      "count"
+    ],
+    " máquinas casi no tienen espacio en disco"
+  ],
+  "363c45212a7c270b": [
+    [
+      "count"
+    ],
+    " máquinas están sobrecargadas"
+  ],
+  "d931ea4a823c5243": "Equipo sobrecargado",
+  "20de429f218cecde": [
+    [
+      "name"
+    ],
+    " está sobrecargado"
+  ],
+  "cc68f10e6c5a1150": "Los agentes esperan una y otra vez mientras el sistema libera memoria, así que pueden dejar de responder. Detener el agente más grande ayuda al resto.",
+  "86bfd4007360f1b2": "Los agentes fallan cuando el disco se llena. Elimina los worktrees que ya no necesites.",
+  "f92908dfc5218873": [
+    "Quedan ",
+    [
+      "free"
+    ],
+    " donde Ahrena Code guarda sus datos y worktrees. Los agentes fallan cuando se llena. Elimina los worktrees que ya no necesites."
+  ],
+  "79c1175191d93fb9": "El trabajo espera una CPU libre la mayor parte del tiempo, así que los agentes y las compilaciones van lentos.",
+  "a6932d527b6e3772": "El trabajo espera la mayor parte del tiempo a lecturas y escrituras del disco, así que los agentes van lentos.",
+  "0470729a34dd357e": [
+    "Usa ",
+    [
+      "usage"
+    ],
+    " mientras esta máquina tiene poca memoria. Detenerlo ayuda al resto."
+  ],
+  "1b5ae1eb8c0df5a5": [
+    "Usa ",
+    [
+      "usage"
+    ],
+    " mientras esta máquina está sobrecargada. Detenerlo ayuda al resto."
+  ],
+  "cd23bfc604d8ef62": "Reabrir chat",
+  "ac6c0977de8b4c37": "Reabrir",
+  "6a80d673b6819ae7": "Reactivar",
+  "c83302e59dd9c71f": "Finalizar",
+  "ef9ebe846369d219": [
+    "Agente coordinador: ",
+    [
+      "name"
+    ]
+  ],
+  "5b8e7604828ddd24": [
+    "Auto · ",
+    [
+      "name"
+    ]
+  ],
   "1ec1d0e5f1f3b568": "Continuar en un chat nuevo…",
   "da2990a251bd07f1": "Traspaso listo",
   "86dee81f09bd950c": "Revisar traspaso",

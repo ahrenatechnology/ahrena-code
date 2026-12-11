@@ -4326,11 +4326,11 @@
   "0494da6b334ce1dc": [["count"], " dni"],
   "99176868269d7231": "Więcej",
   "d45dc451f6f567a2": "Uporządkuj",
-  "768276567a03861e": "Zakończ",
+  "768276567a03861e": "Dokończ",
   "9d8419ae066f8832": "Zmień kolejność",
   "a0e3354bdf2fe7d5": "Przypnij",
   "08a29ac62ed7b44d": "Odepnij",
-  "912fa18b4e5bb780": "Otwórz ponownie",
+  "912fa18b4e5bb780": "Cofnij dokończenie",
   "1fd83569bffef27c": "Obudź",
   "0311ad49db915a1c": "Repozytoria",
   "ffb70d35dc17a8fa": "Wybierz repozytoria",
@@ -8676,8 +8676,6 @@
   ],
   "fda0450ccea561e4": "To trwale czyści historię konwersacji tych wątków.",
   "2f1902bea5d4da3c": "Nie udało się usunąć wątków",
-  "acddde18cffaf642": "Przenieś do grupy",
-  "6e877b0f8c1cf78e": "Bez grupy",
   "d8110806b37e275e": "Nie udało się utworzyć wątku",
   "d83ad0e030e11756": "Projekt utworzony",
   "34a59f5a86403a52": "Nie udało się przekształcić wątku w projekt",
@@ -8701,7 +8699,6 @@
   "90ed733a01d81862": ["Brak aktywnych wątków w ", ["project"]],
   "88ebc386a522f422": "Nie ma jeszcze wątków w tych projektach",
   "cbe7b2d6bc34a814": ["Nie ma jeszcze wątków w ", ["project"]],
-  "c52d5913d1c30061": "Brak czatów o tym stanie",
   "9d9449dceadb1b2c": [
     [
       "count",
@@ -19012,8 +19009,6 @@
   "eaa192350a5a77de": "Szybki checkout worktree",
   "c883c4e2a030429c": "Wybrane komputery używają różnych trybów informacji zwrotnej agentów.",
   "81db114dcfa23e26": "Informacje zwrotne agentów",
-  "3fc634c8ac8ffaef": "Grupy czatów i karty stanu",
-  "fb1a1ba200a9d0bb": "Organizuj czaty między repozytoriami. Wyłącz, aby użyć oryginalnego paska bocznego bez usuwania grup.",
   "daceff9537627bc9": [
     "Share a live thread with a guest who sends messages you approve. Needs Ahrena Code Connect: sign in and link this machine in",
     " ",
@@ -23063,24 +23058,42 @@
   "a294d1740aa48375": "Naciśnij skrót…",
   "9648647691fbd9e4": "Zmień skrót",
   "5d79960ab601b701": "Wybierz skrót",
-  "4b4347a583a51a97": "Wymaga uwagi",
-  "0308bab3285da649": "Odłożone",
-  "8e4718c779c60cce": "Zakończone",
-  "77c0f975e83753fb": "Problemy",
-  "256148f1a73c1d67": "Stan czatów",
-  "7b79d961477d4e6b": "Uwaga",
-  "e62bd54fd0c2647c": "Więcej filtrów statusu",
-  "e383e5fef833243b": "Zmień nazwę grupy",
-  "c2cb29128044e0d2": "Nowa grupa",
-  "7b98707c8c155288": "Grupy organizują czaty w połączonych środowiskach. Repozytoria, konta i historia rozmów pozostają bez zmian.",
-  "1d712cbfb1c36bc6": "Nazwa grupy",
-  "54182e3ac0810b4a": "Grupy",
-  "420555db7725881f": "Przypięte czaty",
-  "64771e4da8a15f3c": "Nowy czat w grupie",
-  "0221865211b9d262": "Opcje grupy",
-  "41a56c46e2dd681d": "Odepnij grupę",
-  "4da8560a17b4d404": "Przypnij grupę",
-  "a84ad33dc6483e51": "Rozgrupuj czaty",
+  "fa1e61afd4f72f56": "Could not open diagnostic chat",
+  "e05f828b4ca93e88": "Opening...",
+  "54221a3fb6d1cf4e": "Open diagnostic chat",
+  "3543ab7d4bb7c779": "Review storage cleanup",
+  "c4f6724774f374c7": "View processes",
+  "50eac5cad8ee9c8e": "CPU wait time (60-second average)",
+  "c571514d2e51ea2b": "Load per CPU (1-minute average, not utilization)",
+  "1732b912530e37ea": "Memory full-stall time (10-second average)",
+  "e625458a7ba275a3": "Agent group memory full-stall time (10-second average)",
+  "3455b3bb8f0c665b": "System memory pressure level (1 normal, 2 warning, 4 critical)",
+  "9310333d9353cc98": "Disk I/O full-stall time (60-second average)",
+  "41af7d8ea18f603e": "Free disk space on the affected storage volume",
+  "f0ab207c4821c61f": [["value"], " load/CPU"],
+  "141766e675bdedce": ["Level ", ["value"]],
+  "b8108e8166913214": [["value"], "% stalled time"],
+  "cdf4cff2b94a0303": "Current measurement unavailable",
+  "cecc87b679c7a2ec": ["Last measurement: ", ["value"]],
+  "b641c90ac88fdd00": ["Current measurement: ", ["value"]],
+  "c6976fc0b3cb33d4": [
+    ["metric"],
+    ". ",
+    ["current"],
+    ". Observed range: ",
+    ["low"],
+    " to ",
+    ["high"],
+    ". Dashed line: severe entry threshold ",
+    ["threshold"],
+    "."
+  ],
+  "e20cce26096bf358": ["Threshold (dashed): below ", ["threshold"], "."],
+  "d1aaaa1da204b765": ["Threshold (dashed): at or above ", ["threshold"], "."],
+  "f9ff6f4764d9826e": "Telemetry unavailable.",
+  "9ac130f0c6e24f94": "Stale data. Current conditions are unknown.",
+  "09a5879db91d25ed": "Latest reading unavailable.",
+  "2b4375368da91705": "Waiting for more samples.",
   "2fbd421139ce3c29": "Wstecz",
   "c4828c33d09ed09c": "Do przodu",
   "fa603f138deb8661": "Strona główna Ahrena Code",
@@ -23109,66 +23122,18 @@
   "ba96aa0a018ba351": "Upuść foldery, aby dodać projekty",
   "48fd5559566d388a": "Odrzuć powiadomienie",
   "8331636ba4228be0": [["agent"], " (współdzielony)"],
-  "c153f5c952ec25fd": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " maszyny wymagają uwagi"],
-        "many": [["count"], " maszyn wymaga uwagi"],
-        "one": [["count"], " maszyna wymaga uwagi"],
-        "other": [["count"], " maszyny wymagają uwagi"]
-      }
-    ]
-  ],
-  "dbf65348c52b51c2": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " maszyny mają mało pamięci"],
-        "many": [["count"], " maszyn ma mało pamięci"],
-        "one": [["count"], " maszyna ma mało pamięci"],
-        "other": [["count"], " maszyny mają mało pamięci"]
-      }
-    ]
-  ],
-  "a7bebb258ce00a08": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Na ", ["count"], " maszynie prawie brak miejsca na dysku"],
-        "other": ["Na ", ["count"], " maszynach prawie brak miejsca na dysku"]
-      }
-    ]
-  ],
-  "363c45212a7c270b": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " maszyny są przeciążone"],
-        "many": [["count"], " maszyn jest przeciążonych"],
-        "one": [["count"], " maszyna jest przeciążona"],
-        "other": [["count"], " maszyny są przeciążone"]
-      }
-    ]
-  ],
   "a5f1381358ff85c4": "Mało pamięci",
   "17cd422cc04c96ad": [["name"], " ma mało pamięci"],
   "ac73cf5a2fe2e009": ["Na ", ["name"], " prawie brak miejsca na dysku"],
-  "d931ea4a823c5243": "Maszyna przeciążona",
-  "20de429f218cecde": [["name"], " jest przeciążona"],
-  "cc68f10e6c5a1150": "Agenci ciągle czekają, aż system zwolni pamięć, więc mogą przestać odpowiadać. Zatrzymanie największego agenta pomoże pozostałym.",
-  "86bfd4007360f1b2": "Gdy dysk się zapełni, agenci przestaną działać. Usuń niepotrzebne worktree.",
-  "f92908dfc5218873": [
-    "Zostało ",
-    ["free"],
-    " tam, gdzie Ahrena Code trzyma dane i worktree. Gdy miejsce się skończy, agenci przestaną działać. Usuń niepotrzebne worktree."
-  ],
-  "79c1175191d93fb9": "Praca przez większość czasu czeka na wolny procesor, więc agenci i kompilacje działają wolno.",
-  "a6932d527b6e3772": "Praca przez większość czasu czeka na odczyty i zapisy dysku, więc agenci działają wolno.",
+  "393b7b5f76f8bfd5": "CPU pressure",
+  "2d2ac9774501d0c7": [["name"], ": CPU pressure"],
+  "cca7e0fc85808525": "Disk I/O pressure",
+  "3c18b13f6b97bdbd": [["name"], ": disk I/O pressure"],
+  "280f7d8ae4954e1e": "Low memory is stalling work. Stop unused memory-heavy agents.",
+  "6677fb0c76782197": "Storage is nearly full. Remove unused worktrees or files.",
+  "2a78661e3d33b8ad": "CPU contention is slowing work. Reduce concurrent builds or agents.",
+  "2a7e6cfcd4fcbfcd": "Disk waits are slowing work. Check disk-heavy processes before stopping anything.",
+  "bee0acc44c22233a": ["Memory: ", ["usage"]],
   "3bcac46e6636e88c": [
     [
       "count",
@@ -23185,6 +23150,9 @@
   "4845d80ee1fe19a3": "Do ustąpienia problemu",
   "8ecce321b138f497": "Na 1 godzinę",
   "ade891d044b9530c": "Do jutra",
+  "b126a065b3ae013d": "Severe pressure",
+  "1e8f300b36e0b647": "Agent resource usage",
+  "9f71a11da28f91ff": "Memory usage does not identify the cause of disk I/O waits.",
   "7737f15cc36390b8": ", potrzebuje Ciebie",
   "47b0ec14afc8d78e": ", niepowodzenie",
   "d65c42826207b5ea": ", gotowe",
@@ -23197,15 +23165,14 @@
   "fb3e47fd490abb12": "Wyczyść wyszukiwanie wątków",
   "dc86c8aff6df73a3": ["Nowy wątek w bieżącym projekcie: Shift+klik (", ["shortcut"], ")"],
   "632c589328065f7f": "Nowy wątek w bieżącym projekcie: Shift+klik",
-  "0470729a34dd357e": [
-    "Zajmuje ",
+  "931acbc83c0ef2f9": [
     ["usage"],
-    ", gdy tej maszynie brakuje pamięci. Zatrzymanie go pomoże pozostałym."
+    " while this machine is low on memory. Consider stopping work you no longer need."
   ],
-  "1b5ae1eb8c0df5a5": [
-    "Zajmuje ",
+  "95fe8ed6d00f60bd": [
+    "Using ",
     ["usage"],
-    ", gdy ta maszyna jest przeciążona. Zatrzymanie go pomoże pozostałym."
+    " while this machine has CPU pressure. Consider reducing concurrent work."
   ],
   "1e873c0ae926ec7a": [
     [
@@ -23261,10 +23228,6 @@
   ],
   "4eee0e126aaba815": "Ukryj powiadomienie o obudzeniu",
   "2e39e8c8279662d7": "Obudź wątek teraz",
-  "cd23bfc604d8ef62": "Otwórz czat ponownie",
-  "ac6c0977de8b4c37": "Otwórz ponownie",
-  "6a80d673b6819ae7": "Wznów",
-  "c83302e59dd9c71f": "Zakończ",
   "a8f30f631e2b010e": "Oczekiwanie na synchronizację ze swoim środowiskiem",
   "374dac09151d4578": "Oczekujące",
   "aca5896600bf173e": "Obecnie znajdujesz się na innej gałęzi.",
@@ -23278,9 +23241,9 @@
   "4b53176b7af3d87a": "Uśpij wątek",
   "9f20632581a1de90": "Przypnij",
   "fcd14f3717170dae": "Odepnij",
-  "8e800a9dfe7f9487": "Zakończ",
+  "8e800a9dfe7f9487": "Dokończ",
   "dd46b84dfd8849bd": "Cofnij dokończenie",
-  "5c3e33c17a1c7cf2": "Wznów",
+  "5c3e33c17a1c7cf2": "Obudź",
   "f8fec76a8dea38d4": "Niewysłany szkic",
   "b0b811c800c8af57": "Odepnij wątek",
   "4851fe12e61ec84b": "Ukryj powiadomienie o obudzeniu",
@@ -23398,8 +23361,6 @@
       "v": "v"
     }
   ],
-  "ef9ebe846369d219": ["Agent koordynujący: ", ["name"]],
-  "5b8e7604828ddd24": ["Auto · ", ["name"]],
   "bd552766bcbbe3b3": "Aplikacja desktopowa",
   "d34613bf880c6c24": "Nic do zaktualizowania",
   "9f1635a2f4fa4dad": [
@@ -24741,6 +24702,195 @@
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
   "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "acddde18cffaf642": "Przenieś do grupy",
+  "6e877b0f8c1cf78e": "Bez grupy",
+  "c52d5913d1c30061": "Brak czatów o tym stanie",
+  "3fc634c8ac8ffaef": "Grupy czatów i karty stanu",
+  "fb1a1ba200a9d0bb": "Organizuj czaty między repozytoriami. Wyłącz, aby użyć oryginalnego paska bocznego bez usuwania grup.",
+  "4b4347a583a51a97": "Wymaga uwagi",
+  "0308bab3285da649": "Odłożone",
+  "8e4718c779c60cce": "Zakończone",
+  "77c0f975e83753fb": "Problemy",
+  "256148f1a73c1d67": "Stan czatów",
+  "7b79d961477d4e6b": "Uwaga",
+  "e62bd54fd0c2647c": "Więcej filtrów statusu",
+  "e383e5fef833243b": "Zmień nazwę grupy",
+  "c2cb29128044e0d2": "Nowa grupa",
+  "7b98707c8c155288": "Grupy organizują czaty w połączonych środowiskach. Repozytoria, konta i historia rozmów pozostają bez zmian.",
+  "1d712cbfb1c36bc6": "Nazwa grupy",
+  "54182e3ac0810b4a": "Grupy",
+  "420555db7725881f": "Przypięte czaty",
+  "64771e4da8a15f3c": "Nowy czat w grupie",
+  "0221865211b9d262": "Opcje grupy",
+  "41a56c46e2dd681d": "Odepnij grupę",
+  "4da8560a17b4d404": "Przypnij grupę",
+  "a84ad33dc6483e51": "Rozgrupuj czaty",
+  "c153f5c952ec25fd": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          [
+            "count"
+          ],
+          " maszyny wymagają uwagi"
+        ],
+        "many": [
+          [
+            "count"
+          ],
+          " maszyn wymaga uwagi"
+        ],
+        "one": [
+          [
+            "count"
+          ],
+          " maszyna wymaga uwagi"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " maszyny wymagają uwagi"
+        ]
+      }
+    ]
+  ],
+  "dbf65348c52b51c2": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          [
+            "count"
+          ],
+          " maszyny mają mało pamięci"
+        ],
+        "many": [
+          [
+            "count"
+          ],
+          " maszyn ma mało pamięci"
+        ],
+        "one": [
+          [
+            "count"
+          ],
+          " maszyna ma mało pamięci"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " maszyny mają mało pamięci"
+        ]
+      }
+    ]
+  ],
+  "a7bebb258ce00a08": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Na ",
+          [
+            "count"
+          ],
+          " maszynie prawie brak miejsca na dysku"
+        ],
+        "other": [
+          "Na ",
+          [
+            "count"
+          ],
+          " maszynach prawie brak miejsca na dysku"
+        ]
+      }
+    ]
+  ],
+  "363c45212a7c270b": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          [
+            "count"
+          ],
+          " maszyny są przeciążone"
+        ],
+        "many": [
+          [
+            "count"
+          ],
+          " maszyn jest przeciążonych"
+        ],
+        "one": [
+          [
+            "count"
+          ],
+          " maszyna jest przeciążona"
+        ],
+        "other": [
+          [
+            "count"
+          ],
+          " maszyny są przeciążone"
+        ]
+      }
+    ]
+  ],
+  "d931ea4a823c5243": "Maszyna przeciążona",
+  "20de429f218cecde": [
+    [
+      "name"
+    ],
+    " jest przeciążona"
+  ],
+  "cc68f10e6c5a1150": "Agenci ciągle czekają, aż system zwolni pamięć, więc mogą przestać odpowiadać. Zatrzymanie największego agenta pomoże pozostałym.",
+  "86bfd4007360f1b2": "Gdy dysk się zapełni, agenci przestaną działać. Usuń niepotrzebne worktree.",
+  "f92908dfc5218873": [
+    "Zostało ",
+    [
+      "free"
+    ],
+    " tam, gdzie Ahrena Code trzyma dane i worktree. Gdy miejsce się skończy, agenci przestaną działać. Usuń niepotrzebne worktree."
+  ],
+  "79c1175191d93fb9": "Praca przez większość czasu czeka na wolny procesor, więc agenci i kompilacje działają wolno.",
+  "a6932d527b6e3772": "Praca przez większość czasu czeka na odczyty i zapisy dysku, więc agenci działają wolno.",
+  "0470729a34dd357e": [
+    "Zajmuje ",
+    [
+      "usage"
+    ],
+    ", gdy tej maszynie brakuje pamięci. Zatrzymanie go pomoże pozostałym."
+  ],
+  "1b5ae1eb8c0df5a5": [
+    "Zajmuje ",
+    [
+      "usage"
+    ],
+    ", gdy ta maszyna jest przeciążona. Zatrzymanie go pomoże pozostałym."
+  ],
+  "cd23bfc604d8ef62": "Otwórz czat ponownie",
+  "ac6c0977de8b4c37": "Otwórz ponownie",
+  "6a80d673b6819ae7": "Wznów",
+  "c83302e59dd9c71f": "Zakończ",
+  "ef9ebe846369d219": [
+    "Agent koordynujący: ",
+    [
+      "name"
+    ]
+  ],
+  "5b8e7604828ddd24": [
+    "Auto · ",
+    [
+      "name"
+    ]
+  ],
   "1ec1d0e5f1f3b568": "Kontynuuj w nowym czacie…",
   "da2990a251bd07f1": "Przekazanie gotowe",
   "86dee81f09bd950c": "Sprawdź przekazanie",

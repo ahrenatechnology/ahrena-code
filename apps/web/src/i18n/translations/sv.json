@@ -3621,11 +3621,11 @@
   "0494da6b334ce1dc": [["count"], " d"],
   "99176868269d7231": "Mer",
   "d45dc451f6f567a2": "Ordna",
-  "768276567a03861e": "Avsluta",
+  "768276567a03861e": "Markera som klar",
   "9d8419ae066f8832": "Ändra ordning",
   "a0e3354bdf2fe7d5": "Fäst",
   "08a29ac62ed7b44d": "Lossa",
-  "912fa18b4e5bb780": "Öppna igen",
+  "912fa18b4e5bb780": "Markera som ej klar",
   "1fd83569bffef27c": "Avsluta snooze",
   "0311ad49db915a1c": "Repon",
   "ffb70d35dc17a8fa": "Välj repon",
@@ -7842,8 +7842,6 @@
   ],
   "fda0450ccea561e4": "Det här rensar konversationshistoriken för de här trådarna permanent.",
   "2f1902bea5d4da3c": "Det gick inte att ta bort trådarna",
-  "acddde18cffaf642": "Flytta till grupp",
-  "6e877b0f8c1cf78e": "Utan grupp",
   "d8110806b37e275e": "Kunde inte skapa tråd",
   "d83ad0e030e11756": "Projektet skapades",
   "34a59f5a86403a52": "Kunde inte göra om tråden till ett projekt",
@@ -7867,7 +7865,6 @@
   "90ed733a01d81862": ["Inga aktiva trådar i ", ["project"]],
   "88ebc386a522f422": "Inga trådar i de här projekten än",
   "cbe7b2d6bc34a814": ["Inga trådar i ", ["project"], " än"],
-  "c52d5913d1c30061": "Inga chattar matchar denna status",
   "9d9449dceadb1b2c": [
     [
       "count",
@@ -17503,8 +17500,6 @@
   "eaa192350a5a77de": "Snabb utcheckning av worktree",
   "c883c4e2a030429c": "De valda datorerna använder olika lägen för återkoppling från agenter.",
   "81db114dcfa23e26": "Återkoppling från agenter",
-  "3fc634c8ac8ffaef": "Chattgrupper och statusflikar",
-  "fb1a1ba200a9d0bb": "Organisera chattar mellan kodarkiv. Stäng av för att använda det ursprungliga sidofältet utan att ta bort grupper.",
   "daceff9537627bc9": [
     "Share a live thread with a guest who sends messages you approve. Needs Ahrena Code Connect: sign in and link this machine in",
     " ",
@@ -21436,24 +21431,42 @@
   "a294d1740aa48375": "Tryck på kortkommando…",
   "9648647691fbd9e4": "Ändra kortkommando",
   "5d79960ab601b701": "Välj kortkommando",
-  "4b4347a583a51a97": "Behöver dig",
-  "0308bab3285da649": "Uppskjutna",
-  "8e4718c779c60cce": "Avslutade",
-  "77c0f975e83753fb": "Problem",
-  "256148f1a73c1d67": "Chattstatus",
-  "7b79d961477d4e6b": "Uppmärksamhet",
-  "e62bd54fd0c2647c": "Fler statusfilter",
-  "e383e5fef833243b": "Byt namn på grupp",
-  "c2cb29128044e0d2": "Ny grupp",
-  "7b98707c8c155288": "Grupper organiserar chattar mellan anslutna miljöer. Kodförråd, konton och konversationshistorik förblir oförändrade.",
-  "1d712cbfb1c36bc6": "Gruppnamn",
-  "54182e3ac0810b4a": "Grupper",
-  "420555db7725881f": "Fästa chattar",
-  "64771e4da8a15f3c": "Ny chatt i grupp",
-  "0221865211b9d262": "Gruppalternativ",
-  "41a56c46e2dd681d": "Lossa grupp",
-  "4da8560a17b4d404": "Fäst grupp",
-  "a84ad33dc6483e51": "Ta bort chattgruppering",
+  "fa1e61afd4f72f56": "Could not open diagnostic chat",
+  "e05f828b4ca93e88": "Opening...",
+  "54221a3fb6d1cf4e": "Open diagnostic chat",
+  "3543ab7d4bb7c779": "Review storage cleanup",
+  "c4f6724774f374c7": "View processes",
+  "50eac5cad8ee9c8e": "CPU wait time (60-second average)",
+  "c571514d2e51ea2b": "Load per CPU (1-minute average, not utilization)",
+  "1732b912530e37ea": "Memory full-stall time (10-second average)",
+  "e625458a7ba275a3": "Agent group memory full-stall time (10-second average)",
+  "3455b3bb8f0c665b": "System memory pressure level (1 normal, 2 warning, 4 critical)",
+  "9310333d9353cc98": "Disk I/O full-stall time (60-second average)",
+  "41af7d8ea18f603e": "Free disk space on the affected storage volume",
+  "f0ab207c4821c61f": [["value"], " load/CPU"],
+  "141766e675bdedce": ["Level ", ["value"]],
+  "b8108e8166913214": [["value"], "% stalled time"],
+  "cdf4cff2b94a0303": "Current measurement unavailable",
+  "cecc87b679c7a2ec": ["Last measurement: ", ["value"]],
+  "b641c90ac88fdd00": ["Current measurement: ", ["value"]],
+  "c6976fc0b3cb33d4": [
+    ["metric"],
+    ". ",
+    ["current"],
+    ". Observed range: ",
+    ["low"],
+    " to ",
+    ["high"],
+    ". Dashed line: severe entry threshold ",
+    ["threshold"],
+    "."
+  ],
+  "e20cce26096bf358": ["Threshold (dashed): below ", ["threshold"], "."],
+  "d1aaaa1da204b765": ["Threshold (dashed): at or above ", ["threshold"], "."],
+  "f9ff6f4764d9826e": "Telemetry unavailable.",
+  "9ac130f0c6e24f94": "Stale data. Current conditions are unknown.",
+  "09a5879db91d25ed": "Latest reading unavailable.",
+  "2b4375368da91705": "Waiting for more samples.",
   "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
   "fa603f138deb8661": "Ahrena Code start",
@@ -21480,23 +21493,18 @@
   "ba96aa0a018ba351": "Släpp mappar för att lägga till projekt",
   "48fd5559566d388a": "Avfärda meddelandet",
   "8331636ba4228be0": [["agent"], " (delad)"],
-  "c153f5c952ec25fd": [["count"], " datorer behöver uppmärksamhet"],
-  "dbf65348c52b51c2": [["count"], " datorer har ont om minne"],
-  "a7bebb258ce00a08": [["count"], " datorer har nästan slut på diskutrymme"],
-  "363c45212a7c270b": [["count"], " datorer är överbelastade"],
   "a5f1381358ff85c4": "Ont om minne",
   "17cd422cc04c96ad": [["name"], " har ont om minne"],
   "ac73cf5a2fe2e009": [["name"], " har nästan slut på diskutrymme"],
-  "d931ea4a823c5243": "Datorn är överbelastad",
-  "20de429f218cecde": [["name"], " är överbelastad"],
-  "cc68f10e6c5a1150": "Agenterna väntar hela tiden medan systemet frigör minne och kan sluta svara. Att stoppa den största agenten hjälper resten.",
-  "86bfd4007360f1b2": "Agenterna misslyckas när disken är full. Ta bort worktrees du inte längre behöver.",
-  "f92908dfc5218873": [
-    ["free"],
-    " kvar där Ahrena Code sparar sina data och worktrees. Agenterna misslyckas när det är fullt. Ta bort worktrees du inte längre behöver."
-  ],
-  "79c1175191d93fb9": "Arbetet väntar på en ledig processor större delen av tiden, så agenter och byggen går långsamt.",
-  "a6932d527b6e3772": "Arbetet väntar på läsningar och skrivningar till disken större delen av tiden, så agenterna går långsamt.",
+  "393b7b5f76f8bfd5": "CPU pressure",
+  "2d2ac9774501d0c7": [["name"], ": CPU pressure"],
+  "cca7e0fc85808525": "Disk I/O pressure",
+  "3c18b13f6b97bdbd": [["name"], ": disk I/O pressure"],
+  "280f7d8ae4954e1e": "Low memory is stalling work. Stop unused memory-heavy agents.",
+  "6677fb0c76782197": "Storage is nearly full. Remove unused worktrees or files.",
+  "2a78661e3d33b8ad": "CPU contention is slowing work. Reduce concurrent builds or agents.",
+  "2a7e6cfcd4fcbfcd": "Disk waits are slowing work. Check disk-heavy processes before stopping anything.",
+  "bee0acc44c22233a": ["Memory: ", ["usage"]],
   "3bcac46e6636e88c": [
     [
       "count",
@@ -21511,6 +21519,9 @@
   "4845d80ee1fe19a3": "Tills det släpper",
   "8ecce321b138f497": "I 1 timme",
   "ade891d044b9530c": "Till i morgon",
+  "b126a065b3ae013d": "Severe pressure",
+  "1e8f300b36e0b647": "Agent resource usage",
+  "9f71a11da28f91ff": "Memory usage does not identify the cause of disk I/O waits.",
   "7737f15cc36390b8": ", behöver dig",
   "47b0ec14afc8d78e": ", misslyckades",
   "d65c42826207b5ea": ", klar",
@@ -21523,15 +21534,14 @@
   "fb3e47fd490abb12": "Rensa trådsökningen",
   "dc86c8aff6df73a3": ["Ny tråd i aktuellt projekt: Shift+klick (", ["shortcut"], ")"],
   "632c589328065f7f": "Ny tråd i aktuellt projekt: Shift+klick",
-  "0470729a34dd357e": [
-    "Använder ",
+  "931acbc83c0ef2f9": [
     ["usage"],
-    " medan den här datorn har ont om minne. Att stoppa agenten hjälper resten."
+    " while this machine is low on memory. Consider stopping work you no longer need."
   ],
-  "1b5ae1eb8c0df5a5": [
-    "Använder ",
+  "95fe8ed6d00f60bd": [
+    "Using ",
     ["usage"],
-    " medan den här datorn är överbelastad. Att stoppa den hjälper resten."
+    " while this machine has CPU pressure. Consider reducing concurrent work."
   ],
   "1e873c0ae926ec7a": [
     [
@@ -21581,10 +21591,6 @@
   ],
   "4eee0e126aaba815": "Stäng aviseringen Väckt",
   "2e39e8c8279662d7": "Väck tråden nu",
-  "cd23bfc604d8ef62": "Öppna chatten igen",
-  "ac6c0977de8b4c37": "Öppna igen",
-  "6a80d673b6819ae7": "Återuppta",
-  "c83302e59dd9c71f": "Avsluta",
   "a8f30f631e2b010e": "Väntar på synkronisering med sin miljö",
   "374dac09151d4578": "Väntar",
   "aca5896600bf173e": "Du har en annan gren utcheckad just nu.",
@@ -21598,9 +21604,9 @@
   "4b53176b7af3d87a": "Snooza tråd",
   "9f20632581a1de90": "Fäst",
   "fcd14f3717170dae": "Lossa",
-  "8e800a9dfe7f9487": "Avsluta",
+  "8e800a9dfe7f9487": "Markera som klar",
   "dd46b84dfd8849bd": "Markera som ej klar",
-  "5c3e33c17a1c7cf2": "Återuppta",
+  "5c3e33c17a1c7cf2": "Väck",
   "f8fec76a8dea38d4": "Ej skickat utkast",
   "b0b811c800c8af57": "Lossa tråd",
   "4851fe12e61ec84b": "Stäng aviseringen Väckt",
@@ -21704,8 +21710,6 @@
       "v": "v"
     }
   ],
-  "ef9ebe846369d219": ["Samordnande agent: ", ["name"]],
-  "5b8e7604828ddd24": ["Auto · ", ["name"]],
   "bd552766bcbbe3b3": "Skrivbordsapp",
   "d34613bf880c6c24": "Inget att uppdatera",
   "9f1635a2f4fa4dad": [
@@ -22953,6 +22957,100 @@
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
   "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "acddde18cffaf642": "Flytta till grupp",
+  "6e877b0f8c1cf78e": "Utan grupp",
+  "c52d5913d1c30061": "Inga chattar matchar denna status",
+  "3fc634c8ac8ffaef": "Chattgrupper och statusflikar",
+  "fb1a1ba200a9d0bb": "Organisera chattar mellan kodarkiv. Stäng av för att använda det ursprungliga sidofältet utan att ta bort grupper.",
+  "4b4347a583a51a97": "Behöver dig",
+  "0308bab3285da649": "Uppskjutna",
+  "8e4718c779c60cce": "Avslutade",
+  "77c0f975e83753fb": "Problem",
+  "256148f1a73c1d67": "Chattstatus",
+  "7b79d961477d4e6b": "Uppmärksamhet",
+  "e62bd54fd0c2647c": "Fler statusfilter",
+  "e383e5fef833243b": "Byt namn på grupp",
+  "c2cb29128044e0d2": "Ny grupp",
+  "7b98707c8c155288": "Grupper organiserar chattar mellan anslutna miljöer. Kodförråd, konton och konversationshistorik förblir oförändrade.",
+  "1d712cbfb1c36bc6": "Gruppnamn",
+  "54182e3ac0810b4a": "Grupper",
+  "420555db7725881f": "Fästa chattar",
+  "64771e4da8a15f3c": "Ny chatt i grupp",
+  "0221865211b9d262": "Gruppalternativ",
+  "41a56c46e2dd681d": "Lossa grupp",
+  "4da8560a17b4d404": "Fäst grupp",
+  "a84ad33dc6483e51": "Ta bort chattgruppering",
+  "c153f5c952ec25fd": [
+    [
+      "count"
+    ],
+    " datorer behöver uppmärksamhet"
+  ],
+  "dbf65348c52b51c2": [
+    [
+      "count"
+    ],
+    " datorer har ont om minne"
+  ],
+  "a7bebb258ce00a08": [
+    [
+      "count"
+    ],
+    " datorer har nästan slut på diskutrymme"
+  ],
+  "363c45212a7c270b": [
+    [
+      "count"
+    ],
+    " datorer är överbelastade"
+  ],
+  "d931ea4a823c5243": "Datorn är överbelastad",
+  "20de429f218cecde": [
+    [
+      "name"
+    ],
+    " är överbelastad"
+  ],
+  "cc68f10e6c5a1150": "Agenterna väntar hela tiden medan systemet frigör minne och kan sluta svara. Att stoppa den största agenten hjälper resten.",
+  "86bfd4007360f1b2": "Agenterna misslyckas när disken är full. Ta bort worktrees du inte längre behöver.",
+  "f92908dfc5218873": [
+    [
+      "free"
+    ],
+    " kvar där Ahrena Code sparar sina data och worktrees. Agenterna misslyckas när det är fullt. Ta bort worktrees du inte längre behöver."
+  ],
+  "79c1175191d93fb9": "Arbetet väntar på en ledig processor större delen av tiden, så agenter och byggen går långsamt.",
+  "a6932d527b6e3772": "Arbetet väntar på läsningar och skrivningar till disken större delen av tiden, så agenterna går långsamt.",
+  "0470729a34dd357e": [
+    "Använder ",
+    [
+      "usage"
+    ],
+    " medan den här datorn har ont om minne. Att stoppa agenten hjälper resten."
+  ],
+  "1b5ae1eb8c0df5a5": [
+    "Använder ",
+    [
+      "usage"
+    ],
+    " medan den här datorn är överbelastad. Att stoppa den hjälper resten."
+  ],
+  "cd23bfc604d8ef62": "Öppna chatten igen",
+  "ac6c0977de8b4c37": "Öppna igen",
+  "6a80d673b6819ae7": "Återuppta",
+  "c83302e59dd9c71f": "Avsluta",
+  "ef9ebe846369d219": [
+    "Samordnande agent: ",
+    [
+      "name"
+    ]
+  ],
+  "5b8e7604828ddd24": [
+    "Auto · ",
+    [
+      "name"
+    ]
+  ],
   "1ec1d0e5f1f3b568": "Fortsätt i en ny chatt…",
   "da2990a251bd07f1": "Överlämningen är klar",
   "86dee81f09bd950c": "Granska överlämningen",

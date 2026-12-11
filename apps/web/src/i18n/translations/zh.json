@@ -3152,11 +3152,11 @@
   "0494da6b334ce1dc": [["count"], " 天"],
   "99176868269d7231": "更多",
   "d45dc451f6f567a2": "整理",
-  "768276567a03861e": "完成",
+  "768276567a03861e": "收尾",
   "9d8419ae066f8832": "重新排序",
   "a0e3354bdf2fe7d5": "置顶",
   "08a29ac62ed7b44d": "取消置顶",
-  "912fa18b4e5bb780": "重新打开",
+  "912fa18b4e5bb780": "取消收尾",
   "1fd83569bffef27c": "取消暂缓",
   "0311ad49db915a1c": "仓库",
   "ffb70d35dc17a8fa": "选择仓库",
@@ -7253,8 +7253,6 @@
   ],
   "fda0450ccea561e4": "这将永久清除这些会话的对话历史。",
   "2f1902bea5d4da3c": "删除会话失败",
-  "acddde18cffaf642": "移至分组",
-  "6e877b0f8c1cf78e": "未分组",
   "d8110806b37e275e": "无法创建会话",
   "d83ad0e030e11756": "项目已创建",
   "34a59f5a86403a52": "无法将会话转换为项目",
@@ -7278,7 +7276,6 @@
   "90ed733a01d81862": [["project"], " 中没有活跃会话"],
   "88ebc386a522f422": "这些项目中暂无会话",
   "cbe7b2d6bc34a814": [["project"], " 中暂无会话"],
-  "c52d5913d1c30061": "没有符合此状态的聊天",
   "9d9449dceadb1b2c": [
     [
       "count",
@@ -16360,8 +16357,6 @@
   "eaa192350a5a77de": "快速创建工作树",
   "c883c4e2a030429c": "所选机器使用的智能体反馈模式不同。",
   "81db114dcfa23e26": "智能体反馈",
-  "3fc634c8ac8ffaef": "聊天分组和状态标签",
-  "fb1a1ba200a9d0bb": "跨仓库整理聊天。关闭后恢复原始侧边栏，不会删除分组。",
   "daceff9537627bc9": [
     "Share a live thread with a guest who sends messages you approve. Needs Ahrena Code Connect: sign in and link this machine in",
     " ",
@@ -20139,24 +20134,42 @@
   "a294d1740aa48375": "按下快捷键…",
   "9648647691fbd9e4": "更改快捷键",
   "5d79960ab601b701": "选择快捷键",
-  "4b4347a583a51a97": "需要你处理",
-  "0308bab3285da649": "已延后",
-  "8e4718c779c60cce": "已完成",
-  "77c0f975e83753fb": "问题",
-  "256148f1a73c1d67": "聊天状态",
-  "7b79d961477d4e6b": "需处理",
-  "e62bd54fd0c2647c": "更多状态筛选",
-  "e383e5fef833243b": "重命名分组",
-  "c2cb29128044e0d2": "新建分组",
-  "7b98707c8c155288": "群组可跨已连接的环境整理聊天。仓库、账户和对话历史保持不变。",
-  "1d712cbfb1c36bc6": "分组名称",
-  "54182e3ac0810b4a": "分组",
-  "420555db7725881f": "已置顶的聊天",
-  "64771e4da8a15f3c": "在分组中新建聊天",
-  "0221865211b9d262": "分组选项",
-  "41a56c46e2dd681d": "取消置顶分组",
-  "4da8560a17b4d404": "置顶分组",
-  "a84ad33dc6483e51": "取消聊天分组",
+  "fa1e61afd4f72f56": "Could not open diagnostic chat",
+  "e05f828b4ca93e88": "Opening...",
+  "54221a3fb6d1cf4e": "Open diagnostic chat",
+  "3543ab7d4bb7c779": "Review storage cleanup",
+  "c4f6724774f374c7": "View processes",
+  "50eac5cad8ee9c8e": "CPU wait time (60-second average)",
+  "c571514d2e51ea2b": "Load per CPU (1-minute average, not utilization)",
+  "1732b912530e37ea": "Memory full-stall time (10-second average)",
+  "e625458a7ba275a3": "Agent group memory full-stall time (10-second average)",
+  "3455b3bb8f0c665b": "System memory pressure level (1 normal, 2 warning, 4 critical)",
+  "9310333d9353cc98": "Disk I/O full-stall time (60-second average)",
+  "41af7d8ea18f603e": "Free disk space on the affected storage volume",
+  "f0ab207c4821c61f": [["value"], " load/CPU"],
+  "141766e675bdedce": ["Level ", ["value"]],
+  "b8108e8166913214": [["value"], "% stalled time"],
+  "cdf4cff2b94a0303": "Current measurement unavailable",
+  "cecc87b679c7a2ec": ["Last measurement: ", ["value"]],
+  "b641c90ac88fdd00": ["Current measurement: ", ["value"]],
+  "c6976fc0b3cb33d4": [
+    ["metric"],
+    ". ",
+    ["current"],
+    ". Observed range: ",
+    ["low"],
+    " to ",
+    ["high"],
+    ". Dashed line: severe entry threshold ",
+    ["threshold"],
+    "."
+  ],
+  "e20cce26096bf358": ["Threshold (dashed): below ", ["threshold"], "."],
+  "d1aaaa1da204b765": ["Threshold (dashed): at or above ", ["threshold"], "."],
+  "f9ff6f4764d9826e": "Telemetry unavailable.",
+  "9ac130f0c6e24f94": "Stale data. Current conditions are unknown.",
+  "09a5879db91d25ed": "Latest reading unavailable.",
+  "2b4375368da91705": "Waiting for more samples.",
   "2fbd421139ce3c29": "后退",
   "c4828c33d09ed09c": "前进",
   "fa603f138deb8661": "Ahrena Code 首页",
@@ -20182,29 +20195,26 @@
   "ba96aa0a018ba351": "拖入文件夹以添加项目",
   "48fd5559566d388a": "关闭通知",
   "8331636ba4228be0": [["agent"], "（共享）"],
-  "c153f5c952ec25fd": [["count"], " 台机器需要处理"],
-  "dbf65348c52b51c2": [["count"], " 台机器内存不足"],
-  "a7bebb258ce00a08": [["count"], " 台机器的磁盘空间快用完了"],
-  "363c45212a7c270b": [["count"], " 台机器负载过高"],
   "a5f1381358ff85c4": "内存不足",
   "17cd422cc04c96ad": [["name"], " 内存不足"],
   "ac73cf5a2fe2e009": [["name"], " 的磁盘空间即将用尽"],
-  "d931ea4a823c5243": "机器负载过高",
-  "20de429f218cecde": [["name"], " 负载过高"],
-  "cc68f10e6c5a1150": "系统释放内存时智能体会反复等待，因此可能停止响应。停止占用最多的智能体可以帮助其余智能体。",
-  "86bfd4007360f1b2": "磁盘满后智能体会失败。请删除不再需要的工作树。",
-  "f92908dfc5218873": [
-    "Ahrena Code 存放数据和工作树的位置还剩 ",
-    ["free"],
-    "。空间用尽后智能体会失败。请删除不再需要的工作树。"
-  ],
-  "79c1175191d93fb9": "大部分时间工作都在等待空闲的 CPU，因此智能体和构建运行缓慢。",
-  "a6932d527b6e3772": "大部分时间工作都在等待磁盘读写，因此智能体运行缓慢。",
+  "393b7b5f76f8bfd5": "CPU pressure",
+  "2d2ac9774501d0c7": [["name"], ": CPU pressure"],
+  "cca7e0fc85808525": "Disk I/O pressure",
+  "3c18b13f6b97bdbd": [["name"], ": disk I/O pressure"],
+  "280f7d8ae4954e1e": "Low memory is stalling work. Stop unused memory-heavy agents.",
+  "6677fb0c76782197": "Storage is nearly full. Remove unused worktrees or files.",
+  "2a78661e3d33b8ad": "CPU contention is slowing work. Reduce concurrent builds or agents.",
+  "2a7e6cfcd4fcbfcd": "Disk waits are slowing work. Check disk-heavy processes before stopping anything.",
+  "bee0acc44c22233a": ["Memory: ", ["usage"]],
   "3bcac46e6636e88c": [["count"], " 个核心"],
   "c49a17fe2c9e1346": "关闭通知",
   "4845d80ee1fe19a3": "直到恢复正常",
   "8ecce321b138f497": "1 小时",
   "ade891d044b9530c": "直到明天",
+  "b126a065b3ae013d": "Severe pressure",
+  "1e8f300b36e0b647": "Agent resource usage",
+  "9f71a11da28f91ff": "Memory usage does not identify the cause of disk I/O waits.",
   "7737f15cc36390b8": "，需要你处理",
   "47b0ec14afc8d78e": "，失败",
   "d65c42826207b5ea": "，已完成",
@@ -20217,12 +20227,15 @@
   "fb3e47fd490abb12": "清除会话搜索",
   "dc86c8aff6df73a3": ["在当前项目中新建会话：Shift+点击（", ["shortcut"], "）"],
   "632c589328065f7f": "在当前项目中新建会话：Shift+单击",
-  "0470729a34dd357e": [
-    "这台机器内存不足，此智能体占用了 ",
+  "931acbc83c0ef2f9": [
     ["usage"],
-    "。停止它可以帮助其余智能体。"
+    " while this machine is low on memory. Consider stopping work you no longer need."
   ],
-  "1b5ae1eb8c0df5a5": ["这台机器负载过高，而它占用了 ", ["usage"], "。停止它可以帮助其余智能体。"],
+  "95fe8ed6d00f60bd": [
+    "Using ",
+    ["usage"],
+    " while this machine has CPU pressure. Consider reducing concurrent work."
+  ],
   "1e873c0ae926ec7a": [
     [
       "count",
@@ -20268,10 +20281,6 @@
   ],
   "4eee0e126aaba815": "忽略已唤醒通知",
   "2e39e8c8279662d7": "立即唤醒会话",
-  "cd23bfc604d8ef62": "重新打开聊天",
-  "ac6c0977de8b4c37": "重新打开",
-  "6a80d673b6819ae7": "恢复",
-  "c83302e59dd9c71f": "完成",
   "a8f30f631e2b010e": "正在等待与其环境同步",
   "374dac09151d4578": "待同步",
   "aca5896600bf173e": "你当前检出的是另一个分支。",
@@ -20286,9 +20295,9 @@
   "4b53176b7af3d87a": "稍后处理",
   "9f20632581a1de90": "置顶",
   "fcd14f3717170dae": "取消置顶",
-  "8e800a9dfe7f9487": "完成",
+  "8e800a9dfe7f9487": "搞定",
   "dd46b84dfd8849bd": "恢复会话",
-  "5c3e33c17a1c7cf2": "恢复",
+  "5c3e33c17a1c7cf2": "唤醒",
   "f8fec76a8dea38d4": "未发送的草稿",
   "b0b811c800c8af57": "取消置顶会话",
   "4851fe12e61ec84b": "忽略已唤醒通知",
@@ -20390,8 +20399,6 @@
     },
     " 中的更改"
   ],
-  "ef9ebe846369d219": ["协调代理：", ["name"]],
-  "5b8e7604828ddd24": ["Auto · ", ["name"]],
   "bd552766bcbbe3b3": "桌面应用",
   "d34613bf880c6c24": "没有可更新的内容",
   "9f1635a2f4fa4dad": [
@@ -21559,6 +21566,101 @@
   "6d7f7e9d1c304fbf": "审查导览生成失败",
   "3c0251c48f1b09b1": "打开导览",
   "f105ebba00bd4f07": "无法开始生成审查导览",
+  "acddde18cffaf642": "移至分组",
+  "6e877b0f8c1cf78e": "未分组",
+  "c52d5913d1c30061": "没有符合此状态的聊天",
+  "3fc634c8ac8ffaef": "聊天分组和状态标签",
+  "fb1a1ba200a9d0bb": "跨仓库整理聊天。关闭后恢复原始侧边栏，不会删除分组。",
+  "4b4347a583a51a97": "需要你处理",
+  "0308bab3285da649": "已延后",
+  "8e4718c779c60cce": "已完成",
+  "77c0f975e83753fb": "问题",
+  "256148f1a73c1d67": "聊天状态",
+  "7b79d961477d4e6b": "需处理",
+  "e62bd54fd0c2647c": "更多状态筛选",
+  "e383e5fef833243b": "重命名分组",
+  "c2cb29128044e0d2": "新建分组",
+  "7b98707c8c155288": "群组可跨已连接的环境整理聊天。仓库、账户和对话历史保持不变。",
+  "1d712cbfb1c36bc6": "分组名称",
+  "54182e3ac0810b4a": "分组",
+  "420555db7725881f": "已置顶的聊天",
+  "64771e4da8a15f3c": "在分组中新建聊天",
+  "0221865211b9d262": "分组选项",
+  "41a56c46e2dd681d": "取消置顶分组",
+  "4da8560a17b4d404": "置顶分组",
+  "a84ad33dc6483e51": "取消聊天分组",
+  "c153f5c952ec25fd": [
+    [
+      "count"
+    ],
+    " 台机器需要处理"
+  ],
+  "dbf65348c52b51c2": [
+    [
+      "count"
+    ],
+    " 台机器内存不足"
+  ],
+  "a7bebb258ce00a08": [
+    [
+      "count"
+    ],
+    " 台机器的磁盘空间快用完了"
+  ],
+  "363c45212a7c270b": [
+    [
+      "count"
+    ],
+    " 台机器负载过高"
+  ],
+  "d931ea4a823c5243": "机器负载过高",
+  "20de429f218cecde": [
+    [
+      "name"
+    ],
+    " 负载过高"
+  ],
+  "cc68f10e6c5a1150": "系统释放内存时智能体会反复等待，因此可能停止响应。停止占用最多的智能体可以帮助其余智能体。",
+  "86bfd4007360f1b2": "磁盘满后智能体会失败。请删除不再需要的工作树。",
+  "f92908dfc5218873": [
+    "Ahrena Code 存放数据和工作树的位置还剩 ",
+    [
+      "free"
+    ],
+    "。空间用尽后智能体会失败。请删除不再需要的工作树。"
+  ],
+  "79c1175191d93fb9": "大部分时间工作都在等待空闲的 CPU，因此智能体和构建运行缓慢。",
+  "a6932d527b6e3772": "大部分时间工作都在等待磁盘读写，因此智能体运行缓慢。",
+  "0470729a34dd357e": [
+    "这台机器内存不足，此智能体占用了 ",
+    [
+      "usage"
+    ],
+    "。停止它可以帮助其余智能体。"
+  ],
+  "1b5ae1eb8c0df5a5": [
+    "这台机器负载过高，而它占用了 ",
+    [
+      "usage"
+    ],
+    "。停止它可以帮助其余智能体。"
+  ],
+  "cd23bfc604d8ef62": "重新打开聊天",
+  "ac6c0977de8b4c37": "重新打开",
+  "6a80d673b6819ae7": "恢复",
+  "c83302e59dd9c71f": "完成",
+  "ef9ebe846369d219": [
+    "协调代理：",
+    [
+      "name"
+    ]
+  ],
+  "5b8e7604828ddd24": [
+    "Auto · ",
+    [
+      "name"
+    ]
+  ],
   "1ec1d0e5f1f3b568": "在新聊天中继续…",
   "da2990a251bd07f1": "交接已就绪",
   "86dee81f09bd950c": "查看交接",
