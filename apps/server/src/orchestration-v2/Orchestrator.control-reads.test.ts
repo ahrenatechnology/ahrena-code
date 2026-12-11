@@ -3192,14 +3192,27 @@ it.effect(
       const replayed = yield* projections.getThreadProjection(parentThreadId);
       assert.lengthOf(replayed.subagents, 1);
       assert.equal(replayed.thread.autoState?.handoffs, 1);
-      assert.isTrue(
-        Exit.isFailure(
-          yield* Effect.exit(
-            orchestrator.dispatch({ ...request, commandId: CommandId.make("auto:overlap") }),
-          ),
-        ),
-      );
       const now = yield* DateTime.now;
+      for (const status of ["running", "pending", "waiting"] as const) {
+        yield* projections.apply({
+          id: EventId.make(`auto:active-${status}`),
+          type: "subagent.updated",
+          threadId: parentThreadId,
+          runId: run.id,
+          occurredAt: now,
+          payload: { ...task, status, updatedAt: now },
+        });
+        assert.isTrue(
+          Exit.isFailure(
+            yield* Effect.exit(
+              orchestrator.dispatch({
+                ...request,
+                commandId: CommandId.make(`auto:overlap-${status}`),
+              }),
+            ),
+          ),
+        );
+      }
       yield* projections.apply({
         id: EventId.make("auto:finished"),
         type: "subagent.updated",
@@ -3401,6 +3414,7 @@ it.effect.each(["followup", "status", "result"] as const)(
 
 it.effect.each([
   "recover",
+  "active-specialist",
   "already-retried",
   "restart-of-recovery",
   "stopped",
@@ -3446,6 +3460,42 @@ it.effect.each([
         createdBy: "user",
         creationSource: "web",
       });
+      if (scenario === "active-specialist") {
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("recovery:earlier"),
+          threadId,
+          messageId: MessageId.make("recovery:earlier"),
+          text: "Investigate the API",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "start_immediately" },
+        });
+        const earlier = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+        yield* orchestrator.dispatch({
+          type: "delegated_task.request",
+          commandId: CommandId.make("recovery:delegate"),
+          parentThreadId: threadId,
+          parentRunId: earlier.id,
+          parentNodeId: earlier.rootNodeId!,
+          task: "Investigate the API",
+          handoff: "Read only",
+          agentSelection: ATHENA_FRAMEWORK_AGENT,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        yield* projections.apply({
+          id: EventId.make("recovery:earlier-finished"),
+          type: "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...earlier, status: "completed", completedAt: now },
+        });
+      }
       yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make("recovery:start"),
@@ -3461,7 +3511,7 @@ it.effect.each([
         creationSource: scenario === "already-retried" ? "server" : "web",
         dispatchMode: { type: "start_immediately" },
       });
-      let run = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+      let run = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.at(-1)!;
       if (scenario === "restart-of-recovery") {
         const sourceId = RunId.make("recovery:source");
         yield* projections.apply({
@@ -3608,12 +3658,22 @@ it.effect.each([
       const recovered = saved.messages.filter(
         (message) => message.id === `auto-delegation-recovery:${run.id}`,
       );
-      assert.lengthOf(recovered, scenario === "recover" ? 1 : 0);
-      if (scenario === "recover") {
+      assert.lengthOf(
+        recovered,
+        scenario === "recover" || scenario === "active-specialist" ? 1 : 0,
+      );
+      if (scenario === "recover" || scenario === "active-specialist") {
         assert.include(recovered[0]!.text, "Explain the existing findings");
         assert.equal(recovered[0]!.createdBy, "agent");
         assert.equal(recovered[0]!.creationSource, "server");
         assert.deepEqual(saved.runs.at(-1)?.modelSelection, modelSelection);
+        if (scenario === "active-specialist") {
+          const { subagents } = yield* projections.getThreadRecords(threadId, ["subagents"]);
+          assert.lengthOf(subagents, 1);
+          assert.include(recovered[0]!.text, subagents[0]!.id);
+          assert.include(recovered[0]!.text, "Unrelated work remains unstarted");
+          assert.include(recovered[0]!.text, "Only when no specialist remains active");
+        }
       }
     }).pipe(Effect.provide(layer));
   }),

@@ -3016,7 +3016,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 payload_json = ${keepRecordedRunOutput(
                   keepRecordedRunField(
                     keepRecordedRunField(
-                      keepRecordedRunField(sql`excluded.payload_json`, "$.delegatedCompletion"),
+                      keepRecordedRunField(
+                        keepRecordedRunField(
+                          sql`excluded.payload_json`,
+                          "$.autoSpecialistInteraction",
+                        ),
+                        "$.delegatedCompletion",
+                      ),
                       "$.restartCancelledBackgroundWork",
                     ),
                     "$.explicitQueue",

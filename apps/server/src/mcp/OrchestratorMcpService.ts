@@ -3204,6 +3204,25 @@ const make = Effect.gen(function* () {
         parent.thread.interactionMode,
         input.interactionMode,
       );
+      if (parent.thread.agentSelection?.id === AHRENA_AUTO_ID && !isRetryOfAcceptedDelegation) {
+        const { subagents } = yield* loadThreadRecords(scope.thread.threadId, ["subagents"]);
+        const active = subagents.find(
+          (task) =>
+            task.origin === "app_owned" &&
+            task.childThreadId !== null &&
+            (task.status === "running" || task.status === "pending" || task.status === "waiting"),
+        );
+        if (active) {
+          // Read the actual blocker through the same status/receipt protocol as task_status.
+          // A refused new delegation must not make reporting that blocker fail validation too.
+          const status = yield* readTask(scope, active.id);
+          if (!isTerminalTaskStatus(status.status))
+            return yield* failure(
+              "invalid_request",
+              `No new delegation was accepted. Existing specialist task ${status.taskId} in child ${status.childThreadId} is ${status.status}. Continue that task with t3_thread_send for related scope. For unrelated work, report that it has not started and wait for the current specialist; do not claim completion or retry delegate_task while it remains active.`,
+            );
+        }
+      }
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
       if (
         input.isolation === "worktree" &&

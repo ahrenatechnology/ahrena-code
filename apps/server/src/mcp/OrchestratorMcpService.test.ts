@@ -3,6 +3,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
+  DEFAULT_FRAMEWORK_AGENT,
+  ATHENA_FRAMEWORK_AGENT,
   ContextTransferId,
   EnvironmentId,
   GitCommandError,
@@ -1316,6 +1318,109 @@ describe("OrchestratorMcpService provider resolution", () => {
     runtimeRequests: [],
     turnItems: [],
   } as unknown as OrchestrationV2ThreadProjection;
+
+  it.effect.each(["running", "waiting", "pending"] as const)(
+    "Auto observes an existing %s specialist before reporting a blocked delegation",
+    (status) =>
+      Effect.gen(function* () {
+        const dispatched = yield* Ref.make<ReadonlyArray<OrchestrationV2ServerCommand>>([]);
+        const task = {
+          id: taskId,
+          threadId: parentThreadId,
+          runId: parentRunId,
+          parentNodeId,
+          origin: "app_owned",
+          createdBy: "agent",
+          driver: "codex",
+          providerInstanceId: codexInstanceId,
+          providerThreadId: null,
+          childThreadId,
+          nativeTaskRef: null,
+          prompt: "Investigate the API",
+          title: "Investigation",
+          model: "gpt-5.4",
+          status,
+          result: null,
+          startedAt: null,
+          completedAt: null,
+        };
+        const original = parentProjection([task]);
+        const parent = {
+          ...original,
+          thread: {
+            ...original.thread,
+            agentSelection: DEFAULT_FRAMEWORK_AGENT,
+            autoState: {
+              activeAgent: ATHENA_FRAMEWORK_AGENT,
+              sourceMessageId: MessageId.make("previous-request"),
+              handoffs: 1,
+            },
+          },
+        };
+        const child = {
+          ...childProjection,
+          thread: {
+            ...childProjection.thread,
+            agentSelection: ATHENA_FRAMEWORK_AGENT,
+            lineage: {
+              parentThreadId,
+              relationshipToParent: "subagent" as const,
+              rootThreadId: parentThreadId,
+            },
+          },
+          runs: [{ ...parent.runs[0]!, id: RunId.make("busy-child"), threadId: childThreadId }],
+          nodes: [],
+        };
+        const dependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            hasReceipt: () => Effect.succeed(false),
+            getThreadRecords: (id) => Effect.succeed(id === parentThreadId ? parent : child),
+            isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+            dispatch: (command) =>
+              Ref.update(dispatched, (commands) => [...commands, command]).pipe(
+                Effect.as({ sequence: 1, storedEvents: [] }),
+              ),
+          }),
+          providerRegistryLayer([
+            providerSnapshot({
+              instanceId: codexInstanceId,
+              driver: ProviderDriverKind.make("codex"),
+              model: "gpt-5.4",
+            }),
+          ]),
+          adapterRegistryLayer([codexInstanceId]),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          ServerSettings.layerTest(),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const error = yield* service
+            .delegateTask(scope, {
+              task: "Start unrelated work",
+              handoff: "New request, not yet started",
+              agentSelection: ATHENA_FRAMEWORK_AGENT,
+              mode: "async",
+              clientRequestId: "busy-new-work",
+            })
+            .pipe(Effect.flip);
+          assert.equal(error.code, "invalid_request");
+          assert.include(error.message, "No new delegation was accepted");
+          assert.include(error.message, childThreadId);
+          const commands = yield* Ref.get(dispatched);
+          assert.equal(commands.length, 1);
+          assert.deepInclude(commands[0], {
+            type: "auto.specialist.observe",
+            runId: parentRunId,
+            taskId,
+          });
+        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+      }),
+  );
 
   it.effect.each([
     "parent completion",
