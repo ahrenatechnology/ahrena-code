@@ -11,7 +11,7 @@ import type {
 } from "@t3tools/contracts";
 // SEA resolves the staged compiler through createRequire.
 import * as NodeModule from "node:module";
-import type ts from "typescript";
+import type TypeScript from "typescript";
 
 import { triggerText } from "./triggers.ts";
 import {
@@ -98,7 +98,7 @@ const STEP_KINDS: Readonly<Record<string, { readonly kind: NodeKind; readonly tr
 const REPEATING = new Set(["map", "forEach", "flatMap"]);
 
 /** The line of a call's callee: the name after the dot of `T3.workflow`, else the callee itself. */
-const calleeLine = (scope: FileScope, callee: ts.Expression) =>
+const calleeLine = (scope: FileScope, callee: TypeScript.Expression) =>
   lineOf(scope, ts.isPropertyAccessExpression(callee) ? callee.name : callee);
 
 const naming = (value: Naming) => ({
@@ -204,13 +204,13 @@ class FlowBuilder {
     else this.effect(fn.body, true);
   }
 
-  private opaque(call: ts.Node, message: string) {
+  private opaque(call: TypeScript.Node, message: string) {
     const line = lineOf(this.scope, call);
     this.node({ kind: "opaque", label: written(this.scope, call), line });
     this.gaps.push({ message, line });
   }
 
-  statements(statements: ReadonlyArray<ts.Statement>) {
+  statements(statements: ReadonlyArray<TypeScript.Statement>) {
     for (const statement of statements) this.statement(statement);
   }
 
@@ -221,7 +221,7 @@ class FlowBuilder {
     return this.nodes.length > before;
   }
 
-  private statement(statement: ts.Statement) {
+  private statement(statement: TypeScript.Statement) {
     if (ts.isBlock(statement)) this.statements(statement.statements);
     else if (ts.isExpressionStatement(statement)) this.expression(statement.expression);
     else if (ts.isVariableStatement(statement)) {
@@ -254,7 +254,7 @@ class FlowBuilder {
     return [...before];
   }
 
-  private ifStatement(statement: ts.IfStatement) {
+  private ifStatement(statement: TypeScript.IfStatement) {
     this.expression(statement.expression);
     const condition = conditionText(this.scope, statement.expression);
     const before = this.ends;
@@ -274,7 +274,7 @@ class FlowBuilder {
     ];
   }
 
-  private switchStatement(statement: ts.SwitchStatement) {
+  private switchStatement(statement: TypeScript.SwitchStatement) {
     this.expression(statement.expression);
     const before = this.ends;
     const after: Array<End> = [];
@@ -291,7 +291,7 @@ class FlowBuilder {
     this.ends = hasDefault || !drawn ? after : [...after, ...this.decided(before, "default")];
   }
 
-  private tryStatement(statement: ts.TryStatement) {
+  private tryStatement(statement: TypeScript.TryStatement) {
     const before = this.ends;
     this.statements(statement.tryBlock.statements);
     const tried = this.ends;
@@ -306,11 +306,11 @@ class FlowBuilder {
 
   private loopStatement(
     statement:
-      | ts.ForStatement
-      | ts.ForOfStatement
-      | ts.ForInStatement
-      | ts.WhileStatement
-      | ts.DoStatement,
+      | TypeScript.ForStatement
+      | TypeScript.ForOfStatement
+      | TypeScript.ForInStatement
+      | TypeScript.WhileStatement
+      | TypeScript.DoStatement,
   ) {
     const head =
       ts.isForStatement(statement) || ts.isWhileStatement(statement) || ts.isDoStatement(statement)
@@ -362,7 +362,7 @@ class FlowBuilder {
   }
 
   /** Everything an expression does that is a step of the run, in the order it does it. */
-  expression(expression: ts.Node) {
+  expression(expression: TypeScript.Node) {
     if (this.full) return;
     const current = ts.isExpression(expression) ? unwrap(expression) : expression;
     if (ts.isYieldExpression(current)) {
@@ -377,7 +377,7 @@ class FlowBuilder {
   }
 
   /** An expression that is an effect, which `yielded` says the body waits for. */
-  private effect(expression: ts.Expression, yielded: boolean) {
+  private effect(expression: TypeScript.Expression, yielded: boolean) {
     const current = unwrap(expression);
     if (ts.isCallExpression(current)) this.call(current, yielded);
     else if (ts.isIdentifier(current) && yielded) this.effectNamed(current);
@@ -385,7 +385,7 @@ class FlowBuilder {
   }
 
   /** `yield* name`: an effect the file declared, or one it did not. */
-  private effectNamed(name: ts.Identifier) {
+  private effectNamed(name: TypeScript.Identifier) {
     const bound = this.scope.declared.get(name.text);
     if (bound === undefined || ts.isFunctionDeclaration(bound)) {
       if (this.scope.imported.has(name.text)) {
@@ -398,7 +398,7 @@ class FlowBuilder {
     else this.inline(name.text, fn, name);
   }
 
-  private conditional(expression: ts.ConditionalExpression) {
+  private conditional(expression: TypeScript.ConditionalExpression) {
     this.expression(expression.condition);
     const condition = conditionText(this.scope, expression.condition);
     const before = this.ends;
@@ -408,7 +408,7 @@ class FlowBuilder {
   }
 
   /** Read a helper declared in this file where it is called. */
-  private inline(name: string, fn: FunctionNode, call: ts.Node) {
+  private inline(name: string, fn: FunctionNode, call: TypeScript.Node) {
     if (this.inlining.includes(name) || this.inlining.length >= HELPER_DEPTH) {
       this.opaque(call, `${name} calls itself, so its steps are drawn once.`);
       return;
@@ -418,7 +418,7 @@ class FlowBuilder {
     this.inlining.pop();
   }
 
-  private call(call: ts.CallExpression, yielded: boolean) {
+  private call(call: TypeScript.CallExpression, yielded: boolean) {
     const callee = unwrap(call.expression);
     const api = apiNameOf(this.scope, callee);
     if (api !== undefined && this.api(api, call)) return;
@@ -450,21 +450,21 @@ class FlowBuilder {
   }
 
   /** A call that stays inside what was read: a method of an effect that was just read. */
-  private reaches(callee: ts.Expression): boolean {
+  private reaches(callee: TypeScript.Expression): boolean {
     if (!ts.isPropertyAccessExpression(callee)) return false;
     const receiver = unwrap(callee.expression);
     return ts.isCallExpression(receiver) && callee.name.text === "pipe";
   }
 
   /** What is handed to a call: effects are read, and a function that may run one is read in place. */
-  private argument(argument: ts.Expression) {
+  private argument(argument: TypeScript.Expression) {
     const current = unwrap(argument);
     if (isFunctionNode(current)) this.within(() => this.readFunction(current));
     else this.expression(current);
   }
 
   /** The T3 API: what draws a node, a group, or nothing. False for a call the reading goes through. */
-  private api(api: string, call: ts.CallExpression): boolean {
+  private api(api: string, call: TypeScript.CallExpression): boolean {
     const [first, second, third] = call.arguments;
     const line = calleeLine(this.scope, unwrap(call.expression));
     const stepKind = STEP_KINDS[api];
@@ -507,7 +507,7 @@ class FlowBuilder {
   }
 
   /** The workflow an `invoke` starts: its name when the file writes the definition out. */
-  private invoked(expression: ts.Expression): string {
+  private invoked(expression: TypeScript.Expression): string {
     const current = unwrap(expression);
     const bound = ts.isIdentifier(current) ? this.scope.declared.get(current.text) : undefined;
     if (bound !== undefined && !ts.isFunctionDeclaration(bound)) {
@@ -524,7 +524,7 @@ class FlowBuilder {
   }
 
   /** `Effect.gen`, `Effect.all`, `Effect.forEach` and `list.map`: effects drawn as the shape they give. */
-  private combinator(call: ts.CallExpression, callee: ts.Expression): boolean {
+  private combinator(call: TypeScript.CallExpression, callee: TypeScript.Expression): boolean {
     if (isEffectBuilder(callee)) {
       for (const argument of call.arguments) {
         const fn = functionOf(this.scope, argument);
@@ -547,7 +547,7 @@ class FlowBuilder {
   }
 
   /** The function a call repeats, drawn as one round inside a repeat group. */
-  private repeating(label: ts.Node, call: ts.CallExpression, parallel: boolean) {
+  private repeating(label: TypeScript.Node, call: TypeScript.CallExpression, parallel: boolean) {
     const fn = call.arguments
       .map((argument) => unwrap(argument))
       .find((argument) => ts.isArrowFunction(argument) || ts.isFunctionExpression(argument));
@@ -563,7 +563,7 @@ class FlowBuilder {
     );
   }
 
-  private forEach(call: ts.CallExpression, callee: ts.Expression): boolean {
+  private forEach(call: TypeScript.CallExpression, callee: TypeScript.Expression): boolean {
     const [list, , options] = call.arguments;
     if (list !== undefined) this.expression(list);
     this.repeating(callee, call, this.concurrent(options));
@@ -571,7 +571,7 @@ class FlowBuilder {
   }
 
   /** `Effect.all([…])`: drawn side by side only when it is told to run its effects at once. */
-  private all(call: ts.CallExpression, callee: ts.Expression): boolean {
+  private all(call: TypeScript.CallExpression, callee: TypeScript.Expression): boolean {
     const [effects, options] = call.arguments;
     if (effects === undefined) return true;
     const parallel = this.concurrent(options);
@@ -603,7 +603,7 @@ class FlowBuilder {
     return true;
   }
 
-  private sideBySide(items: ReadonlyArray<ts.Expression>, label: string, line: number) {
+  private sideBySide(items: ReadonlyArray<TypeScript.Expression>, label: string, line: number) {
     const before = this.ends;
     const after: Array<End> = [];
     this.group({ kind: "parallel", label, line, parallel: false }, () => {
@@ -618,7 +618,7 @@ class FlowBuilder {
   }
 
   /** Whether `{ concurrency }` lets more than one run at a time. */
-  private concurrent(options: ts.Expression | undefined): boolean {
+  private concurrent(options: TypeScript.Expression | undefined): boolean {
     const object = options === undefined ? undefined : unwrap(options);
     if (object === undefined || !ts.isObjectLiteralExpression(object)) return false;
     const value = valueOf(propertyOf(object, "concurrency"));
@@ -629,14 +629,17 @@ class FlowBuilder {
   }
 }
 
-const compactly = (scope: FileScope, expression: ts.Expression) => written(scope, expression);
+const compactly = (scope: FileScope, expression: TypeScript.Expression) =>
+  written(scope, expression);
 
 /** The body a workflow call hands in, as a function, or nothing when the file does not hold it. */
-const bodyOf = (scope: FileScope, body: ts.Expression | undefined) =>
+const bodyOf = (scope: FileScope, body: TypeScript.Expression | undefined) =>
   body === undefined ? undefined : functionOf(scope, body);
 
 /** The `{ … }` a workflow call hands in as its options, or nothing when it is not written out. */
-const optionsOf = (options: ts.Expression | undefined): ts.ObjectLiteralExpression | undefined => {
+const optionsOf = (
+  options: TypeScript.Expression | undefined,
+): TypeScript.ObjectLiteralExpression | undefined => {
   const object = options === undefined ? undefined : unwrap(options);
   return object !== undefined && ts.isObjectLiteralExpression(object) ? object : undefined;
 };
@@ -645,7 +648,7 @@ const optionsOf = (options: ts.Expression | undefined): ts.ObjectLiteralExpressi
 const triggerEntries = (
   scope: FileScope,
   flow: FlowBuilder,
-  options: ts.ObjectLiteralExpression | undefined,
+  options: TypeScript.ObjectLiteralExpression | undefined,
   line: number,
 ): Array<string> => {
   const triggers = options === undefined ? undefined : valueOf(propertyOf(options, "triggers"));
@@ -680,7 +683,7 @@ const triggerEntries = (
 const bodyNodes = (
   scope: FileScope,
   flow: FlowBuilder,
-  bodyArgument: ts.Expression | undefined,
+  bodyArgument: TypeScript.Expression | undefined,
   line: number,
 ) => {
   const body = bodyOf(scope, bodyArgument);
@@ -699,7 +702,7 @@ const bodyNodes = (
 const cleanupNode = (
   scope: FileScope,
   flow: FlowBuilder,
-  options: ts.ObjectLiteralExpression | undefined,
+  options: TypeScript.ObjectLiteralExpression | undefined,
 ) => {
   const cleanup = options === undefined ? undefined : propertyOf(options, "onEnd");
   if (cleanup === undefined) return;
@@ -713,7 +716,7 @@ const cleanupNode = (
   });
 };
 
-const graphOf = (scope: FileScope, call: ts.CallExpression): ReadGraph => {
+const graphOf = (scope: FileScope, call: TypeScript.CallExpression): ReadGraph => {
   const [nameArgument, optionsArgument, bodyArgument] = call.arguments;
   const line = calleeLine(scope, unwrap(call.expression));
   const named: Naming = nameArgument === undefined ? {} : namingOf(scope, nameArgument);
@@ -743,8 +746,8 @@ const graphOf = (scope: FileScope, call: ts.CallExpression): ReadGraph => {
 
 const syntaxProblems = (scope: FileScope): ReadonlyArray<WorkflowDefinitionProblem> => {
   // The parser keeps what it could not read here, which the public API has no name for.
-  const parsed: ts.SourceFile & {
-    readonly parseDiagnostics?: ReadonlyArray<ts.DiagnosticWithLocation>;
+  const parsed: TypeScript.SourceFile & {
+    readonly parseDiagnostics?: ReadonlyArray<TypeScript.DiagnosticWithLocation>;
   } = scope.file;
   return (parsed.parseDiagnostics ?? []).map((diagnostic) => ({
     message: ts.flattenDiagnosticMessageText(diagnostic.messageText, " "),
@@ -766,7 +769,7 @@ export const readWorkflowGraphs = (source: string): WorkflowGraphReading => {
   );
   const scope = scopeOf(file);
   const graphs: Array<ReadGraph> = [];
-  const visit = (node: ts.Node): void => {
+  const visit = (node: TypeScript.Node): void => {
     if (ts.isCallExpression(node) && apiNameOf(scope, node.expression) === "workflow") {
       graphs.push(graphOf(scope, node));
     }
