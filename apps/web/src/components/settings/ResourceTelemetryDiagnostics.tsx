@@ -1180,12 +1180,25 @@ function ResourceTelemetryDiagnosticsBody({
               icon={<GaugeIcon className="size-3.5" />}
               label={gt`CPU speed limit`}
               value={
-                snapshot ? (speedLimit === null ? gt`Unknown` : `${speedLimit.toFixed(0)}%`) : "..."
+                snapshot
+                  ? speedLimit === null
+                    ? gt`Not reported`
+                    : `${speedLimit.toFixed(0)}%`
+                  : "..."
               }
               detail={
-                snapshot
-                  ? gt`${{ thermalState: snapshot.power.thermalState }} thermal state`
-                  : undefined
+                !snapshot
+                  ? undefined
+                  : speedLimit !== null
+                    ? gt`${{ thermalState: snapshot.power.thermalState }} thermal state`
+                    : snapshot.health.desktop.status === "unavailable"
+                      ? gt`Not available from this environment`
+                      : snapshot.health.desktop.status === "degraded" ||
+                          snapshot.health.desktop.status === "stopped"
+                        ? gt`Desktop telemetry interrupted`
+                        : snapshot.health.desktop.status === "starting"
+                          ? gt`Waiting for desktop telemetry`
+                          : gt`No CPU limit event received`
               }
               tone={speedLimit !== null && speedLimit < 80 ? "warning" : "default"}
             />
