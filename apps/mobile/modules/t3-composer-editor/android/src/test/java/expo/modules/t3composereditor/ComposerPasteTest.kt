@@ -325,13 +325,14 @@ class ComposerPasteTest {
     val item = clipboard.primaryClip?.getItemAt(0)
     assertEquals(canonical, item?.text?.toString())
     val html = item?.htmlText.orEmpty()
-    assertTrue(html.startsWith("<html data-ahrena-context-fragment=\""))
+    assertTrue(html.startsWith("<html data-t3-context-fragment=\""))
     assertTrue(html.contains("<b>Bold</b>"))
   }
 
   @Test
   fun attachContextClipboardAddsMetadataWhenBodyMentionsFragmentAttribute() {
-    val copied = "Check data-ahrena-context-fragment=foo and [index.ts](ahrena-context://v1/file/file_1)"
+    val copied =
+      "Check data-ahrena-context-fragment=foo and [index.ts](ahrena-context://v1/file/file_1)"
     val fragment =
       """{"version":1,"source":{"environmentId":"env-1"},""" +
         """"records":[{"contextId":"file_1","kind":"file","label":"index.ts"}]}"""
@@ -347,7 +348,7 @@ class ComposerPasteTest {
 
     val item = clipboard.primaryClip?.getItemAt(0)
     val html = item?.htmlText.orEmpty()
-    assertTrue(html.startsWith("<html data-ahrena-context-fragment=\""))
+    assertTrue(html.startsWith("<html data-t3-context-fragment=\""))
     assertTrue(html.contains("Check data-ahrena-context-fragment=foo"))
 
     clipboard.setPrimaryClip(
