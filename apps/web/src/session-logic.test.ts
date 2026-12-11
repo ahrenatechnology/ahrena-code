@@ -1649,3 +1649,61 @@ it("renders automatic completion as a work entry instead of a user bubble", () =
     })[0]?.kind,
   ).toBe("message");
 });
+
+it.each([true, false])(
+  "renders Auto recovery as an inspectable system row (legacy: %s)",
+  (legacy) => {
+    const first = makeStreamingTimelineFixture().visibleTurnItems[0]!;
+    const now = DateTime.makeUnsafe("2026-12-11T00:00:00.000Z");
+    const base = {
+      id: first.item.id,
+      threadId: first.item.threadId,
+      runId: first.item.runId,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "completed" as const,
+      title: null,
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+    };
+    const item: OrchestrationV2TurnItem = legacy
+      ? {
+          ...base,
+          type: "user_message",
+          messageId: MessageId.make("auto-delegation-recovery:failed-run"),
+          createdBy: "agent",
+          creationSource: "server",
+          text: "Internal recovery context",
+          attachments: [],
+          inputIntent: "turn_start",
+        }
+      : {
+          ...base,
+          type: "notification",
+          source: { kind: "system" },
+          outcome: "completed",
+          summary: "Auto recovery: request returned to specialist",
+          detail: "Internal recovery context",
+        };
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [{ ...first, item }],
+      optimisticMessages: [],
+    });
+    expect(entries).toHaveLength(1);
+    const row = entries[0]!;
+    expect(row.kind).toBe("work");
+    if (row.kind !== "work") throw new Error("Expected system work row");
+    expect(row.entry.label).toBe(
+      legacy ? "Auto recovery check" : "Auto recovery: request returned to specialist",
+    );
+    expect(row.entry.structuredPayload).toMatchObject({
+      type: "notification",
+      detail: "Internal recovery context",
+    });
+  },
+);

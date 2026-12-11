@@ -1,3 +1,4 @@
+import { msg, mFallback, type M } from "gt-i18n";
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type OrchestrationV2Run,
@@ -66,4 +67,44 @@ export function workspacePreparationRetryRunIds(
     }
   }
   return retryable;
+}
+
+/** Older servers persisted recovery instructions as ordinary server-authored messages. */
+export function presentAutoRecoveryItem(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+  if (
+    item.type !== "user_message" ||
+    item.createdBy !== "agent" ||
+    item.creationSource !== "server" ||
+    !item.messageId.startsWith("auto-delegation-recovery:")
+  )
+    return item;
+  return {
+    ...item,
+    type: "notification",
+    source: { kind: "system" },
+    outcome: "updated",
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Match the server-authored notification for legacy stored messages.
+    summary: "Auto recovery check",
+    detail: item.text,
+    ...(item.textOmitted === true ? { detailTruncated: true } : {}),
+  };
+}
+
+export function autoRecoveryLabel(summary: string, resolve: M = mFallback): string {
+  switch (summary) {
+    case "Auto recovery check":
+      return resolve(msg("Auto recovery check"));
+    case "Auto recovery stopped":
+      return resolve(msg("Auto recovery stopped"));
+    case "Auto recovery: request still unresolved":
+      return resolve(msg("Auto recovery: request still unresolved"));
+    case "Auto recovery: request returned to specialist":
+      return resolve(msg("Auto recovery: request returned to specialist"));
+    case "Auto recovery: specialist result received":
+      return resolve(msg("Auto recovery: specialist result received"));
+    case "Auto recovery: coordination completed":
+      return resolve(msg("Auto recovery: coordination completed"));
+    default:
+      return summary;
+  }
 }

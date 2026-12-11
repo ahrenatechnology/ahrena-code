@@ -282,5 +282,17 @@ it.effect("keys terminal failure items by provider turn across retries and fallb
     assert.notEqual(firstAttempt.id, retriedAttempt.id);
     assert.equal(firstAttempt.id, ingestorFallback.id);
     assert.equal(firstAttempt.ordinal, 101);
+    const autoFailure = makeProviderFailureTurnItem({
+      ...base,
+      providerTurnId: secondTurnId,
+      failure: {
+        class: "validation_error",
+        code: "ahrena_specialist_required",
+        retryable: false,
+        message: "Unresolved request",
+      },
+    });
+    assert.equal(autoFailure.title, "Auto coordination needs attention");
+    assert.equal(autoFailure.failure.code, "ahrena_specialist_required");
   }).pipe(Effect.provide(IdAllocator.layer)),
 );
