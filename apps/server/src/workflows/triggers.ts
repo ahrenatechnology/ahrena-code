@@ -51,6 +51,26 @@ export type Trigger<Fires> = (ScheduleTrigger | WebhookTrigger | OpenedTrigger) 
   readonly fires?: (value: Fires) => void;
 };
 
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** A trigger in words: "every 1h", "daily at 09:00 on Mon, Tue", "webhook issues". */
+export const triggerText = (trigger: ScheduleTrigger | WebhookTrigger | OpenedTrigger): string => {
+  if (trigger.kind === "webhook") return `webhook ${trigger.name}`;
+  if (trigger.kind !== "schedule") {
+    return `new ${trigger.kind === "issues" ? "issues" : "pull requests"} in ${trigger.project}`;
+  }
+  if (trigger.schedule.type === "interval") {
+    return `every ${Duration.format(Duration.millis(trigger.schedule.everyMs))}`;
+  }
+  // Read as the schedule does: repeats once, in order, and all seven are every day.
+  const days = [...new Set(trigger.schedule.weekdays)].toSorted();
+  return `daily at ${trigger.schedule.timeOfDay}${
+    days.length > 0 && days.length < 7
+      ? ` on ${days.map((day) => WEEKDAYS[day] ?? day).join(", ")}`
+      : ""
+  }`;
+};
+
 /** A run every so often, counted from when the last one was started. At least a minute. */
 export const every = (interval: Duration.Input): Trigger<Tick> => {
   const label = `every(${typeof interval === "bigint" ? `${interval}n` : JSON.stringify(interval)})`;

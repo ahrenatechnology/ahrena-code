@@ -44,7 +44,7 @@ import {
   isMissedFixedTimeRun,
   nextScheduledRunAt,
 } from "../scheduledTasks/Schedule.ts";
-import { currentScheduleId } from "./triggers.ts";
+import { currentScheduleId, triggerText } from "./triggers.ts";
 import { constantTimeEquals } from "../scheduledTasks/webhookVerification.ts";
 import {
   answerStamped,
@@ -1008,23 +1008,6 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     });
   });
   const questions = Effect.flatMap(store.requests, questionsOf);
-  const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const triggerText = (trigger: WorkflowDefinition["triggers"][number]) => {
-    if (trigger.kind === "webhook") return `webhook ${trigger.name}`;
-    if (trigger.kind !== "schedule") {
-      return `new ${trigger.kind === "issues" ? "issues" : "pull requests"} in ${trigger.project}`;
-    }
-    if (trigger.schedule.type === "interval") {
-      return `every ${Duration.format(Duration.millis(trigger.schedule.everyMs))}`;
-    }
-    // Read as the schedule does: repeats once, in order, and all seven are every day.
-    const days = [...new Set(trigger.schedule.weekdays)].toSorted();
-    return `daily at ${trigger.schedule.timeOfDay}${
-      days.length > 0 && days.length < 7
-        ? ` on ${days.map((day) => WEEKDAYS[day] ?? day).join(", ")}`
-        : ""
-    }`;
-  };
   const summaries = [...new Set(registered.map(([definition]) => definition.name))].flatMap(
     (name) => {
       const found = latest(name);

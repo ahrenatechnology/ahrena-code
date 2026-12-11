@@ -145,6 +145,92 @@ export const WorkflowDefinitionProblem = Schema.Struct({
 });
 export type WorkflowDefinitionProblem = typeof WorkflowDefinitionProblem.Type;
 
+/** What a node of a workflow's graph is. Each is journaled as the run's `WorkflowStep` of that kind. */
+export const WorkflowGraphNodeKind = Schema.Literals([
+  // An entry: a schedule, a webhook, an issue or pull request trigger, or started by hand.
+  "trigger",
+  "step",
+  "agent",
+  "ask",
+  "wait",
+  "sleep",
+  "queue",
+  // Journals a `step` `<name>/start` and a `wait` `<name>`.
+  "invoke",
+  // Journals a `wait`.
+  "pullRequestWait",
+  // A call whose steps the source does not show.
+  "opaque",
+  "stop",
+  "skip",
+  "end",
+]);
+export type WorkflowGraphNodeKind = typeof WorkflowGraphNodeKind.Type;
+
+export const WorkflowGraphNode = Schema.Struct({
+  id: Schema.String,
+  kind: WorkflowGraphNodeKind,
+  /** The step name when it is written out. */
+  name: Schema.optional(Schema.String),
+  /** `check-{}` for a name written as `check-${i}`. */
+  pattern: Schema.optional(Schema.String),
+  label: Schema.String,
+  line: Schema.optional(Schema.Number),
+  /** `step.try` and `agent.try`: a failure comes back as data. */
+  try: Schema.optional(Schema.Boolean),
+  /** The pool a `queue` waits for a place in. */
+  pool: Schema.optional(Schema.String),
+  /** The workflow an `invoke` starts. */
+  invokes: Schema.optional(Schema.String),
+  /** The group this node is in. */
+  group: Schema.optional(Schema.String),
+  /** The `onEnd` node, which runs however the run ends. */
+  cleanup: Schema.optional(Schema.Boolean),
+});
+export type WorkflowGraphNode = typeof WorkflowGraphNode.Type;
+
+export const WorkflowGraphEdge = Schema.Struct({
+  from: Schema.String,
+  to: Schema.String,
+  kind: Schema.Literals(["sequence", "branch", "parallel", "repeat"]),
+  /** As the source writes it. Never evaluated, so both arms of a branch are drawn. */
+  condition: Schema.optional(Schema.String),
+});
+export type WorkflowGraphEdge = typeof WorkflowGraphEdge.Type;
+
+export const WorkflowGraphGroup = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literals(["repeat", "parallel", "pool"]),
+  label: Schema.String,
+  line: Schema.Number,
+  /** A `repeat` group whose rounds run at once. */
+  parallel: Schema.optional(Schema.Boolean),
+  parent: Schema.optional(Schema.String),
+});
+export type WorkflowGraphGroup = typeof WorkflowGraphGroup.Type;
+
+/** What one `T3.workflow(...)` call does, as far as its source shows. */
+export const WorkflowGraph = Schema.Struct({
+  workflow: Schema.String,
+  /** Null when the source does not write the version out as a number. */
+  version: Schema.NullOr(Schema.Number),
+  /** The trigger nodes, by id. */
+  entries: Schema.Array(Schema.String),
+  nodes: Schema.Array(WorkflowGraphNode),
+  edges: Schema.Array(WorkflowGraphEdge),
+  groups: Schema.Array(WorkflowGraphGroup),
+  /** What the reading could not see. */
+  gaps: Schema.Array(WorkflowDefinitionProblem),
+});
+export type WorkflowGraph = typeof WorkflowGraph.Type;
+
+/** A registered workflow at one of the versions its file still defines. */
+export const WorkflowGraphGetInput = Schema.Struct({
+  workflow: Schema.String,
+  version: Schema.Number,
+});
+export type WorkflowGraphGetInput = typeof WorkflowGraphGetInput.Type;
+
 /** Which loading of the definitions file is running, and what is wrong with the file now. */
 export const WorkflowDefinitionState = Schema.Struct({
   /** Goes up whenever the file is loaded or found wrong, so a client knows to read it again. */
