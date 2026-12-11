@@ -1,7 +1,12 @@
 import type { WorkflowGraph, WorkflowGraphNode } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { graphsOfFile, layoutWorkflowGraph, type GraphItem } from "./workflowGraph.logic";
+import {
+  graphsOfFile,
+  graphStateOf,
+  layoutWorkflowGraph,
+  type GraphItem,
+} from "./workflowGraph.logic";
 
 const node = (
   id: string,
@@ -140,5 +145,31 @@ describe("graphsOfFile", () => {
 
   it("#127/AC-6 lists nothing for a file whose last good version defines no workflows", () => {
     expect(graphsOfFile([])).toEqual([]);
+  });
+});
+
+describe("graphStateOf", () => {
+  it("#127/AC-1 waits while nothing is read and nothing has failed", () => {
+    expect(graphStateOf({ data: null, error: null })).toEqual({ status: "loading" });
+  });
+
+  it("#127/AC-1 draws what was read", () => {
+    const graph = graphOf({});
+    expect(graphStateOf({ data: graph, error: null })).toEqual({ status: "ready", graph });
+  });
+
+  it("#127/AC-1 says why a graph could not be read when none ever was", () => {
+    expect(graphStateOf({ data: null, error: "no such workflow" })).toEqual({
+      status: "error",
+      message: "no such workflow",
+    });
+  });
+
+  it("#127/AC-6 keeps the graph already read through a failed refresh", () => {
+    const graph = graphOf({});
+    expect(graphStateOf({ data: graph, error: "connection dropped" })).toEqual({
+      status: "ready",
+      graph,
+    });
   });
 });

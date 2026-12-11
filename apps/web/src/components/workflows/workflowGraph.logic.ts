@@ -97,3 +97,21 @@ export function graphsOfFile(tags: ReadonlyArray<string>): ReadonlyArray<Workflo
   }
   return [...newest].map(([workflow, version]) => ({ workflow, version }));
 }
+
+export type WorkflowGraphState =
+  | { readonly status: "loading" }
+  | { readonly status: "error"; readonly message: string }
+  | { readonly status: "ready"; readonly graph: WorkflowGraph };
+
+/**
+ * What one workflow's section shows from its query. A graph already read stays on screen through a
+ * failed refresh; only a section that never read one says why it could not.
+ */
+export function graphStateOf(query: {
+  readonly data: WorkflowGraph | null;
+  readonly error: string | null;
+}): WorkflowGraphState {
+  if (query.data !== null) return { status: "ready", graph: query.data };
+  if (query.error !== null) return { status: "error", message: query.error };
+  return { status: "loading" };
+}

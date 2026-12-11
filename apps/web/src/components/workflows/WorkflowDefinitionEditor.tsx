@@ -32,7 +32,8 @@ import {
   isSaveChord,
   staleAfterSave,
 } from "./WorkflowDefinitionEditor.logic";
-import { WorkflowGraphView, type WorkflowGraphSection } from "./WorkflowGraphView";
+import { WorkflowGraphSectionQuery } from "./WorkflowGraphSectionQuery";
+import { WorkflowGraphView } from "./WorkflowGraphView";
 import { graphsOfFile } from "./workflowGraph.logic";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
 
@@ -346,11 +347,10 @@ function Surface({
       {graphShown ? (
         <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-auto">
           <WorkflowGraphView
-            // No graph is read yet: each workflow waits on the query the contract layer adds here.
-            sections={graphsOfFile(workflows).map((ref): WorkflowGraphSection => ({
-              ...ref,
-              state: { status: "loading" },
-            }))}
+            sections={graphsOfFile(workflows)}
+            renderSection={(ref) => (
+              <WorkflowGraphSectionQuery environmentId={environmentId} {...ref} />
+            )}
             problems={onDisk}
           />
         </div>

@@ -4,6 +4,7 @@ import type {
   WorkflowGraphGroup,
   WorkflowGraphNode,
 } from "@t3tools/contracts";
+import { Fragment, type ReactNode } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 
 import { cn } from "~/lib/utils";
@@ -12,17 +13,12 @@ import {
   type GraphGroupItem,
   type GraphItem,
   type GraphNodeItem,
+  type WorkflowGraphState,
+  type WorkflowRef,
 } from "./workflowGraph.logic";
 
-export type WorkflowGraphState =
-  | { readonly status: "loading" }
-  | { readonly status: "error"; readonly message: string }
-  | { readonly status: "ready"; readonly graph: WorkflowGraph };
-
-/** One workflow of the open file, newest version of its name. */
-export interface WorkflowGraphSection {
-  readonly workflow: string;
-  readonly version: number;
+/** One workflow of the open file, newest version of its name, with what its section shows. */
+export interface WorkflowGraphSection extends WorkflowRef {
   readonly state: WorkflowGraphState;
 }
 
@@ -198,7 +194,7 @@ function SectionBody({ state }: { readonly state: WorkflowGraphState }) {
   );
 }
 
-function Section({ section }: { readonly section: WorkflowGraphSection }) {
+export function Section({ section }: { readonly section: WorkflowGraphSection }) {
   return (
     <section className="space-y-3">
       <h2 className="flex items-baseline gap-2">
@@ -217,9 +213,12 @@ function Section({ section }: { readonly section: WorkflowGraphSection }) {
 /** The workflows of one definitions file drawn read-only, top to bottom. It holds no state and no way to change a graph. */
 export function WorkflowGraphView({
   sections,
+  renderSection,
   problems,
 }: {
-  readonly sections: ReadonlyArray<WorkflowGraphSection>;
+  readonly sections: ReadonlyArray<WorkflowRef>;
+  /** Draws one workflow's section; the view stays free of where the graphs come from. */
+  readonly renderSection: (ref: WorkflowRef) => ReactNode;
   /** Why the file on disk does not load; the graphs are then those of its last version that did. */
   readonly problems: ReadonlyArray<WorkflowDefinitionProblem>;
 }) {
@@ -254,8 +253,8 @@ export function WorkflowGraphView({
           </T>
         </p>
       ) : (
-        sections.map((section) => (
-          <Section key={`${section.workflow}@${section.version}`} section={section} />
+        sections.map((ref) => (
+          <Fragment key={`${ref.workflow}@${ref.version}`}>{renderSection(ref)}</Fragment>
         ))
       )}
     </div>
