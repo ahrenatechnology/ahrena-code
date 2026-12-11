@@ -6,6 +6,8 @@ import {
   type TurnFoldReplyEntry,
 } from "../turnFoldReplies.ts";
 import {
+  autoRecoveryLabel,
+  presentAutoRecoveryItem,
   turnItemIsWithdrawnReply,
   turnItemIsWorkspacePreparation,
 } from "../state/turnItemPresentation.ts";
@@ -669,7 +671,10 @@ function itemSummary(
   toolPresentation: T3McpToolPresentation | null,
   resolve: M,
 ): string {
-  if (item.type === "notification") return item.summary;
+  if (item.type === "error" && item.failure.code === "ahrena_specialist_required")
+    return resolve(msg("Auto coordination needs attention"));
+  if (item.type === "notification")
+    return item.source.kind === "system" ? autoRecoveryLabel(item.summary, resolve) : item.summary;
   if (item.type === "system_notice") return item.message;
   if (item.type === "compaction") return contextCompactionLabel(item, resolve);
   const title =
@@ -2995,8 +3000,9 @@ export function buildThreadFeed(
     }
   }
   for (let index = restart?.row ?? 0; index < visibleTurnItems.length; index += 1) {
-    const row = visibleTurnItems[index]!;
-    const item = row.item;
+    const storedRow = visibleTurnItems[index]!;
+    const item = presentAutoRecoveryItem(storedRow.item);
+    const row = item === storedRow.item ? storedRow : { ...storedRow, item };
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
     if (item.type === "todo_list" || item.type === "checkpoint") continue;
     if (turnItemIsWithdrawnReply(item)) continue;
