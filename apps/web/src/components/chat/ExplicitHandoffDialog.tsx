@@ -1,3 +1,4 @@
+import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { newThreadId } from "~/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { type ScopedThreadRef } from "@t3tools/contracts";
@@ -33,6 +34,10 @@ export function ExplicitHandoffDialogHost() {
 
 function ExplicitHandoffDialog({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const gt = useGT();
+  const enabled = useEnvironmentSettings(
+    threadRef.environmentId,
+    (settings) => settings.explicitHandoffEnabled,
+  );
   const thread = useThreadShell(threadRef);
   const update = useOrchestrationCommand(threadEnvironment.updateMetadata);
   const fork = useOrchestrationCommand(threadEnvironment.forkFromRun);
@@ -110,6 +115,9 @@ function ExplicitHandoffDialog({ threadRef }: { readonly threadRef: ScopedThread
           <DialogDescription>{gt`Continue this task in a new chat, with a summary and a link to this conversation.`}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
+          {!enabled ? (
+            <p>{gt`Continuation handoffs are disabled in this environment’s Settings → Labs. Your chats and prepared handoff are preserved.`}</p>
+          ) : null}
           <p className="text-sm">{thread?.title}</p>
           <p className="text-sm text-muted-foreground">
             {handoff?.reason ?? gt`Reduce context and continue the same task.`}
@@ -127,7 +135,7 @@ function ExplicitHandoffDialog({ threadRef }: { readonly threadRef: ScopedThread
             {ready ? gt`Stay in this chat` : gt`Cancel`}
           </Button>
           <Button
-            disabled={busy || !thread || handoff?.status === "committed"}
+            disabled={busy || !enabled || !thread || handoff?.status === "committed"}
             onClick={() => void (ready ? commit() : prepare())}
           >
             {ready ? gt`Continue in a new chat` : gt`Prepare handoff`}

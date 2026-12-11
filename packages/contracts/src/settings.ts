@@ -1465,6 +1465,13 @@ export const CloudSpeechCredentials = Schema.Struct({
 import { FrameworkAgentSelection } from "./frameworkAgents.ts";
 
 export const ServerSettings = Schema.Struct({
+  // Keep existing installations enabled; disabling only gates new actions, never stored work.
+  frameworkAgentCatalogEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  frameworkAutoEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  explicitHandoffEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+
   chatGroupSync: ChatGroupSyncState.pipe(
     Schema.withDecodingDefault(Effect.succeed(EMPTY_CHAT_GROUP_STATE)),
   ),
@@ -2175,6 +2182,10 @@ const ModelSelectionPatch = Schema.Struct({
 });
 
 export const ServerSettingsPatch = Schema.Struct({
+  frameworkAgentCatalogEnabled: Schema.optionalKey(Schema.Boolean),
+  frameworkAutoEnabled: Schema.optionalKey(Schema.Boolean),
+  explicitHandoffEnabled: Schema.optionalKey(Schema.Boolean),
+
   frameworkAgentDefaults: Schema.optionalKey(
     Schema.Record(ProjectId, Schema.NullOr(FrameworkAgentSelection)),
   ),
