@@ -1,7 +1,7 @@
 import type { WorkflowGraph, WorkflowGraphNode } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { layoutWorkflowGraph, type GraphItem } from "./workflowGraph.logic";
+import { graphsOfFile, layoutWorkflowGraph, type GraphItem } from "./workflowGraph.logic";
 
 const node = (
   id: string,
@@ -109,5 +109,36 @@ describe("layoutWorkflowGraph", () => {
       { group: "g1", items: ["n2", { group: "g2", items: ["n3"] }] },
       "n4",
     ]);
+  });
+});
+
+describe("graphsOfFile", () => {
+  it("#127/AC-7 lists one graph per workflow of the file, in the order the file lists them", () => {
+    expect(graphsOfFile(["release@2", "triage@1", "daily@3"])).toEqual([
+      { workflow: "release", version: 2 },
+      { workflow: "triage", version: 1 },
+      { workflow: "daily", version: 3 },
+    ]);
+  });
+
+  it("#127/AC-7 keeps only the newest version of a name, where the name first appears", () => {
+    expect(graphsOfFile(["release@1", "triage@1", "release@3", "release@2"])).toEqual([
+      { workflow: "release", version: 3 },
+      { workflow: "triage", version: 1 },
+    ]);
+  });
+
+  it("#127/AC-6 skips a tag that is not name@version and draws the rest", () => {
+    expect(graphsOfFile(["broken", "@2", "daily@x", "daily@1", "name@"])).toEqual([
+      { workflow: "daily", version: 1 },
+    ]);
+  });
+
+  it("#127/AC-6 reads a name that holds an @ up to the last one", () => {
+    expect(graphsOfFile(["team@acme@4"])).toEqual([{ workflow: "team@acme", version: 4 }]);
+  });
+
+  it("#127/AC-6 lists nothing for a file whose last good version defines no workflows", () => {
+    expect(graphsOfFile([])).toEqual([]);
   });
 });

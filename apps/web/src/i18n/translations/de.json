@@ -22599,6 +22599,7 @@
   "ce090394867122c2": "Ohne Speichern verlassen? Deine Änderungen an dieser Datei gehen verloren.",
   "b2b0196ed100a298": "Ungespeicherte Änderungen",
   "e2c568e32501dd8e": "Gespeichert und aktiv",
+  "922cbc054ebf9333": "Ansicht dieser Datei",
   "b02e4541d711fc02": "Die Datei auf der Festplatte lässt sich nicht laden. Die letzte funktionierende Version läuft weiter.",
   "9bede76932d0f612": "Gespeichert, läuft aber noch nicht.",
   "a452844ccad82afd": "Nicht gespeichert. Auf dem Server hat sich nichts geändert.",
@@ -22627,6 +22628,8 @@
     },
     ":"
   ],
+  "2be385b6a7d07c28": "Code",
+  "9c3ec1e8b54fbd47": "Graph",
   "d94eb9ab3201b641": "Löschen",
   "84c900d1ae72adc6": "Speichern",
   "5912d817be03247a": "Die Datei wurde auf der Festplatte geändert, während du sie bearbeitet hast. Speichern ersetzt diese Änderung.",

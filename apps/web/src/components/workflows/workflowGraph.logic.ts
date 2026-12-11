@@ -73,3 +73,27 @@ export function layoutWorkflowGraph(graph: WorkflowGraph): GraphLayout {
   }
   return { triggers, body: root.items };
 }
+
+/** One workflow of a file, at the version whose graph is drawn. */
+export interface WorkflowRef {
+  readonly workflow: string;
+  readonly version: number;
+}
+
+const TAG = /^(.+)@(\d+)$/;
+
+/**
+ * The graphs a file shows, from its workflow tags (`name@version`, of the last version that loaded):
+ * one per name at its newest version, where the name first appears. A tag that is not one is skipped.
+ */
+export function graphsOfFile(tags: ReadonlyArray<string>): ReadonlyArray<WorkflowRef> {
+  const newest = new Map<string, number>();
+  for (const tag of tags) {
+    const match = TAG.exec(tag);
+    if (match === null) continue;
+    const [, workflow = "", digits = ""] = match;
+    const version = Number(digits);
+    if (version > (newest.get(workflow) ?? -1)) newest.set(workflow, version);
+  }
+  return [...newest].map(([workflow, version]) => ({ workflow, version }));
+}
