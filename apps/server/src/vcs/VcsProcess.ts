@@ -60,7 +60,7 @@ export class VcsProcess extends Context.Service<
   {
     readonly run: (input: VcsProcessInput) => Effect.Effect<VcsProcessOutput, VcsError>;
   }
->()("t3/vcs/VcsProcess") {}
+>()("ahrena-code/vcs/VcsProcess") {}
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_OUTPUT_BYTES = 1_000_000;
@@ -73,7 +73,7 @@ const NON_GIT_PROCESS_CONCURRENCY = VCS_PROCESS_CONCURRENCY / 2;
  * Background non-git calls, such as the pull request sync sweep's, get slots of their own and take
  * none from foreground reads or git.
  */
-export const Background = Context.Reference<boolean>("t3/vcs/VcsProcess/Background", {
+export const Background = Context.Reference<boolean>("ahrena-code/vcs/VcsProcess/Background", {
   defaultValue: () => false,
 });
 
@@ -151,7 +151,7 @@ export const explicitBareRepositoryEnv = (env: NodeJS.ProcessEnv, platform: Node
   gitConfigEnv(env, "safe.bareRepository", "explicit", platform);
 
 // A failing `gc --auto` (say, missing objects) reruns after every fetch and strands a full-size
-// `tmp_pack_*` each time, so T3's frequent background Git calls could fill the disk.
+// `tmp_pack_*` each time, so Ahrena's frequent background Git calls could fill the disk.
 const SERVER_GIT_CONFIG = [
   ["safe.bareRepository", "explicit"],
   ["maintenance.auto", "false"],

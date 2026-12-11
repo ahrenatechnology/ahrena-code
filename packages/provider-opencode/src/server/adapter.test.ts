@@ -659,7 +659,7 @@ describe("OpenCodeAdapterV2", () => {
       const root = "ses_legacy_root";
       const child = "ses_legacy_child";
       const taskDeny = { permission: "task", pattern: "*", action: "deny" as const };
-      // Written by a T3 without the marker while the thread was supervised; then T3 restarted.
+      // Written by a Ahrena without the marker while the thread was supervised; then Ahrena restarted.
       const nativePermissions = new Map<string, ReturnType<typeof openCodePermissionRules>>([
         [child, [...openCodePermissionRules(supervised), taskDeny]],
       ]);
@@ -882,7 +882,7 @@ describe("OpenCodeAdapterV2", () => {
         );
         return added;
       });
-      assert.deepEqual(yield* register("user-mcp-owned", true), ["t3-code", "reports"]);
+      assert.deepEqual(yield* register("user-mcp-owned", true), ["ahrena-code", "reports"]);
       // Another thread in the same directory would reach a server added to a shared one.
       assert.deepEqual(yield* register("user-mcp-external", false), []);
     }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),

@@ -178,7 +178,7 @@ class HybridT3Clerk : HybridT3ClerkSpec() {
         setOnClickListener { renderAccountView() }
       }
       val title = TextView(activity).apply {
-        text = "T3 Connect"
+        text = "Ahrena Connect"
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
         setTypeface(typeface, Typeface.BOLD)
         setTextColor(fgColor)
@@ -224,7 +224,7 @@ class HybridT3Clerk : HybridT3ClerkSpec() {
         )
         if (connectPage != null) {
           val connectBtn = MaterialButton(activity).apply {
-            text = "T3 Connect"
+            text = "Ahrena Connect"
             setOnClickListener { renderConnectPage() }
           }
           col.addView(
@@ -275,7 +275,7 @@ class HybridT3Clerk : HybridT3ClerkSpec() {
       }
       col.addView(
         TextView(activity).apply {
-          text = "Sign in to T3 Connect"
+          text = "Sign in to Ahrena Connect"
           setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
           setTypeface(typeface, Typeface.BOLD)
           setTextColor(fgColor)
@@ -527,7 +527,7 @@ class HybridT3Clerk : HybridT3ClerkSpec() {
 
   private fun oauthRedirectUrl(context: Context): String {
     val isDebug = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-    val scheme = if (isDebug) "t3nitro-dev" else "t3nitro"
+    val scheme = if (isDebug) "ahrenanitro-dev" else "ahrenanitro"
     return "$scheme://oauth-callback"
   }
 

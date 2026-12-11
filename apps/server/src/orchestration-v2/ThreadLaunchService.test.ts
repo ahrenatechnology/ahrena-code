@@ -2171,7 +2171,7 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
       ...launchInput({ command: "intake-launch", thread: "intake-thread" }),
       initialMessage: {
         messageId: MessageId.make("intake-first"),
-        text: "First [file](t3-context://v1/file/intake-file)",
+        text: "First [file](ahrena-context://v1/file/intake-file)",
         context: {
           version: 1 as const,
           records: [
@@ -3142,7 +3142,7 @@ it.effect("runs a person's worktree request in a plain folder with nothing to ch
 );
 
 it.effect.each([
-  { name: "is missing", baseRef: "t3/renamed", startFromOrigin: false, origin: true },
+  { name: "is missing", baseRef: "ahrena-code/renamed", startFromOrigin: false, origin: true },
 ])("refuses a new worktree whose base ref $name", (testCase) =>
   Effect.gen(function* () {
     const harness = makeHarness({

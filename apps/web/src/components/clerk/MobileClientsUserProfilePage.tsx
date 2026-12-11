@@ -111,7 +111,7 @@ function EmptyMobileClients() {
         </EmptyTitle>
         <EmptyDescription>
           <T>
-            Install Ahrena Code on your phone and sign in to Ahrena Code Connect to get push
+            Install Ahrena Code on your phone and sign in to Ahrena Connect to get push
             notifications and Live Activities.
           </T>
         </EmptyDescription>

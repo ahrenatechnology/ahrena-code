@@ -26,7 +26,7 @@ interface HostDiskEntry {
 }
 
 export interface HostStorageSummary {
-  /** Volume shown by the card's Disk gauge: T3's active volume, or local host totals if that path was unreadable. */
+  /** Volume shown by the card's Disk gauge: Ahrena's active volume, or local host totals if that path was unreadable. */
   readonly primary: {
     readonly freeBytes: number;
     readonly usedBytes: number;
@@ -34,7 +34,7 @@ export interface HostStorageSummary {
     readonly usedPercent: number;
   };
   readonly primarySource: "t3" | "disks";
-  /** All mounted local disks reported by the server, sorted with T3 storage first. */
+  /** All mounted local disks reported by the server, sorted with Ahrena storage first. */
   readonly disks: ReadonlyArray<HostDiskEntry>;
   readonly totalAllBytes: number;
   readonly freeAllBytes: number;

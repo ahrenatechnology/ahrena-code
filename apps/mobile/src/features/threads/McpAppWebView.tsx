@@ -51,7 +51,7 @@ import { mcpAppRelayDocument } from "./mcpAppRelayDocument";
 import { MCP_APP_INLINE_MAX_HEIGHT, mcpAppInlineHeight } from "./mcpAppSizing";
 
 const ROW_BOTTOM_MARGIN = 8;
-const PRODUCT_NAME = "T3 Code";
+const PRODUCT_NAME = "Ahrena Code";
 
 const commandFailure = (result: {
   readonly cause: Parameters<typeof squashAtomCommandFailure>[0]["cause"];
@@ -298,7 +298,7 @@ export function ThreadMcpApp(props: {
         platform: "mobile",
         locale: Intl.DateTimeFormat().resolvedOptions().locale,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        userAgent: `t3-code/${Constants.expoConfig?.version ?? "0.0.0"}`,
+        userAgent: `ahrena-code/${Constants.expoConfig?.version ?? "0.0.0"}`,
         deviceCapabilities: { touch: true, hover: false },
         safeAreaInsets: isFullscreen
           ? { top: 0, right: current.insets.right, bottom: 0, left: current.insets.left }
@@ -313,7 +313,7 @@ export function ThreadMcpApp(props: {
       hostVersion: Constants.expoConfig?.version ?? "0.0.0",
       post: (message) =>
         view.injectJavaScript(
-          `window.__t3McpAppReceive&&window.__t3McpAppReceive(${JSON.stringify(message)});true;`,
+          `window.__ahrenaMcpAppReceive&&window.__ahrenaMcpAppReceive(${JSON.stringify(message)});true;`,
         ),
       hostContext,
       callTool: async ({ name, arguments: args }) => {
@@ -351,7 +351,7 @@ export function ThreadMcpApp(props: {
         return result.value;
       },
       openLink: async (url) => {
-        // WebViews cannot prove user activation; confirm links to prevent timer-driven navigation out of T3.
+        // WebViews cannot prove user activation; confirm links to prevent timer-driven navigation out of Ahrena.
         if (
           !(await confirm(
             m(msg`Open a link from ${{ server: app.server }}?`),
@@ -624,11 +624,12 @@ export function ThreadMcpApp(props: {
             const message = envelope.message;
             if (
               Predicate.isObject(message) &&
-              (message.t3 === "navigated" || message.t3 === "unlinked")
+              ((message.ahrena ?? message.t3) === "navigated" ||
+                (message.ahrena ?? message.t3) === "unlinked")
             ) {
               currentHost.current = null;
               documentHost.dispose();
-              if (message.t3 === "navigated") setNavigatedAway(true);
+              if ((message.ahrena ?? message.t3) === "navigated") setNavigatedAway(true);
               else setBridgeMissing(true);
               return;
             }

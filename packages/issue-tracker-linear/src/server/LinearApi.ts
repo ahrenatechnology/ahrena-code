@@ -41,6 +41,7 @@ import {
   type T3Team,
   type Template,
 } from "./LinearApi.graphql.ts";
+import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 export type { IssueFilter } from "../../schema/linear.graphql.ts";
 export type {
@@ -57,7 +58,9 @@ export const KIND = LINEAR_KIND;
 const DEFAULT_API_URL = "https://api.linear.app/graphql";
 
 const LinearApiConfig = Config.all({
-  apiUrl: Config.String("T3CODE_LINEAR_API_URL").pipe(Config.withDefault(DEFAULT_API_URL)),
+  apiUrl: withLegacyBrandConfig(Config.String("AHRENA_CODE_LINEAR_API_URL"), () =>
+    Config.String("T3CODE_LINEAR_API_URL"),
+  ).pipe(Config.withDefault(DEFAULT_API_URL)),
 });
 
 const LinearTemplateData = Schema.Struct({

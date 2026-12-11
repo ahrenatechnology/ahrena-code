@@ -1033,7 +1033,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     const workspaceContext =
       workspaceInstructions === ""
         ? undefined
-        : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
+        : { ahrena_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
     const frameworkContext = Object.fromEntries(
       splitFrameworkContext(input.frameworkInstructions ?? "").map((value, index) => [
         `ahrena_role_${String(index).padStart(3, "0")}`,
@@ -1743,7 +1743,7 @@ export interface CodexAppServerClientFactoryShape {
 export class CodexAppServerClientFactory extends Context.Service<
   CodexAppServerClientFactory,
   CodexAppServerClientFactoryShape
->()("t3/orchestration-v2/Adapters/CodexAdapterV2/CodexAppServerClientFactory") {}
+>()("ahrena-code/orchestration-v2/Adapters/CodexAdapterV2/CodexAppServerClientFactory") {}
 
 /** MCP startup grace in milliseconds; the 1 s default excludes cold npx/uvx servers from the first model request. */
 export const CODEX_THREAD_CONFIG = {
@@ -1755,17 +1755,17 @@ export const CODEX_THREAD_CONFIG = {
 } as const;
 
 // request_secret can wait an hour; keep Codex's MCP timeout above that.
-const CODEX_T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
-const CODEX_T3_MCP_SERVER = "t3-code";
+const CODEX_AHRENA_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
+const CODEX_AHRENA_MCP_SERVER = "ahrena-code";
 // Holds Ahrena Code tools Codex must call directly, never from Code Mode. Calls arrive as
-// `t3-code-direct.<tool>`; t3McpToolPresentation.ts must keep resolving that form.
-const CODEX_T3_DIRECT_MCP_SERVER = "t3-code-direct";
+// `ahrena-code-direct.<tool>`; t3McpToolPresentation.ts must keep resolving that form.
+const CODEX_T3_DIRECT_MCP_SERVER = "ahrena-code-direct";
 // The names this adapter registers Ahrena Code's MCP server under, and so the ones Codex gives for it.
-const CODEX_T3_MCP_SERVERS: ReadonlySet<string> = new Set([
-  CODEX_T3_MCP_SERVER,
+const CODEX_AHRENA_MCP_SERVERS: ReadonlySet<string> = new Set([
+  CODEX_AHRENA_MCP_SERVER,
   CODEX_T3_DIRECT_MCP_SERVER,
 ]);
-const CODEX_DIRECT_ONLY_T3_TOOLS = [...McpProviderSession.CODEX_DIRECT_ONLY_T3_TOOLS];
+const CODEX_DIRECT_ONLY_AHRENA_TOOLS = [...McpProviderSession.CODEX_DIRECT_ONLY_AHRENA_TOOLS];
 
 /** Names of the stdio MCP servers in a `config/read` config, the ones Codex starts per thread. */
 function codexStdioMcpServerNames(mcpServers: unknown): ReadonlyArray<string> {
@@ -1800,7 +1800,7 @@ function codexThreadRuntimeParams(input: {
       ? undefined
       : {
           url: mcpSession.endpoint,
-          tool_timeout_sec: CODEX_T3_MCP_TOOL_TIMEOUT_SEC,
+          tool_timeout_sec: CODEX_AHRENA_MCP_TOOL_TIMEOUT_SEC,
           http_headers: { Authorization: mcpSession.authorizationHeader },
         };
   const tools = mcpSession?.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
@@ -1831,9 +1831,9 @@ function codexThreadRuntimeParams(input: {
             // Override only Ahrena Code's servers so launch-argument MCP servers survive;
             // the user's servers go in the same way, one key each.
             ...codexUserMcpServers(tools.servers),
-            [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
+            [`mcp_servers.${CODEX_AHRENA_MCP_SERVER}`]: {
               ...t3Server,
-              disabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
+              disabled_tools: CODEX_DIRECT_ONLY_AHRENA_TOOLS,
             },
             // Code Mode runs a blocking wait or delegate wait as a nested call, and the model
             // keeps polling it. A second, direct-only registration makes it a plain tool call.
@@ -1843,7 +1843,7 @@ function codexThreadRuntimeParams(input: {
                 ...t3Server.http_headers,
                 [McpProviderSession.MCP_DIRECT_TOOLS_HEADER]: "1",
               },
-              enabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
+              enabled_tools: CODEX_DIRECT_ONLY_AHRENA_TOOLS,
               omit_tools_from: ["code_mode", "deferred"],
             },
           }),
@@ -6889,7 +6889,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
 
             // Ahrena Code's own tools leave what they ask with the thread's MCP session while they wait.
             // A request is Ahrena Code's when it is one of those, whatever a server calls itself.
-            const ownRequest = CODEX_T3_MCP_SERVERS.has(payload.serverName)
+            const ownRequest = CODEX_AHRENA_MCP_SERVERS.has(payload.serverName)
               ? yield* mcpSessions.findApprovalRequest(context.input.threadId, payload.message)
               : undefined;
             // Ahrena Code asks only when a person has to answer, so its own request is never

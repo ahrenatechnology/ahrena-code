@@ -68,15 +68,15 @@ class MainActivity : NitroActivity() {
     val url = intent.dataString
     if (url != null) {
       if (
-        (url.startsWith("t3nitro://") || url.startsWith("t3nitro-dev://")) &&
+        (url.startsWith("ahrenanitro://") || url.startsWith("ahrenanitro-dev://")) &&
         HybridT3Clerk.handleOAuthCallback(url)
       ) {
         clearNavigationIntent()
         return
       }
       if (
-        url.startsWith("t3nitro://") ||
-        url.startsWith("t3nitro-dev://") ||
+        url.startsWith("ahrenanitro://") ||
+        url.startsWith("ahrenanitro-dev://") ||
         url.startsWith("t3code://") ||
         url.startsWith("t3code-dev://") ||
         url.startsWith("t3code-preview://") ||

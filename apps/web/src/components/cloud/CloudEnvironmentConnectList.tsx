@@ -178,11 +178,11 @@ export function CloudEnvironmentConnectRows({
       toastManager.add({
         type: "success",
         title: savedWithoutRelay.has(environment.environmentId)
-          ? gt`Ahrena Code Connect route added`
+          ? gt`Ahrena Connect route added`
           : gt`Environment added`,
         description: savedWithoutRelay.has(environment.environmentId)
-          ? gt`${{ environment: environment.label }} falls back to Ahrena Code Connect when its other routes are unreachable.`
-          : gt`Connecting to ${{ environment: environment.label }} through Ahrena Code Connect.`,
+          ? gt`${{ environment: environment.label }} falls back to Ahrena Connect when its other routes are unreachable.`
+          : gt`Connecting to ${{ environment: environment.label }} through Ahrena Connect.`,
       });
       return true;
     }
@@ -191,7 +191,7 @@ export function CloudEnvironmentConnectRows({
     }
     const cause = squashAtomCommandFailure(result);
     const message =
-      thrownErrorMessage(cause, m) ?? gt`Could not connect the Ahrena Code Connect environment.`;
+      thrownErrorMessage(cause, m) ?? gt`Could not connect the Ahrena Connect environment.`;
     const traceId = findErrorTraceId(cause);
     console.error("[t3-connect] Could not connect environment", { message, traceId, cause });
     toastManager.add({
@@ -210,7 +210,7 @@ export function CloudEnvironmentConnectRows({
     return false;
   };
 
-  // Omit machines saved over other routes; onboarding selection must not add a Ahrena Code Connect route.
+  // Omit machines saved over other routes; onboarding selection must not add a Ahrena Connect route.
   const isVisibleEnvironment = (environmentId: EnvironmentId) =>
     (only === undefined || environmentId === only) &&
     environmentId !== primaryEnvironmentId &&
@@ -282,7 +282,7 @@ export function CloudEnvironmentConnectRows({
       return (
         <div className={ITEM_ROW_CLASSNAME}>
           <p className="text-sm font-medium text-destructive">
-            <T>Could not load Ahrena Code Connect environments</T>
+            <T>Could not load Ahrena Connect environments</T>
           </p>
           <p className="mt-1 text-xs text-muted-foreground">{discoveryProblem}</p>
           <Button
@@ -345,23 +345,23 @@ export function CloudEnvironmentConnectRows({
             ? "bg-warning"
             : "bg-muted-foreground/35";
     const notAdded = savedWithoutRelay.has(environment.environmentId)
-      ? gt`Saved without Ahrena Code Connect`
+      ? gt`Saved without Ahrena Connect`
       : gt`Not added`;
     const statusText =
       unsupported && !savedEnvironment
-        ? `Ahrena Code Connect · ${notAdded} · ${gt`Client not supported`}`
+        ? `Ahrena Connect · ${notAdded} · ${gt`Client not supported`}`
         : offlineReason !== null
           ? offlineReason
           : savedConnection
             ? savedConnection.statusText
             : availability === "online"
-              ? `Ahrena Code Connect · ${notAdded} · ${gt`Relay online`}`
+              ? `Ahrena Connect · ${notAdded} · ${gt`Relay online`}`
               : availability === "offline"
-                ? `Ahrena Code Connect · ${notAdded} · ${gt`Relay offline`}`
+                ? `Ahrena Connect · ${notAdded} · ${gt`Relay offline`}`
                 : availability === "checking"
-                  ? `Ahrena Code Connect · ${notAdded} · ${gt`Checking relay status…`}`
+                  ? `Ahrena Connect · ${notAdded} · ${gt`Checking relay status…`}`
                   : (errorDisplayMessage(Option.getOrNull(error), m) ??
-                    `Ahrena Code Connect · ${notAdded} · ${gt`Relay status unavailable`}`);
+                    `Ahrena Connect · ${notAdded} · ${gt`Relay status unavailable`}`);
     if (selection) {
       return (
         <label

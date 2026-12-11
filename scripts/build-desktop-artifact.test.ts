@@ -191,7 +191,7 @@ const makePackagedAppFixture = Effect.fn("test.makePackagedAppFixture")(function
   const stageDistDir = path.join(tempDir, "dist");
   const resourcesDir = path.join(
     stageDistDir,
-    input.resourcesPath ?? "mac-arm64/T3 Code.app/Contents/Resources",
+    input.resourcesPath ?? "mac-arm64/Ahrena Code.app/Contents/Resources",
   );
   yield* fs.makeDirectory(resourcesDir, { recursive: true });
   yield* Effect.promise(() =>
@@ -268,6 +268,20 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         resolve("mac", Option.none(), { T3CODE_DESKTOP_SIGNED: "false" }),
       );
       assert.equal(envFailure._tag, "UnsignedMacDesktopBuildError");
+      assert.equal(
+        (yield* resolve("mac", Option.none(), {
+          AHRENA_CODE_DESKTOP_SIGNED: "true",
+          T3CODE_DESKTOP_SIGNED: "false",
+        })).signed,
+        true,
+      );
+      const canonicalFailure = yield* Effect.flip(
+        resolve("mac", Option.none(), {
+          AHRENA_CODE_DESKTOP_SIGNED: "false",
+          T3CODE_DESKTOP_SIGNED: "true",
+        }),
+      );
+      assert.equal(canonicalFailure._tag, "UnsignedMacDesktopBuildError");
       const config = yield* createBuildConfig(
         "mac",
         "dmg",

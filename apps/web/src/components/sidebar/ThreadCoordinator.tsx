@@ -12,7 +12,7 @@ export function ThreadCoordinator({ thread }: { thread: EnvironmentThreadShell }
     ? agent.name[0]!.toUpperCase() + agent.name.slice(1)
     : automatic
       ? "Ahrena Auto"
-      : "T3";
+      : "Ahrena";
   return (
     <span
       aria-label={gt`Coordinating agent: ${{ name }}`}

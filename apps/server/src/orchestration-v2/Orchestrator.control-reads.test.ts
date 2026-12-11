@@ -3003,7 +3003,7 @@ it.effect("refuses a live question answer keyed by an unknown question id", () =
 );
 
 it.effect(
-  "persists an Ahrena role independently of model changes and restores T3 compatibility",
+  "persists an Ahrena role independently of model changes and restores Ahrena compatibility",
   () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -3105,7 +3105,7 @@ it.effect(
       assert.equal(after.runs[0]?.id, finishedRun.id);
       assert.isTrue(
         after.turnItems.some(
-          (item) => item.type === "system_notice" && item.message.includes("T3 → Ahrena Auto"),
+          (item) => item.type === "system_notice" && item.message.includes("Ahrena → Ahrena Auto"),
         ),
       );
     }).pipe(Effect.provide(layerTest)),

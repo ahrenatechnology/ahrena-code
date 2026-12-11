@@ -9,6 +9,7 @@ import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
 import { channelSwitchLabel } from "./sidebar/updateEverything.logic";
+import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 
 export type DesktopUpdateButtonAction = "download" | "install" | "none";
 
@@ -38,7 +39,10 @@ export function getDesktopUpdateDownloadedVersion(state: DesktopUpdateState): st
 
 export function getDesktopUpdateReleaseUrl(
   version: string | null,
-  repository: string | undefined = import.meta.env.T3CODE_DESKTOP_UPDATE_REPOSITORY,
+  repository: string | undefined = brandEnvironmentValue(
+    import.meta.env,
+    "AHRENA_CODE_DESKTOP_UPDATE_REPOSITORY",
+  ),
 ): string | null {
   const normalizedVersion = version?.trim();
   if (!normalizedVersion) return null;
@@ -46,7 +50,10 @@ export function getDesktopUpdateReleaseUrl(
 }
 
 export function getDesktopUpdateReleaseHistoryUrl(
-  repository: string | undefined = import.meta.env.T3CODE_DESKTOP_UPDATE_REPOSITORY,
+  repository: string | undefined = brandEnvironmentValue(
+    import.meta.env,
+    "AHRENA_CODE_DESKTOP_UPDATE_REPOSITORY",
+  ),
 ): string {
   return desktopReleaseRepositoryUrl(repository);
 }

@@ -76,7 +76,7 @@ const policies = (): ReadonlyArray<Policy> => [
   {
     id: "Clients",
     title: "Allowed clients",
-    help: "What may connect to Ahrena Code on this machine.\n\nWithout Remote, Ahrena Code only listens on this machine, does not create pairing links, signs out devices that paired earlier, and turns Ahrena Code Connect off. Check at least one client.\n\nDisabled or Not Configured: no restriction.",
+    help: "What may connect to Ahrena Code on this machine.\n\nWithout Remote, Ahrena Code only listens on this machine, does not create pairing links, signs out devices that paired earlier, and turns Ahrena Connect off. Check at least one client.\n\nDisabled or Not Configured: no restriction.",
     elements: [
       {
         kind: "checkbox",
@@ -103,8 +103,8 @@ const policies = (): ReadonlyArray<Policy> => [
   },
   {
     id: "Connect",
-    title: "Allow Ahrena Code Connect",
-    help: "Disabled turns Ahrena Code Connect off and unlinks this machine. Other remote access still follows Allowed clients.\n\nEnabled or Not Configured leaves Ahrena Code Connect available.",
+    title: "Allow Ahrena Connect",
+    help: "Disabled turns Ahrena Connect off and unlinks this machine. Other remote access still follows Allowed clients.\n\nEnabled or Not Configured leaves Ahrena Connect available.",
     toggle: "Connect",
   },
   {
@@ -232,7 +232,7 @@ const admxElement = (element: Element) => {
 export function windowsAdmx(): string {
   const body = policies().map((policy) => {
     const head = `<policy name="${policy.id}" class="Machine" displayName="$(string.${policy.id})" explainText="$(string.${policy.id}_Help)" key="${ADMX_KEY}"`;
-    const common = `<parentCategory ref="T3Code" />\n      <supportedOn ref="SUPPORTED_T3Code" />`;
+    const common = `<parentCategory ref="AhrenaCode" />\n      <supportedOn ref="SUPPORTED_T3Code" />`;
     if (policy.toggle !== undefined) {
       return `    ${head} valueName="${policy.toggle}">
       ${common}
@@ -251,7 +251,7 @@ export function windowsAdmx(): string {
   return `<?xml version="1.0" encoding="utf-8"?>
 <policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
   <policyNamespaces>
-    <target prefix="t3code" namespace="T3Tools.Policies.T3Code" />
+    <target prefix="t3code" namespace="T3Tools.Policies.AhrenaCode" />
   </policyNamespaces>
   <resources minRequiredRevision="1.0" />
   <supportedOn>
@@ -260,7 +260,7 @@ export function windowsAdmx(): string {
     </definitions>
   </supportedOn>
   <categories>
-    <category name="T3Code" displayName="$(string.T3Code)" />
+    <category name="AhrenaCode" displayName="$(string.AhrenaCode)" />
   </categories>
   <policies>
 ${body.join("\n")}
@@ -284,7 +284,7 @@ const presentationElement = (element: Element) => {
 /** The en-US strings and dialog layouts for `windowsAdmx`. */
 export function windowsAdml(): string {
   const strings: Array<readonly [string, string]> = [
-    ["T3Code", "Ahrena Code"],
+    ["AhrenaCode", "Ahrena Code"],
     ["SUPPORTED_T3Code", "Ahrena Code with managed policy support"],
   ];
   const presentations: Array<string> = [];

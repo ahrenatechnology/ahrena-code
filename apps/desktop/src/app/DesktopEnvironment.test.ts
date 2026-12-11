@@ -38,6 +38,18 @@ const makeEnvironment = (
 ) => DesktopEnvironment.DesktopEnvironment.pipe(Effect.provide(layerEnvironment(overrides, env)));
 
 describe("DesktopEnvironment", () => {
+  it.effect("prefers canonical home configuration and accepts the legacy home", () =>
+    Effect.gen(function* () {
+      const canonical = yield* makeEnvironment(
+        {},
+        { AHRENA_CODE_HOME: "/canonical", T3CODE_HOME: "/legacy" },
+      );
+      const legacy = yield* makeEnvironment({}, { T3CODE_HOME: "/legacy" });
+      assert.equal(canonical.baseDir, "/canonical");
+      assert.equal(legacy.baseDir, "/legacy");
+    }),
+  );
+
   it.effect("uses the packaged Windows server sidecar as the backend root", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment({

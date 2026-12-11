@@ -97,7 +97,7 @@ export interface McpToolSession {
 
 /**
  * One initialized MCP session over Ahrena Code's HTTP endpoint, terminated when
- * the scope closes. Used by the ACP terminal fallback and `t3 thread`.
+ * the scope closes. Used by the ACP terminal fallback and `ahrena thread`.
  */
 export const mcpToolSession = (
   options: McpToolSessionOptions,
@@ -204,7 +204,7 @@ function callAcpMcpTool(options: {
   readonly tool: string;
   readonly arguments: Readonly<Record<string, unknown>>;
 }): Effect.Effect<unknown, AcpMcpBridgeError> {
-  return mcpToolSession({ ...options, clientName: "t3-code-acp-cli" }).pipe(
+  return mcpToolSession({ ...options, clientName: "ahrena-code-acp-cli" }).pipe(
     Effect.flatMap((session) => session.call(options.tool, options.arguments)),
     Effect.scoped,
   );
@@ -376,15 +376,20 @@ export async function runAcpMcpCliFastPath(
   command: "acp-mcp-bridge" | "acp-mcp-call",
   args: ReadonlyArray<string>,
 ): Promise<void> {
-  const endpoint = process.env.T3_ACP_MCP_ENDPOINT;
-  const authorization = process.env.T3_ACP_MCP_AUTHORIZATION;
+  const endpoint = process.env.AHRENA_ACP_MCP_ENDPOINT ?? process.env.T3_ACP_MCP_ENDPOINT;
+  const authorization =
+    process.env.AHRENA_ACP_MCP_AUTHORIZATION ?? process.env.T3_ACP_MCP_AUTHORIZATION;
   if (endpoint === undefined || authorization === undefined) {
-    process.stderr.write(`${command} requires T3_ACP_MCP_ENDPOINT and T3_ACP_MCP_AUTHORIZATION.\n`);
+    process.stderr.write(
+      `${command} requires AHRENA_ACP_MCP_ENDPOINT and AHRENA_ACP_MCP_AUTHORIZATION.\n`,
+    );
     process.exitCode = 2;
     return;
   }
   if (command === "acp-mcp-bridge") {
-    const toolExposure = parseMcpToolExposureMode(process.env.T3_ACP_MCP_TOOL_EXPOSURE);
+    const toolExposure = parseMcpToolExposureMode(
+      process.env.AHRENA_ACP_MCP_TOOL_EXPOSURE ?? process.env.T3_ACP_MCP_TOOL_EXPOSURE,
+    );
     await Effect.runPromise(
       runAcpMcpStdioBridge({
         endpoint,

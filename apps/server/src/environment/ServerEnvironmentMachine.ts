@@ -6,6 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 const DMI_ROOT = "/sys/class/dmi/id";
 const KERNEL_RELEASE_PATH = "/proc/sys/kernel/osrelease";
@@ -145,9 +146,9 @@ const detectLinuxMachineKind = Effect.fn("detectLinuxMachineKind")(function* () 
 });
 
 // Overrides detection, e.g. for staged demos on a VM that should read as a laptop.
-const machineKindOverride = Config.schema(
-  EnvironmentMachineKind,
-  "T3CODE_ENVIRONMENT_MACHINE_KIND",
+const machineKindOverride = withLegacyBrandConfig(
+  Config.schema(EnvironmentMachineKind, "AHRENA_CODE_ENVIRONMENT_MACHINE_KIND"),
+  () => Config.schema(EnvironmentMachineKind, "T3CODE_ENVIRONMENT_MACHINE_KIND"),
 ).pipe(Config.option);
 
 export const detectServerEnvironmentMachineKind = Effect.fn("detectServerEnvironmentMachineKind")(

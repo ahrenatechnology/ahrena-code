@@ -105,3 +105,32 @@ it("captures with verified identity, cleans private files, and activates only th
   await expect(NodeFSP.stat(activation[1])).rejects.toMatchObject({ code: "ENOENT" });
   capture.feedback?.close();
 });
+
+it.each(["com.t3tools.T3Code.KdeCapture.desktop", "com.t3tools.AhrenaCode.KdeCapture.desktop"])(
+  "updates a recognized legacy helper in place: %s",
+  async (filename) => {
+    await setup.perform("install-kde-helper");
+    const canonical = NodePath.join(
+      paths.dataHome,
+      "applications",
+      "technology.ahrena.code.KdeCapture.desktop",
+    );
+    const legacy = NodePath.join(paths.dataHome, "applications", filename);
+    const contents = (await NodeFSP.readFile(canonical, "utf8"))
+      .replaceAll("ahrena-code", "t3code")
+      .replace("X-AhrenaCode-Capture-Helper=true", "X-T3Code-Capture-Helper=true");
+    await NodeFSP.rename(
+      NodePath.join(paths.dataHome, "ahrena-code"),
+      NodePath.join(paths.dataHome, "t3code"),
+    );
+    await NodeFSP.unlink(canonical);
+    await NodeFSP.writeFile(legacy, contents);
+    expect((await setup.state()).status).toBe("update-required");
+    await setup.perform("install-kde-helper");
+    expect((await setup.state()).status).toBe("ready");
+    expect(await NodeFSP.readFile(legacy, "utf8")).toContain("X-AhrenaCode-Capture-Helper=true");
+    await expect(NodeFSP.stat(canonical)).rejects.toMatchObject({ code: "ENOENT" });
+    await setup.perform("remove-kde-helper");
+    await expect(NodeFSP.stat(legacy)).rejects.toMatchObject({ code: "ENOENT" });
+  },
+);

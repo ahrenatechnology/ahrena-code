@@ -91,7 +91,7 @@ export class McpSignIn extends Context.Service<
       readonly config: McpServerConfig | null;
     }) => Effect.Effect<ServerSettingsValue, ServerSettingsError | ProviderMcpSignInError>;
   }
->()("t3/mcpApps/McpSignIn") {}
+>()("ahrena-code/mcpApps/McpSignIn") {}
 
 /** How long a server may take to say whether it takes a sign-in before the page shows none. */
 const GATEWAY_STATUS_WAIT = "10 seconds";
@@ -386,7 +386,7 @@ const make = Effect.gen(function* () {
         if (owners.get(key) === attempt) owners.delete(key);
       };
       if (attempt?.owner === "t3") {
-        // Labs, the provider instance and the server must all still route through T3.
+        // Labs, the provider instance and the server must all still route through Ahrena.
         const target = yield* gatewayTarget(input);
         if (target === undefined) {
           forget();

@@ -48,34 +48,34 @@ Size T3SourceTextShadowNode::measureContent(
       textAttributes.textDecorationColor = props.textDecorationColor;
       textAttributes.fontFamily = props.fontFamily;
 
-      if (props.fontStyle == T3SourceTextRunFontStyle::Italic) {
+      if (props.fontStyle == AhrenaSourceTextRunFontStyle::Italic) {
         textAttributes.fontStyle = FontStyle::Italic;
       } else {
         textAttributes.fontStyle = FontStyle::Normal;
       }
 
-      if (props.fontWeight == T3SourceTextRunFontWeight::Bold) {
+      if (props.fontWeight == AhrenaSourceTextRunFontWeight::Bold) {
         textAttributes.fontWeight = FontWeight::Bold;
-      } else if (props.fontWeight == T3SourceTextRunFontWeight::UltraLight) {
+      } else if (props.fontWeight == AhrenaSourceTextRunFontWeight::UltraLight) {
         textAttributes.fontWeight = FontWeight::UltraLight;
-      } else if (props.fontWeight == T3SourceTextRunFontWeight::Light) {
+      } else if (props.fontWeight == AhrenaSourceTextRunFontWeight::Light) {
         textAttributes.fontWeight = FontWeight::Light;
-      } else if (props.fontWeight == T3SourceTextRunFontWeight::Medium) {
+      } else if (props.fontWeight == AhrenaSourceTextRunFontWeight::Medium) {
         textAttributes.fontWeight = FontWeight::Medium;
-      } else if (props.fontWeight == T3SourceTextRunFontWeight::Semibold) {
+      } else if (props.fontWeight == AhrenaSourceTextRunFontWeight::Semibold) {
         textAttributes.fontWeight = FontWeight::Semibold;
-      } else if (props.fontWeight == T3SourceTextRunFontWeight::Heavy) {
+      } else if (props.fontWeight == AhrenaSourceTextRunFontWeight::Heavy) {
         textAttributes.fontWeight = FontWeight::Heavy;
       } else {
         textAttributes.fontWeight = FontWeight::Regular;
       }
 
       if (props.textDecorationLine ==
-          T3SourceTextRunTextDecorationLine::LineThrough) {
+          AhrenaSourceTextRunTextDecorationLine::LineThrough) {
         textAttributes.textDecorationLineType =
             TextDecorationLineType::Strikethrough;
       } else if (props.textDecorationLine ==
-                 T3SourceTextRunTextDecorationLine::Underline) {
+                 AhrenaSourceTextRunTextDecorationLine::Underline) {
         textAttributes.textDecorationLineType =
             TextDecorationLineType::Underline;
       } else {
@@ -83,28 +83,28 @@ Size T3SourceTextShadowNode::measureContent(
       }
 
       if (props.textDecorationStyle ==
-          T3SourceTextRunTextDecorationStyle::Solid) {
+          AhrenaSourceTextRunTextDecorationStyle::Solid) {
         textAttributes.textDecorationStyle = TextDecorationStyle::Solid;
       } else if (props.textDecorationStyle ==
-                 T3SourceTextRunTextDecorationStyle::Dotted) {
+                 AhrenaSourceTextRunTextDecorationStyle::Dotted) {
         textAttributes.textDecorationStyle = TextDecorationStyle::Dotted;
       } else if (props.textDecorationStyle ==
-                 T3SourceTextRunTextDecorationStyle::Dashed) {
+                 AhrenaSourceTextRunTextDecorationStyle::Dashed) {
         textAttributes.textDecorationStyle = TextDecorationStyle::Dashed;
       } else if (props.textDecorationStyle ==
-                 T3SourceTextRunTextDecorationStyle::Double) {
+                 AhrenaSourceTextRunTextDecorationStyle::Double) {
         textAttributes.textDecorationStyle = TextDecorationStyle::Double;
       }
 
-      if (props.textAlign == T3SourceTextRunTextAlign::Left) {
+      if (props.textAlign == AhrenaSourceTextRunTextAlign::Left) {
         textAttributes.alignment = TextAlignment::Left;
-      } else if (props.textAlign == T3SourceTextRunTextAlign::Right) {
+      } else if (props.textAlign == AhrenaSourceTextRunTextAlign::Right) {
         textAttributes.alignment = TextAlignment::Right;
-      } else if (props.textAlign == T3SourceTextRunTextAlign::Center) {
+      } else if (props.textAlign == AhrenaSourceTextRunTextAlign::Center) {
         textAttributes.alignment = TextAlignment::Center;
-      } else if (props.textAlign == T3SourceTextRunTextAlign::Justify) {
+      } else if (props.textAlign == AhrenaSourceTextRunTextAlign::Justify) {
         textAttributes.alignment = TextAlignment::Justified;
-      } else if (props.textAlign == T3SourceTextRunTextAlign::Auto) {
+      } else if (props.textAlign == AhrenaSourceTextRunTextAlign::Auto) {
         textAttributes.alignment = TextAlignment::Natural;
       }
 
@@ -137,11 +137,11 @@ Size T3SourceTextShadowNode::measureContent(
       initWithSize:CGSizeMake(maximumWidth, CGFLOAT_MAX)];
   textContainer.lineFragmentPadding = 0;
   textContainer.maximumNumberOfLines = baseProps.numberOfLines;
-  if (baseProps.ellipsizeMode == T3SourceTextEllipsizeMode::Head) {
+  if (baseProps.ellipsizeMode == AhrenaSourceTextEllipsizeMode::Head) {
     textContainer.lineBreakMode = NSLineBreakByTruncatingHead;
-  } else if (baseProps.ellipsizeMode == T3SourceTextEllipsizeMode::Middle) {
+  } else if (baseProps.ellipsizeMode == AhrenaSourceTextEllipsizeMode::Middle) {
     textContainer.lineBreakMode = NSLineBreakByTruncatingMiddle;
-  } else if (baseProps.ellipsizeMode == T3SourceTextEllipsizeMode::Tail) {
+  } else if (baseProps.ellipsizeMode == AhrenaSourceTextEllipsizeMode::Tail) {
     textContainer.lineBreakMode = NSLineBreakByTruncatingTail;
   } else {
     textContainer.lineBreakMode = NSLineBreakByClipping;

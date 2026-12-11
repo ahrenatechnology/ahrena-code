@@ -179,6 +179,11 @@ describe("DesktopAppIdentity", () => {
           assert.equal(runtimeName, `Ahrena Code ${stage}`);
           assert.match(runtimeName.replaceAll(" ", ""), /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
           assert.equal(calls.setAboutPanelOptions[0]?.applicationName, `Ahrena Code (${stage})`);
+          assert.include(calls.setAboutPanelOptions[0]?.credits, "unofficial fork of T3 Code");
+          assert.equal(
+            calls.setAboutPanelOptions[0]?.copyright,
+            "Copyright (c) 2026 T3 Tools Inc.",
+          );
         }),
         { calls, environment },
       );
