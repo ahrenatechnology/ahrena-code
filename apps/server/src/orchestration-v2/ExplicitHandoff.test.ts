@@ -1,3 +1,5 @@
+import * as ServerSettings from "../serverSettings.ts";
+import { DEFAULT_FRAMEWORK_AGENT, ATHENA_FRAMEWORK_AGENT } from "@t3tools/contracts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import { ProviderDriverKind } from "@t3tools/contracts";
@@ -389,4 +391,60 @@ it.effect("rejects a reversed handoff destination while Stop waits for the sourc
       ),
     );
   }).pipe(Effect.provide(testLayer("explicit-handoff-reversed-locks"))),
+);
+
+it.effect(
+  "Labs preserves prepared handoffs and agent selections across disable and re-enable",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* seed;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const select = (id: string, agentSelection: typeof DEFAULT_FRAMEWORK_AGENT | null) =>
+        orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make(id),
+          threadId: source,
+          agentSelection,
+        });
+      yield* select("select-auto", DEFAULT_FRAMEWORK_AGENT);
+      yield* builder(orchestrator.dispatch(prepare));
+      yield* settings.updateSettings({
+        frameworkAgentCatalogEnabled: false,
+        frameworkAutoEnabled: false,
+        explicitHandoffEnabled: false,
+      });
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(source)).thread.agentSelection?.id,
+        DEFAULT_FRAMEWORK_AGENT.id,
+      );
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(source)).thread.explicitHandoff?.status,
+        "ready",
+      );
+      assert.equal(
+        (yield* builder(orchestrator.dispatch(commit)).pipe(Effect.flip))._tag,
+        "OrchestratorDispatchError",
+      );
+      assert.isNull(yield* orchestrator.getThreadShell(target));
+      assert.equal(
+        (yield* select("select-athena-disabled", ATHENA_FRAMEWORK_AGENT).pipe(Effect.flip))._tag,
+        "OrchestratorDispatchError",
+      );
+      yield* select("select-compatibility", null);
+      yield* settings.updateSettings({ frameworkAgentCatalogEnabled: true });
+      assert.equal(
+        (yield* select("select-auto-disabled", DEFAULT_FRAMEWORK_AGENT).pipe(Effect.flip))._tag,
+        "OrchestratorDispatchError",
+      );
+      yield* select("select-athena-enabled", ATHENA_FRAMEWORK_AGENT);
+      yield* settings.updateSettings({ frameworkAutoEnabled: true, explicitHandoffEnabled: true });
+      yield* select("select-auto-enabled", DEFAULT_FRAMEWORK_AGENT);
+      yield* builder(
+        orchestrator.dispatch({ ...commit, commandId: CommandId.make("enabled-commit") }),
+      );
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(target)).thread.continuationFrom,
+        source,
+      );
+    }).pipe(Effect.provide(testLayer("labs-preserve-work"))),
 );
