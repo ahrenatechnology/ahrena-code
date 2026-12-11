@@ -460,6 +460,8 @@ import {
   WorkflowDefinitionFiles,
   WorkflowDefinitionGetInput,
   WorkflowDefinitionSaveInput,
+  WorkflowGraph,
+  WorkflowGraphGetInput,
   WorkflowRunCancelInput,
   WorkflowRunDetail,
   WorkflowRunGetInput,
@@ -693,6 +695,7 @@ export const WS_METHODS = {
   workflowsGetDefinition: "workflows.getDefinition",
   workflowsSaveDefinition: "workflows.saveDefinition",
   workflowsDeleteDefinition: "workflows.deleteDefinition",
+  workflowsGraph: "workflows.graph",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
@@ -2602,6 +2605,12 @@ const WsWorkflowsDeleteDefinitionRpc = Rpc.make(WS_METHODS.workflowsDeleteDefini
   error: EnvironmentAuthorizationError,
 });
 
+const WsWorkflowsGraphRpc = Rpc.make(WS_METHODS.workflowsGraph, {
+  payload: WorkflowGraphGetInput,
+  success: WorkflowGraph,
+  error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2795,6 +2804,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsGetDefinitionRpc,
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
+  WsWorkflowsGraphRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,

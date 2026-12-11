@@ -22631,6 +22631,8 @@
   "ce090394867122c2": "Quitter sans enregistrer ? Vos modifications de ce fichier seront perdues.",
   "b2b0196ed100a298": "Modifications non enregistrées",
   "e2c568e32501dd8e": "Enregistré et en service",
+  "922cbc054ebf9333": "Comment afficher ce fichier",
+  "a8443160ad1eded9": "Le fichier sur le disque ne se charge pas. Voici le graphe de la dernière version qui s'est chargée.",
   "b02e4541d711fc02": "Le fichier sur le disque ne se charge pas. La dernière version valide continue de s’exécuter.",
   "9bede76932d0f612": "Enregistré, mais il ne s’exécute pas encore.",
   "a452844ccad82afd": "Non enregistré. Rien n’a changé sur le serveur.",
@@ -22652,14 +22654,8 @@
   "975bae8637348e11": "Ces fichiers ne sont pas cohérents entre eux. Ce qui s’exécutait avant continue de s’exécuter.",
   "f1b07f6969cbae2f": "Nom du fichier",
   "3a7cb50c01031bdc": "Ne définit aucun workflow",
-  "40fb3e84f3a54aca": [
-    "Ligne ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " :"
-  ],
+  "2be385b6a7d07c28": "Code",
+  "9c3ec1e8b54fbd47": "Graphe",
   "d94eb9ab3201b641": "Supprimer",
   "84c900d1ae72adc6": "Enregistrer",
   "5912d817be03247a": "Le fichier a changé sur le disque pendant votre modification. L’enregistrement remplace ce changement.",
@@ -22683,6 +22679,68 @@
   "8e97cf734b4463e7": "Créer",
   "2ec0d5108fd6cebe": "Aucun workflow pour l’instant. Créez le premier fichier ici ou demandez à un agent d’en écrire un dans ce dossier.",
   "5601350626e8cfe9": "Ne se charge pas",
+  "a5f19ece7d52ed89": "Déclencheur",
+  "32f7c4accf3b315b": "Étape",
+  "082b2c93fb34c8e4": "Agent",
+  "c527750acb555446": "Question",
+  "12c59f20622daee3": "Attente",
+  "d052ce8efe3740ec": "Pause",
+  "1f300b1a0e96923f": "File d'attente",
+  "440bbefb1d5001dc": "Appel",
+  "011f66aa9fa86731": "Attente de pull request",
+  "c45ef5e51310775e": "Non visible",
+  "c72704f818abfbb8": "Arrêt",
+  "d297cfb64fe2c3f0": "Saut",
+  "41656188b84aeae2": "Fin",
+  "4006e0e3b56de804": "à la fin",
+  "26b8918280e1734d": [
+    "Démarre ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "4cec731cca755465": [
+    "Attend une place dans ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "df75a23cc2f6c05f": "parallèle",
+  "950bd10d544f72ba": [
+    "pool ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "dbe968818cac0695": [
+    "répéter ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", les tours s'exécutent en même temps"
+  ],
+  "f9c1cf20323a5be6": [
+    "répéter ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d24cc590e88f4318": "Ce que la lecture n'a pas pu voir",
+  "1a1e1a197c13438b": "Chargement du graphe…",
+  "82fdc8ac80d8608c": "Ce graphe n'a pas pu être lu",
+  "c660dec13e637186": [
+    "version ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ee94d0011f0cc695": "Aucun graphe à afficher : aucune version de ce fichier n'a été chargée, ou il ne définit aucun workflow.",
   "4ac409f8bf70ce6e": "Autres",
   "7d6347e616f3d1dd": "Impossible de charger les exécutions de workflow",
   "e9afc8b777d5ad22": "Cette exécution n’est pas ici",
@@ -22861,6 +22919,14 @@
   "e5f0a740f34abf81": "ouvrir l'exécution",
   "b64bad46b0393fcc": "lire l'exécution",
   "8779da9f65deb1b4": "filtrer",
+  "40fb3e84f3a54aca": [
+    "Ligne ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " :"
+  ],
   "115c69de3202f664": "Ouvrir",
   "a7cada74ffde72c4": [
     [

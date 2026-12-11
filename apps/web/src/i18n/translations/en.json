@@ -22252,6 +22252,8 @@
   "ce090394867122c2": "Leave without saving? Your changes to this file are lost.",
   "b2b0196ed100a298": "Unsaved changes",
   "e2c568e32501dd8e": "Saved and running",
+  "922cbc054ebf9333": "How to show this file",
+  "a8443160ad1eded9": "The file on disk does not load. This is the graph of the last version that did.",
   "b02e4541d711fc02": "The file on disk does not load. The last version that did keeps running.",
   "9bede76932d0f612": "Saved, but it does not run yet.",
   "a452844ccad82afd": "Not saved. Nothing changed on the server.",
@@ -22269,14 +22271,8 @@
   "975bae8637348e11": "These files do not fit together. What ran before keeps running.",
   "f1b07f6969cbae2f": "File name",
   "3a7cb50c01031bdc": "Defines no workflows",
-  "40fb3e84f3a54aca": [
-    "Line ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ":"
-  ],
+  "2be385b6a7d07c28": "Code",
+  "9c3ec1e8b54fbd47": "Graph",
   "d94eb9ab3201b641": "Delete",
   "84c900d1ae72adc6": "Save",
   "5912d817be03247a": "The file changed on disk while you were editing. Saving replaces that change.",
@@ -22300,6 +22296,68 @@
   "8e97cf734b4463e7": "Create",
   "2ec0d5108fd6cebe": "No workflows yet. Make the first file here, or ask an agent to write one in that folder.",
   "5601350626e8cfe9": "Does not load",
+  "a5f19ece7d52ed89": "Trigger",
+  "32f7c4accf3b315b": "Step",
+  "082b2c93fb34c8e4": "Agent",
+  "c527750acb555446": "Ask",
+  "12c59f20622daee3": "Wait",
+  "d052ce8efe3740ec": "Sleep",
+  "1f300b1a0e96923f": "Queue",
+  "440bbefb1d5001dc": "Invoke",
+  "011f66aa9fa86731": "Pull request wait",
+  "c45ef5e51310775e": "Not visible",
+  "c72704f818abfbb8": "Stop",
+  "d297cfb64fe2c3f0": "Skip",
+  "41656188b84aeae2": "End",
+  "4006e0e3b56de804": "on end",
+  "26b8918280e1734d": [
+    "Starts ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "4cec731cca755465": [
+    "Waits for a place in ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "df75a23cc2f6c05f": "parallel",
+  "950bd10d544f72ba": [
+    "pool ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "dbe968818cac0695": [
+    "repeat ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", rounds run at once"
+  ],
+  "f9c1cf20323a5be6": [
+    "repeat ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d24cc590e88f4318": "What the reading could not see",
+  "1a1e1a197c13438b": "Loading the graph…",
+  "82fdc8ac80d8608c": "This graph could not be read",
+  "c660dec13e637186": [
+    "version ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ee94d0011f0cc695": "There is no graph to show: no version of this file has loaded, or it defines no workflows.",
   "4ac409f8bf70ce6e": "Other",
   "7d6347e616f3d1dd": "Could not load workflow runs",
   "e9afc8b777d5ad22": "This run is not here",
@@ -22476,6 +22534,14 @@
   "e5f0a740f34abf81": "open run",
   "b64bad46b0393fcc": "read the run",
   "8779da9f65deb1b4": "filter",
+  "40fb3e84f3a54aca": [
+    "Line ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ":"
+  ],
   "115c69de3202f664": "Open",
   "a7cada74ffde72c4": [
     [

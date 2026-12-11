@@ -24116,6 +24116,8 @@
   "ce090394867122c2": "Wyjść bez zapisywania? Twoje zmiany w tym pliku zostaną utracone.",
   "b2b0196ed100a298": "Niezapisane zmiany",
   "e2c568e32501dd8e": "Zapisane i uruchomione",
+  "922cbc054ebf9333": "Sposób wyświetlania tego pliku",
+  "a8443160ad1eded9": "Plik na dysku się nie wczytuje. To jest graf ostatniej wersji, która się wczytała.",
   "b02e4541d711fc02": "Plik na dysku nie wczytuje się. Ostatnia wersja, która się wczytała, nadal działa.",
   "9bede76932d0f612": "Zapisane, ale jeszcze nie działa.",
   "a452844ccad82afd": "Niezapisane. Na serwerze nic się nie zmieniło.",
@@ -24137,14 +24139,8 @@
   "975bae8637348e11": "Te pliki nie pasują do siebie. To, co działało wcześniej, nadal działa.",
   "f1b07f6969cbae2f": "Nazwa pliku",
   "3a7cb50c01031bdc": "Nie definiuje workflowów",
-  "40fb3e84f3a54aca": [
-    "Wiersz ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ":"
-  ],
+  "2be385b6a7d07c28": "Kod",
+  "9c3ec1e8b54fbd47": "Graf",
   "d94eb9ab3201b641": "Usuń",
   "84c900d1ae72adc6": "Zapisz",
   "5912d817be03247a": "Plik zmienił się na dysku podczas edycji. Zapisanie nadpisze tę zmianę.",
@@ -24168,6 +24164,68 @@
   "8e97cf734b4463e7": "Utwórz",
   "2ec0d5108fd6cebe": "Nie ma jeszcze workflowów. Utwórz tu pierwszy plik albo poproś agenta, żeby napisał jeden w tym folderze.",
   "5601350626e8cfe9": "Nie wczytuje się",
+  "a5f19ece7d52ed89": "Wyzwalacz",
+  "32f7c4accf3b315b": "Krok",
+  "082b2c93fb34c8e4": "Agent",
+  "c527750acb555446": "Pytanie",
+  "12c59f20622daee3": "Oczekiwanie",
+  "d052ce8efe3740ec": "Uśpienie",
+  "1f300b1a0e96923f": "Kolejka",
+  "440bbefb1d5001dc": "Wywołanie",
+  "011f66aa9fa86731": "Oczekiwanie na pull request",
+  "c45ef5e51310775e": "Niewidoczne",
+  "c72704f818abfbb8": "Zatrzymanie",
+  "d297cfb64fe2c3f0": "Pominięcie",
+  "41656188b84aeae2": "Koniec",
+  "4006e0e3b56de804": "na końcu",
+  "26b8918280e1734d": [
+    "Uruchamia ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "4cec731cca755465": [
+    "Czeka na miejsce w ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "df75a23cc2f6c05f": "równoległe",
+  "950bd10d544f72ba": [
+    "pula ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "dbe968818cac0695": [
+    "powtórz ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", rundy działają jednocześnie"
+  ],
+  "f9c1cf20323a5be6": [
+    "powtórz ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d24cc590e88f4318": "Czego odczyt nie mógł zobaczyć",
+  "1a1e1a197c13438b": "Wczytywanie grafu…",
+  "82fdc8ac80d8608c": "Nie udało się odczytać tego grafu",
+  "c660dec13e637186": [
+    "wersja ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ee94d0011f0cc695": "Brak grafu do pokazania: żadna wersja tego pliku nie została wczytana albo nie definiuje workflowów.",
   "4ac409f8bf70ce6e": "Inne",
   "7d6347e616f3d1dd": "Nie udało się wczytać uruchomień workflowów",
   "e9afc8b777d5ad22": "Tego uruchomienia tu nie ma",
@@ -24348,6 +24406,14 @@
   "e5f0a740f34abf81": "otwórz uruchomienie",
   "b64bad46b0393fcc": "czytaj uruchomienie",
   "8779da9f65deb1b4": "filtruj",
+  "40fb3e84f3a54aca": [
+    "Wiersz ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ":"
+  ],
   "115c69de3202f664": "Otwórz",
   "a7cada74ffde72c4": [
     [
