@@ -100,11 +100,11 @@ export const written = (scope: FileScope, node: ts.Node, limit = LABEL_LIMIT): s
   return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
 };
 
-export const conditionText = (scope: FileScope, node: ts.Node) =>
+export const conditionText = (scope: FileScope, node: ts.Node): string =>
   written(scope, node, CONDITION_LIMIT);
 
 /** The line, from 1, that a node starts on. */
-export const lineOf = (scope: FileScope, node: ts.Node) =>
+export const lineOf = (scope: FileScope, node: ts.Node): number =>
   scope.file.getLineAndCharacterOfPosition(node.getStart(scope.file)).line + 1;
 
 /** `a.b.c` as `["a", "b", "c"]`, or nothing when the chain does not start at a name. */
@@ -277,7 +277,9 @@ export const propertyOf = (
       property.name.text === name,
   );
 
-export const valueOf = (property: ts.ObjectLiteralElementLike | undefined) =>
+export const valueOf = (
+  property: ts.ObjectLiteralElementLike | undefined,
+): ts.Expression | undefined =>
   property !== undefined && ts.isPropertyAssignment(property) ? property.initializer : undefined;
 
 const UNREADABLE = Symbol("unreadable");
