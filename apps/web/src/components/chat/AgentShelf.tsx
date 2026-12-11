@@ -4,6 +4,9 @@ import { useGT } from "gt-react";
 import { CheckIcon, LibraryIcon, SearchIcon } from "lucide-react";
 import {
   DEFAULT_FRAMEWORK_AGENT,
+  EMPTY_AGENT_FILTERS,
+  matchesAgentFilters,
+  coordinatingAgentId,
   ATHENA_FRAMEWORK_AGENT,
   AHRENA_AUTO_ID,
   FRAMEWORK_AGENTS,
@@ -15,7 +18,8 @@ import {
 } from "@t3tools/contracts";
 import type { ChatComposerProps } from "./ChatComposer";
 import { agentDraftKey, useFrameworkAgentDrafts } from "../../frameworkAgentDrafts";
-import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { AgentFilters } from "../AgentFilters";
+import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { threadEnvironment } from "../../state/threads";
@@ -38,7 +42,7 @@ import { cn } from "~/lib/utils";
 type AgentId = FrameworkAgentSelection["id"] | null;
 const portraitSrc = (name: string) => `${import.meta.env.BASE_URL}agents/cartoon/${name}.jpg`;
 
-const nameOf = (id: AgentId, autoName = "") => {
+const nameOf = (id: string | null, autoName = "") => {
   if (id === AHRENA_AUTO_ID) return autoName;
   const name = FRAMEWORK_AGENTS.find((agent) => agent.id === id)?.name;
   return name ? name[0]!.toUpperCase() + name.slice(1) : "T3";
@@ -61,6 +65,8 @@ export function AgentShelf(props: {
   const [picked, setPicked] = useState<AgentId>(null);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
+  const [filters, setFilters] = useState(EMPTY_AGENT_FILTERS);
+  const filtersEnabled = useClientSettings((settings) => settings.agentFiltersEnabled);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const defaults = useEnvironmentSettings(
@@ -95,9 +101,7 @@ export function AgentShelf(props: {
   const currentId = current?.id ?? null;
   const displayId =
     currentId === AHRENA_AUTO_ID && !isDraft
-      ? (props.thread?.autoState?.coordinatorAgent?.id ??
-        props.thread?.autoState?.activeAgent.id ??
-        AHRENA_AUTO_ID)
+      ? (coordinatingAgentId(props.thread ?? {}) ?? AHRENA_AUTO_ID)
       : currentId;
   const currentAgent = FRAMEWORK_AGENTS.find((agent) => agent.id === displayId);
   const selected = FRAMEWORK_AGENTS.find((agent) => agent.id === picked);
@@ -114,6 +118,7 @@ export function AgentShelf(props: {
     setPicked(currentId);
     setSearch("");
     setCategory("all");
+    setFilters(EMPTY_AGENT_FILTERS);
     setFeedback(null);
     setOpen(true);
   };
@@ -169,12 +174,14 @@ export function AgentShelf(props: {
       .includes(search.toLocaleLowerCase());
     return (
       match &&
-      (category === "all" ||
-        (category === "coordination"
-          ? /lead|manager|orchestrator/.test(agent.role)
-          : category === "build"
-            ? /engineer|implementer|author|designer/.test(agent.role)
-            : /specialist|guardian|devops|fixer/.test(agent.role)))
+      (filtersEnabled
+        ? matchesAgentFilters(agent, filters)
+        : category === "all" ||
+          (category === "coordination"
+            ? /lead|manager|orchestrator/.test(agent.role)
+            : category === "build"
+              ? /engineer|implementer|author|designer/.test(agent.role)
+              : /specialist|guardian|devops|fixer/.test(agent.role)))
     );
   }).toSorted((a, b) =>
     a.name === "athena" ? -1 : b.name === "athena" ? 1 : a.name.localeCompare(b.name),
@@ -222,26 +229,30 @@ export function AgentShelf(props: {
                 aria-label={gt`Search agents or specialties`}
               />
             </InputGroup>
-            <div className="flex flex-wrap gap-2" aria-label={gt`Agent categories`}>
-              {(
-                [
-                  ["all", gt`All`],
-                  ["coordination", gt`Coordination`],
-                  ["build", gt`Build`],
-                  ["specialists", gt`Specialists`],
-                ] as const
-              ).map(([value, label]) => (
-                <Button
-                  key={value}
-                  size="sm"
-                  variant="outline"
-                  aria-pressed={category === value}
-                  onClick={() => setCategory(value)}
-                >
-                  {label}
-                </Button>
-              ))}
-            </div>
+            {filtersEnabled ? (
+              <AgentFilters value={filters} onChange={setFilters} />
+            ) : (
+              <div className="flex flex-wrap gap-2" aria-label={gt`Agent categories`}>
+                {(
+                  [
+                    ["all", gt`All`],
+                    ["coordination", gt`Coordination`],
+                    ["build", gt`Build`],
+                    ["specialists", gt`Specialists`],
+                  ] as const
+                ).map(([value, label]) => (
+                  <Button
+                    key={value}
+                    size="sm"
+                    variant="outline"
+                    aria-pressed={category === value}
+                    onClick={() => setCategory(value)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            )}
             <div className="grid min-h-0 gap-5 md:grid-cols-[minmax(0,1fr)_260px]">
               <div
                 className="grid max-h-[44vh] content-start gap-3 overflow-y-auto p-0.5 sm:grid-cols-2"
@@ -264,6 +275,9 @@ export function AgentShelf(props: {
                   <strong>{gt`Ahrena Auto`}</strong>
                   <span className="text-xs leading-relaxed text-muted-foreground">{gt`Choose and delegate to the right agent for each step, preserving context.`}</span>
                 </button>
+                {filtersEnabled && agents.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">{gt`No agents match these filters.`}</p>
+                ) : null}
                 {agents.map((agent) => (
                   <button
                     type="button"
@@ -301,7 +315,7 @@ export function AgentShelf(props: {
                     </span>
                   </button>
                 ))}
-                {agents.length === 0 && (
+                {!filtersEnabled && agents.length === 0 && (
                   <p className="col-span-full py-6 text-center text-sm text-muted-foreground">{gt`No agents found.`}</p>
                 )}
                 <button

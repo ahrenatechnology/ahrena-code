@@ -40,6 +40,7 @@ export function LabsSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt`Beta`}>
         <ChatGroupsRow />
+        <AgentFiltersRow />
         <BoringSidebarRow />
         {/* Clerk is only mounted when this build has Ahrena Code Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
@@ -492,6 +493,27 @@ function ChatGroupsRow() {
           aria-label={gt`Chat groups and status tabs`}
           onCheckedChange={(checked) => {
             void updateClientSettings({ sidebarChatGroupsEnabled: checked });
+          }}
+        />
+      }
+    />
+  );
+}
+
+function AgentFiltersRow() {
+  const gt = useGT();
+  const enabled = useClientSettings((settings) => settings.agentFiltersEnabled);
+  return (
+    <SettingsRow
+      title={gt`Agent filters`}
+      devicePreference
+      description={gt`Filter the agent shelf and chats by type, specialty and agent. Turning this off restores the unfiltered lists.`}
+      control={
+        <Switch
+          checked={enabled}
+          aria-label={gt`Agent filters`}
+          onCheckedChange={(checked) => {
+            void updateClientSettings({ agentFiltersEnabled: checked });
           }}
         />
       }
