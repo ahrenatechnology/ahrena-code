@@ -930,7 +930,9 @@ export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
 const AutoSpecialistInteraction = Schema.Struct({
   taskId: NodeId,
-  kind: Schema.Literals(["followup", "status", "result"]),
+  kind: Schema.Literals(["handoff", "followup", "status", "result"]),
+  workPending: Schema.optional(Schema.Literal(true)),
+  resolution: Schema.optional(Schema.Literals(["coordination", "blocked"])),
 });
 
 export const OrchestrationV2Run = Schema.Struct({
@@ -2461,6 +2463,11 @@ export const OrchestrationV2DomainEvent = Schema.Union([
   }),
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
+    type: Schema.Literal("run.auto-interaction-recorded"),
+    payload: Schema.Struct({ runId: RunId, interaction: AutoSpecialistInteraction }),
+  }),
+  Schema.Struct({
+    ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("run.output-submitted"),
     payload: OrchestrationV2RunOutputSubmitted,
   }),
@@ -3586,6 +3593,11 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
+    type: Schema.Literal("run.auto-interaction-recorded"),
+    payload: Schema.Struct({ runId: RunId, interaction: AutoSpecialistInteraction }),
+  }),
+  Schema.Struct({
+    ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("run.output-submitted"),
     payload: OrchestrationV2RunOutputSubmitted,
   }),
@@ -4257,6 +4269,8 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     runId: RunId,
     taskId: NodeId,
+    workBlocked: Schema.optional(Schema.Literal(true)),
+    completeCoordination: Schema.optional(Schema.Literal(true)),
   }),
 
   // The server issues this after checking the value against the run's declared schema.

@@ -1323,3 +1323,30 @@ describe("compacted reasoning live settle", () => {
     });
   });
 });
+
+it("keeps blocked work pending when an older lifecycle snapshot arrives", () => {
+  const interaction = {
+    taskId: NodeId.make("active-specialist"),
+    kind: "status" as const,
+    workPending: true as const,
+    resolution: "blocked" as const,
+  };
+  const observed = applyOrchestrationV2ProjectionEvent(
+    { ...emptyProjection, runs: [run] },
+    {
+      id: EventId.make("auto-blocked"),
+      type: "run.auto-interaction-recorded",
+      threadId,
+      occurredAt: now,
+      payload: { runId, interaction },
+    },
+  );
+  const updated = applyOrchestrationV2ProjectionEvent(observed, {
+    id: EventId.make("old-lifecycle"),
+    type: "run.updated",
+    threadId,
+    occurredAt: now,
+    payload: { ...run, autoSpecialistInteraction: { taskId: interaction.taskId, kind: "handoff" } },
+  });
+  expect(updated?.runs[0]?.autoSpecialistInteraction).toEqual(interaction);
+});

@@ -13,6 +13,9 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as TestClock from "effect/testing/TestClock";
 import { HandoffBuilder, isExplicitHandoffRequest } from "./ExplicitHandoff.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -342,4 +345,48 @@ it.effect("Stop follows a chain of explicitly requested continuations", () =>
       ),
     );
   }).pipe(Effect.provide(testLayer("explicit-handoff-stop-chain"))),
+);
+
+it.effect("rejects a reversed handoff destination while Stop waits for the source lock", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* seed;
+    yield* builder(orchestrator.dispatch(prepare));
+    yield* builder(orchestrator.dispatch(commit));
+    const locks = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+    const stopStarted = yield* Deferred.make<void>();
+    const stop = yield* locks.withLock(
+      source,
+      Effect.gen(function* () {
+        const stopping = yield* Deferred.succeed(stopStarted, undefined).pipe(
+          Effect.andThen(
+            orchestrator.dispatch({
+              type: "thread.stop",
+              commandId: CommandId.make("stop-during-invalid-handoff"),
+              threadId: source,
+            }),
+          ),
+          Effect.forkChild,
+        );
+        yield* Deferred.await(stopStarted);
+        const rejected = yield* builder(
+          orchestrator.dispatch({
+            ...commit,
+            commandId: CommandId.make("invalid-reverse-handoff"),
+            sourceThreadId: target,
+            targetThreadId: source,
+          }),
+        ).pipe(Effect.flip);
+        assert.equal(rejected._tag, "OrchestratorDispatchError");
+        return stopping;
+      }),
+    );
+    yield* Fiber.join(stop);
+    const destination = yield* orchestrator.getThreadProjection(target);
+    assert.lengthOf(destination.runs, 1);
+    assert.isFalse(
+      destination.runs.some((run) =>
+        ["running", "starting", "preparing", "queued"].includes(run.status),
+      ),
+    );
+  }).pipe(Effect.provide(testLayer("explicit-handoff-reversed-locks"))),
 );

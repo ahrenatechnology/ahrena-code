@@ -330,7 +330,15 @@ export function runOrchestratorV2Scenario(
         Effect.gen(function* () {
           const projection = yield* orchestrator.getThreadProjection(threadId);
           const request = findPendingRuntimeRequest(projection);
-          if (request !== undefined) {
+          // Providers can persist the request before its question item. Wait for both
+          // before selecting provider-specific answers from a shared fixture input.
+          if (
+            request !== undefined &&
+            (request.kind !== "user_input" ||
+              projection.turnItems.some(
+                (item) => item.type === "user_input_request" && item.requestId === request.id,
+              ))
+          ) {
             return request;
           }
           if (scenarioWaitExhausted(attemptsRemaining, deadlineAt)) {

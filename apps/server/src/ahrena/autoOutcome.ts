@@ -1,0 +1,58 @@
+import type { OrchestrationV2Run, OrchestrationV2TurnItem } from "@t3tools/contracts";
+
+export function autoInteractionAllowsCompletion(
+  interaction: OrchestrationV2Run["autoSpecialistInteraction"],
+  allowCoordination = true,
+): boolean {
+  if (interaction === undefined) return false;
+  if (interaction.workPending === true)
+    return allowCoordination && interaction.resolution === "blocked";
+  return (
+    interaction.kind === "handoff" ||
+    interaction.kind === "followup" ||
+    interaction.kind === "result" ||
+    (allowCoordination && interaction.resolution === "coordination")
+  );
+}
+
+export const AUTO_COORDINATION_ACTION_TYPES = [
+  "command_execution",
+  "file_change",
+  "file_search",
+  "web_search",
+  "dynamic_tool",
+] as const;
+
+const coordinationTools = new Set([
+  "orchestrator_capabilities",
+  "task_status",
+  "delegate_task",
+  "task_cancel",
+  "t3_thread_read",
+  "t3_thread_list",
+  "t3_thread_send",
+  "tool_search",
+  "toolsearch",
+]);
+
+export function isAutoSpecialistAction(item: OrchestrationV2TurnItem): boolean {
+  if (item.type !== "dynamic_tool")
+    return (
+      item.type === "command_execution" ||
+      item.type === "file_change" ||
+      item.type === "file_search" ||
+      item.type === "web_search"
+    );
+  const tool = item.toolName?.split(/[./]/).at(-1)?.split("__").at(-1)?.toLowerCase();
+  if (tool === "tool_call" && typeof item.input === "object" && item.input !== null) {
+    const input = item.input as Record<string, unknown>;
+    const target = input.name ?? input.toolName ?? input.tool_name ?? input.tool;
+    return (
+      typeof target !== "string" ||
+      !coordinationTools.has(
+        target.split(/[./]/).at(-1)?.split("__").at(-1)?.toLowerCase() ?? target,
+      )
+    );
+  }
+  return tool === undefined || !coordinationTools.has(tool);
+}

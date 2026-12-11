@@ -1,3 +1,8 @@
+import {
+  autoInteractionAllowsCompletion,
+  AUTO_COORDINATION_ACTION_TYPES,
+  isAutoSpecialistAction,
+} from "../ahrena/autoOutcome.ts";
 import { frameworkInstructions, frameworkTurnText } from "../ahrena/frameworkRuntime.ts";
 import { ServerConfig } from "../config.ts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
@@ -3526,13 +3531,27 @@ export const layerWithOptions = (
                     const thread = yield* projectionStore.getThread(auto.threadId);
                     if (thread.agentSelection?.id !== AHRENA_AUTO_ID) return true;
                     if (!thread.autoState) return false;
-                    if (thread.autoState.sourceMessageId === auto.messageId) return true;
                     const records = yield* projectionStore.getThreadRecords(
                       auto.threadId,
                       ["messages", "runs"],
                       { messageIds: [auto.messageId], runIds: [auto.runId] },
                     );
-                    if (records.runs[0]?.autoSpecialistInteraction !== undefined) return true;
+                    const interaction = records.runs[0]?.autoSpecialistInteraction;
+                    if (interaction?.resolution !== undefined) {
+                      const actions = yield* projectionStore.getThreadRecords(
+                        auto.threadId,
+                        ["turnItems"],
+                        {
+                          turnItemRunIds: [auto.runId],
+                          turnItemTypes: [...AUTO_COORDINATION_ACTION_TYPES],
+                        },
+                      );
+                      if (actions.turnItems.some(isAutoSpecialistAction)) return false;
+                    }
+                    if (interaction?.workPending === true)
+                      return autoInteractionAllowsCompletion(interaction);
+                    if (thread.autoState.sourceMessageId === auto.messageId) return true;
+                    if (autoInteractionAllowsCompletion(interaction)) return true;
                     if (records.messages.some((message) => message.delegatedCompletion != null))
                       return true;
                     let sourceRunId = auto.restartContinuationOfRunId;
@@ -3546,9 +3565,10 @@ export const layerWithOptions = (
                       );
                       const source = runs[0];
                       if (source === undefined) return false;
+                      if (source.autoSpecialistInteraction?.workPending === true) return false;
                       if (
                         source.userMessageId === thread.autoState.sourceMessageId ||
-                        source.autoSpecialistInteraction !== undefined
+                        autoInteractionAllowsCompletion(source.autoSpecialistInteraction, false)
                       )
                         return true;
                       const { messages } = yield* projectionStore.getThreadRecords(
