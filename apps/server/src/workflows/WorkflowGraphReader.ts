@@ -280,9 +280,7 @@ class FlowBuilder {
       const condition = ts.isCaseClause(clause)
         ? `case ${conditionText(this.scope, clause.expression)}`
         : "default";
-      if (!this.drew(() => undefined)) {
-        after.push(...this.branch(before, condition, () => this.statements(clause.statements)));
-      }
+      after.push(...this.branch(before, condition, () => this.statements(clause.statements)));
       drawn = true;
     }
     const hasDefault = statement.caseBlock.clauses.some(ts.isDefaultClause);
@@ -628,38 +626,32 @@ const compactly = (scope: FileScope, expression: ts.Expression) => written(scope
 const bodyOf = (scope: FileScope, body: ts.Expression | undefined) =>
   body === undefined ? undefined : functionOf(scope, body);
 
-const graphOf = (scope: FileScope, call: ts.CallExpression): ReadGraph => {
-  const [nameArgument, optionsArgument, bodyArgument] = call.arguments;
-  const callee = unwrap(call.expression);
-  const line = calleeLine(scope, callee);
-  const named: Naming = nameArgument === undefined ? {} : namingOf(scope, nameArgument);
-  const workflow =
-    named.name ??
-    named.pattern ??
-    (nameArgument === undefined ? "workflow" : compactly(scope, nameArgument));
-  const options =
-    optionsArgument !== undefined && ts.isObjectLiteralExpression(unwrap(optionsArgument))
-      ? (unwrap(optionsArgument) as ts.ObjectLiteralExpression)
-      : undefined;
-  const versionValue = options === undefined ? undefined : valueOf(propertyOf(options, "version"));
-  const version = versionValue === undefined ? null : (numberOf(scope, versionValue) ?? null);
-  const flow = new FlowBuilder(scope);
+/** The `{ … }` a workflow call hands in as its options, or nothing when it is not written out. */
+const optionsOf = (options: ts.Expression | undefined): ts.ObjectLiteralExpression | undefined => {
+  const object = options === undefined ? undefined : unwrap(options);
+  return object !== undefined && ts.isObjectLiteralExpression(object) ? object : undefined;
+};
 
-  // What starts a run: each trigger it lists, or a person.
+/** What starts a run, as the nodes of `flow`: each trigger the options list, or a person. */
+const triggerEntries = (
+  scope: FileScope,
+  flow: FlowBuilder,
+  options: ts.ObjectLiteralExpression | undefined,
+  line: number,
+): Array<string> => {
   const triggers = options === undefined ? undefined : valueOf(propertyOf(options, "triggers"));
-  const listed =
-    triggers !== undefined && ts.isArrayLiteralExpression(unwrap(triggers))
-      ? (unwrap(triggers) as ts.ArrayLiteralExpression).elements
-      : [];
+  const list = triggers === undefined ? undefined : unwrap(triggers);
+  const listed = list !== undefined && ts.isArrayLiteralExpression(list) ? list.elements : [];
   const entries: Array<string> = [];
   for (const element of listed) {
     const trigger = triggerOf(scope, element);
     const where = lineOf(scope, element);
-    if (trigger === undefined)
+    if (trigger === undefined) {
       flow.gaps.push({
         message: "This trigger is not written out in the file, so it is shown as written.",
         line: where,
       });
+    }
     const id = flow.node({
       kind: "trigger",
       label: trigger === undefined ? written(scope, element) : triggerText(trigger),
@@ -672,6 +664,60 @@ const graphOf = (scope: FileScope, call: ts.CallExpression): ReadGraph => {
     const id = flow.node({ kind: "trigger", label: "started by hand", line });
     if (id !== undefined) entries.push(id);
   }
+  return entries;
+};
+
+/** The body's steps as the nodes of `flow`, or one opaque node when the file does not hold it. */
+const bodyNodes = (
+  scope: FileScope,
+  flow: FlowBuilder,
+  bodyArgument: ts.Expression | undefined,
+  line: number,
+) => {
+  const body = bodyOf(scope, bodyArgument);
+  if (body !== undefined) {
+    flow.readBody(body);
+    return;
+  }
+  const label = bodyArgument === undefined ? "body" : compactly(scope, bodyArgument);
+  flow.node({ kind: "opaque", label, line });
+  flow.gaps.push({ message: "The body is not in this file, so its steps are not shown.", line });
+  flow.finals.add(flow.ends[0]?.from ?? "");
+  flow.finals.delete("");
+};
+
+/** `onEnd` runs however the run ends, so every way it can end leads to it. */
+const cleanupNode = (
+  scope: FileScope,
+  flow: FlowBuilder,
+  options: ts.ObjectLiteralExpression | undefined,
+) => {
+  const cleanup = options === undefined ? undefined : propertyOf(options, "onEnd");
+  if (cleanup === undefined) return;
+  flow.ends = [...flow.finals].map((from) => ({ from, kind: "sequence" }));
+  flow.node({
+    kind: "step",
+    label: "onEnd",
+    line: lineOf(scope, cleanup),
+    naming: { name: "onEnd" },
+    cleanup: true,
+  });
+};
+
+const graphOf = (scope: FileScope, call: ts.CallExpression): ReadGraph => {
+  const [nameArgument, optionsArgument, bodyArgument] = call.arguments;
+  const line = calleeLine(scope, unwrap(call.expression));
+  const named: Naming = nameArgument === undefined ? {} : namingOf(scope, nameArgument);
+  const workflow =
+    named.name ??
+    named.pattern ??
+    (nameArgument === undefined ? "workflow" : compactly(scope, nameArgument));
+  const options = optionsOf(optionsArgument);
+  const versionValue = options === undefined ? undefined : valueOf(propertyOf(options, "version"));
+  const version = versionValue === undefined ? null : (numberOf(scope, versionValue) ?? null);
+  const flow = new FlowBuilder(scope);
+
+  const entries = triggerEntries(scope, flow, options, line);
   flow.ends = entries.map((from) => ({ from, kind: "sequence" }));
 
   // A workflow with a concurrency limit queues for a place in a pool named after it.
@@ -679,40 +725,11 @@ const graphOf = (scope: FileScope, call: ts.CallExpression): ReadGraph => {
     flow.node({ kind: "queue", label: `queue ${workflow}`, line, pool: workflow });
   }
 
-  const body = bodyOf(scope, bodyArgument);
-  if (body === undefined) {
-    const label = bodyArgument === undefined ? "body" : compactly(scope, bodyArgument);
-    flow.node({ kind: "opaque", label, line });
-    flow.gaps.push({ message: "The body is not in this file, so its steps are not shown.", line });
-    flow.finals.add(flow.ends[0]?.from ?? "");
-    flow.finals.delete("");
-  } else flow.readBody(body);
+  bodyNodes(scope, flow, bodyArgument, line);
+  cleanupNode(scope, flow, options);
 
-  // `onEnd` runs however the run ends, so every way it can end leads to it.
-  const cleanup = options === undefined ? undefined : propertyOf(options, "onEnd");
-  if (cleanup !== undefined) {
-    flow.ends = [...flow.finals].map((from) => ({ from, kind: "sequence" }));
-    flow.node({
-      kind: "step",
-      label: "onEnd",
-      line: lineOf(scope, cleanup),
-      naming: { name: "onEnd" },
-      cleanup: true,
-    });
-  }
-
-  return {
-    line,
-    graph: {
-      workflow,
-      version,
-      entries,
-      nodes: flow.nodes,
-      edges: flow.edges,
-      groups: flow.groups,
-      gaps: flow.gaps,
-    },
-  };
+  const { nodes, edges, groups, gaps } = flow;
+  return { line, graph: { workflow, version, entries, nodes, edges, groups, gaps } };
 };
 
 const syntaxProblems = (scope: FileScope): ReadonlyArray<WorkflowDefinitionProblem> => {

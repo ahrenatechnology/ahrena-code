@@ -31,6 +31,17 @@ export interface FileScope {
   readonly imported: ReadonlySet<string>;
 }
 
+/** The local name and the `T3` member of each plain `{ member, member: alias }` in a pattern. */
+const destructuredAliases = (pattern: ts.ObjectBindingPattern): Array<[string, string]> => {
+  const found: Array<[string, string]> = [];
+  for (const element of pattern.elements) {
+    if (!ts.isIdentifier(element.name) || element.dotDotDotToken !== undefined) continue;
+    const member = element.propertyName ?? element.name;
+    if (ts.isIdentifier(member)) found.push([element.name.text, member.text]);
+  }
+  return found;
+};
+
 export const scopeOf = (file: ts.SourceFile): FileScope => {
   const aliases = new Map<string, string>();
   const bound = new Map<string, ts.Expression | ts.FunctionDeclaration | null>();
@@ -58,11 +69,7 @@ export const scopeOf = (file: ts.SourceFile): FileScope => {
         ts.isIdentifier(node.initializer) &&
         node.initializer.text === "T3"
       ) {
-        for (const element of node.name.elements) {
-          if (!ts.isIdentifier(element.name) || element.dotDotDotToken !== undefined) continue;
-          const member = element.propertyName ?? element.name;
-          if (ts.isIdentifier(member)) aliases.set(element.name.text, member.text);
-        }
+        for (const [alias, member] of destructuredAliases(node.name)) aliases.set(alias, member);
       }
     }
     ts.forEachChild(node, visit);
@@ -284,6 +291,48 @@ const DURATIONS = {
   weeks: Duration.weeks,
 } as const;
 
+/** An object literal as a plain object, leaving out its functions; unreadable when a key or value is. */
+const objectLiteralOf = (
+  scope: FileScope,
+  literal: ts.ObjectLiteralExpression,
+  depth: number,
+): unknown => {
+  const entries: Array<[string, unknown]> = [];
+  for (const property of literal.properties) {
+    if (
+      ts.isMethodDeclaration(property) ||
+      (ts.isPropertyAssignment(property) && isFunctionNode(property.initializer))
+    ) {
+      continue;
+    }
+    const key = property.name;
+    if (
+      !ts.isPropertyAssignment(property) ||
+      key === undefined ||
+      !(ts.isIdentifier(key) || ts.isStringLiteralLike(key))
+    ) {
+      return UNREADABLE;
+    }
+    const value = literalOf(scope, property.initializer, depth + 1);
+    if (value === UNREADABLE) return UNREADABLE;
+    entries.push([key.text, value]);
+  }
+  return Object.fromEntries(entries);
+};
+
+/** `Duration.minutes(5)` and its siblings as the duration they build; unreadable for any other call. */
+const durationOf = (scope: FileScope, call: ts.CallExpression, depth: number): unknown => {
+  const [root, unit] = chainOf(call.expression) ?? [];
+  const [amount] = call.arguments;
+  if (root !== "Duration" || unit === undefined || !(unit in DURATIONS) || amount === undefined) {
+    return UNREADABLE;
+  }
+  const length = literalOf(scope, amount, depth + 1);
+  return typeof length === "number"
+    ? DURATIONS[unit as keyof typeof DURATIONS](length)
+    : UNREADABLE;
+};
+
 /**
  * The plain value a literal spells: strings, numbers, lists and objects of them, a constant of
  * the file, `Duration.minutes(5)`. A function inside an object is left out, as it is no part
@@ -310,45 +359,14 @@ const literalOf = (scope: FileScope, expression: ts.Expression, depth = 0): unkn
     );
     return items.includes(UNREADABLE) ? UNREADABLE : items;
   }
-  if (ts.isObjectLiteralExpression(current)) {
-    const entries: Array<[string, unknown]> = [];
-    for (const property of current.properties) {
-      if (
-        ts.isMethodDeclaration(property) ||
-        (ts.isPropertyAssignment(property) && isFunctionNode(property.initializer))
-      ) {
-        continue;
-      }
-      const key = property.name;
-      if (
-        !ts.isPropertyAssignment(property) ||
-        key === undefined ||
-        !(ts.isIdentifier(key) || ts.isStringLiteralLike(key))
-      ) {
-        return UNREADABLE;
-      }
-      const value = literalOf(scope, property.initializer, depth + 1);
-      if (value === UNREADABLE) return UNREADABLE;
-      entries.push([key.text, value]);
-    }
-    return Object.fromEntries(entries);
-  }
+  if (ts.isObjectLiteralExpression(current)) return objectLiteralOf(scope, current, depth);
   if (ts.isIdentifier(current)) {
     const bound = scope.declared.get(current.text);
     return bound === undefined || ts.isFunctionDeclaration(bound)
       ? UNREADABLE
       : literalOf(scope, bound, depth + 1);
   }
-  if (ts.isCallExpression(current)) {
-    const [root, unit] = chainOf(current.expression) ?? [];
-    const [amount] = current.arguments;
-    if (root === "Duration" && unit !== undefined && unit in DURATIONS && amount !== undefined) {
-      const length = literalOf(scope, amount, depth + 1);
-      return typeof length === "number"
-        ? DURATIONS[unit as keyof typeof DURATIONS](length)
-        : UNREADABLE;
-    }
-  }
+  if (ts.isCallExpression(current)) return durationOf(scope, current, depth);
   return UNREADABLE;
 };
 

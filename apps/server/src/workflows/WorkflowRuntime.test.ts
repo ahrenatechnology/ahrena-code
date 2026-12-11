@@ -684,17 +684,19 @@ it.effect(
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
-// A file that registers two versions of one name, the second with a name and version the source
-// does not spell out.
+// A file that registers three workflows from two calls: one spelled out, and one inside a `map`
+// whose name and versions the source does not spell out. Only the line each was registered from
+// tells the second and third apart from the call count.
 const shipped = `const { workflow, step } = T3;
 const NAME = ["sh", "ip"].join("");
-const VERSION = Number("2");
 export default [
   workflow("ship", { version: 1, payload: Schema.Struct({}), returns: Schema.Void }, () =>
     step("pack", { returns: Schema.Void }, Effect.void),
   ),
-  workflow(NAME, { version: VERSION, payload: Schema.Struct({}), returns: Schema.Void }, () =>
-    step("pack-and-label", { returns: Schema.Void }, Effect.void),
+  ...[2, 3].map((version) =>
+    workflow(NAME, { version, payload: Schema.Struct({}), returns: Schema.Void }, () =>
+      step("pack-and-label", { returns: Schema.Void }, Effect.void),
+    ),
   ),
 ];
 `;
@@ -754,6 +756,7 @@ it.effect(
         );
         const first = yield* definitions.graph("ship", 1);
         const second = yield* definitions.graph("ship", 2);
+        const third = yield* definitions.graph("ship", 3);
         assert.deepStrictEqual(
           [first.workflow, first.version, stepsOf(first)],
           ["ship", 1, ["pack"]],
@@ -761,6 +764,10 @@ it.effect(
         assert.deepStrictEqual(
           [second.workflow, second.version, stepsOf(second)],
           ["ship", 2, ["pack-and-label"]],
+        );
+        assert.deepStrictEqual(
+          [third.workflow, third.version, stepsOf(third)],
+          ["ship", 3, ["pack-and-label"]],
         );
       }).pipe(
         Effect.provide(runtime),

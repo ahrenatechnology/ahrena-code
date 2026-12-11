@@ -99,11 +99,12 @@ const origins = new WeakMap<object, { line?: number; source?: string }>();
 
 /** The line of the code that called the function this is called from, in the file at `file`. */
 const callerLine = (file: string): number | undefined => {
-  // Frames: this function, the wrapper, then the file's own call.
-  const frame = new Error().stack?.split("\n").at(3);
-  if (frame === undefined) return undefined;
+  // The innermost frame in the loaded file is the call that registered the workflow.
   const base = NodeURL.pathToFileURL(file).href;
-  if (!frame.includes(file) && !frame.includes(base)) return undefined;
+  const frame = new Error().stack
+    ?.split("\n")
+    .find((candidate) => candidate.includes(file) || candidate.includes(base));
+  if (frame === undefined) return undefined;
   const at = /:(\d+):\d+\)?$/.exec(frame.trim());
   return at === null ? undefined : Number(at[1]);
 };
