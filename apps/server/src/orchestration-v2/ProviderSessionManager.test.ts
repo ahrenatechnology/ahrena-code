@@ -23,6 +23,7 @@ import {
   ProviderInstanceId,
   type ProviderSessionId,
   ThreadId,
+  TurnItemId,
   ServerSettingsError,
   type ThreadToolOverrides,
   type McpServerProjectOverrides,
@@ -5534,7 +5535,72 @@ it.effect.each([
   { name: "current handoff", accepted: true },
   { name: "historical handoff", accepted: false, historical: true },
   { name: "accepted followup", accepted: true, interaction: "followup" },
-  { name: "observed status", accepted: true, interaction: "status" },
+  { name: "observed status", accepted: false, interaction: "status" },
+  {
+    name: "new work after coordination receipt",
+    accepted: false,
+    interaction: "status",
+    work: true,
+  },
+  {
+    name: "resolved coordination",
+    accepted: true,
+    interaction: "status",
+    resolution: "coordination",
+  },
+  { name: "unresolved blocked work", accepted: false, interaction: "status", pending: true },
+  {
+    name: "resolved blocker",
+    accepted: true,
+    interaction: "status",
+    pending: true,
+    resolution: "blocked",
+  },
+  {
+    name: "coordination cannot resolve blocked work",
+    accepted: false,
+    interaction: "status",
+    pending: true,
+    resolution: "coordination",
+  },
+  {
+    name: "restart requires fresh coordination",
+    accepted: false,
+    interaction: "status",
+    resolution: "coordination",
+    restart: true,
+  },
+  {
+    name: "restart requires fresh blocker",
+    accepted: false,
+    interaction: "status",
+    pending: true,
+    resolution: "blocked",
+    restart: true,
+  },
+  {
+    name: "specialist action after coordination",
+    accepted: false,
+    interaction: "status",
+    resolution: "coordination",
+    activity: true,
+  },
+  {
+    name: "coordination allows task control",
+    accepted: true,
+    interaction: "status",
+    resolution: "coordination",
+    activity: true,
+    toolName: "mcp__t3-code__task_status",
+  },
+  {
+    name: "coordination rejects domain tools",
+    accepted: false,
+    interaction: "status",
+    resolution: "coordination",
+    activity: true,
+    toolName: "mcp__slack__search",
+  },
   { name: "observed result", accepted: true, interaction: "result" },
   {
     name: "restart of completion wake",
@@ -5634,6 +5700,8 @@ it.effect.each([
                     autoSpecialistInteraction: {
                       taskId: NodeId.make("accepted-task"),
                       kind: interaction,
+                      ...("pending" in scenario ? { workPending: true as const } : {}),
+                      ...("resolution" in scenario ? { resolution: scenario.resolution } : {}),
                     },
                   }),
             },
@@ -5670,6 +5738,68 @@ it.effect.each([
             },
           ],
         });
+      if ("activity" in scenario) {
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "turn-item.updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                id: TurnItemId.make("unaccepted-work-action"),
+                threadId,
+                runId,
+                nodeId: null,
+                providerThreadId: providerThread.id,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 1,
+                status: "completed",
+                title: null,
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                ...("toolName" in scenario
+                  ? { type: "dynamic_tool" as const, toolName: scenario.toolName, input: {} }
+                  : { type: "file_change" as const, fileName: "billing.ts" }),
+              },
+            },
+          ],
+        });
+      }
+      if ("work" in scenario) {
+        for (const role of ["user", "assistant"] as const) {
+          yield* eventSink.write({
+            events: [
+              {
+                id: yield* idAllocator.allocate.event({ threadId }),
+                type: "message.updated",
+                threadId,
+                occurredAt: now,
+                payload: {
+                  id: role === "user" ? messageId : MessageId.make("unrelated-work-answer"),
+                  threadId,
+                  runId,
+                  nodeId: null,
+                  role,
+                  text:
+                    role === "user"
+                      ? "Implement a new billing module, unrelated to the active investigation."
+                      : "I implemented the new billing module myself and finished the request.",
+                  attachments: [],
+                  streaming: false,
+                  createdBy: role === "user" ? "user" : "agent",
+                  creationSource: "server",
+                  createdAt: now,
+                  updatedAt: now,
+                },
+              },
+            ],
+          });
+        }
+      }
       yield* runtime.resumeTurn!({
         appThread: yield* projections.getThread(threadId),
         threadId,

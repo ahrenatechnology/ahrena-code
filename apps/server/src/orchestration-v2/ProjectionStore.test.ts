@@ -3760,6 +3760,22 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.equal(updated?.status, "completed");
       assert.equal(updated?.explicitQueue, true);
       assert.deepEqual(updated?.autoSpecialistInteraction, interaction);
+      const blocked = {
+        taskId: interaction.taskId,
+        kind: "status" as const,
+        workPending: true as const,
+        resolution: "blocked" as const,
+      };
+      yield* store.apply({
+        id: EventId.make("receipt:blocked"),
+        type: "run.auto-interaction-recorded",
+        threadId,
+        occurredAt: now,
+        payload: { runId: run.id, interaction: blocked },
+      });
+      yield* update("stale-receipt", { ...run, autoSpecialistInteraction: interaction });
+      const retained = (yield* store.getThreadProjection(threadId)).runs[0];
+      assert.deepEqual(retained?.autoSpecialistInteraction, blocked);
     }),
   );
   it.effect("records restart-cancelled work without regressing a run that completed since", () =>

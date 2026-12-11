@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
+  EventId,
   DEFAULT_FRAMEWORK_AGENT,
   ATHENA_FRAMEWORK_AGENT,
   ContextTransferId,
@@ -1380,7 +1381,33 @@ describe("OrchestratorMcpService provider resolution", () => {
             isProviderInstanceEnabledForProject: () => Effect.succeed(true),
             dispatch: (command) =>
               Ref.update(dispatched, (commands) => [...commands, command]).pipe(
-                Effect.as({ sequence: 1, storedEvents: [] }),
+                Effect.as({
+                  sequence: 1,
+                  storedEvents:
+                    command.type === "auto.specialist.observe" && command.completeCoordination
+                      ? [
+                          {
+                            sequence: 1,
+                            commandId: command.commandId,
+                            event: {
+                              id: EventId.make("recorded-coordination"),
+                              type: "run.auto-interaction-recorded" as const,
+                              threadId: parentThreadId,
+                              occurredAt: DateTime.makeUnsafe("2026-12-11T00:00:00Z"),
+                              payload: {
+                                runId: parentRunId,
+                                interaction: {
+                                  taskId,
+                                  kind: "status" as const,
+                                  workPending: true as const,
+                                  resolution: "blocked" as const,
+                                },
+                              },
+                            },
+                          },
+                        ]
+                      : [],
+                }),
               ),
           }),
           providerRegistryLayer([
@@ -1417,6 +1444,17 @@ describe("OrchestratorMcpService provider resolution", () => {
             type: "auto.specialist.observe",
             runId: parentRunId,
             taskId,
+            workBlocked: true,
+          });
+          const resolved = yield* service.taskStatus(scope, taskId, true);
+          assert.deepEqual(resolved.coordinationOutcome, {
+            kind: "blocked",
+            workAccepted: false,
+            taskId,
+          });
+          assert.deepInclude((yield* Ref.get(dispatched))[1], {
+            type: "auto.specialist.observe",
+            completeCoordination: true,
           });
         }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
       }),

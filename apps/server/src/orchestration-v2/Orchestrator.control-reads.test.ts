@@ -3285,7 +3285,7 @@ it.effect(
     }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect.each(["followup", "status", "result"] as const)(
+it.effect.each(["followup", "status", "result", "coordination", "blocked", "stopped"] as const)(
   "Ahrena Auto records a durable $0 receipt without duplicating its specialist",
   (kind) =>
     Effect.gen(function* () {
@@ -3379,18 +3379,53 @@ it.effect.each(["followup", "status", "result"] as const)(
             occurredAt: now,
             payload: { ...task, status: "completed", result: "API checked", completedAt: now },
           });
+        if (kind === "blocked")
+          yield* orchestrator.dispatch({
+            type: "auto.specialist.observe",
+            commandId: CommandId.make("receipt:blocked"),
+            threadId,
+            runId: run.id,
+            taskId: task.id,
+            workBlocked: true,
+          });
+        if (kind === "stopped") {
+          yield* orchestrator.dispatch({
+            type: "thread.stop",
+            commandId: CommandId.make("receipt:stop"),
+            threadId,
+            stopDelegatedTasks: false,
+          });
+          assert.isTrue(
+            Exit.isFailure(
+              yield* Effect.exit(
+                orchestrator.dispatch({
+                  type: "auto.specialist.observe",
+                  commandId: CommandId.make("receipt:stopped-result"),
+                  threadId,
+                  runId: run.id,
+                  taskId: task.id,
+                  completeCoordination: true,
+                }),
+              ),
+            ),
+          );
+          return;
+        }
         yield* orchestrator.dispatch({
           type: "auto.specialist.observe",
           commandId: CommandId.make("receipt:observe"),
           threadId,
           runId: run.id,
           taskId: task.id,
+          ...(kind === "coordination" || kind === "blocked" ? { completeCoordination: true } : {}),
         });
       }
       const saved = yield* projections.getThreadRecords(threadId, ["runs", "subagents"]);
       assert.deepEqual(saved.runs.find((item) => item.id === run.id)?.autoSpecialistInteraction, {
         taskId: task.id,
-        kind,
+        kind: kind === "coordination" || kind === "blocked" ? "status" : kind,
+        ...(kind === "coordination" ? { resolution: "coordination" } : {}),
+        ...(kind === "blocked" ? { resolution: "blocked", workPending: true } : {}),
       });
       assert.lengthOf(saved.subagents, 1);
       assert.deepEqual(saved.thread.autoState?.activeAgent, ATHENA_FRAMEWORK_AGENT);
