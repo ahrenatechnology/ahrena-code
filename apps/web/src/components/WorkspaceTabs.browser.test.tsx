@@ -72,7 +72,7 @@ it("switches and closes tabs without deleting drafts or starting tasks, includin
     "Preserve this unsent draft",
   );
   await userEvent.click(
-    page.getByRole("button", { name: "Close Thread workspace-first", exact: true }),
+    page.getByRole("button", { name: "Close workspace tab: Thread workspace-first", exact: true }),
   );
   await expect
     .element(page.getByRole("tab", { name: /Thread workspace-first/ }))
@@ -99,6 +99,8 @@ it("switches and closes tabs without deleting drafts or starting tasks, includin
   await userEvent.click(page.getByRole("button", { name: "New workspace tab" }));
   await userEvent.click(page.getByRole("menuitem", { name: "Files", exact: true }));
   await expect.element(page.getByRole("tab", { name: /^Files/ })).toBeVisible();
+  // Central navigation must retain the original panel tabs and their context/close controls.
+  await expect.element(page.getByRole("button", { name: "Files", exact: true })).toBeVisible();
   const surfaceSearch = router.state.location.search.workspaceSurface;
   expect(surfaceSearch).toBeTruthy();
   await userEvent.click(page.getByRole("tab", { name: /Thread workspace-first/ }));

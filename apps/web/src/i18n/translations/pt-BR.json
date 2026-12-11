@@ -8475,6 +8475,8 @@
   "a959d634705a5dc5": "Novo chat",
   "d73ecea951a462df": "Este painel não está mais disponível",
   "0a2bac2bff4b4966": "Abas da área de trabalho",
+  "21ba00f1666f1076": ["Fechar aba da área de trabalho: ", ["title"]],
+  "c96678bc79062621": "Fechar aba da área de trabalho (mantém chats e sessões do navegador)",
   "259e9ef66717a63a": "Nova aba da área de trabalho",
   "96dd1ce2f867a8aa": "Ações das abas da área de trabalho",
   "969c6dfdfacd5f51": "Precisa de atenção",

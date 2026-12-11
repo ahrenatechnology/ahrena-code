@@ -14,6 +14,7 @@ import {
   ArrowRightIcon,
   ChevronDownIcon,
   GlobeIcon,
+  Files,
   MessageSquareIcon,
   PlusIcon,
   XIcon,
@@ -42,6 +43,8 @@ import {
   workspaceTargetKey,
   type WorkspaceTab,
 } from "~/workspaceTabsStore";
+import { useTheme } from "~/hooks/useTheme";
+import { PierreEntryIcon } from "./chat/PierreEntryIcon";
 import { Button } from "./ui/button";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from "./ui/menu";
 import { addBrowserSurface } from "./preview/addBrowserSurface";
@@ -362,7 +365,8 @@ export function WorkspaceTabs({
             <Button
               variant="ghost"
               size="icon-xs"
-              aria-label={gt`Close ${{ title: tab.title }}`}
+              aria-label={gt`Close workspace tab: ${{ title: tab.title }}`}
+              title={gt`Close workspace tab (keeps chats and browser sessions)`}
               onClick={() => void close(tab)}
             >
               <XIcon />
@@ -449,11 +453,28 @@ function WorkspaceTabLabel({ tab }: { tab: WorkspaceTab }) {
   const environment = useEnvironmentPresentation(
     tab.target.kind === "server" ? tab.target.threadRef.environmentId : null,
   );
+  const { resolvedTheme } = useTheme();
+  const surface = useRightPanelStore((state) =>
+    tab.target.kind === "server"
+      ? selectThreadRightPanelState(state.byThreadKey, tab.target.threadRef)?.surfaces.find(
+          (surface) => surface.id === tab.surfaceId,
+        )
+      : undefined,
+  );
   const attention = shell?.hasPendingApprovals || shell?.hasPendingUserInput;
   const running = shell ? threadRuntimeIsActive(shell.runtime) : false;
   return (
     <>
-      {tab.surfaceId ? (
+      {surface?.kind === "file" ? (
+        <PierreEntryIcon
+          pathValue={surface.relativePath}
+          kind="file"
+          theme={resolvedTheme}
+          className="size-3"
+        />
+      ) : surface?.kind === "files" || tab.surfaceId === "files" ? (
+        <Files className="size-3 shrink-0" />
+      ) : tab.surfaceId ? (
         <GlobeIcon className="size-3 shrink-0" />
       ) : (
         <MessageSquareIcon className="size-3 shrink-0" />
