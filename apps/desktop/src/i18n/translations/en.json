@@ -1,6 +1,7 @@
 {
   "6f9d1de3bee6dba8": "Ahrena Code failed to start",
   "7a3c2e3101b48d69": "This Ahrena Code home is unavailable",
+  "b6b731cacf6565cc": "Ahrena Code is an unofficial fork of T3 Code, originally developed by T3 Tools, Inc. and its contributors. Not affiliated with or endorsed by T3 Tools, Inc.",
   "0d4569fb5cff90e0": "Checking for a newer version…",
   "be924a534cb8ecc5": ["Version ", ["version"], " is available. It can contain a fix."],
   "72dea87608e4858d": ["Update to ", ["version"]],
@@ -39,25 +40,25 @@
   "a7cd80781293a798": "Ahrena Code will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "1d2cdba7f33a334f": "WSL backend couldn't start",
   "e75e1b7dc0ea739a": "Falling back to the Windows backend so Ahrena Code can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
-  "ad9099aa5c38b505": "Another Ahrena Code server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's Ahrena Code home to each command. Then reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server.",
-  "2323c52ae11f4b0d": [
+  "a2c19cf35075639e": "Another Ahrena Code server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `ahrena update`. If the older launcher cannot update, run `ahrena service uninstall` and optionally reinstall with `ahrena service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's Ahrena Code home to each command. Then reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server.",
+  "d63a24f408f9a9ef": [
     "The Ahrena Code background service is using this Ahrena Code home (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this Ahrena Code home, and reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Stop it with `ahrena service uninstall`, passing `--base-dir` with this Ahrena Code home, and reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
-  "0d9319fce899d1c6": [
+  "9abfbc47a4d254a6": [
     "The Ahrena Code background service is using this Ahrena Code home (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this Ahrena Code home, and reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Stop it with `ahrena service uninstall`, passing `--base-dir` with this Ahrena Code home, and reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
-  "383e1001f38031d0": [
-    "Another Ahrena Code server (for example `t3 serve`, or one started over SSH) is using this Ahrena Code home (PID ",
+  "d0fbc4e64a597ec2": [
+    "Another Ahrena Code server (for example `ahrena serve`, or one started over SSH) is using this Ahrena Code home (PID ",
     ["pid"],
     ", port ",
     ["port"],
@@ -65,8 +66,8 @@
     ["version"],
     "). If a Ahrena Code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
-  "9f9888b80dd89fdc": [
-    "Another Ahrena Code server (for example `t3 serve`, or one started over SSH) is using this Ahrena Code home (PID ",
+  "835f4f55c3c2bc56": [
+    "Another Ahrena Code server (for example `ahrena serve`, or one started over SSH) is using this Ahrena Code home (PID ",
     ["pid"],
     ", port ",
     ["port"],

@@ -2,7 +2,7 @@ import ActivityKit
 import Foundation
 import SwiftUI
 
-/// Matches the relay APNs `content-state: { name, props }` schema used by T3 Connect.
+/// Matches the relay APNs `content-state: { name, props }` schema used by Ahrena Connect.
 public struct LiveActivityAttributes: ActivityAttributes {
   public var url: String?
 
@@ -27,7 +27,7 @@ enum WidgetAppGroup {
   static var urlScheme: String {
     (Bundle.main.object(forInfoDictionaryKey: "APP_URL_SCHEME") as? String)?
       .trimmingCharacters(in: .whitespacesAndNewlines)
-      .nilIfEmpty ?? "t3nitro"
+      .nilIfEmpty ?? "ahrenanitro"
   }
 
   static func readJSON<T: Decodable>(_ type: T.Type, forKind kind: String) -> T? {
@@ -236,12 +236,12 @@ extension Color {
   }
 }
 
-struct T3MarkLogo: View {
+struct AhrenaMarkLogo: View {
   let height: CGFloat
   let color: Color
 
   var body: some View {
-    Image("T3Mark")
+    Image("AhrenaMark")
       .renderingMode(.template)
       .resizable()
       .aspectRatio(contentMode: .fit)

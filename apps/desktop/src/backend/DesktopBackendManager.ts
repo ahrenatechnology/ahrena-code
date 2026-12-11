@@ -1,3 +1,4 @@
+import { withBrandEnvironmentAliases } from "@t3tools/shared/brandEnvironment";
 import * as Brand from "effect/Brand";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -516,7 +517,7 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
   }
   const command = ChildProcess.make(options.executablePath, options.args, {
     cwd: options.cwd,
-    env: options.env,
+    env: withBrandEnvironmentAliases(options.env),
     extendEnv: options.extendEnv,
     stdin: options.bootstrapDelivery === "stdin" ? bootstrapStream : "ignore",
     stdout: options.captureOutput ? "pipe" : "inherit",

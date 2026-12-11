@@ -82,7 +82,7 @@ export async function frameworkInstructions(
 ): Promise<string | undefined> {
   if (selection === undefined) return undefined;
   if (selection === null)
-    return "## Current agent selection: T3 compatibility\nThe user selected the original T3 behavior. Previous Ahrena role selections no longer apply. Follow the original runtime instructions and the user's task, preserving conversation and files. Do not retain an earlier coordinator or implementer role solely from conversation history. Account, model and permissions are unchanged.";
+    return "## Current agent selection: Ahrena compatibility\nThe user selected the standard Ahrena behavior. Previous Ahrena role selections no longer apply. Follow the original runtime instructions and the user's task, preserving conversation and files. Do not retain an earlier coordinator or implementer role solely from conversation history. Account, model and permissions are unchanged.";
   const agent = FRAMEWORK_AGENTS.find((candidate) => candidate.id === selection.id);
   if ((!agent && selection.id !== AHRENA_AUTO_ID) || selection.revision !== FRAMEWORK_REVISION)
     throw new Error("Unsupported framework agent revision");
@@ -106,7 +106,7 @@ export async function frameworkInstructions(
   return `## Active Ahrena role: ${agent.name} (${agent.role})
 This is the user's CURRENT role selection for this chat, revision ${FRAMEWORK_REVISION}. It replaces previous role selections, not the user's task, conversation, repository instructions or runtime permissions. Act as this role in the main session. Never silently switch account, model or role. The model hint in the source is not authorization to change the selected model.
 Canonical framework source is installed read-only at ${root}. Load referenced skills, commands and documentation on demand from that snapshot. Do not install plugins globally, edit personal profiles, run installation hooks or load the whole framework into context.
-This binding uses the existing runtime tools. For a Skill or namespaced agent reference: use the native tool only if that exact skill/type is available; otherwise read its canonical SKILL.md or agents/*.md under this snapshot. For a delegated role, pass its canonical instructions and source paths through the existing T3 delegation tools after checking capabilities. Do not invent an unavailable native agent type. Never broaden runtime tool permissions based on an agent's frontmatter.
+This binding uses the existing runtime tools. For a Skill or namespaced agent reference: use the native tool only if that exact skill/type is available; otherwise read its canonical SKILL.md or agents/*.md under this snapshot. For a delegated role, pass its canonical instructions and source paths through the existing Ahrena delegation tools after checking capabilities. Do not invent an unavailable native agent type. Never broaden runtime tool permissions based on an agent's frontmatter.
 Plugin paths (relative to ${root}):
 ${FRAMEWORK_AGENTS.map((item) => `${item.id}: ${item.source}`).join("\n")}
 

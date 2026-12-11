@@ -27,11 +27,11 @@ export const layer = Layer.effectDiscard(
       Effect.retry({ schedule: Schedule.exponential("2 seconds"), times: 3 }),
       Effect.tap((pending) =>
         pending
-          ? Effect.logInfo("Ahrena Code Connect is delivering held webhook requests")
+          ? Effect.logInfo("Ahrena Connect is delivering held webhook requests")
           : Effect.void,
       ),
       Effect.catchCause((cause) =>
-        Effect.logWarning("Could not ask Ahrena Code Connect to deliver held webhook requests", {
+        Effect.logWarning("Could not ask Ahrena Connect to deliver held webhook requests", {
           cause,
         }),
       ),

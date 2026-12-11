@@ -87,14 +87,14 @@ export function classifyReachability(
     fix: string,
     hint: string | null = null,
   ): Unreachable => ({ status: "unreachable", checkedAt, cause, reason, hint, fix });
-  const restart = "Restart Ahrena Code. If it stays, run `t3 connect` again.";
+  const restart = "Restart Ahrena Code. If it stays, run `ahrena connect` again.";
 
   if (!facts.managedTunnelConfigured) {
-    // A running server reads the link `t3 connect` stores only at startup.
+    // A running server reads the link `ahrena connect` stores only at startup.
     return fail(
       "not_linked",
-      "The server has not set up a Ahrena Code Connect tunnel.",
-      "Run `t3 connect`, then restart Ahrena Code so it applies the link.",
+      "The server has not set up a Ahrena Connect tunnel.",
+      "Run `ahrena connect`, then restart Ahrena Code so it applies the link.",
     );
   }
   if (connector === null) {
@@ -157,15 +157,15 @@ export function classifyReachability(
   if (status === 530 && cloudflareError === "1016") {
     return fail(
       "dns_failed",
-      "The Ahrena Code Connect address no longer points to this machine's tunnel (Cloudflare error 1016). Ahrena Code Connect may have removed this environment.",
-      "Link this environment again. Turn Ahrena Code Connect off and on in Settings > Sharing & access, or run `t3 connect link` and then restart Ahrena Code.",
+      "The Ahrena Connect address no longer points to this machine's tunnel (Cloudflare error 1016). Ahrena Connect may have removed this environment.",
+      "Link this environment again. Turn Ahrena Connect off and on in Settings > Sharing & access, or run `ahrena connect link` and then restart Ahrena Code.",
     );
   }
   if (status !== null) {
     const code = cloudflareError === undefined ? "" : ` (Cloudflare error ${cloudflareError})`;
     return fail(
       "unexpected_response",
-      `The Ahrena Code Connect address answered with HTTP ${status}${code}.`,
+      `The Ahrena Connect address answered with HTTP ${status}${code}.`,
       restart,
     );
   }
@@ -175,7 +175,7 @@ export function classifyReachability(
     if (endpoint.existsPublicly === true) {
       return fail(
         "dns_failed",
-        "The Ahrena Code Connect address resolves in public DNS, but this network's DNS still has an old cached answer that it does not exist.",
+        "The Ahrena Connect address resolves in public DNS, but this network's DNS still has an old cached answer that it does not exist.",
         "Wait. The cached answer usually clears within about 30 minutes.",
         exitNodeHint(exitNode),
       );
@@ -183,20 +183,20 @@ export function classifyReachability(
     if (endpoint.existsPublicly === false) {
       return fail(
         "dns_failed",
-        "The Ahrena Code Connect address is missing from public DNS. The relay did not publish it.",
+        "The Ahrena Connect address is missing from public DNS. The relay did not publish it.",
         restart,
       );
     }
     return fail(
       "dns_failed",
-      "The Ahrena Code Connect address does not resolve from this machine.",
+      "The Ahrena Connect address does not resolve from this machine.",
       "Check the DNS settings on this machine or its VPN.",
       exitNodeHint(exitNode),
     );
   }
   return fail(
     "timeout",
-    "The Ahrena Code Connect address did not answer from this machine.",
+    "The Ahrena Connect address did not answer from this machine.",
     "Check the network, VPN, or proxy on this machine.",
     exitNodeHint(exitNode),
   );
@@ -205,7 +205,7 @@ export function classifyReachability(
 /** The loud diagnosis the CLI prints and the server logs. */
 export function formatReachabilityFailure(result: Unreachable): string {
   return [
-    "✕ Ahrena Code Connect is NOT reachable from other devices",
+    "✕ Ahrena Connect is NOT reachable from other devices",
     `  ${result.reason}`,
     ...(result.hint ? [`  ${result.hint}`] : []),
     `  Fix: ${result.fix}`,
@@ -253,7 +253,7 @@ export class ConnectReachability extends Context.Service<
     readonly check: Effect.Effect<EnvironmentConnectReachability>;
     readonly latest: Effect.Effect<Option.Option<EnvironmentConnectReachability>>;
   }
->()("t3/cloud/ConnectReachability") {}
+>()("ahrena-code/cloud/ConnectReachability") {}
 
 const make = Effect.gen(function* () {
   const runtime = yield* ManagedEndpointRuntime.CloudManagedEndpointRuntime;
@@ -480,7 +480,7 @@ const make = Effect.gen(function* () {
     if (result.status === "reachable") {
       yield* Ref.update(lastHealthyOrder, (healthy) => Math.max(healthy, order));
     }
-    // Without Ahrena Code Connect nothing measures reachability, so a running server counts. A machine
+    // Without Ahrena Connect nothing measures reachability, so a running server counts. A machine
     // that sleeps runs no check, and that leaves the gap.
     if (result.status === "reachable" || result.cause === "not_linked") {
       yield* saveUptime(secrets);
@@ -521,7 +521,7 @@ const make = Effect.gen(function* () {
       );
     } else {
       yield* Effect.logInfo(
-        `Ahrena Code Connect is reachable from other devices. ${formatConnectReachable(result)}`,
+        `Ahrena Connect is reachable from other devices. ${formatConnectReachable(result)}`,
       );
     }
     return result;

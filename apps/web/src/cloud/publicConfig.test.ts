@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { hasCloudPublicConfig } from "./publicConfig.ts";
+import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./publicConfig.ts";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -8,6 +8,15 @@ afterEach(() => {
 });
 
 describe("hasCloudPublicConfig", () => {
+  beforeEach(() => vi.stubEnv("VITE_AHRENA_CODE_RELAY_URL", undefined));
+
+  it("prefers the canonical relay configuration over the legacy input", () => {
+    vi.stubEnv("VITE_AHRENA_CODE_RELAY_URL", "https://canonical.example.test");
+    vi.stubEnv("VITE_T3CODE_RELAY_URL", "https://legacy.example.test");
+    expect(resolveCloudPublicConfig().relayUrl).toBe("https://canonical.example.test");
+    vi.stubEnv("VITE_AHRENA_CODE_RELAY_URL", "http://insecure.example.test");
+    expect(resolveCloudPublicConfig().relayUrl).toBeNull();
+  });
   it("rejects an insecure relay URL", () => {
     vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "pk_test_example");
     vi.stubEnv("VITE_CLERK_JWT_TEMPLATE", "t3-relay");

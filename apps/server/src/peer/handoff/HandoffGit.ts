@@ -1,4 +1,5 @@
 import {
+  AHRENA_PROJECT_FILE_NAME,
   T3_PROJECT_FILE_NAME,
   VcsProcessTimeoutError,
   type WorktreeSubmodules,
@@ -169,7 +170,7 @@ export class HandoffGit extends Context.Service<
       HandoffGitError
     >;
   }
->()("t3/peer/handoff/HandoffGit") {}
+>()("ahrena-code/peer/handoff/HandoffGit") {}
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "Ahrena Code",
@@ -1184,9 +1185,16 @@ const make = Effect.gen(function* () {
         savedSetting != null
           ? null
           : // Read repoRoot's own HEAD so incoming bundle content cannot override destination policy.
-            yield* git(repoRoot, ["show", `HEAD:${T3_PROJECT_FILE_NAME}`], {
+            yield* git(repoRoot, ["show", `HEAD:${AHRENA_PROJECT_FILE_NAME}`], {
               allowNonZeroExit: true,
             }).pipe(
+              Effect.filterOrElse(
+                (result) => result.exitCode === 0,
+                () =>
+                  git(repoRoot, ["show", `HEAD:${T3_PROJECT_FILE_NAME}`], {
+                    allowNonZeroExit: true,
+                  }),
+              ),
               Effect.map((result) =>
                 result.exitCode === 0 && !result.stdoutTruncated
                   ? parseT3ProjectFile(result.stdout)

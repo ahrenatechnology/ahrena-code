@@ -15,6 +15,23 @@ afterEach(() => {
 });
 
 describe("loadRepoEnv", () => {
+  it("prefers canonical public config and emits aliases for existing build consumers", () => {
+    const repoRoot = makeTemporaryDirectory();
+    expect(
+      loadRepoEnv({
+        repoRoot,
+        baseEnv: {
+          AHRENA_CODE_RELAY_URL: "https://canonical.example.test",
+          T3CODE_RELAY_URL: "https://legacy.example.test",
+        },
+      }),
+    ).toMatchObject({
+      AHRENA_CODE_RELAY_URL: "https://canonical.example.test",
+      T3CODE_RELAY_URL: "https://canonical.example.test",
+      VITE_AHRENA_CODE_RELAY_URL: "https://canonical.example.test",
+      VITE_T3CODE_RELAY_URL: "https://canonical.example.test",
+    });
+  });
   it("applies process, root local, and root precedence in that order", () => {
     const repoRoot = makeTemporaryDirectory();
     NodeFS.writeFileSync(

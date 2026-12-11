@@ -366,7 +366,7 @@ const layerRelayClient = Layer.unwrap(
     const policy = yield* ManagedPolicy.ManagedPolicy;
     const layerCloudflared = RelayClient.layerCloudflared({ baseDir: config.baseDir });
     if (ManagedLimits.allowsConnect(policy)) return layerCloudflared;
-    // The connector only carries Ahrena Code Connect, so a policy without Connect never installs one.
+    // The connector only carries Ahrena Connect, so a policy without Connect never installs one.
     const refused = Effect.fn("RelayClient.installRefusedByPolicy")(function* () {
       return yield* new RelayClient.RelayClientInstallError({
         reason: "managed_by_policy",
@@ -990,7 +990,7 @@ const layerMakeRoutes = Layer.mergeAll(
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(PeerLinkRequests.layer),
   // Moving a thread to a linked environment, from Settings, menus and agents,
-  // and applying one moved here (t3_thread_import).
+  // and applying one moved here (ahrena_thread_import).
   Layer.provide(
     Layer.merge(
       ThreadHandoff.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
@@ -1171,18 +1171,15 @@ const layerMakeServer = Layer.unwrap(
               runManagedTunnelRecovery(config).pipe(
                 Effect.tap((recovered) =>
                   recovered
-                    ? Effect.logInfo("Ahrena Code Connect managed tunnel recovered")
+                    ? Effect.logInfo("Ahrena Connect managed tunnel recovered")
                     : Effect.void,
                 ),
                 Effect.catchCause((cause) =>
                   Cause.hasInterrupts(cause)
                     ? Effect.interrupt
-                    : Effect.logWarning(
-                        "Failed to recover the Ahrena Code Connect managed tunnel",
-                        {
-                          cause,
-                        },
-                      ),
+                    : Effect.logWarning("Failed to recover the Ahrena Connect managed tunnel", {
+                        cause,
+                      }),
                 ),
               );
             yield* endpointRuntime.recoveryRequests.pipe(
@@ -1214,7 +1211,7 @@ const layerMakeServer = Layer.unwrap(
             const wantsCliLink = hasCloudPublicConfig
               ? yield* CloudCliState.readCliDesiredCloudLink.pipe(
                   Effect.catch((cause) =>
-                    Effect.logWarning("Failed to read the desired Ahrena Code Connect link", {
+                    Effect.logWarning("Failed to read the desired Ahrena Connect link", {
                       cause,
                     }).pipe(Effect.as(false)),
                   ),
@@ -1224,7 +1221,7 @@ const layerMakeServer = Layer.unwrap(
             const desiredCliLinkMode = wantsCliLink
               ? yield* CloudCliState.readCliDesiredLinkMode.pipe(
                   Effect.catch((cause) =>
-                    Effect.logWarning("Failed to read the desired Ahrena Code Connect link mode", {
+                    Effect.logWarning("Failed to read the desired Ahrena Connect link mode", {
                       cause,
                     }).pipe(Effect.as("managed" as const)),
                   ),
@@ -1234,7 +1231,7 @@ const layerMakeServer = Layer.unwrap(
               .startManagedTunnelIfOriginConfirmed(localOrigin)
               .pipe(
                 Effect.catch((cause) =>
-                  Effect.logWarning("Failed to start the confirmed Ahrena Code Connect tunnel", {
+                  Effect.logWarning("Failed to start the confirmed Ahrena Connect tunnel", {
                     cause,
                   }).pipe(Effect.as(false)),
                 ),
@@ -1255,18 +1252,15 @@ const layerMakeServer = Layer.unwrap(
             ).pipe(
               Effect.tap((result) =>
                 result.status === "ready"
-                  ? Effect.logInfo("Ahrena Code Connect managed tunnel recovery registered")
+                  ? Effect.logInfo("Ahrena Connect managed tunnel recovery registered")
                   : Effect.void,
               ),
               Effect.catchCause((cause) =>
                 Cause.hasInterrupts(cause)
                   ? Effect.interrupt
-                  : Effect.logWarning(
-                      "Failed to register Ahrena Code Connect managed tunnel recovery",
-                      {
-                        cause,
-                      },
-                    ).pipe(Effect.as({ status: "unavailable" as const })),
+                  : Effect.logWarning("Failed to register Ahrena Connect managed tunnel recovery", {
+                      cause,
+                    }).pipe(Effect.as({ status: "unavailable" as const })),
               ),
             );
             const registerAfterLink = registerManagedTunnel.pipe(
@@ -1289,7 +1283,7 @@ const layerMakeServer = Layer.unwrap(
                     Effect.tapError(() => registerAfterLink),
                     Effect.tap((linked) =>
                       linked
-                        ? Effect.logInfo("Ahrena Code Connect host request linked").pipe(
+                        ? Effect.logInfo("Ahrena Connect host request linked").pipe(
                             Effect.andThen(registerAfterLink),
                           )
                         : Effect.void,
@@ -1323,18 +1317,18 @@ const layerMakeServer = Layer.unwrap(
                   (reconcile) =>
                     retryDesiredLinkReconcile(reconcile, CloudLink.shouldRetryCloudLink, (cause) =>
                       Effect.logWarning(
-                        "Ahrena Code Connect relay is still unavailable; retrying the desired link in the background",
+                        "Ahrena Connect relay is still unavailable; retrying the desired link in the background",
                         { cause },
                       ),
                     ),
                   Effect.tap((mode) =>
                     mode === null
                       ? Effect.void
-                      : Effect.logInfo("Ahrena Code Connect desired link reconciled on startup"),
+                      : Effect.logInfo("Ahrena Connect desired link reconciled on startup"),
                   ),
                   Effect.catch((cause) =>
                     Effect.logWarning(
-                      "Failed to reconcile Ahrena Code Connect desired link on startup",
+                      "Failed to reconcile Ahrena Connect desired link on startup",
                       {
                         cause,
                       },

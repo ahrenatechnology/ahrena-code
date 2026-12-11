@@ -11,7 +11,10 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
     return;
   }
   // Generating the cache runs the bundle, and a PR preview's bundle must never run next to signing secrets.
-  if (process.env.T3CODE_DESKTOP_UNTRUSTED_BUNDLE === "true") {
+  if (
+    (process.env.AHRENA_CODE_DESKTOP_UNTRUSTED_BUNDLE ??
+      process.env.T3CODE_DESKTOP_UNTRUSTED_BUNDLE) === "true"
+  ) {
     console.log("[server-compile-cache] Skipping untrusted bundle");
     return;
   }

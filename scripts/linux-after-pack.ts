@@ -20,6 +20,7 @@ interface AfterPackContext {
 // Electron's Linux zips can ship world-writable files (44.10.0 has 0777 binaries), and
 // electron-builder copies zip modes verbatim into the .deb and AppImage.
 export default async function afterPack(context: AfterPackContext): Promise<void> {
+  await createLegacyExecutableAlias(context.appOutDir);
   await prepareServerCompileCache(context);
   await removeSharedWriteAccess(context.appOutDir);
   const { minimum } = await scanGlibcNeeds(context.appOutDir);
@@ -45,5 +46,23 @@ export async function removeSharedWriteAccess(path: string): Promise<void> {
   if (!stats.isDirectory()) return;
   for (const entry of await NodeFSP.readdir(path)) {
     await removeSharedWriteAccess(NodePath.join(path, entry));
+  }
+}
+
+// Old desktop launchers may still resolve this basename inside an updated bundle.
+// Never replace an existing file: a conflicting artifact must fail packaging.
+export async function createLegacyExecutableAlias(appOutDir: string): Promise<void> {
+  await NodeFSP.access(NodePath.join(appOutDir, "ahrena-code"));
+  const aliasPath = NodePath.join(appOutDir, "t3code");
+  try {
+    await NodeFSP.symlink("ahrena-code", aliasPath);
+  } catch (error) {
+    if (
+      (error as NodeJS.ErrnoException).code === "EEXIST" &&
+      (await NodeFSP.lstat(aliasPath)).isSymbolicLink() &&
+      (await NodeFSP.readlink(aliasPath)) === "ahrena-code"
+    )
+      return;
+    throw error;
   }
 }

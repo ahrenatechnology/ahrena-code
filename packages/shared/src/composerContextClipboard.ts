@@ -1,11 +1,12 @@
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
+  AHRENA_COMPOSER_CONTEXT_CLIPBOARD_MIME,
   ComposerContextClipboardFragment,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-export { COMPOSER_CONTEXT_CLIPBOARD_MIME };
+export { COMPOSER_CONTEXT_CLIPBOARD_MIME, AHRENA_COMPOSER_CONTEXT_CLIPBOARD_MIME };
 
 const MAX_FRAGMENT_CHARS = 16_000_000;
 const decodeFragment = Schema.decodeUnknownOption(ComposerContextClipboardFragment);
@@ -36,7 +37,7 @@ export function decodeComposerContextClipboardHtml(
   // Percent encoding can expand each UTF-16 code unit to nine characters.
   if (!html || html.length > MAX_FRAGMENT_CHARS * 9 + HTML_WRAPPER_SLACK_CHARS) return null;
   // `encodeURIComponent` leaves `'` as is, so each quote style must end only at its own quote.
-  const match = /data-t3-context-fragment=(?:"([^"]+)"|'([^']+)')/.exec(html);
+  const match = /data-(?:ahrena|t3)-context-fragment=(?:"([^"]+)"|'([^']+)')/.exec(html);
   const encoded = match?.[1] ?? match?.[2];
   if (!encoded) return null;
   try {

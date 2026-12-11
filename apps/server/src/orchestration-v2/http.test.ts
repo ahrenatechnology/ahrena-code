@@ -12,6 +12,7 @@ import {
   MessageId,
   NodeId,
   ORCHESTRATION_PROTOCOL_HEADER,
+  AHRENA_ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
   OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
@@ -224,11 +225,16 @@ it.effect("exports full history with size, scope, and missing-thread checks", ()
   Effect.gen(function* () {
     let allowed = true;
     const { services, eventSink, handler } = yield* serveOrchestrationHttp(() => allowed);
-    const read = (threadId: ThreadId) =>
+    const read = (
+      threadId: ThreadId,
+      headers: Record<string, string> = {
+        [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+      },
+    ) =>
       Effect.promise(() =>
         handler(
           new Request(`http://localhost/api/orchestration/threads/${threadId}/transcript`, {
-            headers: { [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT },
+            headers,
           }),
         ),
       );
@@ -245,6 +251,24 @@ it.effect("exports full history with size, scope, and missing-thread checks", ()
         Effect.flip,
       );
 
+    expect(
+      (yield* read(thread.id, {
+        [AHRENA_ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+      })).status,
+    ).toBe(200);
+    expect((yield* read(thread.id, {})).status).toBe(400);
+    expect(
+      (yield* read(thread.id, {
+        [AHRENA_ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+        [ORCHESTRATION_PROTOCOL_HEADER]: "invalid",
+      })).status,
+    ).toBe(400);
+    expect(
+      (yield* read(thread.id, {
+        [AHRENA_ORCHESTRATION_PROTOCOL_HEADER]: "invalid",
+        [ORCHESTRATION_PROTOCOL_HEADER]: ORCHESTRATION_PROTOCOL_VERSION_TEXT,
+      })).status,
+    ).toBe(200);
     const emptyResponse = yield* read(thread.id);
     expect(emptyResponse.status).toBe(200);
     expect(

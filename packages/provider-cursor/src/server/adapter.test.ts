@@ -961,10 +961,10 @@ describe("CursorAdapterV2", () => {
                   // Like the SDK, team policy covers the agent's own servers as well as the turn's,
                   // and wraps its InlineMcpServersBlockedError in an UnknownAgentError.
                   const servers = [openInput.options.mcpServers, input.options?.mcpServers];
-                  if (teamBlocksT3 && servers.some((set) => set?.["t3-code"])) {
+                  if (teamBlocksT3 && servers.some((set) => set?.["ahrena-code"])) {
                     const blocked = Object.assign(new Error("Blocked by team policy"), {
                       name: "InlineMcpServersBlockedError",
-                      servers: [{ name: "t3-code", reason: "teamPolicy" }],
+                      servers: [{ name: "ahrena-code", reason: "teamPolicy" }],
                     });
                     return Effect.fail(
                       new CursorAgentSdk.CursorAgentSdkRunnerError({
@@ -1102,8 +1102,8 @@ describe("CursorAdapterV2", () => {
         ).length;
         const sent = sentMessages.at(-1)!;
         return {
-          orchestration: sent.includes("## T3 Code orchestration"),
-          devices: sent.includes("## T3 Code devices"),
+          orchestration: sent.includes("## Ahrena Code orchestration"),
+          devices: sent.includes("## Ahrena Code devices"),
           runtime: sent.includes("<runtime_info>"),
         };
       });
@@ -1241,7 +1241,7 @@ describe("CursorAdapterV2", () => {
         "the fresh agent after a rollback has been told nothing",
       );
 
-      // A team MCP policy blocks T3's server. A retry that fails for another reason leaves the
+      // A team MCP policy blocks Ahrena's server. A retry that fails for another reason leaves the
       // block to be found, and told, on the next turn.
       teamBlocksT3 = true;
       outage = true;
@@ -1249,10 +1249,10 @@ describe("CursorAdapterV2", () => {
       assert.deepEqual(
         yield* send(false, false),
         told(false, false, true),
-        "a turn without T3's server leaves out its instructions",
+        "a turn without Ahrena's server leaves out its instructions",
       );
       assert.isUndefined(sentServers.at(-1));
-      assert.property(sentServers.at(-2), "t3-code");
+      assert.property(sentServers.at(-2), "ahrena-code");
       assert.equal(notices, 1);
       assert.deepEqual(yield* send(), told(false, false, false));
       assert.isUndefined(sentServers.at(-1));
@@ -2878,7 +2878,7 @@ describe("CursorAdapterV2", () => {
     };
 
     assert.deepEqual(cursorMcpServers(mcpSession), {
-      "t3-code": {
+      "ahrena-code": {
         type: "http",
         url: "http://127.0.0.1:43123/mcp",
         headers: {
@@ -2997,7 +2997,7 @@ describe("CursorAdapterV2", () => {
             "argument-only": { "command": "node", "args": ["server.mjs", "--workspace", "\${workspaceFolder}"] },
             "env-only": { "command": "node", "args": ["server.mjs"], "env": { "PROJECT_ROOT": "\${workspaceFolder}" } },
             "cwd-only": { "command": "node", "args": ["server.mjs"], "cwd": "\${workspaceFolder}" },
-            "unset-env": { "command": "node", "env": { "CONFIG": "\${env:T3_MCP_UNSET}" } },
+            "unset-env": { "command": "node", "env": { "CONFIG": "\${env:AHRENA_MCP_UNSET}" } },
             "wrapped": { "command": "proto", "args": ["run", "node", "--", "\${workspaceFolder}/server.mjs"] },
             "label": { "command": "node", "args": ["server.mjs", "--label", "\${workspaceFolder}/client"] },
             "env-file": { "command": "node", "args": ["\${workspaceFolder}/server.mjs"], "envFile": ".env.mcp" },

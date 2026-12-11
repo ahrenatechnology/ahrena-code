@@ -135,7 +135,7 @@
   "e5d6452f7cc33d19": "Save image",
   "206e7ded56e57bd0": "Saved to Photos",
   "5d9ec13a4496fad2": "Could not save image",
-  "3b4425712658dc07": "Allow T3 Code to add photos in Settings.",
+  "0a6427990298ee15": "Allow Ahrena Code to add photos in Settings.",
   "2d73953823ca7484": [["position"], " of ", ["total"]],
   "222febaf80bd2401": "Out of date",
   "8f29268b15b0a3c9": "Failed",
@@ -274,12 +274,12 @@
   "82bcca755b3375da": "The preview tunnel is off there, so its local servers only open in the streamed browser.",
   "02149a5e94cf92b9": "This device can't open localhost pages",
   "01e9eeba94f16e47": [["reason"], " You can still use the streamed browser for this tab."],
-  "dfeb121b3d5b58c6": ["Update T3 Code on ", ["environment"]],
+  "873f3750a258dc01": ["Update Ahrena Code on ", ["environment"]],
   "75468727bc97f171": ["Not connected to ", ["environment"]],
   "ef0966762e0bc8a2": ["Can't reach ", ["host"]],
-  "af5b12bdf2165f3d": [
+  "a87cbf29ef766e75": [
     ["environment"],
-    " runs a version of T3 Code that can't open its localhost pages on this device. Update it there, then try again."
+    " runs a version of Ahrena Code that can't open its localhost pages on this device. Update it there, then try again."
   ],
   "e0024a2eaf9b5531": [
     "Pages on ",
@@ -336,13 +336,13 @@
       }
     ]
   ],
-  "dc169b011b0738a6": [
+  "1c911f09a6d26e3e": [
     ["device"],
     " connected through ",
     ["product"],
-    ". If this was not you, remove it in Settings → Access in T3 Code on that computer."
+    ". If this was not you, remove it in Settings → Access in Ahrena Code on that computer."
   ],
-  "c8b9648b261cadc6": [
+  "627f32aa4c8b4c7b": [
     [
       "count",
       "plural",
@@ -353,15 +353,15 @@
     ],
     " connected through ",
     ["product"],
-    ". If this was not you, remove them in Settings → Access in T3 Code on that computer."
+    ". If this was not you, remove them in Settings → Access in Ahrena Code on that computer."
   ],
-  "264a434905bff2fe": [
+  "48936f8c2d9a6584": [
     ["device"],
     " connected through ",
     ["product"],
-    ". If this was not you, remove it in Settings → Access in T3 Code on each computer."
+    ". If this was not you, remove it in Settings → Access in Ahrena Code on each computer."
   ],
-  "6d9f3fb9c7f97392": [
+  "4fb8c2f292234630": [
     [
       "count",
       "plural",
@@ -372,7 +372,7 @@
     ],
     " connected through ",
     ["product"],
-    ". If this was not you, remove them in Settings → Access in T3 Code on each computer."
+    ". If this was not you, remove them in Settings → Access in Ahrena Code on each computer."
   ],
   "1b724aa461039271": "Deny",
   "24cb27df6ff1c9fc": "Approve",
@@ -624,9 +624,9 @@
   "20de429f218cecde": [["name"], " is overloaded"],
   "cc68f10e6c5a1150": "Agents keep waiting while the system frees up memory, so they may stop responding. Stopping the largest agent helps the rest.",
   "86bfd4007360f1b2": "Agents fail once the disk is full. Remove worktrees you no longer need.",
-  "54088d2b7b56b87b": [
+  "f92908dfc5218873": [
     ["free"],
-    " left where T3 Code keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
+    " left where Ahrena Code keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
   ],
   "79c1175191d93fb9": "Work waits for a free CPU most of the time, so agents and builds run slowly.",
   "a6932d527b6e3772": "Work waits on disk reads and writes most of the time, so agents run slowly.",
@@ -1070,7 +1070,7 @@
   "06f372b474ad4cc7": "Environment offline",
   "d499607681259951": "Reconnect to load issues.",
   "9d4dd7d1d3c2c1bf": "Issues unavailable",
-  "129754340233135d": "Update the environment's T3 Code server to browse issues.",
+  "e3ac25158042c6f1": "Update the environment's Ahrena Code server to browse issues.",
   "a20baba0c6f9c47f": "Connect an environment",
   "6302509a41c43566": "Add an environment in Settings to browse its issues.",
   "ee07a37a7d4fa36f": "The next page failed.",
@@ -2319,25 +2319,14 @@
   "03964e427345c66f": "This preview exceeds the size limit. Changes shown are incomplete. Counts include all changes.",
   "c935146ed628e321": "This preview exceeds the size limit. Changes shown are incomplete.",
   "2db0c95613f59c24": "App",
-  "8e6c40ede6a0d64d": [
-    ["product"],
-    " for Android, built on NitroUI. It shares ",
-    ["package"],
-    " with the other clients."
-  ],
-  "32aa10fee0fdcaeb": [
-    ["product"],
-    " for iOS, built on NitroUI. It shares ",
-    ["package"],
-    " with the other clients."
-  ],
+  "b6b731cacf6565cc": "Ahrena Code is an unofficial fork of T3 Code, originally developed by T3 Tools, Inc. and its contributors. Not affiliated with or endorsed by T3 Tools, Inc.",
   "32f50e2de26da758": "Version",
   "400a0f9306c4cf67": "Renderer",
   "f9ae912f12bead13": "JavaScript engine",
   "b6d8055f0ebe5dbc": "Client Storage",
   "eca8f0f5e82dca02": "Diagnostics",
   "52057c74d550af7f": "Open source licenses",
-  "4caaafb5bd6e5556": "Legal",
+  "f4fdc4003ef2043e": "T3 service policies",
   "db330a304b3c7a17": "Not connected",
   "f642a2c310cf519a": "Cleared.",
   "cb3de01825167957": "Could not clear the cache.",
@@ -2486,7 +2475,7 @@
   "4453bd64f3953ed4": ["Config folder, e.g. ", ["path"]],
   "200b118f02777c45": "Add",
   "a7ddc2e3231f2462": "Refresh environments",
-  "b7a9f45c51f95881": ["Sign in to your T3 account to set up ", ["product"], "."],
+  "a1500e37c88c758b": ["Sign in to your Ahrena account to set up ", ["product"], "."],
   "ec88a8212d95fe67": "Don't show this again",
   "f340e3b7ed882d90": [
     "It stays on your ",
@@ -2578,11 +2567,11 @@
   "27c4ea0622dd8d08": "No environments connected yet.",
   "20fb17df3ae85930": "Tap + to add one.",
   "30744965b7824336": "Off",
-  "a0027242afc82925": "Agents send no feedback to the T3 team.",
+  "f986200f5807179d": "Agents send no feedback to the configured feedback service.",
   "67b629d0f2dcabdb": "When I ask",
   "0c642bfe7530bfda": "When you ask, you see a short report and send it if you approve.",
   "7649181bd2173f19": "Automatic",
-  "1c3550ca6f3e631a": "Agents also report T3 Code problems they hit on their own.",
+  "fe25b8de481abaea": "Agents also report Ahrena Code problems they hit on their own.",
   "6274c9c302ffafc6": "Sidebar",
   "305873990baf4738": "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.",
   "ccc1e5c173b087a2": "Boring sidebar (group by project)",
@@ -2590,8 +2579,8 @@
   "1c1929d5704758d3": "Linked environments",
   "c7bf5f50c9f01bd4": "Let agents on a machine work on your other machines, and theirs on it. Turn it on for each machine. While off, nothing new starts over a link; running tasks finish.",
   "eaa192350a5a77de": "Fast worktree checkout",
-  "852caba091be79ab": "On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
-  "6bcab932555ed08c": "Reports go to the T3 team. A report you ask for is shown to you first in a card, with an outline of recent turns. Turn on Include the conversation there to add the messages of the turns the report is about.",
+  "0a5dbd5b5fc46783": "On a Mac, clone new worktrees from a checkout cached in the Ahrena home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
+  "912fea76f1697d3c": "Reports go to the configured feedback service. A report you ask for is shown to you first in a card, with an outline of recent turns. Turn on Include the conversation there to add the messages of the turns the report is about.",
   "e16a9dad2a2b646f": "Connect an environment to try its betas.",
   "115808deb6cce3ae": "Beta: Agent feedback",
   "0679c5c182b11ff5": ["Beta: Agent feedback · ", ["label"]],
@@ -2904,7 +2893,7 @@
   "643ce90b70e3e880": "Worktrees",
   "bc8eac5a8919c85d": "Maintenance",
   "e6535d88f90039cc": "Inherit",
-  "750644884d474a34": "Use the repository's t3.json, or the current checkout.",
+  "37767f5f07f3b1c5": "Use the repository's ahrena.json, or the current checkout.",
   "5d846b3658d199c0": "Start new threads in the existing workspace.",
   "8026905e4e0749c4": "Give each new thread a separate checkout.",
   "112aa42155af0019": "Ask before commands and file changes.",
@@ -2915,7 +2904,7 @@
   "5289ecdc32c9f73d": "Show the answer when the agent finishes.",
   "edb858c509e59378": "Finished paragraphs",
   "4049cded13bd35e9": "Show each paragraph or code block as it completes.",
-  "daf7725a67ee91fe": "Use the repository's t3.json, or initialize recursively.",
+  "f74f1284095f377e": "Use the repository's ahrena.json, or initialize recursively.",
   "4f2415e4e64f745b": "Recursive",
   "ce56f2b3158d3b23": "Initialize nested submodules too.",
   "6da640c1bb806b85": "Top level only",
@@ -3016,7 +3005,7 @@
   "ed2b58aa84b4ca1c": "Keep awake while agents work",
   "6422aaf10e826a7a": "Stop the computer from sleeping while agents work. Closing a laptop lid still sleeps it.",
   "b35682794f0edef1": "Connections",
-  "e629567149ce1724": "T3 Account",
+  "4c37c99e46481cb2": "Ahrena Account",
   "d29aa6295b2ed960": "sign in",
   "15368ca423bc9cd5": "sign out",
   "d84e696bb1658803": "login",
@@ -3618,8 +3607,8 @@
   "334d39ccc4da3883": "Enter values securely",
   "60bdf5a1798475b3": "Enter securely",
   "11635de46626cc0f": "Decline",
-  "40a7e6fe2f6fce24": "Feedback for the T3 team",
-  "04c01f2b2fd9f85e": "Send this report to the T3 team?",
+  "bf933da60a2d78f7": "Feedback for the configured feedback service",
+  "6a015b7097887264": "Send this report to the configured feedback service?",
   "b8cf226928423636": "This is everything that leaves your machine. Nothing is sent unless you tap Send.",
   "840a2c62208b6191": "Include the conversation",
   "3edaf4f782a485b3": "Only someone who can run agents on this machine can send or decline it.",
@@ -3807,7 +3796,7 @@
   "6d49600afc9dede2": "No messages waiting in this queue.",
   "509a461bc24d0107": "Attachments",
   "7ac271fd763812bc": "Queued message",
-  "202218c66cf95127": "Sent by T3 Code",
+  "adfc2b75c0191140": "Sent by Ahrena Code",
   "79dc8f0e03d92a29": "Editing",
   "a4a5a4c55a65e00d": ["Actions for queued message ", ["number"]],
   "30acc752519ca54c": "Send now",
@@ -4640,7 +4629,7 @@
   "ee9ff58cbf4e181d": "This project's Claude settings turn auto mode off.",
   "4066a6fa46581d96": "Claude's settings turn auto mode off.",
   "38a44e5419e8155a": [["organization"], "'s policy does not allow connecting from other devices."],
-  "0c9277346c37bc7c": [["organization"], "'s policy does not allow Ahrena Code Connect."],
+  "26ee57220ff220a5": [["organization"], "'s policy does not allow Ahrena Connect."],
   "ce3cd163937e0408": [["organization"], "'s policy does not allow webhook tasks."],
   "dd55ffa14363ed2b": [["organization"], "'s policy does not allow importing browser cookies."],
   "dd955cc248d3f3c2": [
@@ -7217,9 +7206,9 @@
   "01072a167f10eb08": "Compacting…",
   "cd7b04b6cf312a8e": "Auto-compacted before cache expiry",
   "29996e99c60908c9": "Context compacted before sending",
-  "725d9d92c3921368": "Link this environment to Ahrena Code Connect for a public URL.",
-  "484f4a120ac26d98": "Only this computer can call this address. Link Ahrena Code Connect for a public URL.",
-  "75b94e2973d8d473": "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link Ahrena Code Connect for a public URL.",
+  "072623f5378b5740": "Link this environment to Ahrena Connect for a public URL.",
+  "f4644c9ca8dbe758": "Only this computer can call this address. Link Ahrena Connect for a public URL.",
+  "bfcc9c597a637f68": "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link Ahrena Connect for a public URL.",
   "50bf2c8a1914d74d": "No longer registered on this server",
   "ff740b9a85183f7a": "Runs as part of other workflows",
   "3a22d6e521b377c5": "Started by hand",
@@ -7255,7 +7244,7 @@
   ],
   "f2364cf2e915fb11": "Could not create the websocket authorization proof.",
   "fa218ed09d743bea": "Your cloud sign-in changed. Sign in again to authorize the environment.",
-  "a1db4c0cf24df250": "Waiting for the Ahrena Code Connect sign-in to load.",
+  "fcec5299df355e7e": "Waiting for the Ahrena Connect sign-in to load.",
   "84d2e00915e85ac4": "Could not create the environment authorization proof.",
   "bb92b468263bf828": "Could not load the environment authorization key.",
   "10a08bee0ec77b65": "Timed out renewing the environment credential.",
@@ -7270,14 +7259,14 @@
     " to connect."
   ],
   "061db4286660c980": "This device is offline",
-  "89f164c9e7a85689": "This device is still loading its Ahrena Code Connect sign-in",
+  "3e15db7a9b1ef26c": "This device is still loading its Ahrena Connect sign-in",
   "bc1e9f13486ec3a5": [["host"], " is waiting for someone to approve this device"],
   "b6904143e95c58f0": [["host"], " runs an older Ahrena Code"],
   "1264a8595d7f54c0": "This device's clock is off",
-  "56c9856139d86555": [["host"], " is not linked to your Ahrena Code Connect account"],
-  "d223bbff5525a748": "Ahrena Code Connect returned an error",
+  "f55ccea6555f9347": [["host"], " is not linked to your Ahrena Connect account"],
+  "418c4a8613c18b5e": "Ahrena Connect returned an error",
   "9cb566bb725d2984": [["host"], "'s tunnel is still being set up"],
-  "013bc9828758e51b": ["Ahrena Code Connect is not turned on for ", ["host"]],
+  "0026322d2aa7814a": ["Ahrena Connect is not turned on for ", ["host"]],
   "ec84381209552a7a": [["host"], "'s tunnel is offline"],
   "db1beb430879aea3": ["Tunnel works, but Ahrena Code on ", ["host"], " did not answer"],
   "5c846d9a9f41a203": ["Ahrena Code on ", ["host"], " sent an unexpected answer"],
@@ -7286,16 +7275,16 @@
   "89afd6fd3f7e1da0": [["host"], "'s tunnel refused the connection"],
   "b55a208cde6310e5": [["host"], " did not answer in time"],
   "0e7c41f9168ff3d4": "This device could not prepare the connection",
-  "e2900927951e59e9": "Ahrena Code Connect did not accept this device's sign-in",
-  "4755fb1b6b18b4cc": "This device can't reach Ahrena Code Connect",
+  "fb5c4242cee5eb72": "Ahrena Connect did not accept this device's sign-in",
+  "001f1b8405c95894": "This device can't reach Ahrena Connect",
   "8f820ec6dbabefd2": ["This device can't reach ", ["host"], "'s tunnel"],
-  "bbaa0c0d4a006c8c": ["Ahrena Code Connect could not reach ", ["host"], "'s tunnel"],
+  "576bbb208b57fd87": ["Ahrena Connect could not reach ", ["host"], "'s tunnel"],
   "e42bcefcf071dfbd": ["Ahrena Code on ", ["host"], " did not accept this device"],
   "636c49b78418edbf": ["Ahrena Code on ", ["host"], " did not answer"],
-  "bb54c41bcdcd711b": [
+  "ab715b9e4dd4874c": [
     "On ",
     ["host"],
-    ", check Settings > Sharing & access or run `t3 connect status`."
+    ", check Settings > Sharing & access or run `ahrena connect status`."
   ],
   "bf5175ec3e08a0cb": "Connect this device to the internet. Ahrena Code reconnects on its own.",
   "3ba36294cb86e3e1": "Wait a moment. Ahrena Code retries on its own.",
@@ -7312,18 +7301,24 @@
     ["host"],
     ", open Settings > Sharing & access and approve this device."
   ],
-  "f3e316ff9ac84c8f": ["Or run `t3 auth connect-device approve ", ["code"], "` on ", ["host"], "."],
+  "549bf49af2506fa1": [
+    "Or run `ahrena auth connect-device approve ",
+    ["code"],
+    "` on ",
+    ["host"],
+    "."
+  ],
   "c1f82df4c43f77bc": ["Update Ahrena Code on ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Turn on automatic date and time on this device and on ",
     ["host"],
     ", then retry."
   ],
-  "4cb9c9a2d9af4074": "Check that this device is signed in to the same Ahrena Code Connect account as the host.",
-  "62f5931353e2d47c": [
+  "767bcdcf15eba2e7": "Check that this device is signed in to the same Ahrena Connect account as the host.",
+  "a7395b626aae49e3": [
     "On ",
     ["host"],
-    ", open Settings > Sharing & access and turn Ahrena Code Connect on."
+    ", open Settings > Sharing & access and turn Ahrena Connect on."
   ],
   "f08425385463f7e3": "Wait a minute. Ahrena Code retries on its own.",
   "129248e656939b0b": "Wait a few minutes. Ahrena Code retries on its own.",
@@ -7342,9 +7337,9 @@
     ["host"],
     " from this device and add it again."
   ],
-  "872e49d062ee5d24": "Sign out of Ahrena Code Connect and sign in again.",
+  "b939637f12a35257": "Sign out of Ahrena Connect and sign in again.",
   "e074b845dd506894": "Check this device's internet connection.",
-  "9fd3776f0ea33cd6": "A VPN, firewall, or ad blocker on this device can block Ahrena Code Connect.",
+  "5a87e6b31956a4f8": "A VPN, firewall, or ad blocker on this device can block Ahrena Connect.",
   "78e71c35396e1200": "A VPN, firewall, or DNS filter on this device can block the tunnel.",
   "1a91e028fcc66d25": "Try another network, or add a direct route such as a Tailscale address.",
   "a13e24621d73dee1": [
@@ -7461,7 +7456,7 @@
   "4f334daae8d6f5fd": "This browser cannot receive the device's WebRTC stream.",
   "f1b60a28c714227b": "This browser cannot decode the Android stream (WebCodecs unavailable).",
   "65dacd78e64ee408": "This browser cannot decode this device's stream (WebCodecs unavailable).",
-  "88a1a4010bf6d826": "Your DNS or firewall may be blocking Ahrena Code Connect. Try another network, such as a different Wi-Fi or mobile data.",
+  "4e6e4d2cee87b672": "Your DNS or firewall may be blocking Ahrena Connect. Try another network, such as a different Wi-Fi or mobile data.",
   "6fe2a1d2cdd2b639": "It may be overloaded, asleep, or off the network.",
   "94bf1f38fc8b649e": [["host"], " did not confirm the message within 60 seconds."],
   "43f8b64a91308514": "Git URL",
@@ -7496,9 +7491,9 @@
   "c0f95819f7b40c4a": "Relay rejected the authenticated request.",
   "d97bd3895f42af39": "Relay rejected an expired environment link proof.",
   "ef1c3cc4ca798ef0": ["Relay rejected the environment link proof (", ["reason"], ")."],
-  "084dc6f6d61943fe": "Relay has no active link for this environment. If it was deregistered from Ahrena Code Connect, link it again on that machine.",
-  "4cd0ddc4795a4cec": "The environment's Ahrena Code Connect tunnel is still being set up.",
-  "5a5e0d341eebd707": "This environment is linked only to publish agent activity, so it cannot accept connections. On that computer, open Settings > Sharing & access and turn Ahrena Code Connect on.",
+  "cd1ec1dc64c73dd0": "Relay has no active link for this environment. If it was deregistered from Ahrena Connect, link it again on that machine.",
+  "fe2a30b4ea40636a": "The environment's Ahrena Connect tunnel is still being set up.",
+  "31403d159b3520e3": "This environment is linked only to publish agent activity, so it cannot accept connections. On that computer, open Settings > Sharing & access and turn Ahrena Connect on.",
   "0185144978496216": ["Relay rejected the environment connection request (", ["reason"], ")."],
   "7862e9408c2e2094": "Relay rejected the environment connection request.",
   "a7ae4d73f8f95762": ["Relay could not reach the environment endpoint (", ["reason"], ")."],
@@ -7512,10 +7507,10 @@
     "."
   ],
   "0eb6b4d6d8d550e8": ["Relay cannot provision the managed endpoint (", ["reason"], ")."],
-  "c5500bb0d52761a1": [
+  "4728b27f91d42397": [
     "Relay refused the link: this account already has its maximum of ",
     ["maxTunnels"],
-    " managed tunnels. Unlink an environment, or link a paid Ahrena Code Chat account in your Ahrena Code Connect account settings on web or desktop. Pro raises the default limit to ",
+    " managed tunnels. Unlink an environment, or link a paid T3 Chat account in your Ahrena Connect account settings on web or desktop. Pro raises the default limit to ",
     ["pro"],
     " and Premier to ",
     ["premier"],
@@ -7537,7 +7532,7 @@
   "95690dfe04bff138": ["Relay encountered an internal error (", ["reason"], ")."],
   "451052f59781a678": "Relay timed out before it finished the request (HTTP 504). Try again in a few minutes. If it keeps failing, copy the trace ID when you report it.",
   "cd1b7f7fe4209f60": ["Relay returned an unexpected HTTP ", ["status"], "."],
-  "72e9bd02fada52b3": "Offline for a while, so its Ahrena Code Connect tunnel was removed. Start Ahrena Code on that computer and update it to the latest version to reconnect.",
+  "6ca54128543b4f44": "Offline for a while, so its Ahrena Connect tunnel was removed. Start Ahrena Code on that computer and update it to the latest version to reconnect.",
   "2047a3b7ca77f365": "Could not load relay DPoP proof key.",
   "9516251633488486": "Relay DPoP access token exchange timed out.",
   "1860144bdea16f13": "Relay environment listing timed out.",
@@ -7551,9 +7546,9 @@
   "fb761922741fe1c4": "Relay mobile device unregistration timed out.",
   "3f2f592f75954336": "Relay Live Activity registration timed out.",
   "0cf612f686bb2491": "Relay agent activity snapshot timed out.",
-  "850aebfc5bbdb005": "Relay Ahrena Code Chat link lookup timed out.",
-  "f7def431badd8c44": "Relay Ahrena Code Chat link request timed out.",
-  "78c05308dedbdacd": "Relay Ahrena Code Chat unlinking timed out.",
+  "aac81e62cf8cd19b": "Relay T3 Chat link lookup timed out.",
+  "fd16edb8e14be650": "Relay T3 Chat link request timed out.",
+  "3757a7e7e6614061": "Relay T3 Chat unlinking timed out.",
   "ee5ae0984a30bebf": "Loading machine requests timed out.",
   "d9496b9763a7f3b3": "Adding the machine timed out.",
   "54466884913fc9fd": "Rejecting the machine timed out.",
@@ -7582,12 +7577,12 @@
   "ec24a20f52d9a3a9": "Could not register relay live activity:",
   "3b970dd08cd01ad7": "Could not read relay agent activity snapshot.",
   "07e22f29bc10acdc": "Could not read relay agent activity snapshot:",
-  "76ea2116ac54e5a9": "Could not read linked Ahrena Code Chat account.",
-  "e3fe65328a29bdeb": "Could not read linked Ahrena Code Chat account:",
-  "57f171ab0036f515": "Could not start Ahrena Code Chat linking.",
-  "9c520e5f9db44e57": "Could not start Ahrena Code Chat linking:",
-  "350cd14350f9aca5": "Could not unlink Ahrena Code Chat account.",
-  "7180c301cf32bb9a": "Could not unlink Ahrena Code Chat account:",
+  "63e5559bcec057a3": "Could not read linked T3 Chat account.",
+  "023665709a4a8cce": "Could not read linked T3 Chat account:",
+  "95d4efeeb910db27": "Could not start T3 Chat linking.",
+  "2a84feba2a5a0f50": "Could not start T3 Chat linking:",
+  "2574c185a04794cc": "Could not unlink T3 Chat account.",
+  "9aede2e3f482a399": "Could not unlink T3 Chat account:",
   "3fee85a44fb6e14e": "Could not load machine requests.",
   "56aab9a5adf8bd92": "Could not load machine requests:",
   "64d07c90396d11ae": "Could not add the machine.",
@@ -7597,15 +7592,15 @@
   "732a89aba392f0e2": "Relay granted unexpected DPoP access token scopes.",
   "5f452876d6f22e93": "Could not create relay token DPoP proof.",
   "5ccb5d6ac62fb4c4": "Could not create relay request DPoP proof.",
-  "644e3cf8b98d0f51": "Could not obtain the Ahrena Code Connect session token.",
-  "fa7a5e9dba7ee5e2": "Timed out obtaining the Ahrena Code Connect session token.",
-  "63d67b14bc8a9c6d": "The Ahrena Code Connect session token is unavailable.",
-  "874d2814e81deb79": "Sign in to Ahrena Code Connect before deregistering an environment.",
-  "ec9d84b2bbb65251": "Sign in to Ahrena Code Connect before linking Ahrena Code Chat.",
-  "c9c1ccdde856cfdf": "Sign in to Ahrena Code Connect before unlinking Ahrena Code Chat.",
-  "9ac28f4bc474b17b": "Sign in to Ahrena Code Connect before adding or rejecting a machine.",
-  "6ade811c41880732": "Sign in to Ahrena Code Connect before loading relay data.",
-  "c6c273ed4b0f9ec3": "Could not load Ahrena Code Connect data.",
+  "01788198d0e25b7a": "Could not obtain the Ahrena Connect session token.",
+  "1fd514dc88661aee": "Timed out obtaining the Ahrena Connect session token.",
+  "5d7e3a9e8ed585a5": "The Ahrena Connect session token is unavailable.",
+  "15f32ff108d4e356": "Sign in to Ahrena Connect before deregistering an environment.",
+  "04ed3e8d01f24b42": "Sign in to Ahrena Connect before linking T3 Chat.",
+  "ee5fab73e9c5ef92": "Sign in to Ahrena Connect before unlinking T3 Chat.",
+  "f99ed5bb8b2389b3": "Sign in to Ahrena Connect before adding or rejecting a machine.",
+  "6f56d4e478b78488": "Sign in to Ahrena Connect before loading relay data.",
+  "59e524eb2cf0af0a": "Could not load Ahrena Connect data.",
   "3d04fa76db44a4c8": ["This connection requires ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " is not connected."],
   "0521142bfed308ba": [
@@ -7657,7 +7652,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["'", ["name"], "' exceeds the ", ["size"], " attachment limit."],
-  "c99e88ad83aed43c": "Could not reach that environment through Ahrena Code Connect with this account.",
+  "3d510e319c3a026e": "Could not reach that environment through Ahrena Connect with this account.",
   "2cab5cc58b8bf952": "Device tool versions have not been checked.",
   "faf9a54c3da0cfa0": "Device hub",
   "dd60f32ec278b01d": "Agent tools",
@@ -7930,20 +7925,20 @@
   "bc5b3e98befaf0e5": ["Environment ", ["environmentId"], " is offline."],
   "a73d2c3ed489108b": ["Environment ", ["environmentId"], " is blocked."],
   "c1600e511e771dce": ["Environment ", ["environmentId"], " is not connected."],
-  "90164b8a5bf68c9f": [
-    "Could not confirm that the server resumed on t3@",
+  "27e3d4e1b4579c3e": [
+    "Could not confirm that the server resumed on ahrena-code@",
     ["version"],
     ". Reconnect to check the update outcome."
   ],
-  "0c081aa150cccda2": [
-    "The t3@",
+  "e8470ebc3ab994fc": [
+    "The ahrena-code@",
     ["version"],
     " update ended before the server accepted the restart."
   ],
   "a21dc78925a16ea3": "The desktop app resumed without installing the prepared update.",
-  "a39fc2719a7760d6": ["The t3@", ["version"], " update committed."],
-  "94a4108f41bb9fa7": ["The t3@", ["version"], " update rolled-back."],
-  "b0e78051d0f50f7d": ["The t3@", ["version"], " update failed."],
+  "a20f7ea7b7456902": ["The ahrena-code@", ["version"], " update committed."],
+  "4e5dbea6bdad4274": ["The ahrena-code@", ["version"], " update rolled-back."],
+  "f5f6dbeb94e70acf": ["The ahrena-code@", ["version"], " update failed."],
   "271334d88b8554f9": "Server update failed.",
   "65a0c52354e19a48": [
     "This ",
@@ -10146,9 +10141,9 @@
   "db5c97ba37b447fc": "View relay",
   "ab1791be94df42b5": "Inspect managed relay connectivity.",
   "c4753af3e09f2b90": "Manage relay",
-  "89809cbb60f34cd3": "Update relay preferences or unlink Ahrena Code Connect.",
+  "efd7b575a484e187": "Update relay preferences or unlink Ahrena Connect.",
   "131302c65dab486f": "Configure relay (admin)",
-  "6a031ef36f316988": "Set up or replace Ahrena Code Connect, including its trusted pairing credential issuer.",
+  "1683e7c69a377a1e": "Set up or replace Ahrena Connect, including its trusted pairing credential issuer.",
   "b71c623f6b725126": "Connect to this environment to view this session’s permissions.",
   "e15223b5e89cdd51": "This environment did not accept your session. Reconnect to try again.",
   "599f8a0035749616": "Could not verify your permissions. Retrying automatically.",
@@ -10418,6 +10413,7 @@
   "e16a5f04ad34bea6": "Edit scheduled task",
   "fc4d22d805be5987": "Account",
   "62a91d7d9601d676": "UI components",
+  "4caaafb5bd6e5556": "Legal",
   "2fbd421139ce3c29": "Go back",
   "515074fe681f38bb": "Return home",
   "ca91bde751481f6e": "Route not found",
@@ -10427,7 +10423,7 @@
   "359a378d204fef31": "Dev",
   "5d4dcc8a1fbee6bf": "Preview",
   "72204cfcf2944f48": "Mobile control surface for your live coding environments",
-  "4dff75c6cde64b6e": "T3 Code, Threads",
+  "d756bebc8143be16": "Ahrena Code, Threads",
   "fef8fba3d31d6e90": ["Retry uploading ", ["name"]],
   "c487d01b5d9e8bf4": ["Uploading ", ["name"], ", ", ["percent"], "%"],
   "b7fc3c8b11777d62": ["Open ", ["name"]],
@@ -11098,7 +11094,7 @@
       "t": "s"
     }
   },
-  "bb42e5259b4a0da4": "Helps the T3 Code team fix connection problems. Traces hold timings, error types, an ID for this app session, and the app version, never your threads, prompts, or code. You can change this in Settings > About T3 Code > Diagnostics.",
+  "56fc0917e9243f52": "Helps the Ahrena Code team fix connection problems. Traces hold timings, error types, an ID for this app session, and the app version, never your threads, prompts, or code. You can change this in Settings > About Ahrena Code > Diagnostics.",
   "53d86c6c1d6bd54c": "Add it only if the machine shows this code.",
   "ed5a32eddd489a9d": "Waiting for the machine to connect",
   "60886391b6fa0380": "This request's key does not match. Reject it.",
@@ -11149,10 +11145,10 @@
   "ce40c21be0818962": "Copies the trace ID",
   "c084c4ddc415080e": ["Copy trace ID ", ["traceId"]],
   "5cfe84c84ebab779": ["Connect to ", ["environment"]],
-  "063bcb497a48e505": [
+  "037832adb3080fab": [
     "Create a pairing code on ",
     ["environment"],
-    ", in its Settings → Sharing & access or with `t3 auth pairing create`, and enter it here."
+    ", in its Settings → Sharing & access or with `ahrena auth pairing create`, and enter it here."
   ],
   "7faad0b047fe4aa9": "Scan QR code",
   "b39cfcc77695cca9": "Or enter it",
@@ -11265,14 +11261,14 @@
   "7464b878a45eda77": "Startup crash records are only kept in store and TestFlight builds.",
   "b769ecfb64585798": "Crash reports",
   "dc7bb245682702c3": "Send crash reports",
-  "e98d7b1583b5057c": [
+  "6ec44ffa72fd7c9d": [
     "When the app connects to a computer through ",
     ["product"],
-    ", it sends the T3 Code team how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
+    ", it sends the Ahrena Code team how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
   ],
   "93eb8ae0bf209025": "Reading crash log…",
   "4429ccae147b2b2f": "Paste the report into a GitHub issue. It contains the app version, the JavaScript error message, and the component stack. Error messages can quote values from the app, so read it over before sharing.",
-  "58df920ec2681250": "When the app crashes or hits an error, it sends the error message, the stack trace, the app version, and the device model and OS version to the T3 Code team. Each launch also sends startup timings. Reports carry a random ID for this install.",
+  "7e6c691f0df8d26b": "When the app crashes or hits an error, it sends the error message, the stack trace, the app version, and the device model and OS version to the Ahrena Code team. Each launch also sends startup timings. Reports carry a random ID for this install.",
   "1dd993097b000338": "Could not display diff",
   "9f5803fbf9c4c9f2": "Try loading the diff view again.",
   "6303d25312581389": "Retry diff",
@@ -12044,7 +12040,7 @@
   "06159fe223ae0433": "Skip code blocks",
   "95be9183d2878d55": "Stop preview",
   "92d17671e6a4dff8": "Play preview",
-  "184c28e16922152d": "This is T3 Code. Your agent’s response is ready to read aloud.",
+  "edd1e81ba3ee1b2b": "This is Ahrena Code. Your agent’s response is ready to read aloud.",
   "8ed56457c94b3078": "Runs on the selected environment, so replies are read without leaving it.",
   "635dac88b4f0e978": ["Cancel ", ["name"], " download"],
   "f3df412f1662e110": [["percent"], "% downloaded"],
@@ -12323,7 +12319,7 @@
   "c8c52fccfab3ed12": "Inactive days",
   "bd1801b4c1402c9f": "Auto-settle defaults differ",
   "a39859173ceced06": "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.",
-  "3a260203f2c67208": "Reports go to the T3 team. A report you ask for is shown to you first in a card, with an outline of recent turns. Turn on Include the conversation there to add the messages of the turns the report is about.",
+  "a6aacfa35461d165": "Reports go to the configured feedback service. A report you ask for is shown to you first in a card, with an outline of recent turns. Turn on Include the conversation there to add the messages of the turns the report is about.",
   "dd96626316161779": ["Download ", ["model"], "?"],
   "99efdf5c165f63db": [
     ["environment"],
@@ -12485,7 +12481,7 @@
   ],
   "cd33167e7c49cac0": "This action needs a saved thread.",
   "bd011a70a5d3a000": "Could not pull",
-  "4e0710d19dfc2e7e": "Send this report to the T3 team?",
+  "a24eeaae0a104134": "Send this report to the configured feedback service?",
   "bddfc683c21e1362": "This is everything that leaves your machine. Nothing is sent unless you tap Send.",
   "bf19826f81484328": "Include the conversation",
   "ddb7e6f8ce99e657": "Only someone who can run agents on this machine can send or decline it.",
@@ -13259,7 +13255,7 @@
   ],
   "1f8486f9b5a75976": "Could not save usage access",
   "411d9136c9e0dae3": "Show agent usage?",
-  "b8621dc367f22530": "T3 Code reads these from each agent, system-wide. Pick which agents to allow.",
+  "bcfcbaf6645c3d83": "Ahrena Code reads these from each agent, system-wide. Pick which agents to allow.",
   "16d1331d666983ae": "You can change this for each agent in web or desktop Settings → Providers.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "Allow",
@@ -13456,7 +13452,7 @@
   "c43ff42b3f7fabea": "Hides dictation controls",
   "6cd19936ba9f9f89": "Retry dictation",
   "136e886dfbe5951a": "The voice recorder isn’t ready. Try again.",
-  "8aa3e3ac3bbc5255": "Update T3 Code to transcribe on an environment.",
+  "f77a2ac1d023fc39": "Update Ahrena Code to transcribe on an environment.",
   "60fbd9ca94b40a70": ["Reason for ", ["title"]],
   "5609160185fd6322": [
     "asked",

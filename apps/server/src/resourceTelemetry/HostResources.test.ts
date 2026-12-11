@@ -289,7 +289,7 @@ describe("HostResources.layer", () => {
       yield* TestClock.adjust("3 seconds");
       const snapshot = yield* Fiber.join(first);
       expect(snapshot.cpuCount).toBe(8);
-      // Primary T3 paths (2) + optional discovery (1) stay strictly below libuv's 4-worker default.
+      // Primary Ahrena paths (2) + optional discovery (1) stay strictly below libuv's 4-worker default.
       expect(host.statfsCalls).toBe(3);
       expect(host.realpathCalls + host.statfsCalls).toBeLessThanOrEqual(3);
       yield* TestClock.adjust("6 seconds");
@@ -591,7 +591,7 @@ describe("pressure levels", () => {
     expect(HostResources.nextPressureLevels(levels({}), sample).memory).not.toBe("severe");
   });
 
-  it("does not call the CPU overloaded while only a job outside T3 waits on its own cpu.max", () => {
+  it("does not call the CPU overloaded while only a job outside Ahrena waits on its own cpu.max", () => {
     // Host CPU PSI counts tasks held back by one cgroup's quota while most cores sit idle.
     const capped = { ...quiet, cpuSome: 59.5, cpuIdle: 0.78 };
     expect(HostResources.nextPressureLevels(levels({}), capped).cpu).toBe("none");

@@ -4,7 +4,7 @@ Use **New group** in the sidebar to collect conversations from different project
 
 The status tabs filter chats inside their groups. An approval or input request takes priority over a snooze. Snoozed chats show their return time, and retain their wake action. Settled chats retain their reopen action. Older settled chats load in pages through **Show more**, rather than loading the whole history at startup.
 
-The card shows the coordinating agent's portrait and name. Auto shows the active specialist when the server has recorded a delegation; otherwise it shows Ahrena Auto. Legacy sessions retain the T3 label.
+The card shows the coordinating agent's portrait and name. Auto shows the active specialist when the server has recorded a delegation; otherwise it shows Ahrena Auto. Legacy sessions retain the Ahrena label.
 
 Use a group's plus button to choose a project for a new chat. Rename a group through its menu. **Ungroup chats** removes the group, returning its chats to **Ungrouped** without deleting conversations.
 

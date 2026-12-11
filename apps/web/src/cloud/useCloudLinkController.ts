@@ -77,14 +77,14 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
 
   const reportUpdateFailure = (cause: unknown, reason?: string) => {
     const message =
-      thrownErrorMessage(cause, m) ?? m(msg("Could not update Ahrena Code Connect access."));
+      thrownErrorMessage(cause, m) ?? m(msg("Could not update Ahrena Connect access."));
     const traceId = findErrorTraceId(cause);
-    console.error("[t3-connect] Could not update Ahrena Code Connect", { message, traceId, cause });
+    console.error("[t3-connect] Could not update Ahrena Connect", { message, traceId, cause });
     setOperationError(traceId ? m(msg`${{ message }} Trace ID: ${{ traceId }}`) : message);
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: m(msg("Could not update Ahrena Code Connect")),
+        title: m(msg("Could not update Ahrena Connect")),
         description: reason ?? relayFailureReason(cause) ?? message,
         ...(traceId
           ? {
@@ -130,11 +130,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
       ) {
         reportUpdateFailure(
           new Error(
-            m(
-              msg(
-                "This connection needs permission to view and manage Ahrena Code Connect settings.",
-              ),
-            ),
+            m(msg("This connection needs permission to view and manage Ahrena Connect settings.")),
           ),
         );
         return false;
@@ -145,7 +141,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
       const state = readCachedCloudLinkState(target);
       if (state === null) {
         reportUpdateFailure(
-          new Error(m(msg("Wait until the current Ahrena Code Connect settings can be read."))),
+          new Error(m(msg("Wait until the current Ahrena Connect settings can be read."))),
         );
       }
       return state;
@@ -175,7 +171,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
             relayKeptLink
               ? m(
                   msg(
-                    "Disconnected here, but Ahrena Code Connect still lists it. Remove it in Account.",
+                    "Disconnected here, but Ahrena Connect still lists it. Remove it in Account.",
                   ),
                 )
               : undefined,
@@ -194,9 +190,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
       }
       const clerkToken = tokenResult.value;
       if (!clerkToken) {
-        reportUpdateFailure(
-          new Error(m(msg("Sign in to Ahrena Code Connect before enabling this."))),
-        );
+        reportUpdateFailure(new Error(m(msg("Sign in to Ahrena Connect before enabling this."))));
         return false;
       }
       if (cloudChangeReplacesLink(currentLinkState, relayProviderKind, desired)) {
@@ -205,7 +199,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
             new Error(
               m(
                 msg(
-                  "This connection needs the relay configuration permission to configure Ahrena Code Connect.",
+                  "This connection needs the relay configuration permission to configure Ahrena Connect.",
                 ),
               ),
             ),

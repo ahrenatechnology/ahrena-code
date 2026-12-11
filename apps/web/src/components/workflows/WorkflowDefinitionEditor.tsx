@@ -17,7 +17,7 @@ import { requestConfirmDialog } from "../../confirmDialog";
 import { useTheme } from "../../hooks/useTheme";
 import { useDiffThemeName } from "../../lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
-import { isMacPlatform } from "../../lib/utils";
+import { cn, isMacPlatform } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -25,12 +25,17 @@ import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import { useEditableAfterHighlight } from "../files/useEditableAfterHighlight";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import {
   type DiskChange,
   diskChange,
   isSaveChord,
   staleAfterSave,
 } from "./WorkflowDefinitionEditor.logic";
+import { WorkflowGraphSectionQuery } from "./WorkflowGraphSectionQuery";
+import { WorkflowGraphView } from "./WorkflowGraphView";
+import { WorkflowProblemList } from "./WorkflowProblemList";
+import { graphsOfFile } from "./workflowGraph.logic";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
 
 type DefinitionEditor = Editor<"file", undefined, undefined>;
@@ -59,34 +64,6 @@ const markersOf = (problems: ReadonlyArray<WorkflowDefinitionProblem>): Array<Ma
         ],
   );
 
-function ProblemList({
-  title,
-  problems,
-}: {
-  readonly title: string;
-  readonly problems: ReadonlyArray<WorkflowDefinitionProblem>;
-}) {
-  return (
-    <div role="alert" className="shrink-0 border-b bg-destructive/4 px-4 py-2 text-xs">
-      <p className="font-medium text-destructive-foreground">{title}</p>
-      <ul className="mt-1 max-h-32 space-y-1 overflow-auto text-muted-foreground">
-        {problems.map((problem) => (
-          <li key={`${problem.line}:${problem.message}`} className="whitespace-pre-wrap">
-            {problem.line === undefined ? null : (
-              <span className="font-mono text-foreground">
-                <T>
-                  Line <Var>{problem.line}</Var>:
-                </T>{" "}
-              </span>
-            )}
-            {problem.message}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 function Surface({
   environmentId,
   name,
@@ -95,6 +72,7 @@ function Surface({
   revision,
   onDisk,
   draft,
+  workflows,
   offline,
   onDelete,
   onClose,
@@ -109,6 +87,7 @@ function Surface({
   readonly onDisk: ReadonlyArray<WorkflowDefinitionProblem>;
   /** What a file that is not on disk yet starts as. */
   readonly draft?: string;
+  readonly workflows?: ReadonlyArray<string>;
   /** The environment is away: the draft stays, and nothing is sent until it is back. */
   readonly offline: boolean;
   /** Take the file away, saying whether it went. Absent where that cannot be done. */
@@ -146,6 +125,10 @@ function Surface({
   const saving = savingText !== null;
   const [savedOnce, setSavedOnce] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // The view is local state so switching never trips the unsaved-changes blocker.
+  const [view, setView] = useState<"code" | "graph">("code");
+  const graphShown = workflows !== undefined && view === "graph";
+  const graphs = graphsOfFile(workflows ?? []);
   // Set once the file is deleted, so leaving it does not ask about a draft of a file that is gone.
   const released = useRef(false);
   // A delete answered after the user moved on (this editor is keyed by file) must not close what is open now.
@@ -262,6 +245,23 @@ function Surface({
         ? null
         : createPortal(
             <>
+              {workflows === undefined ? null : (
+                <ToggleGroup
+                  aria-label={gt`How to show this file`}
+                  size="sm"
+                  value={[view]}
+                  onValueChange={(next) => {
+                    if (next[0] === "code" || next[0] === "graph") setView(next[0]);
+                  }}
+                >
+                  <Toggle value="code">
+                    <T context="show the workflow file as code">Code</T>
+                  </Toggle>
+                  <Toggle value="graph">
+                    <T context="show the workflow file as a graph of its steps">Graph</T>
+                  </Toggle>
+                </ToggleGroup>
+              )}
               <span className="shrink-0 text-xs text-muted-foreground" role="status">
                 {canSave || offline ? status : gt`Read-only`}
               </span>
@@ -298,13 +298,17 @@ function Surface({
         </div>
       ) : null}
       {onDisk.length > 0 && problems.length === 0 ? (
-        <ProblemList
-          title={gt`The file on disk does not load. The last version that did keeps running.`}
+        <WorkflowProblemList
+          title={
+            graphShown
+              ? gt`The file on disk does not load. This is the graph of the last version that did.`
+              : gt`The file on disk does not load. The last version that did keeps running.`
+          }
           problems={onDisk}
         />
       ) : null}
       {problems.length > 0 ? (
-        <ProblemList
+        <WorkflowProblemList
           title={
             written
               ? gt`Saved, but it does not run yet.`
@@ -314,41 +318,57 @@ function Surface({
         />
       ) : null}
       {failure === null ? null : (
-        <ProblemList title={gt`Could not save`} problems={[{ message: failure }]} />
+        <WorkflowProblemList title={gt`Could not save`} problems={[{ message: failure }]} />
       )}
-      <EditProvider createEditor={createEditor}>
-        <Virtualizer
-          className="min-h-0 flex-1 overflow-auto"
-          config={{ overscrollSize: 600, intersectionObserverMargin: 1200 }}
-        >
-          <File
-            file={shown}
-            // A draft stays editable while the permission is briefly unknown, so it is not lost.
-            edit={editable && (canSave || dirty)}
-            editorOptions={editorOptions}
-            onEditChange={({ file }) => {
-              // Undoing every edit over a change on disk leaves nothing of the person's own, so
-              // the editor takes up the file as it is now.
-              if (stale && !saving && matchesBaseline(file.contents)) adopt();
-              else setEdited(file.contents);
-            }}
-            options={{
-              disableFileHeader: true,
-              overflow: "scroll",
-              theme: diffThemeName,
-              preferredHighlighter: PREFERRED_HIGHLIGHTER,
-              themeType: resolvedTheme,
-              onPostRender: (_container, instance, phase) => onPostRender(instance.file, phase),
-            }}
-            className="min-h-full"
-          />
-        </Virtualizer>
-      </EditProvider>
+      {graphShown ? (
+        <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-auto">
+          <WorkflowGraphView empty={graphs.length === 0}>
+            {graphs.map((ref) => (
+              <WorkflowGraphSectionQuery
+                key={`${ref.workflow}@${ref.version}`}
+                environmentId={environmentId}
+                {...ref}
+              />
+            ))}
+          </WorkflowGraphView>
+        </div>
+      ) : null}
+      {/* Hidden, not unmounted, so the draft and the editor's undo history stay. */}
+      <div className={cn("flex min-h-0 flex-1 flex-col", graphShown && "hidden")}>
+        <EditProvider createEditor={createEditor}>
+          <Virtualizer
+            className="min-h-0 flex-1 overflow-auto"
+            config={{ overscrollSize: 600, intersectionObserverMargin: 1200 }}
+          >
+            <File
+              file={shown}
+              // A draft stays editable while the permission is briefly unknown, so it is not lost.
+              edit={editable && (canSave || dirty)}
+              editorOptions={editorOptions}
+              onEditChange={({ file }) => {
+                // Undoing every edit over a change on disk leaves nothing of the person's own, so
+                // the editor takes up the file as it is now.
+                if (stale && !saving && matchesBaseline(file.contents)) adopt();
+                else setEdited(file.contents);
+              }}
+              options={{
+                disableFileHeader: true,
+                overflow: "scroll",
+                theme: diffThemeName,
+                preferredHighlighter: PREFERRED_HIGHLIGHTER,
+                themeType: resolvedTheme,
+                onPostRender: (_container, instance, phase) => onPostRender(instance.file, phase),
+              }}
+              className="min-h-full"
+            />
+          </Virtualizer>
+        </EditProvider>
+      </div>
     </div>
   );
 }
 
-const NEW_FILE = `const { workflow, step, agent, ask, stop } = T3;
+const NEW_FILE = `const { workflow, step, agent, ask, stop } = Ahrena;
 
 workflow(
   "my-workflow",
@@ -460,13 +480,13 @@ export default function WorkflowDefinitionEditor({
         </div>
       )}
       {query.error === null || away !== null ? null : (
-        <ProblemList
+        <WorkflowProblemList
           title={gt`Could not read the workflow files`}
           problems={[{ message: query.error }]}
         />
       )}
       {problems.length === 0 && refused === null ? null : (
-        <ProblemList
+        <WorkflowProblemList
           title={
             refused !== null
               ? refused.deleted
@@ -494,7 +514,7 @@ export default function WorkflowDefinitionEditor({
             source={shown?.source ?? ""}
             revision={revision}
             onDisk={shown?.problems ?? []}
-            {...(shown === null ? { draft: NEW_FILE } : {})}
+            {...(shown === null ? { draft: NEW_FILE } : { workflows: shown.workflows })}
             offline={away !== null}
             onDelete={single || shown === null ? undefined : () => removeFile(file)}
             onClose={() => onOpen(null)}

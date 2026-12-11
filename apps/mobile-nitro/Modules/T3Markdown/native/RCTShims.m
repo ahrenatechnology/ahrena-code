@@ -19,7 +19,7 @@
 
 @end
 
-static UIFontWeight T3FontWeightOf(UIFont *font)
+static UIFontWeight AhrenaFontWeightOf(UIFont *font)
 {
   NSDictionary *traits = [font.fontDescriptor objectForKey:UIFontDescriptorTraitsAttribute];
   NSNumber *weight = traits[UIFontWeightTrait];
@@ -39,7 +39,7 @@ static UIFontWeight T3FontWeightOf(UIFont *font)
   CGFloat multiplier = (isnan(scaleMultiplier) || scaleMultiplier <= 0) ? 1 : scaleMultiplier;
   CGFloat pointSize = size != nil ? size.doubleValue * multiplier : (font != nil ? font.pointSize : 14 * multiplier);
   UIFontWeight fontWeight = weight.length > 0 ? ENRMFontWeightFromString(weight)
-                                              : (font != nil ? T3FontWeightOf(font) : UIFontWeightRegular);
+                                              : (font != nil ? AhrenaFontWeightOf(font) : UIFontWeightRegular);
   UIFontDescriptorSymbolicTraits currentTraits = font.fontDescriptor.symbolicTraits;
   BOOL italic = style != nil ? [style isEqualToString:@"italic"] : (currentTraits & UIFontDescriptorTraitItalic) != 0;
   NSString *resolvedFamily = family.length > 0 ? family : (font != nil ? font.familyName : @"System");

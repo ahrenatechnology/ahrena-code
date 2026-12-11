@@ -48,10 +48,10 @@ export function RemoveT3ConnectEnvironmentDialog({
         openAccountPage();
       }}
     >
-      <T>Ahrena Code Connect settings</T>
+      <T>Ahrena Connect settings</T>
     </InlineButton>
   ) : (
-    gt`Ahrena Code Connect settings`
+    gt`Ahrena Connect settings`
   );
 
   return (
@@ -75,14 +75,14 @@ export function RemoveT3ConnectEnvironmentDialog({
             <AlertDialogDescription>
               {shown.registration === "registered" ? (
                 <T>
-                  It stays on your Ahrena Code Connect account and keeps its host space. Deregister
-                  it in <Var>{accountPageLink}</Var> to free it.
+                  It stays on your Ahrena Connect account and keeps its host space. Deregister it in{" "}
+                  <Var>{accountPageLink}</Var> to free it.
                 </T>
               ) : shown.registration === "unregistered" ? (
-                gt`It's no longer on your Ahrena Code Connect account.`
+                gt`It's no longer on your Ahrena Connect account.`
               ) : (
                 <T>
-                  This doesn't change your Ahrena Code Connect account. To deregister it there, use{" "}
+                  This doesn't change your Ahrena Connect account. To deregister it there, use{" "}
                   <Var>{accountPageLink}</Var>.
                 </T>
               )}

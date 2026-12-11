@@ -1,3 +1,4 @@
+import { withBrandEnvironmentAliases } from "@t3tools/shared/brandEnvironment";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -142,7 +143,7 @@ export class ProcessRunner extends Context.Service<
   {
     readonly run: (input: ProcessRunInput) => Effect.Effect<ProcessRunOutput, ProcessRunError>;
   }
->()("t3/processRunner") {}
+>()("ahrena-code/processRunner") {}
 
 const DEFAULT_TIMEOUT = "60 seconds";
 // Keep SIGTERM-ignoring helpers from blocking timeouts or graceful shutdown.
@@ -277,7 +278,7 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
   const spawnCommand = yield* resolveSpawnCommand(
     input.command,
     input.args,
-    input.env === undefined ? {} : { env: input.env, extendEnv },
+    input.env === undefined ? {} : { env: withBrandEnvironmentAliases(input.env), extendEnv },
   );
 
   const toSpawnError = (cause: unknown) =>
@@ -298,7 +299,7 @@ const runProcessCore = Effect.fn("processRunner.runProcessCore")(function* (
         ...((input.spawnCwd ?? input.cwd) ? { cwd: input.spawnCwd ?? input.cwd } : {}),
         ...(input.env !== undefined
           ? {
-              env: input.env,
+              env: input.env === undefined ? undefined : withBrandEnvironmentAliases(input.env),
               extendEnv,
             }
           : {}),
