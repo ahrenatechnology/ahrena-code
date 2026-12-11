@@ -3471,7 +3471,7 @@ const writeHtmlRenderRun = Effect.fn("test.writeHtmlRenderRun")(function* (input
           startedAt: now,
           completedAt: now,
           updatedAt: now,
-          toolName: "mcp__t3-code__html_render",
+          toolName: "mcp__ahrena-code__html_render",
           input: {},
           output: [
             {
@@ -6809,7 +6809,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           notification: {
             source: { kind: "system" as const },
             outcome: "updated" as const,
-            summary: "T3 Code restarted and resumed this turn",
+            summary: "Ahrena Code restarted and resumed this turn",
             detail: "Continue where you left off.",
           },
           attachments: [],
@@ -6830,7 +6830,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           continuationItems.flatMap((item) =>
             item.type === "notification" ? [[item.summary, item.detail]] : [],
           ),
-          ["T3 Code restarted and resumed this turn", "Continue where you left off."],
+          ["Ahrena Code restarted and resumed this turn", "Continue where you left off."],
         );
         yield* orchestrator.dispatch({
           ...command,
@@ -11201,7 +11201,9 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const tasks = yield* ScheduledTaskService.ScheduledTaskService;
       const fileSystem = yield* FileSystem.FileSystem;
-      const destination = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-thread-move-" });
+      const destination = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "ahrena-thread-move-",
+      });
       const newProjectId = ProjectId.make("move-thread-destination");
       yield* projects.create({
         commandId: CommandId.make("move-thread-project"),

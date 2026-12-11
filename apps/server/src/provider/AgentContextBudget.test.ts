@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { canonicalAhrenaMcpToolName } from "@t3tools/shared/t3McpToolPresentation";
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
@@ -127,7 +128,7 @@ const claudeSystemAppend = () => {
     nativeThreadId: "context-budget",
     resume: false,
     cwd: null,
-    mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/mcp" } },
+    mcpServers: { "ahrena-code": { type: "http", url: "http://127.0.0.1/mcp" } },
   });
   return typeof systemPrompt === "object" && "append" in systemPrompt ? systemPrompt.append : "";
 };
@@ -149,15 +150,16 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
 
 // Claude Code loads these tools up front instead of behind ToolSearch, outside this budget.
 it.effect(
-  "only t3_background_wait, request_secret, and send_to_user ask Claude Code to load them up front",
+  "only ahrena_background_wait, request_secret, and send_to_user ask Claude Code to load them up front",
   () =>
     Effect.gen(function* () {
       const mcp = yield* McpServer.McpServer;
       const alwaysLoad = mcp.tools
+        .filter(({ tool }) => canonicalAhrenaMcpToolName(tool.name) === tool.name)
         .filter(({ tool }) => tool._meta?.["anthropic/alwaysLoad"] !== undefined)
         .map(({ tool }) => [tool.name, tool._meta]);
       expect(alwaysLoad).toEqual([
-        ["t3_background_wait", { "anthropic/alwaysLoad": true }],
+        ["ahrena_background_wait", { "anthropic/alwaysLoad": true }],
         ["request_secret", { "anthropic/alwaysLoad": true }],
         ["send_to_user", { "anthropic/alwaysLoad": true }],
       ]);
@@ -169,6 +171,14 @@ it.effect(
 it.effect("agent context matches the committed budget", () =>
   Effect.gen(function* () {
     const mcp = yield* McpServer.McpServer;
+    expect(
+      mcp.tools
+        .filter(
+          ({ tool }) =>
+            tool.name.startsWith("t3_") && canonicalAhrenaMcpToolName(tool.name) === tool.name,
+        )
+        .map(({ tool }) => tool.name),
+    ).toEqual([]);
     const measured = {
       claudeSystemAppendBytes: utf8Bytes(claudeSystemAppend()),
       codexAdditionalContextBytes: utf8Bytes(codexAdditionalContext()),
@@ -176,6 +186,7 @@ it.effect("agent context matches the committed budget", () =>
       mcpToolListJsonBytes: utf8Bytes(
         JSON.stringify(
           mcp.tools
+            .filter(({ tool }) => canonicalAhrenaMcpToolName(tool.name) === tool.name)
             // No agent in a thread is offered these, so they cost no agent any context.
             .filter(({ annotations }) => {
               const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);

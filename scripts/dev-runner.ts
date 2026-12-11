@@ -24,6 +24,7 @@ import { defaultDevMemoryLimitBytes, enforceDevMemoryLimit } from "./lib/dev-mem
 import { acquireDevRunnerLock } from "./lib/dev-runner-lock.ts";
 import { type DevShareError, shareDevServer, unshareDevServer } from "./lib/dev-share.ts";
 import { loadRepoEnv } from "./lib/public-config.ts";
+import { brandEnvironmentValue, withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 Object.assign(process.env, loadRepoEnv());
 
@@ -347,14 +348,15 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
     delete output.T3CODE_HOME;
   }
 
-  // Managed T3 service shells leak launcher variables that make dev servers fail version checks.
+  // Managed Ahrena service shells leak launcher variables that make dev servers fail version checks.
   // Dev-runner servers are never launcher-managed (serviceLauncherClient.ts resolveStartup).
   delete output.T3_SERVICE_LAUNCHER_CONTEXT;
   delete output.T3_BOOT_SERVICE_UNIT;
 
   // Each worktree has its own state, so a dev server would count as a new
   // install of the developer's real accounts. Set it explicitly to opt in.
-  output.T3CODE_TELEMETRY_ENABLED = baseEnv.T3CODE_TELEMETRY_ENABLED ?? "false";
+  output.T3CODE_TELEMETRY_ENABLED =
+    brandEnvironmentValue(baseEnv, "AHRENA_CODE_TELEMETRY_ENABLED") ?? "false";
 
   if (!isDesktopMode) {
     output.T3CODE_PORT = String(serverPort);
@@ -389,7 +391,7 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
     delete output.T3CODE_DEV_AUTH_TOKEN;
   }
 
-  // Agent shells inherit the parent T3 server's bind settings; only --host widens the dev server.
+  // Agent shells inherit the parent Ahrena server's bind settings; only --host widens the dev server.
   delete output.T3CODE_LAN;
   if (!isDesktopMode && host !== undefined) {
     output.T3CODE_HOST = host;
@@ -815,7 +817,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
   const resolvedT3Home =
     (input.t3Home?.trim() || undefined) ??
     worktreeHome ??
-    (hostEnvironment.T3CODE_HOME?.trim() || undefined);
+    (brandEnvironmentValue(hostEnvironment, "AHRENA_CODE_HOME")?.trim() || undefined);
   const env = yield* createDevRunnerEnv({
     mode: input.mode,
     baseEnv: hostEnvironment,
@@ -834,10 +836,10 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     serverOffset !== offset || webOffset !== offset
       ? ` selectedOffset(server=${serverOffset},web=${webOffset})`
       : "";
-  const baseDir = env.T3CODE_HOME ?? (yield* DEFAULT_T3_HOME);
+  const baseDir = brandEnvironmentValue(env, "AHRENA_CODE_HOME") ?? (yield* DEFAULT_T3_HOME);
 
   yield* Effect.logInfo(
-    `[dev-runner] mode=${input.mode} source=${source}${selectionSuffix} serverPort=${String(env.T3CODE_PORT)} webPort=${String(env.PORT)} baseDir=${baseDir}`,
+    `[dev-runner] mode=${input.mode} source=${source}${selectionSuffix} serverPort=${String(brandEnvironmentValue(env, "AHRENA_CODE_PORT"))} webPort=${String(env.PORT)} baseDir=${baseDir}`,
   );
 
   // Before the share block: --dry-run only resolves and prints. Sharing would
@@ -850,9 +852,10 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
   // Same state directory as the server's deriveServerPaths, so `dev:web` (no server) skips it.
   if (input.mode !== "dev:web") {
     const path = yield* Path.Path;
+    const t3Home = brandEnvironmentValue(env, "AHRENA_CODE_HOME");
     yield* acquireDevRunnerLock(
-      env.T3CODE_HOME ? path.join(env.T3CODE_HOME, "userdata") : path.join(baseDir, "dev"),
-      `pid ${String(process.pid)}, ${input.mode}, server port ${String(env.T3CODE_PORT)}, web port ${String(env.PORT)}`,
+      t3Home ? path.join(t3Home, "userdata") : path.join(baseDir, "dev"),
+      `pid ${String(process.pid)}, ${input.mode}, server port ${String(brandEnvironmentValue(env, "AHRENA_CODE_PORT"))}, web port ${String(env.PORT)}`,
     );
   }
 
@@ -878,7 +881,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
           ...(input.built
             ? {
                 localTarget: {
-                  port: Number(env.T3CODE_PORT),
+                  port: Number(brandEnvironmentValue(env, "AHRENA_CODE_PORT")),
                   host: backendLoopbackHost(input.host),
                 },
               }
@@ -913,7 +916,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
         // *.ts.net hosts; the backend needs the origin for credentialed
         // requests that bypass the proxy (desktop renderer, direct calls).
         env.T3CODE_DEV_ALLOWED_ORIGINS = [
-          env.T3CODE_DEV_ALLOWED_ORIGINS,
+          brandEnvironmentValue(env, "AHRENA_CODE_DEV_ALLOWED_ORIGINS"),
           new URL(shared.url).origin,
         ]
           .filter((entry) => entry && entry.length > 0)
@@ -924,7 +927,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
         if (input.built) {
           built = true;
           env.T3CODE_BUILT_DEV = "1";
-        } else if (env.T3CODE_BUNDLED_DEV === undefined) {
+        } else if (brandEnvironmentValue(env, "AHRENA_CODE_BUNDLED_DEV") === undefined) {
           // A shared origin serves a remote browser, where unbundled dev's
           // per-module requests each pay a tailnet round trip — a cold module
           // graph takes minutes to first paint. Bundled dev collapses that to a
@@ -1011,7 +1014,7 @@ const devRunnerCli = Command.make("dev-runner", {
   ),
   t3Home: Flag.String("home-dir").pipe(
     Flag.withDescription(
-      "Explicit T3 Code data directory; runtime state is stored under userdata (equivalent to T3CODE_HOME). Inside a git worktree this defaults to that worktree's own .t3 so dev state stays off the shared home.",
+      "Explicit Ahrena Code data directory; runtime state is stored under userdata (equivalent to T3CODE_HOME). Inside a git worktree this defaults to that worktree's own .t3 so dev state stays off the shared home.",
     ),
     Flag.optional,
     Flag.map(Option.getOrUndefined),
@@ -1033,7 +1036,7 @@ const devRunnerCli = Command.make("dev-runner", {
   ),
   host: Flag.String("host").pipe(
     Flag.withDescription(
-      "Server host/interface override (forwards to T3CODE_HOST). Ambient T3CODE_HOST is ignored: agent shells inherit it from the T3 server that spawned them.",
+      "Server host/interface override (forwards to T3CODE_HOST). Ambient T3CODE_HOST is ignored: agent shells inherit it from the Ahrena server that spawned them.",
     ),
     Flag.optional,
     Flag.map(Option.getOrUndefined),
@@ -1041,7 +1044,7 @@ const devRunnerCli = Command.make("dev-runner", {
   port: Flag.Int("port").pipe(
     Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }))),
     Flag.withDescription(
-      "Server port override (forwards to T3CODE_PORT). Ambient T3CODE_PORT is ignored: agent shells inherit it from the T3 server that spawned them.",
+      "Server port override (forwards to T3CODE_PORT). Ambient T3CODE_PORT is ignored: agent shells inherit it from the Ahrena server that spawned them.",
     ),
     Flag.optional,
     Flag.map(Option.getOrUndefined),
@@ -1082,10 +1085,9 @@ const devRunnerCli = Command.make("dev-runner", {
       "Stop the dev server when it and its child processes use more than this many GiB of RAM plus swap (equivalent to T3CODE_DEV_MEMORY_LIMIT_GB). Defaults to half of RAM, at most 16. 0 turns it off. Linux only.",
     ),
     Flag.withFallbackConfig(
-      Config.schema(NonNegativeInt, "T3CODE_DEV_MEMORY_LIMIT_GB").pipe(
-        Config.option,
-        Config.map(Option.getOrUndefined),
-      ),
+      withLegacyBrandConfig(Config.schema(NonNegativeInt, "AHRENA_CODE_DEV_MEMORY_LIMIT_GB"), () =>
+        Config.schema(NonNegativeInt, "T3CODE_DEV_MEMORY_LIMIT_GB"),
+      ).pipe(Config.option, Config.map(Option.getOrUndefined)),
     ),
   ),
   runArgs: Argument.String("run-arg").pipe(

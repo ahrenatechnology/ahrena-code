@@ -67,7 +67,7 @@ export const scopeOf = (file: ts.SourceFile): FileScope => {
       } else if (
         ts.isObjectBindingPattern(node.name) &&
         ts.isIdentifier(node.initializer) &&
-        node.initializer.text === "T3"
+        (node.initializer.text === "Ahrena" || node.initializer.text === "T3")
       ) {
         for (const [alias, member] of destructuredAliases(node.name)) aliases.set(alias, member);
       }
@@ -123,7 +123,7 @@ export const apiNameOf = (scope: FileScope, callee: ts.Expression): string | und
   const chain = chainOf(callee);
   const [root, ...rest] = chain ?? [];
   if (root === undefined) return undefined;
-  if (root === "T3") return rest.length === 0 ? undefined : rest.join(".");
+  if (root === "Ahrena" || root === "T3") return rest.length === 0 ? undefined : rest.join(".");
   const member = scope.aliases.get(root);
   return member === undefined ? undefined : [member, ...rest].join(".");
 };

@@ -544,7 +544,7 @@ describe("composerDraftStore context persistence", () => {
     store.addTerminalContexts(threadRef, [terminal]);
     store.addPreviewAnnotation(threadRef, annotation);
     const terminalLink = formatTerminalContextReference(terminal);
-    const prompt = `Inspect ${terminalLink}. Apply [Retry note](t3-context://v1/preview-annotation/preview-annotation_retry-note). Compare ${terminalLink} again.`;
+    const prompt = `Inspect ${terminalLink}. Apply [Retry note](ahrena-context://v1/preview-annotation/preview-annotation_retry-note). Compare ${terminalLink} again.`;
     store.setPrompt(threadRef, prompt);
     let state = useComposerDraftStore.getState();
     const merge = useComposerDraftStore.persist.getOptions().merge!;
@@ -555,7 +555,7 @@ describe("composerDraftStore context persistence", () => {
         useComposerDraftStore.getInitialState(),
       );
       const draft = state.draftsByThreadKey[scopedThreadKey(threadRef)];
-      expect(draft?.prompt).toBe(prompt);
+      expect(draft?.prompt).toBe(prompt.replaceAll("ahrena-context:", "t3-context:"));
       expect(draft?.terminalContexts).toEqual([terminal]);
       expect(draft?.previewAnnotations).toEqual([annotation]);
     }
@@ -1695,8 +1695,8 @@ describe("composerDraftStore inline context references", () => {
 describe("composerDraftStore attachment references", () => {
   const threadId = ThreadId.make("thread-attachment-refs");
   const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
-  const fileLink = "[notes.txt](t3-context://v1/file/file_file-1)";
-  const imageLink = "[shot.png](t3-context://v1/image/image_img-1)";
+  const fileLink = "[notes.txt](ahrena-context://v1/file/file_file-1)";
+  const imageLink = "[shot.png](ahrena-context://v1/image/image_img-1)";
 
   beforeEach(() => {
     resetComposerDraftStore();

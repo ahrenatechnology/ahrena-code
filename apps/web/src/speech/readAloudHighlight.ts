@@ -8,9 +8,9 @@ import {
 } from "@t3tools/shared/read-aloud";
 import { readAloudController } from "./readAloud";
 
-const BLOCK_HIGHLIGHT = "t3-read-aloud-block";
-const WORD_HIGHLIGHT = "t3-read-aloud-word";
-const HOVER_HIGHLIGHT = "t3-read-aloud-hover";
+const BLOCK_HIGHLIGHT = "ahrena-read-aloud-block";
+const WORD_HIGHLIGHT = "ahrena-read-aloud-word";
+const HOVER_HIGHLIGHT = "ahrena-read-aloud-hover";
 /** On the root while a reply is read aloud; the `::highlight` rules match only under it. */
 const HIGHLIGHT_MARKER = "data-read-aloud-highlights";
 /** Text a listener never hears: controls, icons, labels the UI adds, and math markup. */

@@ -43,7 +43,7 @@ export function LabsSettingsPanel() {
         <ChatGroupsRow />
         <AgentFiltersRow />
         <BoringSidebarRow />
-        {/* Clerk is only mounted when this build has Ahrena Code Connect. */}
+        {/* Clerk is only mounted when this build has Ahrena Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
         <LinkedEnvironmentsRow />
         <WorkflowsRow />
@@ -109,7 +109,7 @@ function BoringSidebarMultilineRow() {
   );
 }
 
-/** Signed out of Ahrena Code Connect, the row offers to sign in instead of its switch. */
+/** Signed out of Ahrena Connect, the row offers to sign in instead of its switch. */
 function GuestLinksRowWithSignIn() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
@@ -120,7 +120,7 @@ function GuestLinksRowWithSignIn() {
   return (
     <SettingsRow
       {...searchableSetting("guest-links")}
-      description={gt`Share a live thread with a guest who sends messages you approve. Sign in to Ahrena Code Connect to use guest links.`}
+      description={gt`Share a live thread with a guest who sends messages you approve. Sign in to Ahrena Connect to use guest links.`}
       control={
         <Button size="sm" variant="outline" onClick={openAuthPrompt}>
           <T>Sign in</T>
@@ -138,7 +138,7 @@ function GuestLinksRow() {
   const messages = useMessages();
   const scope = useOptionalSettingsScope();
   const primaryPolicy = usePrimaryManagedPolicy();
-  // Guests arrive through Ahrena Code Connect, so a policy that turns Connect off turns this off too.
+  // Guests arrive through Ahrena Connect, so a policy that turns Connect off turns this off too.
   const connectDenial = firstManagedDenial(
     scope
       ? scope.connectedEnvironments.map((environment) => environment.serverConfig?.managedPolicy)
@@ -150,7 +150,7 @@ function GuestLinksRow() {
       serverScoped
       {...searchableSetting("guest-links")}
       settingKeys={["guestSharingEnabled"]}
-      // Turning guest links off still works without Ahrena Code Connect.
+      // Turning guest links off still works without Ahrena Connect.
       managed={settings.guestSharingEnabled ? undefined : connectDenial}
       description={
         <T>
@@ -417,9 +417,9 @@ const AGENT_FEEDBACK_MODE_LABELS: Record<AgentFeedbackMode, string> = {
   auto: msg("Automatic"),
 };
 const AGENT_FEEDBACK_MODE_DESCRIPTIONS: Record<AgentFeedbackMode, string> = {
-  off: msg("Agents send no feedback to the Ahrena Code team."),
+  off: msg("Agents send no feedback to the configured feedback service."),
   "on-request": msg(
-    "When you ask, agents show you a short report about Ahrena Code and send it to the Ahrena Code team if you approve.",
+    "When you ask, agents show you a short report about Ahrena Code and send it to the configured feedback service if you approve.",
   ),
   auto: msg(
     "Agents also report Ahrena Code problems they hit on their own, such as a Ahrena Code tool that failed.",

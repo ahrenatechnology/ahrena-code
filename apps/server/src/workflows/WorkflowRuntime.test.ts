@@ -37,7 +37,7 @@ const hold = `T3.workflow("hold", { version: 1, payload: Schema.Struct({}), retu
   Effect.map(T3.wait("go", { returns: Schema.String }), (said) => Option.getOrElse(said, () => "nobody")),
 );
 `;
-const greet = (says: string) => `const { workflow } = T3;
+const greet = (says: string) => `const { workflow } = Ahrena;
 workflow("greet", { version: 1, payload: Schema.Struct({}), returns: Schema.String }, () =>
   Effect.succeed(${JSON.stringify(says)}),
 );
@@ -422,7 +422,7 @@ it.live("a load that cannot find a helper counts it among the files it imports",
       import * as NodeServices from "@effect/platform-node/NodeServices";
       import * as Effect from "effect/Effect";
       import { loadDefinitions } from ${JSON.stringify(new URL("./WorkflowRuntime.ts", import.meta.url).href)};
-      const file = process.argv.at(-1);
+      const file = NodeFS.realpathSync(process.argv.at(-1));
       const helpers = NodePath.join(NodePath.dirname(file), "helpers");
       const program = Effect.gen(function* () {
         const missing = new Set();

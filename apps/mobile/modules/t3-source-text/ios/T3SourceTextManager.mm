@@ -1,10 +1,10 @@
 #import <React/RCTUIManager.h>
 #import <React/RCTViewManager.h>
 
-@interface T3SourceTextManager : RCTViewManager
+@interface AhrenaSourceTextManager : RCTViewManager
 @end
 
-@implementation T3SourceTextManager
+@implementation AhrenaSourceTextManager
 
 RCT_EXPORT_MODULE(T3SourceText)
 
@@ -14,10 +14,10 @@ RCT_EXPORT_MODULE(T3SourceText)
 
 @end
 
-@interface T3SourceTextRunManager : RCTViewManager
+@interface AhrenaSourceTextRunManager : RCTViewManager
 @end
 
-@implementation T3SourceTextRunManager
+@implementation AhrenaSourceTextRunManager
 
 RCT_EXPORT_MODULE(T3SourceTextRun)
 

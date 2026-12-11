@@ -22,6 +22,7 @@ import { describeServerProcess, writeTriageSession } from "../triage/triageSessi
 import { baseDirFlag } from "./config.ts";
 import { interactiveStdin } from "./consoleStdin.ts";
 import { resolveCliCommand } from "./invocation.ts";
+import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 
 interface TriageAgent {
   readonly id: "claude" | "codex" | "antigravity";
@@ -212,7 +213,9 @@ export const triageCommand = Command.make("triage", {
     Effect.gen(function* () {
       // Triage is a user-facing feature: always the userdata state, never dev.
       const explicitBaseDir = Option.getOrUndefined(flags.baseDir);
-      const envHome = yield* Config.String("T3CODE_HOME").pipe(Config.option);
+      const envHome = yield* withLegacyBrandConfig(Config.String("AHRENA_CODE_HOME"), () =>
+        Config.String("T3CODE_HOME"),
+      ).pipe(Config.option);
       const baseDir = yield* resolveBaseDir(explicitBaseDir ?? Option.getOrUndefined(envHome));
       const paths = yield* ServerConfig.deriveServerPaths(baseDir, undefined, {});
 

@@ -125,8 +125,8 @@ function fileFindHighlights() {
     fileHighlights = { all: new Highlight(), active: new Highlight() };
     // The active match is in both, and must show as active.
     fileHighlights.active.priority = 1;
-    CSS.highlights.set("t3-file-find", fileHighlights.all);
-    CSS.highlights.set("t3-file-find-active", fileHighlights.active);
+    CSS.highlights.set("ahrena-file-find", fileHighlights.all);
+    CSS.highlights.set("ahrena-file-find-active", fileHighlights.active);
   }
   return fileHighlights;
 }

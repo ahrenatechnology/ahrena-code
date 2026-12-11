@@ -368,7 +368,7 @@ function Surface({
   );
 }
 
-const NEW_FILE = `const { workflow, step, agent, ask, stop } = T3;
+const NEW_FILE = `const { workflow, step, agent, ask, stop } = Ahrena;
 
 workflow(
   "my-workflow",

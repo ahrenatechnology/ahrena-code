@@ -50,7 +50,7 @@ export const FeedbackReport = Schema.Struct({
   trace: Schema.NullOr(FeedbackTrace),
 });
 
-/** What `t3_feedback` answers: the report, with only the size of what its trace attached. */
+/** What `ahrena_feedback` answers: the report, with only the size of what its trace attached. */
 export const FeedbackSubmitResult = Schema.Struct({
   ...reportFields,
   ...storedFields,
@@ -60,7 +60,7 @@ export const FeedbackSubmitResult = Schema.Struct({
 export const FEEDBACK_AWAITING_APPROVAL_NOTE =
   "The user sees this report in a card and chooses there whether to send it and whether to include the conversation. Nothing is sent until they do, and you will not learn their choice. Do not wait for it or send it another way. Call again only if the user asks to change it; that shows a new card.";
 
-/** What `t3_feedback` answers for a requested report: shown to the user, not yet sent. */
+/** What `ahrena_feedback` answers for a requested report: shown to the user, not yet sent. */
 export const FeedbackAwaitingApproval = Schema.Struct({
   status: Schema.Literal("awaiting_approval"),
   note: Schema.String,
@@ -83,7 +83,7 @@ export type FeedbackSource = "mcp" | "cli";
 
 // Requested reports count when their card is shown, unprompted ones when stored.
 export const MAX_REPORTS_PER_TURN = 3;
-// Reports from no turn, such as `t3 feedback`, have no turn to count in.
+// Reports from no turn, such as `ahrena feedback`, have no turn to count in.
 export const MAX_REPORTS_OUTSIDE_TURNS_PER_HOUR = 10;
 
 // One machine sends a problem (a subject and the failed call it follows) once in this long, so a
@@ -126,110 +126,111 @@ export class FeedbackStorageError extends Schema.TaggedError<FeedbackStorageErro
   }
 }
 
-/** The MCP client label `t3 feedback` signs in with, so its reports count as `cli`. */
-export const FEEDBACK_CLI_CLIENT_LABEL = "t3 feedback cli";
+/** The MCP client label `ahrena feedback` signs in with, so its reports count as `cli`. */
+export const FEEDBACK_CLI_CLIENT_LABEL = "ahrena feedback cli";
 
 /** Listed `t3` command paths a report may name. */
-const T3_CLI_COMMANDS: ReadonlyArray<string> = [
-  "t3",
-  "t3 help",
-  "t3 serve",
-  "t3 app",
-  "t3 pair",
-  "t3 auth",
-  "t3 auth connect-device",
-  "t3 auth connect-device approve",
-  "t3 auth connect-device list",
-  "t3 auth connect-device revoke",
-  "t3 auth pairing",
-  "t3 auth pairing create",
-  "t3 auth pairing list",
-  "t3 auth pairing revoke",
-  "t3 auth session",
-  "t3 auth session issue",
-  "t3 auth session list",
-  "t3 auth session revoke",
-  "t3 environment",
-  "t3 environment name",
-  "t3 environment link",
-  "t3 environment list",
-  "t3 environment unlink",
-  "t3 browser",
-  "t3 browser setup",
-  "t3 project",
-  "t3 project add",
-  "t3 project remove",
-  "t3 project rename",
-  "t3 thread",
-  "t3 thread list",
-  "t3 thread start",
-  "t3 thread send",
-  "t3 thread show",
-  "t3 feedback",
-  "t3 feedback list",
-  "t3 workflow",
-  "t3 workflow start",
-  "t3 workflow list",
-  "t3 workflow show",
-  "t3 workflow resume",
-  "t3 workflow cancel",
-  "t3 workflow signal",
-  "t3 workflow withdraw",
-  "t3 workflow questions",
-  "t3 workflow hooks",
-  "t3 workflow store",
-  "t3 workflow store list",
-  "t3 workflow store set",
-  "t3 workflow store delete",
-  "t3 up",
-  "t3 status",
-  "t3 service",
-  "t3 service install",
-  "t3 service restart",
-  "t3 service uninstall",
-  "t3 service status",
-  "t3 service protect",
-  "t3 update",
-  "t3 install",
-  "t3 uninstall",
-  "t3 theme",
-  "t3 theme set",
-  "t3 theme clear",
-  "t3 theme show",
-  "t3 trace",
-  "t3 trace summary",
-  "t3 doctor",
-  "t3 policy",
-  "t3 policy show",
-  "t3 policy check",
-  "t3 policy templates",
-  "t3 policy settings",
-  "t3 triage",
-  "t3 connect",
-  "t3 connect link",
-  "t3 connect login",
-  "t3 connect logout",
-  "t3 connect publish",
-  "t3 connect request",
-  "t3 connect request status",
-  "t3 connect request cancel",
-  "t3 connect status",
-  "t3 connect unlink",
+const AHRENA_CLI_COMMANDS: ReadonlyArray<string> = [
+  "ahrena",
+  "ahrena help",
+  "ahrena serve",
+  "ahrena app",
+  "ahrena pair",
+  "ahrena auth",
+  "ahrena auth connect-device",
+  "ahrena auth connect-device approve",
+  "ahrena auth connect-device list",
+  "ahrena auth connect-device revoke",
+  "ahrena auth pairing",
+  "ahrena auth pairing create",
+  "ahrena auth pairing list",
+  "ahrena auth pairing revoke",
+  "ahrena auth session",
+  "ahrena auth session issue",
+  "ahrena auth session list",
+  "ahrena auth session revoke",
+  "ahrena environment",
+  "ahrena environment name",
+  "ahrena environment link",
+  "ahrena environment list",
+  "ahrena environment unlink",
+  "ahrena browser",
+  "ahrena browser setup",
+  "ahrena project",
+  "ahrena project add",
+  "ahrena project remove",
+  "ahrena project rename",
+  "ahrena thread",
+  "ahrena thread list",
+  "ahrena thread start",
+  "ahrena thread send",
+  "ahrena thread show",
+  "ahrena feedback",
+  "ahrena feedback list",
+  "ahrena workflow",
+  "ahrena workflow start",
+  "ahrena workflow list",
+  "ahrena workflow show",
+  "ahrena workflow resume",
+  "ahrena workflow cancel",
+  "ahrena workflow signal",
+  "ahrena workflow withdraw",
+  "ahrena workflow questions",
+  "ahrena workflow hooks",
+  "ahrena workflow store",
+  "ahrena workflow store list",
+  "ahrena workflow store set",
+  "ahrena workflow store delete",
+  "ahrena up",
+  "ahrena status",
+  "ahrena service",
+  "ahrena service install",
+  "ahrena service restart",
+  "ahrena service uninstall",
+  "ahrena service status",
+  "ahrena service protect",
+  "ahrena update",
+  "ahrena install",
+  "ahrena uninstall",
+  "ahrena theme",
+  "ahrena theme set",
+  "ahrena theme clear",
+  "ahrena theme show",
+  "ahrena trace",
+  "ahrena trace summary",
+  "ahrena doctor",
+  "ahrena policy",
+  "ahrena policy show",
+  "ahrena policy check",
+  "ahrena policy templates",
+  "ahrena policy settings",
+  "ahrena triage",
+  "ahrena connect",
+  "ahrena connect link",
+  "ahrena connect login",
+  "ahrena connect logout",
+  "ahrena connect publish",
+  "ahrena connect request",
+  "ahrena connect request status",
+  "ahrena connect request cancel",
+  "ahrena connect status",
+  "ahrena connect unlink",
 ];
 
 export type FeedbackInput = typeof FeedbackInput.Type;
 export type FeedbackReport = typeof FeedbackReport.Type;
 
 // The shared resolver knows the presented tools; the prefix covers the rest, such as these.
-// Codex also registers `t3-code-direct` for Ahrena Code tools it keeps out of Code Mode.
-const T3_PREFIX = /^(?:mcp__t3[-_]?code(?:[-_]direct)?__|t3[-_]?code(?:[-_]direct)?[.:/])/iu;
+// Codex also registers `ahrena-code-direct` for Ahrena Code tools it keeps out of Code Mode.
+const AHRENA_PREFIX =
+  /^(?:mcp__(?:ahrena|t3)[-_]?code(?:[-_]direct)?__|(?:ahrena|t3)[-_]?code(?:[-_]direct)?[.:/])/iu;
 
 /** The bare name of a registered Ahrena Code tool however a provider prefixed it, else undefined. */
 export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>) => {
-  const tool = resolveT3McpToolId(name) ?? name.replace(T3_PREFIX, "");
+  const tool = resolveT3McpToolId(name) ?? name.replace(AHRENA_PREFIX, "");
   if (toolNames.includes(tool)) return tool;
-  // OpenCode 2 prefixes tools with `t3-code-<thread>_`, underscores and all: the longest name wins.
-  if (!/^t3-code-/iu.test(name)) return undefined;
+  // OpenCode 2 prefixes tools with `ahrena-code-<thread>_`, underscores and all: the longest name wins.
+  if (!/^ahrena-code-/iu.test(name)) return undefined;
   return toolNames
     .filter((candidate) => name.endsWith(`_${candidate}`))
     .toSorted((a, b) => b.length - a.length)[0];
@@ -241,7 +242,7 @@ export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>
  * would send its free text.
  */
 export const resolveFeedbackSubject = (value: string, toolNames: ReadonlyArray<string>) => {
-  const subject = value.trim();
-  if (T3_CLI_COMMANDS.includes(subject)) return subject;
+  const subject = value.trim().replace(/^t3(?= |$)/, "ahrena");
+  if (AHRENA_CLI_COMMANDS.includes(subject)) return subject;
   return resolveT3ToolName(subject, toolNames) ?? "general";
 };

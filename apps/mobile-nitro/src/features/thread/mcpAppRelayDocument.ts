@@ -1,4 +1,8 @@
-import { MCP_APP_DOCUMENT_MESSAGE, MCP_APP_DOCUMENT_TIMEOUT_MS } from "@t3tools/shared/mcpApp";
+import {
+  AHRENA_MCP_APP_DOCUMENT_MESSAGE,
+  MCP_APP_DOCUMENT_MESSAGE,
+  MCP_APP_DOCUMENT_TIMEOUT_MS,
+} from "@t3tools/shared/mcpApp";
 
 /**
  * apps/mobile's mcpAppRelayDocument. Android exposes ReactNativeWebView to every frame; only the
@@ -20,7 +24,7 @@ var dispose=function(){
   if(port){port.onmessage=null;port.close();port=undefined;}
   unconfirmed.clear();
 };
-var stop=function(reason){dispose();send({t3:reason});};
+var stop=function(reason){dispose();send({ahrena:reason,t3:reason});};
 window.addEventListener("pagehide",function(e){if(e.isTrusted&&live)stop(port?"navigated":"unlinked");});
 frame.addEventListener("load",function(){
   if(!live)return;
@@ -36,7 +40,7 @@ window.addEventListener("message",function(e){
   }
   if(e.source!==frame.contentWindow)return;
   if(!port){
-    if(!e.data||e.data.t3!==${scriptValue(MCP_APP_DOCUMENT_MESSAGE)}||e.data.proof!==proof||e.ports.length!==1){
+    if(!e.data||![${scriptValue(MCP_APP_DOCUMENT_MESSAGE)},${scriptValue(AHRENA_MCP_APP_DOCUMENT_MESSAGE)}].includes(e.data.ahrena??e.data.t3)||e.data.proof!==proof||e.ports.length!==1){
       for(var candidate of e.ports)candidate.close();
       stop("unlinked");
       return;

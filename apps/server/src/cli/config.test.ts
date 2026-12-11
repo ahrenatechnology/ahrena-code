@@ -179,7 +179,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       Effect.result,
     );
 
-  it.effect("refuses a manual web launch while a lock-aware server owns the T3 home", () =>
+  it.effect("refuses a manual web launch while a lock-aware server owns the Ahrena home", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -435,6 +435,50 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
     lan: Option.none<boolean>(),
   });
 
+  it.effect(
+    "accepts both bootstrap home names and prefers Ahrena bootstrap and env overrides",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bootstrap-alias-" });
+        for (const dialect of ["upstream", "ahrena", "both", "env"] as const) {
+          const upstream = path.join(root, dialect, "upstream");
+          const branded = path.join(root, dialect, "branded");
+          const expected = dialect === "upstream" ? upstream : branded;
+          const fd = yield* openBootstrapFd(
+            makeDesktopBootstrap({
+              t3Home: dialect === "ahrena" ? undefined : upstream,
+              ahrenaHome: dialect === "upstream" || dialect === "env" ? undefined : branded,
+            }),
+          );
+          const resolved = yield* resolveServerConfig(
+            {
+              ...minimalWebFlags(expected),
+              mode: Option.none(),
+              baseDir: Option.none(),
+              bootstrapFd: Option.some(fd),
+            },
+            Option.none(),
+          ).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({
+                    env:
+                      dialect === "env" ? { AHRENA_CODE_HOME: branded, T3CODE_HOME: upstream } : {},
+                  }),
+                ),
+                NetService.layer,
+              ),
+            ),
+          );
+          expect(resolved.baseDir).toBe(expected);
+          expect(resolved.mode).toBe("desktop");
+        }
+      }),
+  );
+
   it.effect("binds, selects a port for and announces 127.0.0.1 when the host is localhost", () =>
     Effect.gen(function* () {
       const baseDir = yield* FileSystem.FileSystem.pipe(
@@ -605,6 +649,32 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
           }),
         );
 
+      expect(
+        yield* resolveHost({
+          connected: false,
+          env: { AHRENA_CODE_HOST: "127.0.0.2", T3CODE_HOST: "127.0.0.3" },
+        }),
+      ).toEqual({
+        host: "127.0.0.2",
+        privateNetworkOnly: undefined,
+      });
+      expect(
+        yield* resolveHost({
+          connected: false,
+          env: { AHRENA_CODE_LAN: "false", T3CODE_LAN: "true" },
+        }),
+      ).toEqual({
+        host: undefined,
+        privateNetworkOnly: undefined,
+      });
+      expect(
+        (yield* Effect.result(
+          resolveHost({
+            connected: false,
+            env: { AHRENA_CODE_LAN: "invalid", T3CODE_LAN: "true" },
+          }),
+        ))._tag,
+      ).toBe("Failure");
       // A service installed before T3CODE_LAN existed.
       expect(yield* resolveHost({ connected: true })).toEqual({
         host: "0.0.0.0",
@@ -624,7 +694,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         privateNetworkOnly: true,
       });
       // Without the launcher's IPC channel the context was inherited, e.g. by
-      // `t3 serve` started from an agent inside the service.
+      // `ahrena serve` started from an agent inside the service.
       expect(yield* resolveHost({ connected: false })).toEqual({
         host: undefined,
         privateNetworkOnly: undefined,

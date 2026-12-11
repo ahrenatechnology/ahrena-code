@@ -1,14 +1,14 @@
 {
-  "name": "t3",
+  "name": "ahrena-code",
   "version": "0.1.15",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/pingdotgg/t3code",
+    "url": "https://github.com/ahrenatechnology/ahrena-code",
     "directory": "apps/server"
   },
   "bin": {
-    "t3": "./dist/bin.mjs"
+    "ahrena": "./dist/bin.mjs"
   },
   "files": [
     "dist"

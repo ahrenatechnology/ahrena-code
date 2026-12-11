@@ -1,5 +1,5 @@
-// Labs: agents reach the HTTP MCP servers T3 signed in to through T3's own endpoint,
-// /mcp/up/<name>. Provider config holds only that URL and the session's T3 bearer; T3 adds
+// Labs: agents reach the HTTP MCP servers Ahrena signed in to through Ahrena's own endpoint,
+// /mcp/up/<name>. Provider config holds only that URL and the session's Ahrena bearer; Ahrena adds
 // the upstream's token on the last hop (McpGatewayHttp).
 import {
   type McpHttpTransport,
@@ -36,7 +36,7 @@ interface ThreadBinding {
   readonly routed: ReadonlySet<string>;
   /** Upstream MCP session ids each routed server issued to this credential. */
   readonly sessions: Map<string, Set<string>>;
-  /** Routed servers T3 holds no usable grant for, as the relay last found. */
+  /** Routed servers Ahrena holds no usable grant for, as the relay last found. */
   readonly signInRequired: Set<string>;
   /** Done once the binding is replaced or revoked; open relays end with it. */
   readonly revoked: Deferred.Deferred<void>;
@@ -47,7 +47,7 @@ export interface McpGatewayRouteInput {
   readonly providerInstanceId: ProviderInstanceId;
   readonly threadId: ThreadId;
   readonly credentialId: string;
-  /** T3's own MCP endpoint, `…/mcp`, as the session reaches it. */
+  /** Ahrena's own MCP endpoint, `…/mcp`, as the session reaches it. */
   readonly endpoint: string;
   readonly authorizationHeader: string;
   readonly tools: McpProviderSessionTools;
@@ -74,7 +74,7 @@ export class McpGateway extends Context.Service<
      * for pointed at the gateway. Off, or for another provider, the tools come back unchanged.
      */
     readonly route: (input: McpGatewayRouteInput) => Effect.Effect<McpProviderSessionTools>;
-    /** A server T3 itself signs in to for this thread's gateway sessions on this provider. */
+    /** A server Ahrena itself signs in to for this thread's gateway sessions on this provider. */
     readonly signInTarget: (
       threadId: ThreadId,
       providerInstanceId: ProviderInstanceId,
@@ -85,7 +85,7 @@ export class McpGateway extends Context.Service<
       scope: McpThreadInvocationScope,
       name: string,
     ) => Effect.Effect<McpGatewayRoute | undefined>;
-    /** Whether the thread's routed server waits on a T3 sign-in. */
+    /** Whether the thread's routed server waits on a Ahrena sign-in. */
     readonly signInRequired: (threadId: ThreadId, name: string) => Effect.Effect<boolean>;
     /** Whether the thread's current route sends this server through the gateway. */
     readonly routes: (threadId: ThreadId, name: string) => Effect.Effect<boolean>;
@@ -93,12 +93,12 @@ export class McpGateway extends Context.Service<
     readonly revokeCredential: (credentialId: string) => Effect.Effect<void>;
     /** Ends every open relay so the next request is checked against current settings. */
     readonly policyChanged: Effect.Effect<void>;
-    /** Ends open relays to one server, such as after T3 signs out of it; others keep running. */
+    /** Ends open relays to one server, such as after Ahrena signs out of it; others keep running. */
     readonly serverChanged: (name: string) => Effect.Effect<void>;
-    /** Threads whose current route offers this server, routed through T3 or not yet. */
+    /** Threads whose current route offers this server, routed through Ahrena or not yet. */
     readonly threadsOffering: (name: string) => Effect.Effect<ReadonlyArray<ThreadId>>;
   }
->()("t3/mcp/McpGateway") {}
+>()("ahrena-code/mcp/McpGateway") {}
 
 const asUpstream = (server: ResolvedMcpServer): McpGatewayUpstream | undefined =>
   server.transport.type === "http" && parseCredentialDestination(server.transport.url) !== undefined
@@ -107,7 +107,7 @@ const asUpstream = (server: ResolvedMcpServer): McpGatewayUpstream | undefined =
 
 /**
  * With the gateway on, every server the provider keeps for itself still loses a client secret
- * from settings: T3 alone decides where that may be sent, whatever the address or sign-in state.
+ * from settings: Ahrena alone decides where that may be sent, whatever the address or sign-in state.
  */
 const withoutConfiguredSecret = (server: ResolvedMcpServer): ResolvedMcpServer => {
   if (server.transport.type !== "http" || server.transport.oauth?.clientSecret === undefined) {

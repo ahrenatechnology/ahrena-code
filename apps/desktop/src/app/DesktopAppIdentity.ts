@@ -6,6 +6,8 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-i18n";
+import { m } from "../i18n/messages.ts";
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as DesktopAssets from "./DesktopAssets.ts";
@@ -97,6 +99,13 @@ export const make = Effect.gen(function* () {
     );
     yield* electronApp.setAboutPanelOptions({
       applicationName: environment.displayName,
+      copyright: "Copyright (c) 2026 T3 Tools Inc.",
+      credits: m(
+        msg(
+          "Ahrena Code is an unofficial fork of T3 Code, originally developed by T3 Tools, Inc. and its contributors. Not affiliated with or endorsed by T3 Tools, Inc.",
+        ),
+      ),
+      website: "https://github.com/ahrenatechnology/ahrena-code",
       applicationVersion: environment.appVersion,
       version: Option.getOrElse(commitHash, () => "unknown"),
     });

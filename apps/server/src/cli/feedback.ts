@@ -127,7 +127,7 @@ export const feedbackCommand = Command.make("feedback", {
   ),
   subject: Flag.String("subject").pipe(
     Flag.withDescription(
-      "The Ahrena Code tool name, t3 command such as `t3 thread send`, or `general`.",
+      "The Ahrena Code tool name, t3 command such as `ahrena thread send`, or `general`.",
     ),
   ),
   expected: Flag.String("expected").pipe(Flag.withDescription("What you expected.")),
@@ -145,7 +145,7 @@ export const feedbackCommand = Command.make("feedback", {
       { baseDir, json: true, clientLabel: FEEDBACK_CLI_CLIENT_LABEL },
       Effect.fn("cli.feedback.submit")(function* (tools) {
         const report = yield* tools.call(
-          "t3_feedback",
+          "ahrena_feedback",
           { kind, subject, expected, actual, workaround },
           FeedbackSubmitResult,
         );

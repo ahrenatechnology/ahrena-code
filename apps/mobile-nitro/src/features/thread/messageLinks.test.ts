@@ -22,7 +22,7 @@ describe("messageLinkTarget", () => {
   it("routes each kind of link a message can hold", () => {
     expect(
       [
-        "t3-thread://v2/env-there/thread-1",
+        "ahrena-thread://v2/env-there/thread-1",
         "https://app.t3.codes/threads/env-there/thread-1",
         "https://github.com/pingdotgg/t3code/pull/49508",
         "//example.com/docs",

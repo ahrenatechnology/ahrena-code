@@ -2504,6 +2504,26 @@ export function AboutSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="about" title={gt`App`}>
+        <SettingsRow
+          // oxlint-disable-next-line t3code/no-untranslated-copy -- factual upstream product name
+          title="T3 Code"
+          description={gt`Ahrena Code is an unofficial fork of T3 Code, originally developed by T3 Tools, Inc. and its contributors. Not affiliated with or endorsed by T3 Tools, Inc.`}
+          control={
+            <Button
+              render={
+                <a
+                  href="https://github.com/pingdotgg/t3code"
+                  target="_blank"
+                  rel="noreferrer noopener"
+                />
+              }
+              size="sm"
+              variant="outline"
+            >
+              GitHub
+            </Button>
+          }
+        />
         {primaryPolicy ? (
           <SettingsRow
             title={gt`Organization`}
@@ -2553,8 +2573,8 @@ export function AboutSettingsPanel() {
           {...setting("privacy-policy")}
           description={
             telemetryOff === undefined
-              ? gt`How we handle your data, including the pseudonymous product usage data Ahrena Code collects.`
-              : gt`How we handle your data. ${{ telemetryOff }}`
+              ? gt`Policies for upstream T3 services. These are not an Ahrena privacy policy.`
+              : gt`Policies for upstream T3 services. These are not an Ahrena privacy policy. ${{ telemetryOff }}`
           }
           control={
             <Button

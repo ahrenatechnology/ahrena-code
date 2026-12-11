@@ -29,7 +29,7 @@ export function relayRequestError(cause: unknown): RelayRequestError {
     ? cause
     : new RelayRequestError({
         rejection: "unavailable",
-        description: `Could not complete the Ahrena Code Connect relay request. ${relayFailureReason(cause)} Check this machine's network connection and relay availability, then retry.`,
+        description: `Could not complete the Ahrena Connect relay request. ${relayFailureReason(cause)} Check this machine's network connection and relay availability, then retry.`,
       });
 }
 
@@ -69,12 +69,12 @@ export function relayRetryAfterMillis(error: unknown): number | undefined {
 function recoveryHint(error: RelayProtectedError): string {
   switch (error._tag) {
     case "RelayEnvironmentLinkLimitExceededError":
-      return "Unlink an unused environment in Ahrena Code Connect, then restart Ahrena Code on this machine.";
+      return "Unlink an unused environment in Ahrena Connect, then restart Ahrena Code on this machine.";
     case "RelayAuthInvalidError":
-      return "Run `t3 connect login` to check this machine's authorization. If the stored credential was revoked, sign out with `t3 connect logout`, then run `t3 connect` again. Restart Ahrena Code after signing in.";
+      return "Run `ahrena connect login` to check this machine's authorization. If the stored credential was revoked, sign out with `ahrena connect logout`, then run `ahrena connect` again. Restart Ahrena Code after signing in.";
     case "RelayEnvironmentLinkProofInvalidError":
       if (error.reason === "environment_key_mismatch") {
-        return "Ahrena Code Connect already has this environment linked with a different key. Unlink it in Ahrena Code Connect, then restart Ahrena Code on this machine.";
+        return "Ahrena Connect already has this environment linked with a different key. Unlink it in Ahrena Connect, then restart Ahrena Code on this machine.";
       }
       return "Check this machine's date and time, update Ahrena Code, then restart it.";
     case "RelayEnvironmentLinkProofExpiredError":
@@ -94,8 +94,8 @@ export const filterRelayResponse = Effect.fn("cloud.filter_relay_response")(func
   const ray = response.headers["cf-ray"];
   const requestId = ray && /^[a-zA-Z0-9-]{1,128}$/.test(ray) ? ` Cloudflare Ray ID: ${ray}.` : "";
   const description = Option.isSome(decoded)
-    ? `Ahrena Code Connect: ${decoded.value.message}. ${recoveryHint(decoded.value)} Trace ID: ${decoded.value.traceId}.`
-    : `Ahrena Code Connect relay returned HTTP ${response.status} without a recognized error response. Check relay access and any proxy or firewall restrictions, then restart Ahrena Code.${requestId}`;
+    ? `Ahrena Connect: ${decoded.value.message}. ${recoveryHint(decoded.value)} Trace ID: ${decoded.value.traceId}.`
+    : `Ahrena Connect relay returned HTTP ${response.status} without a recognized error response. Check relay access and any proxy or firewall restrictions, then restart Ahrena Code.${requestId}`;
 
   // Only a schema-decoded expired-proof 401 is retryable for clock skew; every other 401 is permanent.
   if (

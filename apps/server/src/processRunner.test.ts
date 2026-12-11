@@ -28,6 +28,7 @@ type ChildProcessCommand = {
   readonly args: ReadonlyArray<string>;
   readonly options: {
     readonly shell?: boolean | string;
+    readonly env?: NodeJS.ProcessEnv;
   };
 };
 
@@ -105,6 +106,10 @@ describe("runProcess", () => {
         );
         expect(command.args).toEqual([]);
         expect(command.options.shell).toBe(true);
+        expect(command.options.env).toMatchObject({
+          AHRENA_CODE_HOME: "/canonical",
+          T3CODE_HOME: "/canonical",
+        });
         return makeHandle({ stdout: "[]" });
       }),
     );
@@ -112,7 +117,11 @@ describe("runProcess", () => {
     return runWith(spawner)({
       command: "az",
       args: ["repos", "pr", "list", "--source-branch", "feature & release"],
-      env: { AZURE_CONFIG_DIR: "C:\\Users\\tester\\.azure" },
+      env: {
+        AZURE_CONFIG_DIR: "C:\\Users\\tester\\.azure",
+        AHRENA_CODE_HOME: "/canonical",
+        T3CODE_HOME: "/legacy",
+      },
     }).pipe(
       Effect.provideService(HostProcess.Platform, "win32"),
       Effect.provideService(HostProcess.Environment, {

@@ -3,6 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodeTty from "node:tty";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 
 /**
  * Electron's Windows launcher has no stdin; Node substitutes a non-console NUL device.
@@ -18,7 +19,7 @@ function needsConsoleStdin(input: {
   return (
     input.platform === "win32" &&
     // Set only by the launcher (DesktopCliShim), never for the desktop backend.
-    input.env.T3CODE_DESKTOP_CLI_LAUNCHER === "1" &&
+    brandEnvironmentValue(input.env, "AHRENA_CODE_DESKTOP_CLI_LAUNCHER") === "1" &&
     input.stdinMissing &&
     input.stdoutIsConsole
   );

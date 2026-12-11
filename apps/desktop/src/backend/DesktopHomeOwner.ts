@@ -96,7 +96,7 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
     onNone: () =>
       m(
         msg(
-          "Another Ahrena Code server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's Ahrena Code home to each command. Then reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server.",
+          "Another Ahrena Code server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `ahrena update`. If the older launcher cannot update, run `ahrena service uninstall` and optionally reinstall with `ahrena service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's Ahrena Code home to each command. Then reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server.",
         ),
       ),
     onSome: (owner) => {
@@ -108,18 +108,18 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
       if (owner.serviceManaged) {
         return owner.serverVersion
           ? m(
-              msg`The Ahrena Code background service is using this Ahrena Code home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`t3 service uninstall\`, passing \`--base-dir\` with this Ahrena Code home, and reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server.`,
+              msg`The Ahrena Code background service is using this Ahrena Code home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`ahrena service uninstall\`, passing \`--base-dir\` with this Ahrena Code home, and reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server.`,
             )
           : m(
-              msg`The Ahrena Code background service is using this Ahrena Code home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`t3 service uninstall\`, passing \`--base-dir\` with this Ahrena Code home, and reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server.`,
+              msg`The Ahrena Code background service is using this Ahrena Code home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`ahrena service uninstall\`, passing \`--base-dir\` with this Ahrena Code home, and reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server.`,
             );
       }
       return owner.serverVersion
         ? m(
-            msg`Another Ahrena Code server (for example \`t3 serve\`, or one started over SSH) is using this Ahrena Code home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). If a Ahrena Code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server.`,
+            msg`Another Ahrena Code server (for example \`ahrena serve\`, or one started over SSH) is using this Ahrena Code home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). If a Ahrena Code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server.`,
           )
         : m(
-            msg`Another Ahrena Code server (for example \`t3 serve\`, or one started over SSH) is using this Ahrena Code home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). If a Ahrena Code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server.`,
+            msg`Another Ahrena Code server (for example \`ahrena serve\`, or one started over SSH) is using this Ahrena Code home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). If a Ahrena Code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Ahrena Code. You can also set a separate T3CODE_HOME and pair with the running server.`,
           );
     },
   });

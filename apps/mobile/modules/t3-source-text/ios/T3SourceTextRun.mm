@@ -6,7 +6,7 @@
 
 using namespace facebook::react;
 
-@interface T3SourceTextRun () <RCTT3SourceTextRunViewProtocol>
+@interface T3SourceTextRun () <RCTAhrenaSourceTextRunViewProtocol>
 
 @end
 
@@ -47,7 +47,7 @@ using namespace facebook::react;
   return NO;
 }
 
-Class<RCTComponentViewProtocol> T3SourceTextRunCls(void) {
+Class<RCTComponentViewProtocol> AhrenaSourceTextRunCls(void) {
   return T3SourceTextRun.class;
 }
 
