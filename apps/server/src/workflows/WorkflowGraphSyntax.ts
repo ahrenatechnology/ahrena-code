@@ -1,7 +1,9 @@
 // What the graph reader knows how to read of a workflow file's syntax, with no part of the file
 // run: the T3 names a file uses, its constants, and the literals that spell a trigger or a name.
 import * as Duration from "effect/Duration";
-import ts from "typescript";
+// SEA resolves the staged compiler through createRequire.
+import * as NodeModule from "node:module";
+import type TypeScript from "typescript";
 
 import {
   daily,
@@ -14,6 +16,8 @@ import {
   webhook,
 } from "./triggers.ts";
 
+const ts: typeof import("typescript") = NodeModule.createRequire(import.meta.url)("typescript");
+
 /** Longest a label or a condition is kept, in characters: a node has to stay drawable. */
 const LABEL_LIMIT = 80;
 const CONDITION_LIMIT = 200;
@@ -22,17 +26,17 @@ const FOLLOW_LIMIT = 8;
 
 /** The source as the reader holds it: its tree, and what the file declares by name. */
 export interface FileScope {
-  readonly file: ts.SourceFile;
+  readonly file: TypeScript.SourceFile;
   /** What each name that is destructured from `T3` is called there: `{ step: s } = T3` gives s -> step. */
   readonly aliases: ReadonlyMap<string, string>;
   /** What a name declared once is bound to: a function, or the expression it is a constant of. */
-  readonly declared: ReadonlyMap<string, ts.Expression | ts.FunctionDeclaration>;
+  readonly declared: ReadonlyMap<string, TypeScript.Expression | TypeScript.FunctionDeclaration>;
   /** Names that come from another file. */
   readonly imported: ReadonlySet<string>;
 }
 
 /** The local name and the `T3` member of each plain `{ member, member: alias }` in a pattern. */
-const destructuredAliases = (pattern: ts.ObjectBindingPattern): Array<[string, string]> => {
+const destructuredAliases = (pattern: TypeScript.ObjectBindingPattern): Array<[string, string]> => {
   const found: Array<[string, string]> = [];
   for (const element of pattern.elements) {
     if (!ts.isIdentifier(element.name) || element.dotDotDotToken !== undefined) continue;
@@ -42,14 +46,14 @@ const destructuredAliases = (pattern: ts.ObjectBindingPattern): Array<[string, s
   return found;
 };
 
-export const scopeOf = (file: ts.SourceFile): FileScope => {
+export const scopeOf = (file: TypeScript.SourceFile): FileScope => {
   const aliases = new Map<string, string>();
-  const bound = new Map<string, ts.Expression | ts.FunctionDeclaration | null>();
+  const bound = new Map<string, TypeScript.Expression | TypeScript.FunctionDeclaration | null>();
   const imported = new Set<string>();
   // Declared twice, in two scopes, a name cannot be told apart without scoping: it is left unread.
-  const declare = (name: string, value: ts.Expression | ts.FunctionDeclaration) =>
+  const declare = (name: string, value: TypeScript.Expression | TypeScript.FunctionDeclaration) =>
     bound.set(name, bound.has(name) ? null : value);
-  const visit = (node: ts.Node): void => {
+  const visit = (node: TypeScript.Node): void => {
     if (ts.isImportDeclaration(node) && node.importClause !== undefined) {
       const { name, namedBindings } = node.importClause;
       if (name !== undefined) imported.add(name.text);
@@ -75,12 +79,12 @@ export const scopeOf = (file: ts.SourceFile): FileScope => {
     ts.forEachChild(node, visit);
   };
   visit(file);
-  const declared = new Map<string, ts.Expression | ts.FunctionDeclaration>();
+  const declared = new Map<string, TypeScript.Expression | TypeScript.FunctionDeclaration>();
   for (const [name, value] of bound) if (value !== null) declared.set(name, value);
   return { file, aliases, declared, imported };
 };
 
-export const unwrap = (expression: ts.Expression): ts.Expression => {
+export const unwrap = (expression: TypeScript.Expression): TypeScript.Expression => {
   let current = expression;
   while (
     ts.isParenthesizedExpression(current) ||
@@ -95,20 +99,20 @@ export const unwrap = (expression: ts.Expression): ts.Expression => {
 };
 
 /** The node as written, on one line and cut short when it is long. */
-export const written = (scope: FileScope, node: ts.Node, limit = LABEL_LIMIT): string => {
+export const written = (scope: FileScope, node: TypeScript.Node, limit = LABEL_LIMIT): string => {
   const text = node.getText(scope.file).replace(/\s+/g, " ").trim();
   return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
 };
 
-export const conditionText = (scope: FileScope, node: ts.Node): string =>
+export const conditionText = (scope: FileScope, node: TypeScript.Node): string =>
   written(scope, node, CONDITION_LIMIT);
 
 /** The line, from 1, that a node starts on. */
-export const lineOf = (scope: FileScope, node: ts.Node): number =>
+export const lineOf = (scope: FileScope, node: TypeScript.Node): number =>
   scope.file.getLineAndCharacterOfPosition(node.getStart(scope.file)).line + 1;
 
 /** `a.b.c` as `["a", "b", "c"]`, or nothing when the chain does not start at a name. */
-const chainOf = (expression: ts.Expression): ReadonlyArray<string> | undefined => {
+const chainOf = (expression: TypeScript.Expression): ReadonlyArray<string> | undefined => {
   const current = unwrap(expression);
   if (ts.isIdentifier(current)) return [current.text];
   if (ts.isPropertyAccessExpression(current) && ts.isIdentifier(current.name)) {
@@ -119,7 +123,7 @@ const chainOf = (expression: ts.Expression): ReadonlyArray<string> | undefined =
 };
 
 /** What a call's callee is in the T3 API (`agent.try`), however the file spelled it. */
-export const apiNameOf = (scope: FileScope, callee: ts.Expression): string | undefined => {
+export const apiNameOf = (scope: FileScope, callee: TypeScript.Expression): string | undefined => {
   const chain = chainOf(callee);
   const [root, ...rest] = chain ?? [];
   if (root === undefined) return undefined;
@@ -147,13 +151,13 @@ const LIBRARIES = new Set([
 ]);
 
 /** The call is to a library the file is handed, as in `Effect.sleep(…)`. */
-export const isLibraryCall = (callee: ts.Expression): boolean => {
+export const isLibraryCall = (callee: TypeScript.Expression): boolean => {
   const [root] = chainOf(callee) ?? [];
   return root !== undefined && LIBRARIES.has(root);
 };
 
 /** `Effect.gen` and `Effect.fn`, and the second call of `Effect.fn("name")(…)`. */
-export const isEffectBuilder = (callee: ts.Expression): boolean => {
+export const isEffectBuilder = (callee: TypeScript.Expression): boolean => {
   const current = unwrap(callee);
   if (ts.isCallExpression(current)) return isEffectBuilder(current.expression);
   const chain = chainOf(current);
@@ -161,12 +165,12 @@ export const isEffectBuilder = (callee: ts.Expression): boolean => {
 };
 
 export type FunctionNode =
-  | ts.ArrowFunction
-  | ts.FunctionExpression
-  | ts.FunctionDeclaration
-  | ts.MethodDeclaration;
+  | TypeScript.ArrowFunction
+  | TypeScript.FunctionExpression
+  | TypeScript.FunctionDeclaration
+  | TypeScript.MethodDeclaration;
 
-export const isFunctionNode = (node: ts.Node): node is FunctionNode =>
+export const isFunctionNode = (node: TypeScript.Node): node is FunctionNode =>
   ts.isArrowFunction(node) ||
   ts.isFunctionExpression(node) ||
   ts.isFunctionDeclaration(node) ||
@@ -178,7 +182,7 @@ export const isFunctionNode = (node: ts.Node): node is FunctionNode =>
  */
 export const functionOf = (
   scope: FileScope,
-  expression: ts.Expression,
+  expression: TypeScript.Expression,
   depth = 0,
 ): FunctionNode | undefined => {
   if (depth > FOLLOW_LIMIT) return undefined;
@@ -208,7 +212,11 @@ export interface Naming {
 const WILDCARD = Symbol("unknown");
 type Piece = string | typeof WILDCARD;
 
-const piecesOf = (scope: FileScope, expression: ts.Expression, depth: number): Array<Piece> => {
+const piecesOf = (
+  scope: FileScope,
+  expression: TypeScript.Expression,
+  depth: number,
+): Array<Piece> => {
   const current = unwrap(expression);
   if (ts.isStringLiteralLike(current)) return [current.text];
   if (ts.isNumericLiteral(current)) return [current.text];
@@ -237,7 +245,7 @@ const piecesOf = (scope: FileScope, expression: ts.Expression, depth: number): A
 };
 
 /** A name as the file writes it: spelled out, a pattern with `{}` for the unknown, or neither. */
-export const namingOf = (scope: FileScope, expression: ts.Expression): Naming => {
+export const namingOf = (scope: FileScope, expression: TypeScript.Expression): Naming => {
   const pieces = piecesOf(scope, expression, 0);
   if (pieces.every((piece) => piece !== WILDCARD)) return { name: pieces.join("") };
   const pattern = pieces
@@ -251,7 +259,7 @@ export const namingOf = (scope: FileScope, expression: ts.Expression): Naming =>
 /** The number a node spells, or nothing when it is not written out. */
 export const numberOf = (
   scope: FileScope,
-  expression: ts.Expression,
+  expression: TypeScript.Expression,
   depth = 0,
 ): number | undefined => {
   const current = unwrap(expression);
@@ -267,9 +275,9 @@ export const numberOf = (
 
 /** The value of a property of an object literal, by name. */
 export const propertyOf = (
-  object: ts.ObjectLiteralExpression,
+  object: TypeScript.ObjectLiteralExpression,
   name: string,
-): ts.ObjectLiteralElementLike | undefined =>
+): TypeScript.ObjectLiteralElementLike | undefined =>
   object.properties.find(
     (property) =>
       property.name !== undefined &&
@@ -278,8 +286,8 @@ export const propertyOf = (
   );
 
 export const valueOf = (
-  property: ts.ObjectLiteralElementLike | undefined,
-): ts.Expression | undefined =>
+  property: TypeScript.ObjectLiteralElementLike | undefined,
+): TypeScript.Expression | undefined =>
   property !== undefined && ts.isPropertyAssignment(property) ? property.initializer : undefined;
 
 const UNREADABLE = Symbol("unreadable");
@@ -296,7 +304,7 @@ const DURATIONS = {
 /** An object literal as a plain object, leaving out its functions; unreadable when a key or value is. */
 const objectLiteralOf = (
   scope: FileScope,
-  literal: ts.ObjectLiteralExpression,
+  literal: TypeScript.ObjectLiteralExpression,
   depth: number,
 ): unknown => {
   const entries: Array<[string, unknown]> = [];
@@ -323,7 +331,7 @@ const objectLiteralOf = (
 };
 
 /** `Duration.minutes(5)` and its siblings as the duration they build; unreadable for any other call. */
-const durationOf = (scope: FileScope, call: ts.CallExpression, depth: number): unknown => {
+const durationOf = (scope: FileScope, call: TypeScript.CallExpression, depth: number): unknown => {
   const [root, unit] = chainOf(call.expression) ?? [];
   const [amount] = call.arguments;
   if (root !== "Duration" || unit === undefined || !(unit in DURATIONS) || amount === undefined) {
@@ -340,7 +348,7 @@ const durationOf = (scope: FileScope, call: ts.CallExpression, depth: number): u
  * the file, `Duration.minutes(5)`. A function inside an object is left out, as it is no part
  * of what a trigger is. Anything else is not a literal.
  */
-const literalOf = (scope: FileScope, expression: ts.Expression, depth = 0): unknown => {
+const literalOf = (scope: FileScope, expression: TypeScript.Expression, depth = 0): unknown => {
   const current = unwrap(expression);
   if (depth > FOLLOW_LIMIT) return UNREADABLE;
   if (ts.isStringLiteralLike(current)) return current.text;
@@ -379,7 +387,7 @@ const literalOf = (scope: FileScope, expression: ts.Expression, depth = 0): unkn
  */
 export const triggerOf = (
   scope: FileScope,
-  expression: ts.Expression,
+  expression: TypeScript.Expression,
 ): ScheduleTrigger | WebhookTrigger | OpenedTrigger | undefined => {
   const current = unwrap(expression);
   if (!ts.isCallExpression(current)) return undefined;

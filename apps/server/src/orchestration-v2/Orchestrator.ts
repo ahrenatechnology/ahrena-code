@@ -2723,6 +2723,46 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return true;
   });
 
+  const isStaleAutoRecovery = Effect.fn("Orchestrator.isStaleAutoRecovery")(function* (
+    threadId: ThreadId,
+    queued: OrchestrationV2Run,
+  ) {
+    const prefix = "auto-delegation-recovery:";
+    if (!queued.userMessageId.startsWith(prefix)) return false;
+    const sourceRunId = RunId.make(queued.userMessageId.slice(prefix.length));
+    const records = yield* projectionStore.getThreadRecords(
+      threadId,
+      ["runs", "messages", "turnItems"],
+      {
+        messageIds: [queued.userMessageId],
+        turnItemRunIds: [sourceRunId, queued.id],
+        turnItemTypes: ["run_interrupt_request", "approval_request"],
+      },
+    );
+    if (records.messages[0]?.creationSource !== "server") return false;
+    const source = records.runs.find((candidate) => candidate.id === sourceRunId);
+    if (
+      records.thread.agentSelection?.id !== AHRENA_AUTO_ID ||
+      source?.status !== "failed" ||
+      records.runs.some(
+        (candidate) => candidate.id !== queued.id && candidate.ordinal > source.ordinal,
+      ) ||
+      records.turnItems.some((item) => item.type === "run_interrupt_request")
+    )
+      return true;
+    for (const item of records.turnItems) {
+      if (item.type !== "approval_request") continue;
+      const request = yield* projectionStore.getRuntimeRequest(threadId, item.requestId);
+      if (
+        request?.status === "pending" ||
+        request?.decision === "decline" ||
+        request?.decision === "cancel"
+      )
+        return true;
+    }
+    return false;
+  });
+
   const startNextQueuedRunOnce = Effect.fn("Orchestrator.startNextQueuedRun")(
     function* (
       threadId: ThreadId,
@@ -2764,7 +2804,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             );
       while (
         storedQueuedRun !== undefined &&
-        isStalePullRequestWatchWake(projection, storedQueuedRun)
+        (isStalePullRequestWatchWake(projection, storedQueuedRun) ||
+          (yield* isStaleAutoRecovery(threadId, storedQueuedRun)))
       ) {
         yield* writeSystemEvents(
           queuedRunCancellationEvents(projection, storedQueuedRun, yield* DateTime.now),
@@ -18510,6 +18551,45 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* replayCommandReceipt(command, existingReceipt.value);
     }
 
+    const selectingAgent =
+      (command.type === "thread.create" ||
+        command.type === "thread.metadata.update" ||
+        command.type === "delegated_task.request") &&
+      command.agentSelection != null;
+    const startingHandoff =
+      (command.type === "thread.metadata.update" && command.handoffAction?.type === "prepare") ||
+      (command.type === "thread.fork" && command.handoffIntentId !== undefined);
+    if (selectingAgent || startingHandoff) {
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      let selectionChanged = selectingAgent;
+      if (command.type === "thread.metadata.update" && selectingAgent) {
+        const current = yield* findThread(command.threadId);
+        selectionChanged = current?.agentSelection?.id !== command.agentSelection?.id;
+      }
+      if (command.type === "delegated_task.request" && selectingAgent) {
+        const parent = yield* findThread(command.parentThreadId);
+        // Already-selected chats keep their delegation flow when Labs is turned off.
+        selectionChanged = parent?.agentSelection == null;
+      }
+      const disabled =
+        startingHandoff && !settings.explicitHandoffEnabled
+          ? "Continuation handoffs"
+          : selectionChanged && !settings.frameworkAgentCatalogEnabled
+            ? "Ahrena agent catalog"
+            : selectionChanged &&
+                "agentSelection" in command &&
+                command.agentSelection?.id === AHRENA_AUTO_ID &&
+                !settings.frameworkAutoEnabled
+              ? "Ahrena Auto"
+              : undefined;
+      if (disabled !== undefined)
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `${disabled} is disabled in this environment's Settings → Labs. Existing chats and work are preserved.`,
+        });
+    }
+
     // Recheck under the lock; the user may have raised modes since sender preflight.
     const limit = yield* DispatchModeLimit;
     if (limit !== undefined) {
@@ -19129,22 +19209,91 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       activeTasks.length === 0
         ? ""
         : `The runtime has existing active tasks: ${activeTasks.map((task) => `${task.id} (child ${task.childThreadId}, ${task.status})`).join(", ")}. Read task_status first. For coordination or a blocker, call task_status with completeCoordination:true and report only its verified coordinationOutcome; do not start another delegation. For related work, send the request to that child. Unrelated work remains unstarted until the active task settles. Do not claim that it was delegated or completed.\n\n`;
+    const recoveryText = `${activeContext}The previous Auto turn did not record an accepted specialist handoff for the request below. Recover this request once, preserving its scope and permissions. Check existing delegated tasks first. If its specialist is still working, send the clarification to that child with ahrena_thread_send instead of creating a duplicate. If a completed specialist result answers the request, read it with task_status or ahrena_thread_read. Only when no specialist remains active, delegate the request to a canonical specialist with delegate_task and handoff. Do not answer the specialist question yourself or claim acceptance before a successful tool result. Respect Stop, denied permissions and blockers; do not retry a refused action. This is the only automatic recovery attempt.
+
+Original request:
+${message.text}`;
     // A durable message and command ID bound recovery to one attempt, including after replay.
     yield* dispatchWithReceiptEffect({
       type: "message.dispatch",
       commandId: CommandId.make(`command:auto-delegation-recovery:${run.id}`),
       threadId,
       messageId: MessageId.make(`auto-delegation-recovery:${run.id}`),
-      text: `${activeContext}The previous Auto turn did not record an accepted specialist handoff for the request below. Recover this request once, preserving its scope and permissions. Check existing delegated tasks first. If its specialist is still working, send the clarification to that child with ahrena_thread_send instead of creating a duplicate. If a completed specialist result answers the request, read it with task_status or ahrena_thread_read. Only when no specialist remains active, delegate the request to a canonical specialist with delegate_task and handoff. Do not answer the specialist question yourself or claim acceptance before a successful tool result. Respect Stop, denied permissions and blockers; do not retry a refused action. This is the only automatic recovery attempt.
-
-Original request:
-${message.text}`,
+      notification: {
+        source: { kind: "system" },
+        outcome: "updated",
+        summary: "Auto recovery check",
+        detail: recoveryText,
+      },
+      text: recoveryText,
       attachments: message.attachments,
       ...(message.context === undefined ? {} : { context: message.context }),
       createdBy: "agent",
       creationSource: "server",
-      dispatchMode: { type: "start_immediately" },
+      dispatchMode: { type: "queue_after_active" },
     });
+  });
+
+  const settleAutoRecoveryNotice = Effect.fn("Orchestrator.settleAutoRecoveryNotice")(function* (
+    threadId: ThreadId,
+    run: OrchestrationV2Run,
+  ) {
+    if (!run.userMessageId.startsWith("auto-delegation-recovery:")) return;
+    const records = yield* projectionStore.getThreadRecords(
+      threadId,
+      ["runs", "messages", "turnItems"],
+      {
+        runIds: [run.id],
+        messageIds: [run.userMessageId],
+        turnItemRunIds: [run.id],
+        turnItemTypes: ["notification"],
+      },
+    );
+    if (records.messages[0]?.creationSource !== "server") return;
+    const current = records.runs[0];
+    const interaction = current?.autoSpecialistInteraction;
+    const accepted =
+      current?.status === "completed" &&
+      interaction?.workPending !== true &&
+      autoInteractionAllowsCompletion(interaction);
+    const stopped = current?.status === "interrupted" || current?.status === "cancelled";
+    const summary = stopped
+      ? "Auto recovery stopped"
+      : !accepted
+        ? "Auto recovery: request still unresolved"
+        : interaction?.kind === "handoff" || interaction?.kind === "followup"
+          ? "Auto recovery: request returned to specialist"
+          : interaction?.kind === "result"
+            ? "Auto recovery: specialist result received"
+            : "Auto recovery: coordination completed";
+    const now = yield* DateTime.now;
+    yield* writeSystemEvents(
+      records.turnItems.flatMap((item) =>
+        item.type !== "notification" ||
+        item.id !== idAllocator.derive.userTurnItem({ messageId: run.userMessageId }) ||
+        item.source.kind !== "system" ||
+        item.summary === summary
+          ? []
+          : [
+              {
+                type: "turn-item.updated" as const,
+                threadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: {
+                  ...item,
+                  summary,
+                  outcome: stopped
+                    ? ("cancelled" as const)
+                    : accepted
+                      ? ("completed" as const)
+                      : ("failed" as const),
+                  updatedAt: now,
+                },
+              },
+            ],
+      ),
+    );
   });
 
   const handleRunUpdate = Effect.fn("Orchestrator.handleRunUpdate")(
@@ -19203,6 +19352,7 @@ ${message.text}`,
                     const { runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"]);
                     if (latestStartedRun(runs)?.id !== run.id) return;
                   }
+                  yield* settleAutoRecoveryNotice(threadId, run);
                   if (run.status === "failed") yield* recoverAutoDelegation(threadId, run);
                   yield* startNextQueuedRun(threadId, {
                     endedRunId: run.id,

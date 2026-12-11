@@ -3592,7 +3592,7 @@ export const layerWithOptions = (
                         code: "ahrena_specialist_required",
                         retryable: false,
                         message:
-                          "Ahrena Auto finished without an accepted specialist delegation. This generic answer does not satisfy Auto mode. Retry with delegation enabled or select a specialist manually.",
+                          "Auto could not confirm specialist work or a coordination outcome for this request. The request remains unresolved.",
                       },
                     };
                 }
