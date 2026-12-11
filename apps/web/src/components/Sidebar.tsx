@@ -1,3 +1,11 @@
+import {
+  EMPTY_AGENT_FILTERS,
+  FRAMEWORK_AGENTS,
+  matchesAgentFilters,
+  coordinatingAgentId,
+  type AgentFilters as AgentFilterState,
+} from "@t3tools/contracts";
+import { AgentFilters } from "./AgentFilters";
 import { ChatStatusTabs, NewChatGroupButton, ChatGroupHeader } from "./sidebar/ChatGroupControls";
 import {
   chatStatus,
@@ -444,6 +452,7 @@ function routeThreadOnly(
 
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
 function useSidebarThreads(input: {
+  readonly agentFilters: AgentFilterState;
   readonly chatStatusFilter: ChatStatusFilter;
   readonly projectScopeKey: string | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
@@ -519,8 +528,13 @@ function useSidebarThreads(input: {
       ? settledTail.count
       : THREAD_LIST_SETTLED_INITIAL_COUNT;
 
+  const matchesAgent = (thread: EnvironmentThreadShell) =>
+    matchesAgentFilters(
+      FRAMEWORK_AGENTS.find((agent) => agent.id === coordinatingAgentId(thread)),
+      input.agentFilters,
+    );
   const partition = partitionSidebarThreads({
-    threads,
+    threads: chatGroupsEnabled ? threads : threads.filter(matchesAgent),
     scopedProjectKeys,
     delegatedUnderParent,
     serverConfigs,
@@ -609,7 +623,7 @@ function useSidebarThreads(input: {
         ungroupedCollapsed,
         pinnedCollapsed,
         pinnedGroupIds,
-      )
+      ).map((entry) => ({ ...entry, threads: entry.threads.filter(matchesAgent) }))
     : null;
   const orderedThreads = chatOrganization
     ? chatOrganization.flatMap((entry) => (!entry.group.collapsed ? entry.threads : []))
@@ -1098,6 +1112,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const threadSearchInputRef = useRef<HTMLInputElement>(null);
   const [threadSearchQuery, setThreadSearchQuery] = useState("");
   const [searchHighlightKey, setSearchHighlightKey] = useState<string | null>(null);
+  const [agentFilters, setAgentFilters] = useState(EMPTY_AGENT_FILTERS);
+  const agentFiltersEnabled = useClientSettings((settings) => settings.agentFiltersEnabled);
+  const effectiveAgentFilters = agentFiltersEnabled ? agentFilters : EMPTY_AGENT_FILTERS;
+  const matchesThreadAgent = (thread: EnvironmentThreadShell) =>
+    matchesAgentFilters(
+      FRAMEWORK_AGENTS.find((agent) => agent.id === coordinatingAgentId(thread)),
+      effectiveAgentFilters,
+    );
   const [scrollActiveSearchResult, setScrollActiveSearchResult] = useState(true);
   const connectedEnvironmentIds = useConnectedEnvironmentIds();
   const queuePendingFileDrop = useSidebarPendingFileDropStore((s) => s.queuePendingFileDrop);
@@ -1436,6 +1458,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     pinnedKeysById,
     activeKeysById,
   } = useSidebarThreads({
+    agentFilters: effectiveAgentFilters,
     chatStatusFilter,
     projectScopeKey,
     scopedProjectKeys,
@@ -1460,9 +1483,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Ranked across environments as the palette ranks them, so one
   // environment's list does not sit above another's better matches; rows
   // lock in place once multi-environment responses settle or the user navigates.
-  const searchCandidates = isSearchingThreads
-    ? filterSearchableThreads(searchableThreads)
-    : searchableThreads;
+  const searchCandidates = (
+    isSearchingThreads ? filterSearchableThreads(searchableThreads) : searchableThreads
+  ).filter(matchesThreadAgent);
   const searchProjectTitleOf = (thread: EnvironmentThreadShell) => {
     const project = projectByKey.get(`${thread.environmentId}:${thread.projectId}`);
     return project && !project.isScratch ? project.title : null;
@@ -1539,17 +1562,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return match ? [[key, match] as const] : [];
     }),
   );
+  const searchResultKeys = new Set(threadSearchResults.map(threadShellKey));
   const visibleChatOrganization =
     isSearchingThreads && chatGroupsEnabled
       ? groupChats(
           chatGroups,
-          threadSearchResults,
+          agentFiltersEnabled ? searchableThreads : threadSearchResults,
           "all",
           chatGroupsNow,
           false,
           false,
           pinnedGroupIds,
-        ).filter((entry) => entry.threads.length > 0)
+        )
+          .map((entry) => ({
+            ...entry,
+            threads: entry.threads.filter((thread) => searchResultKeys.has(threadShellKey(thread))),
+          }))
+          .filter((entry) => agentFiltersEnabled || entry.threads.length > 0)
       : chatOrganization;
   const threadSearchResultKeys = threadSearchResults.map((thread) =>
     scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
@@ -3669,6 +3698,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            {agentFiltersEnabled ? (
+              <AgentFilters value={agentFilters} onChange={setAgentFilters} />
+            ) : null}
             {chatGroupsEnabled ? (
               <>
                 <ChatStatusTabs

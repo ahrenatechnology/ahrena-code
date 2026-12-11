@@ -85,3 +85,5 @@ export * from "./clientRpcPermissions.ts";
 export * from "./readAloud.ts";
 
 export * from "./frameworkAgents.ts";
+
+export * from "./agentCatalog.js";

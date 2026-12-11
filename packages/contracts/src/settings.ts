@@ -580,6 +580,7 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   sidebarPinnedCollapsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sidebarUngroupedCollapsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  agentFiltersEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sidebarChatGroupsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   boringSidebarMultilineRows: Schema.Boolean.pipe(
@@ -2531,6 +2532,7 @@ export const ClientSettingsPatch = Schema.Struct({
   sidebarPinnedGroupIds: Schema.optionalKey(Schema.Array(Schema.String)),
   sidebarPinnedCollapsed: Schema.optionalKey(Schema.Boolean),
   sidebarUngroupedCollapsed: Schema.optionalKey(Schema.Boolean),
+  agentFiltersEnabled: Schema.optionalKey(Schema.Boolean),
   sidebarChatGroupsEnabled: Schema.optionalKey(Schema.Boolean),
   boringSidebarEnabled: Schema.optionalKey(Schema.Boolean),
   boringSidebarMultilineRows: Schema.optionalKey(Schema.Boolean),
