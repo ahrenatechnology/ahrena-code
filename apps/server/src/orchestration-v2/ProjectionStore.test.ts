@@ -3778,6 +3778,58 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       assert.deepEqual(retained?.autoSpecialistInteraction, blocked);
     }),
   );
+  it.effect("preserves recovery reservations across stale lifecycle writes and reload", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = yield* addRolledBackRecoveryCandidate("provider-recovery-record");
+      const projection = yield* store.getThreadProjection(threadId);
+      const run = projection.runs[0]!;
+      const now = yield* DateTime.now;
+      const recovery = {
+        environmentId: EnvironmentId.make("recovery-test"),
+        projectId: projection.thread.projectId,
+        rootRunId: run.id,
+        policyRevision: 3,
+        maxSwitches: 2,
+        switchCount: 1,
+        visitedInstanceIds: [run.providerInstanceId],
+        deadlineAtMs: 2000,
+        status: "pending" as const,
+        failure: {
+          reason: "transient_failure" as const,
+          quotaBucket: null,
+          delivery: "not_sent" as const,
+        },
+      };
+      yield* store.apply({
+        id: EventId.make("recovery:pending"),
+        type: "run.provider-recovery-updated",
+        threadId,
+        occurredAt: now,
+        payload: { runId: run.id, recovery },
+      });
+      const blocked = { ...recovery, status: "blocked" as const, blockedReason: "cancelled" };
+      yield* store.apply({
+        id: EventId.make("recovery:blocked"),
+        type: "run.provider-recovery-updated",
+        threadId,
+        occurredAt: now,
+        payload: { runId: run.id, recovery: blocked },
+      });
+      yield* store.apply({
+        id: EventId.make("recovery:stale"),
+        type: "run.updated",
+        threadId,
+        occurredAt: now,
+        payload: { ...run, providerRecovery: recovery, status: "failed" },
+      });
+      const loaded = (yield* store.getThreadProjection(threadId)).runs[0]!;
+      assert.equal(loaded.status, "failed");
+      assert.deepEqual(loaded.providerRecovery, blocked);
+      const records = yield* store.getThreadRecords(threadId, ["runs"], { runIds: [run.id] });
+      assert.deepEqual(records.runs[0]?.providerRecovery, blocked);
+    }),
+  );
   it.effect("records restart-cancelled work without regressing a run that completed since", () =>
     Effect.gen(function* () {
       const store = yield* ProjectionStore.ProjectionStoreV2;

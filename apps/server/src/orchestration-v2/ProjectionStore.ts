@@ -1155,6 +1155,9 @@ function preserveRunRecordedFields(
   if (current === undefined) return next;
   return {
     ...next,
+    ...(current.providerRecovery === undefined
+      ? {}
+      : { providerRecovery: current.providerRecovery }),
     ...(current.autoSpecialistInteraction === undefined
       ? {}
       : { autoSpecialistInteraction: current.autoSpecialistInteraction }),
@@ -1284,6 +1287,15 @@ export function applyToProjection(
             base.runs.find((run) => run.id === event.payload.id),
             event.payload,
           ),
+        ),
+      });
+    case "run.provider-recovery-updated":
+      return withLocalVisibleTurnItems({
+        ...base,
+        runs: base.runs.map((run) =>
+          run.id === event.payload.runId
+            ? { ...run, providerRecovery: event.payload.recovery }
+            : run,
         ),
       });
     case "run.auto-interaction-recorded":
@@ -1557,6 +1569,9 @@ const encodeThreadUpdatedAt = Schema.encodeEffect(
 const encodeRunPayload = Schema.encodeEffect(Schema.fromJsonString(OrchestrationV2RunJsonSchema));
 const encodeRestartCancelledBackgroundWork = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2RunJsonSchema.fields.restartCancelledBackgroundWork),
+);
+const encodeProviderRecovery = Schema.encodeEffect(
+  Schema.fromJsonString(OrchestrationV2RunJsonSchema.fields.providerRecovery),
 );
 const encodeAutoInteraction = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2RunJsonSchema.fields.autoSpecialistInteraction),
@@ -2715,6 +2730,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ELSE ${payload}
       END
     `;
+    const keepRecordedProviderRecovery = (payload: Statement.Fragment) => sql`
+      CASE WHEN json_type(orchestration_v2_projection_runs.payload_json, '$.providerRecovery') IS NOT NULL
+      THEN json_set(${payload}, '$.providerRecovery', orchestration_v2_projection_runs.payload_json -> '$.providerRecovery')
+      ELSE ${payload} END
+    `;
     const keepRecordedAutoInteraction = (payload: Statement.Fragment) => sql`
       CASE WHEN json_type(orchestration_v2_projection_runs.payload_json, '$.autoSpecialistInteraction') IS NOT NULL
       THEN json_set(${payload}, '$.autoSpecialistInteraction', orchestration_v2_projection_runs.payload_json -> '$.autoSpecialistInteraction')
@@ -3037,7 +3057,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   keepRecordedRunField(
                     keepRecordedRunField(
                       keepRecordedRunField(
-                        keepRecordedAutoInteraction(sql`excluded.payload_json`),
+                        keepRecordedProviderRecovery(
+                          keepRecordedAutoInteraction(sql`excluded.payload_json`),
+                        ),
                         "$.delegatedCompletion",
                       ),
                       "$.restartCancelledBackgroundWork",
@@ -3062,6 +3084,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               )
               WHERE run_id = ${event.payload.runId} AND thread_id = ${event.threadId}
             `;
+              break;
+            }
+            case "run.provider-recovery-updated": {
+              const recovery = yield* encodeProviderRecovery(event.payload.recovery);
+              yield* sql`UPDATE orchestration_v2_projection_runs
+                SET payload_json = json_set(payload_json, '$.providerRecovery', json(${recovery}))
+                WHERE run_id = ${event.payload.runId} AND thread_id = ${event.threadId}`;
               break;
             }
             case "run.auto-interaction-recorded": {

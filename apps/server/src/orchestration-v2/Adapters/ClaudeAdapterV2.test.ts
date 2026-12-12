@@ -1429,6 +1429,175 @@ describe("ClaudeAdapterV2 provider installation gate", () => {
   );
 });
 
+const isClaudeTurnStartError = Schema.is(ProviderAdapter.ProviderAdapterTurnStartError);
+
+describe("ClaudeAdapterV2 recovery delivery guard", () => {
+  it.effect.each([
+    "missing",
+    "account_changed",
+    "bucket_changed",
+    "expired",
+    "stopped",
+    "confirmed",
+    "cold_boot",
+    "deadline_expired",
+    "slow_live_probe",
+    "slow_revalidation",
+  ] as const)("checks live Query recovery controls before offer: %s", (scenario) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const log: Array<string> = [];
+      const instanceId = ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID;
+      const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+        instanceId,
+        settings: DEFAULT_CLAUDE_SETTINGS,
+        environment: {},
+        attachmentsDir: yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-gate-" }),
+        fileSystem,
+        path: yield* Path.Path,
+        random: yield* SecureRandom.SecureRandom,
+        idAllocator: yield* IdAllocator.IdAllocatorV2,
+        installationGate: ProviderInstallationGate.ProviderInstallationGate.of({
+          execute: (gatedInstanceId, effect) =>
+            Effect.sync(() => log.push(`enter ${gatedInstanceId}`)).pipe(
+              Effect.andThen(effect),
+              Effect.ensuring(Effect.sync(() => log.push("exit"))),
+            ),
+          update: () => Effect.die("unused"),
+        }),
+        queryRunner: {
+          allocateSessionId: Effect.succeed("native-thread-claude-gate"),
+          open: (input) =>
+            Effect.gen(function* () {
+              log.push("open query");
+              if (scenario === "cold_boot") yield* TestClock.adjust("6 seconds");
+              if (input.onStartupPhase !== undefined) yield* input.onStartupPhase("mcp");
+              return {
+                ...(scenario === "missing"
+                  ? {}
+                  : {
+                      verifyRecoveryEligibility: (
+                        selection: Parameters<
+                          NonNullable<
+                            ClaudeAdapterV2.ClaudeAgentSdkQuerySession["verifyRecoveryEligibility"]
+                          >
+                        >[0],
+                      ) =>
+                        Effect.gen(function* () {
+                          const checkedAt = DateTime.toEpochMillis(yield* DateTime.now);
+                          if (scenario === "slow_live_probe") yield* TestClock.adjust("6 seconds");
+                          return {
+                            status: "confirmed" as const,
+                            source: "provider_controls" as const,
+                            instanceId: selection.instanceId,
+                            model: selection.model,
+                            accountId:
+                              scenario === "account_changed" ? "changed" : "synthetic-account",
+                            quotaBucket:
+                              scenario === "bucket_changed" ? "changed" : "synthetic-bucket",
+                            expiresAtMs: scenario === "expired" ? 0 : checkedAt + 5_000,
+                            billingMode: "subscription_only" as const,
+                          };
+                        }),
+                    }),
+                messages: Stream.never,
+                offer: () =>
+                  Effect.sync(() => {
+                    log.push("offered");
+                  }),
+                setModel: () => Effect.void,
+                applyFlagSettings: () => Effect.void,
+                setPermissionMode: () => Effect.void,
+                renameSession: () => Effect.void,
+                backgroundTasks: () => Effect.succeed(false),
+                mcpServerStatus: Effect.succeed([]),
+                readMcpResource: () => Effect.die("unexpected MCP resource read"),
+                callMcpTool: () => Effect.die("unexpected MCP tool call"),
+                mcpAuthenticate: () => Effect.die("unexpected MCP sign-in"),
+                mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
+                reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
+                listPermissionRules: Effect.die("unexpected permission rules read"),
+                stopTask: () => Effect.void,
+                interrupt: Effect.void,
+                close: Effect.void,
+              } satisfies ClaudeAdapterV2.ClaudeAgentSdkQuerySession;
+            }),
+          forkSession: () => Effect.die("unused"),
+          subagentLaunchToolUseId: () => Effect.succeed(null),
+          subagentModel: () => Effect.succeed(null),
+          assertComplete: Effect.void,
+        },
+      });
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-gate-cwd-" }),
+      });
+      const threadId = ThreadId.make("thread-claude-gate");
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-claude-gate"),
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy,
+      });
+      assert.deepStrictEqual(log, []);
+      // No CLI runs until a turn launches one, and turn start publishes this record.
+      assert.equal(runtime.providerSession.startupPhase, "launch");
+
+      const input = makeClaudeTestTurnInput({
+        threadId,
+        providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make("attempt-recovery-guard"),
+        text: "Hello",
+        attachments: [],
+        runtimePolicy,
+      });
+      const result = yield* runtime
+        .startTurn({
+          ...input,
+          recoveryEligibility: {
+            accountId: "synthetic-account",
+            quotaBucket: "synthetic-bucket",
+            deadlineAtMs:
+              scenario === "deadline_expired"
+                ? 0
+                : DateTime.toEpochMillis(yield* DateTime.now) + 120_000,
+            revalidate: () =>
+              scenario === "slow_revalidation"
+                ? TestClock.adjust("6 seconds").pipe(Effect.as(true))
+                : Effect.succeed(scenario !== "stopped"),
+          },
+        })
+        .pipe(Effect.result);
+      assert.equal(
+        result._tag,
+        scenario === "confirmed" || scenario === "cold_boot" ? "Success" : "Failure",
+      );
+      assert.equal(log.includes("offered"), scenario === "confirmed" || scenario === "cold_boot");
+      if (result._tag === "Failure") {
+        assert.isTrue(isClaudeTurnStartError(result.failure));
+        if (isClaudeTurnStartError(result.failure))
+          assert.isTrue(result.failure.refusedBeforePrompt);
+      }
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+});
+
 describe("ClaudeAdapterV2 user tools", () => {
   it.effect("opens the turn's query with the user's servers and skill switches", () =>
     Effect.scoped(

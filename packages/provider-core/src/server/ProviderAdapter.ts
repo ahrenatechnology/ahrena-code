@@ -400,6 +400,19 @@ export class ProviderAdapterForkThreadError extends Schema.TaggedError<ProviderA
   }
 }
 
+export const ProviderRecoveryFailure = Schema.Struct({
+  reason: Schema.Literals([
+    "subscription_quota",
+    "transient_failure",
+    "rate_limit",
+    "authentication_required",
+    "context_limit",
+    "unknown",
+  ]),
+  quotaBucket: Schema.NullOr(Schema.String),
+});
+export type ProviderRecoveryFailure = typeof ProviderRecoveryFailure.Type;
+
 export class ProviderAdapterTurnStartError extends Schema.TaggedError<ProviderAdapterTurnStartError>()(
   "ProviderAdapterTurnStartError",
   {
@@ -410,11 +423,23 @@ export class ProviderAdapterTurnStartError extends Schema.TaggedError<ProviderAd
     cause: Schema.optional(Schema.Defect()),
     /** The agent received no part of the turn, so context staged for it is still unsent. */
     refusedBeforePrompt: Schema.optional(Schema.Boolean),
+    recoveryFailure: Schema.optional(ProviderRecoveryFailure),
   },
 ) {
   override get message(): string {
     return `Failed to start run ${this.runId} on ${this.driver} provider thread ${this.providerThreadId}.`;
   }
+}
+
+const isProviderAdapterTurnStartError = Schema.is(ProviderAdapterTurnStartError);
+
+/** A failure label never proves that a prompt was not delivered. */
+export function providerRecoveryFailureBeforePrompt(
+  error: unknown,
+): ProviderRecoveryFailure | undefined {
+  return isProviderAdapterTurnStartError(error) && error.refusedBeforePrompt === true
+    ? error.recoveryFailure
+    : undefined;
 }
 
 export class ProviderAdapterSteerRunUnsupportedError extends Schema.TaggedError<ProviderAdapterSteerRunUnsupportedError>()(
@@ -589,6 +614,13 @@ export interface ProviderAdapterV2EnsureThreadInput {
 }
 
 export interface ProviderAdapterV2TurnInput {
+  /** Internal recovery gate. Never serialized into a prompt or accepted from client RPC. */
+  readonly recoveryEligibility?: {
+    readonly accountId: string;
+    readonly quotaBucket: string;
+    readonly deadlineAtMs: number;
+    readonly revalidate: () => Effect.Effect<boolean>;
+  };
   readonly agentFeedback?: AgentFeedbackMode;
   readonly appThread: OrchestrationV2AppThread;
   /** Canonical application-owned role, resolved by the shared session manager. */

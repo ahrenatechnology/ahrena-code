@@ -1,3 +1,8 @@
+import { claudeRecoveryEligibility } from "../../provider/ClaudeRecoveryEligibility.ts";
+import {
+  isRecoveryEligibilityCurrent,
+  type ProviderRecoveryEligibility,
+} from "@t3tools/provider-core/server/driver";
 import { AHRENA_AUTO_ID } from "@t3tools/contracts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
@@ -862,7 +867,12 @@ export interface ClaudeAgentSdkQueryOpenInput {
   readonly onStartupPhase?: (phase: string | undefined) => Effect.Effect<void>;
 }
 
+const isClaudeTurnStartError = Schema.is(ProviderAdapter.ProviderAdapterTurnStartError);
+
 export interface ClaudeAgentSdkQuerySession {
+  readonly verifyRecoveryEligibility?: (
+    selection: ModelSelection,
+  ) => Effect.Effect<ProviderRecoveryEligibility, ClaudeAgentSdkQueryRunnerError>;
   readonly messages: Stream.Stream<SDKMessage, ClaudeAgentSdkQueryRunnerError>;
   readonly offer: (
     message: SDKUserMessage,
@@ -2095,6 +2105,36 @@ export const layerQueryRunner: Layer.Layer<
       );
 
       return {
+        verifyRecoveryEligibility: Effect.fn("ClaudeQuery.verifyRecoveryEligibility")(function* (
+          selection: ModelSelection,
+        ) {
+          const checkedAtMs = DateTime.toEpochMillis(yield* DateTime.now);
+          const metadata = yield* Effect.tryPromise({
+            try: async () => {
+              const settingsQuery = queryRuntime as typeof queryRuntime & {
+                getSettings?: () => Promise<{ effective?: unknown }>;
+              };
+              const [account, usage, settings] = await Promise.all([
+                queryRuntime.accountInfo(),
+                queryRuntime.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({
+                  skipBehaviors: true,
+                }),
+                settingsQuery.getSettings?.(),
+              ]);
+              return { account, usage, settings: settings?.effective };
+            },
+            catch: (cause) => queryRunnerError(cause, "recoveryEligibility"),
+          }).pipe(
+            Effect.timeout("5 seconds"),
+            Effect.mapError((cause) => queryRunnerError(cause, "recoveryEligibility")),
+          );
+          return claudeRecoveryEligibility({
+            ...metadata,
+            selection,
+            environment: input.options.env ?? {},
+            checkedAtMs,
+          });
+        }),
         messages: Stream.fromAsyncIterable(
           claudeQueryMessages(queryRuntime),
           (cause) => cause,
@@ -15627,6 +15667,51 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               heldResult: undefined,
               executedModel: undefined,
             };
+            if (turnInput.recoveryEligibility !== undefined) {
+              const expected = turnInput.recoveryEligibility;
+              const evidence =
+                querySession.query.verifyRecoveryEligibility === undefined
+                  ? {
+                      status: "unconfirmed" as const,
+                      reason: "claude_live_query_verification_unavailable",
+                    }
+                  : yield* querySession.query
+                      .verifyRecoveryEligibility(turnInput.modelSelection)
+                      .pipe(
+                        Effect.orElseSucceed(() => ({
+                          status: "unconfirmed" as const,
+                          reason: "claude_live_query_verification_failed",
+                        })),
+                      );
+              const now = DateTime.toEpochMillis(yield* DateTime.now);
+              const matches =
+                isRecoveryEligibilityCurrent(evidence, turnInput.modelSelection, now) &&
+                evidence.accountId === expected.accountId &&
+                evidence.quotaBucket === expected.quotaBucket &&
+                expected.deadlineAtMs > now;
+              const authorized = matches && (yield* expected.revalidate());
+              const afterRevalidation = DateTime.toEpochMillis(yield* DateTime.now);
+              if (
+                !authorized ||
+                !isRecoveryEligibilityCurrent(
+                  evidence,
+                  turnInput.modelSelection,
+                  afterRevalidation,
+                ) ||
+                expected.deadlineAtMs <= afterRevalidation
+              ) {
+                return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
+                  driver: CLAUDE_PROVIDER,
+                  threadId: turnInput.threadId,
+                  providerThreadId: turnInput.providerThread.id,
+                  runId: turnInput.runId,
+                  refusedBeforePrompt: true,
+                  cause: new Error(
+                    "Claude recovery eligibility could not be confirmed on the delivery Query.",
+                  ),
+                });
+              }
+            }
             const attachTurn = Effect.gen(function* () {
               // Set before claiming: a query that exits after the claim finalizes this turn; one that exits before it fails the start.
               yield* Ref.set(activeTurn, context);
@@ -15914,15 +15999,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   ),
                 ),
               ),
-              Effect.mapError(
-                (cause) =>
-                  new ProviderAdapter.ProviderAdapterTurnStartError({
-                    driver: CLAUDE_PROVIDER,
-                    threadId: turnInput.threadId,
-                    providerThreadId: turnInput.providerThread.id,
-                    runId: turnInput.runId,
-                    cause,
-                  }),
+              Effect.mapError((cause) =>
+                isClaudeTurnStartError(cause)
+                  ? cause
+                  : new ProviderAdapter.ProviderAdapterTurnStartError({
+                      driver: CLAUDE_PROVIDER,
+                      threadId: turnInput.threadId,
+                      providerThreadId: turnInput.providerThread.id,
+                      runId: turnInput.runId,
+                      cause,
+                    }),
               ),
             ),
         );

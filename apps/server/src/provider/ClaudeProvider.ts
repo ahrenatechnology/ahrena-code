@@ -305,6 +305,7 @@ function nonEmptyProbeString(value: unknown): string | undefined {
 
 export type ClaudeCapabilitiesProbe = {
   readonly email: string | undefined;
+  readonly organization?: string | undefined;
   readonly workspaceId?: string | undefined;
   readonly subscriptionType: string | undefined;
   readonly tokenSource: string | undefined;
@@ -314,7 +315,12 @@ export type ClaudeCapabilitiesProbe = {
   readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
   readonly models?: ReadonlyArray<ClaudeModelInfo>;
   /** Undefined means get_usage failed; absent windows on success mean no subscription windows, as with API keys. */
-  readonly usage?: Pick<SDKControlGetUsageResponse, "rate_limits_available" | "rate_limits">;
+  readonly usage?: Pick<
+    SDKControlGetUsageResponse,
+    "rate_limits_available" | "rate_limits" | "subscription_type"
+  >;
+  /** Fresh recovery probes only; never populated from the UI capabilities cache. */
+  readonly recoverySettings?: unknown;
   readonly usageCheckedAt?: string;
   /** Each settings source's `maxEffortLevel` caps; Claude Code clamps every higher effort. */
   readonly effortCapSources?: ReadonlyArray<ClaudeEffortCapSource>;
@@ -483,10 +489,10 @@ const probeClaudeCapabilities = (
   claudeSettings: ClaudeSettings,
   environment?: NodeJS.ProcessEnv,
   cwd?: string,
-  includeStatus: boolean | "usageOnly" = true,
+  includeStatus: boolean | "usageOnly" | "recovery" = true,
 ) => {
   const includeUsage = includeStatus !== false;
-  const includeSettings = includeStatus === true;
+  const includeSettings = includeStatus === true || includeStatus === "recovery";
   const abort = new AbortController();
   const abortProbe = Effect.sync(() => {
     if (!abort.signal.aborted) abort.abort();
@@ -499,12 +505,13 @@ const probeClaudeCapabilities = (
     );
     const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
     // Workspace and usage-only probes discard models; the machine probe refreshes the shared cache.
-    const graceMs = includeSettings
-      ? claudeGatewayDiscoveryGraceMs({
-          ...claudeEnvironment,
-          ...(yield* readClaudeSettingsEnv(claudeSettings, cwd, claudeEnvironment)),
-        })
-      : 0;
+    const graceMs =
+      includeStatus === true
+        ? claudeGatewayDiscoveryGraceMs({
+            ...claudeEnvironment,
+            ...(yield* readClaudeSettingsEnv(claudeSettings, cwd, claudeEnvironment)),
+          })
+        : 0;
     const platform = yield* HostProcess.Platform;
     const spawnVia =
       platform === "win32"
@@ -570,6 +577,7 @@ const probeClaudeCapabilities = (
         const usage =
           usageResult && Result.isSuccess(usageResult)
             ? {
+                subscription_type: usageResult.success.subscription_type,
                 rate_limits_available: usageResult.success.rate_limits_available,
                 rate_limits: usageResult.success.rate_limits,
               }
@@ -580,6 +588,7 @@ const probeClaudeCapabilities = (
         const account = init.account as
           | {
               readonly email?: string;
+              readonly organization?: string;
               readonly subscriptionType?: string;
               readonly tokenSource?: string;
               readonly apiKeySource?: string;
@@ -588,6 +597,7 @@ const probeClaudeCapabilities = (
           | undefined;
         return {
           email: account?.email,
+          organization: account?.organization,
           subscriptionType: account?.subscriptionType,
           tokenSource: account?.tokenSource,
           apiKeySource: account?.apiKeySource,
@@ -595,6 +605,9 @@ const probeClaudeCapabilities = (
           slashCommands: parseClaudeInitializationCommands(init.commands),
           ...(init.models?.length ? { models: init.models } : {}),
           ...(usage ? { usage, usageCheckedAt } : {}),
+          ...(includeStatus === "recovery" && settingsResult && Result.isSuccess(settingsResult)
+            ? { recoverySettings: settingsResult.success.effective }
+            : {}),
           ...(effortCapSources ? { effortCapSources } : {}),
         } satisfies ClaudeCapabilitiesProbe;
       }).pipe(

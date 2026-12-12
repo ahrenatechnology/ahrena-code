@@ -116,6 +116,7 @@ import * as Function from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -479,6 +480,21 @@ const CODEX_THREAD_IN_USE_MESSAGE =
   "This conversation is open in another Codex client, such as the Codex app, the Codex CLI, or an IDE extension. Codex lets one client write to a conversation at a time. Quit that client, then send your message again.";
 
 const isCodexAppServerRequestError = Schema.is(CodexErrors.CodexAppServerRequestError);
+
+// The documented shutdown admission error rejects new work before accepting a turn.
+// https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md#shutdown-admission-errors
+// HTTP status, error prose and other invalid-request errors are not this guarantee.
+function isCodexTurnAdmissionShutdown(error: unknown): boolean {
+  return (
+    isCodexAppServerRequestError(error) &&
+    error.method === "turn/start" &&
+    error.operation === "receive-response" &&
+    error.code === -32600 &&
+    Predicate.isObject(error.data) &&
+    "reason" in error.data &&
+    error.data.reason === "serverShuttingDown"
+  );
+}
 
 // Codex holds a per-thread writer lock for as long as a thread stays loaded in
 // any app-server sharing the same CODEX_HOME, and reports a conflict this way.
@@ -9160,6 +9176,15 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     threadId: turnInput.threadId,
                     providerThreadId: turnInput.providerThread.id,
                     runId: turnInput.runId,
+                    ...(isCodexTurnAdmissionShutdown(cause)
+                      ? {
+                          refusedBeforePrompt: true,
+                          recoveryFailure: {
+                            reason: "transient_failure" as const,
+                            quotaBucket: null,
+                          },
+                        }
+                      : {}),
                     cause,
                   }),
               ),
