@@ -10,6 +10,7 @@ import {
   ProviderTurnId,
   ProviderThreadId,
   ThreadId,
+  TurnItemId,
   type OrchestrationV2ProviderSession,
 } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
@@ -117,7 +118,22 @@ function refusingAdapter(
   };
 }
 
-it.effect.each(["budget", "process_loss", "stop", "accepted", "background"] as const)(
+const projectProviderRecoveryPipelineScenarios = [
+  "budget",
+  "process_loss",
+  "stop",
+  "accepted",
+  "background",
+  "workspace_ready",
+  "workspace_legacy",
+  "workspace_running",
+  "workspace_native",
+  "workspace_provider_turn",
+  "workspace_command",
+  "workspace_setup_retry",
+] as const;
+
+it.effect.each(projectProviderRecoveryPipelineScenarios)(
   "durable recovery pipeline: %s",
   (scenario) => {
     const sent: string[] = [];
@@ -200,8 +216,108 @@ it.effect.each(["budget", "process_loss", "stop", "accepted", "background"] as c
         attachments: [],
         createdBy: "user",
         creationSource: "web",
-        dispatchMode: { type: "start_immediately" },
+        dispatchMode: scenario.startsWith("workspace_")
+          ? { type: "defer_start", workspaceStrategy: { type: "root" } }
+          : { type: "start_immediately" },
       });
+      if (scenario.startsWith("workspace_")) {
+        const preparing = yield* orchestrator.getThreadProjection(threadId);
+        const run = preparing.runs[0]!;
+        assert.equal(run.status, "preparing");
+        assert.isEmpty(sent);
+        if (scenario === "workspace_setup_retry") {
+          yield* orchestrator.dispatch({
+            type: "prepared-run.progress",
+            commandId: CommandId.make("setup-progress"),
+            threadId,
+            runId: run.id,
+            phase: "setup",
+          });
+          yield* orchestrator.dispatch({
+            type: "prepared-run.fail",
+            commandId: CommandId.make("setup-failed"),
+            threadId,
+            runId: run.id,
+            failure: {
+              class: "validation_error",
+              message: "Setup failed after an effect",
+              code: null,
+              retryable: false,
+            },
+          });
+          yield* orchestrator.dispatch({
+            type: "prepared-run.retry",
+            commandId: CommandId.make("setup-retry"),
+            threadId,
+            runId: run.id,
+          });
+        }
+        yield* orchestrator.dispatch({
+          type: "prepared-run.release",
+          commandId: CommandId.make("workspace-released"),
+          threadId,
+          runId: run.id,
+        });
+        const prepared = yield* orchestrator.getThreadProjection(threadId);
+        const item = prepared.turnItems.find(
+          (candidate) => candidate.type === "command_execution",
+        )!;
+        assert.equal(item.type, "command_execution");
+        if (item.type !== "command_execution") return;
+        assert.equal(
+          item.workspacePreparation,
+          scenario === "workspace_setup_retry" ? "effects_possible" : "local_ready",
+        );
+        if (scenario !== "workspace_ready" && scenario !== "workspace_setup_retry") {
+          const now = yield* DateTime.now;
+          const { workspacePreparation: _evidence, ...legacy } = item;
+          const changed =
+            scenario === "workspace_legacy"
+              ? legacy
+              : {
+                  ...item,
+                  ...(scenario === "workspace_running"
+                    ? { status: "running" as const, completedAt: null }
+                    : {}),
+                  ...(scenario === "workspace_native"
+                    ? {
+                        nativeItemRef: {
+                          driver,
+                          nativeId: "provider-command",
+                          strength: "strong" as const,
+                        },
+                      }
+                    : {}),
+                  ...(scenario === "workspace_provider_turn"
+                    ? { providerTurnId: ProviderTurnId.make("provider-turn") }
+                    : {}),
+                  ...(scenario === "workspace_command"
+                    ? { id: TurnItemId.make("real-command-same-label") }
+                    : {}),
+                };
+          const events = yield* EventSink.EventSinkV2;
+          yield* events.write({
+            events: [
+              {
+                id: EventId.make(`workspace-evidence:${scenario}`),
+                type: "turn-item.updated",
+                threadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: changed,
+              },
+            ],
+          });
+        }
+        if (scenario !== "workspace_ready") {
+          yield* worker.drain();
+          const blocked = yield* orchestrator.getThreadProjection(threadId);
+          assert.deepEqual(sent, [ids[0]!]);
+          assert.lengthOf(blocked.runs, 1);
+          assert.equal(blocked.runs[0]?.providerRecovery?.blockedReason, "delivery_uncertain");
+          return;
+        }
+      }
       if (scenario === "process_loss") {
         for (let count = 0; count < 10 && sent.length === 0; count++) yield* worker.runOnce();
         const before = yield* orchestrator.getThreadProjection(threadId);
@@ -215,7 +331,7 @@ it.effect.each(["budget", "process_loss", "stop", "accepted", "background"] as c
         const restored = yield* orchestrator.getThreadProjection(threadId);
         assert.deepEqual(restored.runs[0]?.providerRecovery, before.runs[0]?.providerRecovery);
       }
-      if (scenario !== "budget" && scenario !== "process_loss") {
+      if (scenario === "stop" || scenario === "accepted" || scenario === "background") {
         // Advance actual durable work until the first provider refusal is finalized, then race
         // the pending recovery reservation with a user Stop or contradictory provider evidence.
         for (let count = 0; count < 10 && sent.length === 0; count++) yield* worker.runOnce();
@@ -277,6 +393,13 @@ it.effect.each(["budget", "process_loss", "stop", "accepted", "background"] as c
         }),
       );
       assert.lengthOf(projection.runs, 3);
+      if (scenario === "workspace_ready") {
+        // Successors start directly; the already settled workspace is never bootstrapped again.
+        assert.lengthOf(
+          projection.turnItems.filter((item) => item.type === "command_execution"),
+          1,
+        );
+      }
       const [root, second, third] = projection.runs;
       assert.equal(root?.providerRecovery?.status, "dispatched");
       assert.equal(second?.providerRecovery?.switchCount, 1);

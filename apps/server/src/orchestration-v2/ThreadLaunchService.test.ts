@@ -1184,6 +1184,28 @@ function scheduledTaskInput(id: string, targetProjectId: ProjectId) {
   };
 }
 
+it.effect("records effect-free root preparation from the real launch service", () => {
+  const harness = makeHarness();
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const launched = yield* launches.launch(
+      launchInput({
+        command: "launch:root-preparation-proof",
+        thread: "thread:root-preparation-proof",
+        message: "Start",
+      }),
+    );
+    const projection = yield* preparationSettled(launched.threadId);
+    const preparation = projection.turnItems.find((item) => item.type === "command_execution");
+    assert.equal(
+      preparation?.type === "command_execution" ? preparation.workspacePreparation : undefined,
+      "local_ready",
+    );
+    assert.equal(harness.runSetup.mock.calls.length, 0);
+    assert.equal(projection.runs[0]?.status, "starting");
+  }).pipe(Effect.provide(harness.layer));
+});
+
 it.effect("records the checkout's branch on a root launch that names none", () => {
   const harness = makeHarness({
     git: { currentBranch: () => Effect.succeed("fix/checkout-total") },
@@ -2689,7 +2711,12 @@ it.effect(
             ? {}
             : { linkOrigin: { sessionId: "mcp-session:linked", label: "Linked laptop", access } }),
         });
-        yield* preparationSettled(launched.threadId);
+        const projection = yield* preparationSettled(launched.threadId);
+        const preparation = projection.turnItems.find((item) => item.type === "command_execution");
+        assert.equal(
+          preparation?.type === "command_execution" ? preparation.workspacePreparation : undefined,
+          "effects_possible",
+        );
         return (yield* tracker.get(launched.threadId))?.stages.find(
           (stage) => stage.id === "setup-script",
         )?.status;

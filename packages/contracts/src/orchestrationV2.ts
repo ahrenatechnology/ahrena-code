@@ -2229,6 +2229,10 @@ export const OrchestrationV2TurnItem = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
     type: Schema.Literal("command_execution"),
+    /** Server workspace preparation provenance. Missing historical evidence is not safe to replay. */
+    workspacePreparation: Schema.optional(
+      Schema.Literals(["local_pending", "effects_possible", "local_ready"]),
+    ),
     input: Schema.String,
     output: Schema.optional(Schema.String),
     /** Set on the wire when output was withheld; fetch it with getTurnItem. */
@@ -3304,6 +3308,10 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
     type: Schema.Literal("command_execution"),
+    /** Server workspace preparation provenance. Missing historical evidence is not safe to replay. */
+    workspacePreparation: Schema.optional(
+      Schema.Literals(["local_pending", "effects_possible", "local_ready"]),
+    ),
     input: Schema.String,
     output: Schema.optional(Schema.String),
     /** Set on the wire when output was withheld; fetch it with getTurnItem. */

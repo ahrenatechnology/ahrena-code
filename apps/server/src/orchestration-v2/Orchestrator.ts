@@ -9742,6 +9742,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               completedAt: null,
               updatedAt: now,
               type: "command_execution",
+              workspacePreparation:
+                dispatchMode.workspaceStrategy?.type === "root" &&
+                projection.thread.worktreePath === null
+                  ? "local_pending"
+                  : "effects_possible",
               input: WORKSPACE_PREPARATION_INPUT,
             }
           : null;
@@ -14391,6 +14396,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: {
           ...state.preparationItem,
+          workspacePreparation: "effects_possible",
           title: command.phase === "worktree" ? "Preparing worktree" : "Starting setup script",
           updatedAt: now,
         },
@@ -14459,6 +14465,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: {
           ...state.preparationItem,
+          ...(state.preparationItem.workspacePreparation === "local_pending"
+            ? { workspacePreparation: "local_ready" as const }
+            : {}),
           status: "completed",
           title: "Workspace ready",
           output: "Workspace preparation completed.",
@@ -18514,6 +18523,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             .filter((attempt) => chainIds.has(attempt.runId))
             .map((attempt) => attempt.id),
         );
+        // Only the server's completed, effect-free local preparation is compatible with
+        // recovery. A successful setup command or a matching label is not that proof.
+        const preparedLocalItemIds = new Set(
+          projection.runs
+            .filter((run) => chainIds.has(run.id))
+            .flatMap((run) => {
+              const node = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
+              const providerThread = projection.providerThreads.find(
+                (candidate) => candidate.id === run.providerThreadId,
+              );
+              if (!node?.checkpointScopeId || !providerThread) return [];
+              const expectedId = idAllocator.derive.turnItemFromProviderItem({
+                driver: providerThread.driver,
+                nativeItemId: `workspace-preparation:${run.id}`,
+              });
+              return projection.turnItems
+                .filter(
+                  (item) =>
+                    item.id === expectedId &&
+                    item.type === "command_execution" &&
+                    item.workspacePreparation === "local_ready" &&
+                    item.runId === run.id &&
+                    item.nodeId === run.rootNodeId &&
+                    item.providerThreadId === run.providerThreadId &&
+                    item.providerTurnId === null &&
+                    item.nativeItemRef === null &&
+                    item.status === "completed" &&
+                    item.completedAt !== null &&
+                    item.exitCode === 0,
+                )
+                .map((item) => item.id);
+            }),
+        );
         const contradictoryDelivery =
           projection.providerTurns.some(
             (turn) =>
@@ -18527,6 +18569,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               chainIds.has(item.runId) &&
               item.type !== "user_message" &&
               item.type !== "error" &&
+              !preparedLocalItemIds.has(item.id) &&
               !(
                 item.type === "system_notice" &&
                 item.id === `provider-recovery:${item.runId}:notice`
