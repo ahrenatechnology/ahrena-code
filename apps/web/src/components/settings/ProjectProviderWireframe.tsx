@@ -1,212 +1,261 @@
-import { useState } from "react";
+import { useAtomValue } from "@effect/atom-react";
+import { AuthOrchestrationOperateScope, ProviderInstanceId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { ArrowUpIcon } from "lucide-react";
+import type { SidebarProjectGroupMember } from "../../sidebarProjectGrouping";
+import { useEnvironmentProviders } from "../../state/environments";
+import { useEnvironmentScope } from "../../state/session";
+import { serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { useSettingsScope } from "./SettingsScopeContext";
+import {
+  planProjectProviderGate,
+  planProjectProviderSettings,
+  type ProjectPolicyChange,
+} from "./projectProviderSettings";
+import { useRunScopedPlan } from "./useScopedSettings";
 
-type ProjectName = "Ahrena" | "Barte Platform";
-type Draft = { accounts: string[]; quota: boolean; transient: boolean };
+function ProjectAccounts({ member }: { member: SidebarProjectGroupMember }) {
+  const gt = useGT();
+  const { scope, environments, targets } = useSettingsScope();
+  const providers = useEnvironmentProviders().get(member.environmentId) ?? [];
+  const run = useRunScopedPlan();
+  const canWrite = useAtomValue(
+    serverEnvironment.updateSettings.permissionAtom(member.environmentId),
+  );
+  const canOperate = useEnvironmentScope(member.environmentId, AuthOrchestrationOperateScope);
+  const environment = environments.find((entry) => entry.environmentId === member.environmentId);
+  const settings = targets.find(
+    (entry) => entry.environmentId === member.environmentId && entry.projectId === member.id,
+  )?.settings;
+  const policy = settings?.projectProviderPolicies[member.id];
+  const connected = environment?.connection.phase === "connected" && settings !== undefined;
+  const disabled = !connected || !canWrite || !canOperate;
+  const update = (change: ProjectPolicyChange) =>
+    run(environments, (current) => planProjectProviderSettings(scope, current, member, change));
+  const accounts = Object.entries(settings?.providerInstances ?? {}).map(([id, config]) => {
+    const instanceId = ProviderInstanceId.make(id);
+    const models = providers.find((entry) => entry.instanceId === instanceId)?.models ?? [];
+    return {
+      instanceId,
+      name: config.displayName ?? id,
+      config,
+      model: models.find((model) => model.isDefault)?.slug ?? models[0]?.slug,
+    };
+  });
+  return (
+    <div className="space-y-3 rounded-lg border p-4">
+      <div>
+        <h3 className="text-sm font-medium">
+          {member.title} · {environment?.label ?? member.environmentId}
+        </h3>
+        <p className="break-all text-xs text-muted-foreground">{member.workspaceRoot}</p>
+        <p className="text-xs text-muted-foreground">{gt`Each change below is saved only to this project on this environment.`}</p>
+      </div>
+      {!connected && (
+        <p
+          role="status"
+          className="text-sm"
+        >{gt`Environment disconnected. No changes will be saved here.`}</p>
+      )}
+      {connected && disabled && (
+        <p
+          role="status"
+          className="text-sm"
+        >{gt`This connection cannot change project account policies.`}</p>
+      )}
+      <SettingsRow
+        title={gt`Restrict this project to selected accounts`}
+        description={
+          settings?.projectProviderRecoveryEnabled
+            ? gt`The environment's Labs control is on.`
+            : gt`Saved configuration only. Enable Labs separately on this environment to enforce it.`
+        }
+        control={
+          <Switch
+            checked={policy?.enabled === true}
+            disabled={disabled}
+            aria-label={gt`Restrict accounts for ${member.title}`}
+            onCheckedChange={(enabled) => update((current) => ({ ...current, enabled }))}
+          />
+        }
+      />
+      <p className="text-xs text-muted-foreground">{gt`Accounts belong to this environment. Selecting a disabled account does not enable it or sign in.`}</p>
+      <div className="max-h-64 overflow-y-auto pr-2">
+        {accounts.map((account) => {
+          const selected =
+            policy?.targets.some((entry) => entry.instanceId === account.instanceId) ?? false;
+          return (
+            <SettingsRow
+              key={account.instanceId}
+              title={account.name}
+              description={
+                !account.model
+                  ? gt`Model catalog unavailable. Load this environment’s provider catalog before selecting the account.`
+                  : account.config.enabled === false
+                    ? gt`Disabled provider`
+                    : gt`Configured provider`
+              }
+              control={
+                <Switch
+                  checked={selected}
+                  disabled={
+                    disabled ||
+                    (!selected && (!account.model || (policy?.targets.length ?? 0) >= 16))
+                  }
+                  aria-label={gt`Allow ${account.name} for ${member.title}`}
+                  onCheckedChange={(checked) =>
+                    update((current, latest) => ({
+                      ...current,
+                      targets: checked
+                        ? current.targets.some(
+                            (entry) => entry.instanceId === account.instanceId,
+                          ) ||
+                          !latest.providerInstances[account.instanceId] ||
+                          !account.model
+                          ? current.targets
+                          : [
+                              ...current.targets,
+                              { instanceId: account.instanceId, model: account.model },
+                            ]
+                        : current.targets.filter(
+                            (entry) => entry.instanceId !== account.instanceId,
+                          ),
+                    }))
+                  }
+                />
+              }
+            />
+          );
+        })}
+      </div>
+      {accounts.length === 0 && (
+        <p className="text-sm">{gt`No provider instances are configured on this environment.`}</p>
+      )}
+      <h4 className="text-sm font-medium">{gt`Saved priority`}</h4>
+      <ol className="space-y-2">
+        {policy?.targets.map((target, index) => {
+          const account = accounts.find((entry) => entry.instanceId === target.instanceId);
+          const name = account?.name ?? target.instanceId;
+          return (
+            <li key={target.instanceId} className="flex items-center justify-between gap-3">
+              <span className="text-sm">
+                {index + 1}. {name} · {target.model}
+                {!account && ` · ${gt`Unavailable account`}`}
+              </span>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={disabled || index === 0}
+                  aria-label={gt`Prioritize ${name} for ${member.title}`}
+                  onClick={() =>
+                    update((current) => ({
+                      ...current,
+                      targets: [
+                        ...current.targets.filter(
+                          (entry) => entry.instanceId === target.instanceId,
+                        ),
+                        ...current.targets.filter(
+                          (entry) => entry.instanceId !== target.instanceId,
+                        ),
+                      ],
+                    }))
+                  }
+                >
+                  <ArrowUpIcon aria-hidden />
+                  <T>Prioritize</T>
+                </Button>
+                {!account && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={disabled}
+                    onClick={() =>
+                      update((current) => ({
+                        ...current,
+                        targets: current.targets.filter(
+                          (entry) => entry.instanceId !== target.instanceId,
+                        ),
+                      }))
+                    }
+                  >
+                    <T>Remove</T>
+                  </Button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {!policy?.targets.length && (
+        <p className="text-sm text-muted-foreground">{gt`No accounts selected. An enforced policy blocks this project's provider calls until you select an account.`}</p>
+      )}
+    </div>
+  );
+}
 
-/** Ephemeral, synthetic review fixture; no settings RPC or provider calls. */
+function EnvironmentGate({
+  environmentId,
+}: {
+  environmentId: SidebarProjectGroupMember["environmentId"];
+}) {
+  const gt = useGT();
+  const { environments, targets } = useSettingsScope();
+  const run = useRunScopedPlan();
+  const environment = environments.find((entry) => entry.environmentId === environmentId);
+  const settings = targets.find((entry) => entry.environmentId === environmentId)?.settings;
+  const canWrite = useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId));
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const label = environment?.label ?? environmentId;
+  return (
+    <SettingsRow
+      title={gt`Labs · ${label}`}
+      description={gt`Applies to all saved project account policies on this environment. Turning it off preserves accounts and priorities.`}
+      control={
+        <Switch
+          checked={settings?.projectProviderRecoveryEnabled ?? false}
+          disabled={
+            environment?.connection.phase !== "connected" || !settings || !canWrite || !canOperate
+          }
+          aria-label={gt`Project account policies on ${label}`}
+          onCheckedChange={(enabled) =>
+            run(environments, (current) => planProjectProviderGate(current, environmentId, enabled))
+          }
+        />
+      }
+    />
+  );
+}
+
 export function ProjectProviderWireframe() {
   const gt = useGT();
-  const [enabled, setEnabled] = useState(false);
-  const [project, setProject] = useState<ProjectName>("Ahrena");
-  const [stopped, setStopped] = useState<Record<ProjectName, boolean>>({
-    Ahrena: false,
-    "Barte Platform": false,
-  });
-  const [drafts, setDrafts] = useState<Record<ProjectName, Draft>>({
-    Ahrena: { accounts: ["Ahrena Team", "Ahrena Ultra"], quota: true, transient: false },
-    "Barte Platform": { accounts: ["Barte Team", "Barte Ultra"], quota: true, transient: false },
-  });
-  const [notice, setNotice] = useState(
-    gt`Escolha as contas e a ordem para simular uma recuperação.`,
-  );
-  const draft = drafts[project];
-  const prefix = project === "Ahrena" ? "Ahrena" : "Barte";
-  const available = [`${prefix} Team`, `${prefix} Ultra`, `${prefix} Codex`];
-  const updateDraft = (patch: Partial<Draft>) => {
-    setDrafts({ ...drafts, [project]: { ...draft, ...patch } });
-    setNotice(gt`Configuração da simulação atualizada. Nenhuma conta real foi alterada.`);
-  };
-
+  const { scope } = useSettingsScope();
+  const members = scope.kind === "project" || scope.kind === "checkout" ? scope.members : [];
   return (
     <SettingsSection
       id="project-provider-wireframe"
-      title={gt`Contas por projeto`}
-      description={gt`Protótipo para aprovação • dados fictícios • nenhuma execução ou cobrança`}
+      title={gt`Project accounts`}
+      description={gt`Proposal for review. Uses the project and environment scope selected above; changes are saved to the listed destinations.`}
     >
-      <SettingsRow
-        title={gt`Ativar em Labs`}
-        description={
-          enabled
-            ? gt`A política está ativa apenas nesta simulação. Desativar mantém suas escolhas.`
-            : gt`Desativado. As contas, a ordem e os motivos escolhidos continuam guardados nesta simulação.`
-        }
-        control={
-          <Switch
-            checked={enabled}
-            onCheckedChange={setEnabled}
-            aria-label={gt`Ativar contas por projeto na simulação`}
-          />
-        }
-      />
-      <SettingsRow
-        title={gt`Projeto`}
-        description={gt`Cada projeto mantém sua própria lista de contas permitidas.`}
-      >
-        <div className="mt-3 flex flex-wrap gap-2">
-          {(["Ahrena", "Barte Platform"] as const).map((name) => (
-            <Button
-              key={name}
-              size="sm"
-              variant={project === name ? "default" : "outline"}
-              aria-pressed={project === name}
-              onClick={() => {
-                setProject(name);
-                setNotice(gt`Projeto selecionado. As escolhas do outro projeto foram preservadas.`);
-              }}
-            >
-              {name}
-            </Button>
+      <p className="px-4 py-3 text-sm text-muted-foreground">{gt`Automatic recovery is unavailable. Saving a priority does not switch accounts, authorize extra spending or change the agent. Context handoff remains explicit.`}</p>
+      {members.length === 0 ? (
+        <p className="px-4 pb-3 text-sm">{gt`Select a project or checkout in the existing scope selector above to configure its accounts.`}</p>
+      ) : (
+        <>
+          <p className="px-4 pb-3 text-sm">{gt`Each destination is shown separately. Accounts and priorities may differ across environments; no changes are copied between them.`}</p>
+          {[...new Set(members.map((member) => member.environmentId))].map((environmentId) => (
+            <EnvironmentGate key={environmentId} environmentId={environmentId} />
           ))}
-        </div>
-      </SettingsRow>
-      <SettingsRow
-        title={gt`Contas permitidas`}
-        description={gt`Selecione somente as contas que este projeto pode usar. Codex exige seleção explícita.`}
-      >
-        <div className="mt-3 space-y-3">
-          {available.map((account) => (
-            <div key={account} className="flex items-center justify-between gap-4">
-              <span className="text-sm">{account}</span>
-              <Switch
-                checked={draft.accounts.includes(account)}
-                disabled={!enabled}
-                aria-label={gt`Permitir ${account}`}
-                onCheckedChange={(checked) =>
-                  updateDraft({
-                    accounts: checked
-                      ? [...draft.accounts, account]
-                      : draft.accounts.filter((item) => item !== account),
-                  })
-                }
-              />
-            </div>
-          ))}
-        </div>
-      </SettingsRow>
-      <SettingsRow
-        title={gt`Ordem de preferência`}
-        description={gt`A primeira conta é a preferida. A próxima só pode assumir se for elegível para assinatura, sem gastos extras.`}
-      >
-        <ol className="mt-3 space-y-2">
-          {draft.accounts.map((account, index) => (
-            <li
-              key={account}
-              className="flex items-center justify-between gap-3 rounded-md border border-border/60 px-3 py-2"
-            >
-              <span className="text-sm">
-                <span className="mr-3 text-muted-foreground">{index + 1}</span>
-                {account}
-              </span>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={!enabled || index === 0}
-                aria-label={gt`Priorizar ${account}`}
-                onClick={() =>
-                  updateDraft({
-                    accounts: [account, ...draft.accounts.filter((item) => item !== account)],
-                  })
-                }
-              >
-                <ArrowUpIcon aria-hidden /> <T>Priorizar</T>
-              </Button>
-            </li>
-          ))}
-        </ol>
-        {draft.accounts.length === 0 && (
-          <p className="mt-3 text-sm text-muted-foreground">
-            <T>Nenhuma conta permitida. O projeto aguardará sua escolha.</T>
-          </p>
-        )}
-      </SettingsRow>
-      <SettingsRow
-        title={gt`Franquia da assinatura esgotada`}
-        description={gt`Considerar a próxima conta permitida quando o provedor confirmar o esgotamento.`}
-        control={
-          <Switch
-            checked={draft.quota}
-            disabled={!enabled}
-            onCheckedChange={(quota) => updateDraft({ quota })}
-            aria-label={gt`Recuperar por franquia esgotada`}
-          />
-        }
-      />
-      <SettingsRow
-        title={gt`Instabilidade temporária`}
-        description={gt`Considerar outra conta após falhas transitórias confirmadas. Até duas trocas por recuperação.`}
-        control={
-          <Switch
-            checked={draft.transient}
-            disabled={!enabled}
-            onCheckedChange={(transient) => updateDraft({ transient })}
-            aria-label={gt`Recuperar por instabilidade`}
-          />
-        }
-      />
-      <SettingsRow
-        title={gt`Continuidade e controle`}
-        description={gt`O agente e o objetivo permanecem os mesmos. Limite de contexto exige seu pedido explícito de handoff. Parar, recusar ou ter uma operação de resultado incerto bloqueia a retomada.`}
-      >
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!enabled}
-            onClick={() => {
-              if (stopped[project]) return;
-              const next = draft.accounts[1];
-              setNotice(
-                !draft.quota
-                  ? gt`Aguardar ação manual: recuperação por franquia está desativada.`
-                  : next
-                    ? gt`Simulação: ${next} é a próxima candidata. Retomada bloqueada: assinatura sem gastos extras e continuidade ainda precisam ser verificadas.`
-                    : gt`Aguardar ação manual: não há outra conta permitida.`,
-              );
-            }}
-          >
-            <T>Simular franquia esgotada</T>
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!enabled}
-            onClick={() => setStopped({ ...stopped, [project]: true })}
-          >
-            <T>Simular Parar</T>
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!enabled || !stopped[project]}
-            onClick={() => {
-              setStopped({ ...stopped, [project]: false });
-              setNotice(gt`Nova simulação iniciada. As contas e prioridades foram preservadas.`);
-            }}
-          >
-            <T>Iniciar nova simulação</T>
-          </Button>
-        </div>
-        <p role="status" className="mt-3 rounded-md bg-muted/40 px-3 py-3 text-sm leading-relaxed">
-          {stopped[project]
-            ? gt`Retomada bloqueada após Parar. Inicie uma nova simulação para continuar.`
-            : notice}
-        </p>
-      </SettingsRow>
+          <div className="space-y-4">
+            {members.map((member) => (
+              <ProjectAccounts key={`${member.environmentId}:${member.id}`} member={member} />
+            ))}
+          </div>
+        </>
+      )}
     </SettingsSection>
   );
 }
