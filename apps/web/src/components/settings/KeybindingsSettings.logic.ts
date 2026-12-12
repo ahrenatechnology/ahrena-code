@@ -486,6 +486,10 @@ export function buildKeybindingCommandOptions(
 }
 
 const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+  "workspace.nextTab": msg("Next workspace tab"),
+  "workspace.previousTab": msg("Previous workspace tab"),
+  "workspace.closeTab": msg("Close workspace tab"),
+  "workspace.reopenTab": msg("Reopen closed tab"),
   "workspace.focusNext": msg("Focus Next Workspace Area"),
   "workspace.focusPrevious": msg("Focus Previous Workspace Area"),
   "composer.sendAlternate": msg("Composer: Opposite Queue or Steer Action"),
