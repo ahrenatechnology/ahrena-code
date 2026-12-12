@@ -17,6 +17,8 @@ interface CodexRateLimitWindow {
 }
 
 export interface CodexRateLimitSnapshot {
+  readonly credits?: { readonly hasCredits: boolean; readonly unlimited: boolean } | null;
+  readonly spendControlReached?: boolean | null;
   readonly limitId?: string | null;
   readonly planType?: string | null;
   readonly rateLimitReachedType?: string | null;
@@ -123,13 +125,32 @@ export function codexRateLimitsToLimits(input: {
   readonly checkedAt: string;
 }): ServerProviderUsageLimits {
   const resetCredits = codexResetCreditsToContract(input.resetCredits);
-  const windows = codexRateLimitsToWindows(input.rateLimitsByLimitId?.codex ?? input.snapshot);
+  const snapshot = input.rateLimitsByLimitId?.codex ?? input.snapshot;
+  const windows = codexRateLimitsToWindows(snapshot);
   return {
     ...makeUsageLimits({
       checkedAt: input.checkedAt,
       windows,
     }),
     ...(resetCredits ? { resetCredits } : {}),
+    ...((!snapshot.limitId || snapshot.limitId === "codex") &&
+    (snapshot.credits != null || typeof snapshot.spendControlReached === "boolean")
+      ? {
+          billingEvidence: {
+            source: "codex_rate_limits" as const,
+            checkedAt: input.checkedAt,
+            ...(snapshot.credits == null
+              ? {}
+              : {
+                  hasCredits: snapshot.credits.hasCredits,
+                  unlimitedCredits: snapshot.credits.unlimited,
+                }),
+            ...(typeof snapshot.spendControlReached === "boolean"
+              ? { spendControlReached: snapshot.spendControlReached }
+              : {}),
+          },
+        }
+      : {}),
   };
 }
 

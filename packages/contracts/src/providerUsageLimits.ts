@@ -43,10 +43,29 @@ export const ServerProviderResetCredits = Schema.Struct({
 });
 export type ServerProviderResetCredits = typeof ServerProviderResetCredits.Type;
 
+/** Observed billing flags, not a per-turn spending guarantee or fallback authorization. */
+export const ProviderBillingEvidence = Schema.Union([
+  Schema.Struct({
+    source: Schema.Literal("claude_usage"),
+    checkedAt: IsoDateTime,
+    extraUsageEnabled: Schema.Boolean,
+  }),
+  Schema.Struct({
+    source: Schema.Literal("codex_rate_limits"),
+    checkedAt: IsoDateTime,
+    hasCredits: Schema.optional(Schema.Boolean),
+    unlimitedCredits: Schema.optional(Schema.Boolean),
+    spendControlReached: Schema.optional(Schema.Boolean),
+  }),
+]);
+export type ProviderBillingEvidence = typeof ProviderBillingEvidence.Type;
+
 /** Clear bars for unavailable accounts; retain last good bars after a failed probe. */
 export const ServerProviderUsageLimits = Schema.Struct({
   checkedAt: IsoDateTime,
   windows: ForwardCompatibleArray(ServerProviderUsageWindow),
+  /** Has its own timestamp: partial window updates must not refresh billing evidence. */
+  billingEvidence: Schema.optional(ProviderBillingEvidence),
   /** A $0 monthly spend cap has no percentage, so it cannot be a window. */
   zeroSpendCap: Schema.optional(Schema.Boolean),
   credentialFingerprint: Schema.optional(TrimmedNonEmptyString),

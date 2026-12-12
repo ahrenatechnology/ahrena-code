@@ -1,6 +1,7 @@
 import {
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
   ProjectId,
+  EnvironmentId,
   ProviderDriverKind,
   type ModelSelection,
   type ServerProvider,
@@ -9,6 +10,7 @@ import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
@@ -734,4 +736,185 @@ it.effect(
         /^Review guides need a coding agent that can read the checkout/,
       );
     }),
+);
+
+it.effect.each([
+  "allowed",
+  "outside_allowlist",
+  "wrong_environment",
+  "model_api",
+  "revoked_before_invoke",
+  "exhausted_with_allowed_alternative",
+  "labs_off",
+] as const)("text generation enforces project policy: %s", (scenario) =>
+  Effect.gen(function* () {
+    const projectId = ProjectId.make("project:policy");
+    const environmentId = EnvironmentId.make("environment:policy");
+    const instanceId = ProviderInstanceId.make("codex");
+    const fallbackId = ProviderInstanceId.make("claude_work");
+    let invoked = false;
+    let runnerRead = false;
+    const settingsLayer = ServerSettings.layerTest({
+      providerInstances: { [fallbackId]: { driver: "claudeAgent", enabled: true } },
+      projectProviderRecoveryEnabled: scenario !== "labs_off",
+      projectProviderPolicies: {
+        [projectId]: {
+          environmentId,
+          projectId,
+          revision: 1,
+          enabled: true,
+          targets:
+            scenario === "outside_allowlist" || scenario === "labs_off"
+              ? []
+              : [
+                  { instanceId, model: "test" },
+                  { instanceId: fallbackId, model: "test" },
+                ],
+          triggers: ["subscription_quota"],
+          maxSwitches: 1,
+          billingMode: "subscription_only",
+        },
+      },
+      ...(scenario === "model_api"
+        ? {
+            textGenerators: {
+              [instanceId]: {
+                kind: "openaiCompatible",
+                baseUrl: "https://example.invalid/v1",
+                enabled: true,
+              },
+            },
+          }
+        : {}),
+    });
+    const result = yield* Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const instance = {
+        instanceId,
+        driverKind: ProviderDriverKind.make("codex"),
+        continuationIdentity: {
+          driverKind: ProviderDriverKind.make("codex"),
+          continuationKey: "test",
+        },
+        displayName: undefined,
+        enabled: true,
+        snapshot: {
+          getSnapshot: Effect.succeed<ServerProvider>({
+            instanceId,
+            driver: ProviderDriverKind.make("codex"),
+            enabled: true,
+            installed: true,
+            ...(scenario === "exhausted_with_allowed_alternative"
+              ? {
+                  usageLimits: {
+                    checkedAt: "2026-01-01T00:00:00Z",
+                    windows: [
+                      {
+                        id: "session",
+                        kind: "session" as const,
+                        label: "Session",
+                        usedPercent: 100,
+                      },
+                    ],
+                  },
+                }
+              : {}),
+            status: "ready",
+            auth: { status: "authenticated" },
+            version: null,
+            checkedAt: "2026-01-01T00:00:00Z",
+            models: [],
+            slashCommands: [],
+            skills: [],
+          }),
+        } as ProviderInstance["snapshot"],
+        orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
+        textGeneration: TextGeneration.TextGeneration.of({
+          generateCommitMessage: () => Effect.die("unused"),
+          generatePrContent: () => Effect.die("unused"),
+          generateBranchName: () => Effect.die("unused"),
+          generateReviewGuide: () => Effect.die("unused"),
+          generateTranscriptionPostProcessing: () => Effect.die("unused"),
+          generateThreadTitle: () =>
+            Effect.sync(() => {
+              invoked = true;
+              return { title: "title" };
+            }),
+        }),
+      } satisfies ProviderInstance;
+      const service = yield* TextGeneration.make.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+              listInstances: Effect.succeed([
+                instance,
+                {
+                  ...instance,
+                  instanceId: fallbackId,
+                  snapshot: {
+                    getSnapshot: instance.snapshot.getSnapshot.pipe(
+                      Effect.map(({ usageLimits: _, ...snapshot }) => ({
+                        ...snapshot,
+                        instanceId: fallbackId,
+                        driver: ProviderDriverKind.make("claudeAgent"),
+                      })),
+                    ),
+                  } as ProviderInstance["snapshot"],
+                },
+              ]),
+              getInstance: () =>
+                Effect.gen(function* () {
+                  if (scenario === "revoked_before_invoke") {
+                    const current = yield* settings.getSettings;
+                    yield* settings.updateSettings({
+                      projectProviderPolicies: {
+                        [projectId]: {
+                          ...current.projectProviderPolicies[projectId]!,
+                          targets: [],
+                        },
+                      },
+                    });
+                  }
+                  return instance;
+                }).pipe(Effect.orDie),
+            }),
+            Layer.mock(TextGenerators.TextGenerators)({
+              runner: () =>
+                Effect.sync(() => {
+                  runnerRead = true;
+                  return undefined;
+                }),
+            }),
+            Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
+              resolveLink: () => Effect.die("unused"),
+            }),
+            ProviderInstallationGate.layer,
+            Layer.succeed(ServerEnvironmentIdentity, {
+              getEnvironmentId: Effect.succeed(
+                scenario === "wrong_environment" ? EnvironmentId.make("other") : environmentId,
+              ),
+            }),
+          ),
+        ),
+      );
+      return yield* service
+        .generateThreadTitle({
+          cwd: "/tmp",
+          message: "hello",
+          linkedContext: "",
+          modelSelection: { instanceId, model: "test" },
+          projectId,
+        })
+        .pipe(Effect.result);
+    }).pipe(Effect.provide(settingsLayer));
+    const allowed = scenario === "allowed" || scenario === "labs_off";
+    expect(result._tag).toBe(allowed ? "Success" : "Failure");
+    expect(invoked).toBe(allowed);
+    if (
+      scenario === "model_api" ||
+      scenario === "outside_allowlist" ||
+      scenario === "wrong_environment"
+    )
+      expect(runnerRead).toBe(false);
+  }),
 );

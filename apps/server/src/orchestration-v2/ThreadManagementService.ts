@@ -38,7 +38,6 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   ProviderInstanceId,
   type ProviderSessionId,
-  resolveProjectProviderInstanceEnabled,
   RunId,
   type ScheduledTaskId,
   ThreadId,
@@ -76,6 +75,7 @@ import { cancelledBeforeStart, latestRestartContinuation } from "./RestartBackgr
 import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { makeProjectProviderAccess } from "./ProjectProviderAccess.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
 import { routineSpan } from "@t3tools/shared/observability";
@@ -653,6 +653,8 @@ const make = Effect.gen(function* () {
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
   const worktreeRestore = yield* ThreadWorktreeRestore;
 
+  const policyAllowsInstance = yield* makeProjectProviderAccess;
+
   const assertProviderInstanceEnabled: ThreadManagementServiceShape["assertProviderInstanceEnabled"] =
     (input) =>
       receipts.getByCommandId(input.commandId).pipe(
@@ -663,7 +665,10 @@ const make = Effect.gen(function* () {
             : serverSettings.getSettings.pipe(
                 Effect.orDie,
                 Effect.flatMap((current) =>
-                  resolveProjectProviderInstanceEnabled(current, input.projectId, input.instanceId)
+                  policyAllowsInstance(current, input.projectId, input.instanceId),
+                ),
+                Effect.flatMap((allowed) =>
+                  allowed
                     ? Effect.void
                     : new ThreadManagementProviderInstanceDisabledError({
                         projectId: input.projectId,
@@ -678,8 +683,8 @@ const make = Effect.gen(function* () {
     (input) =>
       serverSettings.getSettings.pipe(
         Effect.orDie,
-        Effect.map((current) =>
-          resolveProjectProviderInstanceEnabled(current, input.projectId, input.instanceId),
+        Effect.flatMap((current) =>
+          policyAllowsInstance(current, input.projectId, input.instanceId),
         ),
       );
 
@@ -806,6 +811,8 @@ const make = Effect.gen(function* () {
                 }),
               ),
             );
+      case "provider.switch":
+      case "thread.model-selection.set":
       case "message.dispatch":
         return orchestrator.getThreadRecords(command.threadId, []).pipe(
           Effect.flatMap((projection) =>

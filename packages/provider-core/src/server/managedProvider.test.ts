@@ -344,6 +344,19 @@ describe("makeManagedServerProvider", () => {
       Effect.gen(function* () {
         const checkCalls = yield* Ref.make(0);
         const initialCheckDone = yield* Deferred.make<void>();
+        const readySnapshot: ServerProvider = {
+          ...refreshedSnapshot,
+          usageLimits: {
+            checkedAt: refreshedSnapshot.checkedAt,
+            windows: [{ id: "primary", kind: "session", label: "Session", usedPercent: 25 }],
+            billingEvidence: {
+              source: "codex_rate_limits",
+              checkedAt: refreshedSnapshot.checkedAt,
+              hasCredits: false,
+              unlimitedCredits: false,
+            },
+          },
+        };
         const failedSnapshot: ServerProvider = {
           ...refreshedSnapshot,
           status: "error",
@@ -362,7 +375,7 @@ describe("makeManagedServerProvider", () => {
                 ? Deferred.succeed(initialCheckDone, undefined).pipe(Effect.ignore)
                 : Effect.void,
             ),
-            Effect.map((count) => (count === 2 ? failedSnapshot : refreshedSnapshot)),
+            Effect.map((count) => (count === 2 ? failedSnapshot : readySnapshot)),
           ),
           refreshInterval: "5 minutes",
         });
@@ -375,9 +388,21 @@ describe("makeManagedServerProvider", () => {
         yield* Effect.yieldNow;
 
         yield* TestClock.adjust("5 minutes");
+        const deferredFailure = yield* provider.getSnapshot;
+        assert.strictEqual(deferredFailure.status, "ready");
+        assert.isUndefined(deferredFailure.usageLimits?.billingEvidence);
+        assert.deepStrictEqual(
+          deferredFailure.usageLimits?.windows,
+          readySnapshot.usageLimits?.windows,
+        );
+        assert.deepStrictEqual((yield* Ref.get(published)).at(-1), deferredFailure);
         yield* TestClock.adjust("1 minute");
 
         assert.strictEqual((yield* provider.getSnapshot).status, "ready");
+        assert.deepStrictEqual(
+          (yield* provider.getSnapshot).usageLimits?.billingEvidence,
+          readySnapshot.usageLimits?.billingEvidence,
+        );
         assert.deepStrictEqual(
           (yield* Ref.get(published)).filter((snapshot) => snapshot.status === "error"),
           [],

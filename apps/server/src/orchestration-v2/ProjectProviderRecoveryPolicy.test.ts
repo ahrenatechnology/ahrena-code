@@ -23,6 +23,7 @@ function fixture(): ProjectProviderRecoveryInput & { policy: ProjectProviderPoli
   return {
     environmentId,
     projectId,
+    labsEnabled: true,
     policy: {
       environmentId,
       projectId,
@@ -83,6 +84,11 @@ describe("project provider recovery", () => {
 
   it("requires explicit enablement and rejects a recovery under a changed policy", () => {
     const input = fixture();
+    const { labsEnabled: _labsEnabled, ...withoutLabs } = input;
+    expect(decideProjectProviderRecovery(withoutLabs)).toEqual({ type: "disabled" });
+    expect(decideProjectProviderRecovery({ ...input, labsEnabled: false })).toEqual({
+      type: "disabled",
+    });
     const { enabled: _enabled, ...disabledByDefault } = input.policy;
     for (const policy of [null, { ...input.policy, enabled: false }, disabledByDefault]) {
       expect(decideProjectProviderRecovery({ ...input, policy })).toEqual({ type: "disabled" });

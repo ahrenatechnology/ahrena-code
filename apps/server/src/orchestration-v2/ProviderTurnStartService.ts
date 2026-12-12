@@ -50,6 +50,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { makeProjectProviderAccess } from "./ProjectProviderAccess.ts";
 import {
   makeRestoreMissingWorktree,
   ThreadWorktreeRestore,
@@ -421,6 +422,8 @@ export const layer: Layer.Layer<
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const policyAllowsInstance = yield* makeProjectProviderAccess;
     const eventSink = yield* EventSink.EventSinkV2;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
@@ -1044,6 +1047,37 @@ export const layer: Layer.Layer<
           return;
         }
       }
+      const assertProjectProviderAccess = Effect.gen(function* () {
+        const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+        const policy = settings.projectProviderPolicies[projection.thread.projectId];
+        if (!settings.projectProviderRecoveryEnabled || policy?.enabled !== true) return;
+        if (
+          yield* policyAllowsInstance(settings, projection.thread.projectId, run.providerInstanceId)
+        )
+          return;
+        return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
+          driver: providerThread.driver,
+          threadId: projection.thread.id,
+          providerThreadId: providerThread.id,
+          runId: run.id,
+          refusedBeforePrompt: true,
+          cause: new Error(
+            "The project provider policy no longer permits this provider in this environment.",
+          ),
+        });
+      });
+      const policyResult = yield* Effect.result(assertProjectProviderAccess);
+      if (policyResult._tag === "Failure") {
+        yield* settleStartFailure({
+          signal: "project-provider-policy-denied",
+          title: "Provider is not allowed for this project",
+          error: policyResult.failure,
+          code: "project_provider_policy_denied",
+          message:
+            "The project provider policy no longer permits this provider in this environment.",
+        });
+        return;
+      }
       const recreateResult = yield* Effect.result(restoreMissingWorktree(projection.thread));
       if (recreateResult._tag === "Failure") {
         if (input.willRetry === true) return yield* recreateResult.failure;
@@ -1248,6 +1282,7 @@ export const layer: Layer.Layer<
         brokenNativeThread &&
         providerThread.nativeThreadRef !== null &&
         !(yield* providerSessions.isLive(providerSessionId));
+      yield* assertProjectProviderAccess;
       const sessionResult = yield* Effect.result(
         providerSessions.open({
           threadId: projection.thread.id,
@@ -1675,6 +1710,7 @@ export const layer: Layer.Layer<
           // The resume fallback summary already covers every earlier run in order. A
           // retry copy after it would rank older missed requests as the newest history.
           // A reused rewound handoff ends at the failed predecessor, so later runs still need it.
+          yield* assertProjectProviderAccess;
           const handoffs =
             missedItems.length === 0 || (resumeFellBack && rewoundHandoff === undefined)
               ? []
@@ -1732,6 +1768,7 @@ export const layer: Layer.Layer<
           const history = yield* projectionStore.getTurnStartHistory(input.threadId);
           const boundary = contextBoundaryOrdinal({ runs: projection.runs, turnItems: history });
           const from = Math.max(1, boundary);
+          yield* assertProjectProviderAccess;
           const handoff = yield* contextHandoffService.prepareProviderHandoff({
             threadId: projection.thread.id,
             targetRunId: run.id,
@@ -1979,6 +2016,7 @@ export const layer: Layer.Layer<
             projection.thread,
           );
           const createdAt = yield* DateTime.now;
+          yield* assertProjectProviderAccess;
           const handoff = yield* contextHandoffService.prepareProviderHandoff({
             threadId: projection.thread.id,
             targetRunId: run.id,
@@ -2622,6 +2660,7 @@ export const layer: Layer.Layer<
       };
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
+          yield* assertProjectProviderAccess;
           const { providerThread: targetThread, retryHandoff } = deliveryTarget;
           const retryHandoffIds = new Set(retryHandoff.handoffs.map((handoff) => handoff.id));
           const delivery = yield* deliverContextHandoffs({
@@ -2635,10 +2674,16 @@ export const layer: Layer.Layer<
               ? {}
               : {
                   inject: (history: ProviderAdapter.ProviderAdapterV2HistoricalContext) =>
-                    session.injectHistory!({
-                      providerThread: targetThread,
-                      ...history,
-                    }),
+                    assertProjectProviderAccess.pipe(
+                      Effect.andThen(
+                        Effect.suspend(() =>
+                          session.injectHistory!({
+                            providerThread: targetThread,
+                            ...history,
+                          }),
+                        ),
+                      ),
+                    ),
                 }),
             persist: persistHandoff,
           });
@@ -2700,7 +2745,8 @@ export const layer: Layer.Layer<
                     ? {}
                     : { inlineContextLength: text.length - userText.length }),
                 });
-          yield* operation.pipe(
+          yield* assertProjectProviderAccess.pipe(
+            Effect.andThen(operation),
             // Clear pending handoff markers for refused prompts so the next turn retains the native session.
             Effect.tapError((error) =>
               refusedBeforePrompt(error) || nativeSessionLoadFailed(error)
@@ -2879,9 +2925,33 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
+      const pendingContextSession = carriesPendingContext
         ? makeDeliverySession(session, startWithHandoffs)
         : session;
+      // Queued runs and provider-native retries must read the policy again at delivery time.
+      const deliverySession: typeof session = {
+        ...pendingContextSession,
+        startTurn: (input) =>
+          assertProjectProviderAccess.pipe(
+            Effect.andThen(Effect.suspend(() => pendingContextSession.startTurn(input))),
+          ),
+        ...(pendingContextSession.resumeTurn === undefined
+          ? {}
+          : {
+              resumeTurn: (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
+                assertProjectProviderAccess.pipe(
+                  Effect.andThen(Effect.suspend(() => pendingContextSession.resumeTurn!(input))),
+                ),
+            }),
+        ...(pendingContextSession.compactThread === undefined
+          ? {}
+          : {
+              compactThread: (input: Parameters<typeof session.startTurn>[0]) =>
+                assertProjectProviderAccess.pipe(
+                  Effect.andThen(Effect.suspend(() => pendingContextSession.compactThread!(input))),
+                ),
+            }),
+      };
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,

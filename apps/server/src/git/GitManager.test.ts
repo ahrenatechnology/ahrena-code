@@ -37,6 +37,7 @@ import type {
 import {
   DEFAULT_SERVER_SETTINGS,
   EventId,
+  EnvironmentId,
   GitCommandError,
   MessageId,
   PullRequestOperationError,
@@ -2259,42 +2260,68 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
-  it.effect("uses an explicit project's provider settings for generated commit text", () =>
-    Effect.gen(function* () {
-      const repoDir = yield* makeTempDir("t3code-git-manager-");
-      yield* initRepo(repoDir);
-      NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "hello\nproject\n");
-      const projectId = ProjectId.make("project:git-action-settings");
-      const disabledInstanceId = DEFAULT_SERVER_SETTINGS.textGenerationModelSelection.instanceId;
-      let generatedModelSelection:
-        | TextGeneration.CommitMessageGenerationInput["modelSelection"]
-        | undefined;
+  it.effect.each(["overrides", "policy only"] as const)(
+    "uses an explicit project's provider settings for generated commit text: %s",
+    (configuration) =>
+      Effect.gen(function* () {
+        const repoDir = yield* makeTempDir("t3code-git-manager-");
+        yield* initRepo(repoDir);
+        NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "hello\nproject\n");
+        const projectId = ProjectId.make("project:git-action-settings");
+        const disabledInstanceId = DEFAULT_SERVER_SETTINGS.textGenerationModelSelection.instanceId;
+        let generatedProjectId: ProjectId | null | undefined;
+        let generatedModelSelection:
+          | TextGeneration.CommitMessageGenerationInput["modelSelection"]
+          | undefined;
 
-      const { manager } = yield* makeManager({
-        serverSettings: {
-          projectSettingsOverrides: {
-            [projectId]: {
-              providerInstances: { [disabledInstanceId]: { enabled: false } },
+        const { manager } = yield* makeManager({
+          serverSettings:
+            configuration === "overrides"
+              ? {
+                  projectSettingsOverrides: {
+                    [projectId]: {
+                      providerInstances: { [disabledInstanceId]: { enabled: false } },
+                    },
+                  },
+                }
+              : {
+                  projectProviderRecoveryEnabled: true,
+                  projectProviderPolicies: {
+                    [projectId]: {
+                      projectId,
+                      environmentId: EnvironmentId.make("environment:policy"),
+                      revision: 1,
+                      enabled: true,
+                      targets: [DEFAULT_SERVER_SETTINGS.textGenerationModelSelection],
+                      triggers: ["subscription_quota"],
+                      maxSwitches: 1,
+                      billingMode: "subscription_only",
+                    },
+                  },
+                },
+          textGeneration: {
+            generateCommitMessage: (input) => {
+              generatedModelSelection = input.modelSelection;
+              generatedProjectId = input.projectId;
+              return Effect.succeed({ subject: "Use the project writer", body: "" });
             },
           },
-        },
-        textGeneration: {
-          generateCommitMessage: (input) => {
-            generatedModelSelection = input.modelSelection;
-            return Effect.succeed({ subject: "Use the project writer", body: "" });
-          },
-        },
-      });
+        });
 
-      yield* manager.runStackedAction({
-        actionId: "test-project-action-settings",
-        cwd: repoDir,
-        action: "commit",
-        projectId,
-      });
+        yield* manager.runStackedAction({
+          actionId: "test-project-action-settings",
+          cwd: repoDir,
+          action: "commit",
+          projectId,
+        });
 
-      expect(generatedModelSelection?.instanceId).toBe(ProviderInstanceId.make("claudeAgent"));
-    }),
+        expect(generatedProjectId).toBe(projectId);
+        expect(generatedModelSelection?.instanceId).toBe(
+          configuration === "overrides"
+            ? ProviderInstanceId.make("claudeAgent")
+            : disabledInstanceId,
+        );
+      }),
   );
 
   it.effect.each([undefined, ["README.md"]])(

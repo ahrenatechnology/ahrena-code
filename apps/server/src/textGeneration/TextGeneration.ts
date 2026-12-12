@@ -11,6 +11,7 @@ import * as DateTime from "effect/DateTime";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { fallbackTextGenerationModelSelection } from "@t3tools/shared/serverSettings";
 import * as ServerSettings from "../serverSettings.ts";
+import { makeProjectProviderAccess } from "../orchestration-v2/ProjectProviderAccess.ts";
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import { TextGenerationError } from "@t3tools/contracts";
 
@@ -77,15 +78,53 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
   const textGenerators = yield* TextGenerators.TextGenerators;
+  const policyAllowsInstance = yield* makeProjectProviderAccess;
   const generate = Effect.fn("TextGeneration.generate")(function* <A>(
     operation: TextGenerationOp,
     selection: ModelSelection,
     projectId: ProjectId | null | undefined,
-    invoke: (
+    invokeUnchecked: (
       service: ProviderTextGeneration,
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
   ) {
+    const assertPolicy = Effect.fn("TextGeneration.assertProjectProviderPolicy")(function* (
+      instanceId: ProviderInstanceId,
+    ) {
+      if (projectId == null) return;
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(
+          (cause) =>
+            new TextGenerationError({
+              operation,
+              detail: "Could not read project provider policy.",
+              cause,
+            }),
+        ),
+      );
+      if (
+        !settings.projectProviderRecoveryEnabled ||
+        settings.projectProviderPolicies[projectId]?.enabled !== true
+      )
+        return;
+      // Model API runners cannot establish subscription-only billing, even when an id collides
+      // with an allowed coding-agent instance.
+      if (
+        settings.textGenerators[instanceId] !== undefined ||
+        !(yield* policyAllowsInstance(settings, projectId, instanceId))
+      ) {
+        return yield* new TextGenerationError({
+          operation,
+          detail:
+            "The project provider policy does not permit this text generation provider in this environment.",
+        });
+      }
+    });
+    const invoke = (service: ProviderTextGeneration, modelSelection: ModelSelection) =>
+      assertPolicy(modelSelection.instanceId).pipe(
+        Effect.andThen(Effect.suspend(() => invokeUnchecked(service, modelSelection))),
+      );
+    yield* assertPolicy(selection.instanceId);
     const textGenerator = yield* textGenerators.runner(selection.instanceId);
     // A review guide reaches a text generator only through a fallback; it needs an agent instead.
     const textGeneratorId = selection.instanceId;
@@ -126,6 +165,17 @@ export const make = Effect.gen(function* () {
             }),
         ),
       );
+      if (
+        projectId != null &&
+        settings.projectProviderRecoveryEnabled &&
+        settings.projectProviderPolicies[projectId]?.enabled === true
+      ) {
+        return yield* new TextGenerationError({
+          operation,
+          detail:
+            "Automatic text generation fallback is unavailable until subscription-only eligibility can be verified. Choose an allowed provider explicitly.",
+        });
+      }
       const rejected = selection;
       const fallbackWhere = (sameInstance: boolean) =>
         fallbackTextGenerationModelSelection(

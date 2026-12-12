@@ -87,6 +87,7 @@ export function applyUsageLimitsUpdate(input: {
     ...makeUsageLimits({ checkedAt: input.checkedAt, windows: merged.values() }),
     ...(previous?.resetCredits !== undefined ? { resetCredits: previous.resetCredits } : {}),
     ...(previous?.zeroSpendCap ? { zeroSpendCap: true } : {}),
+    ...(previous?.billingEvidence ? { billingEvidence: previous.billingEvidence } : {}),
     ...(unavailable !== undefined ? { unavailable } : {}),
   };
 }
@@ -118,6 +119,10 @@ export function resolveUsageLimitsAfterProbe(input: {
 }): ServerProviderUsageLimits | undefined {
   const { published, probed } = input;
   if (probed?.unavailable?.reason === "probeFailed" && published && !published.unavailable) {
+    if (published.billingEvidence !== undefined) {
+      const { billingEvidence: _billingEvidence, ...bars } = published;
+      return bars;
+    }
     return published;
   }
   if (

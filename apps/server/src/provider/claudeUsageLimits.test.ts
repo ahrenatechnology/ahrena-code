@@ -35,6 +35,7 @@ describe("claudeUsageResponseToLimits", () => {
       names: { overageIncluded: "Fable" },
       limits: {
         checkedAt,
+        billingEvidence: { source: "claude_usage", checkedAt, extraUsageEnabled: false },
         windows: [
           {
             id: "five_hour",
@@ -98,6 +99,7 @@ describe("claudeUsageResponseToLimits", () => {
       {
         checkedAt,
         windows: [monthlyWindow],
+        billingEvidence: { source: "claude_usage", checkedAt, extraUsageEnabled: true },
       },
     );
     const response = {
