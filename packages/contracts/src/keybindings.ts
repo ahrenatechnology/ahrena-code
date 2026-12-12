@@ -56,6 +56,10 @@ const MODEL_PICKER_KEYBINDING_COMMANDS = [
 ] as const;
 
 export const STATIC_KEYBINDING_COMMANDS = [
+  "workspace.nextTab",
+  "workspace.previousTab",
+  "workspace.closeTab",
+  "workspace.reopenTab",
   "workspace.focusNext",
   "workspace.focusPrevious",
   "sidebar.toggle",

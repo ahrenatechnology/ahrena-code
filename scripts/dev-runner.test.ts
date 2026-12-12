@@ -229,6 +229,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
     describe("--share spawn wiring", () => {
       const shareSpawned = (input: {
         readonly ambientBundledDev?: string | undefined;
+        readonly mode?: "dev" | "dev:server";
         readonly built?: boolean;
         readonly host?: string;
       }) =>
@@ -280,7 +281,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
 
           yield* runDevRunnerWithInput({
             ...devServerInput,
-            mode: "dev",
+            mode: input.mode ?? "dev",
             port: undefined,
             share: true,
             built: input.built ?? false,
@@ -298,6 +299,22 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
 
           return { env: captured, vpArgs, tailscaleCalls };
         });
+
+      it.effect.each([
+        { mode: "dev" as const, built: false },
+        { mode: "dev:server" as const, built: false },
+        { mode: "dev" as const, built: true },
+      ])("selects the server package in %s", (input) =>
+        Effect.gen(function* () {
+          const { vpArgs } = yield* shareSpawned(input);
+          const manifest = JSON.parse(
+            NodeFS.readFileSync(new URL("../apps/server/package.json", import.meta.url), "utf8"),
+          ) as { name: string };
+          assert.include(vpArgs, `--filter=${manifest.name}`);
+          assert.notInclude(vpArgs, "--filter=t3");
+          assert.include(vpArgs, input.built ? "dev:built" : "dev");
+        }),
+      );
 
       it.effect("--built --host :: targets the IPv6 loopback a v6-only wildcard answers on", () =>
         Effect.gen(function* () {

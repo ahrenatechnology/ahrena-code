@@ -1,3 +1,5 @@
+import { getClientSettings } from "~/hooks/useSettings";
+import { createDeferredStorage, resolveStorage } from "~/lib/storage";
 import type { MessageId, RunId } from "@t3tools/contracts";
 
 export interface TimelineRunObservation {
@@ -109,7 +111,50 @@ export interface RememberedTimelinePosition {
 
 const rememberedTimelinePositions = new Map<string, RememberedTimelinePosition>();
 
+const timelineStorage = createDeferredStorage(
+  resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
+  JSON.stringify,
+);
+const TIMELINE_STORAGE_KEY = "ahrena:workspace-timeline:v1";
+let restoredPositions = false;
+
+export function flushWorkspaceTimelinePositions() {
+  timelineStorage.flush();
+}
+
 export function readTimelinePosition(threadKey: string) {
+  if (!restoredPositions && getClientSettings().centralWorkspaceTabsEnabled) {
+    restoredPositions = true;
+    try {
+      const value =
+        typeof window !== "undefined" ? window.localStorage.getItem(TIMELINE_STORAGE_KEY) : null;
+      const entries: unknown = value ? JSON.parse(value) : [];
+      if (Array.isArray(entries))
+        for (const entry of entries.slice(-100)) {
+          if (
+            !Array.isArray(entry) ||
+            typeof entry[0] !== "string" ||
+            !entry[1] ||
+            typeof entry[1] !== "object"
+          )
+            continue;
+          const position = entry[1] as Partial<RememberedTimelinePosition>;
+          if (
+            typeof position.rowId !== "string" ||
+            typeof position.atEnd !== "boolean" ||
+            typeof position.offsetWithinRow !== "number" ||
+            !Number.isFinite(position.offsetWithinRow) ||
+            typeof position.scrollOffset !== "number" ||
+            !Number.isFinite(position.scrollOffset)
+          )
+            continue;
+          if (!rememberedTimelinePositions.has(entry[0]))
+            rememberedTimelinePositions.set(entry[0], position as RememberedTimelinePosition);
+        }
+    } catch {
+      /* Storage may be unavailable or contain an older invalid snapshot. */
+    }
+  }
   return rememberedTimelinePositions.get(threadKey);
 }
 
@@ -126,5 +171,19 @@ export function rememberTimelinePosition(
   if (rememberedTimelinePositions.size > 100) {
     const oldest = rememberedTimelinePositions.keys().next().value;
     if (oldest !== undefined) rememberedTimelinePositions.delete(oldest);
+  }
+  if (getClientSettings().centralWorkspaceTabsEnabled) {
+    timelineStorage.setItem(
+      TIMELINE_STORAGE_KEY,
+      [...rememberedTimelinePositions].map(([key, value]) => [
+        key,
+        {
+          rowId: value.rowId,
+          offsetWithinRow: value.offsetWithinRow,
+          scrollOffset: value.scrollOffset,
+          atEnd: value.atEnd,
+        },
+      ]),
+    );
   }
 }

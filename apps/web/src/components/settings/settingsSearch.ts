@@ -547,6 +547,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
   },
   {
+    id: "central-workspace-tabs",
+    title: msg("Central workspace tabs"),
+    to: "/settings/labs",
+    searchTerms: [msg("beta tabs chat browser documents workspace")],
+  },
+  {
     id: "framework-agent-catalog",
     title: msg("Ahrena agent catalog"),
     to: "/settings/labs",
