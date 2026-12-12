@@ -289,3 +289,38 @@ it("retains removed accounts visibly and changes priority only for the selected 
     ),
   ).toEqual(["laptop-account", "removed-account"]);
 });
+
+it("requires separate project consent for recovery and portable history", async () => {
+  const { projectId } = setup();
+  await using _screen = await render(<ProjectProviderWireframe />);
+  const recovery = page.getByRole("switch", {
+    name: "Recover temporary failures for Local checkout",
+    exact: true,
+  });
+  const history = page.getByRole("switch", {
+    name: "Allow portable recovery history for Local checkout",
+    exact: true,
+  });
+  await expect.element(recovery).not.toBeChecked();
+  await expect.element(history).not.toBeChecked();
+  await userEvent.click(recovery);
+  const recoveryWrite = mocks.run.mock.calls[0]!;
+  const recoveryPlan = recoveryWrite[1](recoveryWrite[0]);
+  expect(
+    recoveryPlan.serverWrites[0]?.patch.projectProviderPolicies?.[projectId]?.triggers,
+  ).toEqual(["transient_failure"]);
+  expect(
+    recoveryPlan.serverWrites[0]?.patch.projectProviderPolicies?.[projectId]?.allowPortableHistory,
+  ).not.toBe(true);
+  expect(recoveryPlan.serverWrites[0]?.patch.projectProviderRecoveryEnabled).toBeUndefined();
+  await userEvent.click(history);
+  const historyWrite = mocks.run.mock.calls[1]!;
+  const historyPlan = historyWrite[1](historyWrite[0]);
+  expect(
+    historyPlan.serverWrites[0]?.patch.projectProviderPolicies?.[projectId]?.allowPortableHistory,
+  ).toBe(true);
+  expect(historyPlan.serverWrites[0]?.patch.projectProviderPolicies?.[projectId]?.triggers).toEqual(
+    [],
+  );
+  expect(historyPlan.serverWrites).toHaveLength(1);
+});

@@ -6,8 +6,10 @@ import type {
   AcpRegistryOperationError,
   AcpRegistrySetProviderInput,
   ProviderDriverKind,
+  ModelSelection,
   ResolvedProviderInstanceEnvironment,
   ProviderInstanceId,
+  ProviderSessionId,
   ProviderRuntimeModeLimit,
   ServerProvider,
   ServerProviderWorkspaceSnapshot,
@@ -41,6 +43,38 @@ export type ProviderWorkspaceSnapshot = ServerProvider &
     readonly workspaceModelsPending?: boolean;
   };
 
+export type ProviderRecoveryEligibility =
+  | {
+      readonly status: "confirmed";
+      readonly source: "provider_controls" | "synthetic_fixture";
+      readonly instanceId: ProviderInstanceId;
+      readonly model: string;
+      readonly accountId: string;
+      readonly quotaBucket: string;
+      readonly expiresAtMs: number;
+      readonly billingMode: "subscription_only";
+    }
+  | { readonly status: "unconfirmed" | "unavailable"; readonly reason: string };
+
+/** Internal evidence is bound to one selection and must be checked again before dispatch. */
+export function isRecoveryEligibilityCurrent(
+  evidence: ProviderRecoveryEligibility,
+  selection: ModelSelection,
+  nowMs: number,
+): evidence is Extract<ProviderRecoveryEligibility, { readonly status: "confirmed" }> {
+  return (
+    evidence.status === "confirmed" &&
+    evidence.billingMode === "subscription_only" &&
+    evidence.instanceId === selection.instanceId &&
+    evidence.model === selection.model &&
+    evidence.accountId.trim().length > 0 &&
+    evidence.quotaBucket.trim().length > 0 &&
+    Number.isFinite(nowMs) &&
+    Number.isFinite(evidence.expiresAtMs) &&
+    evidence.expiresAtMs > nowMs
+  );
+}
+
 export interface ProviderInstance {
   readonly instanceId: ProviderInstanceId;
   readonly driverKind: ProviderDriverKind;
@@ -71,6 +105,14 @@ export interface ProviderInstance {
   readonly consumeResetCredit?: (
     creditId: string | undefined,
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
+  // Fresh official billing controls are preflight evidence, not proof of the later session.
+  // Implementing adapters must recheck them on the live session before prompt delivery.
+  // Missing evidence or usage percentages alone never confirm eligibility.
+  readonly verifyRecoveryEligibility?: (input: {
+    readonly selection: ModelSelection;
+    readonly cwd: string;
+    readonly providerSessionId?: ProviderSessionId;
+  }) => Effect.Effect<ProviderRecoveryEligibility, ProviderDriverError>;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
   readonly textGeneration: ProviderTextGeneration;
   readonly auth?: ProviderAuthController;

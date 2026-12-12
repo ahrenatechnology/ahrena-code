@@ -9,6 +9,7 @@ import {
   CommandId,
   CheckpointId,
   CodexSettings,
+  ClaudeSettings,
   EnvironmentId,
   MessageId,
   type ModelSelection,
@@ -33,6 +34,8 @@ import {
   type ServerProviderModel,
 } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
+import * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexReplay from "effect-codex-app-server/replay";
 import * as CodexError from "effect-codex-app-server/errors";
@@ -40,6 +43,8 @@ import type * as CodexSchema from "effect-codex-app-server/schema";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as FileSystem from "effect/FileSystem";
@@ -71,12 +76,22 @@ import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as ModelManifest from "../../provider/ModelManifest.ts";
+import * as ServerSettings from "../../serverSettings.ts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { resolveProviderCompatibility } from "../../provider/providerCompatibility.ts";
 import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
 import { withCodexReplayChildMetadata } from "./CodexAdapterV2.testkit.ts";
 import * as CodexAdapterV2Testkit from "./CodexAdapterV2.testkit.ts";
+import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
+import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
+import { makeClaudeRecoveryEligibilityVerifier } from "../../provider/Drivers/ClaudeDriver.ts";
+import type { ClaudeCapabilitiesProbe } from "../../provider/ClaudeProvider.ts";
 
+vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
+
+const decodeClaudeRecoverySettings = Schema.decodeEffect(ClaudeSettings);
+const isCodexRequestError = Schema.is(CodexError.CodexAppServerRequestError);
 const replayTranscriptJson = Schema.fromJsonString(CodexReplay.CodexAppServerReplayTranscript);
 const encodeReplayTranscriptJson = Schema.encodeEffect(replayTranscriptJson);
 const decodeReplayTranscriptJson = Schema.decodeUnknownEffect(replayTranscriptJson);
@@ -1659,6 +1674,631 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         awaitTerminal: (count: number) => changes.until(() => terminalEvents().length >= count),
       };
     });
+
+  it.effect.each([
+    {
+      name: "shutdown admission",
+      code: -32600,
+      data: { reason: "serverShuttingDown" },
+      refused: true,
+    },
+    { name: "message only", code: -32600, data: undefined, refused: false },
+    {
+      name: "other invalid request",
+      code: -32600,
+      data: { reason: "invalidRequest" },
+      refused: false,
+    },
+    { name: "rate limit", code: 429, data: { reason: "serverShuttingDown" }, refused: false },
+  ])("classifies $name from the structured turn/start response", ({ name, code, data, refused }) =>
+    Effect.gen(function* () {
+      const prompt = "Read the project.";
+      const entries = codexReplayPreamble({
+        nativeThreadId: "shutdown-thread",
+        nativeTurnId: "shutdown-turn",
+        prompt,
+      });
+      // Keep initialization and turn/start request, replacing acceptance and turn/started.
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: `admission-${name}`,
+          entries: [
+            ...entries.slice(0, -2),
+            {
+              type: "emit_inbound",
+              frame: {
+                id: 3,
+                error: {
+                  code,
+                  message: "serverShuttingDown",
+                  ...(data === undefined ? {} : { data }),
+                },
+              },
+            },
+          ],
+        }),
+      );
+      const error = yield* Effect.flip(
+        harness.runtime.startTurn(
+          makeCodexTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("admission-attempt"),
+            text: prompt,
+          }),
+        ),
+      );
+      assert.equal(
+        error._tag === "ProviderAdapterTurnStartError" && error.refusedBeforePrompt === true,
+        refused,
+      );
+      assert.deepEqual(
+        ProviderAdapter.providerRecoveryFailureBeforePrompt(error),
+        refused ? { reason: "transient_failure", quotaBucket: null } : undefined,
+      );
+      assert.equal(harness.terminalEvents().length, 0);
+      assert.isTrue(isCodexRequestError(error.cause));
+      if (isCodexRequestError(error.cause)) {
+        assert.deepEqual(error.cause.data, data);
+        assert.equal(error.cause.method, "turn/start");
+      }
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect(
+    "blocks Codex shutdown recovery durably when subscription-only eligibility is unverified",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "ahrena-codex-recovery-" });
+        const prompt = "Keep the original objective.";
+        const environmentId = EnvironmentId.make("codex-recovery-environment");
+        const projectId = ProjectId.make("codex-recovery-project");
+        const targetId = ProviderInstanceId.make("codex-secondary");
+        const entries = codexReplayPreamble({
+          nativeThreadId: "shutdown-native",
+          nativeTurnId: "never-accepted",
+          prompt,
+        });
+        const transcript = yield* decodeReplayTranscriptJson(
+          (yield* encodeReplayTranscriptJson(
+            makeCodexReplayTranscript({
+              scenario: "codex-recovery-unverified",
+              entries: [
+                ...entries.slice(0, -2),
+                {
+                  type: "emit_inbound",
+                  frame: {
+                    id: 3,
+                    error: {
+                      code: -32600,
+                      message: "Server shutting down",
+                      data: { reason: "serverShuttingDown" },
+                    },
+                  },
+                },
+              ],
+            }),
+          )).replaceAll(yield* encodeStringJson("/workspace"), yield* encodeStringJson(cwd)),
+        );
+        const replay = yield* CodexReplay.makeReplayDriver(
+          withConfigReads(transcript, "Codex recovery"),
+        );
+        // A catalogue entry is not a billing guarantee. No account, credentials or verifier
+        // is supplied for this target, matching the real Codex driver's absent guarantee hook.
+        const target = {
+          instanceId: targetId,
+          enabled: true,
+          snapshot: {
+            getSnapshot: Effect.succeed({ enabled: true, models: [{ slug: "gpt-5.4" }] }),
+          },
+        } as unknown as ProviderInstance;
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const threadId = ThreadId.make("codex-recovery-thread");
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("codex-recovery-create"),
+            threadId,
+            projectId,
+            title: "Codex recovery",
+            modelSelection: CODEX_TEST_MODEL_SELECTION,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("codex-recovery-dispatch"),
+            threadId,
+            messageId: MessageId.make("codex-recovery-message"),
+            text: prompt,
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+            dispatchMode: { type: "start_immediately" },
+          });
+          yield* worker.drain();
+          const projection = yield* orchestrator.getThreadProjection(threadId);
+          assert.lengthOf(projection.runs, 1);
+          const source = projection.runs[0]!;
+          assert.equal(source.status, "failed");
+          assert.equal(source.providerRecovery?.failure.reason, "transient_failure");
+          assert.equal(source.providerRecovery?.failure.delivery, "not_sent");
+          assert.equal(source.providerRecovery?.status, "blocked");
+          assert.deepEqual(source.providerRecovery?.candidateRejections, [
+            { instanceId: targetId, reason: "subscription_only_unverified" },
+          ]);
+          assert.lengthOf(projection.providerTurns, 0, "no prompt was accepted by Codex");
+          assert.isNull((yield* Ref.get(replay.state)).failure);
+          yield* worker.drain();
+          assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
+        }).pipe(
+          Effect.provide(
+            ProviderReplayHarness.layerWithRegistry(
+              { name: "codex-recovery-unverified", runtimePolicyOverride: { cwd } },
+              CodexAdapterV2Testkit.layer({ transcript, driver: replay }),
+              {
+                runEffectWorker: false,
+                projectProviderRecovery: { environmentId, workspaceRoot: cwd },
+                providerInstances: {
+                  getInstance: (id) => Effect.succeed(id === targetId ? target : undefined),
+                },
+                serverSettings: ServerSettings.layerTest({
+                  projectProviderRecoveryEnabled: true,
+                  providerInstances: {
+                    [targetId]: { driver: CodexAdapterV2.CODEX_DRIVER_KIND, enabled: true },
+                  },
+                  projectProviderPolicies: {
+                    [projectId]: {
+                      environmentId,
+                      projectId,
+                      revision: 1,
+                      enabled: true,
+                      targets: [
+                        CODEX_TEST_MODEL_SELECTION,
+                        { instanceId: targetId, model: "gpt-5.4" },
+                      ],
+                      triggers: ["transient_failure"],
+                      maxSwitches: 1,
+                      billingMode: "subscription_only",
+                    },
+                  },
+                }).pipe(Layer.orDie),
+              },
+            ),
+          ),
+        );
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect.each([false, true])(
+    "recovers a Codex admission failure through real Claude Query billing controls with portable history=%s",
+    (withHistory) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const cwd = yield* fs.makeTempDirectoryScoped({
+          prefix: "ahrena-cross-provider-recovery-",
+        });
+        const targetId = ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID;
+        const targetSelection = { instanceId: targetId, model: "claude-sonnet-4-6" };
+        const prompt = "Preserve this original objective.";
+        const priorPrompt = "Remember the agreed deployment region: south.";
+        const priorAnswer = "Confirmed: deployment region south.";
+        const sourceOffset = withHistory ? 1 : 0;
+        const account = {
+          email: "fixture@example.invalid",
+          organization: "synthetic-personal-org",
+          subscriptionType: "max",
+          tokenSource: "oauth",
+          apiKeySource: "none",
+          apiProvider: "firstParty",
+        };
+        const usage: NonNullable<ClaudeCapabilitiesProbe["usage"]> = {
+          subscription_type: "max",
+          rate_limits_available: true,
+          rate_limits: {
+            extra_usage: {
+              is_enabled: false,
+              monthly_limit: null,
+              used_credits: null,
+              utilization: null,
+            },
+          },
+        };
+        const controls: string[] = [];
+        const offered: ClaudeSdk.SDKUserMessage[] = [];
+        const query = vi
+          .spyOn(ClaudeSdk, "query")
+          .mockImplementation(({ prompt: input, options }) => {
+            const nativeId = options?.sessionId ?? "00000000-0000-4000-8000-000000000771";
+            const messages = (async function* () {
+              if (typeof input === "string")
+                throw new Error("Fixture expects a gated prompt queue");
+              yield {
+                type: "system",
+                subtype: "init",
+                session_id: nativeId,
+                cwd,
+                tools: [],
+                mcp_servers: [],
+                model: targetSelection.model,
+                permissionMode: "bypassPermissions",
+                slash_commands: [],
+                uuid: "00000000-0000-4000-8000-000000000773",
+              };
+              const message = await input[Symbol.asyncIterator]().next();
+              if (message.done) return;
+              offered.push(message.value);
+              controls.push("offer");
+              yield { ...message.value, session_id: nativeId, parent_tool_use_id: null };
+              yield {
+                type: "result",
+                subtype: "success",
+                duration_ms: 0,
+                duration_api_ms: 0,
+                is_error: false,
+                num_turns: 1,
+                result: "Synthetic completion; no inference.",
+                stop_reason: "end_turn",
+                terminal_reason: "completed",
+                total_cost_usd: 0,
+                usage: {
+                  input_tokens: 0,
+                  output_tokens: 0,
+                  cache_creation_input_tokens: 0,
+                  cache_read_input_tokens: 0,
+                },
+                modelUsage: {},
+                permission_denials: [],
+                uuid: "00000000-0000-4000-8000-000000000772",
+                session_id: nativeId,
+              };
+            })();
+            return {
+              [Symbol.asyncIterator]: () => messages,
+              next: () => messages.next(),
+              return: () => messages.return(),
+              [Symbol.asyncDispose]: async () => {
+                await messages.return();
+              },
+              close: () => undefined,
+              initializationResult: async () => ({ commands: [], account }),
+              setMcpServers: async () => ({ added: [], removed: [], errors: {} }),
+              accountInfo: async () => {
+                controls.push("account");
+                return account;
+              },
+              getSettings: async () => {
+                controls.push("settings");
+                return { effective: {} };
+              },
+              usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async () => {
+                controls.push("usage");
+                return usage;
+              },
+              setModel: async () => undefined,
+              setPermissionMode: async () => undefined,
+              applyFlagSettings: async () => undefined,
+              mcpServerStatus: async () => [],
+              backgroundTasks: async () => false,
+              interrupt: async () => undefined,
+            } as unknown as ReturnType<typeof ClaudeSdk.query>;
+          });
+        yield* Effect.addFinalizer(() => Effect.sync(() => query.mockRestore()));
+        const runner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.pipe(
+          Effect.provide(
+            ClaudeAdapterV2.layerQueryRunner.pipe(
+              Layer.provide(PortScanner.layerTest),
+              Layer.provide(
+                Layer.succeed(
+                  ProviderEventLoggers.ProviderEventLoggers,
+                  ProviderEventLoggers.NoOpProviderEventLoggers,
+                ),
+              ),
+            ),
+          ),
+        );
+        const targetAdapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+          instanceId: targetId,
+          settings: yield* decodeClaudeRecoverySettings({}),
+          environment: { CLAUDE_CONFIG_DIR: cwd },
+          attachmentsDir: cwd,
+          fileSystem: fs,
+          path: yield* Path.Path,
+          random: yield* SecureRandom.SecureRandom,
+          idAllocator: yield* IdAllocator.IdAllocatorV2,
+          queryRunner: runner,
+        });
+        let preflights = 0;
+        const target = {
+          instanceId: targetId,
+          driverKind: targetAdapter.driver,
+          enabled: true,
+          displayName: undefined,
+          continuationIdentity: {
+            driverKind: targetAdapter.driver,
+            continuationKey: targetId,
+          },
+          orchestrationAdapter: targetAdapter,
+          snapshot: {
+            getSnapshot: Effect.succeed({
+              enabled: true,
+              models: [{ slug: targetSelection.model }],
+            }),
+          },
+          textGeneration: {},
+          verifyRecoveryEligibility: makeClaudeRecoveryEligibilityVerifier({
+            instanceId: targetId,
+            enabled: true,
+            usageAccess: Effect.succeed(true),
+            environment: {},
+            probe: () =>
+              Effect.sync(() => {
+                preflights++;
+                return { ...account, usage, recoverySettings: {}, slashCommands: [] };
+              }),
+          }),
+        } as unknown as ProviderInstance;
+        const entries = codexReplayPreamble({
+          nativeThreadId: "cross-provider-shutdown",
+          nativeTurnId: "never-accepted",
+          prompt,
+        });
+        const transcript = yield* decodeReplayTranscriptJson(
+          (yield* encodeReplayTranscriptJson(
+            makeCodexReplayTranscript({
+              scenario: "codex-to-claude-recovery",
+              entries: [
+                ...(withHistory
+                  ? [
+                      ...codexReplayPreamble({
+                        nativeThreadId: "cross-provider-shutdown",
+                        nativeTurnId: "prior-completed",
+                        prompt: priorPrompt,
+                      }),
+                      {
+                        type: "emit_inbound" as const,
+                        frame: {
+                          method: "item/completed",
+                          params: {
+                            threadId: "cross-provider-shutdown",
+                            turnId: "prior-completed",
+                            item: {
+                              type: "agentMessage",
+                              id: "prior-answer",
+                              text: priorAnswer,
+                              phase: "final_answer",
+                            },
+                          },
+                        },
+                      },
+                      {
+                        type: "emit_inbound" as const,
+                        frame: {
+                          method: "turn/completed",
+                          params: {
+                            threadId: "cross-provider-shutdown",
+                            turn: makeCodexReplayTurn({
+                              id: "prior-completed",
+                              status: "completed",
+                            }),
+                          },
+                        },
+                      },
+                      {
+                        type: "expect_outbound" as const,
+                        frame: {
+                          id: 4,
+                          method: "turn/start",
+                          params: yield* CodexAdapterV2.buildCodexTurnStartParams({
+                            nativeThreadId: "cross-provider-shutdown",
+                            codexInput: [{ type: "text", text: prompt }],
+                            runtimePolicy: {
+                              runtimeMode: "full-access",
+                              interactionMode: "default",
+                              cwd: "/workspace",
+                            },
+                            modelSelection: CODEX_TEST_MODEL_SELECTION,
+                          }),
+                        },
+                      },
+                    ]
+                  : entries.slice(0, -2)),
+                {
+                  type: "emit_inbound",
+                  frame: {
+                    id: 3 + sourceOffset,
+                    error: {
+                      code: -32600,
+                      message: "Shutting down",
+                      data: { reason: "serverShuttingDown" },
+                    },
+                  },
+                },
+                {
+                  type: "expect_outbound",
+                  frame: {
+                    id: 4 + sourceOffset,
+                    method: "thread/unsubscribe",
+                    params: { threadId: "cross-provider-shutdown" },
+                  },
+                },
+                {
+                  type: "emit_inbound",
+                  frame: { id: 4 + sourceOffset, result: { status: "unsubscribed" } },
+                },
+              ],
+            }),
+          )).replaceAll(yield* encodeStringJson("/workspace"), yield* encodeStringJson(cwd)),
+        );
+        const replay = yield* CodexReplay.makeReplayDriver(
+          withConfigReads(transcript, "Cross-provider recovery"),
+        );
+        const registry = ProviderAdapterRegistry.layerFromAdaptersEffect(
+          Effect.gen(function* () {
+            const sourceRegistry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+            return [
+              yield* sourceRegistry.get(CODEX_TEST_MODEL_SELECTION.instanceId),
+              targetAdapter,
+            ];
+          }),
+        ).pipe(Layer.provide(CodexAdapterV2Testkit.layer({ transcript, driver: replay })));
+        const environmentId = EnvironmentId.make("cross-provider-environment");
+        const projectId = ProjectId.make("cross-provider-project");
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const threadId = ThreadId.make("cross-provider-thread");
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("cross-create"),
+            threadId,
+            projectId,
+            title: "Cross-provider recovery",
+            modelSelection: CODEX_TEST_MODEL_SELECTION,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          if (withHistory) {
+            const priorCompleted = yield* orchestrator.streamDomainEvents.pipe(
+              Stream.filter(
+                (event) => event.type === "run.updated" && event.payload.status === "completed",
+              ),
+              Stream.runHead,
+              Effect.forkChild({ startImmediately: true }),
+            );
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              commandId: CommandId.make("prior-message"),
+              threadId,
+              messageId: MessageId.make("prior-message"),
+              text: priorPrompt,
+              attachments: [],
+              createdBy: "user",
+              creationSource: "web",
+              dispatchMode: { type: "start_immediately" },
+            });
+            yield* worker.drain();
+            yield* Fiber.join(priorCompleted);
+            yield* worker.drain();
+            assert.equal(
+              (yield* orchestrator.getThreadProjection(threadId)).runs[0]?.status,
+              "completed",
+            );
+          }
+          const completed = yield* orchestrator.streamDomainEvents.pipe(
+            Stream.filter(
+              (event) => event.type === "run.updated" && event.payload.status === "completed",
+            ),
+            Stream.runHead,
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make("cross-message"),
+            threadId,
+            messageId: MessageId.make("cross-message"),
+            text: prompt,
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+            dispatchMode: { type: "start_immediately" },
+          });
+          yield* worker.drain();
+          const before = yield* orchestrator.getThreadProjection(threadId);
+          assert.lengthOf(
+            before.runs,
+            2 + sourceOffset,
+            JSON.stringify(
+              before.runs.map((run) => ({ status: run.status, recovery: run.providerRecovery })),
+            ),
+          );
+          assert.notEqual(before.runs[1 + sourceOffset]?.status, "failed");
+          yield* Fiber.join(completed);
+          yield* worker.drain();
+          const projection = yield* orchestrator.getThreadProjection(threadId);
+          assert.equal(projection.runs[sourceOffset]?.providerRecovery?.status, "dispatched");
+          assert.equal(projection.runs[1 + sourceOffset]?.status, "completed");
+          assert.equal(projection.runs[1 + sourceOffset]?.providerInstanceId, targetId);
+          assert.lengthOf(offered, 1);
+          assert.include(JSON.stringify(offered[0]?.message.content), prompt);
+          if (withHistory) {
+            assert.include(JSON.stringify(offered[0]?.message.content), priorPrompt);
+            assert.include(JSON.stringify(offered[0]?.message.content), priorAnswer);
+          }
+          yield* worker.drain();
+          assert.lengthOf(offered, 1, "replaying the outbox must not resend the prompt");
+          assert.isAbove(preflights, 0);
+          for (const control of ["account", "usage", "settings"]) {
+            assert.isAtLeast(controls.indexOf(control), 0);
+            assert.isBelow(controls.indexOf(control), controls.indexOf("offer"));
+          }
+          assert.isNull((yield* Ref.get(replay.state)).failure);
+        }).pipe(
+          Effect.provide(
+            ProviderReplayHarness.layerWithRegistry(
+              { name: "codex-to-claude-recovery", runtimePolicyOverride: { cwd } },
+              registry,
+              {
+                runEffectWorker: false,
+                projectProviderRecovery: { environmentId, workspaceRoot: cwd },
+                providerInstances: {
+                  getInstance: (id) => Effect.succeed(id === targetId ? target : undefined),
+                },
+                serverSettings: ServerSettings.layerTest({
+                  projectProviderRecoveryEnabled: true,
+                  providerInstances: {
+                    [targetId]: { driver: targetAdapter.driver, enabled: true },
+                  },
+                  projectProviderPolicies: {
+                    [projectId]: {
+                      environmentId,
+                      projectId,
+                      revision: 1,
+                      enabled: true,
+                      targets: [CODEX_TEST_MODEL_SELECTION, targetSelection],
+                      triggers: ["transient_failure"],
+                      maxSwitches: 1,
+                      billingMode: "subscription_only",
+                      allowPortableHistory: withHistory,
+                    },
+                  },
+                }).pipe(Layer.orDie),
+              },
+            ),
+          ),
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
 
   it.effect.each([
     { serverName: "ahrena-code", asked: true, expected: { own: true } },

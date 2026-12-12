@@ -82,6 +82,42 @@ function ProjectAccounts({ member }: { member: SidebarProjectGroupMember }) {
           />
         }
       />
+      <SettingsRow
+        title={gt`Recover automatically from temporary provider failures`}
+        description={gt`Only retries requests proven not to have been sent. Uses the saved account order, with at most two switches. Requires Labs, an enforced project policy and verified subscription-only billing.`}
+        control={
+          <Switch
+            checked={policy?.triggers.includes("transient_failure") ?? false}
+            disabled={disabled}
+            aria-label={gt`Recover temporary failures for ${member.title}`}
+            onCheckedChange={(enabled) =>
+              update((current) => ({
+                ...current,
+                triggers: enabled
+                  ? [
+                      ...current.triggers.filter((trigger) => trigger !== "transient_failure"),
+                      "transient_failure",
+                    ]
+                  : current.triggers.filter((trigger) => trigger !== "transient_failure"),
+              }))
+            }
+          />
+        }
+      />
+      <SettingsRow
+        title={gt`Allow conversation history to reach the next selected account`}
+        description={gt`Explicit consent for recovery to carry prior conversation history to another account allowed for this project. Uses the existing local handoff; does not summarize with a model. Context-limit reduction still needs a separate builder request.`}
+        control={
+          <Switch
+            checked={policy?.allowPortableHistory === true}
+            disabled={disabled}
+            aria-label={gt`Allow portable recovery history for ${member.title}`}
+            onCheckedChange={(allowPortableHistory) =>
+              update((current) => ({ ...current, allowPortableHistory }))
+            }
+          />
+        }
+      />
       <p className="text-xs text-muted-foreground">{gt`Accounts belong to this environment. Selecting a disabled account does not enable it or sign in.`}</p>
       <div className="max-h-64 overflow-y-auto pr-2">
         {accounts.map((account) => {
@@ -240,7 +276,7 @@ export function ProjectProviderWireframe() {
       title={gt`Project accounts`}
       description={gt`Proposal for review. Uses the project and environment scope selected above; changes are saved to the listed destinations.`}
     >
-      <p className="px-4 py-3 text-sm text-muted-foreground">{gt`Automatic recovery is unavailable. Saving a priority does not switch accounts, authorize extra spending or change the agent. Context handoff remains explicit.`}</p>
+      <p className="px-4 py-3 text-sm text-muted-foreground">{gt`Recovery is off until explicitly enabled below. Only personal first-party Claude subscriptions with usage credits verified off can currently qualify. Other providers remain unavailable as recovery destinations until billing safety is verifiable. No API fallback, extra credits or agent changes are authorized.`}</p>
       {members.length === 0 ? (
         <p className="px-4 pb-3 text-sm">{gt`Select a project or checkout in the existing scope selector above to configure its accounts.`}</p>
       ) : (

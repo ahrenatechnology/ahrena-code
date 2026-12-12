@@ -29,6 +29,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -49,7 +50,10 @@ import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { isRecoveryEligibilityCurrent } from "@t3tools/provider-core/server/driver";
 import * as ServerSettings from "../serverSettings.ts";
+import { restartStopRequested, restartContinuationBlocked } from "./RestartContinuation.ts";
 import { makeProjectProviderAccess } from "./ProjectProviderAccess.ts";
 import {
   makeRestoreMissingWorktree,
@@ -424,6 +428,9 @@ export const layer: Layer.Layer<
   Effect.gen(function* () {
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const policyAllowsInstance = yield* makeProjectProviderAccess;
+    const recoveryRegistry = yield* Effect.serviceOption(
+      ProviderInstanceRegistry.ProviderInstanceRegistry,
+    );
     const eventSink = yield* EventSink.EventSinkV2;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
@@ -622,7 +629,40 @@ export const layer: Layer.Layer<
           updatedAt: now,
           ...input.item,
         };
+        const recoveryNotice = turnItems.find(
+          (item) =>
+            item.type === "system_notice" && item.id === `provider-recovery:${run.id}:notice`,
+        );
         const eventPayloads = [
+          ...(recoveryNotice?.type !== "system_notice"
+            ? []
+            : [
+                {
+                  type: "turn-item.updated" as const,
+                  payload: {
+                    ...recoveryNotice,
+                    updatedAt: now,
+                    completedAt: now,
+                    message: `${recoveryNotice.message} Result: ${status}.`,
+                  },
+                },
+              ]),
+          ...(run.providerRecovery === undefined
+            ? []
+            : [
+                {
+                  type: "run.provider-recovery-updated" as const,
+                  payload: {
+                    runId,
+                    recovery: {
+                      ...run.providerRecovery,
+                      status:
+                        status === "completed" ? ("completed" as const) : ("blocked" as const),
+                      ...(status === "completed" ? {} : { blockedReason: input.signal }),
+                    },
+                  },
+                },
+              ]),
           { type: "turn-item.updated", payload: item },
           { type: "run.updated", payload: { ...run, status, ...started, completedAt: now } },
           {
@@ -1050,11 +1090,121 @@ export const layer: Layer.Layer<
       const assertProjectProviderAccess = Effect.gen(function* () {
         const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
         const policy = settings.projectProviderPolicies[projection.thread.projectId];
-        if (!settings.projectProviderRecoveryEnabled || policy?.enabled !== true) return;
-        if (
-          yield* policyAllowsInstance(settings, projection.thread.projectId, run.providerInstanceId)
-        )
-          return;
+        if (run.providerRecovery !== undefined) {
+          const recovery = run.providerRecovery;
+          const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+          const current = yield* projectionStore
+            .getRun(projection.thread.id, run.id)
+            .pipe(Effect.orDie);
+          const permitted =
+            settings.projectProviderRecoveryEnabled &&
+            policy?.enabled === true &&
+            policy.revision === recovery.policyRevision &&
+            (run.contextHandoffId === null || policy.allowPortableHistory === true) &&
+            policy.environmentId === recovery.environmentId &&
+            projection.thread.projectId === recovery.projectId &&
+            recovery.status === "running" &&
+            recovery.deadlineAtMs > nowMs &&
+            current !== null &&
+            current !== undefined &&
+            (current.status === "starting" || current.status === "running") &&
+            policy.targets.some((target) => modelSelectionsEqual(target, run.modelSelection)) &&
+            (yield* policyAllowsInstance(
+              settings,
+              projection.thread.projectId,
+              run.providerInstanceId,
+            ));
+          const instance = Option.isSome(recoveryRegistry)
+            ? yield* recoveryRegistry.value.getInstance(run.providerInstanceId)
+            : undefined;
+          const cwd =
+            projection.thread.worktreePath ??
+            (yield* projects.getById(projection.thread.projectId).pipe(
+              Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
+              Effect.orDie,
+            ));
+          const evidence =
+            permitted && cwd !== undefined && instance?.verifyRecoveryEligibility !== undefined
+              ? yield* instance
+                  .verifyRecoveryEligibility({
+                    selection: run.modelSelection,
+                    cwd,
+                    providerSessionId: providerThread.providerSessionId!,
+                  })
+                  .pipe(
+                    Effect.timeout(Duration.millis(Math.max(1, recovery.deadlineAtMs - nowMs))),
+                    Effect.orElseSucceed(() => ({
+                      status: "unavailable" as const,
+                      reason: "verification_failed",
+                    })),
+                  )
+              : undefined;
+          const latest = yield* projectionStore
+            .getThreadProjection(projection.thread.id)
+            .pipe(Effect.orDie);
+          const latestRun = latest.runs.find((candidate) => candidate.id === run.id);
+          const latestSettings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+          const latestPolicy = latestSettings.projectProviderPolicies[latest.thread.projectId];
+          const stopped = yield* Effect.forEach(
+            [
+              ...new Set(
+                [run.id, recovery.rootRunId, recovery.sourceRunId].filter((id) => id !== undefined),
+              ),
+            ],
+            (id) =>
+              restartStopRequested(projectionStore.getThreadRecords, latest.thread, { id }).pipe(
+                Effect.orDie,
+              ),
+          );
+          const checkedAtMs = DateTime.toEpochMillis(yield* DateTime.now);
+          if (
+            evidence !== undefined &&
+            isRecoveryEligibilityCurrent(evidence, run.modelSelection, checkedAtMs) &&
+            recovery.deadlineAtMs > checkedAtMs &&
+            evidence.accountId === recovery.targetEligibility?.accountId &&
+            evidence.quotaBucket === recovery.targetEligibility.quotaBucket &&
+            latestRun !== undefined &&
+            latestRun.providerRecovery?.status === "running" &&
+            latestRun.providerRecovery.rootRunId === recovery.rootRunId &&
+            latestRun.providerRecovery.policyRevision === recovery.policyRevision &&
+            latestRun.providerRecovery.targetEligibility?.accountId === evidence.accountId &&
+            latestRun.providerRecovery.targetEligibility.quotaBucket === evidence.quotaBucket &&
+            (latestRun.status === "starting" || latestRun.status === "running") &&
+            latest.thread.projectId === recovery.projectId &&
+            recovery.agentId !== undefined &&
+            recovery.agentId === (latest.thread.agentSelection?.id ?? null) &&
+            !stopped.some(Boolean) &&
+            !restartContinuationBlocked(
+              latest,
+              latestRun,
+              DateTime.makeUnsafe(checkedAtMs),
+              true,
+            ) &&
+            latestSettings.projectProviderRecoveryEnabled &&
+            latestPolicy?.enabled === true &&
+            latestPolicy.revision === recovery.policyRevision &&
+            (latestRun.contextHandoffId === null || latestPolicy.allowPortableHistory === true) &&
+            latestPolicy.targets.some((target) =>
+              modelSelectionsEqual(target, run.modelSelection),
+            ) &&
+            (yield* policyAllowsInstance(
+              latestSettings,
+              latest.thread.projectId,
+              run.providerInstanceId,
+            ))
+          )
+            return evidence;
+        } else {
+          if (!settings.projectProviderRecoveryEnabled || policy?.enabled !== true) return;
+          if (
+            yield* policyAllowsInstance(
+              settings,
+              projection.thread.projectId,
+              run.providerInstanceId,
+            )
+          )
+            return;
+        }
         return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
           driver: providerThread.driver,
           threadId: projection.thread.id,
@@ -2933,7 +3083,25 @@ export const layer: Layer.Layer<
         ...pendingContextSession,
         startTurn: (input) =>
           assertProjectProviderAccess.pipe(
-            Effect.andThen(Effect.suspend(() => pendingContextSession.startTurn(input))),
+            Effect.flatMap((evidence) =>
+              pendingContextSession.startTurn({
+                ...input,
+                ...(evidence === undefined
+                  ? {}
+                  : {
+                      recoveryEligibility: {
+                        accountId: evidence.accountId,
+                        quotaBucket: evidence.quotaBucket,
+                        deadlineAtMs: run.providerRecovery!.deadlineAtMs,
+                        revalidate: () =>
+                          assertProjectProviderAccess.pipe(
+                            Effect.as(true),
+                            Effect.orElseSucceed(() => false),
+                          ),
+                      },
+                    }),
+              }),
+            ),
           ),
         ...(pendingContextSession.resumeTurn === undefined
           ? {}
@@ -2958,6 +3126,10 @@ export const layer: Layer.Layer<
         providerSessionId,
         session: deliverySession,
         run: runningRun,
+        recoveryNotice: projection.turnItems.find(
+          (item): item is Extract<OrchestrationV2TurnItem, { type: "system_notice" }> =>
+            item.type === "system_notice" && item.id === `provider-recovery:${run.id}:notice`,
+        ),
         rootNode: runningRootNode,
         checkpointScope,
         providerThread: runningProviderThread,

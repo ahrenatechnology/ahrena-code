@@ -342,6 +342,27 @@ export const make = Effect.gen(function* () {
           ),
         );
       const events: Array<OrchestrationV2DomainEvent> = [];
+      for (const run of nonterminalRuns(projection)) {
+        if (run.providerRecovery?.status !== "running") continue;
+        events.push({
+          id: yield* allocateEventId(),
+          type: "run.provider-recovery-updated",
+          threadId: projection.thread.id,
+          runId: run.id,
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            runId: run.id,
+            recovery: {
+              ...run.providerRecovery,
+              status: "blocked",
+              blockedReason: "process_lost",
+              failure: { reason: "unknown", quotaBucket: null, delivery: "uncertain" },
+            },
+          },
+        });
+      }
+
       const cancelledBackgroundWork = new Map<
         ProviderThreadId,
         Array<OrchestrationV2RestartCancelledBackgroundWork>

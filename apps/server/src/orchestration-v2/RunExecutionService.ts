@@ -14,6 +14,8 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2ProviderFailure,
+  type OrchestrationV2ProviderRecoveryRecord,
+  type ProjectProviderPolicy,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
@@ -638,6 +640,7 @@ export interface RunExecutionServiceV2StartRootRunInput {
   readonly providerSessionId: ProviderSessionId;
   readonly session: ProviderAdapter.ProviderAdapterV2SessionRuntime;
   readonly run: OrchestrationV2Run;
+  readonly recoveryNotice?: Extract<OrchestrationV2TurnItem, { type: "system_notice" }> | undefined;
   readonly rootNode: OrchestrationV2ExecutionNode;
   readonly checkpointScope: OrchestrationV2CheckpointScope;
   readonly providerThread: OrchestrationV2ProviderThread;
@@ -740,6 +743,9 @@ export const layer: Layer.Layer<
     const writeFinalRunEvents = Effect.fn("RunExecutionService.writeFinalRunEvents")(
       function* (input: {
         readonly run: OrchestrationV2Run;
+        readonly recoveryNotice?:
+          | Extract<OrchestrationV2TurnItem, { type: "system_notice" }>
+          | undefined;
         readonly rootNode: OrchestrationV2ExecutionNode;
         readonly checkpointScope: OrchestrationV2CheckpointScope;
         readonly providerThread: OrchestrationV2ProviderThread;
@@ -755,6 +761,7 @@ export const layer: Layer.Layer<
         readonly lostToolCalls?: ReadonlyArray<OrchestrationV2TurnItem>;
         readonly restoredHandoffs?: ReadonlyArray<OrchestrationV2ContextHandoff>;
         readonly terminal: ProviderTerminalEvent;
+        readonly recovery?: OrchestrationV2ProviderRecoveryRecord | undefined;
         readonly completedAt?: DateTime.Utc;
         readonly failureItemPersisted: boolean;
         readonly refreshAfterTurn: Effect.Effect<void>;
@@ -765,6 +772,20 @@ export const layer: Layer.Layer<
         };
       }) {
         const completedAt = input.completedAt ?? (yield* DateTime.now);
+        const recovery =
+          input.recovery ??
+          (input.run.providerRecovery === undefined
+            ? undefined
+            : {
+                ...input.run.providerRecovery,
+                status:
+                  input.terminal.status === "completed"
+                    ? ("completed" as const)
+                    : ("blocked" as const),
+                ...(input.terminal.status === "completed"
+                  ? {}
+                  : { blockedReason: "terminal_without_safe_retry" }),
+              });
         const finalizedAttempt: OrchestrationV2RunAttempt = {
           ...input.attempt,
           status: input.terminal.status,
@@ -884,8 +905,23 @@ export const layer: Layer.Layer<
         );
         // Stopped runs capture rollback points for the next message; enqueue before later starts on this effect lane.
         const finalization = {
-          effects:
-            input.terminal.status === "completed" ||
+          effects: [
+            ...(recovery?.status === "pending"
+              ? [
+                  {
+                    id: `effect:provider-recovery.evaluate:${input.run.id}:${input.attempt.id}`,
+                    commandId: CommandId.make(
+                      `command:effect:provider-recovery.evaluate:${input.run.id}:${input.attempt.id}`,
+                    ),
+                    threadId: input.run.threadId,
+                    request: {
+                      type: "provider-recovery.evaluate" as const,
+                      sourceRunId: input.run.id,
+                    },
+                  },
+                ]
+              : []),
+            ...(input.terminal.status === "completed" ||
             input.terminal.status === "interrupted" ||
             input.terminal.status === "cancelled"
               ? [
@@ -900,8 +936,40 @@ export const layer: Layer.Layer<
                     },
                   },
                 ]
-              : [],
+              : []),
+          ],
           events: [
+            ...(input.recoveryNotice === undefined
+              ? []
+              : [
+                  {
+                    id: yield* allocateEventId(),
+                    type: "turn-item.updated" as const,
+                    threadId: input.run.threadId,
+                    runId: input.run.id,
+                    providerInstanceId: input.run.providerInstanceId,
+                    occurredAt: completedAt,
+                    payload: {
+                      ...input.recoveryNotice,
+                      updatedAt: completedAt,
+                      completedAt,
+                      message: `${input.recoveryNotice.message} Result: ${input.terminal.status}.`,
+                    },
+                  },
+                ]),
+            ...(recovery === undefined
+              ? []
+              : [
+                  {
+                    id: yield* allocateEventId(),
+                    type: "run.provider-recovery-updated" as const,
+                    threadId: input.run.threadId,
+                    runId: input.run.id,
+                    providerInstanceId: input.run.providerInstanceId,
+                    occurredAt: completedAt,
+                    payload: { runId: input.run.id, recovery },
+                  },
+                ]),
             ...cascadedSubagentEvents,
             ...(yield* interruptLostToolCalls({
               run: input.run,
@@ -1126,6 +1194,40 @@ export const layer: Layer.Layer<
           Effect.map(Fiber.join),
         ),
       startRootRun: Effect.fn("RunExecutionService.startRootRun")(function* (input) {
+        // Bind authorization before delivery; a policy enabled after a failure cannot restart it.
+        let recoveryPolicy: ProjectProviderPolicy | undefined;
+        const recoveryStartedAtMs = DateTime.toEpochMillis(yield* DateTime.now);
+        const recoveryAfterStartFailure = (
+          cause: unknown,
+        ): OrchestrationV2ProviderRecoveryRecord | undefined => {
+          const failure = ProviderAdapter.providerRecoveryFailureBeforePrompt(cause);
+          const previous = input.run.providerRecovery;
+          if (previous === undefined && recoveryPolicy?.enabled !== true) return undefined;
+          if (failure === undefined)
+            return previous === undefined
+              ? undefined
+              : {
+                  ...previous,
+                  status: "blocked",
+                  blockedReason: "delivery_uncertain",
+                  failure: { reason: "unknown", quotaBucket: null, delivery: "uncertain" },
+                };
+          return {
+            ...(previous ?? {
+              environmentId: recoveryPolicy!.environmentId,
+              projectId: input.appThread.projectId,
+              rootRunId: input.run.id,
+              agentId: input.appThread.agentSelection?.id ?? null,
+              policyRevision: recoveryPolicy!.revision,
+              maxSwitches: recoveryPolicy!.maxSwitches,
+              switchCount: 0,
+              visitedInstanceIds: [],
+              deadlineAtMs: recoveryStartedAtMs + 120_000,
+            }),
+            status: "pending",
+            failure: { ...failure, delivery: "not_sent" },
+          };
+        };
         const rootTurnOrigin: ProviderUsageAnalytics.ProviderTurnOrigin = {
           createdBy: input.message.createdBy,
           creationSource: input.message.creationSource,
@@ -1166,11 +1268,13 @@ export const layer: Layer.Layer<
         });
         const responseStreamingMode = yield* Effect.gen(function* () {
           const responseStreamingMode = yield* serverSettings.getSettings.pipe(
-            Effect.map(
-              (settings) =>
-                resolveProjectSettings(settings, input.appThread.projectId).settings
-                  .responseStreamingMode,
-            ),
+            Effect.map((settings) => {
+              recoveryPolicy = settings.projectProviderRecoveryEnabled
+                ? settings.projectProviderPolicies[input.appThread.projectId]
+                : undefined;
+              return resolveProjectSettings(settings, input.appThread.projectId).settings
+                .responseStreamingMode;
+            }),
           );
           yield* input.baseline ?? captureRunBaseline(input);
           if (
@@ -1191,6 +1295,7 @@ export const layer: Layer.Layer<
                 cause,
               });
               yield* writeFinalRunEvents({
+                recoveryNotice: input.recoveryNotice,
                 run: input.run,
                 rootNode: input.rootNode,
                 checkpointScope: input.checkpointScope,
@@ -1332,6 +1437,7 @@ export const layer: Layer.Layer<
                   ? yield* input.loadDroppedInlineHandoffs()
                   : undefined;
               return yield* writeFinalRunEvents({
+                recoveryNotice: input.recoveryNotice,
                 run: input.run,
                 rootNode: input.rootNode,
                 checkpointScope: input.checkpointScope,
@@ -1362,6 +1468,20 @@ export const layer: Layer.Layer<
                 ...(abandonedProviderTurn === undefined ? {} : { abandonedProviderTurn }),
                 ...(restoredHandoffs === undefined ? {} : { restoredHandoffs }),
                 terminal: settledTerminal,
+                ...(input.run.providerRecovery === undefined
+                  ? {}
+                  : {
+                      recovery: {
+                        ...input.run.providerRecovery,
+                        status:
+                          settledTerminal.status === "completed"
+                            ? ("completed" as const)
+                            : ("blocked" as const),
+                        ...(settledTerminal.status === "completed"
+                          ? {}
+                          : { blockedReason: "terminal_after_delivery" }),
+                      },
+                    }),
                 failureItemPersisted: settledTerminal.status === "failed",
                 refreshAfterTurn,
               });
@@ -2211,6 +2331,7 @@ export const layer: Layer.Layer<
                     : [];
                   let nextRetryWarningAt = completedAt;
                   yield* writeFinalRunEvents({
+                    recoveryNotice: input.recoveryNotice,
                     run: input.run,
                     rootNode: input.rootNode,
                     checkpointScope: input.checkpointScope,
@@ -2417,6 +2538,7 @@ export const layer: Layer.Layer<
                     Ref.get(openRunOwnedSubagents).pipe(
                       Effect.flatMap((openSubagents) =>
                         writeFinalRunEvents({
+                          recoveryNotice: input.recoveryNotice,
                           run: input.run,
                           rootNode: input.rootNode,
                           checkpointScope: input.checkpointScope,
@@ -2427,6 +2549,7 @@ export const layer: Layer.Layer<
                             expectedStatus: "running",
                           },
                           openRunOwnedSubagents: openSubagents,
+                          recovery: recoveryAfterStartFailure(Cause.squash(cause)),
                           terminal: makeFailedTerminalEvent(
                             makeProviderFailure({
                               cause: Cause.squash(cause),

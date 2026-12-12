@@ -23,6 +23,7 @@ import {
   ContextHandoffBackgroundWorkError,
 } from "./failure.ts";
 import * as IdAllocator from "./IdAllocator.ts";
+import { isRecoveryEligibilityCurrent } from "./driver.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 it("redacts credentials and URL secrets from provider failures", () => {
@@ -296,3 +297,68 @@ it.effect("keys terminal failure items by provider turn across retries and fallb
     assert.equal(autoFailure.failure.code, "ahrena_specialist_required");
   }).pipe(Effect.provide(IdAllocator.layer)),
 );
+
+it("only exposes normalized recovery evidence for a proven turn-start refusal", () => {
+  const fields = {
+    driver: ProviderDriverKind.make("codex"),
+    threadId: ThreadId.make("thread"),
+    providerThreadId: ProviderThreadId.make("provider-thread"),
+    runId: RunId.make("run"),
+    recoveryFailure: { reason: "subscription_quota" as const, quotaBucket: "account-bucket" },
+  };
+  assert.deepEqual(
+    ProviderAdapter.providerRecoveryFailureBeforePrompt(
+      new ProviderAdapter.ProviderAdapterTurnStartError({ ...fields, refusedBeforePrompt: true }),
+    ),
+    fields.recoveryFailure,
+  );
+  for (const refusedBeforePrompt of [false, undefined]) {
+    assert.equal(
+      ProviderAdapter.providerRecoveryFailureBeforePrompt(
+        new ProviderAdapter.ProviderAdapterTurnStartError({ ...fields, refusedBeforePrompt }),
+      ),
+      undefined,
+    );
+  }
+  assert.equal(
+    ProviderAdapter.providerRecoveryFailureBeforePrompt(new Error("HTTP 429 quota exceeded")),
+    undefined,
+  );
+  assert.equal(
+    ProviderAdapter.providerRecoveryFailureBeforePrompt(
+      new ProviderAdapter.ProviderAdapterTurnStartError({
+        ...fields,
+        refusedBeforePrompt: true,
+        recoveryFailure: { reason: "rate_limit", quotaBucket: null },
+      }),
+    )?.reason,
+    "rate_limit",
+  );
+});
+
+it("rejects expired or selection-mismatched recovery eligibility", () => {
+  const selection = { instanceId: ProviderInstanceId.make("account-a"), model: "model-a" };
+  const evidence = {
+    status: "confirmed" as const,
+    source: "synthetic_fixture" as const,
+    instanceId: selection.instanceId,
+    model: selection.model,
+    accountId: "account-a",
+    quotaBucket: "bucket-a",
+    expiresAtMs: 2_000,
+    billingMode: "subscription_only" as const,
+  };
+  assert.equal(isRecoveryEligibilityCurrent(evidence, selection, 1_000), true);
+  for (const candidate of [
+    { ...evidence, expiresAtMs: 1_000 },
+    { ...evidence, expiresAtMs: Infinity },
+    { ...evidence, instanceId: ProviderInstanceId.make("account-b") },
+    { ...evidence, model: "model-b" },
+    { ...evidence, accountId: " " },
+    { ...evidence, quotaBucket: "" },
+    { status: "unconfirmed" as const, reason: "No per-turn billing guarantee" },
+    { status: "unavailable" as const, reason: "Disconnected" },
+  ])
+    assert.equal(isRecoveryEligibilityCurrent(candidate, selection, 1_000), false);
+  assert.equal(isRecoveryEligibilityCurrent(evidence, selection, NaN), false);
+});

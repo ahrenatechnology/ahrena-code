@@ -6,7 +6,7 @@ import type {
 } from "@t3tools/contracts";
 
 type TimelineRun = Pick<OrchestrationV2Run, "id" | "status"> &
-  Partial<Pick<OrchestrationV2Run, "startedAt">>;
+  Partial<Pick<OrchestrationV2Run, "startedAt" | "providerRecovery">>;
 type TimelineRunAttempt = Pick<OrchestrationV2RunAttempt, "runId" | "rootNodeId" | "status">;
 type TimelineTurnItem = Pick<OrchestrationV2TurnItem, "type" | "runId" | "nodeId"> & {
   readonly status?: OrchestrationV2TurnItem["status"];
@@ -62,6 +62,14 @@ export function isOrchestrationV2TurnItemVisible(input: {
     return false;
   }
 
+  if (
+    item.type === "user_message" &&
+    input.runs.some(
+      (run) => run.id === item.runId && run.providerRecovery?.sourceRunId !== undefined,
+    )
+  )
+    return false;
+
   // A steer can return to the queue before delivery. Keep its retained item out
   // of conversation history until its run starts; cancelled undelivered inputs stay hidden.
   if (
@@ -85,6 +93,11 @@ export function createOrchestrationV2TurnItemVisibility(input: {
   readonly attempts: ReadonlyArray<TimelineRunAttempt>;
   readonly items: ReadonlyArray<TimelineTurnItem>;
 }): (item: TimelineTurnItem) => boolean {
+  const recoveryRuns = new Set(
+    input.runs
+      .filter((run) => run.providerRecovery?.sourceRunId !== undefined)
+      .map((run) => run.id),
+  );
   const statuses = new Map<TimelineRun["id"], TimelineRun["status"]>();
   for (const run of input.runs) {
     if (run.status === "rolled_back" || isHeldRun(run)) statuses.set(run.id, run.status);
@@ -100,7 +113,8 @@ export function createOrchestrationV2TurnItemVisibility(input: {
     if (roots === undefined) supersededRoots.set(attempt.runId, (roots = new Set()));
     roots.add(attempt.rootNodeId);
   }
-  if (statuses.size === 0 && supersededRoots.size === 0) return () => true;
+  if (statuses.size === 0 && supersededRoots.size === 0 && recoveryRuns.size === 0)
+    return () => true;
   const interruptRuns = new Set<TimelineTurnItem["runId"]>();
   if (supersededRoots.size > 0) {
     for (const item of input.items) {
@@ -110,6 +124,8 @@ export function createOrchestrationV2TurnItemVisibility(input: {
     }
   }
   return (item) => {
+    if (item.type === "user_message" && item.runId !== null && recoveryRuns.has(item.runId))
+      return false;
     const status = item.runId === null ? undefined : statuses.get(item.runId);
     if (status === "rolled_back") return false;
     if (

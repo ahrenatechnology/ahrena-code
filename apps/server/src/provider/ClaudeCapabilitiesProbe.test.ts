@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import {
   buildClaudeCapabilitiesProbeQueryOptions,
   probeClaudeWorkspaceSnapshot,
+  probeClaudeCapabilities,
 } from "./ClaudeProvider.ts";
 
 vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
@@ -97,4 +98,70 @@ it.effect("keeps slash commands whose argument hint Claude Code sends as an arra
     );
     assert.strictEqual(snapshot.slashCommandsPending, false);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each(["available", "missing", "failed"] as const)(
+  "preserves fresh Claude recovery controls when getSettings is %s",
+  (settingsState) =>
+    Effect.gen(function* () {
+      const usage = {
+        subscription_type: "max",
+        rate_limits_available: true,
+        rate_limits: {
+          extra_usage: {
+            is_enabled: false,
+            monthly_limit: null,
+            used_credits: null,
+            utilization: null,
+          },
+        },
+      };
+      const effective = { env: { ANTHROPIC_BASE_URL: "https://synthetic.invalid" } };
+      const usageRead = vi.fn(() => Promise.resolve(usage));
+      const query = vi.spyOn(ClaudeSdk, "query").mockImplementation(
+        () =>
+          ({
+            initializationResult: () =>
+              Promise.resolve({
+                commands: [],
+                account: {
+                  email: "fixture@example.invalid",
+                  organization: "synthetic-organization",
+                  subscriptionType: "max",
+                  tokenSource: "oauth",
+                  apiKeySource: "none",
+                  apiProvider: "firstParty",
+                },
+              }),
+            usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: usageRead,
+            ...(settingsState === "missing"
+              ? {}
+              : {
+                  getSettings: () =>
+                    settingsState === "failed"
+                      ? Promise.reject(new Error("unsupported control"))
+                      : Promise.resolve({ effective }),
+                }),
+          }) as unknown as ReturnType<typeof ClaudeSdk.query>,
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(() => query.mockRestore()));
+      const fs = yield* FileSystem.FileSystem;
+      const cwd = yield* fs.makeTempDirectoryScoped();
+      const result = yield* probeClaudeCapabilities(
+        yield* decodeClaudeSettings({ binaryPath: "claude" }),
+        { PATH: hostPath, HOME: cwd },
+        cwd,
+        "recovery",
+      );
+      assert.equal(result.organization, "synthetic-organization");
+      assert.equal(result.usage?.subscription_type, "max");
+      assert.deepEqual(result.usage, usage);
+      assert.deepEqual(
+        result.recoverySettings,
+        settingsState === "available" ? effective : undefined,
+      );
+      assert.deepEqual(usageRead.mock.calls, [[{ skipBehaviors: true }]]);
+      assert.equal(query.mock.calls[0]?.[0].options?.persistSession, false);
+      assert.deepEqual(query.mock.calls[0]?.[0].options?.allowedTools, []);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

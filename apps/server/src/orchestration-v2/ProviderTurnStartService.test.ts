@@ -60,11 +60,18 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
+import { ProviderInstanceRegistry } from "../provider/ProviderInstanceRegistry.ts";
+import type {
+  ProviderInstance,
+  ProviderRecoveryEligibility,
+} from "@t3tools/provider-core/server/driver";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import { withInlineContext } from "./ContextHandoffDelivery.ts";
 import * as EventSink from "./EventSink.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as ProjectProviderRecoveryService from "./ProjectProviderRecoveryService.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
@@ -528,6 +535,12 @@ it.each([
 });
 
 function makeLocalCommandHarness(input: {
+  readonly recovery?: {
+    readonly record: NonNullable<
+      OrchestrationV2ThreadProjection["runs"][number]["providerRecovery"]
+    >;
+    readonly verify: NonNullable<ProviderInstance["verifyRecoveryEligibility"]>;
+  };
   readonly settings?: () => ServerSettingsValue;
   readonly beforeDelivery?: () => void;
   readonly text: string;
@@ -602,6 +615,7 @@ function makeLocalCommandHarness(input: {
   const checkpointScopeId = CheckpointScopeId.make("scope-native-account-command");
   const messageId = MessageId.make("message-native-account-command");
   const run: OrchestrationV2ThreadProjection["runs"][number] = {
+    ...(input.recovery === undefined ? {} : { providerRecovery: input.recovery.record }),
     ...(input.manualContinuation ? { manualContinuationOfRunId: RunId.make("stopped-run") } : {}),
     id: runId,
     threadId,
@@ -657,6 +671,8 @@ function makeLocalCommandHarness(input: {
     thread: {
       id: threadId,
       activeProviderThreadId: providerThreadId,
+      archivedAt: null,
+      deletedAt: null,
       projectId: ProjectId.make("project-native-account-command"),
       runtimeMode: "full-access",
       interactionMode: "default",
@@ -1434,6 +1450,21 @@ function makeLocalCommandHarness(input: {
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        input.recovery === undefined
+          ? Layer.empty
+          : Layer.mergeAll(
+              Layer.mock(ServerEnvironmentIdentity)({
+                getEnvironmentId: Effect.succeed(input.recovery.record.environmentId),
+              }),
+              Layer.mock(ProviderInstanceRegistry)({
+                getInstance: () =>
+                  Effect.succeed({
+                    instanceId: newInstanceId,
+                    enabled: true,
+                    verifyRecoveryEligibility: input.recovery!.verify,
+                  } as ProviderInstance),
+              }),
+            ),
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({
           prepareProviderHandoff,
         }),
@@ -1496,6 +1527,7 @@ function makeLocalCommandHarness(input: {
             } as never),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThreadProjection: () => Effect.sync(() => projection),
           getForkSourceRunIds: () => Effect.succeed(parentRecords.runs.map((run) => run.id)),
           getThreadRecords,
           getTurnStartContext,
@@ -1591,6 +1623,7 @@ function layerStartEffectWorker(
   control: Partial<ProviderTurnControlService.ProviderTurnControlServiceV2["Service"]> = {},
 ) {
   const executor = EffectWorker.layerExecutor.pipe(
+    Layer.provide(Layer.mock(ProjectProviderRecoveryService.ProjectProviderRecoveryService)({})),
     Layer.provide(
       Layer.mergeAll(
         harness.layer,
@@ -2960,4 +2993,138 @@ effectIt.effect.each(["before_start", "before_delivery"] as const)(
         expect(harness.settledRuns).toEqual(["failed"]);
       }
     }),
+);
+
+effectIt.effect.each([
+  "valid",
+  "stop_before_delivery",
+  "labs_off_during_verification",
+  "portable_revoked_during_verification",
+  "blocked_record_during_verification",
+  "revision_during_verification",
+  "account_during_verification",
+  "unconfirmed",
+] as const)("guards reserved recovery before delivery: %s", (scenario) =>
+  Effect.gen(function* () {
+    const projectId = ProjectId.make("project-native-account-command");
+    const environmentId = EnvironmentId.make("environment:recovery-delivery");
+    const instanceId = ProviderInstanceId.make("codex-personal");
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    let delivery = false;
+    let enabled = true;
+    let revision = 7;
+    let portableAllowed = true;
+    let verificationCalls = 0;
+    const verify: NonNullable<ProviderInstance["verifyRecoveryEligibility"]> = ({ selection }) =>
+      Effect.sync((): ProviderRecoveryEligibility => {
+        verificationCalls += 1;
+        if (delivery && scenario === "labs_off_during_verification") enabled = false;
+        if (delivery && scenario === "portable_revoked_during_verification")
+          portableAllowed = false;
+        if (delivery && scenario === "blocked_record_during_verification") {
+          const projection = harness.projection();
+          harness.setProjection({
+            ...projection,
+            runs: projection.runs.map((run) =>
+              run.providerRecovery === undefined
+                ? run
+                : {
+                    ...run,
+                    providerRecovery: {
+                      ...run.providerRecovery,
+                      status: "blocked",
+                      blockedReason: "cancelled",
+                    },
+                  },
+            ),
+          });
+        }
+
+        if (delivery && scenario === "revision_during_verification") revision = 8;
+        if (scenario === "unconfirmed")
+          return { status: "unconfirmed", reason: "No subscription billing guarantee" };
+        return {
+          status: "confirmed",
+          source: "synthetic_fixture",
+          ...selection,
+          accountId:
+            delivery && scenario === "account_during_verification"
+              ? "changed-account"
+              : "reserved-account",
+          quotaBucket: "reserved-bucket",
+          expiresAtMs: nowMs + 60_000,
+          billingMode: "subscription_only",
+        };
+      });
+    const harness = makeLocalCommandHarness({
+      text: "Continue the task",
+      sideChat: { contextRun: "delivered" },
+      recovery: {
+        verify,
+        record: {
+          environmentId,
+          projectId,
+          rootRunId: RunId.make("recovery-root"),
+          agentId: null,
+          sourceRunId: RunId.make("recovery-source"),
+          maxSwitches: 2,
+          policyRevision: 7,
+          switchCount: 1,
+          visitedInstanceIds: [instanceId],
+          deadlineAtMs: nowMs + 60_000,
+          status: "running",
+          targetEligibility: { accountId: "reserved-account", quotaBucket: "reserved-bucket" },
+          failure: { reason: "transient_failure", quotaBucket: null, delivery: "not_sent" },
+        },
+      },
+      beforeDelivery: () => {
+        delivery = true;
+        if (scenario === "portable_revoked_during_verification") {
+          const projection = harness.projection();
+          harness.setProjection({
+            ...projection,
+            runs: projection.runs.map((run) => ({
+              ...run,
+              contextHandoffId: ContextHandoffId.make("portable-history"),
+            })),
+          });
+        }
+
+        if (scenario === "stop_before_delivery") harness.interruptRun();
+      },
+      settings: () => ({
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: {
+          [instanceId]: { driver: ProviderDriverKind.make("codex"), enabled: true, config: {} },
+        },
+        projectProviderRecoveryEnabled: enabled,
+        projectProviderPolicies: {
+          [projectId]: {
+            environmentId,
+            projectId,
+            revision,
+            allowPortableHistory: portableAllowed,
+            enabled: true,
+            targets: [{ instanceId, model: "gpt-5.4" }],
+            triggers: ["transient_failure"],
+            maxSwitches: 2,
+            billingMode: "subscription_only",
+          },
+        },
+      }),
+    });
+    const result = yield* Effect.exit(harness.start);
+    expect(verificationCalls).toBeGreaterThan(0);
+    if (scenario === "valid") {
+      expect(result._tag).toBe("Success");
+      expect(harness.startTurn).toHaveBeenCalledTimes(1);
+    } else {
+      expect(harness.startTurn).not.toHaveBeenCalled();
+      expect(harness.startRootRun).toHaveBeenCalledTimes(scenario === "unconfirmed" ? 0 : 1);
+      if (scenario === "unconfirmed") {
+        expect(harness.open).not.toHaveBeenCalled();
+        expect(harness.settledRuns).toEqual(["failed"]);
+      }
+    }
+  }),
 );

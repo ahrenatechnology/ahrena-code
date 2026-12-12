@@ -1,6 +1,8 @@
 import { assert, it, vi } from "@effect/vitest";
 import {
   MessageId,
+  EnvironmentId,
+  ProjectId,
   NodeId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -282,6 +284,18 @@ it.effect("cancels a stale waiting run when no checkpoint capture can finish it"
         id: runId,
         status: "waiting",
         providerInstanceId: ProviderInstanceId.make("codex"),
+        providerRecovery: {
+          environmentId: EnvironmentId.make("test"),
+          projectId: ProjectId.make("test"),
+          rootRunId: RunId.make("original"),
+          policyRevision: 1,
+          maxSwitches: 2,
+          switchCount: 1,
+          visitedInstanceIds: [ProviderInstanceId.make("original")],
+          deadlineAtMs: 120000,
+          status: "running",
+          failure: { reason: "transient_failure", quotaBucket: null, delivery: "not_sent" },
+        },
       },
     ],
     attempts: [],
@@ -322,6 +336,20 @@ it.effect("cancels a stale waiting run when no checkpoint capture can finish it"
     assert.equal(summary.terminalizedRuns, 1);
     const runEvent = committedInput?.events.find((event) => event.type === "run.updated");
     assert.equal(runEvent?.type === "run.updated" ? runEvent.payload.status : null, "cancelled");
+    const recoveryEvent = committedInput?.events.find(
+      (event) => event.type === "run.provider-recovery-updated",
+    );
+    assert.equal(recoveryEvent?.payload.recovery.status, "blocked");
+    assert.equal(recoveryEvent?.payload.recovery.blockedReason, "process_lost");
+    assert.equal(recoveryEvent?.payload.recovery.failure.delivery, "uncertain");
+    assert.equal(recoveryEvent?.payload.recovery.switchCount, 1);
+    assert.isFalse(
+      committedInput?.effects?.some(
+        (effect) =>
+          effect.request.type === "provider-recovery.evaluate" ||
+          effect.request.type === "provider-turn.start",
+      ) ?? false,
+    );
   }).pipe(Effect.provide(layer));
 });
 

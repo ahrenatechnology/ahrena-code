@@ -17,6 +17,8 @@ export const ProjectProviderPolicy = Schema.Struct({
   projectId: ProjectId,
   revision: NonNegativeInt,
   enabled: Schema.optionalKey(Schema.Boolean),
+  /** Explicit opt-in to local portable history during provider recovery; absent means false. */
+  allowPortableHistory: Schema.optionalKey(Schema.Boolean),
   targets: Schema.Array(ModelSelection).check(
     Schema.isMaxLength(16),
     Schema.makeFilter(
