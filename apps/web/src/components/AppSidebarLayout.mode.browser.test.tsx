@@ -19,56 +19,59 @@ import {
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { act, render } from "../../../test/render";
-import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
-import { useHandleNewThread } from "../../hooks/useHandleNewThread";
-import { useNowMinute } from "../../hooks/useNowMinute";
-import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
+import { act, render } from "../../test/render";
+import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
+import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { useNowMinute } from "../hooks/useNowMinute";
+import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
   useProjects,
   useQuietThreadShells,
   useServerConfigs,
-} from "../../state/entities";
-import * as atomCommands from "../../state/use-atom-command";
-import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { makeThreadFixture } from "../../test-fixtures";
-import type { Project } from "../../types";
-import { AppSidebarLayout } from "../AppSidebarLayout";
-import { KeybindingsSettingsPanel } from "../settings/KeybindingsSettings";
-import { useSettingsScope } from "../settings/SettingsScopeContext";
+} from "../state/entities";
+import {
+  readEnvironmentScope,
+  useEnvironmentScope,
+  useEnvironmentsWithScope,
+} from "../state/session";
+import * as atomCommands from "../state/use-atom-command";
+import { useOrchestrationCommand } from "../state/use-orchestration-command";
+import { makeThreadFixture } from "../test-fixtures";
+import type { Project } from "../types";
+import { AppSidebarLayout } from "./AppSidebarLayout";
+import { KeybindingsSettingsPanel } from "./settings/KeybindingsSettings";
+import { useSettingsScope } from "./settings/SettingsScopeContext";
 
-vi.mock("../../state/entities", { spy: true });
-vi.mock("../../state/environments", { spy: true });
-vi.mock("../../hooks/useHandleNewThread", { spy: true });
-vi.mock("../../hooks/useNowMinute", { spy: true });
-vi.mock("../../hooks/useThreadRouteTarget", { spy: true });
-vi.mock("../../state/session", { spy: true });
-vi.mock("../../state/use-orchestration-command", { spy: true });
-vi.mock("../../state/use-atom-command", { spy: true });
-vi.mock("../../localApi", { spy: true });
-vi.mock("../../state/terminalSessions", { spy: true });
-vi.mock("../settings/SettingsScopeContext", { spy: true });
-vi.mock(import("../../state/server"), async (original) => {
+vi.mock("../state/entities", { spy: true });
+vi.mock("../state/environments", { spy: true });
+vi.mock("../hooks/useHandleNewThread", { spy: true });
+vi.mock("../hooks/useNowMinute", { spy: true });
+vi.mock("../hooks/useThreadRouteTarget", { spy: true });
+vi.mock("../state/session", { spy: true });
+vi.mock("../state/use-orchestration-command", { spy: true });
+vi.mock("../state/use-atom-command", { spy: true });
+vi.mock("../localApi", { spy: true });
+vi.mock("../state/terminalSessions", { spy: true });
+vi.mock("./settings/SettingsScopeContext", { spy: true });
+vi.mock(import("../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
-  // The shipped defaults, so the shortcut under test is the one a user gets.
   return {
     ...(await original()),
     primaryServerKeybindingsAtom: Atom.make(DEFAULT_RESOLVED_KEYBINDINGS),
   };
 });
-vi.mock("../../commandPaletteBus", () => ({
+vi.mock("../commandPaletteBus", () => ({
   openCommandPalette: vi.fn(),
   isCommandPaletteOpen: () => false,
 }));
-vi.mock("./SidebarChrome", async (original) => ({
-  ...(await original<typeof import("./SidebarChrome")>()),
+vi.mock("./sidebar/SidebarChrome", async (original) => ({
+  ...(await original<typeof import("./sidebar/SidebarChrome")>()),
   SidebarChromeHeader: () => null,
   SidebarChromeFooter: () => null,
 }));
 
-// Ids are the route segments; names are the pt-BR text on screen, in sidebar order.
 const PLANNER_SECTIONS = [
   { id: "initiatives", name: "Iniciativas" },
   { id: "pipeline", name: "Pipeline" },
@@ -100,9 +103,8 @@ const THREADS = [0, 1, 2].map((index) =>
 );
 const SELECTED_THREAD_PATH = "/local/thread-1";
 
-// The placeholder is a route that layer 4 adds under `_chat`; until then the glob is empty,
-// so every test that opens a Planner section fails on its assertion instead of on an import.
-const plannerRouteModules = import.meta.glob("../../routes/_chat.planner.$section.tsx");
+// A later layer adds this route; an empty glob keeps the red on assertions, not on an import.
+const plannerRouteModules = import.meta.glob("../routes/_chat.planner.$section.tsx");
 
 async function loadPlannerSectionRoute() {
   const [load] = Object.values(plannerRouteModules);
@@ -124,6 +126,7 @@ function mockShellData(stack: DisposableStack) {
     new Map([
       [
         PROJECT.environmentId,
+        // The sidebar reads only `environment.capabilities`; the full server config is not built here.
         { environment: { capabilities: {} } } as unknown as EnvironmentServerConfig,
       ],
     ]),
@@ -154,13 +157,11 @@ function mockShellData(stack: DisposableStack) {
   });
 }
 
-/** The mode lives in browser storage on web; every test starts and ends without one. */
 function emptyStorage(stack: DisposableStack) {
   window.localStorage.clear();
   stack.defer(() => window.localStorage.clear());
 }
 
-/** Every storage entry whose value holds `word`, whichever key the state layer chose. */
 function storageEntriesHolding(word: string) {
   return Object.keys(window.localStorage).filter((key) =>
     window.localStorage.getItem(key)?.includes(word),
@@ -173,10 +174,6 @@ interface MountOptions {
   readonly width?: number;
 }
 
-/**
- * The real shell around the real sidebar: AppSidebarLayout, the sidebar and a main area whose
- * routes are the thread page (with a composer stand-in) and the Planner placeholder.
- */
 async function mountApp({ path = "/", locale = "pt-BR", width = 1280 }: MountOptions = {}) {
   await using stack = new AsyncDisposableStack();
   const previousViewport = { width: window.innerWidth, height: window.innerHeight };
@@ -214,7 +211,7 @@ async function mountApp({ path = "/", locale = "pt-BR", width = 1280 }: MountOpt
     history: createMemoryHistory({ initialEntries: [path] }),
     disableGlobalCatchBoundary: true,
   });
-  // The sidebar needs real route params for each navigation, so the test owns the router.
+  // router: false because the sidebar needs real route params, so this test owns the router.
   const screen = stack.use(
     await render(<RouterProvider router={router} />, { router: false, locale }),
   );
@@ -223,8 +220,6 @@ async function mountApp({ path = "/", locale = "pt-BR", width = 1280 }: MountOpt
   return { screen, router, [Symbol.asyncDispose]: () => moved.disposeAsync() };
 }
 
-// The switch is a ToggleGroup of two buttons that carry aria-pressed (wireframe, "Screen-reader
-// semantics"), so Tab reaches each option and Enter or Space operates it.
 const modeOption = (name: "Builder" | "Planner") => page.getByRole("button", { name, exact: true });
 const sectionLink = (name: string) => page.getByRole("link", { name, exact: true });
 
@@ -240,7 +235,6 @@ function appSidebar(container: HTMLElement) {
   return sidebar;
 }
 
-/** `mod+shift+m` as the keys a user presses on Linux, which `mod` maps to Control. */
 function chordKeys(key: string) {
   const parts = key.split("+");
   const main = parts.pop()!;
@@ -277,7 +271,6 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
       expect(sidebar.querySelector("button[aria-pressed]")?.textContent?.trim()).toBe("Builder");
     }
 
-    // A narrow window collapses the sidebar into a sheet; the switch is its first row once open.
     await using narrow = await mountApp({ path: SELECTED_THREAD_PATH, width: 375 });
     await expect.element(modeOption("Builder")).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Toggle main sidebar" }).click();
@@ -355,7 +348,6 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
       expect(area.querySelector('[role="alert"]'), `${section.id}: no error`).toBeNull();
     }
 
-    // Never a blank screen or a crash, whatever the section id.
     app.router.history.push("/planner/unknown");
     await expect
       .element(app.screen.getByTestId("main-area").getByText("Em breve", { exact: true }))
@@ -374,7 +366,6 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
       expect(first.router.state.location.pathname).toBe("/");
     }
 
-    // A route-less start leaves the choice to the stored mode, as a reload of the web app does.
     await using reloaded = await mountApp();
     await expectMode("Planner");
     await expect.element(reloaded.screen.getByText("Thread 0")).not.toBeInTheDocument();
@@ -444,9 +435,17 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
       target: null,
     } as never);
     vi.mocked(atomCommands.useAtomCommand).mockReturnValue(mutate as never);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useEnvironmentsWithScope).mockImplementation(
+      (environments) => new Set(environments.map(({ environmentId }) => environmentId)),
+    );
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
     stack.defer(() => {
       vi.mocked(useSettingsScope).mockReset();
       vi.mocked(atomCommands.useAtomCommand).mockReset();
+      vi.mocked(useEnvironmentScope).mockReset();
+      vi.mocked(useEnvironmentsWithScope).mockReset();
+      vi.mocked(readEnvironmentScope).mockReset();
     });
 
     {
@@ -487,7 +486,6 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
       await expect.element(planner.screen.getByText("Thread 0")).not.toBeInTheDocument();
     }
 
-    // The saved mode is Planner now; a thread link still wins.
     await using thread = await mountApp({ path: SELECTED_THREAD_PATH });
     await expectMode("Builder");
     await expect.element(thread.screen.getByText("Thread 0").first()).toBeVisible();
@@ -502,17 +500,16 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
 
     await userEvent.tab();
     await expect.element(modeOption("Builder")).toHaveFocus();
-    await userEvent.tab();
+    await userEvent.keyboard("{ArrowRight}");
     await expect.element(modeOption("Planner")).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await expectMode("Planner");
 
-    await userEvent.tab({ shift: true });
+    await userEvent.keyboard("{ArrowLeft}");
     await expect.element(modeOption("Builder")).toHaveFocus();
     await userEvent.keyboard(" ");
     await expectMode("Builder");
 
-    // The selected option stays selected when it is pressed again.
     await userEvent.keyboard("{Enter}");
     await expectMode("Builder");
   });
