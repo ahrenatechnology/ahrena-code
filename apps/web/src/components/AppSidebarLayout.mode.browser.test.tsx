@@ -476,12 +476,12 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
     mockShellData(stack);
     emptyStorage(stack);
     const listeners = new Set<(action: string) => void>();
-    window.desktopBridge = {
-      onMenuAction: (listener: (action: string) => void) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
-      },
-    } as unknown as NonNullable<typeof window.desktopBridge>;
+    const onMenuAction = (listener: (action: string) => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    };
+    // The layout reads only `onMenuAction`; the rest of the bridge is not built here.
+    window.desktopBridge = { onMenuAction } as unknown as NonNullable<typeof window.desktopBridge>;
     stack.defer(() => {
       delete window.desktopBridge;
     });
