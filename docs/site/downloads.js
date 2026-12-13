@@ -1,14 +1,42 @@
 const systems = { mac: "macOS", win: "Windows", linux: "Linux" };
 const ua = navigator.userAgent;
-const detected = /Android|iPhone|iPad/i.test(ua)
-  ? null
-  : /Mac/i.test(ua)
-    ? "mac"
-    : /Win/i.test(ua)
-      ? "win"
-      : /Linux/i.test(ua)
-        ? "linux"
-        : null;
+const detected =
+  /Android|iPhone|iPad/i.test(ua) || (/Mac/i.test(ua) && navigator.maxTouchPoints > 1)
+    ? null
+    : /Mac/i.test(ua)
+      ? "mac"
+      : /Win/i.test(ua)
+        ? "win"
+        : /Linux/i.test(ua)
+          ? "linux"
+          : null;
+async function detectArchitecture() {
+  if (!detected) return "";
+  if (navigator.userAgentData?.getHighEntropyValues) {
+    let timeout;
+    try {
+      const hints = await Promise.race([
+        navigator.userAgentData.getHighEntropyValues(["architecture", "bitness"]),
+        new Promise((resolve) => {
+          timeout = setTimeout(() => resolve({}), 1500);
+        }),
+      ]);
+      if (hints.bitness === "64") {
+        if (hints.architecture === "arm") return "arm64";
+        if (hints.architecture === "x86") return "x64";
+      }
+    } catch {
+      // Restricted client hints leave the manual choice available.
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  if (/aarch64|arm64/i.test(ua)) return "arm64";
+  // Intel in a macOS user agent also appears on Apple Silicon.
+  if (detected === "linux" && /x86_64|amd64/i.test(ua)) return "x64";
+  return "";
+}
+const architecture = detectArchitecture();
 const valid = (asset) =>
   asset.validated === true &&
   /^[a-f0-9]{64}$/.test(asset.sha256) &&
@@ -46,12 +74,23 @@ async function init() {
     arch.add(new Option("Escolha a arquitetura", ""));
     arch.add(new Option("ARM64 / Apple Silicon", "arm64"));
     arch.add(new Option("x64 / Intel", "x64"));
+    arch.value = await architecture;
     box.append(arch);
     document.querySelector("#architecture summary").textContent = "Escolher sistema e arquitetura";
     const render = () => {
       arch.options[1].text = select.value === "mac" ? "Apple Silicon (ARM64)" : "ARM64";
       arch.options[2].text = select.value === "mac" ? "Intel (x64)" : "x64 (Intel / AMD)";
-      const asset = assets.find((a) => a.os === select.value && a.arch === arch.value);
+      const format =
+        select.value === "linux"
+          ? detected === "linux" && /Ubuntu|Debian/i.test(ua)
+            ? "DEB"
+            : "AppImage"
+          : select.value === "mac"
+            ? "DMG"
+            : "EXE";
+      const asset = assets.find(
+        (a) => a.os === select.value && a.arch === arch.value && a.format === format,
+      );
       button.disabled = !asset;
       button.textContent = asset
         ? `Baixar para ${systems[select.value]}`
@@ -67,10 +106,13 @@ async function init() {
           ? "Confirme a arquitetura do seu computador para baixar a versão estável."
           : "Downloads serão habilitados após a publicação e validação.";
     };
-    select.onchange = render;
+    select.onchange = () => {
+      arch.value = "";
+      render();
+    };
     arch.onchange = render;
     render();
-    if (assets.length) document.querySelector("#architecture").open = true;
+    if (assets.length) document.querySelector("#architecture").open = button.disabled;
   }
   document.querySelectorAll("[data-os]").forEach((row) => {
     const asset = assets.find(
