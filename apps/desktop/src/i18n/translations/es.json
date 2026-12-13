@@ -77,6 +77,12 @@
     ["port"],
     "). Si lo inició por SSH una app de Ahrena Code en otra máquina, esa app lo reinicia: quita o desconecta allí ese entorno SSH, o cierra esa app. Después detén el servidor y vuelve a abrir Ahrena Code. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
   ],
+  "5fc39e81d8249875": "Environments",
+  "e3c934558953f8ae": "Sharing & access",
+  "922d38aa0bf0f8b5": ["VPNs: ", ["count"], " connected at last check"],
+  "92fde10c349f38d6": "VPNs: check in Settings",
+  "e9beda9010e2f1a6": "Manage VPNs…",
+  "91dc061da90a8c6e": "Quit Ahrena Code",
   "90ccaf218f2b1927": "Configurar Grabación de pantalla",
   "bec9cd92b8557fb9": "Configurar Accesibilidad",
   "b4083a48aa3b4572": "Configurar Acceso total al disco",

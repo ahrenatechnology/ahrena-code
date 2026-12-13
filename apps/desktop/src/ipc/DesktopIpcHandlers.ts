@@ -1,3 +1,5 @@
+import { getVpnState, refreshVpnState, openVpnClient } from "./methods/vpn.ts";
+import * as DesktopConnectionsTray from "../connections/DesktopConnectionsTray.ts";
 import { startFileDrag } from "./methods/fileDrag.ts";
 import * as Effect from "effect/Effect";
 
@@ -99,6 +101,10 @@ import {
 export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* installNotificationBadge();
+  yield* (yield* DesktopConnectionsTray.DesktopConnectionsTray).configure;
+  yield* ipc.handle(getVpnState);
+  yield* ipc.handle(refreshVpnState);
+  yield* ipc.handle(openVpnClient);
   yield* PreviewIpc.installPreviewEventForwarding();
 
   yield* ipc.handle(AppActivationIpc.setReady);

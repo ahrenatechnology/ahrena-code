@@ -3,6 +3,7 @@ import {
   ArrowRightIcon,
   ChartNoAxesColumnIcon,
   SettingsIcon,
+  NetworkIcon,
   WorkflowIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -331,6 +332,14 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleWorkflowsClick}
             />
           ) : null}
+          <SidebarUtilityItem
+            icon={<NetworkIcon />}
+            label={gt`Connections`}
+            onClick={() => {
+              closeMobileSidebar();
+              void navigate({ to: "/settings/connections" });
+            }}
+          />
         </>
       )}
       <SidebarThreadUndoNotice />

@@ -1,3 +1,5 @@
+import * as DesktopVpn from "./connections/DesktopVpn.ts";
+import * as DesktopConnectionsTray from "./connections/DesktopConnectionsTray.ts";
 import * as MacPermissions from "./permissions/MacPermissions.ts";
 import { handleStdioError } from "./app/stdioErrors.ts";
 
@@ -215,6 +217,9 @@ const layerDesktopApplication = Layer.mergeAll(
   layerDesktopAppActivation,
   DesktopWebLinks.layer,
   DesktopApplicationMenu.layer,
+  DesktopConnectionsTray.layer.pipe(
+    Layer.provideMerge(DesktopVpn.layer.pipe(Layer.provide(layerDesktopFoundation))),
+  ),
   DesktopLinuxUrlHandler.layer,
   DesktopCliCommand.layer,
 ).pipe(
