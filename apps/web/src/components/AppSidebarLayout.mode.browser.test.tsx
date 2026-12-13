@@ -20,7 +20,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../test/render";
-import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
+import {
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+  ensureClientSettingsHydrated,
+  getClientSettings,
+} from "../hooks/useSettings";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
@@ -162,10 +167,28 @@ function emptyStorage(stack: DisposableStack) {
   stack.defer(() => window.localStorage.clear());
 }
 
-function storageEntriesHolding(word: string) {
-  return Object.keys(window.localStorage).filter((key) =>
-    window.localStorage.getItem(key)?.includes(word),
-  );
+const CLIENT_SETTINGS_STORAGE_KEY = "t3code:client-settings:v1";
+
+// The mode lives in ClientSettings.sidebarMode, so the persisted entry is the one to read and write.
+function readPersistedClientSettings(): Record<string, unknown> | null {
+  const raw = window.localStorage.getItem(CLIENT_SETTINGS_STORAGE_KEY);
+  return raw === null ? null : (JSON.parse(raw) as Record<string, unknown>);
+}
+
+function writePersistedClientSettings(entry: Record<string, unknown>) {
+  window.localStorage.setItem(CLIENT_SETTINGS_STORAGE_KEY, JSON.stringify(entry));
+}
+
+/**
+ * A real reload: the in-memory settings are dropped and read back from storage, then the
+ * harness reapplies what it needs on top of what was restored.
+ */
+async function reloadClientSettings() {
+  __resetClientSettingsPersistenceForTests();
+  await ensureClientSettingsHydrated();
+  const restored = getClientSettings();
+  __setClientSettingsForTests({ ...restored, sidebarChatGroupsEnabled: false });
+  return restored;
 }
 
 interface MountOptions {
@@ -271,7 +294,7 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
       expect(sidebar.querySelector("button[aria-pressed]")?.textContent?.trim()).toBe("Builder");
     }
 
-    await using narrow = await mountApp({ path: SELECTED_THREAD_PATH, width: 375 });
+    await using narrow = await mountApp({ path: SELECTED_THREAD_PATH, width: 375, locale: "en" });
     await expect.element(modeOption("Builder")).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Toggle main sidebar" }).click();
     await expect.element(modeOption("Builder")).toBeVisible();
@@ -362,10 +385,11 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
       await using first = await mountApp();
       await modeOption("Planner").click();
       await expectMode("Planner");
-      expect(storageEntriesHolding("planner"), "the mode is persisted").not.toEqual([]);
+      expect(readPersistedClientSettings()?.sidebarMode, "the mode is persisted").toBe("planner");
       expect(first.router.state.location.pathname).toBe("/");
     }
 
+    await reloadClientSettings();
     await using reloaded = await mountApp();
     await expectMode("Planner");
     await expect.element(reloaded.screen.getByText("Thread 0")).not.toBeInTheDocument();
@@ -375,19 +399,24 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
     using stack = new DisposableStack();
     mockShellData(stack);
     emptyStorage(stack);
+    // No saved mode: the persisted entry holds other client settings but no sidebarMode field.
+    writePersistedClientSettings({ sidebarChatGroupsEnabled: false });
+    await reloadClientSettings();
     {
       await using _none = await mountApp();
       await expectMode("Builder");
       await modeOption("Planner").click();
       await expectMode("Planner");
     }
-    for (const key of storageEntriesHolding("planner")) {
-      window.localStorage.setItem(
-        key,
-        window.localStorage.getItem(key)!.replaceAll("planner", "bogus"),
-      );
-    }
 
+    // A value the app does not recognise, next to a setting that must survive the decode.
+    writePersistedClientSettings({
+      ...readPersistedClientSettings(),
+      sidebarChatGroupsEnabled: false,
+      sidebarMode: "bogus",
+    });
+    const restored = await reloadClientSettings();
+    expect(restored.sidebarChatGroupsEnabled, "other client settings are kept").toBe(false);
     await using unrecognised = await mountApp();
     await expectMode("Builder");
     await expect.element(unrecognised.screen.getByText("Thread 0").first()).toBeVisible();
