@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // @effect-diagnostics nodeBuiltinImport:off
 import { autoInstructions } from "../../apps/server/src/ahrena/autoInstructions.ts";
+import { frameworkPersonFacingText } from "../../apps/server/src/ahrena/frameworkRuntime.ts";
 /**
  * Replays small fake threads on a Claude or Codex model to check Ahrena's MCP tool use. A trimmed
  * harness capture supplies the prompt and native tools; a cheap model plays the shell. See
@@ -3450,7 +3451,7 @@ const main = Effect.gen(function* () {
   const baseFor = (testCase: McpToolUseCase): Base => {
     const selectedBase = bases.get(baseKey(testCase)) ?? base;
     if (!testCase.setup.ahrenaAuto) return selectedBase;
-    const prompt = autoInstructions("/home/user/.ahrena/framework");
+    const prompt = autoInstructions("/home/user/.ahrena/framework", frameworkPersonFacingText());
     return {
       ...selectedBase,
       system: [...selectedBase.system, text(prompt)],
