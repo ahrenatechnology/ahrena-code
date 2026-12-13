@@ -4,6 +4,7 @@ on:
     paths:
       - .github/workflows/desktop-windows-validation.yml
       - .github/workflows/ahrena-release.yml
+      - .github/actions/setup-ci-deps/action.yml
       - scripts/build-desktop-artifact.ts
       - scripts/prepare-server-compile-cache.cjs
       - scripts/lib/server-compile-cache.ts
@@ -31,6 +32,21 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-ci-deps
+      - name: Verify cached tools from native Node
+        shell: bash
+        run: |
+          node -e 'const {execFileSync}=require("node:child_process"); console.log(execFileSync("vp", ["--version"], {encoding:"utf8"}));'
+          vp_test_bin="$RUNNER_TEMP/vp path with spaces"
+          mkdir -p "$vp_test_bin"
+          cp "$HOME/.vite-plus/bin/vp.exe" "$vp_test_bin/vp.exe"
+          VP_TEST_BIN="$(cygpath -w "$vp_test_bin")" node -e '
+            const {execFileSync}=require("node:child_process");
+            const env={...process.env};
+            const key=Object.keys(env).find(key=>key.toLowerCase()==="path");
+            env[key]=process.env.VP_TEST_BIN;
+            console.log(execFileSync("vp", ["--version"], {env,encoding:"utf8"}));
+          '
+
       - name: Build and validate unsigned Windows payload
         shell: bash
         run: node scripts/build-desktop-artifact.ts --platform win --target nsis --arch "${{ matrix.arch }}" --build-version 0.0.0 --output-dir windows-validation --verbose
