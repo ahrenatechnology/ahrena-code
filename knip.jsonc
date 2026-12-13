@@ -14,6 +14,8 @@
         ".github/scripts/thread-transfer-report.cjs",
         ".github/scripts/pr-limits.cjs",
         ".github/scripts/test-delta.cjs",
+        // Loaded by the inline actions/github-script step in ahrena-pages.yml.
+        ".github/scripts/ahrena-site-catalog.cjs",
       ],
       "vite": { "entry": [".github/**/*.test.cjs"] },
       "vitest": { "entry": [".github/**/*.test.cjs"] },
