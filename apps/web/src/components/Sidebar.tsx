@@ -290,6 +290,9 @@ import {
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import { SidebarModeSwitch } from "./sidebar/SidebarModeSwitch";
+import { useSidebarMode } from "./sidebar/useSidebarMode";
+import { PlannerSectionList } from "./planner/PlannerSectionList";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -1007,6 +1010,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } = useSidebarLookups();
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
+  const { mode: sidebarMode, selectMode: selectSidebarMode, activeSection } = useSidebarMode();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
@@ -3436,9 +3440,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? shortcutLabelForCommand(keybindings, "chat.newLocal")
       : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+  const modeSwitch = (
+    <SidebarGroup className="shrink-0">
+      <SidebarModeSwitch mode={sidebarMode} onModeChange={selectSidebarMode} />
+    </SidebarGroup>
+  );
+  if (sidebarMode === "planner") {
+    return (
+      <SidebarFolderDrop>
+        <SidebarChromeHeader isElectron={isElectron} />
+        {modeSwitch}
+        <SidebarContent>
+          <SidebarGroup>
+            <PlannerSectionList activeSection={activeSection} />
+          </SidebarGroup>
+        </SidebarContent>
+        <SidebarChromeFooter />
+      </SidebarFolderDrop>
+    );
+  }
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
+      {modeSwitch}
       <SidebarContent
         ref={sidebarContentRef}
         className="min-h-full"
