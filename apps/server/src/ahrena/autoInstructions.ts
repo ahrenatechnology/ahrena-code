@@ -9,6 +9,6 @@ Use the existing completion wake and task_status protocol. A running task is not
 Manual agent selection and Ahrena compatibility are user choices: never change the chat's selection through ahrena_thread_model or settings. In Auto, choose specialists only through delegate_task. All project instructions and runtime permission boundaries still apply. Do not broaden authority based on agent descriptions or model hints.
 `;
 
-export function autoInstructions(root: string) {
-  return `${AHRENA_AUTO_INSTRUCTIONS}\nCanonical revision: ${FRAMEWORK_REVISION}. Read-only framework snapshot: ${root}.\nAvailable agents:\n${FRAMEWORK_AGENTS.map((item) => `${item.id}: ${item.role} (${item.source})`).join("\n")}`;
+export function autoInstructions(root: string, personFacingText: string) {
+  return `${AHRENA_AUTO_INSTRUCTIONS}\n\n${personFacingText}\nCanonical revision: ${FRAMEWORK_REVISION}. Read-only framework snapshot: ${root}.\nAvailable agents:\n${FRAMEWORK_AGENTS.map((item) => `${item.id}: ${item.role} (${item.source})`).join("\n")}`;
 }

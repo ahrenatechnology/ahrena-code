@@ -19,6 +19,11 @@ function unpack(): Record<string, string> {
     throw new Error("Framework bundle integrity check failed");
   return JSON.parse(raw.toString("utf8"));
 }
+export function frameworkPersonFacingText(): string {
+  const source = unpack()["foundation/rules/person-facing-text.md"];
+  if (!source) throw new Error("Canonical framework communication rule is missing");
+  return source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
+}
 async function install(parent: string): Promise<string> {
   const root = NodePath.join(
     parent,
@@ -95,11 +100,13 @@ export async function frameworkInstructions(
     installations.set(stateDirectory, pending);
   }
   const root = await pending;
+  const files = unpack();
+  const communication = frameworkPersonFacingText();
   if (selection.id === AHRENA_AUTO_ID) {
-    return autoInstructions(root);
+    return autoInstructions(root, communication);
   }
   if (!agent) throw new Error("Unknown framework agent");
-  const source = unpack()[agent.source];
+  const source = files[agent.source];
   if (!source) throw new Error("Selected agent source is missing");
   const body = source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
   const pluginRoot = NodePath.join(root, NodePath.dirname(NodePath.dirname(agent.source)));
@@ -109,6 +116,9 @@ Canonical framework source is installed read-only at ${root}. Load referenced sk
 This binding uses the existing runtime tools. For a Skill or namespaced agent reference: use the native tool only if that exact skill/type is available; otherwise read its canonical SKILL.md or agents/*.md under this snapshot. For a delegated role, pass its canonical instructions and source paths through the existing Ahrena delegation tools after checking capabilities. Do not invent an unavailable native agent type. Never broaden runtime tool permissions based on an agent's frontmatter.
 Plugin paths (relative to ${root}):
 ${FRAMEWORK_AGENTS.map((item) => `${item.id}: ${item.source}`).join("\n")}
+
+Canonical person-facing communication:
+${communication}
 
 Selected canonical instructions:
 ${body.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot)}
