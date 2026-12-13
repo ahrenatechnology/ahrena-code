@@ -125,7 +125,7 @@ not expose a monetary balance or read additional credentials. Its `checkedAt` be
 window notifications do not refresh it. Failed probes, including deferred periodic failures, remove
 the evidence while retaining the last usage bars. Missing fields remain unknown.
 
-These observations do **not** authorize an automatic fallback or prove a per-turn spending ceiling.
+These cached usage observations alone do **not** authorize an automatic fallback.
 Codex can consume available credits after included usage is exhausted; auto-reload controls purchases,
 not use of an existing balance. Claude Team and seat-based Enterprise can similarly use additional
 credits; usage-based Enterprise may have no included allowance at all. See the official
@@ -134,9 +134,40 @@ and [Claude Team/Enterprise guidance](https://support.claude.com/en/articles/120
 Do not infer subscription eligibility from a plan label, a percentage below 100, or a zero balance.
 A fresh observation also cannot prevent a concurrent account administrator from changing billing.
 
-The recovery planner remains non-executing. An executor must establish provider-enforced billing
-eligibility and account/bucket identity, then revalidate project policy, cancellation and durable
-attempt state at dispatch. `usage_limit` also covers transient rate limits: HTTP 429 alone is not
-proof of subscription exhaustion. Context exhaustion still requires explicit handoff, and uncertain
-tool delivery must not be replayed. Existing handoff summaries rendered from stored history are local
-text transformations, not an authorization for another model call.
+Recovery uses the existing event transaction and outbox: only an adapter's structured rejection
+before prompt delivery can reserve a bounded chain. A terminal failure alone is not evidence that
+retrying is safe. The chain keeps its original deadline, visited instances and policy revision across
+server restarts. The executor checks the planner and the native session transition policy; dispatch
+and delivery revalidate cancellation, account identity and policy. Context exhaustion still requires
+explicit handoff. Existing conversations use a compatible native continuation, or a bounded local
+history handoff when the project policy explicitly permits portable history. That consent does not
+authorize context-limit rotation. The handoff preserves available confirmed history within its budget;
+it does not recreate native provider state. Accepted or uncertain effects in the failed request chain
+are never replayed automatically.
+
+Claude personal first-party subscriptions can be eligible when fresh SDK account and usage metadata
+agree on Pro/Max/Ultra, rate limits are available, and usage credits are explicitly disabled. API,
+proxy, business/unknown plans, missing controls and denied usage access fail closed. The registry
+preflight binds account and organization, but does not prove the later delivery session: the adapter
+reads account, effective settings and usage again on the actual live Query before offering the
+prompt, then revalidates policy/Stop. A cold start may replace expired preflight freshness with a
+fresh live observation of the same account, within the original chain deadline. See
+[Claude's usage-credit controls](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans).
+This follows the provider's disabled-credit control; it does not claim to prevent an independent
+account owner from later changing billing settings. Claude is currently a recovery destination,
+not a source of automatic quota recovery: its pre-prompt usage query exposes utilization and reset
+windows, not a rejected status. A structured stream rejection after delivery cannot authorize replay.
+Before `offer`, non-delivery is locally known; the missing piece is a supported pre-prompt unavailable
+status, not an additional provider receipt for a request that was never sent.
+
+The internal hook and delivery gate cannot be supplied through client RPC or settings. Codex remains
+ineligible as a target: available-credit and spend-control observations are not an opt-out from
+credit use. Antigravity documents `useG1Credits=false`, but its current ACP integration exposes no
+live account/settings read that binds that value to the delivery session. Other adapters remain
+unsupported here. Tests substitute external protocol responses; laboratory-only synthetic
+eligibility is labeled separately and never proves subscription coverage. Codex's documented `turn/start` shutdown admission rejection (`-32600`,
+`data.reason = serverShuttingDown`) is classified as a transient pre-delivery failure, independently
+of billing eligibility; see [the app-server protocol](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md).
+`usage_limit` also covers rate limits: HTTP 429 alone is not proof of subscription exhaustion, and
+rate-limit failures do not authorize rotation. Existing handoff summaries rendered from stored
+history are local text transformations, not authorization for another model call.

@@ -1,4 +1,4 @@
-import { NodeId, RunId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, NodeId, RunId } from "@t3tools/contracts";
 import { DateTime } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -32,6 +32,40 @@ describe.each([
       createOrchestrationV2TurnItemVisibility(input)(input.item),
   ],
 ] as const)("%s timeline visibility", (_, isVisible) => {
+  it("replaces a recovery retry user bubble with its activity while keeping the source", () => {
+    const recovery = {
+      environmentId: EnvironmentId.make("test"),
+      projectId: ProjectId.make("test"),
+      rootRunId: otherRunId,
+      sourceRunId: otherRunId,
+      policyRevision: 1,
+      maxSwitches: 2,
+      switchCount: 1,
+      visitedInstanceIds: [],
+      deadlineAtMs: 1000,
+      status: "running" as const,
+      failure: {
+        reason: "transient_failure" as const,
+        quotaBucket: null,
+        delivery: "not_sent" as const,
+      },
+    };
+    const input = {
+      runs: [
+        { id: runId, status: "running" as const, providerRecovery: recovery },
+        { id: otherRunId, status: "failed" as const },
+      ],
+      attempts: [],
+      items: [],
+    };
+    expect(isVisible({ ...input, item: { type: "user_message", runId, nodeId } })).toBe(false);
+    expect(isVisible({ ...input, item: { type: "user_message", runId: otherRunId, nodeId } })).toBe(
+      true,
+    );
+    expect(isVisible({ ...input, item: { type: "system_notice", runId, nodeId } })).toBe(true);
+    expect(isVisible({ ...input, item: { type: "assistant_message", runId, nodeId } })).toBe(true);
+  });
+
   it("hides unpaired interruption results from superseded attempts", () => {
     expect(
       isVisible({

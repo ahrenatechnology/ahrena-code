@@ -26,7 +26,10 @@ import { TraitsPicker } from "../chat/TraitsPicker";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { Switch } from "../ui/switch";
-import { resolveDefaultModelSettingsPresentation } from "./ProjectDefaultsSettings.logic";
+import {
+  resolveDefaultModelSettingsPresentation,
+  modelForDefaultAccount,
+} from "./ProjectDefaultsSettings.logic";
 import type { ProjectSettingsCategory } from "./ProjectSettingsPanel";
 import { useSearchableSetting } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -136,6 +139,48 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     updateSettings({ defaultModelSelection: value });
   };
 
+  const accountChoices = entries.filter(
+    (entry) =>
+      entry.enabled &&
+      entry.isAvailable &&
+      entry.models.some((model) => modelDisabledReason(entry.instanceId, model.slug) === null),
+  );
+  const accountRow = isProjectScope ? (
+    <SettingsRow
+      serverScoped
+      settingKeys={["defaultModelSelection"]}
+      mixed={mixedModel}
+      title={gt`Default account`}
+      description={gt`The account and model below form one default for new threads. Recovery priority does not change this default.`}
+      control={
+        <Select
+          value={mixedModel ? null : (selection?.instanceId ?? null)}
+          onValueChange={(value) => {
+            const entry = accountChoices.find((candidate) => candidate.instanceId === value);
+            if (!entry) return;
+            const next = modelForDefaultAccount(entry, selection, modelDisabledReason);
+            if (next) setModel(next);
+          }}
+        >
+          <SelectTrigger size="sm" aria-label={gt`Default account`}>
+            <SelectValue>
+              {mixedModel
+                ? gt`Mixed`
+                : (activeEntry?.displayName ?? selection?.instanceId ?? gt`No providers available`)}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {accountChoices.map((entry) => (
+              <SelectItem key={entry.instanceId} value={entry.instanceId}>
+                {entry.displayName}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  ) : null;
+
   const modelRow = (
     <SettingsRow
       serverScoped
@@ -173,7 +218,11 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
               activeInstanceId={selection.instanceId}
               model={selection.model}
               lockedProvider={null}
-              instanceEntries={entries}
+              instanceEntries={
+                isProjectScope
+                  ? accountChoices.filter((entry) => entry.instanceId === selection.instanceId)
+                  : entries
+              }
               modelOptionsByInstance={modelOptions}
               triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
               {...(mixedModel
@@ -355,12 +404,14 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     >
       {category === "project" ? (
         <>
+          {accountRow}
           {modelRow}
           {fallbackRow}
           {workspaceRow}
         </>
       ) : category === "general" ? (
         <>
+          {accountRow}
           {modelRow}
           {fallbackRow}
           <SettingsRow

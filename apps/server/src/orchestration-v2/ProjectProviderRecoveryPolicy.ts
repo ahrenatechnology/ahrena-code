@@ -116,7 +116,8 @@ export function decideProjectProviderRecovery(
       !Number.isFinite(candidate.availableAfterMs) ||
       candidate.availableAfterMs > input.nowMs ||
       candidate.transition.type === "reject" ||
-      (candidate.transition.type === "create_with_handoff" && !candidate.handoffAuthorized)
+      (candidate.transition.type === "create_with_handoff" &&
+        (!candidate.handoffAuthorized || policy.allowPortableHistory !== true))
     )
       continue;
     if (
