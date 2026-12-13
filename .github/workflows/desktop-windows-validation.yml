@@ -38,7 +38,7 @@ jobs:
           node -e 'const {execFileSync}=require("node:child_process"); console.log(execFileSync("vp", ["--version"], {encoding:"utf8"}));'
           vp_test_bin="$RUNNER_TEMP/vp path with spaces"
           mkdir -p "$vp_test_bin"
-          cp "$HOME/.vite-plus/bin/vp.exe" "$vp_test_bin/vp.exe"
+          cp "$HOME/.vite-plus/bin/vp.exe" "$HOME/.vite-plus/bin/vp.shim" "$vp_test_bin/"
           VP_TEST_BIN="$(cygpath -w "$vp_test_bin")" node -e '
             const {execFileSync}=require("node:child_process");
             const env={...process.env};
