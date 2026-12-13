@@ -43,9 +43,11 @@ async function handle({ method, params = {} }) {
         const tasks = JSON.parse(text.split("\nExisting tasks: ")[1]);
         const action = /onde paramos|quais especialistas|status/i.test(request.text)
           ? "consult"
-          : tasks.length
-            ? "continue"
-            : "delegate";
+          : request.text.includes("PARALELO")
+            ? "delegate"
+            : tasks.length
+              ? "continue"
+              : "delegate";
         say(
           sessionId,
           JSON.stringify({
@@ -53,7 +55,12 @@ async function handle({ method, params = {} }) {
             taskId: action === "delegate" ? null : (tasks.at(-1)?.taskId ?? null),
             agentSelection:
               action === "delegate"
-                ? { id: "ahrena-engineering-development:athena", revision: FRAMEWORK_REVISION }
+                ? {
+                    id: request.text.includes("PARALELO")
+                      ? "ahrena-engineering-delivery:themis"
+                      : "ahrena-engineering-development:athena",
+                    revision: FRAMEWORK_REVISION,
+                  }
                 : null,
             handoff: request.text,
           }),
@@ -70,7 +77,9 @@ async function handle({ method, params = {} }) {
             : context.includes("No follow-up was sent")
               ? "Permissão pendente ou recusada. Não enviei novo trabalho."
               : context.includes("accepted delegation")
-                ? "Investigação encaminhada ao especialista."
+                ? text.includes("PARALELO")
+                  ? "Trabalho independente encaminhado em paralelo."
+                  : "Investigação encaminhada ao especialista."
                 : context.includes("accepted this request")
                   ? "Continuação encaminhada ao mesmo especialista."
                   : "Estado do especialista consultado sem iniciar novo trabalho.",

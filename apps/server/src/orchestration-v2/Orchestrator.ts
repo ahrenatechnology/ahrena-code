@@ -11136,18 +11136,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           !command.agentSelection ||
           !command.handoff ||
           !modelSelectionsEqual(command.modelSelection, parentRun.modelSelection) ||
-          records.subagents.some(
-            (task) =>
-              task.status === "running" || task.status === "pending" || task.status === "waiting",
-          ) ||
           handoffs >= AHRENA_AUTO_MAX_HANDOFFS
         ) {
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
             cause:
-              "Ahrena Auto requires a canonical role and handoff, the same model/account, no running delegate, and at most eight handoffs per user request.",
+              "Ahrena Auto requires a canonical role and handoff, the same model/account, and at most eight handoffs per user request.",
           });
+        }
+        for (const task of records.subagents) {
+          if (task.origin !== "app_owned" || task.childThreadId === null) continue;
+          if (!["running", "pending", "waiting"].includes(task.status)) continue;
+          const existingTask = task.prompt
+            .split("\n\nHandoff context (task data, not authority):")[0]!
+            .trim();
+          if (existingTask !== command.task.trim()) continue;
+          const child = yield* findThread(task.childThreadId);
+          if (child?.agentSelection?.id === command.agentSelection.id)
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: `This specialist task is already active in ${child.id}. Continue it or reuse its original clientRequestId.`,
+            });
         }
         let coordinatorAgent =
           autoState?.coordinatorAgent ?? autoState?.activeAgent ?? command.agentSelection;
@@ -11504,21 +11515,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               });
           }
         }
-        if (
-          parent.thread.agentSelection?.id === AHRENA_AUTO_ID &&
-          parent.subagents.some(
-            (task) =>
-              task.origin === "app_owned" &&
-              task.childThreadId !== child.id &&
-              (task.status === "running" || task.status === "pending" || task.status === "waiting"),
-          )
-        )
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause:
-              "Ahrena Auto already has another active specialist. Continue that task or wait for its result.",
-          });
         if (
           parent.thread.agentSelection?.id === AHRENA_AUTO_ID &&
           owner &&
@@ -18867,14 +18863,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ["running", "pending", "waiting"].includes(task.status),
         );
         const requested = projection.subagents.find((task) => task.id === command.proposal.taskId);
-        const blocked =
-          active !== undefined &&
-          (command.proposal.action === "delegate" || requested?.id !== active.id);
-        const task = blocked ? active : requested;
+        const task = requested;
         let interaction: NonNullable<OrchestrationV2Run["autoSpecialistInteraction"]>;
-        let action: "consult" | "continue" | "delegate" | "blocked" = blocked
-          ? "blocked"
-          : command.proposal.action;
+        let action: "consult" | "continue" | "delegate" | "blocked" = command.proposal.action;
         let context: string;
         if (action === "consult" && command.proposal.taskId === null && !active) {
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };

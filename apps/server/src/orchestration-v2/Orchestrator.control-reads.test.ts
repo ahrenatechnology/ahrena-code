@@ -4323,7 +4323,7 @@ it.effect.each([
   "delegate",
   "consult",
   "continue",
-  "blocked",
+  "parallel",
   "stopped",
   "late-attempt",
   "persistence-failure",
@@ -4341,6 +4341,7 @@ it.effect.each([
   "planner-missing-worktree",
   "queued-intake",
   "delegate-next",
+  "delegate-parallel",
   "permission-declined",
   "permission-pending",
   "consult-empty",
@@ -4700,22 +4701,23 @@ it.effect.each([
     }
 
     const task = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
-    if (scenario === "delegate-next") {
-      yield* projections.apply({
-        id: EventId.make("runtime:specialist-completed"),
-        type: "subagent.updated",
-        threadId,
-        occurredAt: now,
-        payload: { ...task, status: "completed", completedAt: now, updatedAt: now },
-      });
+    if (scenario === "delegate-next" || scenario === "delegate-parallel") {
+      if (scenario === "delegate-next")
+        yield* projections.apply({
+          id: EventId.make("runtime:specialist-completed"),
+          type: "subagent.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...task, status: "completed", completedAt: now, updatedAt: now },
+        });
       const next = {
         type: "delegated_task.request" as const,
         commandId: CommandId.make("runtime:next-task"),
         parentThreadId: threadId,
         parentRunId: first.id,
         parentNodeId: first.rootNodeId!,
-        task: "Review the implementation after the investigation",
-        handoff: "Use the investigation result and return the review here.",
+        task: "Design an independent onboarding flow",
+        handoff: "Return the independent design to this coordinator.",
         agentSelection: ATHENA_FRAMEWORK_AGENT,
         modelSelection,
         runtimeMode: "full-access" as const,
@@ -4766,7 +4768,12 @@ it.effect.each([
       commandId: CommandId.make("runtime:second"),
       threadId,
       messageId: MessageId.make("runtime:second"),
-      text: scenario === "consult" ? "Where did we stop?" : "Include the API history",
+      text:
+        scenario === "consult"
+          ? "Where did we stop?"
+          : scenario === "parallel"
+            ? "Design an independent onboarding flow"
+            : "Include the API history",
       attachments: [],
       createdBy: "user",
       creationSource: "web",
@@ -4815,13 +4822,13 @@ it.effect.each([
       childThreadId: scenario === "continue" || blockedByPermission ? task.childThreadId : null,
       proposal: {
         action:
-          scenario === "blocked"
+          scenario === "parallel"
             ? ("delegate" as const)
             : scenario === "continue" || blockedByPermission
               ? ("continue" as const)
               : ("consult" as const),
-        taskId: scenario === "blocked" ? null : task.id,
-        agentSelection: scenario === "blocked" ? ATHENA_FRAMEWORK_AGENT : null,
+        taskId: scenario === "parallel" ? null : task.id,
+        agentSelection: scenario === "parallel" ? ATHENA_FRAMEWORK_AGENT : null,
         handoff: "Preserve the existing request and permissions.",
       },
     };
@@ -4833,10 +4840,17 @@ it.effect.each([
     yield* orchestrator.dispatch(decision);
     yield* orchestrator.dispatch(decision);
     const saved = (yield* projections.getRun(threadId, run.id))!.autoSpecialistInteraction!;
-    assert.equal(saved.runtimeDecision?.action, blockedByPermission ? "blocked" : scenario);
-    assert.equal(saved.taskId, task.id);
-    assert.equal(saved.workPending === true, scenario === "blocked" || blockedByPermission);
-    assert.lengthOf((yield* projections.getThreadRecords(threadId, ["subagents"])).subagents, 1);
+    assert.equal(
+      saved.runtimeDecision?.action,
+      blockedByPermission ? "blocked" : scenario === "parallel" ? "delegate" : scenario,
+    );
+    if (scenario === "parallel") assert.notEqual(saved.taskId, task.id);
+    else assert.equal(saved.taskId, task.id);
+    assert.equal(saved.workPending === true, blockedByPermission);
+    assert.lengthOf(
+      (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents,
+      scenario === "parallel" ? 2 : 1,
+    );
     const followup = {
       type: "message.dispatch" as const,
       commandId: CommandId.make("runtime:additional-tool-send"),

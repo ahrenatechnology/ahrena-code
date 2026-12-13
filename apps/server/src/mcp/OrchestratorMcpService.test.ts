@@ -1323,7 +1323,7 @@ describe("OrchestratorMcpService provider resolution", () => {
   } as unknown as OrchestrationV2ThreadProjection;
 
   it.effect.each(["running", "waiting", "pending"] as const)(
-    "Auto observes an existing %s specialist before reporting a blocked delegation",
+    "Auto dispatches independent work alongside a %s specialist",
     (status) =>
       Effect.gen(function* () {
         const dispatched = yield* Ref.make<ReadonlyArray<OrchestrationV2ServerCommand>>([]);
@@ -1386,24 +1386,22 @@ describe("OrchestratorMcpService provider resolution", () => {
                 Effect.as({
                   sequence: 1,
                   storedEvents:
-                    command.type === "auto.specialist.observe" && command.completeCoordination
+                    command.type === "delegated_task.request"
                       ? [
                           {
                             sequence: 1,
                             commandId: command.commandId,
                             event: {
-                              id: EventId.make("recorded-coordination"),
-                              type: "run.auto-interaction-recorded" as const,
+                              id: EventId.make("accepted-parallel-task"),
+                              type: "subagent.updated" as const,
                               threadId: parentThreadId,
                               occurredAt: DateTime.makeUnsafe("2026-12-11T00:00:00Z"),
                               payload: {
-                                runId: parentRunId,
-                                interaction: {
-                                  taskId,
-                                  kind: "status" as const,
-                                  workPending: true as const,
-                                  resolution: "blocked" as const,
-                                },
+                                ...task,
+                                origin: "app_owned" as const,
+                                createdBy: "agent" as const,
+                                driver: ProviderDriverKind.make("codex"),
+                                updatedAt: DateTime.makeUnsafe("2026-12-11T00:00:00Z"),
                               },
                             },
                           },
@@ -1428,36 +1426,26 @@ describe("OrchestratorMcpService provider resolution", () => {
         );
         yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-          const error = yield* service
-            .delegateTask(scope, {
-              task: "Start unrelated work",
-              handoff: "New request, not yet started",
-              agentSelection: ATHENA_FRAMEWORK_AGENT,
-              mode: "async",
-              clientRequestId: "busy-new-work",
-            })
-            .pipe(Effect.flip);
-          assert.equal(error.code, "invalid_request");
-          assert.include(error.message, "No new delegation was accepted");
-          assert.include(error.message, childThreadId);
+          yield* service.delegateTask(scope, {
+            task: "Start unrelated work",
+            handoff: "Independent objective",
+            agentSelection: ATHENA_FRAMEWORK_AGENT,
+            mode: "async",
+            clientRequestId: "busy-new-work",
+          });
           const commands = yield* Ref.get(dispatched);
-          assert.equal(commands.length, 1);
           assert.deepInclude(commands[0], {
-            type: "auto.specialist.observe",
-            runId: parentRunId,
-            taskId,
-            workBlocked: true,
+            type: "delegated_task.request",
+            parentThreadId,
+            parentRunId,
+            task: "Start unrelated work",
           });
-          const resolved = yield* service.taskStatus(scope, taskId, true);
-          assert.deepEqual(resolved.coordinationOutcome, {
-            kind: "blocked",
-            workAccepted: false,
-            taskId,
-          });
-          assert.deepInclude((yield* Ref.get(dispatched))[1], {
-            type: "auto.specialist.observe",
-            completeCoordination: true,
-          });
+          assert.isFalse(
+            commands.some(
+              (command) =>
+                command.type === "auto.specialist.observe" && command.workBlocked === true,
+            ),
+          );
         }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
       }),
   );
