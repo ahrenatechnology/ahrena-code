@@ -42,6 +42,7 @@ import {
   useEnvironmentsWithScope,
 } from "../state/session";
 import * as atomCommands from "../state/use-atom-command";
+import { Route as plannerSectionRoute } from "../routes/_chat.planner.$section";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { makeThreadFixture } from "../test-fixtures";
 import type { Project } from "../types";
@@ -107,17 +108,6 @@ const THREADS = [0, 1, 2].map((index) =>
   }),
 );
 const SELECTED_THREAD_PATH = "/local/thread-1";
-
-// A later layer adds this route; an empty glob keeps the red on assertions, not on an import.
-const plannerRouteModules = import.meta.glob("../routes/_chat.planner.$section.tsx");
-
-async function loadPlannerSectionRoute() {
-  const [load] = Object.values(plannerRouteModules);
-  if (!load) return null;
-  const loaded: unknown = await load();
-  const route = (loaded as { Route?: unknown }).Route;
-  return route && typeof route === "object" && "update" in route ? route : null;
-}
 
 function mockShellData(stack: DisposableStack) {
   const previousSettings = getClientSettings();
@@ -213,7 +203,6 @@ async function mountApp({ path = "/", locale = "pt-BR", width = 1280 }: MountOpt
     ),
   });
   const chat = createRoute({ getParentRoute: () => root, id: "/_chat" });
-  const plannerRoute = await loadPlannerSectionRoute();
   const routes = [
     createRoute({ getParentRoute: () => chat, path: "/" }),
     createRoute({
@@ -221,13 +210,11 @@ async function mountApp({ path = "/", locale = "pt-BR", width = 1280 }: MountOpt
       path: "/$environmentId/$threadId",
       component: () => <textarea aria-label="Composer" />,
     }),
-    plannerRoute
-      ? (plannerRoute as { update: (options: object) => never }).update({
-          id: "/planner/$section",
-          path: "/planner/$section",
-          getParentRoute: () => chat,
-        })
-      : createRoute({ getParentRoute: () => chat, path: "/planner/$section" }),
+    plannerSectionRoute.update({
+      id: "/planner/$section",
+      path: "/planner/$section",
+      getParentRoute: () => chat,
+    } as never),
   ];
   const router = createRouter({
     routeTree: root.addChildren([chat.addChildren(routes)]),
@@ -482,6 +469,34 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
     expect(keydown.defaultPrevented, "the micro sign is not typed").toBe(true);
     await expectMode("Planner");
     await expect.element(composer).toHaveValue("");
+  });
+
+  it("AC-7: the chord the desktop preview forwards as a menu action toggles the mode", async () => {
+    using stack = new DisposableStack();
+    mockShellData(stack);
+    emptyStorage(stack);
+    const listeners = new Set<(action: string) => void>();
+    window.desktopBridge = {
+      onMenuAction: (listener: (action: string) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    } as unknown as NonNullable<typeof window.desktopBridge>;
+    stack.defer(() => {
+      delete window.desktopBridge;
+    });
+    await using _app = await mountApp({ path: SELECTED_THREAD_PATH });
+    await expectMode("Builder");
+
+    await act(() => {
+      for (const listener of listeners) listener("sidebarMode.toggle");
+    });
+    await expectMode("Planner");
+
+    await act(() => {
+      for (const listener of listeners) listener("sidebarMode.toggle");
+    });
+    await expectMode("Builder");
   });
 
   it("AC-7: the model picker chord does not toggle the mode", async () => {

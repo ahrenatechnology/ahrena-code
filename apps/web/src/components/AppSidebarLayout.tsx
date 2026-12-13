@@ -410,7 +410,13 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
     };
 
     window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
+      if (action === "sidebarMode.toggle") toggleSidebarMode();
+    });
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      unsubscribe?.();
+    };
   }, [keybindings, router, showSidebar, usagePageOpen]);
 
   // The control lives as long as the shell, so it carries the shell's commands. Created
