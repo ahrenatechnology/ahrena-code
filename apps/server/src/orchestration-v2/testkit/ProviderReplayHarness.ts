@@ -3,11 +3,15 @@ import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type {
+  EnvironmentId,
+  Project,
   ManagedPolicyDocument,
   ProviderDriverKind,
   ProviderReplayTranscript,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import { ServerEnvironmentIdentity } from "../../environment/ServerEnvironment.ts";
+import { ProjectService } from "../../project/ProjectService.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -36,6 +40,7 @@ import * as CommandPolicy from "../CommandPolicy.ts";
 import * as CommandReceiptStore from "../CommandReceiptStore.ts";
 import * as ContextHandoffService from "../ContextHandoffService.ts";
 import * as EffectOutbox from "../EffectOutbox.ts";
+import * as ProjectProviderRecoveryService from "../ProjectProviderRecoveryService.ts";
 import * as EffectWorker from "../EffectWorker.ts";
 import * as EventSink from "../EventSink.ts";
 import * as ThreadViewers from "../ThreadViewers.ts";
@@ -57,6 +62,7 @@ import * as ProviderSessionManager from "../ProviderSessionManager.ts";
 import * as CommandOutputRecorder from "./CommandOutputRecorder.ts";
 import * as ProviderSwitchService from "../ProviderSwitchService.ts";
 import * as ProviderTurnControlService from "../ProviderTurnControlService.ts";
+import * as AutoCoordinationService from "../AutoCoordinationService.ts";
 import * as ProviderTurnStartService from "../ProviderTurnStartService.ts";
 import * as ProviderTurnStartServiceTestkit from "../ProviderTurnStartService.testkit.ts";
 import * as McpAppModelContext from "../../mcpApps/McpAppModelContext.ts";
@@ -288,11 +294,17 @@ export function layerWithRegistry<Error>(
     McpProviderSessions.McpProviderSessions
   >,
   options: {
+    readonly projectProviderRecovery?: {
+      readonly environmentId: EnvironmentId;
+      readonly workspaceRoot: string;
+    };
     readonly databaseLayer?: Layer.Layer<
       SqlClient.SqlClient,
       MigrationError | PlatformError.PlatformError | SqlError
     >;
     readonly runEffectWorker?: boolean;
+    /** Exercise real orchestration capability registration for framework turns. */
+    readonly configureMcp?: boolean;
     readonly runContinuationWorker?: boolean;
     readonly recoverOnStartup?: boolean;
     readonly continueThreadsAfterServerUpdate?: boolean;
@@ -448,10 +460,11 @@ export function layerWithRegistry<Error>(
     Layer.provide(Layer.merge(layerEventSinkProvided, layerStores)),
   );
   const layerProviderSessionManagerProvided = ProviderSessionManager.layerWithOptions({
-    configureMcp: false,
+    configureMcp: options.configureMcp ?? false,
   }).pipe(
     Layer.provide(
       Layer.mergeAll(
+        layerServerConfig,
         layerCommandOutputHubProvided,
         layerProvidedRegistry,
         layerEventSinkProvided,
@@ -602,7 +615,37 @@ export function layerWithRegistry<Error>(
           ),
         )
       : Layer.empty;
+  const recoveryFixture = options.projectProviderRecovery;
+  const layerRecoveryEnvironment = Layer.mergeAll(
+    recoveryFixture === undefined
+      ? Layer.empty
+      : Layer.succeed(ServerEnvironmentIdentity, {
+          getEnvironmentId: Effect.succeed(recoveryFixture.environmentId),
+        }),
+    Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)(
+      options.providerInstances ?? { getInstance: () => Effect.undefined },
+    ),
+  );
+  const layerProjectRecovery =
+    recoveryFixture === undefined
+      ? Layer.mock(ProjectProviderRecoveryService.ProjectProviderRecoveryService)({})
+      : ProjectProviderRecoveryService.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              layerStores,
+              layerThreadManagementProvided,
+              layerServerSettings,
+              layerProviderSwitchServiceProvided,
+              layerRecoveryEnvironment,
+              Layer.mock(ProjectService)({
+                getById: () =>
+                  Effect.succeedSome({ workspaceRoot: recoveryFixture.workspaceRoot } as Project),
+              }),
+            ),
+          ),
+        );
   const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
+    Layer.provide(layerProjectRecovery),
     Layer.provide(
       Layer.mergeAll(
         layerRunFinalizationServiceProvided,
@@ -610,6 +653,9 @@ export function layerWithRegistry<Error>(
         layerProviderSessionManagerProvided,
         layerProviderTurnControlServiceProvided,
         layerProviderTurnStartServiceProvided,
+        Layer.succeed(AutoCoordinationService.AutoCoordinationService, {
+          prepare: () => Effect.void,
+        }),
         layerRuntimeRequestServiceProvided,
         layerThreadTitleRegenerationTest,
         layerServerSettings,
@@ -632,7 +678,18 @@ export function layerWithRegistry<Error>(
     layerCommandOutputHubProvided,
     ThreadCommandExecutor.layer,
   ).pipe(
-    Layer.provide(ProviderTurnStartServiceTestkit.layer),
+    Layer.provide(
+      Layer.merge(
+        ProviderTurnStartServiceTestkit.layer,
+        recoveryFixture === undefined
+          ? Layer.empty
+          : Layer.mock(ProjectService)({
+              getById: () =>
+                Effect.succeedSome({ workspaceRoot: recoveryFixture.workspaceRoot } as Project),
+            }),
+      ),
+    ),
+    Layer.provide(layerRecoveryEnvironment),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 

@@ -33,12 +33,14 @@ import {
 } from "./useScopedSettings";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
+import { ProjectProviderLabsGate } from "./ProjectProviderWireframe";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
   const gt = useGT();
   return (
     <SettingsPageContainer>
+      <ProjectProviderLabsGate />
       <SettingsSection id="beta" title={gt`Beta`}>
         <WorkspaceTabsRow />
         <AhrenaLabsSettings />

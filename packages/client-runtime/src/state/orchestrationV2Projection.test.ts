@@ -9,6 +9,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   EventId,
+  EnvironmentId,
   MessageId,
   PlanId,
   ProjectId,
@@ -1330,6 +1331,11 @@ it("keeps blocked work pending when an older lifecycle snapshot arrives", () => 
     kind: "status" as const,
     workPending: true as const,
     resolution: "blocked" as const,
+    runtimeDecision: {
+      requestId: run.userMessageId,
+      action: "blocked" as const,
+      context: "Existing work remains active.",
+    },
   };
   const observed = applyOrchestrationV2ProjectionEvent(
     { ...emptyProjection, runs: [run] },
@@ -1349,4 +1355,52 @@ it("keeps blocked work pending when an older lifecycle snapshot arrives", () => 
     payload: { ...run, autoSpecialistInteraction: { taskId: interaction.taskId, kind: "handoff" } },
   });
   expect(updated?.runs[0]?.autoSpecialistInteraction).toEqual(interaction);
+  const read = applyOrchestrationV2ProjectionEvent(updated, {
+    id: EventId.make("later-observation"),
+    type: "run.auto-interaction-recorded",
+    threadId,
+    occurredAt: now,
+    payload: { runId, interaction: { taskId: interaction.taskId, kind: "status" } },
+  });
+  expect(read?.runs[0]?.autoSpecialistInteraction?.runtimeDecision).toEqual(
+    interaction.runtimeDecision,
+  );
+});
+
+it("keeps the recovery disposition when a stale lifecycle snapshot arrives", () => {
+  const recovery = {
+    environmentId: EnvironmentId.make("test"),
+    projectId: ProjectId.make("test"),
+    rootRunId: runId,
+    policyRevision: 1,
+    maxSwitches: 2,
+    switchCount: 0,
+    visitedInstanceIds: [],
+    deadlineAtMs: 1000,
+    status: "pending" as const,
+    failure: {
+      reason: "transient_failure" as const,
+      quotaBucket: null,
+      delivery: "not_sent" as const,
+    },
+  };
+  const blocked = { ...recovery, status: "blocked" as const, blockedReason: "cancelled" };
+  const observed = applyOrchestrationV2ProjectionEvent(
+    { ...emptyProjection, runs: [{ ...run, providerRecovery: recovery }] },
+    {
+      id: EventId.make("recovery-blocked"),
+      type: "run.provider-recovery-updated",
+      threadId,
+      occurredAt: now,
+      payload: { runId, recovery: blocked },
+    },
+  );
+  const updated = applyOrchestrationV2ProjectionEvent(observed, {
+    id: EventId.make("recovery-stale"),
+    type: "run.updated",
+    threadId,
+    occurredAt: now,
+    payload: { ...run, providerRecovery: recovery },
+  });
+  expect(updated?.runs[0]?.providerRecovery).toEqual(blocked);
 });
