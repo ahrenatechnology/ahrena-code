@@ -1,9 +1,8 @@
 import type { ReactElement } from "react";
 import { T, useGT } from "gt-react";
+import type { SidebarMode } from "@t3tools/contracts";
 
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
-
-export type SidebarMode = "builder" | "planner";
 
 export function SidebarModeSwitch({
   mode,
