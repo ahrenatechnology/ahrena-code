@@ -103,7 +103,7 @@ const make = Effect.gen(function* () {
   const changes = yield* PubSub.sliding<void>(1);
   const mutex = yield* Semaphore.make(1);
   let acting = false;
-  let operation: NonNullable<DesktopVpnState["operation"]> | null = null;
+  const operations = new Map<string, NonNullable<DesktopVpnState["operation"]>>();
   let problem: DesktopVpnProblem | null = null;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   let snapshot: DesktopVpnState = { status: "unchecked", profiles: [], checkedAt: null };
@@ -159,7 +159,10 @@ const make = Effect.gen(function* () {
     );
     return {
       ...snapshot,
-      operation,
+      operation:
+        [...operations.values()].find((pending) => pending.phase === "running") ??
+        operations.values().next().value ??
+        null,
       problem,
       environments: document.targets.filter(
         (target) => !document.removedEnvironmentIds?.includes(target.environmentId),
@@ -214,14 +217,13 @@ const make = Effect.gen(function* () {
   const refresh = mutex.withPermits(1)(
     Effect.gen(function* () {
       yield* read;
-      const current = snapshot.profiles.find((profile) => profile.name === operation?.profileName);
-      if (
-        operation &&
-        current?.state === (operation.action === "connect" ? "connected" : "disconnected")
-      ) {
-        operation = null;
-        problem = null;
+      for (const [name, pending] of operations) {
+        const current = snapshot.profiles.find((profile) => profile.name === name);
+        if (current?.state === (pending.action === "connect" ? "connected" : "disconnected")) {
+          operations.delete(name);
+        }
       }
+      if (operations.size === 0) problem = null;
       yield* emit;
       return yield* getState;
     }),
@@ -253,7 +255,7 @@ const make = Effect.gen(function* () {
           )
         )
           problem = "missing-environment";
-        else if (operation) problem = "busy";
+        else if (operations.size > 0) problem = "busy";
         else if (
           state.profiles.some(
             (profile) => profile.name !== request.profileName && profile.state !== "disconnected",
@@ -262,13 +264,15 @@ const make = Effect.gen(function* () {
           problem = "other-vpn-active";
         else if (target.state === "connected") return state;
         else if (target.state !== "disconnected") problem = "busy";
-      } else if (!operation && target.state === "disconnected") return state;
+      } else if (!operations.has(request.profileName) && target.state === "disconnected")
+        return state;
       if (problem) {
         yield* emit;
         return yield* getState;
       }
       if (!(yield* enabled)) return yield* getState;
-      operation = { ...request, phase: "running" };
+      const previous = operations.get(request.profileName);
+      operations.set(request.profileName, { ...request, phase: "running" });
       yield* emit;
       const dispatched = yield* run("/usr/bin/osascript", [
         "-l",
@@ -284,19 +288,24 @@ const make = Effect.gen(function* () {
       if (dispatched.problem) {
         // A transport error may occur after dispatch. Never retry a command automatically.
         problem = dispatched.problem;
-        operation =
-          dispatched.problem === "command-failed" ? { ...request, phase: "unconfirmed" } : null;
+        if (dispatched.problem === "command-failed") {
+          operations.set(request.profileName, { ...request, phase: "unconfirmed" });
+        } else if (previous) {
+          operations.set(request.profileName, previous);
+        } else {
+          operations.delete(request.profileName);
+        }
       } else {
         yield* Effect.gen(function* () {
           for (let attempt = 0; attempt < 10; attempt++) {
             if (!(yield* enabled)) break;
             yield* refresh;
-            if (!operation) return;
+            if (!operations.has(request.profileName)) return;
             yield* Effect.sleep("1 second");
           }
         }).pipe(Effect.timeoutOption("20 seconds"));
-        if (!operation) return yield* getState;
-        operation = { ...request, phase: "unconfirmed" };
+        if (!operations.has(request.profileName)) return yield* getState;
+        operations.set(request.profileName, { ...request, phase: "unconfirmed" });
         problem = "not-confirmed";
       }
       yield* emit;

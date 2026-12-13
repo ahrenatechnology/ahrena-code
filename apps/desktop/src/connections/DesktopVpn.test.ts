@@ -309,6 +309,48 @@ describe("VPN controls", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("retains an uncertain connection when another profile is disconnected", () => {
+    let orbitActive = false;
+    let rejectCancellation = false;
+    const { layer, commands } = setup({
+      outputForCommand: ({ args }) => {
+        if (args.at(-2) === "connect") {
+          orbitActive = true;
+          return '{"problem":"command-failed"}';
+        }
+        if (args.at(-2) === "disconnect") {
+          if (rejectCancellation) return '{"problem":"missing-profile"}';
+          orbitActive = false;
+          return '{"problem":null}';
+        }
+        return JSON.stringify({
+          running: true,
+          profiles: [
+            { name: "Atlas", state: "EXITING" },
+            { name: "Orbit", state: orbitActive ? "CONNECTED" : "EXITING" },
+          ],
+        });
+      },
+    });
+    return Effect.gen(function* () {
+      const vpn = yield* DesktopVpn.DesktopVpn;
+      yield* vpn.control({ profileName: "Atlas", action: "connect" });
+      const after = yield* vpn.control({ profileName: "Orbit", action: "disconnect" });
+      assert.equal(after.operation?.profileName, "Atlas");
+      assert.equal(after.operation?.phase, "unconfirmed");
+      assert.equal(
+        (yield* vpn.control({ profileName: "Atlas", action: "connect" })).problem,
+        "busy",
+      );
+      assert.lengthOf(dispatchedCommands(commands), 2);
+      rejectCancellation = true;
+      const rejected = yield* vpn.control({ profileName: "Atlas", action: "disconnect" });
+      assert.equal(rejected.operation?.action, "connect");
+      rejectCancellation = false;
+      assert.isNull((yield* vpn.control({ profileName: "Atlas", action: "disconnect" })).operation);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect(
     "reports unconfirmed connection after bounded polling, rejects duplicates, and permits cancellation",
     () => {
