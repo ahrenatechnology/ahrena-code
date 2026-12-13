@@ -3179,6 +3179,30 @@ it.effect(
       const child = yield* projections.getThreadProjection(task.childThreadId!);
       assert.deepEqual(child.thread.agentSelection, ATHENA_FRAMEWORK_AGENT);
       assert.deepEqual(first.thread.agentSelection, DEFAULT_FRAMEWORK_AGENT);
+      const childRun = child.runs[0]!;
+      yield* orchestrator.dispatch({
+        ...request,
+        commandId: CommandId.make("auto:nested-specialist"),
+        parentThreadId: child.thread.id,
+        parentRunId: childRun.id,
+        parentNodeId: childRun.rootNodeId!,
+        agentSelection: {
+          id: "ahrena-engineering-frontend:daedalus",
+          revision: ATHENA_FRAMEWORK_AGENT.revision,
+        },
+        task: "Implement the planned interface",
+      });
+      const coordinator = yield* projections.getThreadProjection(child.thread.id);
+      assert.deepEqual(coordinator.thread.agentSelection, ATHENA_FRAMEWORK_AGENT);
+      assert.lengthOf(coordinator.subagents, 1);
+      const specialist = yield* projections.getThreadProjection(
+        coordinator.subagents[0]!.childThreadId!,
+      );
+      assert.equal(specialist.thread.agentSelection?.id, "ahrena-engineering-frontend:daedalus");
+      assert.deepEqual(
+        (yield* projections.getThreadProjection(parentThreadId)).thread.agentSelection,
+        DEFAULT_FRAMEWORK_AGENT,
+      );
       assert.deepEqual(
         (yield* projections.getThreadShell(parentThreadId))?.autoState?.activeAgent,
         ATHENA_FRAMEWORK_AGENT,
@@ -3267,7 +3291,7 @@ it.effect(
       assert.deepEqual(second.thread.autoState?.coordinatorAgent, ATHENA_FRAMEWORK_AGENT);
       assert.deepEqual(second.thread.agentSelection, DEFAULT_FRAMEWORK_AGENT);
       assert.equal(second.thread.autoState?.handoffs, 2);
-      assert.isTrue(second.turnItems.some((item) => item.title?.includes("athena → themis")));
+      assert.isTrue(second.turnItems.some((item) => item.title?.includes("Ahrena Auto → themis")));
       const secondTask = second.subagents.find((item) => item.id !== task.id)!;
       yield* projections.apply({
         id: EventId.make("auto:second-finished"),
@@ -4323,7 +4347,7 @@ it.effect.each([
   "delegate",
   "consult",
   "continue",
-  "blocked",
+  "parallel",
   "stopped",
   "late-attempt",
   "persistence-failure",
@@ -4340,6 +4364,8 @@ it.effect.each([
   "planner-compatible",
   "planner-missing-worktree",
   "queued-intake",
+  "delegate-next",
+  "delegate-parallel",
   "permission-declined",
   "permission-pending",
   "consult-empty",
@@ -4699,6 +4725,57 @@ it.effect.each([
     }
 
     const task = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
+    if (scenario === "delegate-next" || scenario === "delegate-parallel") {
+      if (scenario === "delegate-next")
+        yield* projections.apply({
+          id: EventId.make("runtime:specialist-completed"),
+          type: "subagent.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...task, status: "completed", completedAt: now, updatedAt: now },
+        });
+      const next = {
+        type: "delegated_task.request" as const,
+        commandId: CommandId.make("runtime:next-task"),
+        parentThreadId: threadId,
+        parentRunId: first.id,
+        parentNodeId: first.rootNodeId!,
+        task: "Design an independent onboarding flow",
+        handoff: "Return the independent design to this coordinator.",
+        agentSelection: ATHENA_FRAMEWORK_AGENT,
+        modelSelection,
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+        createdBy: "agent" as const,
+        creationSource: "mcp" as const,
+      };
+      yield* orchestrator.dispatch(next);
+      assert.isTrue((yield* orchestrator.dispatch(next)).replayed);
+      assert.isTrue(
+        Exit.isFailure(
+          yield* Effect.exit(
+            orchestrator.dispatch({
+              ...next,
+              commandId: CommandId.make("runtime:duplicate-new-id"),
+            }),
+          ),
+        ),
+      );
+      yield* orchestrator.dispatch({
+        ...initial,
+        commandId: CommandId.make("runtime:route-again"),
+      });
+      const after = yield* projections.getThreadRecords(threadId, ["subagents", "runs"]);
+      assert.lengthOf(after.subagents, 2);
+      assert.lengthOf(after.runs, 1);
+      assert.deepEqual(
+        after.runs[0]!.autoSpecialistInteraction?.runtimeDecision,
+        firstReceipt.runtimeDecision,
+      );
+      assert.notEqual(after.runs[0]!.autoSpecialistInteraction?.taskId, task.id);
+      assert.isUndefined((yield* projections.getThread(threadId)).explicitHandoff);
+      return;
+    }
     const initialChildMessages = (yield* projections.getThreadRecords(task.childThreadId!, [
       "messages",
     ])).messages;
@@ -4715,7 +4792,12 @@ it.effect.each([
       commandId: CommandId.make("runtime:second"),
       threadId,
       messageId: MessageId.make("runtime:second"),
-      text: scenario === "consult" ? "Where did we stop?" : "Include the API history",
+      text:
+        scenario === "consult"
+          ? "Where did we stop?"
+          : scenario === "parallel"
+            ? "Design an independent onboarding flow"
+            : "Include the API history",
       attachments: [],
       createdBy: "user",
       creationSource: "web",
@@ -4764,13 +4846,13 @@ it.effect.each([
       childThreadId: scenario === "continue" || blockedByPermission ? task.childThreadId : null,
       proposal: {
         action:
-          scenario === "blocked"
+          scenario === "parallel"
             ? ("delegate" as const)
             : scenario === "continue" || blockedByPermission
               ? ("continue" as const)
               : ("consult" as const),
-        taskId: scenario === "blocked" ? null : task.id,
-        agentSelection: scenario === "blocked" ? ATHENA_FRAMEWORK_AGENT : null,
+        taskId: scenario === "parallel" ? null : task.id,
+        agentSelection: scenario === "parallel" ? ATHENA_FRAMEWORK_AGENT : null,
         handoff: "Preserve the existing request and permissions.",
       },
     };
@@ -4782,30 +4864,43 @@ it.effect.each([
     yield* orchestrator.dispatch(decision);
     yield* orchestrator.dispatch(decision);
     const saved = (yield* projections.getRun(threadId, run.id))!.autoSpecialistInteraction!;
-    assert.equal(saved.runtimeDecision?.action, blockedByPermission ? "blocked" : scenario);
-    assert.equal(saved.taskId, task.id);
-    assert.equal(saved.workPending === true, scenario === "blocked" || blockedByPermission);
-    assert.lengthOf((yield* projections.getThreadRecords(threadId, ["subagents"])).subagents, 1);
-    const duplicateSend = yield* Effect.exit(
-      orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make("runtime:duplicate-tool-send"),
-        threadId: task.childThreadId!,
-        senderThreadId: threadId,
-        messageId: MessageId.make("runtime:duplicate-tool-send"),
-        text: "Repeat the work",
-        attachments: [],
-        createdBy: "agent",
-        creationSource: "mcp",
-        dispatchMode: { type: "queue_after_active" },
-      }),
+    assert.equal(
+      saved.runtimeDecision?.action,
+      blockedByPermission ? "blocked" : scenario === "parallel" ? "delegate" : scenario,
     );
-    assert.isTrue(Exit.isFailure(duplicateSend));
+    if (scenario === "parallel") assert.notEqual(saved.taskId, task.id);
+    else assert.equal(saved.taskId, task.id);
+    assert.equal(saved.workPending === true, blockedByPermission);
+    assert.lengthOf(
+      (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents,
+      scenario === "parallel" ? 2 : 1,
+    );
+    const followup = {
+      type: "message.dispatch" as const,
+      commandId: CommandId.make("runtime:additional-tool-send"),
+      threadId: task.childThreadId!,
+      senderThreadId: threadId,
+      messageId: MessageId.make("runtime:additional-tool-send"),
+      text: "Also cover API timeouts in the investigation",
+      attachments: [],
+      createdBy: "agent" as const,
+      creationSource: "mcp" as const,
+      dispatchMode: { type: "queue_after_active" as const },
+    };
+    const sent = yield* Effect.exit(orchestrator.dispatch(followup));
+    assert.equal(Exit.isFailure(sent), blockedByPermission);
+    if (!blockedByPermission) {
+      assert.isTrue((yield* orchestrator.dispatch(followup)).replayed);
+    }
     const childAfter = yield* projections.getThreadRecords(task.childThreadId!, ["messages"]);
     assert.equal(
       childAfter.messages.length - childBefore.messages.length,
-      scenario === "continue" ? 1 : 0,
+      (scenario === "continue" ? 1 : 0) + (blockedByPermission ? 0 : 1),
     );
+    const latestInteraction = (yield* projections.getRun(threadId, run.id))!
+      .autoSpecialistInteraction;
+    assert.deepEqual(latestInteraction?.runtimeDecision, saved.runtimeDecision);
+    assert.equal(autoInteractionAllowsCompletion(latestInteraction, false), !blockedByPermission);
     yield* projections.apply({
       id: EventId.make("runtime:stale-update"),
       type: "run.updated",
@@ -4815,7 +4910,7 @@ it.effect.each([
     });
     assert.deepEqual(
       (yield* projections.getRun(threadId, run.id))!.autoSpecialistInteraction,
-      saved,
+      latestInteraction,
     );
     yield* orchestrator.dispatch({
       type: "auto.specialist.observe",

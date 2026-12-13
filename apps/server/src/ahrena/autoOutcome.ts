@@ -12,16 +12,17 @@ export function autoInteractionAllowsCompletion(
   if (interaction === undefined) return false;
   if (interaction.workPending === true)
     return allowCoordination && interaction.resolution === "blocked";
+  if (
+    interaction.kind === "handoff" ||
+    interaction.kind === "followup" ||
+    interaction.kind === "result"
+  )
+    return true;
   if (interaction.runtimeDecision !== undefined) {
     const action = interaction.runtimeDecision.action;
     return action === "consult" || action === "blocked" ? allowCoordination : true;
   }
-  return (
-    interaction.kind === "handoff" ||
-    interaction.kind === "followup" ||
-    interaction.kind === "result" ||
-    (allowCoordination && interaction.resolution === "coordination")
-  );
+  return allowCoordination && interaction.resolution === "coordination";
 }
 
 export const AUTO_COORDINATION_ACTION_TYPES = [

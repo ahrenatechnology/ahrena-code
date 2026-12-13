@@ -6,7 +6,6 @@ import {
   DEFAULT_FRAMEWORK_AGENT,
   EMPTY_AGENT_FILTERS,
   matchesAgentFilters,
-  coordinatingAgentId,
   ATHENA_FRAMEWORK_AGENT,
   AHRENA_AUTO_ID,
   FRAMEWORK_AGENTS,
@@ -108,10 +107,7 @@ export function AgentShelf(props: {
           : null
     : props.thread?.agentSelection;
   const currentId = current?.id ?? null;
-  const displayId =
-    currentId === AHRENA_AUTO_ID && !isDraft
-      ? (coordinatingAgentId(props.thread ?? {}) ?? AHRENA_AUTO_ID)
-      : currentId;
+  const displayId = currentId;
   const currentAgent = FRAMEWORK_AGENTS.find((agent) => agent.id === displayId);
   const selected = FRAMEWORK_AGENTS.find((agent) => agent.id === picked);
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {

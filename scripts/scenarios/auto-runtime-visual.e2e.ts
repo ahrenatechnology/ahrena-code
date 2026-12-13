@@ -115,6 +115,22 @@ test(
         return childId;
       }).pipe(Effect.scoped),
     );
+    await screen.getByRole("textbox").fill("Planeje uma interface independente PARALELO AGUARDAR");
+    await screen.getByRole("textbox").press("Enter");
+    await screen
+      .getByText("Trabalho independente encaminhado em paralelo.", { exact: false })
+      .first()
+      .waitFor({ timeout: 90000 });
+    await runPromise(
+      Effect.gen(function* () {
+        const rpc = yield* rpcClient(T3_HOME, app.baseUrl!);
+        const parent = yield* rpc["orchestration.getThreadProjection"]({ threadId: id });
+        expect(parent.subagents).toHaveLength(2);
+        expect(parent.subagents.map((task) => task.status)).toEqual(["running", "running"]);
+        expect(parent.thread.explicitHandoff).toBeUndefined();
+      }).pipe(Effect.scoped),
+    );
+    await app.screenshot("auto-parallel-specialists-same-chat");
     await t3.open({ threadId: encodeURIComponent(childId) });
     const stop = screen.getByRole("button", "Stop generation");
     await stop.waitFor({ timeout: 60000 });
