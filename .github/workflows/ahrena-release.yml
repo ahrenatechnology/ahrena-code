@@ -6,6 +6,10 @@ on:
         description: Numeric candidate version (e.g. 0.2.0; major zero, no suffix)
         required: true
         type: string
+      publish:
+        description: Publish the verified CI artifacts after the approved integrated cut
+        type: boolean
+        default: false
       expected_sha:
         description: Full reviewed main commit SHA with successful push CI
         required: true
@@ -192,4 +196,63 @@ jobs:
             release-cli/*.tar.gz
             release-cli/RELEASE_MANIFEST.json
             release-cli/SHA256SUMS
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish
+    needs: [preflight, macos, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: write
+      actions: read
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          install: "false"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: ahrena-code-*-candidate
+          path: downloaded-candidates
+      - name: Verify provenance and assemble updater feeds
+        run: node .github/scripts/ahrena-release-promotion.cjs downloaded-candidates release-assets
+      - name: Revalidate the approved source before publication
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        with:
+          script: |
+            const { assertCandidateSource } = require('./.github/scripts/ahrena-release.cjs');
+            await assertCandidateSource({ github, context, version: process.env.RELEASE_VERSION, expectedSha: process.env.EXPECTED_SHA });
+      - name: Create draft and upload the exact verified artifacts
+        run: |
+          gh release create "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "Ahrena Code $RELEASE_VERSION" --generate-notes
+          gh release upload "v$RELEASE_VERSION" release-assets/* --repo "$GITHUB_REPOSITORY"
+      - name: Verify uploaded bytes before making the release visible
+        run: |
+          verify_dir="$RUNNER_TEMP/release-upload-verification"
+          gh release download "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --dir "$verify_dir"
+          cmp release-assets/SHA256SUMS "$verify_dir/SHA256SUMS"
+          (cd "$verify_dir" && sha256sum --check "$GITHUB_WORKSPACE/release-assets/SHA256SUMS")
+      - name: Publish the verified release and updater feeds
+        run: gh release edit "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+      - name: Verify the published tag and release
+        run: |
+          actual_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$RELEASE_VERSION" --jq '.object.sha')"
+          test "$actual_sha" = "$GITHUB_SHA"
+          gh release view "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,tagName > published-release.json
+          node --input-type=module -e 'import fs from "node:fs"; const release = JSON.parse(fs.readFileSync("published-release.json")); if (release.isDraft || release.isPrerelease || release.tagName !== "v" + process.env.RELEASE_VERSION) throw new Error("Published release metadata differs from the approved cut");'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ahrena-code-published-release-evidence
+          path: |
+            published-release.json
+            release-assets/RELEASE_MANIFEST.json
+            release-assets/SHA256SUMS
           if-no-files-found: error
