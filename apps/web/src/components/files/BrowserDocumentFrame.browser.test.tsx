@@ -6,6 +6,7 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -20,6 +21,13 @@ const links = vi.hoisted(() => ({
   openChangeRequestLink: vi.fn(() => false),
   openIssueLink: vi.fn(() => true),
 }));
+vi.mock(import("~/state/server"), async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    ...(await original()),
+    primaryServerKeybindingsAtom: Atom.make(DEFAULT_RESOLVED_KEYBINDINGS),
+  };
+});
 vi.mock("~/browser/useOpenLink", () => ({ useOpenLink: () => links.openLink }));
 vi.mock("~/lib/openPullRequestLink", () => ({
   useOpenChangeRequestLink: () => links.openChangeRequestLink,
@@ -70,6 +78,36 @@ describe("HtmlRenderDocument", () => {
 
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+
+  it("#103/AC-7 lets the page replay the mode toggle chord, as it does the sidebar toggle", async () => {
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    const reported = vi.fn();
+    const listener = new AbortController();
+    using _listener = { [Symbol.dispose]: () => listener.abort() };
+    window.addEventListener("message", (event) => reported(event.data), {
+      signal: listener.signal,
+    });
+    const html = injectHtmlRenderBootstrap(`<!doctype html><html><body><script>
+      window.addEventListener("message", (event) => {
+        const params = event.data && event.data.params;
+        if (params && Array.isArray(params.shortcuts)) {
+          parent.postMessage({ replayable: params.shortcuts }, "*");
+        }
+      });
+    </script></body></html>`);
+    const src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using _screen = await render(<HtmlRenderDocument src={src} title="Report" />);
+
+    await vi.waitFor(() =>
+      expect(reported).toHaveBeenCalledWith({
+        replayable: expect.arrayContaining([
+          expect.objectContaining({ key: "b", ctrlKey: true }),
+          expect.objectContaining({ key: "m", ctrlKey: true, altKey: true }),
+        ]),
+      }),
+    );
   });
 
   it("reports the page's first height and ignores messages from other windows", async () => {

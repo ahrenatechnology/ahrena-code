@@ -21,7 +21,7 @@ const state = vi.hoisted(() => ({
   workspaceAvailable: true,
   navigate: vi.fn(),
   openPreview: vi.fn(),
-  setShortcuts: vi.fn(async () => undefined),
+  setShortcuts: vi.fn(async (_shortcuts: ReadonlyArray<unknown>) => undefined),
   toast: vi.fn(),
   workflowIds: ["remote"],
   shellLive: true,
@@ -198,6 +198,23 @@ function press(target: Element = document.body) {
 }
 
 describe("root reopen shortcut", () => {
+  it("#103/AC-7 forwards the mode toggle chord from the desktop preview, as it does the sidebar toggle", async () => {
+    setup();
+    await using _view = await renderShortcut();
+
+    await vi.waitFor(() =>
+      expect(state.setShortcuts).toHaveBeenLastCalledWith(
+        expect.arrayContaining([
+          { command: "sidebar.toggle", shortcut: expect.objectContaining({ key: "b" }) },
+          {
+            command: "sidebarMode.toggle",
+            shortcut: expect.objectContaining({ key: "m", altKey: true }),
+          },
+        ]),
+      ),
+    );
+  });
+
   it("serializes deliberate presses while a browser restore waits for RPC", async () => {
     setup();
     useClosedViewStore

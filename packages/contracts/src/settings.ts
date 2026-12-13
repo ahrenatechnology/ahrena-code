@@ -375,6 +375,10 @@ export type ChatWidth = typeof ChatWidth.Type;
 export const HtmlPreviewWidth = Schema.Literals(["chat", "wide", "full"]);
 export type HtmlPreviewWidth = typeof HtmlPreviewWidth.Type;
 
+export const SidebarMode = Schema.Literals(["builder", "planner"]);
+export type SidebarMode = typeof SidebarMode.Type;
+const DEFAULT_SIDEBAR_MODE: SidebarMode = "builder";
+
 /** How the composer shows reasoning effort: the level's name, or rising bars. */
 export const EffortDisplay = Schema.Literals(["label", "bars"]);
 export type EffortDisplay = typeof EffortDisplay.Type;
@@ -586,6 +590,10 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   sidebarChatGroupsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  sidebarMode: SidebarMode.pipe(
+    Schema.catchDecoding(() => Effect.succeedSome(DEFAULT_SIDEBAR_MODE)),
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_MODE)),
+  ),
   boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   boringSidebarMultilineRows: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -2572,6 +2580,7 @@ export const ClientSettingsPatch = Schema.Struct({
   agentFiltersEnabled: Schema.optionalKey(Schema.Boolean),
   centralWorkspaceTabsEnabled: Schema.optionalKey(Schema.Boolean),
   sidebarChatGroupsEnabled: Schema.optionalKey(Schema.Boolean),
+  sidebarMode: Schema.optionalKey(SidebarMode),
   boringSidebarEnabled: Schema.optionalKey(Schema.Boolean),
   boringSidebarMultilineRows: Schema.optionalKey(Schema.Boolean),
   toolCallVisibility: Schema.optionalKey(ToolCallVisibility),
