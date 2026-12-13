@@ -1331,6 +1331,11 @@ it("keeps blocked work pending when an older lifecycle snapshot arrives", () => 
     kind: "status" as const,
     workPending: true as const,
     resolution: "blocked" as const,
+    runtimeDecision: {
+      requestId: run.userMessageId,
+      action: "blocked" as const,
+      context: "Existing work remains active.",
+    },
   };
   const observed = applyOrchestrationV2ProjectionEvent(
     { ...emptyProjection, runs: [run] },
@@ -1350,6 +1355,16 @@ it("keeps blocked work pending when an older lifecycle snapshot arrives", () => 
     payload: { ...run, autoSpecialistInteraction: { taskId: interaction.taskId, kind: "handoff" } },
   });
   expect(updated?.runs[0]?.autoSpecialistInteraction).toEqual(interaction);
+  const read = applyOrchestrationV2ProjectionEvent(updated, {
+    id: EventId.make("later-observation"),
+    type: "run.auto-interaction-recorded",
+    threadId,
+    occurredAt: now,
+    payload: { runId, interaction: { taskId: interaction.taskId, kind: "status" } },
+  });
+  expect(read?.runs[0]?.autoSpecialistInteraction?.runtimeDecision).toEqual(
+    interaction.runtimeDecision,
+  );
 });
 
 it("keeps the recovery disposition when a stale lifecycle snapshot arrives", () => {

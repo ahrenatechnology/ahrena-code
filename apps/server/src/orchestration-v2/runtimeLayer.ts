@@ -50,6 +50,7 @@ import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
 import * as ProviderSwitchService from "./ProviderSwitchService.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
+import * as AutoCoordinationService from "./AutoCoordinationService.ts";
 import * as ProviderTurnStartService from "./ProviderTurnStartService.ts";
 import { layerThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
@@ -400,6 +401,16 @@ const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
       layerProviderTurnStartServiceProvided,
       layerRuntimeRequestServiceProvided,
       layerThreadTitleRegenerationProvided,
+      AutoCoordinationService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            layerThreadManagementProvided,
+            ProjectionStore.layer,
+            ProjectStore.layer,
+            ProviderInstallationGate.layer,
+          ),
+        ),
+      ),
       layerThreadManagementProvided,
       layerProjectProviderRecoveryProvided,
       ProjectionStore.layer,

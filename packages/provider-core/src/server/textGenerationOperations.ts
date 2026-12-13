@@ -2,7 +2,12 @@ import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@t3tools/contracts";
+import {
+  AutoCoordinationProposal,
+  type ChatAttachment,
+  type ModelSelection,
+  TextGenerationError,
+} from "@t3tools/contracts";
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 
@@ -234,6 +239,15 @@ export function fromRunner(
   });
 
   return {
+    generateAutoCoordination: (input) =>
+      run({
+        operation: "generateAutoCoordination",
+        cwd: input.cwd,
+        prompt: input.prompt,
+        outputSchema: AutoCoordinationProposal,
+        modelSelection: input.modelSelection,
+        responseTimeout: "60 seconds",
+      }),
     generateCommitMessage,
     generatePrContent,
     generateBranchName,

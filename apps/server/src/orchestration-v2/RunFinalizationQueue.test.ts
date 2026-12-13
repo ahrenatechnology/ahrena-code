@@ -25,6 +25,7 @@ import * as CheckpointCapture from "./CheckpointCaptureService.ts";
 import * as CheckpointRollback from "./CheckpointRollbackService.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as ProjectProviderRecoveryService from "./ProjectProviderRecoveryService.ts";
+import * as AutoCoordinationService from "./AutoCoordinationService.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -101,6 +102,9 @@ const makeWorker = (
     Layer.provide(Layer.mock(ProjectProviderRecoveryService.ProjectProviderRecoveryService)({})),
     Layer.provide(
       Layer.mergeAll(
+        Layer.succeed(AutoCoordinationService.AutoCoordinationService, {
+          prepare: () => Effect.void,
+        }),
         finalization,
         Layer.mock(ProviderSessions.ProviderSessionManagerV2)({}),
         Layer.mock(ProviderTurnControl.ProviderTurnControlServiceV2)({}),

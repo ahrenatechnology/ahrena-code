@@ -32,6 +32,7 @@ import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProjectProviderRecoveryService from "./ProjectProviderRecoveryService.ts";
+import * as AutoCoordinationService from "./AutoCoordinationService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { continueRestartedRun } from "./RestartContinuation.ts";
 
@@ -108,6 +109,7 @@ export const layerExecutor: Layer.Layer<
   | ProjectionMaintenance.ProjectionMaintenanceV2
   | ServerSettings.ServerSettingsService
   | ProjectProviderRecoveryService.ProjectProviderRecoveryService
+  | AutoCoordinationService.AutoCoordinationService
 > = Layer.effect(
   OrchestrationEffectExecutorV2,
   Effect.gen(function* () {
@@ -125,12 +127,14 @@ export const layerExecutor: Layer.Layer<
     const projectionMaintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
     const settings = yield* ServerSettings.ServerSettingsService;
     const providerRecovery = yield* ProjectProviderRecoveryService.ProjectProviderRecoveryService;
+    const autoCoordination = yield* AutoCoordinationService.AutoCoordinationService;
     const startRun = (
       effect: EffectOutbox.OrchestrationEffectV2,
       runId: RunId,
       willRetry: boolean,
     ) =>
-      providerTurnStart.start({ threadId: effect.threadId, runId, willRetry }).pipe(
+      autoCoordination.prepare(effect.threadId, runId).pipe(
+        Effect.andThen(providerTurnStart.start({ threadId: effect.threadId, runId, willRetry })),
         Effect.catchCauseIf(
           (cause) => !willRetry && !Cause.hasInterruptsOnly(cause),
           (cause) =>

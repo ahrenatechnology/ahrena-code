@@ -1,4 +1,5 @@
 import type {
+  AutoCoordinationProposal,
   BranchNamingOptions,
   ChatAttachment,
   ModelSelection,
@@ -122,6 +123,12 @@ export interface TranscriptionPostProcessingResult {
 }
 
 export interface ProviderTextGeneration {
+  readonly generateAutoCoordination?: (input: {
+    cwd: string;
+    prompt: string;
+    modelSelection: ModelSelection;
+  }) => Effect.Effect<AutoCoordinationProposal, TextGenerationError>;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

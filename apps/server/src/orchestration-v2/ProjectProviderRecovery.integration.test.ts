@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  DEFAULT_FRAMEWORK_AGENT,
   EnvironmentId,
   EventId,
   MessageId,
@@ -120,6 +121,7 @@ function refusingAdapter(
 
 const projectProviderRecoveryPipelineScenarios = [
   "budget",
+  "auto_receipt",
   "process_loss",
   "stop",
   "accepted",
@@ -162,6 +164,8 @@ it.effect.each(projectProviderRecoveryPipelineScenarios)(
     }));
     const serverSettings = ServerSettings.layerTest({
       projectProviderRecoveryEnabled: true,
+      frameworkAgentCatalogEnabled: true,
+      frameworkAutoEnabled: true,
       providerInstances: Object.fromEntries(ids.map((id) => [id, { driver, enabled: true }])),
       projectProviderPolicies: {
         [projectId]: {
@@ -181,6 +185,7 @@ it.effect.each(projectProviderRecoveryPipelineScenarios)(
       ProviderAdapterRegistry.layerFromAdapters(adapters),
       {
         runEffectWorker: false,
+        configureMcp: scenario === "auto_receipt",
         serverSettings: serverSettings.pipe(Layer.orDie),
         projectProviderRecovery: { environmentId, workspaceRoot: "/fixture" },
         providerInstances: {
@@ -199,6 +204,7 @@ it.effect.each(projectProviderRecoveryPipelineScenarios)(
         threadId,
         projectId,
         title: "Recovery fixture",
+        ...(scenario === "auto_receipt" ? { agentSelection: DEFAULT_FRAMEWORK_AGENT } : {}),
         modelSelection: selection(ids[0]!),
         runtimeMode: "approval-required",
         interactionMode: "default",
@@ -220,6 +226,40 @@ it.effect.each(projectProviderRecoveryPipelineScenarios)(
           ? { type: "defer_start", workspaceStrategy: { type: "root" } }
           : { type: "start_immediately" },
       });
+      if (scenario === "auto_receipt") {
+        const before = yield* orchestrator.getThreadProjection(threadId);
+        const source = before.runs[0]!;
+        yield* orchestrator.dispatch({
+          type: "auto.request.resolve",
+          commandId: CommandId.make("auto-before-refusal"),
+          threadId,
+          runId: source.id,
+          attemptId: source.activeAttemptId!,
+          childThreadId: null,
+          proposal: {
+            action: "consult",
+            taskId: null,
+            agentSelection: null,
+            handoff: "Administrative request only.",
+          },
+        });
+        yield* worker.drain();
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.deepEqual(
+          sent,
+          [ids[0]!],
+          JSON.stringify({
+            runs: after.runs,
+            errors: after.turnItems.filter((item) => item.type === "error"),
+          }),
+        );
+        assert.lengthOf(after.runs, 1);
+        assert.equal(after.runs[0]?.autoSpecialistInteraction?.runtimeDecision?.action, "consult");
+        assert.equal(after.runs[0]?.providerRecovery?.blockedReason, "unsupported_message");
+        yield* worker.drain();
+        assert.deepEqual(sent, [ids[0]!]);
+        return;
+      }
       if (scenario.startsWith("workspace_")) {
         const preparing = yield* orchestrator.getThreadProjection(threadId);
         const run = preparing.runs[0]!;

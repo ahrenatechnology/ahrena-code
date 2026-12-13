@@ -72,6 +72,7 @@ import * as EventSink from "./EventSink.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as ProjectProviderRecoveryService from "./ProjectProviderRecoveryService.ts";
+import * as AutoCoordinationService from "./AutoCoordinationService.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
@@ -1626,6 +1627,9 @@ function layerStartEffectWorker(
     Layer.provide(Layer.mock(ProjectProviderRecoveryService.ProjectProviderRecoveryService)({})),
     Layer.provide(
       Layer.mergeAll(
+        Layer.succeed(AutoCoordinationService.AutoCoordinationService, {
+          prepare: () => Effect.void,
+        }),
         harness.layer,
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
         Layer.mock(ProviderTurnControlService.ProviderTurnControlServiceV2)(control),

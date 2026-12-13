@@ -418,7 +418,17 @@ export function applyOrchestrationV2ProjectionEvent(
         ...base,
         runs: base.runs.map((run) =>
           run.id === event.payload.runId
-            ? { ...run, autoSpecialistInteraction: event.payload.interaction }
+            ? {
+                ...run,
+                autoSpecialistInteraction: {
+                  ...event.payload.interaction,
+                  ...(run.autoSpecialistInteraction?.runtimeDecision === undefined
+                    ? {}
+                    : {
+                        runtimeDecision: run.autoSpecialistInteraction.runtimeDecision,
+                      }),
+                },
+              }
             : run,
         ),
       };
