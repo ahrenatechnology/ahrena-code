@@ -1,0 +1,36 @@
+name: Windows desktop packaging
+on:
+  pull_request:
+    paths:
+      - .github/workflows/desktop-windows-validation.yml
+      - .github/workflows/ahrena-release.yml
+      - scripts/build-desktop-artifact.ts
+      - scripts/prepare-server-compile-cache.cjs
+      - scripts/lib/server-compile-cache.ts
+      - scripts/lib/brand-assets.ts
+      - ahrena/brand/generated/app-icon-windows.ico
+permissions:
+  contents: read
+concurrency:
+  group: windows-packaging-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2025
+          - arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci-deps
+      - name: Build and validate unsigned Windows payload
+        shell: bash
+        run: node scripts/build-desktop-artifact.ts --platform win --target nsis --arch "${{ matrix.arch }}" --build-version 0.0.0 --output-dir windows-validation --verbose
