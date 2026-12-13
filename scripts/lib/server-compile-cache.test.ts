@@ -114,50 +114,56 @@ it.each([
   }
 });
 
-it("seeds relocated cache entries without allowing writes into shipped resources", () => {
-  const root = NodeFS.realpathSync(
-    NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-prepared-test-")),
-  );
-  try {
-    const prepared = NodePath.join(root, "resources", "server-compile-cache");
-    const active = NodePath.join(root, "user", "different-uid-tag");
-    NodeFS.mkdirSync(prepared, { recursive: true });
-    NodeFS.mkdirSync(active, { recursive: true });
-    NodeFS.writeFileSync(NodePath.join(prepared, "12345678"), "prepared bytes");
-    const manifest = {
-      format: 1,
-      runtime: "matching",
-      entries: [{ module: "app.asar/apps/server/dist/chunk.mjs", file: "12345678" }],
-    };
-    NodeFS.writeFileSync(NodePath.join(prepared, "manifest.json"), JSON.stringify(manifest));
-    expect(seedPreparedCache(prepared, active, "wrong-engine")).toBe(false);
-    expect(seedPreparedCache(prepared, active, "matching")).toBe(true);
-    const key = cacheKey(active, NodePath.join(root, "resources", manifest.entries[0]!.module));
-    expect(NodeFS.readFileSync(NodePath.join(active, key), "utf8")).toBe("prepared bytes");
-    // Node persists by replacing the directory entry, never by overwriting the linked inode.
-    NodeFS.rmSync(NodePath.join(active, key));
-    NodeFS.writeFileSync(NodePath.join(active, key), "runtime replacement");
-    expect(NodeFS.readFileSync(NodePath.join(prepared, "12345678"), "utf8")).toBe("prepared bytes");
-    expect(seedPreparedCache(prepared, active, "matching")).toBe(true);
-    expect(NodeFS.readFileSync(NodePath.join(active, key), "utf8")).toBe("runtime replacement");
-    const missing = { module: "app.asar/apps/server/dist/missing.mjs", file: "87654321" };
-    for (const entries of [
-      [...manifest.entries, missing],
-      [missing, ...manifest.entries],
-    ]) {
-      NodeFS.writeFileSync(
-        NodePath.join(prepared, "manifest.json"),
-        JSON.stringify({ ...manifest, entries }),
+it.each(["server-compile-cache", "server-compile-cache.asar"])(
+  "seeds relocated %s entries without overwriting runtime or shipped bytes",
+  (cacheName) => {
+    const root = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-prepared-test-")),
+    );
+    try {
+      const prepared = NodePath.join(root, "resources", cacheName);
+      const active = NodePath.join(root, "user", "different-uid-tag");
+      NodeFS.mkdirSync(prepared, { recursive: true });
+      NodeFS.mkdirSync(active, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(prepared, "12345678"), "prepared bytes");
+      const manifest = {
+        format: 1,
+        runtime: "matching",
+        entries: [{ module: "app.asar/apps/server/dist/chunk.mjs", file: "12345678" }],
+      };
+      NodeFS.writeFileSync(NodePath.join(prepared, "manifest.json"), JSON.stringify(manifest));
+      expect(seedPreparedCache(prepared, active, "wrong-engine")).toBe(false);
+      expect(seedPreparedCache(prepared, active, "matching")).toBe(true);
+      const key = cacheKey(active, NodePath.join(root, "resources", manifest.entries[0]!.module));
+      expect(NodeFS.readFileSync(NodePath.join(active, key), "utf8")).toBe("prepared bytes");
+      // Node persists by replacing the directory entry, never by overwriting the linked inode.
+      NodeFS.rmSync(NodePath.join(active, key));
+      NodeFS.writeFileSync(NodePath.join(active, key), "runtime replacement");
+      expect(NodeFS.readFileSync(NodePath.join(prepared, "12345678"), "utf8")).toBe(
+        "prepared bytes",
       );
+      expect(seedPreparedCache(prepared, active, "matching")).toBe(true);
+      expect(NodeFS.readFileSync(NodePath.join(active, key), "utf8")).toBe("runtime replacement");
+      const missing = { module: "app.asar/apps/server/dist/missing.mjs", file: "87654321" };
+      for (const entries of [
+        [...manifest.entries, missing],
+        [missing, ...manifest.entries],
+      ]) {
+        NodeFS.writeFileSync(
+          NodePath.join(prepared, "manifest.json"),
+          JSON.stringify({ ...manifest, entries }),
+        );
+        expect(seedPreparedCache(prepared, active, "matching")).toBe(false);
+      }
+      NodeFS.writeFileSync(NodePath.join(prepared, "manifest.json"), "corrupt");
       expect(seedPreparedCache(prepared, active, "matching")).toBe(false);
+      expect(seedPreparedCache(NodePath.join(root, "missing"), active, "matching")).toBe(false);
+      expect(NodeFS.readdirSync(active).some((name) => name.startsWith(".seed-"))).toBe(false);
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
     }
-    NodeFS.writeFileSync(NodePath.join(prepared, "manifest.json"), "corrupt");
-    expect(seedPreparedCache(prepared, active, "matching")).toBe(false);
-    expect(seedPreparedCache(NodePath.join(root, "missing"), active, "matching")).toBe(false);
-  } finally {
-    NodeFS.rmSync(root, { recursive: true, force: true });
-  }
-});
+  },
+);
 
 it.each(["app"])(
   "generates %s.asar cache with the consumer engine and falls back after damage",
