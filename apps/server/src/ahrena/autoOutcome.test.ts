@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { OrchestrationV2TurnItem, NodeId, MessageId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 
-import { isAutoSpecialistAction } from "./autoOutcome.ts";
+import { isAutoSpecialistAction, autoInteractionAllowsCompletion } from "./autoOutcome.ts";
 
 const decodeItem = Schema.decodeUnknownSync(OrchestrationV2TurnItem);
 
@@ -47,3 +47,22 @@ describe("Auto coordination tool aliases", () => {
     expect(isAutoSpecialistAction(item("tool_call", {}))).toBe(true);
   });
 });
+
+it.each(["consult", "continue", "delegate", "blocked"] as const)(
+  "preserves the durable %s decision after a status observation",
+  (action) => {
+    const interaction = {
+      taskId: NodeId.make("task"),
+      kind: "status" as const,
+      runtimeDecision: {
+        requestId: MessageId.make("request"),
+        action,
+        context: "Accepted by runtime",
+      },
+    };
+    expect(autoInteractionAllowsCompletion(interaction)).toBe(true);
+    expect(autoInteractionAllowsCompletion(interaction, false)).toBe(
+      action === "delegate" || action === "continue",
+    );
+  },
+);

@@ -1,0 +1,156 @@
+import {
+  AHRENA_AUTO_ID,
+  CommandId,
+  type OrchestrationV2Run,
+  type RunId,
+  type ThreadId,
+  TextGenerationError,
+} from "@t3tools/contracts";
+import { autoInteractionAllowsCompletion } from "../ahrena/autoOutcome.ts";
+import { autoCoordinationPrompt } from "../ahrena/autoCoordination.ts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { ProviderTurnStartError } from "./ProviderTurnStartService.ts";
+import * as Option from "effect/Option";
+import * as ProjectStore from "./ProjectStore.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ThreadManagement from "./ThreadManagementService.ts";
+import { makeProjectProviderAccess } from "./ProjectProviderAccess.ts";
+
+export class AutoCoordinationService extends Context.Service<
+  AutoCoordinationService,
+  {
+    readonly prepare: (
+      threadId: ThreadId,
+      runId: RunId,
+    ) => Effect.Effect<void, ProviderTurnStartError>;
+  }
+>()("ahrena-code/orchestration-v2/AutoCoordinationService") {}
+
+export const layer = Layer.effect(
+  AutoCoordinationService,
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const installation = yield* ProviderInstallationGate.ProviderInstallationGate;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const projects = yield* ProjectStore.ProjectStoreV2;
+    const allows = yield* makeProjectProviderAccess;
+    return AutoCoordinationService.of({
+      prepare: Effect.fn("AutoCoordinationService.prepare")(function* (threadId, runId) {
+        let startingRun: OrchestrationV2Run | undefined;
+        return yield* Effect.gen(function* () {
+          const thread = yield* projections.getThread(threadId);
+          if (thread.agentSelection?.id !== AHRENA_AUTO_ID) return;
+          const run = yield* projections.getRun(threadId, runId);
+          if (!run || run.status !== "starting") return;
+          startingRun = run;
+          const records = yield* projections.getThreadRecords(threadId, ["messages", "subagents"], {
+            messageIds: [run.userMessageId],
+          });
+          const message = records.messages.find((item) => item.id === run.userMessageId);
+          if (
+            !message ||
+            message.delegatedCompletion !== undefined ||
+            message.text.trimStart().startsWith("/")
+          )
+            return;
+          if (run.autoSpecialistInteraction?.runtimeDecision?.requestId === run.userMessageId)
+            return;
+          if (run.activeAttemptId === null) return;
+          const configuration = yield* settings.getSettings;
+          if (!(yield* allows(configuration, records.thread.projectId, run.providerInstanceId)))
+            return yield* new TextGenerationError({
+              operation: "generateAutoCoordination",
+              detail: "The selected provider is not allowed for this project.",
+            });
+          const tasks = records.subagents.filter(
+            (task) => task.origin === "app_owned" && task.childThreadId !== null,
+          );
+          let sourceRunId = run.restartContinuationOfRunId;
+          let accepted: OrchestrationV2Run["autoSpecialistInteraction"];
+          const visited = new Set<RunId>();
+          while (sourceRunId !== undefined && !visited.has(sourceRunId)) {
+            visited.add(sourceRunId);
+            const previous = yield* projections.getRun(threadId, sourceRunId);
+            if (!previous || previous.autoSpecialistInteraction?.workPending) break;
+            const interaction = previous.autoSpecialistInteraction;
+            if (interaction && autoInteractionAllowsCompletion(interaction, false)) {
+              accepted = interaction;
+              break;
+            }
+            sourceRunId = previous.restartContinuationOfRunId;
+          }
+          const project = yield* projects.get(records.thread.projectId);
+          if (Option.isNone(project))
+            return yield* new TextGenerationError({
+              operation: "generateAutoCoordination",
+              detail: "The project no longer exists.",
+            });
+          const proposal =
+            accepted && autoInteractionAllowsCompletion(accepted, false)
+              ? {
+                  action: "consult" as const,
+                  taskId: accepted.taskId,
+                  agentSelection: null,
+                  handoff:
+                    "Reconcile previously accepted work after restart; do not send the request twice.",
+                }
+              : yield* installation.execute(
+                  run.providerInstanceId,
+                  Effect.gen(function* () {
+                    const currentSettings = yield* settings.getSettings;
+                    const instance = yield* registry.getInstance(run.providerInstanceId);
+                    const generate = instance?.textGeneration.generateAutoCoordination;
+                    if (
+                      !instance?.enabled ||
+                      !generate ||
+                      !(yield* allows(
+                        currentSettings,
+                        records.thread.projectId,
+                        run.providerInstanceId,
+                      ))
+                    )
+                      return yield* new TextGenerationError({
+                        operation: "generateAutoCoordination",
+                        detail:
+                          "The selected provider cannot propose an Auto decision under the current project policy.",
+                      });
+                    return yield* generate({
+                      cwd: records.thread.worktreePath ?? project.value.workspaceRoot,
+                      modelSelection: run.modelSelection,
+                      prompt: autoCoordinationPrompt(message, tasks),
+                    });
+                  }),
+                );
+          const selected = tasks.find((task) => task.id === proposal.taskId);
+          yield* threads.dispatch({
+            type: "auto.request.resolve",
+            commandId: CommandId.make(`auto-route:${run.id}`),
+            threadId,
+            runId,
+            attemptId: run.activeAttemptId,
+            childThreadId:
+              proposal.action === "continue" ? (selected?.childThreadId ?? null) : null,
+            proposal,
+          });
+        }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ProviderTurnStartError({
+                runId,
+                cause,
+                ...(startingRun?.activeAttemptId ? { attemptId: startingRun.activeAttemptId } : {}),
+                ...(startingRun?.rootNodeId ? { rootNodeId: startingRun.rootNodeId } : {}),
+              }),
+          ),
+        );
+      }),
+    });
+  }),
+);

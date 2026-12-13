@@ -1291,7 +1291,17 @@ export function applyToProjection(
         ...base,
         runs: base.runs.map((run) =>
           run.id === event.payload.runId
-            ? { ...run, autoSpecialistInteraction: event.payload.interaction }
+            ? {
+                ...run,
+                autoSpecialistInteraction: {
+                  ...event.payload.interaction,
+                  ...(run.autoSpecialistInteraction?.runtimeDecision === undefined
+                    ? {}
+                    : {
+                        runtimeDecision: run.autoSpecialistInteraction.runtimeDecision,
+                      }),
+                },
+              }
             : run,
         ),
       };
@@ -3067,7 +3077,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             case "run.auto-interaction-recorded": {
               const interaction = yield* encodeAutoInteraction(event.payload.interaction);
               yield* sql`UPDATE orchestration_v2_projection_runs
-                SET payload_json = json_set(payload_json, '$.autoSpecialistInteraction', json(${interaction}))
+                SET payload_json = json_set(payload_json, '$.autoSpecialistInteraction',
+                  CASE WHEN json_type(payload_json, '$.autoSpecialistInteraction.runtimeDecision') IS NOT NULL
+                  THEN json_set(json(${interaction}), '$.runtimeDecision', payload_json -> '$.autoSpecialistInteraction.runtimeDecision')
+                  ELSE json(${interaction}) END)
                 WHERE run_id = ${event.payload.runId} AND thread_id = ${event.threadId}`;
               break;
             }

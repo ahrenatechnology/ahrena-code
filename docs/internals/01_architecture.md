@@ -46,6 +46,19 @@ The event log retains only a bounded replay window, so projections cannot be reb
 from the log. Retained events must remain decodable across upgrades: schema changes affect stored
 history at startup, not just live RPC traffic.
 
+## Auto coordination authority
+
+Auto routing proposals are untrusted model output. The runtime validates and commits a decision
+before starting the coordinator response, using the same transaction as the specialist message and
+outbox effect. The receipt belongs to a user request, not the provider session: reconnects and
+restarts must consult accepted work instead of sending it again. A status answer is a coordination
+outcome, not proof that new specialist work was accepted.
+
+Later model tools cannot override that receipt by sending more work in the same request. Explicit
+handoff continuations remain separate requests. Stop and current project permissions are checked at
+acceptance, after the proposal returns. Unavailable evidence is a read failure, never evidence that
+no work was accepted. Keep these distinctions when changing the completion guard or recovery.
+
 ## Turn completion and checkpoints
 
 A provider turn ending and follow-up work settling (checkpoints, diffs, PR sync) are separate

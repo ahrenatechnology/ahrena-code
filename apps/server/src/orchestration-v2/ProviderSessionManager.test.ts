@@ -711,6 +711,7 @@ function layerTest(input: {
   readonly idleTimeoutMs?: number;
   readonly maxIdlePinMs?: number;
   readonly failEventStream?: boolean;
+  readonly autoEvidenceReadFailure?: Ref.Ref<boolean>;
   readonly normalizeThreadLoadModelSelection?: (selection: ModelSelection) => ModelSelection;
   readonly capabilities?: OrchestrationV2ProviderCapabilities;
   readonly extensionStatuses?: OrchestrationV2ProviderSession["extensionStatuses"];
@@ -832,6 +833,32 @@ function layerTest(input: {
     input.pauseResolve === undefined
       ? layerTestMcpRegistry
       : layerPausingMcpRegistry(input.pauseResolve);
+  const autoEvidenceReadFailure = input.autoEvidenceReadFailure;
+  const layerManagerStores =
+    autoEvidenceReadFailure === undefined
+      ? layerTestStores
+      : Layer.merge(
+          layerTestStores,
+          Layer.effect(
+            ProjectionStore.ProjectionStoreV2,
+            Effect.gen(function* () {
+              const store = yield* ProjectionStore.ProjectionStoreV2;
+              return {
+                ...store,
+                getThreadRecords: (...args: Parameters<typeof store.getThreadRecords>) =>
+                  Ref.get(autoEvidenceReadFailure).pipe(
+                    Effect.flatMap((fail) =>
+                      fail
+                        ? Effect.fail(
+                            new ProjectionStore.ProjectionStoreReadError({ threadId: args[0] }),
+                          )
+                        : store.getThreadRecords(...args),
+                    ),
+                  ),
+              };
+            }),
+          ).pipe(Layer.provide(layerTestStores)),
+        );
   const layerProviderEventIngestorTest = ProviderEventIngestor.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -870,7 +897,7 @@ function layerTest(input: {
           IdAllocator.layer,
           layerProviderEventIngestorTest,
           layerConfiguredMcpRegistry,
-          layerTestStores,
+          layerManagerStores,
           input.installationGateLayer ?? ProviderInstallationGate.layer,
           ThreadCommandExecutor.layer,
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
@@ -5532,6 +5559,12 @@ it.effect(
 
 it.effect.each([
   { name: "no handoff", accepted: false },
+  {
+    name: "coordination evidence unavailable",
+    accepted: false,
+    readFailure: true,
+    historical: true,
+  },
   { name: "current handoff", accepted: true },
   { name: "historical handoff", accepted: false, historical: true },
   { name: "accepted followup", accepted: true, interaction: "followup" },
@@ -5618,6 +5651,7 @@ it.effect.each([
     const restart = "restart" in scenario;
     const historical = "historical" in scenario || interaction !== undefined;
     const state = yield* Ref.make(emptyState);
+    const autoEvidenceReadFailure = yield* Ref.make(false);
     yield* Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -5814,6 +5848,7 @@ it.effect.each([
         messageId,
         ...(restart ? { restartContinuationOfRunId: sourceRunId } : {}),
       });
+      if ("readFailure" in scenario) yield* Ref.set(autoEvidenceReadFailure, true);
       const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
       assert.isDefined(queue);
       yield* Queue.offer(queue!, {
@@ -5834,8 +5869,13 @@ it.effect.each([
       if (Option.isSome(result)) {
         assert.equal(result.value.status, accepted ? "completed" : "failed");
         if (result.value.status === "failed")
-          assert.equal(result.value.failure.code, "ahrena_specialist_required");
+          assert.equal(
+            result.value.failure.code,
+            "readFailure" in scenario
+              ? "ahrena_coordination_unavailable"
+              : "ahrena_specialist_required",
+          );
       }
-    }).pipe(Effect.provide(layerTest({ state })));
+    }).pipe(Effect.provide(layerTest({ state, autoEvidenceReadFailure })));
   }),
 );

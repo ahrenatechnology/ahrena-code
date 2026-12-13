@@ -6,6 +6,7 @@ Write or run an eval when a change affects what a model sees or does: agent inst
 
 | Eval                                      | Measures                                                                                             |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [auto-coordination](auto-coordination/)   | Whether the runtime receives the right consult, continue or delegate proposal.                       |
 | [mcp-tool-use](mcp-tool-use/)             | Whether agents use T3's MCP tools correctly, including device routing and recovery, in fake threads. |
 | [thread-titles](thread-titles/)           | Whether generated thread titles name the right subject.                                              |
 | [pr-content](pr-content/)                 | Whether PR generation describes the diff when project instructions try to redirect it.               |

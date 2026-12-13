@@ -928,7 +928,22 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 });
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
+export const AutoCoordinationProposal = Schema.Struct({
+  action: Schema.Literals(["consult", "continue", "delegate"]),
+  taskId: Schema.NullOr(NodeId),
+  agentSelection: Schema.NullOr(FrameworkSpecialistSelection),
+  handoff: TrimmedNonEmptyString,
+});
+export type AutoCoordinationProposal = typeof AutoCoordinationProposal.Type;
+
+const AutoRuntimeDecision = Schema.Struct({
+  requestId: MessageId,
+  action: Schema.Literals(["consult", "continue", "delegate", "blocked"]),
+  context: Schema.String,
+});
+
 const AutoSpecialistInteraction = Schema.Struct({
+  runtimeDecision: Schema.optional(AutoRuntimeDecision),
   taskId: NodeId,
   kind: Schema.Literals(["handoff", "followup", "status", "result"]),
   workPending: Schema.optional(Schema.Literal(true)),
@@ -4263,6 +4278,15 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("auto.request.resolve"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    attemptId: RunAttemptId,
+    childThreadId: Schema.NullOr(ThreadId),
+    proposal: AutoCoordinationProposal,
+  }),
   Schema.Struct({
     type: Schema.Literal("auto.specialist.observe"),
     commandId: CommandId,
