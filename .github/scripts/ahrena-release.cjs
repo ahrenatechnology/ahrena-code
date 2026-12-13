@@ -69,7 +69,7 @@ async function recordArtifacts(directory, platform, arch, env = process.env) {
         throw new Error("Updater artifact must be a local filename.");
       const bytes = fs.readFileSync(path.join(directory, entry.url));
       return {
-        url: entry.url,
+        ...entry,
         size: bytes.length,
         sha512: crypto.createHash("sha512").update(bytes).digest("base64"),
       };

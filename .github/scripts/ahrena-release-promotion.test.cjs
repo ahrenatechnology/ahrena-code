@@ -27,7 +27,12 @@ async function fixture() {
         platform === "mac" ? ["zip", "dmg"] : [platform === "win" ? "exe" : "AppImage"];
       const names = suffixes.map((suffix) => `app-${platform}-${arch}.${suffix}`);
       for (const name of names) fs.writeFileSync(path.join(dir, name), name);
-      const rows = names.map((name) => `  - url: ${name}\n    sha512: old\n    size: 1`).join("\n");
+      const rows = names
+        .map(
+          (name) =>
+            `  - url: ${name}\n    sha512: old\n    size: 1${platform === "linux" ? `\n    blockMapSize: ${arch === "x64" ? 268880 : 261203}` : ""}`,
+        )
+        .join("\n");
       fs.writeFileSync(
         path.join(dir, "latest.yml"),
         `version: 0.2.0\nfiles:\n${rows}\npath: ${names[0]}\nsha512: old\nreleaseDate: '2026-12-13T00:00:00Z'\n`,
@@ -61,7 +66,14 @@ test("assembles all architectures and merged updater feeds from the exact run", 
     const win = fs.readFileSync(path.join(f.output, "latest.yml"), "utf8");
     assert.match(win, /app-win-arm64.exe/);
     assert.match(win, /app-win-x64.exe/);
-    assert.ok(fs.existsSync(path.join(f.output, "latest-linux-arm64.yml")));
+    for (const [name, size] of [
+      ["latest-linux.yml", 268880],
+      ["latest-linux-arm64.yml", 261203],
+    ]) {
+      const linux = fs.readFileSync(path.join(f.output, name), "utf8");
+      assert.match(linux, new RegExp(`blockMapSize: ${size}`));
+      assert.ok(!linux.includes("sha512: old"));
+    }
     for (const line of fs
       .readFileSync(path.join(f.output, "SHA256SUMS"), "utf8")
       .trim()

@@ -84,6 +84,16 @@ jobs:
           printf '%s' "$MACOS_PROVISIONING_PROFILE" | base64 -D > "$profile_path"
           echo "T3CODE_MACOS_PROVISIONING_PROFILE=$profile_path" >> "$GITHUB_ENV"
           echo "T3CODE_APPLE_TEAM_ID=$APPLE_TEAM_ID" >> "$GITHUB_ENV"
+      - name: Select Xcode for Apple Speech
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+          xcodebuild -version
+          sdk_version="$(xcrun --sdk macosx --show-sdk-version)"
+          echo "macOS SDK: $sdk_version"
+          [[ "$(xcodebuild -version | head -1)" == "Xcode 26.3" ]]
+          [[ "${sdk_version%%.*}" -ge 26 ]]
       - name: Install Apple Developer ID intermediate
         run: |
           curl --fail --silent --show-error https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
