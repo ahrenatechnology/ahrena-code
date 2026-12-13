@@ -8,7 +8,12 @@ import * as Console from "effect/Console";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { AutoCoordinationProposal, NodeId, TextGenerationError } from "@t3tools/contracts";
+import {
+  AutoCoordinationProposal,
+  FRAMEWORK_AGENTS,
+  NodeId,
+  TextGenerationError,
+} from "@t3tools/contracts";
 import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGenerationUtils";
 import { autoCoordinationPrompt } from "../../apps/server/src/ahrena/autoCoordination.ts";
 
@@ -60,6 +65,22 @@ const cases = [
     text: "Add a regression test for the timeout and prepare the fix for review.",
     tasks: [task],
     action: "continue",
+  },
+  {
+    id: "approved-design-next-phase",
+    agentType: "coordinator",
+    text: "Aprovado.",
+    tasks: [
+      {
+        ...task,
+        title: "Daedalus: design the sidebar filter",
+        prompt:
+          "Design the sidebar filter before implementation. Return the approved wireframe to the coordinator; implementation is outside this design task.",
+        result:
+          "Wireframe ready at docs/mock-filter.html. Waiting for the user to approve. No implementation has started.",
+      },
+    ],
+    action: "delegate",
   },
   {
     id: "unrelated-work",
@@ -145,6 +166,9 @@ const program = Effect.gen(function* () {
       );
       const passed =
         decision.action === test.action &&
+        (!("agentType" in test) ||
+          FRAMEWORK_AGENTS.find((agent) => agent.id === decision.agentSelection?.id)?.type.id ===
+            test.agentType) &&
         (test.action === "delegate"
           ? decision.agentSelection !== null
           : decision.taskId === (test.tasks.length === 0 ? null : task.id));
