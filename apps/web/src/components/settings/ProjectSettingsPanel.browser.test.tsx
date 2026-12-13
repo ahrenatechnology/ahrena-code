@@ -118,6 +118,11 @@ vi.mock(import("../ui/toast"), async (original) => {
   return { ...actual, toastManager: { ...actual.toastManager, add: state.toast } };
 });
 // These sections have separate data sources and their own tests.
+// Account policy scope and permissions are exercised in ProjectProviderWireframe.browser.test.
+vi.mock(import("./ProjectProviderWireframe"), async (original) => ({
+  ...(await original()),
+  ProjectProviderWireframe: (() => <div data-testid="project-accounts" />) as never,
+}));
 vi.mock(import("./ProjectDefaultsSettings"), async (original) => ({
   ...(await original()),
   ProjectDefaultsSettings: (() => null) as never,

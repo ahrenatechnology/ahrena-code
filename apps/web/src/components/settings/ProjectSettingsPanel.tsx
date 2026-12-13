@@ -1,3 +1,4 @@
+import { ProjectProviderWireframe } from "./ProjectProviderWireframe";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
 import { m as resolveMessage } from "../../i18n/messages";
@@ -689,6 +690,7 @@ function ProjectDetail({
             </>
           ) : null}
         </SettingsSection>
+        <ProjectProviderWireframe />
         <ProjectDefaultsSettings category="project" />
         <ProjectActionsSettings />
         <ProjectRepositoriesSettings members={group.memberProjects} />

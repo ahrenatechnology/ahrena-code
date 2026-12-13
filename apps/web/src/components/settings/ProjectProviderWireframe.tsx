@@ -282,9 +282,6 @@ export function ProjectProviderWireframe() {
       ) : (
         <>
           <p className="px-4 pb-3 text-sm">{gt`Each destination is shown separately. Accounts and priorities may differ across environments; no changes are copied between them.`}</p>
-          {[...new Set(members.map((member) => member.environmentId))].map((environmentId) => (
-            <EnvironmentGate key={environmentId} environmentId={environmentId} />
-          ))}
           <div className="space-y-4">
             {members.map((member) => (
               <ProjectAccounts key={`${member.environmentId}:${member.id}`} member={member} />
@@ -292,6 +289,18 @@ export function ProjectProviderWireframe() {
           </div>
         </>
       )}
+    </SettingsSection>
+  );
+}
+
+export function ProjectProviderLabsGate() {
+  const gt = useGT();
+  const { scope } = useSettingsScope();
+  return (
+    <SettingsSection title={gt`Project accounts`}>
+      {scope.environmentIds.map((environmentId) => (
+        <EnvironmentGate key={environmentId} environmentId={environmentId} />
+      ))}
     </SettingsSection>
   );
 }

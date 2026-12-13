@@ -90,7 +90,7 @@ vi.mock(import("./settingsLayout"), () => ({
   ),
 }));
 
-import { ProjectProviderWireframe } from "./ProjectProviderWireframe";
+import { ProjectProviderWireframe, ProjectProviderLabsGate } from "./ProjectProviderWireframe";
 
 function setup() {
   mocks.run.mockReset();
@@ -209,7 +209,12 @@ it.each(["settings:write", "orchestration:operate"] as const)(
       ...mocks.scope,
       environments: [environments[0], { ...environments[1], connection: { phase: "offline" } }],
     };
-    await using screen = await render(<ProjectProviderWireframe />);
+    await using screen = await render(
+      <>
+        <ProjectProviderWireframe />
+        <ProjectProviderLabsGate />
+      </>,
+    );
     await expect
       .element(
         page.getByRole("switch", { name: "Allow Local account for Local checkout", exact: true }),
@@ -323,4 +328,26 @@ it("requires separate project consent for recovery and portable history", async 
     [],
   );
   expect(historyPlan.serverWrites).toHaveLength(1);
+});
+
+it("keeps only the environment gate in Labs and account controls in Projects", async () => {
+  setup();
+  await using screen = await render(<ProjectProviderLabsGate />);
+  await expect
+    .element(page.getByRole("switch", { name: "Project account policies on laptop", exact: true }))
+    .toBeVisible();
+  await expect
+    .element(
+      page.getByRole("switch", { name: "Allow Local account for Local checkout", exact: true }),
+    )
+    .not.toBeInTheDocument();
+  await screen.rerender(<ProjectProviderWireframe />);
+  await expect
+    .element(
+      page.getByRole("switch", { name: "Allow Local account for Local checkout", exact: true }),
+    )
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("switch", { name: "Project account policies on laptop", exact: true }))
+    .not.toBeInTheDocument();
 });
