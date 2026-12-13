@@ -54,9 +54,10 @@ outbox effect. The receipt belongs to a user request, not the provider session: 
 restarts must consult accepted work instead of sending it again. A status answer is a coordination
 outcome, not proof that new specialist work was accepted.
 
-Later model tools cannot override that receipt by sending more work in the same request. Explicit
-handoff continuations remain separate requests. Stop and current project permissions are checked at
-acceptance, after the proposal returns. Unavailable evidence is a read failure, never evidence that
+The initial routing receipt prevents replaying initial routing; it does not close the conversation
+or prohibit subsequent specialist work. Later delegations and follow-ups retain that receipt and
+use their own command identities for idempotency. Stop and current project permissions are checked
+at acceptance, after the proposal returns. Unavailable evidence is a read failure, never evidence that
 no work was accepted. Keep these distinctions when changing the completion guard or recovery.
 
 ## Turn completion and checkpoints

@@ -11119,13 +11119,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: "This provider does not support canonical Ahrena roles.",
         });
       }
-      if (auto && parentRun.autoSpecialistInteraction?.runtimeDecision !== undefined)
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause:
-            "This Auto request already has a runtime coordination decision. Start a new request for another handoff.",
-        });
       if (auto) {
         const records = yield* projectionStore
           .getThreadRecords(command.parentThreadId, ["messages", "subagents"], {
@@ -11486,16 +11479,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           },
         );
         const owner = latestExecutedRun(parent.runs);
-        if (
-          parent.thread.agentSelection?.id === AHRENA_AUTO_ID &&
-          owner?.autoSpecialistInteraction?.runtimeDecision !== undefined
-        )
-          return yield* new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause:
-              "The runtime already coordinated this Auto request. No additional specialist message was accepted.",
-          });
+        if (parent.thread.agentSelection?.id === AHRENA_AUTO_ID) {
+          const controls = yield* projectionStore.getThreadRecords(child.id, [
+            "runs",
+            "runtimeRequests",
+          ]);
+          const latest = latestExecutedRun(controls.runs);
+          const requests = controls.runtimeRequests.filter(
+            (request) =>
+              request.status === "pending" ||
+              request.decision === "decline" ||
+              request.decision === "cancel",
+          );
+          if (latest && requests.length > 0) {
+            const nodes = yield* projectionStore.getThreadRecords(child.id, ["nodes"], {
+              nodeIds: requests.map((request) => request.nodeId),
+            });
+            if (nodes.nodes.some((node) => node.runId === latest.id))
+              return yield* new OrchestratorDispatchError({
+                commandId: command.commandId,
+                commandType: command.type,
+                cause:
+                  "The specialist requires permission or has a declined action. Resolve that request before sending more work.",
+              });
+          }
+        }
         if (
           parent.thread.agentSelection?.id === AHRENA_AUTO_ID &&
           parent.subagents.some(
