@@ -88,12 +88,45 @@ it("links without connecting, controls the selected profile, and receives tray s
   await expect.element(screen.getByText("Connected", { exact: true })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Disconnect", exact: true }));
   expect(control).toHaveBeenLastCalledWith({ profileName: "Atlas", action: "disconnect" });
+  let finishConnect: ((value: DesktopVpnState) => void) | undefined;
+  control.mockImplementationOnce(
+    () =>
+      new Promise<DesktopVpnState>((resolve) => {
+        finishConnect = resolve;
+        state = {
+          ...state,
+          operation: { profileName: "Atlas", action: "connect", phase: "running" },
+          profiles: [
+            { name: "Atlas", state: "connecting" },
+            { name: "Orbit", state: "disconnected" },
+          ],
+        };
+        listener?.(state);
+      }),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Connect", exact: true }));
+  await expect
+    .element(screen.getByRole("button", { name: "Disconnect", exact: true }))
+    .toBeEnabled();
+  control.mockImplementationOnce(async () => {
+    state = {
+      ...state,
+      operation: null,
+      profiles: state.profiles.map((profile) => ({ ...profile, state: "disconnected" })),
+    };
+    listener?.(state);
+    finishConnect?.(state);
+    return state;
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Disconnect", exact: true }));
+  expect(control).toHaveBeenLastCalledWith({ profileName: "Atlas", action: "disconnect" });
+  await expect.element(screen.getByRole("button", { name: "Connect", exact: true })).toBeEnabled();
   await userEvent.click(screen.getByRole("combobox", { name: "VPN for Existing workstation" }));
   await userEvent.click(page.getByRole("option", { name: "Orbit", exact: true }));
   expect(fixture.writes).toHaveBeenLastCalledWith({
     localVpnEnvironmentBindings: [{ environmentId: "vpn-test", profileName: "Orbit" }],
   });
-  expect(control).toHaveBeenCalledTimes(2);
+  expect(control).toHaveBeenCalledTimes(4);
   await act(async () =>
     listener?.({ ...state, profiles: [{ name: "Orbit", state: "connected" }] }),
   );

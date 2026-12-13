@@ -43,8 +43,8 @@ function LocalVpnContent() {
     };
   }, []);
 
-  const perform = (operation: () => Promise<DesktopVpnState | void>) => {
-    if (busy) return;
+  const perform = (operation: () => Promise<DesktopVpnState | void>, cancel = false) => {
+    if (busy && !cancel) return;
     setBusy(true);
     setFailed(false);
     void operation()
@@ -57,7 +57,13 @@ function LocalVpnContent() {
       .finally(() => setBusy(false));
   };
   const control = (action: DesktopVpnAction) => {
-    if (bridge?.controlVpn) perform(() => bridge.controlVpn!(action));
+    if (bridge?.controlVpn)
+      perform(
+        () => bridge.controlVpn!(action),
+        action.action === "disconnect" &&
+          state?.operation?.profileName === action.profileName &&
+          state.operation.action === "connect",
+      );
   };
   const status = state?.status ?? "unchecked";
   const running = busy || state?.operation?.phase === "running";
@@ -93,6 +99,7 @@ function LocalVpnContent() {
     if (!profile) return null;
     const pending = state?.operation?.profileName === name;
     const canDisconnect = profile.state !== "disconnected" || pending;
+    const canCancel = pending && state.operation?.action === "connect";
     return (
       <>
         <span className="text-xs text-muted-foreground">
@@ -101,7 +108,9 @@ function LocalVpnContent() {
         <Button
           variant="outline"
           size="sm"
-          disabled={running || !bridge?.controlVpn || (!canDisconnect && !!state?.operation)}
+          disabled={
+            (running && !canCancel) || !bridge?.controlVpn || (!canDisconnect && !!state?.operation)
+          }
           onClick={() =>
             control({ profileName: name, action: canDisconnect ? "disconnect" : "connect" })
           }

@@ -351,6 +351,33 @@ describe("VPN controls", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect("queues cancellation while connecting without overlapping native commands", () => {
+    const { layer, commands } = setup(simulatedClient({ remainConnecting: true }));
+    return Effect.gen(function* () {
+      const vpn = yield* DesktopVpn.DesktopVpn;
+      const connecting = yield* vpn
+        .control({ profileName: "Atlas", action: "connect" })
+        .pipe(Effect.forkChild);
+      yield* TestClock.adjust("1 second");
+      const queued = yield* vpn.control({ profileName: "Atlas", action: "disconnect" });
+      assert.equal(queued.operation?.action, "disconnect");
+      assert.equal(queued.operation?.phase, "running");
+      assert.lengthOf(dispatchedCommands(commands), 1);
+      assert.equal(
+        (yield* vpn.control({ profileName: "Orbit", action: "disconnect" })).problem,
+        "busy",
+      );
+      yield* TestClock.adjust("1 second");
+      const stopped = yield* Fiber.join(connecting);
+      assert.isNull(stopped.operation);
+      assert.equal(stopped.profiles[0]?.state, "disconnected");
+      assert.deepEqual(
+        dispatchedCommands(commands).map((command) => command.args.at(-2)),
+        ["connect", "disconnect"],
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect(
     "reports unconfirmed connection after bounded polling, rejects duplicates, and permits cancellation",
     () => {

@@ -102,7 +102,8 @@ const make = Effect.gen(function* () {
   const catalog = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
   const changes = yield* PubSub.sliding<void>(1);
   const mutex = yield* Semaphore.make(1);
-  let acting = false;
+  let activeRequest: DesktopVpnAction | null = null;
+  let cancellationRequested = false;
   const operations = new Map<string, NonNullable<DesktopVpnState["operation"]>>();
   let problem: DesktopVpnProblem | null = null;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -160,9 +161,11 @@ const make = Effect.gen(function* () {
     return {
       ...snapshot,
       operation:
-        [...operations.values()].find((pending) => pending.phase === "running") ??
-        operations.values().next().value ??
-        null,
+        cancellationRequested && activeRequest
+          ? { ...activeRequest, action: "disconnect", phase: "running" }
+          : ([...operations.values()].find((pending) => pending.phase === "running") ??
+            operations.values().next().value ??
+            null),
       problem,
       environments: document.targets.filter(
         (target) => !document.removedEnvironmentIds?.includes(target.environmentId),
@@ -228,9 +231,7 @@ const make = Effect.gen(function* () {
       return yield* getState;
     }),
   );
-  const control = Effect.fn("DesktopVpn.control")(function* (request: DesktopVpnAction) {
-    if (acting) return { ...(yield* getState), problem: "busy" as const };
-    acting = true;
+  const execute = Effect.fn("DesktopVpn.execute")(function* (request: DesktopVpnAction) {
     return yield* Effect.gen(function* () {
       problem = null;
       const blocked = yield* gate();
@@ -270,7 +271,8 @@ const make = Effect.gen(function* () {
         yield* emit;
         return yield* getState;
       }
-      if (!(yield* enabled)) return yield* getState;
+      if (!(yield* enabled) || (request.action === "connect" && cancellationRequested))
+        return yield* getState;
       const previous = operations.get(request.profileName);
       operations.set(request.profileName, { ...request, phase: "running" });
       yield* emit;
@@ -298,7 +300,7 @@ const make = Effect.gen(function* () {
       } else {
         yield* Effect.gen(function* () {
           for (let attempt = 0; attempt < 10; attempt++) {
-            if (!(yield* enabled)) break;
+            if (cancellationRequested || !(yield* enabled)) break;
             yield* refresh;
             if (!operations.has(request.profileName)) return;
             yield* Effect.sleep("1 second");
@@ -310,10 +312,33 @@ const make = Effect.gen(function* () {
       }
       yield* emit;
       return yield* getState;
+    });
+  });
+  const control = Effect.fn("DesktopVpn.control")(function* (request: DesktopVpnAction) {
+    if (activeRequest) {
+      if (
+        request.action === "disconnect" &&
+        activeRequest.action === "connect" &&
+        activeRequest.profileName === request.profileName
+      ) {
+        cancellationRequested = true;
+        yield* emit;
+        return yield* getState;
+      }
+      return { ...(yield* getState), problem: "busy" as const };
+    }
+    activeRequest = request;
+    return yield* Effect.gen(function* () {
+      const result = yield* execute(request);
+      if (!cancellationRequested) return result;
+      cancellationRequested = false;
+      activeRequest = { ...request, action: "disconnect" };
+      return yield* execute(activeRequest);
     }).pipe(
       Effect.ensuring(
         Effect.sync(() => {
-          acting = false;
+          activeRequest = null;
+          cancellationRequested = false;
         }),
       ),
     );
