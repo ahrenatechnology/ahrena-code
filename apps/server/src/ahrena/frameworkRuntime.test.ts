@@ -7,6 +7,7 @@ import {
   DEFAULT_FRAMEWORK_AGENT,
   ATHENA_FRAMEWORK_AGENT,
   FRAMEWORK_REVISION,
+  FRAMEWORK_AGENTS,
   FrameworkAgentSelection,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -16,6 +17,8 @@ import {
   splitFrameworkContext,
 } from "./frameworkRuntime.ts";
 import { FRAMEWORK_BUNDLE_SHA256 } from "./frameworkBundle.ts";
+
+const encodeSelection = Schema.encodeSync(FrameworkAgentSelection);
 
 describe("framework runtime binding", () => {
   it("installs a pinned snapshot once across concurrent turns without altering the compatibility path", async () => {
@@ -47,11 +50,43 @@ describe("framework runtime binding", () => {
       expect(await NodeFSP.readFile(NodePath.join(installed, "LICENSE"), "utf8")).toContain(
         "Apache License",
       );
+      const communication = (
+        await NodeFSP.readFile(
+          NodePath.join(installed, "foundation/rules/person-facing-text.md"),
+          "utf8",
+        )
+      ).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
+      for (const agent of FRAMEWORK_AGENTS) {
+        const body = (
+          await NodeFSP.readFile(NodePath.join(installed, agent.source), "utf8")
+        ).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
+        const instructions = await frameworkInstructions(
+          { id: agent.id, revision: FRAMEWORK_REVISION },
+          root,
+        );
+        const pluginRoot = NodePath.join(
+          installed,
+          NodePath.dirname(NodePath.dirname(agent.source)),
+        );
+        expect(instructions).toContain(body.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot));
+        expect(instructions).toContain(communication);
+        const exported = new URL(
+          `../../../web/public/agents/prompts/${FRAMEWORK_REVISION}/${NodePath.basename(agent.source, ".md")}.txt`,
+          import.meta.url,
+        );
+        expect(await NodeFSP.readFile(exported, "utf8")).toBe(body);
+      }
       const chunks = splitFrameworkContext(first!);
       expect(chunks.join("")).toBe(first);
       expect(chunks.every((chunk) => Buffer.byteLength(chunk) <= 3600)).toBe(true);
       const auto = await frameworkInstructions(DEFAULT_FRAMEWORK_AGENT, root);
       expect(auto).toContain("Ahrena Auto");
+      expect(auto).toContain(communication);
+      const autoExport = new URL(
+        `../../../web/public/agents/prompts/${FRAMEWORK_REVISION}/auto.txt`,
+        import.meta.url,
+      );
+      expect(await NodeFSP.readFile(autoExport, "utf8")).toContain(communication);
       expect(auto).toContain("delegate_task");
       expect(auto).toContain("handoff");
       expect(auto).toContain("at most eight");
@@ -71,6 +106,17 @@ describe("framework runtime binding", () => {
     const decode = Schema.decodeUnknownSync(FrameworkAgentSelection);
     const revision = "2cd767a91e23f6384ee072d19eed7ee246b77fcc";
     expect(decode({ ...ATHENA_FRAMEWORK_AGENT, revision })).toEqual(ATHENA_FRAMEWORK_AGENT);
+    for (const id of [DEFAULT_FRAMEWORK_AGENT.id, ...FRAMEWORK_AGENTS.map((agent) => agent.id)]) {
+      const migrated = decode({ id, revision: "b68b90f292a491f504ab79354c8d2924ff753ad4" });
+      expect(encodeSelection(migrated)).toEqual({
+        id,
+        revision: FRAMEWORK_REVISION,
+      });
+      expect(migrated).toEqual({
+        id,
+        revision: FRAMEWORK_REVISION,
+      });
+    }
     expect(decode({ id: "ahrena-engineering-delivery:hermes", revision })).toEqual(
       ATHENA_FRAMEWORK_AGENT,
     );
