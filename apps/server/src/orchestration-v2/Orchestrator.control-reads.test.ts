@@ -7,6 +7,7 @@ import {
   CommandId,
   MessageId,
   EventId,
+  EnvironmentId,
   NodeId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
@@ -4018,4 +4019,291 @@ it.effect("cancels an obsolete Auto recovery before draining its queued turn", (
       assert.isNull(saved.startedAt);
     }).pipe(Effect.provide(layer));
   }),
+);
+
+it.effect("recovery blocking is durable and cannot be redispatched by a duplicate command", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("recovery-blocked");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("recovery-create"),
+      threadId,
+      projectId: ProjectId.make("recovery-project"),
+      title: "Recover work",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("recovery-message"),
+      threadId,
+      messageId: MessageId.make("recovery-message"),
+      text: "Preserve this objective",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const before = yield* orchestrator.getThreadProjection(threadId);
+    const run = before.runs[0]!;
+    const now = yield* DateTime.now;
+    const recovery = {
+      environmentId: EnvironmentId.make("recovery-test"),
+      projectId: before.thread.projectId,
+      rootRunId: run.id,
+      policyRevision: 1,
+      maxSwitches: 2,
+      switchCount: 0,
+      visitedInstanceIds: [],
+      deadlineAtMs: DateTime.toEpochMillis(now) + 60_000,
+      status: "pending" as const,
+      failure: {
+        reason: "transient_failure" as const,
+        quotaBucket: null,
+        delivery: "not_sent" as const,
+      },
+    };
+    yield* store.apply({
+      id: EventId.make("recovery-reserved"),
+      type: "run.provider-recovery-updated",
+      threadId,
+      occurredAt: now,
+      payload: { runId: run.id, recovery },
+    });
+    const command = {
+      type: "provider-recovery.block" as const,
+      commandId: CommandId.make("recovery-block"),
+      threadId,
+      sourceRunId: run.id,
+      reason: "cancelled",
+    };
+    yield* orchestrator.dispatch(command);
+    yield* orchestrator.dispatch(command);
+    yield* orchestrator.dispatch({
+      type: "provider-recovery.dispatch",
+      commandId: CommandId.make("recovery-late"),
+      threadId,
+      sourceRunId: run.id,
+      modelSelection,
+      eligibilityCheckedAtMs: DateTime.toEpochMillis(now),
+      eligibilityExpiresAtMs: DateTime.toEpochMillis(now) + 30_000,
+      accountId: "synthetic-account",
+      quotaBucket: "synthetic",
+      transition: "fresh",
+    });
+    const after = yield* orchestrator.getThreadProjection(threadId);
+    assert.lengthOf(after.runs, 1);
+    assert.equal(after.runs[0]?.providerRecovery?.status, "blocked");
+    assert.equal(after.runs[0]?.providerRecovery?.blockedReason, "cancelled");
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([false, true])(
+  "Stop on a dispatched recovery source preserves unrelated work (%s)",
+  (unrelated) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("recovery-source-stop");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("source-stop-create"),
+        threadId,
+        projectId: ProjectId.make("recovery-project"),
+        title: "Recover work",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("source-stop-message"),
+        threadId,
+        messageId: MessageId.make("source-stop-message"),
+        text: "Original objective",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const before = yield* orchestrator.getThreadProjection(threadId);
+      const source = before.runs[0]!;
+      const now = yield* DateTime.now;
+      const successorId = RunId.make("recovery-reserved-successor");
+      const unrelatedId = RunId.make("later-unrelated-work");
+      const recovery = {
+        environmentId: EnvironmentId.make("test"),
+        projectId: before.thread.projectId,
+        rootRunId: source.id,
+        policyRevision: 1,
+        maxSwitches: 2,
+        switchCount: 0,
+        visitedInstanceIds: [],
+        deadlineAtMs: DateTime.toEpochMillis(now) + 60_000,
+        status: "dispatched" as const,
+        targetRunId: successorId,
+        failure: {
+          reason: "transient_failure" as const,
+          quotaBucket: null,
+          delivery: "not_sent" as const,
+        },
+      };
+      yield* store.apply({
+        id: EventId.make("source-stop-failed"),
+        type: "run.updated",
+        threadId,
+        occurredAt: now,
+        payload: { ...source, status: "failed", completedAt: now, providerRecovery: recovery },
+      });
+      yield* store.apply({
+        id: EventId.make("source-stop-reserved"),
+        type: "run.created",
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...source,
+          id: successorId,
+          ordinal: source.ordinal + 1,
+          status: "starting",
+          providerRecovery: {
+            ...recovery,
+            sourceRunId: source.id,
+            status: "running",
+            switchCount: 1,
+          },
+        },
+      });
+      if (unrelated)
+        yield* store.apply({
+          id: EventId.make("source-stop-unrelated"),
+          type: "run.created",
+          threadId,
+          occurredAt: now,
+          payload: { ...source, id: unrelatedId, ordinal: source.ordinal + 2, status: "running" },
+        });
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("source-stop"),
+        threadId,
+        runId: source.id,
+      });
+      yield* orchestrator.dispatch({
+        type: "run.interrupt",
+        commandId: CommandId.make("source-stop-again"),
+        threadId,
+        runId: source.id,
+      });
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(
+        after.runs.find((run) => run.id === source.id)?.providerRecovery?.status,
+        "blocked",
+      );
+      assert.equal(
+        after.runs.find((run) => run.id === successorId)?.providerRecovery?.status,
+        "blocked",
+      );
+      assert.isTrue(yield* store.hasRunInterruptRequest(threadId, source.id));
+      assert.isTrue(yield* store.hasRunInterruptRequest(threadId, successorId));
+      if (unrelated) {
+        assert.equal(after.runs.find((run) => run.id === unrelatedId)?.status, "running");
+        assert.isFalse(yield* store.hasRunInterruptRequest(threadId, unrelatedId));
+      }
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("blocks reserved recovery after the builder changes its agent", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("recovery-blocked");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("recovery-create"),
+      threadId,
+      projectId: ProjectId.make("recovery-project"),
+      title: "Recover work",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("recovery-message"),
+      threadId,
+      messageId: MessageId.make("recovery-message"),
+      text: "Preserve this objective",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const before = yield* orchestrator.getThreadProjection(threadId);
+    const run = before.runs[0]!;
+    const now = yield* DateTime.now;
+    const recovery = {
+      agentId: before.thread.agentSelection?.id ?? null,
+      environmentId: EnvironmentId.make("recovery-test"),
+      projectId: before.thread.projectId,
+      rootRunId: run.id,
+      policyRevision: 1,
+      maxSwitches: 2,
+      switchCount: 0,
+      visitedInstanceIds: [],
+      deadlineAtMs: DateTime.toEpochMillis(now) + 60_000,
+      status: "pending" as const,
+      failure: {
+        reason: "transient_failure" as const,
+        quotaBucket: null,
+        delivery: "not_sent" as const,
+      },
+    };
+    yield* store.apply({
+      id: EventId.make("recovery-reserved"),
+      type: "run.provider-recovery-updated",
+      threadId,
+      occurredAt: now,
+      payload: { runId: run.id, recovery },
+    });
+    yield* store.apply({
+      id: EventId.make("recovery-agent-change"),
+      type: "thread.metadata-updated",
+      threadId,
+      occurredAt: now,
+      payload: {
+        ...before.thread,
+        agentSelection: { ...ATHENA_FRAMEWORK_AGENT, id: "ahrena-engineering-delivery:themis" },
+      },
+    });
+    yield* orchestrator.dispatch({
+      type: "provider-recovery.dispatch",
+      commandId: CommandId.make("recovery-late"),
+      threadId,
+      sourceRunId: run.id,
+      modelSelection,
+      eligibilityCheckedAtMs: DateTime.toEpochMillis(now),
+      eligibilityExpiresAtMs: DateTime.toEpochMillis(now) + 30_000,
+      accountId: "synthetic-account",
+      quotaBucket: "synthetic",
+      transition: "fresh",
+    });
+    const after = yield* orchestrator.getThreadProjection(threadId);
+    assert.lengthOf(after.runs, 1);
+    assert.equal(after.runs[0]?.providerRecovery?.status, "blocked");
+    assert.equal(after.runs[0]?.providerRecovery?.blockedReason, "agent_changed");
+  }).pipe(Effect.provide(layerTest)),
 );

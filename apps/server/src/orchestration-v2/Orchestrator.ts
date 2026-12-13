@@ -752,6 +752,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.model-selection.set":
     case "provider-session.detach":
     case "message.dispatch":
+    case "provider-recovery.dispatch":
+    case "provider-recovery.block":
     case "auto.specialist.observe":
     case "notification.delivery.accept":
     case "prepared-run.release":
@@ -9740,6 +9742,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               completedAt: null,
               updatedAt: now,
               type: "command_execution",
+              workspacePreparation:
+                dispatchMode.workspaceStrategy?.type === "root" &&
+                projection.thread.worktreePath === null
+                  ? "local_pending"
+                  : "effects_possible",
               input: WORKSPACE_PREPARATION_INPUT,
             }
           : null;
@@ -14389,6 +14396,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: {
           ...state.preparationItem,
+          workspacePreparation: "effects_possible",
           title: command.phase === "worktree" ? "Preparing worktree" : "Starting setup script",
           updatedAt: now,
         },
@@ -14457,6 +14465,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: {
           ...state.preparationItem,
+          ...(state.preparationItem.workspacePreparation === "local_pending"
+            ? { workspacePreparation: "local_ready" as const }
+            : {}),
           status: "completed",
           title: "Workspace ready",
           output: "Workspace preparation completed.",
@@ -15720,7 +15731,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     command: RunInterruptCommand,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
-  ) {
+  ): Effect.fn.Return<
+    | {
+        readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
+        readonly reason: string;
+      }
+    | undefined,
+    OrchestratorV2Error
+  > {
     const { turnItems } = yield* loadProjectionForCommand(command, ["turnItems"], {
       turnItemTypes: [
         "command_execution",
@@ -15745,6 +15763,84 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const projection = { ...records, turnItems };
     const run = projection.runs.find((candidate) => candidate.id === command.runId);
+    if (
+      run?.status === "failed" &&
+      (run.providerRecovery?.status === "dispatched" ||
+        (run.providerRecovery?.status === "blocked" &&
+          run.providerRecovery.blockedReason === "cancelled" &&
+          run.providerRecovery.targetRunId !== undefined))
+    ) {
+      const now = yield* DateTime.now;
+      yield* markStoppedRun({ command, events, thread: projection.thread, run, now });
+      const { runs: allRuns } = yield* loadProjectionForCommand(command, ["runs"]);
+      const descendants = allRuns.filter(
+        (candidate) =>
+          candidate.ordinal > run.ordinal &&
+          candidate.providerRecovery?.rootRunId === run.providerRecovery?.rootRunId,
+      );
+      for (const candidate of [run, ...descendants]) {
+        if (candidate.providerRecovery === undefined) continue;
+        if (
+          candidate.id !== run.id &&
+          candidate.status !== "preparing" &&
+          candidate.status !== "starting" &&
+          candidate.status !== "queued"
+        )
+          continue;
+        yield* markStoppedRun({ command, events, thread: projection.thread, run: candidate, now });
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "run.provider-recovery-updated",
+          threadId: command.threadId,
+          runId: candidate.id,
+          occurredAt: now,
+          payload: {
+            runId: candidate.id,
+            recovery: {
+              ...candidate.providerRecovery,
+              status: "blocked",
+              blockedReason: "cancelled",
+            },
+          },
+        });
+      }
+      const active = descendants.findLast(
+        (candidate) => candidate.status === "running" || candidate.status === "waiting",
+      );
+      const unrelatedNewerWork = allRuns.some(
+        (candidate) =>
+          candidate.ordinal > run.ordinal &&
+          candidate.providerRecovery?.rootRunId !== run.providerRecovery?.rootRunId,
+      );
+      if (active !== undefined && !unrelatedNewerWork) {
+        return yield* dispatchRunInterrupt({ ...command, runId: active.id }, events, effects);
+      }
+      return;
+    }
+    if (run?.status === "failed" && run.providerRecovery?.status === "pending") {
+      const now = yield* DateTime.now;
+      yield* markStoppedRun({ command, events, thread: projection.thread, run, now });
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "run.provider-recovery-updated",
+        threadId: command.threadId,
+        runId: run.id,
+        occurredAt: now,
+        payload: {
+          runId: run.id,
+          recovery: { ...run.providerRecovery, status: "blocked", blockedReason: "cancelled" },
+        },
+      });
+      return {
+        effectTypes: ["provider-recovery.evaluate"] as const,
+        reason: `Run ${run.id} recovery was cancelled.`,
+      };
+    }
+
     const {
       nodes: [rootNode],
     } = yield* loadProjectionForCommand(command, ["nodes"], {
@@ -16073,7 +16169,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ]),
       ]);
       return {
-        effectTypes: ["provider-turn.start", "provider-turn.restart"],
+        effectTypes: ["provider-turn.start", "provider-turn.restart", "provider-recovery.evaluate"],
         reason: `Run ${run.id} was interrupted before its provider turn started.`,
       } satisfies {
         readonly effectTypes: ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
@@ -16435,7 +16531,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const target =
       projection.runs.findLast(
         (run) =>
-          run.status === "preparing" || run.status === "starting" || run.status === "running",
+          run.status === "preparing" ||
+          run.status === "starting" ||
+          run.status === "running" ||
+          (run.status === "failed" && run.providerRecovery?.status === "pending"),
       ) ??
       (derivePendingBackgroundWork({
         latestRun,
@@ -17980,6 +18079,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               "thread-title.generate",
               "provider-turn.start",
               "provider-turn.restart",
+              "provider-recovery.evaluate",
             ],
             reason: "Thread deleted.",
           },
@@ -18324,6 +18424,368 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.merge_back":
         yield* dispatchThreadMergeBack(command, events);
         break;
+      case "provider-recovery.block":
+      case "provider-recovery.dispatch": {
+        const projection = yield* projectionStore
+          .getThreadProjection(command.threadId)
+          .pipe(mapDispatchError(command));
+        const source = projection?.runs.find((run) => run.id === command.sourceRunId);
+        const recovery = source?.providerRecovery;
+        if (!projection || !source || recovery?.status !== "pending") break;
+        const now = yield* DateTime.now;
+        const nowMs = DateTime.toEpochMillis(now);
+        const record = (next: NonNullable<typeof recovery>) =>
+          emit(
+            events,
+            command,
+          )({
+            type: "run.provider-recovery-updated",
+            threadId: command.threadId,
+            runId: source.id,
+            occurredAt: now,
+            payload: { runId: source.id, recovery: next },
+          });
+        const block = Effect.fn("Orchestrator.blockProviderRecovery")(function* (reason: string) {
+          yield* record({
+            ...recovery,
+            status: "blocked",
+            blockedReason: reason,
+            ...(command.candidateRejections === undefined
+              ? {}
+              : { candidateRejections: command.candidateRejections }),
+          });
+          const noticeId = TurnItemId.make(`provider-recovery:${source.id}:notice`);
+          const existing = projection.turnItems.find((item) => item.id === noticeId);
+          yield* emit(
+            events,
+            command,
+          )({
+            type: "turn-item.updated",
+            threadId: command.threadId,
+            runId: source.id,
+            occurredAt: now,
+            payload: {
+              id: noticeId,
+              threadId: command.threadId,
+              runId: source.id,
+              nodeId: null,
+              providerThreadId: source.providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
+              type: "system_notice",
+              status: "completed",
+              title: "Provider recovery paused",
+              message: `${source.providerInstanceId}: ${reason.replaceAll("_", " ")}. No automatic retry was sent.`,
+              startedAt: existing?.startedAt ?? now,
+              completedAt: now,
+              updatedAt: now,
+            },
+          });
+        });
+        if (command.type === "provider-recovery.block") {
+          yield* block(command.reason);
+          break;
+        }
+        const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+        const policy = settings.projectProviderPolicies[projection.thread.projectId];
+        const original = projection.messages.find((message) => message.id === source.userMessageId);
+        const target = command.modelSelection;
+        const stopped = yield* stopReachedRun(command, command.threadId, source.id);
+        const rootStopped = yield* stopReachedRun(command, command.threadId, recovery.rootRunId);
+        const stale =
+          !modelSelectionsEqual(projection.thread.modelSelection, source.modelSelection) ||
+          projection.runs.some(
+            (run) => run.ordinal > source.ordinal || isActiveRun(run) || run.status === "queued",
+          );
+        const chainIds = new Set(
+          projection.runs
+            .filter(
+              (run) =>
+                run.id === source.id || run.providerRecovery?.rootRunId === recovery.rootRunId,
+            )
+            .map((run) => run.id),
+        );
+        const chainNodeIds = new Set(
+          projection.nodes
+            .filter((node) => node.runId !== null && chainIds.has(node.runId))
+            .map((node) => node.id),
+        );
+        const blockedRequest = projection.runtimeRequests.some(
+          (request) =>
+            request.status === "pending" ||
+            (chainNodeIds.has(request.nodeId) &&
+              (request.decision === "decline" || request.decision === "cancel")),
+        );
+        const chainAttemptIds = new Set(
+          projection.attempts
+            .filter((attempt) => chainIds.has(attempt.runId))
+            .map((attempt) => attempt.id),
+        );
+        // Only the server's completed, effect-free local preparation is compatible with
+        // recovery. A successful setup command or a matching label is not that proof.
+        const preparedLocalItemIds = new Set(
+          projection.runs
+            .filter((run) => chainIds.has(run.id))
+            .flatMap((run) => {
+              const node = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
+              const providerThread = projection.providerThreads.find(
+                (candidate) => candidate.id === run.providerThreadId,
+              );
+              if (!node?.checkpointScopeId || !providerThread) return [];
+              const expectedId = idAllocator.derive.turnItemFromProviderItem({
+                driver: providerThread.driver,
+                nativeItemId: `workspace-preparation:${run.id}`,
+              });
+              return projection.turnItems
+                .filter(
+                  (item) =>
+                    item.id === expectedId &&
+                    item.type === "command_execution" &&
+                    item.workspacePreparation === "local_ready" &&
+                    item.runId === run.id &&
+                    item.nodeId === run.rootNodeId &&
+                    item.providerThreadId === run.providerThreadId &&
+                    item.providerTurnId === null &&
+                    item.nativeItemRef === null &&
+                    item.status === "completed" &&
+                    item.completedAt !== null &&
+                    item.exitCode === 0,
+                )
+                .map((item) => item.id);
+            }),
+        );
+        const contradictoryDelivery =
+          projection.providerTurns.some(
+            (turn) =>
+              turn.runAttemptId !== null &&
+              chainAttemptIds.has(turn.runAttemptId) &&
+              isDeliveredProviderTurn(turn),
+          ) ||
+          projection.turnItems.some(
+            (item) =>
+              item.runId !== null &&
+              chainIds.has(item.runId) &&
+              item.type !== "user_message" &&
+              item.type !== "error" &&
+              !preparedLocalItemIds.has(item.id) &&
+              !(
+                item.type === "system_notice" &&
+                item.id === `provider-recovery:${item.runId}:notice`
+              ),
+          );
+        let backgroundActive =
+          projection.providerTurns.some(
+            (turn) => turn.status === "pending" || turn.status === "running",
+          ) ||
+          projection.nodes.some((node) => isOrchestrationV2WorkActive(node.status)) ||
+          projection.subagents.some((task) => isOrchestrationV2WorkActive(task.status));
+        for (const session of projection.providerSessions) {
+          if (yield* sessionHasBackgroundWork(session, projection.providerThreads))
+            backgroundActive = true;
+        }
+        let reason: string | undefined;
+        if (recovery.agentId === undefined) reason = "agent_identity_unavailable";
+        else if (recovery.agentId !== (projection.thread.agentSelection?.id ?? null))
+          reason = "agent_changed";
+        else if (stopped || rootStopped || stale) reason = "cancelled_or_superseded";
+        else if (backgroundActive) reason = "background_work_active";
+        else if (blockedRequest) reason = "permission_or_decline";
+        else if (
+          source.status !== "failed" ||
+          recovery.failure.delivery !== "not_sent" ||
+          contradictoryDelivery
+        )
+          reason = "delivery_uncertain";
+        else if (
+          projection.thread.archivedAt !== null ||
+          projection.thread.deletedAt !== null ||
+          projection.thread.explicitHandoff?.status === "committed"
+        )
+          reason = "thread_inactive";
+        else if (settings.projectProviderRecoveryEnabled !== true || policy?.enabled !== true)
+          reason = "disabled";
+        else if (
+          policy.projectId !== recovery.projectId ||
+          policy.projectId !== projection.thread.projectId ||
+          policy.environmentId !== recovery.environmentId ||
+          policy.revision !== recovery.policyRevision
+        )
+          reason = "policy_changed";
+        else if (
+          recovery.switchCount >= Math.min(recovery.maxSwitches, policy.maxSwitches, 2) ||
+          nowMs >= recovery.deadlineAtMs ||
+          recovery.visitedInstanceIds.includes(target.instanceId) ||
+          target.instanceId === source.providerInstanceId
+        )
+          reason = "budget_exhausted";
+        else if (
+          !policy.targets.some((selection) => modelSelectionsEqual(selection, target)) ||
+          !policy.targets.some((selection) =>
+            modelSelectionsEqual(selection, source.modelSelection),
+          )
+        )
+          reason = "target_not_allowed";
+        else if (
+          settings.providerInstances[target.instanceId] === undefined ||
+          instanceDisabledForProject(settings, projection.thread.projectId, target.instanceId)
+        )
+          reason = "target_disabled";
+        else if (
+          !original ||
+          original.role !== "user" ||
+          original.notification !== undefined ||
+          original.workflowScript ||
+          original.idleCompaction !== undefined ||
+          original.delegatedCompletion !== undefined ||
+          source.autoSpecialistInteraction !== undefined ||
+          source.delegatedTaskId !== undefined
+        )
+          reason = "unsupported_message";
+        else if (
+          command.eligibilityCheckedAtMs > nowMs ||
+          command.eligibilityExpiresAtMs <= nowMs ||
+          nowMs - command.eligibilityCheckedAtMs > 30_000
+        )
+          reason = "eligibility_expired";
+        else if (
+          recovery.failure.reason !== "subscription_quota" &&
+          recovery.failure.reason !== "transient_failure"
+        )
+          reason = "unsupported_failure";
+        else if (!policy.triggers.includes(recovery.failure.reason)) reason = "trigger_disabled";
+        else if (
+          recovery.failure.reason === "subscription_quota" &&
+          (recovery.failure.quotaBucket === null ||
+            recovery.failure.quotaBucket === command.quotaBucket)
+        )
+          reason = "shared_quota";
+        const noHistory =
+          projection.runs.every(
+            (run) =>
+              run.id === source.id ||
+              (run.providerRecovery?.rootRunId === recovery.rootRunId &&
+                run.providerRecovery.failure.delivery === "not_sent"),
+          ) &&
+          projection.messages.every(
+            (message) =>
+              message.role === "user" && message.runId !== null && chainIds.has(message.runId),
+          ) &&
+          projection.thread.historyOrigin !== "v1_import";
+        if (reason === undefined && command.transition === "fresh" && !noHistory)
+          reason = "context_handoff_required";
+        if (
+          reason === undefined &&
+          command.transition === "create_with_handoff" &&
+          policy?.allowPortableHistory !== true
+        )
+          reason = "context_handoff_not_authorized";
+        if (reason === undefined && command.transition !== "fresh") {
+          const plan = yield* providerSwitchService
+            .plan({ projection, targetModelSelection: target })
+            .pipe(mapDispatchError(command));
+          if (plan.transition.type !== command.transition) reason = "context_handoff_required";
+        }
+        if (reason !== undefined || original === undefined) {
+          yield* block(reason ?? "message_missing");
+          break;
+        }
+        cancelUnsettledEffects = yield* dispatchMessage(
+          {
+            type: "message.dispatch",
+            commandId: command.commandId,
+            threadId: command.threadId,
+            messageId: MessageId.make(`provider-recovery:${source.id}`),
+            ...(command.transition === "fresh" ? { freshContext: true } : {}),
+            createdBy: original.createdBy,
+            creationSource: original.creationSource,
+            ...(original.scheduledTaskId === undefined
+              ? {}
+              : { scheduledTaskId: original.scheduledTaskId }),
+            text: original.text,
+            attachments: original.attachments,
+            ...(original.context === undefined ? {} : { context: original.context }),
+            ...(original.senderThreadId === undefined
+              ? {}
+              : { senderThreadId: original.senderThreadId }),
+            ...(original.linkedSender === undefined ? {} : { linkedSender: original.linkedSender }),
+            ...(source.outputSchema === undefined ? {} : { outputSchema: source.outputSchema }),
+            ...(source.sourcePlanRef === undefined ? {} : { sourcePlanRef: source.sourcePlanRef }),
+            modelSelection: target,
+            dispatchMode: { type: "start_immediately" },
+          },
+          events,
+          effects,
+        );
+        const successor = (yield* Ref.get(events)).findLast(
+          (event) => event.type === "run.created",
+        );
+        if (successor?.type !== "run.created")
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "Recovery dispatch did not create a run.",
+          });
+        const nextRecovery = {
+          ...recovery,
+          sourceRunId: source.id,
+          ...(command.candidateRejections === undefined
+            ? {}
+            : { candidateRejections: command.candidateRejections }),
+          targetEligibility: { accountId: command.accountId, quotaBucket: command.quotaBucket },
+          status: "running" as const,
+          switchCount: recovery.switchCount + 1,
+          visitedInstanceIds: [...recovery.visitedInstanceIds, source.providerInstanceId],
+        };
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "run.provider-recovery-updated",
+          threadId: command.threadId,
+          runId: successor.payload.id,
+          occurredAt: now,
+          payload: { runId: successor.payload.id, recovery: nextRecovery },
+        });
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          runId: successor.payload.id,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`provider-recovery:${successor.payload.id}:notice`),
+            threadId: command.threadId,
+            runId: successor.payload.id,
+            nodeId: null,
+            providerThreadId: successor.payload.providerThreadId,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: yield* nextTurnItemOrdinal({
+              ...projection,
+              turnItems: [
+                ...projection.turnItems,
+                ...(yield* Ref.get(events)).flatMap((event) =>
+                  event.type === "turn-item.updated" ? [event.payload] : [],
+                ),
+              ],
+            }),
+            type: "system_notice",
+            status: "completed",
+            title: "Provider recovery",
+            message: `Attempt ${nextRecovery.switchCount}/${nextRecovery.maxSwitches}: ${settings.providerInstances[source.providerInstanceId]?.displayName ?? source.providerInstanceId} → ${settings.providerInstances[target.instanceId]?.displayName ?? target.instanceId}. ${recovery.failure.reason}. The original request is preserved.`,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          },
+        });
+        yield* record({ ...recovery, status: "dispatched", targetRunId: successor.payload.id });
+        break;
+      }
       case "auto.specialist.observe": {
         const projection = yield* loadProjectionForCommand(command, ["runs", "subagents"], {
           runIds: [command.runId],
@@ -18628,6 +19090,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // A pending restart may already have a stop marker from another command.
           pendingRestartStop !== undefined ||
           isUnobservedAcknowledgement(command) ||
+          command.type === "provider-recovery.dispatch" ||
+          command.type === "provider-recovery.block" ||
           command.type === "thread.background-work.settle" ||
           // A stale visit changes no read state.
           command.type === "thread.visit" ||

@@ -42,6 +42,7 @@ import * as ProviderTurnStartService from "./ProviderTurnStartService.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import * as ProjectProviderRecoveryService from "./ProjectProviderRecoveryService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
 const threadId = ThreadId.make("thread:effect-worker-restart");
@@ -87,6 +88,9 @@ function restartEffect(
 
 function layerExecutorFor(input: {
   readonly events: Ref.Ref<ReadonlyArray<string>>;
+  readonly recovery?: Partial<
+    ProjectProviderRecoveryService.ProjectProviderRecoveryService["Service"]
+  >;
   readonly failFirstStart?: Ref.Ref<boolean>;
   readonly threads?: Partial<ThreadManagementService.ThreadManagementService["Service"]>;
   readonly continueAfterRestart?: boolean;
@@ -175,6 +179,9 @@ function layerExecutorFor(input: {
     Layer.provide(
       Layer.mergeAll(
         layerDependencies,
+        Layer.mock(ProjectProviderRecoveryService.ProjectProviderRecoveryService)(
+          input.recovery ?? {},
+        ),
         Layer.mock(ThreadManagementService.ThreadManagementService)(input.threads ?? {}),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
         Layer.mock(ProjectionMaintenance.ProjectionMaintenanceV2)({}),
@@ -671,4 +678,45 @@ it.effect.each([3, 4])(
         processLossCount > 3 ? ["recover-child"] : ["dispatch", "recover-child"],
       );
     }),
+);
+
+it.effect("blocks a recovery reservation only when executor retries are exhausted", () =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const events = yield* Ref.make<ReadonlyArray<string>>([]);
+    const layer = layerExecutorFor({
+      events,
+      recovery: {
+        evaluate: () =>
+          Effect.fail(
+            new ProjectProviderRecoveryService.ProjectProviderRecoveryError({
+              cause: "synthetic registry failure",
+            }),
+          ),
+      },
+      threads: {
+        dispatch: (command) =>
+          Ref.update(events, (all) => [
+            ...all,
+            command.type === "provider-recovery.block"
+              ? `${command.type}:${command.sourceRunId}:${command.reason}`
+              : command.type,
+          ]).pipe(Effect.as({ sequence: 1, storedEvents: [] })),
+      },
+    });
+    yield* Effect.gen(function* () {
+      const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
+      const effect = {
+        ...restartEffect(now, { type: "detach" }),
+        request: { type: "provider-recovery.evaluate" as const, sourceRunId: runId },
+      };
+      const retry = yield* Effect.exit(executor.execute(effect, { willRetry: true }));
+      assert.equal(retry._tag, "Failure");
+      assert.deepEqual(yield* Ref.get(events), []);
+      yield* executor.execute(effect, { willRetry: false });
+      assert.deepEqual(yield* Ref.get(events), [
+        `provider-recovery.block:${runId}:executor_failed`,
+      ]);
+    }).pipe(Effect.provide(layer));
+  }),
 );

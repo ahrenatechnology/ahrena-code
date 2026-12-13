@@ -31,6 +31,7 @@ import * as ProviderTurnStartService from "./ProviderTurnStartService.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import * as ProjectProviderRecoveryService from "./ProjectProviderRecoveryService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { continueRestartedRun } from "./RestartContinuation.ts";
 
@@ -106,6 +107,7 @@ export const layerExecutor: Layer.Layer<
   | ProjectionStore.ProjectionStoreV2
   | ProjectionMaintenance.ProjectionMaintenanceV2
   | ServerSettings.ServerSettingsService
+  | ProjectProviderRecoveryService.ProjectProviderRecoveryService
 > = Layer.effect(
   OrchestrationEffectExecutorV2,
   Effect.gen(function* () {
@@ -122,6 +124,7 @@ export const layerExecutor: Layer.Layer<
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const projectionMaintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
     const settings = yield* ServerSettings.ServerSettingsService;
+    const providerRecovery = yield* ProjectProviderRecoveryService.ProjectProviderRecoveryService;
     const startRun = (
       effect: EffectOutbox.OrchestrationEffectV2,
       runId: RunId,
@@ -273,6 +276,35 @@ export const layerExecutor: Layer.Layer<
                     }),
                 ),
               );
+          case "provider-recovery.evaluate": {
+            const sourceRunId = effect.request.sourceRunId;
+            return providerRecovery
+              .evaluate({ threadId: effect.threadId, sourceRunId: effect.request.sourceRunId })
+              .pipe(
+                Effect.catch((cause) =>
+                  Effect.gen(function* () {
+                    if (willRetry) return yield* cause;
+                    yield* threads.dispatch({
+                      type: "provider-recovery.block",
+                      commandId: CommandId.make(
+                        `command:provider-recovery:executor-failed:${effect.id}`,
+                      ),
+                      threadId: effect.threadId,
+                      sourceRunId,
+                      reason: "executor_failed",
+                    });
+                  }),
+                ),
+                Effect.mapError(
+                  (cause) =>
+                    new OrchestrationEffectExecutionError({
+                      effectId: effect.id,
+                      effectType: effect.request.type,
+                      cause,
+                    }),
+                ),
+              );
+          }
           case "provider-turn.start":
             return startRun(effect, effect.request.runId, willRetry).pipe(
               Effect.mapError(

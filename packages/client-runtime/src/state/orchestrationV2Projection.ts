@@ -379,7 +379,11 @@ export function applyOrchestrationV2ProjectionEvent(
         known?.autoSpecialistInteraction === undefined
           ? run
           : { ...run, autoSpecialistInteraction: known.autoSpecialistInteraction };
-      const next = { ...base, runs: upsertEntity(base.runs, recorded) };
+      const recovered =
+        known?.providerRecovery === undefined
+          ? recorded
+          : { ...recorded, providerRecovery: known.providerRecovery };
+      const next = { ...base, runs: upsertEntity(base.runs, recovered) };
       const visible = { ...next, visibleTurnItems: activeVisibleTurnItems(next) };
       const wasQueued = known?.status === "queued";
       return wasQueued && event.payload.status !== "queued"
@@ -398,6 +402,17 @@ export function applyOrchestrationV2ProjectionEvent(
             : run,
         ),
       };
+    case "run.provider-recovery-updated": {
+      const next = {
+        ...base,
+        runs: base.runs.map((run) =>
+          run.id === event.payload.runId
+            ? { ...run, providerRecovery: event.payload.recovery }
+            : run,
+        ),
+      };
+      return { ...next, visibleTurnItems: activeVisibleTurnItems(next) };
+    }
     case "run.auto-interaction-recorded":
       return {
         ...base,

@@ -211,9 +211,26 @@ describe("project provider recovery", () => {
     expect(
       decideProjectProviderRecovery({
         ...input,
+        policy: { ...input.policy!, allowPortableHistory: true },
         candidates: candidates.map((candidate) => ({ ...candidate, handoffAuthorized: true })),
       }),
     ).toMatchObject({ type: "switch", selection: ultra });
+  });
+
+  it("does not use portable history permission to recover context exhaustion", () => {
+    const input = fixture();
+    expect(
+      decideProjectProviderRecovery({
+        ...input,
+        reason: "context_limit",
+        policy: { ...input.policy!, allowPortableHistory: true },
+        candidates: input.candidates.map((candidate) => ({
+          ...candidate,
+          transition: { type: "create_with_handoff" as const },
+          handoffAuthorized: true,
+        })),
+      }),
+    ).toEqual({ type: "blocked", reason: "context_limit" });
   });
 
   it("does not use eligibility checked for another model", () => {

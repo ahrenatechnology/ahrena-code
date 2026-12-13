@@ -53,6 +53,7 @@ import {
   defaultProviderContinuationIdentity,
   type ProviderDriver,
   type ProviderInstance,
+  type ProviderRecoveryEligibility,
 } from "@t3tools/provider-core/server/driver";
 import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
 import { enrichProviderSnapshotWithVersionAdvisory } from "@t3tools/provider-core/server/maintenanceResolver";
@@ -71,6 +72,7 @@ import {
 import { makeClaudeAuth } from "../ClaudeAuth.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
+import { claudeRecoveryEligibility } from "../ClaudeRecoveryEligibility.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
@@ -95,6 +97,40 @@ export type ClaudeDriverEnv =
   | Path.Path
   | ProviderEventLoggers.ProviderEventLoggers
   | ServerConfig.ServerConfig;
+
+/** A fresh metadata preflight. The adapter must independently bind the same controls to its live Query before offer. */
+export function makeClaudeRecoveryEligibilityVerifier(input: {
+  readonly instanceId: ProviderInstance["instanceId"];
+  readonly enabled: boolean;
+  readonly usageAccess: Effect.Effect<boolean>;
+  readonly environment: NodeJS.ProcessEnv;
+  readonly probe: (cwd: string) => Effect.Effect<ClaudeCapabilitiesProbe, ProviderDriverError>;
+}): NonNullable<ProviderInstance["verifyRecoveryEligibility"]> {
+  return ({ selection, cwd }) =>
+    Effect.gen(function* () {
+      if (!input.enabled || selection.instanceId !== input.instanceId) {
+        return { status: "unavailable", reason: "claude_instance_unavailable" } as const;
+      }
+      if (!(yield* input.usageAccess)) {
+        return { status: "unconfirmed", reason: "claude_usage_access_required" } as const;
+      }
+      // Never reset the evidence clock after a slow metadata request.
+      const checkedAtMs = DateTime.toEpochMillis(yield* DateTime.now);
+      const probed = yield* input.probe(cwd).pipe(Effect.result);
+      if (probed._tag === "Failure") {
+        return { status: "unavailable", reason: "claude_recovery_probe_failed" } as const;
+      }
+      const capabilities = probed.success;
+      return claudeRecoveryEligibility({
+        selection,
+        account: capabilities,
+        usage: capabilities.usage,
+        settings: capabilities.recoverySettings,
+        environment: input.environment,
+        checkedAtMs,
+      }) satisfies ProviderRecoveryEligibility;
+    });
+}
 
 export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.Path> = {
   driverKind: DRIVER_KIND,
@@ -542,6 +578,27 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       accentColor,
       enabled,
       snapshot,
+      verifyRecoveryEligibility: makeClaudeRecoveryEligibilityVerifier({
+        instanceId,
+        enabled,
+        usageAccess,
+        environment: processEnv,
+        probe: (cwd) =>
+          probeClaudeCapabilities(effectiveConfig, processEnv, cwd, "recovery").pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.mapError(
+              (cause) =>
+                new ProviderDriverError({
+                  driver: DRIVER_KIND,
+                  instanceId,
+                  detail: "Claude recovery metadata probe failed.",
+                  cause,
+                }),
+            ),
+          ),
+      }),
       invalidateCaches: Cache.invalidateAll(capabilitiesProbeCache),
       workspaceRescans: Stream.fromQueue(workspaceRescans),
       // Unreadable settings report no limit; the thread's own notice covers a refused mode.

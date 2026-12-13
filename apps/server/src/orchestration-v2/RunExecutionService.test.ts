@@ -4,6 +4,8 @@ import {
   ChatAttachmentId,
   ChatFileAttachment,
   CommandId,
+  EnvironmentId,
+  ProjectId,
   MessageId,
   NodeId,
   type OrchestrationV2AppThread,
@@ -2704,6 +2706,184 @@ it.effect("records a provider's input rejection at turn start in the terminal er
   }),
 );
 
+it.effect.each([
+  {
+    name: "authorized initial refusal",
+    enabled: true,
+    refused: true,
+    previous: false,
+    reject: false,
+    expected: "pending",
+  },
+  {
+    name: "Labs disabled",
+    enabled: false,
+    refused: true,
+    previous: false,
+    reject: false,
+    expected: undefined,
+  },
+  {
+    name: "uncertain initial delivery",
+    enabled: true,
+    refused: false,
+    previous: false,
+    reject: false,
+    expected: undefined,
+  },
+  {
+    name: "next refusal keeps the chain budget",
+    enabled: true,
+    refused: true,
+    previous: true,
+    reject: false,
+    expected: "pending",
+  },
+  {
+    name: "uncertain successor blocks the chain",
+    enabled: true,
+    refused: false,
+    previous: true,
+    reject: false,
+    expected: "blocked",
+  },
+  {
+    name: "Stop wins the conditional write",
+    enabled: true,
+    refused: true,
+    previous: false,
+    reject: true,
+    expected: "pending",
+  },
+] as const)("persists recovery finalization: $name", (scenario) =>
+  Effect.gen(function* () {
+    const projectId = ProjectId.make("recovery-project");
+    const environmentId = EnvironmentId.make("recovery-environment");
+    const sourceId = ProviderInstanceId.make("codex");
+    const key = `recovery-finalization:${scenario.name}`;
+    const ids = backgroundScenarioIds(key);
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    const previous: NonNullable<OrchestrationV2Run["providerRecovery"]> = {
+      environmentId,
+      projectId,
+      rootRunId: RunId.make("original-recovery-run"),
+      policyRevision: 4,
+      maxSwitches: 2,
+      switchCount: 1,
+      visitedInstanceIds: [ProviderInstanceId.make("previous-account")],
+      deadlineAtMs: nowMs + 30_000,
+      status: "running",
+      failure: {
+        reason: "subscription_quota",
+        quotaBucket: "previous-quota",
+        delivery: "not_sent",
+      },
+    };
+    const writes = yield* Ref.make<
+      ReadonlyArray<Parameters<EventSink.EventSinkV2["Service"]["writeIfRunCurrent"]>[0]>
+    >([]);
+    const starts = yield* Ref.make(0);
+    const result = yield* captureRootRunTermination({
+      key,
+      projectId,
+      ...(scenario.previous ? { providerRecovery: previous } : {}),
+      settings: {
+        projectProviderRecoveryEnabled: scenario.enabled,
+        projectProviderPolicies: {
+          [projectId]: {
+            environmentId,
+            projectId,
+            revision: 8,
+            enabled: true,
+            targets: [{ instanceId: sourceId, model: "gpt-5.4" }],
+            triggers: ["transient_failure"],
+            maxSwitches: 1,
+            billingMode: "subscription_only",
+          },
+        },
+      },
+      shouldFinalizeRun: () => Effect.succeed(true),
+      events: () => Stream.never,
+      afterStart: (closed) => Deferred.succeed(closed, undefined),
+      beforeTerminalWrite: (batch) =>
+        Ref.update(writes, (all) => [...all, batch]).pipe(Effect.as(!scenario.reject)),
+      startTurn: (turnInput) =>
+        Ref.update(starts, (n) => n + 1).pipe(
+          Effect.andThen(
+            Effect.fail(
+              new ProviderAdapter.ProviderAdapterTurnStartError({
+                driver,
+                threadId: turnInput.threadId,
+                providerThreadId: turnInput.providerThread.id,
+                runId: turnInput.runId,
+                ...(scenario.refused ? { refusedBeforePrompt: true } : {}),
+                recoveryFailure: { reason: "transient_failure", quotaBucket: null },
+                cause: "synthetic structured admission failure",
+              }),
+            ),
+          ),
+        ),
+    });
+    assert.equal(yield* Ref.get(starts), 1, "finalization never replays the provider inline");
+    const batches = yield* Ref.get(writes);
+    assert.equal(batches.length, 1);
+    const batch = batches[0]!;
+    assert.equal(batch.activeAttemptId, ids.attemptId);
+    assert.equal(batch.expectedStatus, "running");
+    const recoveryEvent = batch.events.find(
+      (event) => event.type === "run.provider-recovery-updated",
+    );
+    const effects = batch.effects ?? [];
+    assert.deepEqual(
+      effects.map((effect) => effect.request.type),
+      scenario.expected === "pending" ? ["provider-recovery.evaluate"] : [],
+    );
+    if (scenario.expected === undefined) {
+      assert.isUndefined(recoveryEvent);
+    } else {
+      assert.isDefined(recoveryEvent);
+      const recovery = recoveryEvent.payload.recovery;
+      assert.equal(recovery.status, scenario.expected);
+      assert.equal(recovery.rootRunId, scenario.previous ? previous.rootRunId : ids.runId);
+      assert.equal(
+        recovery.deadlineAtMs,
+        scenario.previous ? previous.deadlineAtMs : nowMs + 120_000,
+      );
+      assert.equal(recovery.maxSwitches, scenario.previous ? previous.maxSwitches : 1);
+      assert.equal(recovery.switchCount, scenario.previous ? previous.switchCount : 0);
+      assert.equal(recovery.policyRevision, scenario.previous ? previous.policyRevision : 8);
+      assert.deepEqual(
+        recovery.visitedInstanceIds,
+        scenario.previous ? previous.visitedInstanceIds : [],
+      );
+      assert.equal(recovery.failure.delivery, scenario.refused ? "not_sent" : "uncertain");
+      if (scenario.expected === "blocked")
+        assert.equal(recovery.blockedReason, "delivery_uncertain");
+      if (scenario.expected === "pending") {
+        assert.deepEqual(effects[0]?.request, {
+          type: "provider-recovery.evaluate",
+          sourceRunId: ids.runId,
+        });
+        assert.equal(
+          effects[0]?.id,
+          `effect:provider-recovery.evaluate:${ids.runId}:${ids.attemptId}`,
+        );
+      }
+    }
+    if (scenario.reject) {
+      assert.deepEqual(result.finalEvents, []);
+      assert.deepEqual(result.committedEffects, []);
+    } else {
+      assert.isTrue(
+        result.finalEvents.some(
+          (event) => event.type === "run.updated" && event.payload.status === "failed",
+        ),
+      );
+      assert.deepEqual(result.committedEffects, effects);
+    }
+  }),
+);
+
 it.effect.each(["failure", "defect", "interrupt-failure", "ownership-lost"] as const)(
   "stops the live provider and background work before settling an ingestion %s",
   (failureMode) =>
@@ -3236,7 +3416,11 @@ it.effect.each(["completed", "failed"] as const)(
 );
 
 function captureRootRunTermination(input: {
+  readonly baseline?: Effect.Effect<void>;
   readonly key: string;
+  readonly projectId?: OrchestrationV2AppThread["projectId"];
+  readonly providerRecovery?: OrchestrationV2Run["providerRecovery"];
+  readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
   readonly shouldFinalizeRun: () => Effect.Effect<boolean, ProjectionStore.ProjectionStoreV2Error>;
   readonly rejectTerminalWrite?: boolean;
   readonly hasUnpairedRunInterruptRequest?: () => Effect.Effect<boolean, never>;
@@ -3389,7 +3573,7 @@ function captureRootRunTermination(input: {
                 Effect.andThen(input.ingestNormalized?.(request) ?? Effect.succeed([])),
               ),
           }),
-          ServerSettings.layerTest(),
+          ServerSettings.layerTest(input.settings),
           Layer.succeed(RunFinalizationService.RunFinalizationObserver, {
             refresh: () => Effect.void,
             refreshRepositories: () => Effect.void,
@@ -3407,7 +3591,10 @@ function captureRootRunTermination(input: {
       const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
       const start = runExecution.startRootRun({
         commandId: CommandId.make(`command:${input.key}`),
-        appThread: rootAppThread(ids.threadId),
+        appThread: {
+          ...rootAppThread(ids.threadId),
+          ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+        },
         providerSessionId: ProviderSessionId.make(`session:${input.key}`),
         session: {
           driver,
@@ -3452,6 +3639,9 @@ function captureRootRunTermination(input: {
           threadId: ids.threadId,
           ordinal: 1,
           providerInstanceId,
+          ...(input.providerRecovery === undefined
+            ? {}
+            : { providerRecovery: input.providerRecovery }),
         } as OrchestrationV2Run,
         rootNode: {
           id: ids.rootNodeId,
@@ -3473,6 +3663,7 @@ function captureRootRunTermination(input: {
         } as OrchestrationV2RunAttempt,
         attemptId: ids.attemptId,
         providerTurnOrdinal: 1,
+        ...(input.baseline === undefined ? {} : { baseline: input.baseline }),
         shouldFinalizeRun: input.shouldFinalizeRun,
         loadUnsettledWork,
         ...(input.loadRunInterruptReason === undefined
@@ -4505,3 +4696,42 @@ function streamedMessageEvent(input: {
     },
   } as ProviderAdapter.ProviderAdapterV2Event;
 }
+
+it.effect("blocks recovery metadata when preparation fails before the provider starts", () =>
+  Effect.gen(function* () {
+    const starts = yield* Ref.make(0);
+    const recovery: NonNullable<OrchestrationV2Run["providerRecovery"]> = {
+      environmentId: EnvironmentId.make("test"),
+      projectId: ProjectId.make("test"),
+      rootRunId: RunId.make("root-before-preparation"),
+      policyRevision: 1,
+      maxSwitches: 2,
+      switchCount: 1,
+      visitedInstanceIds: [ProviderInstanceId.make("first")],
+      deadlineAtMs: 120_000,
+      status: "running",
+      failure: { reason: "transient_failure", quotaBucket: null, delivery: "not_sent" },
+    };
+    const result = yield* captureRootRunTermination({
+      key: "recovery-preparation-failure",
+      providerRecovery: recovery,
+      baseline: Effect.die("synthetic preparation failure"),
+      shouldFinalizeRun: () => Effect.succeed(true),
+      startTurn: () => Ref.update(starts, (count) => count + 1),
+      afterStart: (closed) => Deferred.succeed(closed, undefined),
+    });
+    assert.equal(yield* Ref.get(starts), 0);
+    const recorded = result.finalEvents.find(
+      (event) => event.type === "run.provider-recovery-updated",
+    );
+    assert.isDefined(recorded);
+    assert.equal(recorded.payload.recovery.status, "blocked");
+    assert.equal(recorded.payload.recovery.rootRunId, recovery.rootRunId);
+    assert.equal(recorded.payload.recovery.switchCount, 1);
+    assert.isFalse(
+      result.committedEffects.some(
+        (effect) => effect.request.type === "provider-recovery.evaluate",
+      ),
+    );
+  }),
+);

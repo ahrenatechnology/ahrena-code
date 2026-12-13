@@ -24,6 +24,7 @@ import {
   selectScopedSettingsEnvironments,
 } from "./scopedSettings";
 import { resolveSettingsScope } from "./settingsScope";
+import { planProjectProviderSettings, planProjectProviderGate } from "./projectProviderSettings";
 
 function environment(
   id: string,
@@ -730,5 +731,77 @@ describe("model selection patches at project scope", () => {
       reviewGuideModelSelection: { instanceId: codex, model: "gpt-5.6-mini" },
       textGenerationModelSelection: { instanceId: claude, model: "claude-sonnet-4-6" },
     });
+  });
+});
+
+describe("project provider policy destinations", () => {
+  it("keeps equal project IDs on separate environments isolated and leaves Labs unchanged", () => {
+    const otherMember = { ...member, environmentId: laptop.environmentId };
+    const multi = { ...project, members: [member, otherMember] };
+    const plan = planProjectProviderSettings(multi, environments, otherMember, (current) => ({
+      ...current,
+      enabled: true,
+    }));
+    expect(plan.serverWrites).toHaveLength(1);
+    expect(plan.serverWrites[0]?.environmentId).toBe(laptop.environmentId);
+    expect(plan.serverWrites[0]?.patch.projectProviderRecoveryEnabled).toBeUndefined();
+    expect(plan.serverWrites[0]?.patch.projectProviderPolicies?.[member.id]?.environmentId).toBe(
+      laptop.environmentId,
+    );
+  });
+
+  it("preserves other checkout policies and their unavailable account references", () => {
+    const first = planProjectProviderSettings(project, environments, member, (current) => ({
+      ...current,
+      targets: [{ instanceId: ProviderInstanceId.make("removed-account"), model: "catalog-model" }],
+    }));
+    const saved = applyServerSettingsPatch(
+      server.serverConfig!.settings,
+      first.serverWrites[0]!.patch,
+    );
+    const another = {
+      ...member,
+      id: ProjectId.make("another-checkout"),
+      workspaceRoot: "/another",
+    };
+    const second = planProjectProviderSettings(
+      { ...project, members: [member, another] },
+      [environment(server.environmentId, { settings: saved })],
+      another,
+      (current) => ({ ...current, enabled: true }),
+    );
+    expect(Object.keys(second.serverWrites[0]!.patch.projectProviderPolicies!)).toEqual([
+      another.id,
+    ]);
+    const result = applyServerSettingsPatch(saved, second.serverWrites[0]!.patch);
+    expect(result.projectProviderPolicies[member.id]).toEqual(
+      saved.projectProviderPolicies[member.id],
+    );
+    const off = planProjectProviderGate(
+      [environment(server.environmentId, { settings: result })],
+      server.environmentId,
+      false,
+    );
+    const disabled = applyServerSettingsPatch(result, off.serverWrites[0]!.patch);
+    const on = planProjectProviderGate(
+      [environment(server.environmentId, { settings: disabled })],
+      server.environmentId,
+      true,
+    );
+    expect(
+      applyServerSettingsPatch(disabled, on.serverWrites[0]!.patch).projectProviderPolicies,
+    ).toEqual(result.projectProviderPolicies);
+  });
+
+  it("does not redirect a captured project when the scope changes or the environment disconnects", () => {
+    const wrongScope = { ...project, members: [laptopMember] };
+    expect(
+      planProjectProviderSettings(wrongScope, environments, member, (current) => current)
+        .serverWrites,
+    ).toEqual([]);
+    const disconnected = [environment(server.environmentId, { connected: false })];
+    const plan = planProjectProviderSettings(project, disconnected, member, (current) => current);
+    expect(plan.serverWrites).toEqual([]);
+    expect(plan.unavailableReason).not.toBeNull();
   });
 });

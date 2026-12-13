@@ -935,6 +935,42 @@ const AutoSpecialistInteraction = Schema.Struct({
   resolution: Schema.optional(Schema.Literals(["coordination", "blocked"])),
 });
 
+export const OrchestrationV2ProviderRecoveryRecord = Schema.Struct({
+  agentId: Schema.optional(Schema.NullOr(Schema.String)),
+  environmentId: EnvironmentId,
+  projectId: ProjectId,
+  maxSwitches: NonNegativeInt.check(Schema.isLessThanOrEqualTo(2)),
+  rootRunId: RunId,
+  policyRevision: NonNegativeInt,
+  switchCount: NonNegativeInt.check(Schema.isLessThanOrEqualTo(2)),
+  visitedInstanceIds: Schema.Array(ProviderInstanceId),
+  deadlineAtMs: Schema.Number,
+  status: Schema.Literals(["pending", "running", "blocked", "dispatched", "completed"]),
+  failure: Schema.Struct({
+    reason: Schema.Literals([
+      "subscription_quota",
+      "rate_limit",
+      "transient_failure",
+      "context_limit",
+      "authentication_required",
+      "unknown",
+    ]),
+    quotaBucket: Schema.NullOr(Schema.String),
+    delivery: Schema.Literals(["not_sent", "uncertain"]),
+  }),
+  sourceRunId: Schema.optional(RunId),
+  targetEligibility: Schema.optional(
+    Schema.Struct({ accountId: Schema.String, quotaBucket: Schema.String }),
+  ),
+  targetRunId: Schema.optional(RunId),
+  blockedReason: Schema.optional(Schema.String),
+  candidateRejections: Schema.optional(
+    Schema.Array(Schema.Struct({ instanceId: ProviderInstanceId, reason: Schema.String })),
+  ),
+});
+export type OrchestrationV2ProviderRecoveryRecord =
+  typeof OrchestrationV2ProviderRecoveryRecord.Type;
+
 export const OrchestrationV2Run = Schema.Struct({
   id: RunId,
   threadId: ThreadId,
@@ -943,6 +979,7 @@ export const OrchestrationV2Run = Schema.Struct({
   modelSelection: ModelSelection,
   providerThreadId: Schema.NullOr(ProviderThreadId),
   userMessageId: MessageId,
+  providerRecovery: Schema.optional(OrchestrationV2ProviderRecoveryRecord),
   autoSpecialistInteraction: Schema.optional(AutoSpecialistInteraction),
   rootNodeId: Schema.NullOr(NodeId),
   activeAttemptId: Schema.NullOr(RunAttemptId),
@@ -2192,6 +2229,10 @@ export const OrchestrationV2TurnItem = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
     type: Schema.Literal("command_execution"),
+    /** Server workspace preparation provenance. Missing historical evidence is not safe to replay. */
+    workspacePreparation: Schema.optional(
+      Schema.Literals(["local_pending", "effects_possible", "local_ready"]),
+    ),
     input: Schema.String,
     output: Schema.optional(Schema.String),
     /** Set on the wire when output was withheld; fetch it with getTurnItem. */
@@ -2460,6 +2501,11 @@ export const OrchestrationV2DomainEvent = Schema.Union([
     ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("run.background-work-cancelled"),
     payload: OrchestrationV2RunBackgroundWorkCancelled,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2EventBase.fields,
+    type: Schema.Literal("run.provider-recovery-updated"),
+    payload: Schema.Struct({ runId: RunId, recovery: OrchestrationV2ProviderRecoveryRecord }),
   }),
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
@@ -3262,6 +3308,10 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
     type: Schema.Literal("command_execution"),
+    /** Server workspace preparation provenance. Missing historical evidence is not safe to replay. */
+    workspacePreparation: Schema.optional(
+      Schema.Literals(["local_pending", "effects_possible", "local_ready"]),
+    ),
     input: Schema.String,
     output: Schema.optional(Schema.String),
     /** Set on the wire when output was withheld; fetch it with getTurnItem. */
@@ -3590,6 +3640,11 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
     ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("run.background-work-cancelled"),
     payload: OrchestrationV2RunBackgroundWorkCancelled,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2JsonEventBaseFields,
+    type: Schema.Literal("run.provider-recovery-updated"),
+    payload: Schema.Struct({ runId: RunId, recovery: OrchestrationV2ProviderRecoveryRecord }),
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
@@ -4263,6 +4318,27 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("provider-recovery.block"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    sourceRunId: RunId,
+    reason: Schema.String,
+    candidateRejections: OrchestrationV2ProviderRecoveryRecord.fields.candidateRejections,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("provider-recovery.dispatch"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    sourceRunId: RunId,
+    modelSelection: ModelSelection,
+    accountId: Schema.String,
+    eligibilityCheckedAtMs: Schema.Number,
+    eligibilityExpiresAtMs: Schema.Number,
+    quotaBucket: Schema.String,
+    transition: Schema.Literals(["restart_and_resume", "create_with_handoff", "fresh"]),
+    candidateRejections: OrchestrationV2ProviderRecoveryRecord.fields.candidateRejections,
+  }),
   Schema.Struct({
     type: Schema.Literal("auto.specialist.observe"),
     commandId: CommandId,
