@@ -77,6 +77,12 @@
     ["port"],
     "). Om en Ahrena Code-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna Ahrena Code igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
   ],
+  "5fc39e81d8249875": "Environments",
+  "e3c934558953f8ae": "Sharing & access",
+  "922d38aa0bf0f8b5": ["VPNs: ", ["count"], " connected at last check"],
+  "92fde10c349f38d6": "VPNs: check in Settings",
+  "e9beda9010e2f1a6": "Manage VPNs…",
+  "91dc061da90a8c6e": "Quit Ahrena Code",
   "90ccaf218f2b1927": "Konfigurera skärminspelning",
   "bec9cd92b8557fb9": "Konfigurera hjälpmedel",
   "b4083a48aa3b4572": "Konfigurera Full skivåtkomst",

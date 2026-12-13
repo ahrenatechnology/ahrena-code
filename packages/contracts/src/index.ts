@@ -88,3 +88,5 @@ export * from "./frameworkAgents.ts";
 export * from "./projectProviderPolicy.ts";
 
 export * from "./agentCatalog.ts";
+
+export * from "./desktopVpn.ts";

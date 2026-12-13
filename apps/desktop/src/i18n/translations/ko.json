@@ -75,6 +75,12 @@
     ["port"],
     "). 다른 머신의 Ahrena Code 앱이 SSH로 시작했다면 그 앱이 서버를 다시 시작합니다. 그 앱에서 해당 SSH 환경을 제거하거나 연결을 끊거나, 앱을 종료하세요. 그런 다음 서버를 중지하고 Ahrena Code Code를 다시 여세요. 별도의 T3CODE_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
   ],
+  "5fc39e81d8249875": "Environments",
+  "e3c934558953f8ae": "Sharing & access",
+  "922d38aa0bf0f8b5": ["VPNs: ", ["count"], " connected at last check"],
+  "92fde10c349f38d6": "VPNs: check in Settings",
+  "e9beda9010e2f1a6": "Manage VPNs…",
+  "91dc061da90a8c6e": "Quit Ahrena Code",
   "90ccaf218f2b1927": "화면 기록 설정",
   "bec9cd92b8557fb9": "손쉬운 사용 설정",
   "b4083a48aa3b4572": "전체 디스크 접근 권한 설정",

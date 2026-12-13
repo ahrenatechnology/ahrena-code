@@ -41,6 +41,7 @@ export function LabsSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt`Beta`}>
         <WorkspaceTabsRow />
+        <LocalVpnRow />
         <AhrenaLabsSettings />
         <ChatGroupsRow />
         <AgentFiltersRow />
@@ -539,6 +540,28 @@ function WorkspaceTabsRow() {
           aria-label={gt`Central workspace tabs`}
           onCheckedChange={(checked) => {
             void updateClientSettings({ centralWorkspaceTabsEnabled: checked });
+          }}
+        />
+      }
+    />
+  );
+}
+
+function LocalVpnRow() {
+  const gt = useGT();
+  const enabled = useClientSettings((settings) => settings.localVpnIntegrationEnabled);
+  if (!window.desktopBridge?.getVpnState) return null;
+  return (
+    <SettingsRow
+      title={gt`Local VPN integration`}
+      devicePreference
+      description={gt`Show the connections menu and check Tunnelblick on this computer. Turning this off leaves VPNs and profiles unchanged.`}
+      control={
+        <Switch
+          checked={enabled}
+          aria-label={gt`Local VPN integration`}
+          onCheckedChange={(checked) => {
+            void updateClientSettings({ localVpnIntegrationEnabled: checked });
           }}
         />
       }

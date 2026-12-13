@@ -1,3 +1,4 @@
+import * as DesktopConnectionsTray from "../../connections/DesktopConnectionsTray.ts";
 import { ClientSettingsSchema } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -29,5 +30,6 @@ export const setClientSettings = DesktopIpc.makeIpcMethod({
     yield* clientSettings.set(settings);
     yield* snapShot.configure(settings);
     yield* applyLanguage(settings.language);
+    yield* (yield* DesktopConnectionsTray.DesktopConnectionsTray).configure;
   }),
 });
