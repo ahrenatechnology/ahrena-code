@@ -147,7 +147,7 @@
     button.primary {
       width: 100%;
       padding: 14px;
-      background: #f47720;
+      background: #ff7a16;
       color: #201b17;
       border: 0;
       border-radius: 7px;
@@ -410,7 +410,7 @@
       margin: 12px 4px 0;
     }
     .architecture-choice button[aria-pressed="true"] {
-      border-color: #f47720;
+      border-color: #ff7a16;
       color: #f49a5c;
     }
     @media (max-width: 720px) {
@@ -451,7 +451,7 @@
     }
 
     :root {
-      background: #0e1016;
+      background: #17171b;
       color: #fdfdfd;
     }
     body {
@@ -462,25 +462,11 @@
       content: "";
       position: absolute;
       z-index: -1;
-      inset: 35px 0 auto;
-      height: 850px;
-      background:
-        radial-gradient(58% 84% at 8% 0%, rgba(244, 119, 32, 0.14), transparent 68%),
-        radial-gradient(42% 68% at 92% 12%, rgba(244, 119, 32, 0.06), transparent 70%);
-      pointer-events: none;
-    }
-    body:after {
-      content: "";
-      position: absolute;
-      z-index: -1;
-      inset: 35px 0 auto;
-      height: 850px;
-      background-image:
-        linear-gradient(to right, #28282f 1px, transparent 1px),
-        linear-gradient(to bottom, #28282f 1px, transparent 1px);
-      background-size: 72px 72px;
-      mask-image: radial-gradient(120% 100% at 0% 0%, #000 12%, transparent 72%);
-      opacity: 0.55;
+      inset: 0;
+      background-image: radial-gradient(circle, #35353f 1px, transparent 1px);
+      background-size: 24px 24px;
+      mask-image: linear-gradient(to right, transparent, #000 35%, #000);
+      opacity: 0.6;
       pointer-events: none;
     }
     header {
@@ -494,9 +480,18 @@
       background: #17171b;
       color: #a6a6aa;
     }
+    .eyebrow::before {
+      content: "";
+      display: inline-block;
+      width: 10px;
+      height: 9px;
+      margin-right: 10px;
+      background: #df285d;
+      clip-path: polygon(0 0, 100% 0, 50% 100%);
+    }
     .eyebrow {
       font-family: ui-monospace, monospace;
-      color: #f47720;
+      color: #ff7a16;
       font-size: 12px;
     }
     .badge {
@@ -526,7 +521,7 @@
       border-radius: 7px;
     }
     .actions .text-link:hover {
-      border-color: #f47720;
+      border-color: #ff7a16;
     }
     .architecture-choice {
       color: #a6a6aa;
@@ -670,7 +665,7 @@
     }
     .package-download {
       display: inline-block;
-      background: #f47720;
+      background: #ff7a16;
       color: #131318;
       padding: 12px 18px;
       border-radius: 7px;
@@ -678,7 +673,7 @@
       font-weight: 600;
     }
     button.primary:enabled {
-      background: #f47720;
+      background: #ff7a16;
       color: #131318;
       cursor: pointer;
     }
@@ -689,9 +684,52 @@
       outline: 2px solid #f47720;
       outline-offset: 4px;
     }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 260px;
+      gap: 32px;
+      align-items: center;
+      text-align: left;
+      padding: 26px 0 30px;
+    }
+    .hero .intro {
+      margin: 0;
+    }
+    .hero h1 {
+      font-size: 56px;
+      font-weight: 650;
+      letter-spacing: -2px;
+      line-height: 1.12;
+    }
+    .hero h1 span {
+      color: #ff7a16;
+    }
+    .hero .intro > p {
+      margin-left: 0;
+    }
+    .hero .actions {
+      justify-content: flex-start;
+    }
+    .squad-mark {
+      width: 100%;
+    }
+    @media (max-width: 900px) {
+      .hero {
+        grid-template-columns: 1fr;
+      }
+      .squad-mark {
+        display: none;
+      }
+    }
+    @media (max-width: 720px) {
+      .hero h1 {
+        font-size: 42px;
+        letter-spacing: -1.5px;
+      }
+    }
   </style>
   <header>
-    <a class="brand" href="index.html"><img src="logo.svg" alt="" />Ahrena Code</a>
+    <a class="brand" href="index.html"><img src="logo.svg?v=2" alt="" />Ahrena Code</a>
     <nav>
       <a href="downloads.html">Downloads</a><a href="downloads.html#history">Versões anteriores</a
       ><a
@@ -712,7 +750,7 @@
     <section class="hero">
       <div class="intro">
         <span class="eyebrow">Ahrena Code</span>
-        <h1>Seu espaço para construir<br />com agentes de código.</h1>
+        <h1>Seu espaço para construir<br /><span>com agentes de código.</span></h1>
         <p>
           Do projeto à próxima entrega. Um ambiente de trabalho para desenvolver com seus agentes,
           no seu desktop.
@@ -722,11 +760,8 @@
           ><a class="text-link" href="downloads.html">Ver todos os sistemas</a>
         </div>
         <p class="download-note" id="download-note">Ainda não há uma versão pública validada.</p>
-        <details class="architecture-choice" id="architecture">
-          <summary>Escolher arquitetura</summary>
-          <div id="architecture-options"></div>
-        </details>
       </div>
+      <img class="squad-mark" src="squad.svg" alt="" aria-hidden="true" />
     </section>
     <section class="preview">
       <div class="preview-head">
@@ -737,7 +772,6 @@
         src="ahrena-production.jpg"
         alt="Tela principal do Ahrena Code em ambiente de desenvolvimento isolado, sem conversas"
       />
-      <p>Ahrena Code em ambiente de demonstração, sem sessões ou dados reais.</p>
     </section>
     <section class="agent-feature">
       <div>
@@ -753,14 +787,11 @@
           src="catalog-production.jpg"
           alt="Catálogo real em ambiente de desenvolvimento isolado, com fotos dos agentes e Athena selecionada"
         />
-        <figcaption>
-          Catálogo de agentes com Athena selecionada. Captura em ambiente de demonstração.
-        </figcaption>
       </figure>
     </section>
   </main>
   <footer>
     <span>Ahrena Code</span><span>Uma distribuição independente baseada no T3 Code.</span>
   </footer>
-  <script src="downloads.js" defer></script>
+  <script src="downloads.js?v=2" defer></script>
 </html>
