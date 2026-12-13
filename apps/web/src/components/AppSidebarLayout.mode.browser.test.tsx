@@ -457,6 +457,46 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
     await expect.element(composer).toHaveValue("");
   });
 
+  it("AC-7: on macOS Cmd+Option+M, which types a micro sign, is cancelled and toggles the mode", async () => {
+    using stack = new DisposableStack();
+    mockShellData(stack);
+    emptyStorage(stack);
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    await using app = await mountApp({ path: SELECTED_THREAD_PATH });
+    const composer = app.screen.getByRole("textbox", { name: "Composer" });
+    await composer.click();
+    await expectMode("Builder");
+
+    const keydown = new KeyboardEvent("keydown", {
+      key: "\u00b5",
+      code: "KeyM",
+      metaKey: true,
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(() => {
+      composer.element().dispatchEvent(keydown);
+    });
+
+    expect(keydown.defaultPrevented, "the micro sign is not typed").toBe(true);
+    await expectMode("Planner");
+    await expect.element(composer).toHaveValue("");
+  });
+
+  it("AC-7: the model picker chord does not toggle the mode", async () => {
+    using stack = new DisposableStack();
+    mockShellData(stack);
+    emptyStorage(stack);
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+    await using _app = await mountApp({ path: SELECTED_THREAD_PATH });
+    await expectMode("Builder");
+
+    await userEvent.keyboard("{Control>}{Shift>}m{/Shift}{/Control}");
+
+    await expectMode("Builder");
+  });
+
   it("AC-8: Toggle Builder/Planner is listed in the keyboard shortcuts with its default and can be rebound", async () => {
     using stack = new DisposableStack();
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
@@ -571,6 +611,79 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
 
     await userEvent.keyboard("{Enter}");
     await expectMode("Builder");
+  });
+
+  // The repo has no axe tooling in browser tests, so the page-level check asserts the landmark,
+  // role, accessible-name and focus-order structure of the assembled sidebar through the DOM.
+  it("AC-10: page-level accessibility, the assembled sidebar keeps its landmark, names and focus order in both modes", async () => {
+    using stack = new DisposableStack();
+    mockShellData(stack);
+    emptyStorage(stack);
+    await using app = await mountApp({ path: SELECTED_THREAD_PATH, locale: "en" });
+    const sidebar = appSidebar(app.screen.container);
+    const accessibleName = (element: Element) =>
+      (
+        element.getAttribute("aria-label") ??
+        element.getAttribute("title") ??
+        element.textContent ??
+        ""
+      ).trim();
+    const tabbable = () =>
+      [
+        ...sidebar.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input, [role="combobox"], [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter(
+        (element) =>
+          element.getClientRects().length > 0 && element.closest('[aria-hidden="true"]') === null,
+      );
+
+    const switchGroup = sidebar.querySelector('[role="group"][aria-label="Sidebar mode"]');
+    expect(switchGroup, "the switch is a named group").not.toBeNull();
+    expect(sidebar.querySelectorAll('[role="group"][aria-label="Sidebar mode"]')).toHaveLength(1);
+
+    for (const mode of ["Builder", "Planner"] as const) {
+      await modeOption(mode).click();
+      await expectMode(mode);
+      expect(
+        sidebar.querySelectorAll("nav, [role='navigation']").length,
+        `${mode}: the sidebar is one navigation landmark`,
+      ).toBeLessThanOrEqual(1);
+      const label = sidebar.getAttribute("aria-label") ?? "";
+      expect(label, `${mode}: the sidebar area is named for its content`).toBe(
+        mode === "Planner" ? "Planner" : "Threads",
+      );
+      const controls = tabbable();
+      expect(controls.length).toBeGreaterThan(2);
+      for (const control of controls) {
+        expect(accessibleName(control), `${mode}: ${control.outerHTML.slice(0, 80)}`).not.toBe("");
+      }
+      expect(
+        controls[0]?.closest('[role="group"]')?.getAttribute("aria-label"),
+        `${mode}: focus enters the sidebar at the switch`,
+      ).toBe("Sidebar mode");
+      const switchControls = controls.filter((control) => control.hasAttribute("aria-pressed"));
+      expect(switchControls.map(accessibleName)).toEqual(["Builder", "Planner"]);
+      const afterSwitch = controls.slice(controls.indexOf(switchControls.at(-1)!) + 1);
+      if (mode === "Planner") {
+        const links = afterSwitch.filter((control) => control.tagName === "A");
+        // The test mounts in English, so the sections carry their English names, in order.
+        expect(links.map(accessibleName).slice(0, PLANNER_SECTIONS.length)).toEqual([
+          "Initiatives",
+          "Pipeline",
+          "Roadmap",
+          "Brain",
+          "Agents",
+          "Canvas",
+          "Chat with agents",
+        ]);
+      } else {
+        expect(
+          accessibleName(afterSwitch[0]!).length,
+          "Builder: the thread header follows the switch",
+        ).toBeGreaterThan(0);
+      }
+    }
   });
 
   it("AC-11: Builder mode keeps the sidebar as before, with the switch as the only addition", async () => {

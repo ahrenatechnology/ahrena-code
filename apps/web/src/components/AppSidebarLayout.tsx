@@ -21,6 +21,7 @@ import {
 import { getLocalStorageItem, removeLocalStorageItem } from "../hooks/useLocalStorage";
 import {
   isRichTextBoldShortcut,
+  isSidebarModeToggleShortcut,
   isSidebarToggleShortcut,
   resolveShortcutCommand,
   shortcutLabelForCommand,
@@ -45,6 +46,7 @@ import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
+import { toggleSidebarMode } from "./sidebar/useSidebarMode";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
   clampThreadSidebarWidth,
@@ -378,6 +380,40 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       unsubscribe?.();
     };
   }, [keybindings, router, showSidebar, toggleSidebar, usagePageOpen]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener that flips the sidebar mode on its shortcut
+  useEffect(() => {
+    // Without a sidebar there is no switch to flip, so the shortcut does nothing, like the sidebar toggle.
+    if (!showSidebar) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat) return;
+      if (
+        event.target instanceof HTMLElement &&
+        event.target.closest("[data-keybinding-capture]")
+      ) {
+        return;
+      }
+      if (
+        !isSidebarModeToggleShortcut(event, keybindings, {
+          readContext: () => ({
+            terminalFocus: isTerminalFocused(),
+            previewFocus: isPreviewFocused(),
+            ...readRoutePanelsOpen(router),
+            usagePageOpen,
+          }),
+        })
+      )
+        return;
+
+      // Option+M types a character on macOS, so the default is cancelled before the field sees it.
+      event.preventDefault();
+      event.stopPropagation();
+      toggleSidebarMode();
+    };
+
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [keybindings, router, showSidebar, usagePageOpen]);
 
   // The control lives as long as the shell, so it carries the shell's commands. Created
   // once so re-renders never re-register them.

@@ -523,6 +523,14 @@ export function isSidebarToggleShortcut(
   );
 }
 
+export function isSidebarModeToggleShortcut(
+  event: ShortcutEventLike,
+  keybindings: ResolvedKeybindingsConfig,
+  options?: ShortcutResolveOptions,
+): boolean {
+  return matchesCommandShortcut(event, keybindings, "sidebarMode.toggle", options);
+}
+
 export function isOpenFavoriteEditorShortcut(
   event: ShortcutEventLike,
   keybindings: ResolvedKeybindingsConfig,

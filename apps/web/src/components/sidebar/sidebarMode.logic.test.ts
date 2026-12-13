@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { activePlannerSection, modeForRoute } from "./sidebarMode.logic";
+import { activePlannerSection, modeForRoute, otherMode } from "./sidebarMode.logic";
 
 describe("sidebarMode.logic (#103)", () => {
   it("AC-9: a Planner route opens Planner", () => {
@@ -20,6 +20,11 @@ describe("sidebarMode.logic (#103)", () => {
     expect(modeForRoute({ pathname: "/", hasThreadTarget: false })).toBeNull();
     expect(modeForRoute({ pathname: "/settings/general", hasThreadTarget: false })).toBeNull();
     expect(modeForRoute({ pathname: "/plannerish", hasThreadTarget: false })).toBeNull();
+  });
+
+  it("AC-7: the toggle goes to the other mode", () => {
+    expect(otherMode("builder")).toBe("planner");
+    expect(otherMode("planner")).toBe("builder");
   });
 
   it("AC-2: the open section follows the route, an unknown id shows Initiatives", () => {

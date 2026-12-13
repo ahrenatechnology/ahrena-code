@@ -11,7 +11,7 @@ import {
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { resolveThreadRouteTarget } from "../../threadRoutes";
 import type { PlannerSectionId } from "../planner/plannerSections";
-import { activePlannerSection, modeForRoute } from "./sidebarMode.logic";
+import { activePlannerSection, modeForRoute, otherMode } from "./sidebarMode.logic";
 
 export function useSidebarMode(): {
   readonly mode: SidebarMode;
@@ -41,4 +41,9 @@ export function useSidebarMode(): {
   });
 
   return { mode, selectMode, activeSection: activePlannerSection(route.pathname) };
+}
+
+/** Flips the persisted mode; the keyboard shortcut calls it from outside the sidebar. */
+export function toggleSidebarMode(): void {
+  void persistClientSettingsPatch({ sidebarMode: otherMode(getClientSettings().sidebarMode) });
 }

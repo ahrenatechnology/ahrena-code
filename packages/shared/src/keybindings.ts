@@ -60,6 +60,7 @@ type WhenToken =
 
 export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+b", command: "sidebar.toggle" },
+  { key: "mod+alt+m", command: "sidebarMode.toggle" },
   {
     key: "mod+alt+arrowright",
     command: "workspace.nextTab",

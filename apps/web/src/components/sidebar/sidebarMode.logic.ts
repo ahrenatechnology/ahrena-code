@@ -16,3 +16,7 @@ export function activePlannerSection(pathname: string): PlannerSectionId | null 
   if (!pathname.startsWith(PLANNER_PATH_PREFIX)) return null;
   return resolvePlannerSection(pathname.slice(PLANNER_PATH_PREFIX.length).split("/")[0] ?? "").id;
 }
+
+export function otherMode(mode: SidebarMode): SidebarMode {
+  return mode === "builder" ? "planner" : "builder";
+}

@@ -31,6 +31,22 @@ describe("KEYBINDINGS_DEFAULTS_DIGEST", () => {
   });
 });
 
+describe("#103/AC-7 sidebarMode.toggle default", () => {
+  const toggleRules = DEFAULT_KEYBINDINGS.filter((rule) => rule.command === "sidebarMode.toggle");
+
+  it("binds mod+alt+m once, with no when clause so it works from the composer", () => {
+    expect(toggleRules).toEqual([{ key: "mod+alt+m", command: "sidebarMode.toggle" }]);
+  });
+
+  it("collides with no other default on mod+alt+m, and leaves the model picker on mod+shift+m", () => {
+    const sharingTheChord = DEFAULT_KEYBINDINGS.filter((rule) => rule.key === "mod+alt+m");
+    expect(sharingTheChord.map((rule) => rule.command)).toEqual(["sidebarMode.toggle"]);
+    expect(DEFAULT_KEYBINDINGS.filter((rule) => rule.command === "modelPicker.toggle")).toEqual([
+      { key: "mod+shift+m", command: "modelPicker.toggle", when: "!terminalFocus" },
+    ]);
+  });
+});
+
 describe("extractKeybindingOverrides", () => {
   it("returns an empty override list for default keybindings", () => {
     const overrides = extractKeybindingOverrides(DEFAULT_RESOLVED_KEYBINDINGS);
