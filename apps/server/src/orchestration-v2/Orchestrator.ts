@@ -2,6 +2,7 @@ import {
   autoInteractionAllowsCompletion,
   AUTO_COORDINATION_ACTION_TYPES,
   isAutoSpecialistAction,
+  isAutoLocalWorkspacePreparation,
 } from "../ahrena/autoOutcome.ts";
 import { HandoffBuilder, handoffSummary } from "./ExplicitHandoff.ts";
 import {
@@ -9753,6 +9754,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               completedAt: null,
               updatedAt: now,
               type: "command_execution",
+              workspacePreparation:
+                dispatchMode.workspaceStrategy?.type === "root" &&
+                projection.thread.worktreePath === null
+                  ? "local_pending"
+                  : "effects_possible",
               input: WORKSPACE_PREPARATION_INPUT,
             }
           : null;
@@ -14427,6 +14433,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: {
           ...state.preparationItem,
+          workspacePreparation: "effects_possible",
           title: command.phase === "worktree" ? "Preparing worktree" : "Starting setup script",
           updatedAt: now,
         },
@@ -14495,6 +14502,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: {
           ...state.preparationItem,
+          ...(state.preparationItem.workspacePreparation === "local_pending"
+            ? { workspacePreparation: "local_ready" as const }
+            : {}),
           status: "completed",
           title: "Workspace ready",
           output: "Workspace preparation completed.",
@@ -18590,12 +18600,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         if (command.completeCoordination === true) {
           const actions = yield* projectionStore
-            .getThreadRecords(command.threadId, ["turnItems"], {
+            .getThreadRecords(command.threadId, ["turnItems", "providerThreads"], {
               turnItemRunIds: [run.id],
               turnItemTypes: [...AUTO_COORDINATION_ACTION_TYPES],
             })
             .pipe(mapDispatchError(command));
-          if (actions.turnItems.some(isAutoSpecialistAction))
+          const providerThread = actions.providerThreads.find(
+            (thread) => thread.id === run.providerThreadId,
+          );
+          if (
+            actions.turnItems.some(
+              (item) =>
+                isAutoSpecialistAction(item) &&
+                !isAutoLocalWorkspacePreparation(item, run, providerThread?.driver),
+            )
+          )
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,

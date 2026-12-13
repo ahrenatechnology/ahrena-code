@@ -2,6 +2,7 @@ import {
   autoInteractionAllowsCompletion,
   AUTO_COORDINATION_ACTION_TYPES,
   isAutoSpecialistAction,
+  isAutoLocalWorkspacePreparation,
 } from "../ahrena/autoOutcome.ts";
 import { frameworkInstructions, frameworkTurnText } from "../ahrena/frameworkRuntime.ts";
 import { ServerConfig } from "../config.ts";
@@ -3569,7 +3570,14 @@ export const layerWithOptions = (
                           turnItemTypes: [...AUTO_COORDINATION_ACTION_TYPES],
                         },
                       );
-                      if (actions.turnItems.some(isAutoSpecialistAction)) return false;
+                      if (
+                        actions.turnItems.some(
+                          (item) =>
+                            isAutoSpecialistAction(item) &&
+                            !isAutoLocalWorkspacePreparation(item, records.runs[0], event.driver),
+                        )
+                      )
+                        return false;
                     }
                     if (interaction?.workPending === true)
                       return autoInteractionAllowsCompletion(interaction);

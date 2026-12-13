@@ -1,4 +1,9 @@
-import type { OrchestrationV2Run, OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { derive } from "@t3tools/provider-core/server/IdAllocator";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2TurnItem,
+  ProviderDriverKind,
+} from "@t3tools/contracts";
 
 export function autoInteractionAllowsCompletion(
   interaction: OrchestrationV2Run["autoSpecialistInteraction"],
@@ -62,4 +67,34 @@ export function isAutoSpecialistAction(item: OrchestrationV2TurnItem): boolean {
     );
   }
   return tool === undefined || !coordinationTools.has(tool);
+}
+
+// Only the server-owned, effect-free preparation is coordination; titles are not evidence.
+export function isAutoLocalWorkspacePreparation(
+  item: OrchestrationV2TurnItem,
+  run: Pick<OrchestrationV2Run, "id" | "threadId" | "rootNodeId" | "providerThreadId"> | undefined,
+  driver: ProviderDriverKind | undefined,
+): boolean {
+  return (
+    run !== undefined &&
+    driver !== undefined &&
+    run.rootNodeId !== null &&
+    run.providerThreadId !== null &&
+    item.id ===
+      derive.turnItemFromProviderItem({
+        driver,
+        nativeItemId: `workspace-preparation:${run.id}`,
+      }) &&
+    item.type === "command_execution" &&
+    item.workspacePreparation === "local_ready" &&
+    item.threadId === run.threadId &&
+    item.runId === run.id &&
+    item.nodeId === run.rootNodeId &&
+    item.providerThreadId === run.providerThreadId &&
+    item.providerTurnId === null &&
+    item.nativeItemRef === null &&
+    item.status === "completed" &&
+    item.completedAt !== null &&
+    item.exitCode === 0
+  );
 }

@@ -5558,6 +5558,31 @@ it.effect(
 );
 
 it.effect.each([
+  {
+    name: "runtime receipt with local preparation",
+    accepted: true,
+    interaction: "status",
+    preparation: "local_ready",
+  },
+  {
+    name: "runtime receipt with effectful setup",
+    accepted: false,
+    interaction: "status",
+    preparation: "effects_possible",
+  },
+  {
+    name: "runtime receipt with unverified preparation",
+    accepted: false,
+    interaction: "status",
+    preparation: "local_pending",
+  },
+  {
+    name: "runtime receipt with forged local marker",
+    accepted: false,
+    interaction: "status",
+    preparation: "local_ready",
+    forged: true,
+  },
   { name: "no handoff", accepted: false },
   {
     name: "coordination evidence unavailable",
@@ -5720,7 +5745,7 @@ it.effect.each([
               modelSelection,
               providerThreadId: providerThread.id,
               userMessageId: restart ? MessageId.make("restart-source-message") : messageId,
-              rootNodeId: null,
+              rootNodeId: "preparation" in scenario ? NodeId.make("preparation-root") : null,
               activeAttemptId: null,
               status: "running",
               requestedAt: now,
@@ -5734,6 +5759,15 @@ it.effect.each([
                     autoSpecialistInteraction: {
                       taskId: NodeId.make("accepted-task"),
                       kind: interaction,
+                      ...("preparation" in scenario
+                        ? {
+                            runtimeDecision: {
+                              requestId: messageId,
+                              action: "consult" as const,
+                              context: "Runtime consulted the task state.",
+                            },
+                          }
+                        : {}),
                       ...("pending" in scenario ? { workPending: true as const } : {}),
                       ...("resolution" in scenario ? { resolution: scenario.resolution } : {}),
                     },
@@ -5772,7 +5806,7 @@ it.effect.each([
             },
           ],
         });
-      if ("activity" in scenario) {
+      if ("activity" in scenario || "preparation" in scenario) {
         yield* eventSink.write({
           events: [
             {
@@ -5781,10 +5815,16 @@ it.effect.each([
               threadId,
               occurredAt: now,
               payload: {
-                id: TurnItemId.make("unaccepted-work-action"),
+                id:
+                  "preparation" in scenario && !("forged" in scenario)
+                    ? idAllocator.derive.turnItemFromProviderItem({
+                        driver: CODEX_DRIVER,
+                        nativeItemId: `workspace-preparation:${runId}`,
+                      })
+                    : TurnItemId.make("unaccepted-work-action"),
                 threadId,
                 runId,
-                nodeId: null,
+                nodeId: "preparation" in scenario ? NodeId.make("preparation-root") : null,
                 providerThreadId: providerThread.id,
                 providerTurnId: null,
                 nativeItemRef: null,
@@ -5795,9 +5835,17 @@ it.effect.each([
                 startedAt: now,
                 completedAt: now,
                 updatedAt: now,
-                ...("toolName" in scenario
-                  ? { type: "dynamic_tool" as const, toolName: scenario.toolName, input: {} }
-                  : { type: "file_change" as const, fileName: "billing.ts" }),
+                ...("preparation" in scenario
+                  ? {
+                      type: "command_execution" as const,
+                      input: "Preparing workspace",
+                      title: "Workspace ready",
+                      workspacePreparation: scenario.preparation,
+                      exitCode: 0,
+                    }
+                  : "toolName" in scenario
+                    ? { type: "dynamic_tool" as const, toolName: scenario.toolName, input: {} }
+                    : { type: "file_change" as const, fileName: "billing.ts" }),
               },
             },
           ],
