@@ -6,6 +6,12 @@ The Ahrena fork reuses `scripts/build-desktop-artifact.ts` and the upstream CI d
 
 Manual candidates built only from `main`: macOS arm64/x64 signed DMGs, Linux arm64/x64 AppImage and DEB packages plus portable server archives, and Windows arm64/x64 unsigned installers. Every lane uploads SHA256SUMS with its artifacts. Windows signing is not configured and must not be described as verified. It does not publish a GitHub release, tag, npm package, website, or update feed. Publishing candidates requires successful CI and artifact verification; stable promotion remains separate.
 
+## Official cuts and cadence
+
+Official Ahrena Code cuts are produced by this repository's CI/CD release workflow from reviewed `main`. Local builds are validation evidence only and must not be promoted as official release artifacts. While major is zero, small reviewed changes may receive frequent cuts; frequency does not waive CI, review, signing, notarization, data-preservation checks or publication approval.
+
+The operator approves the version and full source SHA before dispatch. The workflow requires `expected_sha`, rejects a moved or unprotected main, requires successful push CI for that exact commit and refuses an existing version tag or release. All build lanes depend on this gate. Each artifact bundle contains `RELEASE_MANIFEST.json` with version, commit, workflow run/attempt, platform, architecture, sizes and SHA256 values. Checksums and updater SHA512 values are recorded from final bytes after notarization; stale DMG differential blockmaps are omitted.
+
 ## Version policy
 
 All Ahrena Code cuts, including local review candidates, use numeric `0.MINOR.PATCH` versions with no prerelease or build suffixes. Candidate status belongs in the approval record, not in the version. Keep the major at zero until an explicit future decision authorizes 1.0. Increment MINOR and reset PATCH to zero for new functionality; increment PATCH for fixes only. A numeric version does not authorize stable promotion, publication or installation.
@@ -25,10 +31,24 @@ Local macOS updates follow the same signing requirements. The packager enables s
 ## Validation and promotion
 
 1. Review and merge the candidate workflow and selected application changes through PR; run required CI on that exact commit.
-2. Dispatch Ahrena Code release candidate with the explicit numeric version.
+2. After explicit candidate-run approval, dispatch Ahrena Code release candidate on `main` with the numeric version and full reviewed `expected_sha`. A moved main requires a fresh review; do not update the SHA merely to bypass the gate.
 3. Test the resulting DMG on a clean account: launch, microphone permission, native account access, citation dictation, agent shelf and restart with retained data.
 4. Validate upgrade behavior against a disposable copy of existing app state. Never test migrations on the only copy of user data.
 5. Approve distribution and updater manifest publication separately. This candidate workflow intentionally does not implement stable promotion.
+
+## Small-cut runbook
+
+1. Select a reviewed change set on main and choose `0.MINOR.PATCH` from its scope. Inspect installed versions, tags and published releases first. Keep unapproved work out of the change set.
+2. Confirm the push CI for the full reviewed main SHA is successful. Confirm the `release` environment, signing secrets and Apple team variable are configured and accessible; do not alter protection rules to make a run pass.
+3. Obtain explicit approval for that candidate run. Then use Actions → **Ahrena Code release candidate** → **Run workflow**, branch `main`, inputs `version` and `expected_sha`. Equivalent CLI, with the approved SHA supplied literally:
+
+   ```sh
+   gh workflow run ahrena-release.yml --repo ahrenatechnology/ahrena-code --ref main -f version=0.2.0 -f expected_sha=FULL_REVIEWED_MAIN_SHA
+   ```
+
+4. Follow the resulting run, verify every required lane, and download its artifacts by run ID. Match each `RELEASE_MANIFEST.json` to the approved SHA and check `SHA256SUMS`. Inspect macOS codesign/Gatekeeper/stapler results. Windows remains unsigned until signing is explicitly configured.
+5. Exercise the CI-built packages with isolated data, then record the visual/device acceptance and rollback decision. A local package is not a substitute if any CI lane failed.
+6. Request distribution approval separately. The current candidate workflow does not create tags or publish GitHub Releases, npm, hosted clients or updater feeds. Promotion must consume the exact approved CI artifact bytes, create `v0.MINOR.PATCH` on their recorded source SHA, and merge arm64/x64 updater manifests using the existing `scripts/merge-release-update-manifests.ts` before publishing a feed. Do not rebuild on a workstation or enable the upstream release workflow unchanged as a shortcut. Until a reviewed Ahrena promotion workflow is in place, official publication remains a separate implementation gate.
 
 ## Current evidence, 2026-12-08
 

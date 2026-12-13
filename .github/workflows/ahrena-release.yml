@@ -6,13 +6,38 @@ on:
         description: Numeric candidate version (e.g. 0.2.0; major zero, no suffix)
         required: true
         type: string
+      expected_sha:
+        description: Full reviewed main commit SHA with successful push CI
+        required: true
+        type: string
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: ahrena-release-candidate
   cancel-in-progress: false
 jobs:
+  preflight:
+    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Require approved source and successful CI
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        with:
+          script: |
+            const { assertCandidateSource } = require('./.github/scripts/ahrena-release.cjs');
+            const result = await assertCandidateSource({ github, context, version: process.env.RELEASE_VERSION, expectedSha: process.env.EXPECTED_SHA });
+            await core.summary.addHeading('Approved candidate source').addCodeBlock(JSON.stringify(result, null, 2), 'json').write();
+
   macos:
+    needs: preflight
     if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
@@ -75,20 +100,25 @@ jobs:
             xcrun notarytool submit "$image" --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
             xcrun stapler staple "$image"
             xcrun stapler validate "$image"
+            rm -f "$image.blockmap"
           done
       - name: Record artifact checksums
         run: |
-          cd release-candidate
-          shasum -a 256 ./*.dmg > SHA256SUMS
+          node .github/scripts/ahrena-release.cjs release-candidate mac "${{ matrix.arch }}"
       - uses: actions/upload-artifact@v4
         with:
           name: ahrena-code-macos-${{ matrix.arch }}-candidate
           path: |
             release-candidate/*.dmg
+            release-candidate/*.zip
+            release-candidate/*.blockmap
+            release-candidate/latest*.yml
+            release-candidate/RELEASE_MANIFEST.json
             release-candidate/SHA256SUMS
           if-no-files-found: error
 
   desktop:
+    needs: preflight
     if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
@@ -145,15 +175,21 @@ jobs:
           node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "$RELEASE_VERSION"
       - name: Record candidate checksums
         run: |
-          node --input-type=module -e 'import fs from "node:fs"; import crypto from "node:crypto"; for (const dir of ["release-candidate", "release-cli"]) { if (!fs.existsSync(dir)) continue; const lines = fs.readdirSync(dir).filter(n => /\.(exe|deb|AppImage|tar\.gz)$/.test(n)).map(n => crypto.createHash("sha256").update(fs.readFileSync(dir + "/" + n)).digest("hex") + "  " + n); if (lines.length) fs.writeFileSync(dir + "/SHA256SUMS", lines.join("\n") + "\n"); }'
+          node .github/scripts/ahrena-release.cjs release-candidate "${{ matrix.platform }}" "${{ matrix.arch }}"
+          if [[ -d release-cli ]]; then node .github/scripts/ahrena-release.cjs release-cli linux "${{ matrix.arch }}"; fi
       - uses: actions/upload-artifact@v4
         with:
           name: ahrena-code-${{ matrix.platform }}-${{ matrix.arch }}-candidate
           path: |
             release-candidate/*.exe
+            release-candidate/*.zip
             release-candidate/*.AppImage
             release-candidate/*.deb
+            release-candidate/*.blockmap
+            release-candidate/latest*.yml
+            release-candidate/RELEASE_MANIFEST.json
             release-candidate/SHA256SUMS
             release-cli/*.tar.gz
+            release-cli/RELEASE_MANIFEST.json
             release-cli/SHA256SUMS
           if-no-files-found: error
