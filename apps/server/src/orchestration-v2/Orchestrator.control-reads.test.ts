@@ -4044,6 +4044,10 @@ it.effect.each([
   "planner-stopped",
   "planner-read-failure",
   "planner-restart",
+  "planner-restart-missing",
+  "planner-restart-cycle",
+  "planner-restart-depth",
+  "planner-restart-legacy",
   "planner-manual",
   "planner-compatible",
   "planner-missing-worktree",
@@ -4266,6 +4270,60 @@ it.effect.each([
           ?.action,
         "delegate",
       );
+      if (
+        [
+          "planner-restart-missing",
+          "planner-restart-cycle",
+          "planner-restart-depth",
+          "planner-restart-legacy",
+        ].includes(scenario)
+      ) {
+        if (scenario === "planner-restart-legacy")
+          yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json = json_remove(payload_json, '$.autoSpecialistInteraction') WHERE run_id = ${first.id}`;
+        let previousId = first.id;
+        let resumed = first;
+        const depth = scenario === "planner-restart-depth" ? 34 : 1;
+        for (let index = 0; index < depth; index += 1) {
+          const id = RunId.make(`runtime:history:${index}`);
+          resumed = {
+            ...first,
+            id,
+            ordinal: index + 2,
+            restartContinuationOfRunId:
+              scenario === "planner-restart-missing"
+                ? RunId.make("missing-source")
+                : scenario === "planner-restart-cycle"
+                  ? id
+                  : previousId,
+          };
+          yield* projections.apply({
+            id: EventId.make(`runtime:history:${index}`),
+            type: "run.created",
+            threadId,
+            occurredAt: now,
+            payload: resumed,
+          });
+          previousId = id;
+        }
+        const result = yield* Effect.exit(prepare(resumed.id));
+        assert.equal(Exit.isSuccess(result), scenario === "planner-restart-legacy");
+        assert.equal(proposals, 1);
+        assert.lengthOf(
+          (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents,
+          1,
+        );
+        if (scenario === "planner-restart-legacy")
+          assert.equal(
+            (yield* projections.getRun(threadId, resumed.id))!.autoSpecialistInteraction
+              ?.runtimeDecision?.action,
+            "consult",
+          );
+        else
+          assert.isUndefined(
+            (yield* projections.getRun(threadId, resumed.id))!.autoSpecialistInteraction,
+          );
+        return;
+      }
       if (scenario === "planner-restart") {
         let previous = first;
         for (const ordinal of [2, 3]) {

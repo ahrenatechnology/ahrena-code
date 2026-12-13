@@ -75,13 +75,30 @@ export const layer = Layer.effect(
           let sourceRunId = run.restartContinuationOfRunId;
           let accepted: OrchestrationV2Run["autoSpecialistInteraction"];
           const visited = new Set<RunId>();
-          while (sourceRunId !== undefined && !visited.has(sourceRunId)) {
+          while (sourceRunId !== undefined) {
+            if (visited.has(sourceRunId) || visited.size >= 32)
+              return yield* new TextGenerationError({
+                operation: "generateAutoCoordination",
+                detail:
+                  "Auto restart history is cyclic or exceeds the reconciliation limit. No work was resent.",
+              });
             visited.add(sourceRunId);
             const previous = yield* projections.getRun(threadId, sourceRunId);
-            if (!previous || previous.autoSpecialistInteraction?.workPending) break;
+            if (!previous)
+              return yield* new TextGenerationError({
+                operation: "generateAutoCoordination",
+                detail: "Auto restart evidence is unavailable. No work was resent.",
+              });
+            if (previous.autoSpecialistInteraction?.workPending) break;
             const interaction = previous.autoSpecialistInteraction;
             if (interaction && autoInteractionAllowsCompletion(interaction, false)) {
               accepted = interaction;
+              break;
+            }
+            // Legacy delegates predate per-run receipts but retain their originating run.
+            const legacy = tasks.findLast((task) => task.runId === previous.id);
+            if (legacy) {
+              accepted = { taskId: legacy.id, kind: "handoff" };
               break;
             }
             sourceRunId = previous.restartContinuationOfRunId;
