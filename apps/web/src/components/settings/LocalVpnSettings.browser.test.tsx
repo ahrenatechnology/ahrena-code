@@ -1,31 +1,76 @@
-import type { DesktopBridge } from "@t3tools/contracts";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  EnvironmentId,
+  type DesktopBridge,
+  type DesktopVpnState,
+} from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
-import { render } from "../../../test/render";
+import { page, userEvent } from "vite-plus/test/browser";
+import { render, act } from "../../../test/render";
 import "~/index.css";
 import { LocalVpnSettings } from "./LocalVpnSettings";
 
+const fixture = vi.hoisted(() => ({
+  bindings: [] as { environmentId: string; profileName: string }[],
+  writes: vi.fn(),
+}));
 vi.mock("../../hooks/useSettings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
-  useClientSettings: (select: (settings: { localVpnIntegrationEnabled: boolean }) => unknown) =>
-    select({ localVpnIntegrationEnabled: true }),
+  useClientSettings: (select: (settings: unknown) => unknown) =>
+    select({
+      ...DEFAULT_CLIENT_SETTINGS,
+      localVpnIntegrationEnabled: true,
+      localVpnEnvironmentBindings: fixture.bindings,
+    }),
+  updateClientSettings: async (patch: { localVpnEnvironmentBindings: typeof fixture.bindings }) => {
+    fixture.writes(patch);
+    fixture.bindings = patch.localVpnEnvironmentBindings;
+  },
+}));
+vi.mock("../../state/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/environments")>()),
+  useEnvironments: () => ({
+    environments: [{ environmentId: "vpn-test", label: "Existing workstation" }],
+  }),
 }));
 
-it("checks only on request and keeps VPN management with the local client", async () => {
+it("links without connecting, controls the selected profile, and receives tray state changes", async () => {
+  fixture.bindings = [{ environmentId: "vpn-test", profileName: "Atlas" }];
+  fixture.writes.mockClear();
   const previous = window.desktopBridge;
-  const refresh = vi.fn(async () => ({
-    status: "available" as const,
+  let listener: ((state: DesktopVpnState) => void) | undefined;
+  let state: DesktopVpnState = {
+    status: "available",
     profiles: [
-      { name: "Atlas", state: "connected" as const },
-      { name: "Orbit", state: "connected" as const },
+      { name: "Atlas", state: "disconnected" },
+      { name: "Orbit", state: "disconnected" },
     ],
     checkedAt: "2026-12-13T12:00:00Z",
-  }));
-  const open = vi.fn(async () => {});
+    environments: [
+      { environmentId: EnvironmentId.make("vpn-test"), label: "Existing workstation" },
+    ],
+  };
+  const refresh = vi.fn(async () => state);
+  const control = vi.fn(async (action: { profileName: string; action: string }) => {
+    state = {
+      ...state,
+      profiles: state.profiles.map((profile) =>
+        profile.name === action.profileName
+          ? { ...profile, state: action.action === "connect" ? "connected" : "disconnected" }
+          : profile,
+      ),
+    };
+    return state;
+  });
+  const unsubscribe = vi.fn();
   window.desktopBridge = {
-    getVpnState: async () => ({ status: "unchecked", profiles: [], checkedAt: null }),
+    getVpnState: async () => ({ ...state, status: "unchecked", profiles: [] }),
     refreshVpnState: refresh,
-    openVpnClient: open,
+    controlVpn: control,
+    onVpnState: (callback: (state: DesktopVpnState) => void) => {
+      listener = callback;
+      return unsubscribe;
+    },
   } as unknown as DesktopBridge;
   using _cleanup = {
     [Symbol.dispose]: () => {
@@ -37,12 +82,24 @@ it("checks only on request and keeps VPN management with the local client", asyn
   await expect.element(screen.getByRole("button", { name: "Check", exact: true })).toBeVisible();
   expect(refresh).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Check", exact: true }));
-  await expect.element(screen.getByText("Atlas", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("Orbit", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Existing workstation", { exact: true })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Connect", exact: true }));
+  expect(control).toHaveBeenLastCalledWith({ profileName: "Atlas", action: "connect" });
+  await expect.element(screen.getByText("Connected", { exact: true })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Disconnect", exact: true }));
+  expect(control).toHaveBeenLastCalledWith({ profileName: "Atlas", action: "disconnect" });
+  await userEvent.click(screen.getByRole("combobox", { name: "VPN for Existing workstation" }));
+  await userEvent.click(page.getByRole("option", { name: "Orbit", exact: true }));
+  expect(fixture.writes).toHaveBeenLastCalledWith({
+    localVpnEnvironmentBindings: [{ environmentId: "vpn-test", profileName: "Orbit" }],
+  });
+  expect(control).toHaveBeenCalledTimes(2);
+  await act(async () =>
+    listener?.({ ...state, profiles: [{ name: "Orbit", state: "connected" }] }),
+  );
   await expect
-    .element(screen.getByText(/Multiple connections do not isolate routes or DNS/))
+    .element(screen.getByRole("button", { name: "Disconnect", exact: true }))
     .toBeVisible();
-  expect(refresh).toHaveBeenCalledTimes(1);
-  await userEvent.click(screen.getByRole("button", { name: "Open Tunnelblick" }));
-  expect(open).toHaveBeenCalledTimes(1);
+  await screen.unmount();
+  expect(unsubscribe).toHaveBeenCalledTimes(1);
 });

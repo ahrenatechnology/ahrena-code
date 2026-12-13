@@ -1,4 +1,4 @@
-import type { DesktopVpnState } from "./desktopVpn.ts";
+import type { DesktopVpnState, DesktopVpnAction } from "./desktopVpn.ts";
 import * as Schema from "effect/Schema";
 import type { DatabaseMigrationProgress } from "./server.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
@@ -1125,6 +1125,8 @@ export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
 export interface DesktopBridge {
+  controlVpn?: (action: DesktopVpnAction) => Promise<DesktopVpnState>;
+  onVpnState?: (listener: (state: DesktopVpnState) => void) => () => void;
   getVpnState?: () => Promise<DesktopVpnState>;
   refreshVpnState?: () => Promise<DesktopVpnState>;
   openVpnClient?: () => Promise<void>;

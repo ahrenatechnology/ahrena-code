@@ -1,4 +1,7 @@
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
+import * as DesktopConnectionCatalogStore from "../app/DesktopConnectionCatalogStore.ts";
+import { DEFAULT_CLIENT_SETTINGS, EnvironmentId } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -18,6 +21,9 @@ function setup(
     installed?: boolean;
     output?: string;
     exitCode?: number;
+    outputForCommand?: (command: { command: string; args: readonly string[] }) => string;
+    removed?: boolean;
+    bindings?: boolean;
   } = {},
 ) {
   const commands: { command: string; args: readonly string[] }[] = [];
@@ -26,11 +32,26 @@ function setup(
   const layer = DesktopVpn.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        Layer.mock(DesktopConnectionCatalogStore.DesktopConnectionCatalogStore, {
+          get: Effect.succeedSome(
+            JSON.stringify({
+              targets: [{ environmentId: "vpn-test", label: "Test environment" }],
+              removedEnvironmentIds: input.removed ? ["vpn-test"] : [],
+            }),
+          ),
+        }),
         Layer.succeed(HostProcess.Platform, input.platform ?? "darwin"),
         FileSystem.layerNoop({ exists: () => Effect.succeed(input.installed ?? true) }),
         Layer.succeed(DesktopClientSettings.DesktopClientSettings, {
           get: Effect.sync(() =>
-            Option.some({ ...DEFAULT_CLIENT_SETTINGS, localVpnIntegrationEnabled: enabled }),
+            Option.some({
+              ...DEFAULT_CLIENT_SETTINGS,
+              localVpnIntegrationEnabled: enabled,
+              localVpnEnvironmentBindings:
+                input.bindings === false
+                  ? []
+                  : [{ environmentId: EnvironmentId.make("vpn-test"), profileName: "Atlas" }],
+            }),
           ),
           set: (value) =>
             Effect.sync(() => {
@@ -45,7 +66,13 @@ function setup(
               ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(1),
                 stdout: Stream.make(
-                  new TextEncoder().encode(input.output ?? '{"running":false,"profiles":[]}'),
+                  new TextEncoder().encode(
+                    input.outputForCommand?.(
+                      command as unknown as { command: string; args: readonly string[] },
+                    ) ??
+                      input.output ??
+                      '{"running":false,"profiles":[]}',
+                  ),
                 ),
                 stderr: Stream.make(new TextEncoder().encode("sensitive stderr must not escape")),
                 all: Stream.empty,
@@ -84,6 +111,10 @@ describe("local VPN integration", () => {
     return Effect.gen(function* () {
       const vpn = yield* DesktopVpn.DesktopVpn;
       assert.equal((yield* vpn.refresh).status, expected);
+      assert.equal(
+        (yield* vpn.control({ profileName: "Atlas", action: "connect" })).status,
+        expected,
+      );
       assert.equal((yield* Effect.flip(vpn.openClient)).reason, expected);
       assert.lengthOf(commands, 0);
     }).pipe(Effect.provide(layer));
@@ -131,11 +162,15 @@ describe("local VPN integration", () => {
   ])("redacts failed reads %j", (input) => {
     const { layer } = setup(input);
     return Effect.gen(function* () {
-      assert.deepEqual(yield* (yield* DesktopVpn.DesktopVpn).refresh, {
-        status: "unavailable",
-        profiles: [],
-        checkedAt: null,
-      });
+      const state = yield* (yield* DesktopVpn.DesktopVpn).refresh;
+      assert.deepEqual(
+        { status: state.status, profiles: state.profiles, checkedAt: state.checkedAt },
+        {
+          status: "unavailable",
+          profiles: [],
+          checkedAt: null,
+        },
+      );
     }).pipe(Effect.provide(layer));
   });
 
@@ -147,6 +182,175 @@ describe("local VPN integration", () => {
         yield* (yield* DesktopVpn.DesktopVpn).openClient;
         assert.equal(commands[0]?.command, "/usr/bin/open");
         assert.deepEqual(commands[0]?.args, ["-a", "/Applications/Tunnelblick.app"]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+});
+
+function simulatedClient(
+  input: {
+    other?: string;
+    commandProblem?: string;
+    remainConnecting?: boolean;
+    name?: string;
+  } = {},
+) {
+  const name = input.name ?? "Atlas";
+  let state = "EXITING";
+  const outputForCommand = (command: { command: string; args: readonly string[] }) => {
+    const action = command.args.at(-2);
+    if (action === "connect" || action === "disconnect") {
+      state =
+        action === "disconnect" ? "EXITING" : input.remainConnecting ? "CONNECTING" : "CONNECTED";
+      return JSON.stringify({ problem: input.commandProblem ?? null });
+    }
+    return JSON.stringify({
+      running: true,
+      profiles: [{ name, state }, ...(input.other ? [{ name: "Orbit", state: input.other }] : [])],
+    });
+  };
+  return {
+    outputForCommand,
+    setState: (value: string) => {
+      state = value;
+    },
+  };
+}
+const dispatchedCommands = (commands: readonly { args: readonly string[] }[]) =>
+  commands.filter((command) => ["connect", "disconnect"].includes(command.args.at(-2) ?? ""));
+
+describe("VPN controls", () => {
+  it.effect(
+    "connects and disconnects the linked environment only after observing the requested state",
+    () => {
+      const { layer, commands } = setup(simulatedClient());
+      return Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        const connected = yield* vpn.control({ profileName: "Atlas", action: "connect" });
+        assert.equal(connected.profiles[0]?.state, "connected");
+        assert.isNull(connected.operation);
+        assert.isNull(connected.problem);
+        assert.equal(connected.environments?.[0]?.label, "Test environment");
+        const disconnected = yield* vpn.control({ profileName: "Atlas", action: "disconnect" });
+        assert.equal(disconnected.profiles[0]?.state, "disconnected");
+        assert.isNull(disconnected.operation);
+        assert.lengthOf(dispatchedCommands(commands), 2);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect.each(["CONNECTED", "CONNECTING", "FUTURE_STATE"])(
+    "blocks a second VPN when another profile is %s",
+    (other) => {
+      const { layer, commands } = setup(simulatedClient({ other }));
+      return Effect.gen(function* () {
+        const result = yield* (yield* DesktopVpn.DesktopVpn).control({
+          profileName: "Atlas",
+          action: "connect",
+        });
+        assert.equal(result.problem, "other-vpn-active");
+        assert.lengthOf(dispatchedCommands(commands), 0);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect.each([{ bindings: false }, { removed: true }])(
+    "refuses connecting an unlinked or removed environment %j",
+    (input) => {
+      const { layer, commands } = setup({ ...simulatedClient(), ...input });
+      return Effect.gen(function* () {
+        assert.equal(
+          (yield* (yield* DesktopVpn.DesktopVpn).control({
+            profileName: "Atlas",
+            action: "connect",
+          })).problem,
+          "missing-environment",
+        );
+        assert.lengthOf(dispatchedCommands(commands), 0);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "passes a profile name as one argument and disconnects even after its environment is removed",
+    () => {
+      const name = 'Work "; do shell script "injected';
+      const client = simulatedClient({ name });
+      client.setState("CONNECTED");
+      const { layer, commands } = setup({ ...client, removed: true });
+      return Effect.gen(function* () {
+        const result = yield* (yield* DesktopVpn.DesktopVpn).control({
+          profileName: name,
+          action: "disconnect",
+        });
+        assert.equal(result.profiles[0]?.state, "disconnected");
+        const command = dispatchedCommands(commands)[0];
+        assert.equal(command?.args.at(-1), name);
+        assert.notInclude(command?.args[3] ?? "", name);
+        assert.lengthOf(dispatchedCommands(commands), 1);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect("does not replay an uncertain dispatch and still permits a targeted disconnect", () => {
+    const client = simulatedClient({ commandProblem: "command-failed" });
+    const { layer, commands } = setup(client);
+    return Effect.gen(function* () {
+      const vpn = yield* DesktopVpn.DesktopVpn;
+      const failed = yield* vpn.control({ profileName: "Atlas", action: "connect" });
+      assert.equal(failed.operation?.phase, "unconfirmed");
+      assert.equal(failed.problem, "command-failed");
+      assert.lengthOf(dispatchedCommands(commands), 1);
+      // The next fresh read observes completion; a second connect is a no-op.
+      yield* vpn.control({ profileName: "Atlas", action: "connect" });
+      assert.lengthOf(dispatchedCommands(commands), 1);
+      yield* vpn.control({ profileName: "Atlas", action: "disconnect" });
+      assert.lengthOf(dispatchedCommands(commands), 2);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect(
+    "reports unconfirmed connection after bounded polling, rejects duplicates, and permits cancellation",
+    () => {
+      const { layer, commands } = setup(simulatedClient({ remainConnecting: true }));
+      return Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        const pending = yield* vpn
+          .control({ profileName: "Atlas", action: "connect" })
+          .pipe(Effect.forkChild);
+        yield* TestClock.adjust("1 second");
+        assert.equal(
+          (yield* vpn.control({ profileName: "Atlas", action: "connect" })).problem,
+          "busy",
+        );
+        yield* TestClock.adjust("20 seconds");
+        const result = yield* Fiber.join(pending);
+        assert.equal(result.operation?.phase, "unconfirmed");
+        assert.equal(result.problem, "not-confirmed");
+        assert.lengthOf(dispatchedCommands(commands), 1);
+        const cancelled = yield* vpn.control({ profileName: "Atlas", action: "disconnect" });
+        assert.equal(cancelled.profiles[0]?.state, "disconnected");
+        assert.isNull(cancelled.operation);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+  it.effect(
+    "disabling Labs during a connection stops observation without sending a disconnect",
+    () => {
+      const { layer, commands, setEnabled } = setup(simulatedClient({ remainConnecting: true }));
+      return Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        const pending = yield* vpn
+          .control({ profileName: "Atlas", action: "connect" })
+          .pipe(Effect.forkChild);
+        yield* TestClock.adjust("1 second");
+        setEnabled(false);
+        yield* TestClock.adjust("2 seconds");
+        assert.equal((yield* Fiber.join(pending)).status, "disabled");
+        assert.lengthOf(dispatchedCommands(commands), 1);
+        setEnabled(true);
+        assert.equal((yield* vpn.getState).operation?.phase, "unconfirmed");
+        assert.equal((yield* vpn.getState).bindings?.[0]?.profileName, "Atlas");
       }).pipe(Effect.provide(layer));
     },
   );
