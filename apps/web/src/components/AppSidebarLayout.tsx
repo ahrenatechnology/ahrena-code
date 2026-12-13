@@ -21,6 +21,7 @@ import {
 import { getLocalStorageItem, removeLocalStorageItem } from "../hooks/useLocalStorage";
 import {
   isRichTextBoldShortcut,
+  isSidebarModeToggleShortcut,
   isSidebarToggleShortcut,
   resolveShortcutCommand,
   shortcutLabelForCommand,
@@ -45,6 +46,7 @@ import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
+import { toggleSidebarMode } from "./sidebar/useSidebarMode";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
   clampThreadSidebarWidth,
@@ -379,6 +381,44 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
     };
   }, [keybindings, router, showSidebar, toggleSidebar, usagePageOpen]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener that flips the sidebar mode on its shortcut
+  useEffect(() => {
+    if (!showSidebar) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat) return;
+      if (
+        event.target instanceof HTMLElement &&
+        event.target.closest("[data-keybinding-capture]")
+      ) {
+        return;
+      }
+      if (
+        !isSidebarModeToggleShortcut(event, keybindings, {
+          readContext: () => ({
+            terminalFocus: isTerminalFocused(),
+            previewFocus: isPreviewFocused(),
+            ...readRoutePanelsOpen(router),
+            usagePageOpen,
+          }),
+        })
+      )
+        return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      toggleSidebarMode();
+    };
+
+    window.addEventListener("keydown", onKeyDown, true);
+    const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
+      if (action === "sidebarMode.toggle") toggleSidebarMode();
+    });
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      unsubscribe?.();
+    };
+  }, [keybindings, router, showSidebar, usagePageOpen]);
+
   // The control lives as long as the shell, so it carries the shell's commands. Created
   // once so re-renders never re-register them.
   const [appShellCommandsRef] = useState(
@@ -427,7 +467,9 @@ export function AppSidebarLayout({
   showSidebar?: boolean;
 }) {
   const gt = useGT();
-  const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
+  const sidebarMode = useClientSettings((settings) => settings.sidebarMode);
+  const sidebarLabel = sidebarMode === "planner" ? gt`Planner` : gt`Threads`;
+  const sidebarArea = workspaceAreaProps("sidebar", 0, sidebarLabel);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -490,7 +532,7 @@ export function AppSidebarLayout({
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
-              aria-label={gt`Threads`}
+              aria-label={sidebarLabel}
               resizable={{
                 collapseOnResize: true,
                 maxWidth: sidebarMaximumWidth,

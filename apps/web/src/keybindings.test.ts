@@ -14,6 +14,7 @@ import {
 import {
   formatShortcutLabel,
   isRichTextBoldShortcut,
+  isSidebarModeToggleShortcut,
   isSidebarToggleShortcut,
   isTerminalNewShortcut,
   isTerminalSplitShortcut,
@@ -511,6 +512,43 @@ describe("isSidebarToggleShortcut", () => {
         platform: "MacIntel",
         context: { terminalFocus: true },
       }),
+    );
+  });
+});
+
+describe("isSidebarModeToggleShortcut", () => {
+  it("#103/AC-7: matches Ctrl+Alt+M on Linux and Windows, even with the composer focused", () => {
+    const ctrlAltM = event({ key: "m", code: "KeyM", ctrlKey: true, altKey: true });
+    for (const platform of ["Linux x86_64", "Win32"]) {
+      assert.isTrue(
+        isSidebarModeToggleShortcut(ctrlAltM, DEFAULT_RESOLVED_KEYBINDINGS, {
+          platform,
+          context: { composerFocus: true, editableFocus: true },
+        }),
+      );
+    }
+  });
+
+  it("#103/AC-7: matches Cmd+Option+M on macOS, where Option+M types the micro sign", () => {
+    assert.isTrue(
+      isSidebarModeToggleShortcut(
+        event({ key: "\u00b5", code: "KeyM", metaKey: true, altKey: true }),
+        DEFAULT_RESOLVED_KEYBINDINGS,
+        { platform: "MacIntel", context: { composerFocus: true, editableFocus: true } },
+      ),
+    );
+  });
+
+  it("#103/AC-11: leaves the model picker chord to the model picker", () => {
+    const cmdShiftM = event({ key: "m", code: "KeyM", metaKey: true, shiftKey: true });
+    assert.isFalse(
+      isSidebarModeToggleShortcut(cmdShiftM, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+      }),
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(cmdShiftM, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "MacIntel" }),
+      "modelPicker.toggle",
     );
   });
 });

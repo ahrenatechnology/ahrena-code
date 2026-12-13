@@ -184,6 +184,32 @@ describe("ClientSettings quit confirmation", () => {
   });
 });
 
+describe("ClientSettings sidebar mode", () => {
+  it("#103/AC-6: a missing mode decodes to builder", () => {
+    expect(decodeClientSettings({}).sidebarMode).toBe("builder");
+  });
+
+  it.each(["builder", "planner"] as const)("#103/AC-5: keeps the stored %s mode", (mode) => {
+    const settings = decodeClientSettings({ sidebarMode: mode });
+
+    expect(settings.sidebarMode).toBe(mode);
+    expect(encodeClientSettings(settings).sidebarMode).toBe(mode);
+  });
+
+  it.each(["bogus", "", 3, null, ["planner"]])(
+    "#103/AC-6: the unrecognised value %j decodes to builder and keeps the other settings",
+    (stored) => {
+      const settings = decodeClientSettings({
+        sidebarMode: stored,
+        sidebarChatGroupsEnabled: false,
+      });
+
+      expect(settings.sidebarMode).toBe("builder");
+      expect(settings.sidebarChatGroupsEnabled).toBe(false);
+    },
+  );
+});
+
 describe("provider enabled defaults", () => {
   it("resolves instance enabled state with explicit false winning", () => {
     const cursor = ProviderDriverKind.make("cursor");
