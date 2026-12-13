@@ -71,7 +71,7 @@ export function ChatStatusTabs(props: {
       .length +
     (key === "all" || key === "settled" ? Math.max(0, props.settledCount - loadedSettled) : 0);
   return (
-    <div className="mx-2 mb-2">
+    <div className="mx-2 mb-2 pt-2">
       <div className="flex min-w-0 items-center gap-1">
         <div role="tablist" aria-label={gt`Thread status`} className="flex min-w-0 flex-1 gap-1">
           {keys.map((key, index) => (
