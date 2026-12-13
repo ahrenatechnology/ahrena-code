@@ -1,5 +1,4 @@
 import "../index.css";
-import "../index.css";
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
   ATHENA_FRAMEWORK_AGENT,
@@ -93,9 +92,22 @@ it.each([true, false])(
     await router.load();
     await using _app = await render(<AppRoot router={router} />, { router: false });
     await expect.element(page.getByRole("button", { name: "Open agent shelf" })).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Type", exact: true }));
+    const filters = page.getByRole("button", { name: "Filters", exact: true });
+    await expect.element(filters).toBeVisible();
+    await expect.element(filters).toHaveAttribute("aria-expanded", "false");
+    const search = page.getByRole("combobox", { name: "Search threads" });
+    const sidebar = search.element().closest<HTMLElement>('[data-slot="sidebar-wrapper"]')!;
+    sidebar.style.setProperty("--sidebar-width", "208px");
+    const searchRect = search.element().getBoundingClientRect();
+    const filterRect = filters.element().getBoundingClientRect();
+    expect(filterRect.left).toBeGreaterThanOrEqual(searchRect.right);
+    expect(filterRect.top).toBeLessThan(searchRect.bottom);
+    await userEvent.click(filters);
+    await userEvent.click(page.getByRole("button", { name: "Type Any" }));
     await userEvent.click(page.getByRole("checkbox", { name: "Coordinator", exact: true }));
     await userEvent.keyboard("{Escape}");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("button", { name: "Filters 1" })).toBeVisible();
     await vi.waitFor(() => {
       const rows = [...document.querySelectorAll('[data-testid="sidebar-row-card"]')];
       expect(rows.some((row) => row.textContent?.includes("Coordinator delivery"))).toBe(true);
@@ -109,7 +121,15 @@ it.each([true, false])(
         expect(document.querySelectorAll('[data-testid="sidebar-row-card"]')).toHaveLength(1),
       );
       await expect.element(page.getByRole("button", { name: /^Infrastructure/ })).toBeVisible();
-      await userEvent.click(page.getByRole("tab", { name: /^Working/ }));
+      const tabs = page.getByRole("tablist", { name: "Thread status" }).element();
+      expect(tabs.scrollWidth).toBeLessThanOrEqual(tabs.clientWidth + 1);
+      await userEvent.click(page.getByRole("tab", { name: /^All/ }));
+      await userEvent.keyboard("{ArrowRight}");
+      await expect.element(page.getByRole("tab", { name: /^Attention/ })).toHaveFocus();
+      await userEvent.keyboard("{ArrowRight}");
+      await expect.element(page.getByRole("tab", { name: /^Working/ })).toHaveFocus();
+      await userEvent.keyboard("{Tab}");
+      await expect.element(page.getByRole("button", { name: "More status filters" })).toHaveFocus();
       await vi.waitFor(() =>
         expect(document.querySelectorAll('[data-testid="sidebar-row-card"]')).toHaveLength(0),
       );
@@ -119,19 +139,41 @@ it.each([true, false])(
       );
       await userEvent.clear(page.getByRole("combobox", { name: "Search threads" }));
     }
-    await userEvent.click(page.getByRole("button", { name: "Specialty", exact: true }));
+    await userEvent.click(page.getByRole("button", { name: "Filters 1" }));
+    await userEvent.click(page.getByRole("button", { name: "Specialty Any" }));
     await userEvent.click(page.getByRole("checkbox", { name: "AWS", exact: true }));
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() =>
       expect(document.querySelectorAll('[data-testid="sidebar-row-card"]')).toHaveLength(0),
     );
+    await userEvent.keyboard("{Escape}");
+    const active = page.getByRole("button", { name: "Filters 2" });
+    if (groups) await userEvent.click(page.getByRole("tab", { name: /^Working/ }));
+    await userEvent.click(active);
+    await expect.element(page.getByRole("button", { name: "Type Coordinator" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Specialty AWS" })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Clear filters" }));
+    await userEvent.keyboard("{Escape}");
+    await expect.element(filters).toBeVisible();
+    if (groups) {
+      await expect
+        .element(page.getByRole("tab", { name: /^Working/ }))
+        .toHaveAttribute("aria-selected", "true");
+      await userEvent.click(page.getByRole("tab", { name: /^All/ }));
+    }
+    await userEvent.click(filters);
+    await userEvent.click(page.getByRole("button", { name: "Agent Any" }));
+    await userEvent.click(page.getByRole("checkbox", { name: "Atlas", exact: true }));
+    await userEvent.keyboard("{Escape}");
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() =>
+      expect(document.querySelectorAll('[data-testid="sidebar-row-card"]')).toHaveLength(1),
+    );
     await updateClientSettings({ agentFiltersEnabled: false });
     await vi.waitFor(() =>
       expect(document.querySelectorAll('[data-testid="sidebar-row-card"]')).toHaveLength(2),
     );
-    await expect
-      .element(page.getByRole("button", { name: "Type", exact: true }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: /^Filters/ })).not.toBeInTheDocument();
   },
 );
 

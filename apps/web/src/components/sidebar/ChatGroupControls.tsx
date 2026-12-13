@@ -71,9 +71,13 @@ export function ChatStatusTabs(props: {
       .length +
     (key === "all" || key === "settled" ? Math.max(0, props.settledCount - loadedSettled) : 0);
   return (
-    <div className="mx-2 mb-2 pt-2">
-      <div className="flex min-w-0 items-center gap-1">
-        <div role="tablist" aria-label={gt`Thread status`} className="flex min-w-0 flex-1 gap-1">
+    <div className="@container mx-2 mb-2 pt-2">
+      <div className="flex min-w-0 items-stretch gap-1 border-b border-sidebar-border">
+        <div
+          role="tablist"
+          aria-label={gt`Thread status`}
+          className="flex min-w-0 flex-1 gap-1 overflow-x-auto @max-[15rem]:gap-0"
+        >
           {keys.map((key, index) => (
             <button
               key={key}
@@ -103,53 +107,59 @@ export function ChatStatusTabs(props: {
                 tabs?.[next]?.focus();
               }}
               className={cn(
-                "flex min-w-0 flex-auto items-center justify-center gap-1 rounded-md px-1 py-2 text-2xs text-muted-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                props.value === key && "bg-primary/10 text-primary",
+                "flex shrink-0 grow items-center justify-center gap-1 border-b-2 border-transparent px-1 py-2 text-2xs text-muted-foreground @max-[15rem]:px-0.5 outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                props.value === key && "border-warning text-warning-foreground",
               )}
             >
               <span className="truncate">{key === "attention" ? gt`Attention` : labels[key]}</span>
-              <span className="shrink-0 text-2xs tabular-nums">{countFor(key)}</span>
+              <span className="shrink-0 text-2xs tabular-nums @max-[15rem]:sr-only">
+                {countFor(key)}
+              </span>
             </button>
           ))}
         </div>
-        <Menu>
-          <MenuTrigger
-            render={<Button variant="ghost" size="sm" aria-label={gt`More status filters`} />}
-          >
-            {gt`More`}
-            {moreSelected ? (
-              <span
-                className="size-1 shrink-0 rounded-full bg-primary"
-                aria-label={labels[props.value]}
-              />
-            ) : null}
-            <ChevronDownIcon aria-hidden />
-          </MenuTrigger>
-          <MenuPopup align="end" width="content">
-            <MenuRadioGroup
-              value={props.value}
-              onValueChange={(value) => {
-                if (moreKeys.some((key) => key === value))
-                  props.onChange(value as ChatStatusFilter);
-              }}
+        <div
+          className={cn(
+            "flex items-center border-b-2 border-transparent",
+            moreSelected && "border-warning",
+          )}
+        >
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button variant="ghost" size="compact" aria-label={gt`More status filters`} />
+              }
             >
-              {moreKeys.map((key) => {
-                const Icon = icons[key];
-                return (
-                  <MenuRadioItem key={key} value={key} closeOnClick>
-                    <span className="flex items-center gap-2">
-                      <Icon aria-hidden />
-                      <span>{labels[key]}</span>
-                      <span className="ml-auto pl-3 text-2xs tabular-nums text-muted-foreground">
-                        {countFor(key)}
+              {gt`More`}
+              {moreSelected ? <span className="sr-only">{labels[props.value]}</span> : null}
+              <ChevronDownIcon aria-hidden className="@max-[15rem]:hidden" />
+            </MenuTrigger>
+            <MenuPopup align="end" width="content">
+              <MenuRadioGroup
+                value={props.value}
+                onValueChange={(value) => {
+                  if (moreKeys.some((key) => key === value))
+                    props.onChange(value as ChatStatusFilter);
+                }}
+              >
+                {moreKeys.map((key) => {
+                  const Icon = icons[key];
+                  return (
+                    <MenuRadioItem key={key} value={key} closeOnClick>
+                      <span className="flex items-center gap-2">
+                        <Icon aria-hidden />
+                        <span>{labels[key]}</span>
+                        <span className="ml-auto pl-3 text-2xs tabular-nums text-muted-foreground">
+                          {countFor(key)}
+                        </span>
                       </span>
-                    </span>
-                  </MenuRadioItem>
-                );
-              })}
-            </MenuRadioGroup>
-          </MenuPopup>
-        </Menu>
+                    </MenuRadioItem>
+                  );
+                })}
+              </MenuRadioGroup>
+            </MenuPopup>
+          </Menu>
+        </div>
       </div>
       {moreSelected ? (
         <div className="pt-1 text-xs text-muted-foreground" role="status">

@@ -3720,6 +3720,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   projectGroups.length,
                 )
               }
+              agentFilters={
+                agentFiltersEnabled ? (
+                  <AgentFilters sidebar value={agentFilters} onChange={setAgentFilters} />
+                ) : null
+              }
               searchInputRef={threadSearchInputRef}
               searchQuery={threadSearchQuery}
               onSearchQueryChange={(value) => {
@@ -3733,9 +3738,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
-            {agentFiltersEnabled ? (
-              <AgentFilters value={agentFilters} onChange={setAgentFilters} />
-            ) : null}
             {chatGroupsEnabled ? (
               <>
                 <ChatStatusTabs
