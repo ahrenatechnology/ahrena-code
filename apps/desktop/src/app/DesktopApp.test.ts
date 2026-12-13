@@ -1,3 +1,4 @@
+import * as DesktopAwsSsm from "../cloud/DesktopAwsSsm.ts";
 import * as DesktopAwsCloud from "../cloud/DesktopAwsCloud.ts";
 import * as DesktopVpn from "../connections/DesktopVpn.ts";
 import * as DesktopConnectionsTray from "../connections/DesktopConnectionsTray.ts";
@@ -218,6 +219,10 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           Layer.mock(DesktopConnectionCatalogStore.DesktopConnectionCatalogStore, {}),
           Layer.mock(DesktopIpc.DesktopIpc, {}),
           Layer.mock(DesktopVpn.DesktopVpn, {}),
+          Layer.mock(DesktopAwsSsm.DesktopAwsSsm, {
+            subscribe: () => Effect.void,
+            configure: Effect.void,
+          }),
           Layer.mock(DesktopAwsCloud.DesktopAwsCloud, {
             subscribe: () => Effect.void,
             configure: Effect.void,

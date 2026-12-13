@@ -1,3 +1,4 @@
+import * as DesktopAwsSsm from "./cloud/DesktopAwsSsm.ts";
 import * as DesktopAwsCloud from "./cloud/DesktopAwsCloud.ts";
 import * as DesktopVpn from "./connections/DesktopVpn.ts";
 import * as DesktopConnectionsTray from "./connections/DesktopConnectionsTray.ts";
@@ -215,6 +216,7 @@ const layerDesktopLocalEnvironmentAuth = DesktopLocalEnvironmentAuth.layer.pipe(
 
 const layerDesktopApplication = Layer.mergeAll(
   DesktopAwsCloud.layer,
+  DesktopAwsSsm.layer,
   DesktopLifecycle.layer,
   layerDesktopAppActivation,
   DesktopWebLinks.layer,

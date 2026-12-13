@@ -170,3 +170,7 @@ export const GET_AWS_STATE_CHANNEL = "desktop:cloud:aws:get-state";
 export const REFRESH_AWS_STATE_CHANNEL = "desktop:cloud:aws:refresh";
 export const CONTROL_AWS_CHANNEL = "desktop:cloud:aws:control";
 export const AWS_STATE_CHANNEL = "desktop:cloud:aws:state";
+
+export const GET_SSM_STATE_CHANNEL = "desktop:get-ssm-state";
+export const CONTROL_SSM_CHANNEL = "desktop:control-ssm";
+export const SSM_STATE_CHANNEL = "desktop:ssm-state";

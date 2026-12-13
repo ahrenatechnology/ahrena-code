@@ -1,3 +1,5 @@
+import { AwsSsmSettings } from "./AwsSsmSettings";
+import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
 import type { DesktopAwsAction, DesktopAwsState } from "@t3tools/contracts";
 import { useEffect, useRef, useState } from "react";
 import { useGT } from "gt-react";
@@ -5,13 +7,21 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
-export function AwsCloudSettings() {
+export function AwsCloudSettings({
+  onPair,
+}: {
+  readonly onPair?: ((target: AddEnvironmentPrefill) => void) | undefined;
+}) {
   const enabled = useClientSettings((settings) => settings.cloudConnectionsEnabled);
   if (!enabled || !window.desktopBridge?.getAwsState) return null;
-  return <AwsCloudContent />;
+  return <AwsCloudContent onPair={onPair} />;
 }
 
-function AwsCloudContent() {
+function AwsCloudContent({
+  onPair,
+}: {
+  readonly onPair?: ((target: AddEnvironmentPrefill) => void) | undefined;
+}) {
   const gt = useGT();
   const bridge = window.desktopBridge;
   const [state, setState] = useState<DesktopAwsState | null>(null);
@@ -147,6 +157,7 @@ function AwsCloudContent() {
           }
         />
       ) : null}
+      <AwsSsmSettings profiles={state?.profiles ?? []} onPair={onPair} />
     </SettingsSection>
   );
 }

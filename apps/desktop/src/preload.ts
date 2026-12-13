@@ -198,6 +198,16 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       IpcChannels.SET_CONNECTION_CATALOG_CHANNEL,
       sshTunnelClaim === undefined ? catalog : { catalog, sshTunnelClaim },
     ),
+  getSsmState: () => ipcRenderer.invoke(IpcChannels.GET_SSM_STATE_CHANNEL),
+  controlSsm: (action) => ipcRenderer.invoke(IpcChannels.CONTROL_SSM_CHANNEL, action),
+  onSsmState: (listener) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      state: import("@t3tools/contracts").DesktopSsmState,
+    ) => listener(state);
+    ipcRenderer.on(IpcChannels.SSM_STATE_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.SSM_STATE_CHANNEL, handler);
+  },
   getAwsState: () => ipcRenderer.invoke(IpcChannels.GET_AWS_STATE_CHANNEL),
   refreshAwsState: () => ipcRenderer.invoke(IpcChannels.REFRESH_AWS_STATE_CHANNEL),
   controlAws: (action) => ipcRenderer.invoke(IpcChannels.CONTROL_AWS_CHANNEL, action),

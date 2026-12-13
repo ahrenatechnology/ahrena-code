@@ -1,3 +1,4 @@
+import { getSsmState, controlSsm, installSsmEvents } from "./methods/ssm.ts";
 import { getAwsState, refreshAwsState, controlAws, installCloudEvents } from "./methods/cloud.ts";
 import { getVpnState, refreshVpnState, openVpnClient, controlVpn } from "./methods/vpn.ts";
 import * as DesktopConnectionsTray from "../connections/DesktopConnectionsTray.ts";
@@ -107,6 +108,9 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(refreshAwsState);
   yield* ipc.handle(controlAws);
   yield* installCloudEvents();
+  yield* ipc.handle(getSsmState);
+  yield* ipc.handle(controlSsm);
+  yield* installSsmEvents();
   yield* ipc.handle(getVpnState);
   yield* ipc.handle(controlVpn);
   yield* ipc.handle(refreshVpnState);

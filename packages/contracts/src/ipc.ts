@@ -1,3 +1,4 @@
+import type { DesktopSsmAction, DesktopSsmState } from "./desktopSsm.ts";
 import type { DesktopAwsState, DesktopAwsAction } from "./desktopCloud.ts";
 import type { DesktopVpnState, DesktopVpnAction } from "./desktopVpn.ts";
 import * as Schema from "effect/Schema";
@@ -1126,6 +1127,9 @@ export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
 export interface DesktopBridge {
+  getSsmState?: () => Promise<DesktopSsmState>;
+  controlSsm?: (action: DesktopSsmAction) => Promise<DesktopSsmState>;
+  onSsmState?: (listener: (state: DesktopSsmState) => void) => () => void;
   getAwsState?: () => Promise<DesktopAwsState>;
   refreshAwsState?: () => Promise<DesktopAwsState>;
   controlAws?: (action: DesktopAwsAction) => Promise<DesktopAwsState>;

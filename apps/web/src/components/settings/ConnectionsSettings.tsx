@@ -1984,7 +1984,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           ))
         : null}
       <LocalVpnSettings />
-      <AwsCloudSettings />
+      <AwsCloudSettings onPair={openAddEnvironment} />
       <LoadBalancingSettings environments={loadBalancingEnvironments} />
       <PullRequestRoutingSettings environments={loadBalancingEnvironments} />
     </SettingsPageContainer>
