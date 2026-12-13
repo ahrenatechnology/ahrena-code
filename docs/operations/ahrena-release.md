@@ -4,7 +4,7 @@ The Ahrena fork reuses `scripts/build-desktop-artifact.ts` and the upstream CI d
 
 ## Scope
 
-Manual candidates built only from `main`: macOS arm64/x64 signed DMGs, Linux arm64/x64 AppImage and DEB packages plus portable server archives, and Windows arm64/x64 unsigned installers. Every lane uploads SHA256SUMS with its artifacts. Windows signing is not configured and must not be described as verified. It does not publish a GitHub release, tag, npm package, website, or update feed. Publishing candidates requires successful CI and artifact verification; stable promotion remains separate.
+Manual candidates built only from `main`: macOS arm64/x64 signed DMGs, Linux arm64/x64 AppImage and DEB packages plus portable server archives, and Windows arm64/x64 unsigned installers. Every lane uploads SHA256SUMS with its artifacts. Windows signing is not configured and must not be described as verified. The default run only builds candidates. Explicit `publish=true` adds the final promotion job after every build lane succeeds: it verifies all eight desktop/CLI payload manifests, merges updater feeds, creates a draft release on the approved SHA, uploads and downloads the exact bytes for verification, then publishes `v0.MINOR.PATCH` and its updater assets. It does not publish npm packages or websites.
 
 ## Official cuts and cadence
 
@@ -34,7 +34,7 @@ Local macOS updates follow the same signing requirements. The packager enables s
 2. After explicit candidate-run approval, dispatch Ahrena Code release candidate on `main` with the numeric version and full reviewed `expected_sha`. A moved main requires a fresh review; do not update the SHA merely to bypass the gate.
 3. Test the resulting DMG on a clean account: launch, microphone permission, native account access, citation dictation, agent shelf and restart with retained data.
 4. Validate upgrade behavior against a disposable copy of existing app state. Never test migrations on the only copy of user data.
-5. Approve distribution and updater manifest publication separately. This candidate workflow intentionally does not implement stable promotion.
+5. Approve the integrated source SHA and publication before selecting `publish=true`. A candidate-only run does not publish; a publication run still executes every build and verification gate.
 
 ## Small-cut runbook
 
@@ -48,7 +48,12 @@ Local macOS updates follow the same signing requirements. The packager enables s
 
 4. Follow the resulting run, verify every required lane, and download its artifacts by run ID. Match each `RELEASE_MANIFEST.json` to the approved SHA and check `SHA256SUMS`. Inspect macOS codesign/Gatekeeper/stapler results. Windows remains unsigned until signing is explicitly configured.
 5. Exercise the CI-built packages with isolated data, then record the visual/device acceptance and rollback decision. A local package is not a substitute if any CI lane failed.
-6. Request distribution approval separately. The current candidate workflow does not create tags or publish GitHub Releases, npm, hosted clients or updater feeds. Promotion must consume the exact approved CI artifact bytes, create `v0.MINOR.PATCH` on their recorded source SHA, and merge arm64/x64 updater manifests using the existing `scripts/merge-release-update-manifests.ts` before publishing a feed. Do not rebuild on a workstation or enable the upstream release workflow unchanged as a shortcut. Until a reviewed Ahrena promotion workflow is in place, official publication remains a separate implementation gate.
+6. For an explicitly approved official cut, pass `-f publish=true` with the approved version/SHA. The publish job has `contents: write` only in the protected `release` environment; build jobs remain read-only. It consumes artifacts from that same CI run, checks provenance/version/SHA256, merges macOS/Windows architectures using the existing manifest library, and verifies updater SHA512 values. The draft release is uploaded without replacing assets, downloaded again and checked against the local trusted SHA256SUMS before becoming visible/latest. The final tag must point to the approved SHA.
+7. A failure after draft creation leaves a draft for inspection. Do not delete it, overwrite assets or rerun publication blindly: the unused-version gate deliberately rejects a partial existing release/tag. Inspect the recorded run, draft assets and expected hashes, then obtain a specific recovery decision. No installation is triggered by publication.
+
+For recovery, first inspect the failed run ID, its source SHA, `gh release view v0.MINOR.PATCH --json isDraft,targetCommitish,assets`, and the tag ref. Download the original CI artifacts by that run ID and verify every existing draft asset against their recorded hashes. A reviewed recovery job may upload only missing assets from that same run, then repeat the full remote-byte verification before publishing. Do not rebuild missing bytes under the same version, use upload clobbering, delete/recreate a published version, or force-move a published tag. If original artifacts cannot be recovered or the version was already published, stop and plan a new numeric version. Recovery publication must also run in CI/CD; local commands are for inspection only.
+
+The `release` environment permits only protected branches; the workflow additionally requires `main`. Only main was protected when the environment was configured. Do not enable bypasses or change branch protections to publish. Keep the existing repository signing secrets and Apple team configuration; never print their values.
 
 ## Current evidence, 2026-12-08
 
