@@ -375,11 +375,11 @@ export type ChatWidth = typeof ChatWidth.Type;
 export const HtmlPreviewWidth = Schema.Literals(["chat", "wide", "full"]);
 export type HtmlPreviewWidth = typeof HtmlPreviewWidth.Type;
 
-/** How the composer shows reasoning effort: the level's name, or rising bars. */
 export const SidebarMode = Schema.Literals(["builder", "planner"]);
 export type SidebarMode = typeof SidebarMode.Type;
 const DEFAULT_SIDEBAR_MODE: SidebarMode = "builder";
 
+/** How the composer shows reasoning effort: the level's name, or rising bars. */
 export const EffortDisplay = Schema.Literals(["label", "bars"]);
 export type EffortDisplay = typeof EffortDisplay.Type;
 

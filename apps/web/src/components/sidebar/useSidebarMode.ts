@@ -10,9 +10,14 @@ import {
 } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { resolveThreadRouteTarget } from "../../threadRoutes";
+import type { PlannerSectionId } from "../planner/plannerSections";
 import { activePlannerSection, modeForRoute } from "./sidebarMode.logic";
 
-export function useSidebarMode() {
+export function useSidebarMode(): {
+  readonly mode: SidebarMode;
+  readonly selectMode: (next: SidebarMode) => void;
+  readonly activeSection: PlannerSectionId | null;
+} {
   const mode = useClientSettings((settings) => settings.sidebarMode);
   const hydrated = useClientSettingsHydrated();
   const route = useMatches({

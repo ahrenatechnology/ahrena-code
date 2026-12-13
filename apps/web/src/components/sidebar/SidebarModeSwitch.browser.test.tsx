@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
+import type { SidebarMode } from "@t3tools/contracts";
 
 import { render } from "../../../test/render";
-import { SidebarModeSwitch, type SidebarMode } from "./SidebarModeSwitch";
+import { SidebarModeSwitch } from "./SidebarModeSwitch";
 
 const modeOption = (name: "Builder" | "Planner") => page.getByRole("button", { name, exact: true });
 
