@@ -3,7 +3,19 @@ on:
   push:
     branches: [main]
     paths:
-      ["docs/site/**", "scripts/build-downloads-site.mjs", ".github/workflows/ahrena-pages.yml"]
+      [
+        "docs/site/**",
+        "scripts/build-downloads-site.mjs",
+        ".github/scripts/ahrena-site-catalog.cjs",
+        ".github/workflows/ahrena-pages.yml",
+      ]
+  release:
+    types: [published, edited, deleted, unpublished]
+  # Releases published with GITHUB_TOKEN do not emit another workflow's release event.
+  workflow_run:
+    workflows: [Ahrena Code release candidate]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,6 +24,12 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
+    if: >-
+      github.repository == 'ahrenatechnology/ahrena-code' &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.event == 'workflow_dispatch' &&
+         github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -23,6 +41,18 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Generate catalog from verified published releases
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        with:
+          script: |
+            const { syncReleaseCatalog } = require('./.github/scripts/ahrena-site-catalog.cjs');
+            const releases = await syncReleaseCatalog({ github, context });
+            await core.summary.addHeading('Published downloads')
+              .addRaw(`Latest: ${releases[0]?.version ?? "none"}; ${releases.length} stable release(s).`)
+              .write();
       - name: Render crawlable downloads
         run: node scripts/build-downloads-site.mjs
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3

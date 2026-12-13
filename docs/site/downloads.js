@@ -100,7 +100,7 @@ async function init() {
   });
   const history = document.querySelector("#history");
   if (history && releases.length > 1) {
-    history.querySelectorAll("p").forEach((p) => p.remove());
+    history.querySelectorAll("p, h3").forEach((p) => p.remove());
     for (const release of releases.slice(1)) {
       const heading = document.createElement("h3");
       heading.textContent = release.version;
