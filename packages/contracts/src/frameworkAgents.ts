@@ -2,7 +2,7 @@
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-export const FRAMEWORK_REVISION = "b68b90f292a491f504ab79354c8d2924ff753ad4";
+export const FRAMEWORK_REVISION = "192b3158aab44496155c73a9818dfdbf363b6eb4";
 export const FRAMEWORK_AGENTS = [
   {
     id: "ahrena-engineering-aws:atlas",
@@ -320,9 +320,24 @@ export const FRAMEWORK_AGENTS = [
     source: "foundation/agents/claudionor.md",
   },
 ] as const;
+const CompatibleFrameworkRevision = Schema.Literals([
+  FRAMEWORK_REVISION,
+  "b68b90f292a491f504ab79354c8d2924ff753ad4",
+]).pipe(
+  Schema.decodeTo(
+    Schema.Literal(FRAMEWORK_REVISION),
+    SchemaTransformation.transform<
+      typeof FRAMEWORK_REVISION,
+      typeof FRAMEWORK_REVISION | "b68b90f292a491f504ab79354c8d2924ff753ad4"
+    >({
+      decode: (): typeof FRAMEWORK_REVISION => FRAMEWORK_REVISION,
+      encode: (): typeof FRAMEWORK_REVISION => FRAMEWORK_REVISION,
+    }),
+  ),
+);
 export const FrameworkSpecialistSelection = Schema.Struct({
   id: Schema.Literals(FRAMEWORK_AGENTS.map((agent) => agent.id)),
-  revision: Schema.Literal(FRAMEWORK_REVISION),
+  revision: CompatibleFrameworkRevision,
 });
 const LegacyFrameworkAgentSelection = Schema.Struct({
   id: Schema.Literals([
@@ -332,9 +347,9 @@ const LegacyFrameworkAgentSelection = Schema.Struct({
   revision: Schema.Literal("2cd767a91e23f6384ee072d19eed7ee246b77fcc"),
 }).pipe(
   Schema.decodeTo(
-    FrameworkSpecialistSelection,
+    Schema.toType(FrameworkSpecialistSelection),
     SchemaTransformation.transform({
-      decode: (selection) => ({
+      decode: (selection): typeof FrameworkSpecialistSelection.Type => ({
         id:
           selection.id === "ahrena-engineering-delivery:hermes"
             ? ("ahrena-engineering-development:athena" as const)
@@ -353,7 +368,7 @@ export const AHRENA_AUTO_MAX_HANDOFFS = 8;
 export const FrameworkAgentSelection = Schema.Union([
   Schema.Struct({
     id: Schema.Literal(AHRENA_AUTO_ID),
-    revision: Schema.Literal(FRAMEWORK_REVISION),
+    revision: CompatibleFrameworkRevision,
   }),
   FrameworkSpecialistSelection,
   LegacyFrameworkAgentSelection,
