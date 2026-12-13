@@ -43,7 +43,6 @@ export function useSidebarMode(): {
   return { mode, selectMode, activeSection: activePlannerSection(route.pathname) };
 }
 
-/** Flips the persisted mode; the keyboard shortcut calls it from outside the sidebar. */
 export function toggleSidebarMode(): void {
   void persistClientSettingsPatch({ sidebarMode: otherMode(getClientSettings().sidebarMode) });
 }

@@ -613,8 +613,6 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
     await expectMode("Builder");
   });
 
-  // The repo has no axe tooling in browser tests, so the page-level check asserts the landmark,
-  // role, accessible-name and focus-order structure of the assembled sidebar through the DOM.
   it("AC-10: page-level accessibility, the assembled sidebar keeps its landmark, names and focus order in both modes", async () => {
     using stack = new DisposableStack();
     mockShellData(stack);
@@ -667,7 +665,6 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
       const afterSwitch = controls.slice(controls.indexOf(switchControls.at(-1)!) + 1);
       if (mode === "Planner") {
         const links = afterSwitch.filter((control) => control.tagName === "A");
-        // The test mounts in English, so the sections carry their English names, in order.
         expect(links.map(accessibleName).slice(0, PLANNER_SECTIONS.length)).toEqual([
           "Initiatives",
           "Pipeline",

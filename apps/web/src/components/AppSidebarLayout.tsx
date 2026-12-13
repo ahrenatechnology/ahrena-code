@@ -383,7 +383,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener that flips the sidebar mode on its shortcut
   useEffect(() => {
-    // Without a sidebar there is no switch to flip, so the shortcut does nothing, like the sidebar toggle.
     if (!showSidebar) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat) return;
@@ -405,7 +404,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       )
         return;
 
-      // Option+M types a character on macOS, so the default is cancelled before the field sees it.
       event.preventDefault();
       event.stopPropagation();
       toggleSidebarMode();
