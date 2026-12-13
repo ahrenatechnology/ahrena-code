@@ -140,3 +140,35 @@ test("records final bytes and refreshes updater hashes after notarization", asyn
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("round-trips AppImage block map sizes and rejects malformed or conflicting metadata", async () => {
+  const { parseUpdateManifest, serializeUpdateManifest, mergeUpdateManifests } =
+    await import("../../scripts/lib/update-manifest.ts");
+  const raw = (value) =>
+    `version: 0.2.0\nfiles:\n  - url: app.AppImage\n    sha512: hash\n    size: 1000000\n${value === undefined ? "" : `    blockMapSize: ${value}\n`}releaseDate: '2026-12-13T00:00:00Z'\n`;
+  const parse = (value) => parseUpdateManifest(raw(value), "latest-linux.yml", "linux");
+  for (const value of [268880, 261203, undefined]) {
+    const manifest = parse(value);
+    assert.equal(manifest.files[0].blockMapSize, value);
+    assert.deepEqual(
+      parseUpdateManifest(
+        serializeUpdateManifest(manifest, { platformLabel: "linux" }),
+        "roundtrip.yml",
+        "linux",
+      ),
+      manifest,
+    );
+  }
+  for (const value of [0, -1, 1.5, "NaN", "", "9007199254740992", "'123'"]) {
+    assert.throws(() => parse(value), /blockMapSize/);
+  }
+  assert.throws(
+    () => parseUpdateManifest("    blockMapSize: 123\n" + raw(), "orphan.yml", "linux"),
+    /blockMapSize/,
+  );
+  assert.throws(
+    () => mergeUpdateManifests(parse(268880), parse(261203), "linux"),
+    /conflicting file/,
+  );
+  assert.throws(() => mergeUpdateManifests(parse(268880), parse(), "linux"), /conflicting file/);
+});
