@@ -690,8 +690,8 @@ function ProjectDetail({
             </>
           ) : null}
         </SettingsSection>
-        <ProjectProviderWireframe />
         <ProjectDefaultsSettings category="project" />
+        <ProjectProviderWireframe />
         <ProjectActionsSettings />
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />

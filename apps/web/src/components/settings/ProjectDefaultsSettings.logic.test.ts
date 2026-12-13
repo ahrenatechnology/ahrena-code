@@ -1,10 +1,19 @@
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
+import {
+  ProjectId,
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
 import { createModelSelection } from "@t3tools/shared/model";
 import { describe, expect, it } from "vite-plus/test";
 
 import { providerInstanceEntriesFor } from "../../providerInstances";
-import { resolveDefaultModelSettingsPresentation } from "./ProjectDefaultsSettings.logic";
+import {
+  resolveDefaultModelSettingsPresentation,
+  modelForDefaultAccount,
+} from "./ProjectDefaultsSettings.logic";
 
 const claudeId = ProviderInstanceId.make("claudeAgent");
 const high = [{ id: "effort", value: "high" }];
@@ -86,4 +95,59 @@ describe("resolveDefaultModelSettingsPresentation", () => {
       providerNote: "This provider is not available on this environment.",
     });
   });
+});
+
+it("chooses a catalog model for a permitted default account without carrying another account's options", () => {
+  const entries = providerInstanceEntriesFor(claudeAndCodex, DEFAULT_UNIFIED_SETTINGS, null);
+  const codex = entries.find((entry) => entry.instanceId === "codex")!;
+  expect(modelForDefaultAccount(codex, savedClaude, () => null)).toEqual({
+    instanceId: "codex",
+    model: "gpt-5.6",
+  });
+  expect(
+    modelForDefaultAccount(codex, savedClaude, () => "Unavailable on another environment"),
+  ).toBeNull();
+  expect(modelForDefaultAccount({ ...codex, enabled: false }, savedClaude, () => null)).toBeNull();
+  expect(modelForDefaultAccount({ ...codex, models: [] }, savedClaude, () => null)).toBeNull();
+});
+
+it("keeps an inherited disallowed default visible but offers only permitted accounts for new selection", () => {
+  const projectId = ProjectId.make("project");
+  const settings: UnifiedSettings = {
+    ...DEFAULT_UNIFIED_SETTINGS,
+    defaultModelSelection: savedClaude,
+    projectProviderRecoveryEnabled: true,
+    projectProviderPolicies: {
+      [projectId]: {
+        environmentId: EnvironmentId.make("local"),
+        projectId,
+        revision: 1,
+        enabled: true,
+        targets: [{ instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6" }],
+        triggers: [],
+        maxSwitches: 1,
+        billingMode: "subscription_only",
+      },
+    },
+  };
+  const entries = providerInstanceEntriesFor(claudeAndCodex, settings, projectId);
+  const presentation = resolveDefaultModelSettingsPresentation({
+    entries,
+    providers: claudeAndCodex,
+    settings,
+    projectId,
+  });
+  expect(presentation.selection).toEqual(savedClaude);
+  expect(presentation.providerNote).not.toBeNull();
+  expect(entries.filter((entry) => entry.enabled).map((entry) => entry.instanceId)).toEqual([
+    "codex",
+  ]);
+  const automatic = resolveDefaultModelSettingsPresentation({
+    entries,
+    providers: claudeAndCodex,
+    settings: { ...settings, defaultModelSelection: null },
+    projectId,
+  });
+  expect(automatic.selection?.instanceId).toBe("codex");
+  expect(settings.defaultModelSelection).toEqual(savedClaude);
 });

@@ -351,3 +351,44 @@ it("keeps only the environment gate in Labs and account controls in Projects", a
     .element(page.getByRole("switch", { name: "Project account policies on laptop", exact: true }))
     .not.toBeInTheDocument();
 });
+
+it("changes only the selected recovery pair, without changing the new-thread default", async () => {
+  const { environments, members, projectId, setScope } = setup();
+  const environment = environments[0]!;
+  const instanceId = ProviderInstanceId.make("laptop-account");
+  environment.serverConfig.settings = {
+    ...environment.serverConfig.settings,
+    projectProviderPolicies: {
+      [projectId]: {
+        environmentId: environment.environmentId,
+        projectId,
+        revision: 1,
+        enabled: true,
+        targets: [{ instanceId, model: "first" }],
+        triggers: [],
+        maxSwitches: 2,
+        billingMode: "subscription_only",
+      },
+    },
+  };
+  mocks.providers.set(environment.environmentId, [
+    {
+      instanceId,
+      models: [
+        { slug: "first", name: "First" },
+        { slug: "second", name: "Second" },
+      ],
+    },
+  ]);
+  setScope([members[0]!]);
+  await using _screen = await render(<ProjectProviderWireframe />);
+  await userEvent.click(page.getByRole("combobox", { name: "Recovery model for Local account" }));
+  await userEvent.click(page.getByRole("option", { name: "Second", exact: true }));
+  const queued = mocks.run.mock.calls[0]!;
+  const plan = queued[1](queued[0]);
+  expect(plan.serverWrites[0]?.patch.projectProviderPolicies?.[projectId]?.targets).toEqual([
+    { instanceId, model: "second", options: [] },
+  ]);
+  expect(plan.serverWrites[0]?.patch.defaultModelSelection).toBeUndefined();
+  expect(plan.serverWrites[0]?.environmentId).toBe(environment.environmentId);
+});
