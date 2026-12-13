@@ -6,6 +6,9 @@ describe("sidebarMode.logic (#103)", () => {
   it("AC-9: a Planner route opens Planner", () => {
     expect(modeForRoute({ pathname: "/planner/roadmap", hasThreadTarget: false })).toBe("planner");
     expect(modeForRoute({ pathname: "/planner/unknown", hasThreadTarget: false })).toBe("planner");
+    expect(modeForRoute({ pathname: "/planner/roadmap/extra", hasThreadTarget: false })).toBe(
+      "planner",
+    );
   });
 
   it("AC-9: a thread or draft route opens Builder", () => {

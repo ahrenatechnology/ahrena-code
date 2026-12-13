@@ -252,6 +252,16 @@ async function expectMode(selected: "Builder" | "Planner") {
   await expect.element(modeOption(other)).toHaveAttribute("aria-pressed", "false");
 }
 
+// The placeholder for one section; the name keeps a read from landing on the previous route's region.
+async function emptyRegion(area: Element, name: string) {
+  const region = await vi.waitFor(() => {
+    const found = area.querySelector<HTMLElement>('[data-slot="empty"]');
+    expect(found?.textContent, "the placeholder uses the empty-state style").toContain(name);
+    return found!;
+  });
+  return page.elementLocator(region);
+}
+
 function appSidebar(container: HTMLElement) {
   const sidebar = container.querySelector<HTMLElement>("[data-app-sidebar]");
   if (!sidebar) throw new Error("The app sidebar is not mounted");
@@ -357,13 +367,11 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
         expect(app.router.state.location.pathname).toBe(`/planner/${section.id}`),
       );
       const main = app.screen.getByTestId("main-area");
-      await expect.element(main.getByText(section.name, { exact: true })).toBeVisible();
-      await expect.element(main.getByText("Em breve", { exact: true })).toBeVisible();
+      const placeholder = await emptyRegion(main.element(), section.name);
+      await expect.element(placeholder).toBeVisible();
+      await expect.element(placeholder.getByText(section.name, { exact: true })).toBeVisible();
+      await expect.element(placeholder.getByText("Em breve", { exact: true })).toBeVisible();
       const area = main.element();
-      expect(
-        area.querySelector('[data-slot="empty"]'),
-        `${section.id}: empty-state style`,
-      ).not.toBeNull();
       expect(
         area.querySelector('[data-slot="empty-description"]')?.textContent?.trim(),
         `${section.id}: one line on what the section will do`,
@@ -373,7 +381,14 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
 
     app.router.history.push("/planner/unknown");
     await expect
-      .element(app.screen.getByTestId("main-area").getByText("Em breve", { exact: true }))
+      .element(
+        (await emptyRegion(app.screen.getByTestId("main-area").element(), "Iniciativas")).getByText(
+          "Em breve",
+          {
+            exact: true,
+          },
+        ),
+      )
       .toBeVisible();
   });
 
@@ -513,6 +528,14 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
       await using planner = await mountApp({ path: "/planner/roadmap" });
       await expectMode("Planner");
       await expect.element(planner.screen.getByText("Thread 0")).not.toBeInTheDocument();
+
+      // Navigating into a thread follows the route, and a pick made there is kept on that route.
+      planner.router.history.push(SELECTED_THREAD_PATH);
+      await expectMode("Builder");
+      await modeOption("Planner").click();
+      await expectMode("Planner");
+      expect(planner.router.state.location.pathname).toBe(SELECTED_THREAD_PATH);
+      await expect.element(planner.screen.getByText("Thread 0")).not.toBeInTheDocument();
     }
 
     await using thread = await mountApp({ path: SELECTED_THREAD_PATH });
@@ -524,8 +547,15 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
     using stack = new DisposableStack();
     mockShellData(stack);
     emptyStorage(stack);
-    await using _app = await mountApp({ path: SELECTED_THREAD_PATH });
-    await act(() => document.body.focus());
+    await using app = await mountApp({ path: SELECTED_THREAD_PATH });
+    // Earlier tests click inside removed containers, and the browser keeps that spot as the
+    // start of sequential focus navigation. Focusing then blurring the new container moves it here.
+    const root = app.screen.container;
+    root.tabIndex = -1;
+    await act(() => {
+      root.focus();
+      root.blur();
+    });
 
     await userEvent.tab();
     await expect.element(modeOption("Builder")).toHaveFocus();
@@ -551,7 +581,7 @@ describe("#103 sidebar mode switch between Builder mode and Planner mode", () =>
     const sidebar = appSidebar(app.screen.container);
 
     await expect.element(modeOption("Builder")).toBeVisible();
-    const search = app.screen.getByRole("textbox", { name: "Search threads" });
+    const search = app.screen.getByRole("combobox", { name: "Search threads" });
     await expect.element(search).toBeVisible();
     await expect
       .element(app.screen.getByRole("button", { name: "New thread" }).first())
