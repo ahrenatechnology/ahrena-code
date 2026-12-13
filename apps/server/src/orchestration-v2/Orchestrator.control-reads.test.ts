@@ -4046,6 +4046,7 @@ it.effect.each([
   "planner-restart",
   "planner-manual",
   "planner-compatible",
+  "planner-missing-worktree",
   "queued-intake",
   "permission-declined",
   "permission-pending",
@@ -4076,7 +4077,7 @@ it.effect.each([
       runtimeMode: "full-access",
       interactionMode: "default",
       branch: null,
-      worktreePath: null,
+      worktreePath: scenario === "planner-missing-worktree" ? "/missing-worktree" : null,
       agentSelection:
         scenario === "planner-manual"
           ? ATHENA_FRAMEWORK_AGENT

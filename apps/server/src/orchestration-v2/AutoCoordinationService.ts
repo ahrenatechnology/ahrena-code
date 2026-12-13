@@ -122,7 +122,8 @@ export const layer = Layer.effect(
                           "The selected provider cannot propose an Auto decision under the current project policy.",
                       });
                     return yield* generate({
-                      cwd: records.thread.worktreePath ?? project.value.workspaceRoot,
+                      // Routing precedes workspace restoration and only needs the request/task data.
+                      cwd: project.value.workspaceRoot,
                       modelSelection: run.modelSelection,
                       prompt: autoCoordinationPrompt(message, tasks),
                     });
