@@ -6,6 +6,14 @@ The Ahrena fork reuses `scripts/build-desktop-artifact.ts` and the upstream CI d
 
 Manual candidates built only from `main`: macOS arm64/x64 signed DMGs, Linux arm64/x64 AppImage and DEB packages plus portable server archives, and Windows arm64/x64 unsigned installers. Every lane uploads SHA256SUMS with its artifacts. Windows signing is not configured and must not be described as verified. It does not publish a GitHub release, tag, npm package, website, or update feed. Publishing candidates requires successful CI and artifact verification; stable promotion remains separate.
 
+## Version policy
+
+All Ahrena Code cuts, including local review candidates, use numeric `0.MINOR.PATCH` versions with no prerelease or build suffixes. Candidate status belongs in the approval record, not in the version. Keep the major at zero until an explicit future decision authorizes 1.0. Increment MINOR and reset PATCH to zero for new functionality; increment PATCH for fixes only. A numeric version does not authorize stable promotion, publication or installation.
+
+Before choosing a version, inspect both installed runtimes, published releases and tags. Advance the existing numeric sequence; do not reset it because the release list is empty. For example, after `0.1.19-ahrena-integrated`, a fixes-only cut is `0.1.20`; a cut adding functionality is `0.2.0`. Never reuse a published version for different bytes.
+
+Use the same numeric value in staged package manifests, desktop build version, CLI archive version, artifact filenames and updater manifests. A separately approved release tag is `v0.MINOR.PATCH` on the exact built source commit. Do not create a tag or publish an updater feed during preparation. Regenerate artifacts and checksums when changing the version; renaming an existing signed archive is insufficient. Keep installed legacy versions available for rollback.
+
 ## Prerequisites
 
 Configure the `release` GitHub environment with secrets `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `MACOS_PROVISIONING_PROFILE`, and variable `APPLE_TEAM_ID`. The Developer ID certificate and provisioning profile must belong to Ahrena and cover bundle identifier `technology.ahrena.code`, including entitlements enabled by the upstream packager. Do not reuse the T3 bundle identity.
@@ -17,7 +25,7 @@ Local macOS updates follow the same signing requirements. The packager enables s
 ## Validation and promotion
 
 1. Review and merge the candidate workflow and selected application changes through PR; run required CI on that exact commit.
-2. Dispatch Ahrena Code release candidate with the explicit RC version.
+2. Dispatch Ahrena Code release candidate with the explicit numeric version.
 3. Test the resulting DMG on a clean account: launch, microphone permission, native account access, citation dictation, agent shelf and restart with retained data.
 4. Validate upgrade behavior against a disposable copy of existing app state. Never test migrations on the only copy of user data.
 5. Approve distribution and updater manifest publication separately. This candidate workflow intentionally does not implement stable promotion.

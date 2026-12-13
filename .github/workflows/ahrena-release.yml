@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release candidate version (e.g. 0.1.16-rc.1)
+        description: Numeric candidate version (e.g. 0.2.0; major zero, no suffix)
         required: true
         type: string
 permissions:
@@ -43,7 +43,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || exit 1
+          [[ "$RELEASE_VERSION" =~ ^0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
           for key in CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER APPLE_TEAM_ID MACOS_PROVISIONING_PROFILE; do
             if [[ -z "${!key}" ]]; then echo "::error::Missing release prerequisite: $key"; exit 1; fi
           done
@@ -124,8 +124,8 @@ jobs:
           persist-credentials: false
       - name: Validate and stamp candidate version
         run: |
-          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || exit 1
-          node --input-type=module -e 'import fs from "node:fs"; for (const path of ["package.json", "apps/server/package.json", "apps/desktop/package.json"]) { const pkg = JSON.parse(fs.readFileSync(path)); pkg.version = process.env.RELEASE_VERSION; fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + "\n"); }'
+          [[ "$RELEASE_VERSION" =~ ^0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
+          node --input-type=module -e 'import fs from "node:fs"; for (const path of ["package.json", "apps/server/package.json", "apps/desktop/package.json", "apps/web/package.json", "packages/contracts/package.json"]) { const pkg = JSON.parse(fs.readFileSync(path)); pkg.version = process.env.RELEASE_VERSION; fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + "\n"); }'
       - uses: ./.github/actions/setup-ci-deps
       - name: Install Linux build libraries
         if: runner.os == 'Linux'
