@@ -1,4 +1,7 @@
 import * as Fiber from "effect/Fiber";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Deferred from "effect/Deferred";
+import * as ChildProcess from "effect/process/ChildProcess";
 import * as TestClock from "effect/testing/TestClock";
 import * as DesktopConnectionCatalogStore from "../app/DesktopConnectionCatalogStore.ts";
 import { DEFAULT_CLIENT_SETTINGS, EnvironmentId } from "@t3tools/contracts";
@@ -24,6 +27,7 @@ function setup(
     outputForCommand?: (command: { command: string; args: readonly string[] }) => string;
     removed?: boolean;
     bindings?: boolean;
+    spawner?: ChildProcessSpawner.ChildProcessSpawner["Service"];
   } = {},
 ) {
   const commands: { command: string; args: readonly string[] }[] = [];
@@ -60,33 +64,34 @@ function setup(
         }),
         Layer.succeed(
           ChildProcessSpawner.ChildProcessSpawner,
-          ChildProcessSpawner.make((command) => {
-            commands.push(command as unknown as { command: string; args: readonly string[] });
-            return Effect.succeed(
-              ChildProcessSpawner.makeHandle({
-                pid: ChildProcessSpawner.ProcessId(1),
-                stdout: Stream.make(
-                  new TextEncoder().encode(
-                    input.outputForCommand?.(
-                      command as unknown as { command: string; args: readonly string[] },
-                    ) ??
-                      input.output ??
-                      '{"running":false,"profiles":[]}',
+          input.spawner ??
+            ChildProcessSpawner.make((command) => {
+              commands.push(command as unknown as { command: string; args: readonly string[] });
+              return Effect.succeed(
+                ChildProcessSpawner.makeHandle({
+                  pid: ChildProcessSpawner.ProcessId(1),
+                  stdout: Stream.make(
+                    new TextEncoder().encode(
+                      input.outputForCommand?.(
+                        command as unknown as { command: string; args: readonly string[] },
+                      ) ??
+                        input.output ??
+                        '{"running":false,"profiles":[]}',
+                    ),
                   ),
-                ),
-                stderr: Stream.make(new TextEncoder().encode("sensitive stderr must not escape")),
-                all: Stream.empty,
-                exitCode,
-                exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
-                isRunning: Effect.succeed(false),
-                kill: () => Effect.void,
-                stdin: Sink.drain,
-                getInputFd: () => Sink.drain,
-                getOutputFd: () => Stream.empty,
-                unref: Effect.succeed(Effect.void),
-              }),
-            );
-          }),
+                  stderr: Stream.make(new TextEncoder().encode("sensitive stderr must not escape")),
+                  all: Stream.empty,
+                  exitCode,
+                  exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
+                  isRunning: Effect.succeed(false),
+                  kill: () => Effect.void,
+                  stdin: Sink.drain,
+                  getInputFd: () => Sink.drain,
+                  getOutputFd: () => Stream.empty,
+                  unref: Effect.succeed(Effect.void),
+                }),
+              );
+            }),
         ),
       ),
     ),
@@ -101,6 +106,45 @@ function setup(
 }
 
 describe("local VPN integration", () => {
+  it.live("releases a stuck native command when its caller is interrupted", () =>
+    Effect.gen(function* () {
+      const realSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const ready = yield* Deferred.make<void>();
+      const spawned = yield* Deferred.make<ChildProcessSpawner.ChildProcessHandle>();
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.gen(function* () {
+          const standard = command as ChildProcess.StandardCommand;
+          const handle = yield* realSpawner.spawn(
+            ChildProcess.make(
+              process.execPath,
+              [
+                "-e",
+                `
+              process.on('SIGTERM', () => {});
+              setInterval(() => {}, 1000);
+              process.stdout.write('ready');
+            `,
+              ],
+              standard.options,
+            ),
+          );
+          yield* Deferred.succeed(spawned, handle);
+          return ChildProcessSpawner.makeHandle({
+            ...handle,
+            stdout: handle.stdout.pipe(Stream.tap(() => Deferred.succeed(ready, undefined))),
+          });
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        const request = yield* vpn.refresh.pipe(Effect.forkScoped);
+        yield* Deferred.await(ready);
+        yield* Fiber.interrupt(request);
+        assert.isFalse(yield* (yield* Deferred.await(spawned)).isRunning);
+      }).pipe(Effect.provide(setup({ spawner }).layer));
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  );
+
   it.effect.each([
     [{ enabled: false }, "disabled"],
     [{ platform: "win32" }, "unsupported"],

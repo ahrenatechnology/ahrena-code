@@ -122,7 +122,13 @@ const make = Effect.gen(function* () {
   const run = Effect.fn("DesktopVpn.run")(function* (command: string, args: readonly string[]) {
     return yield* Effect.scoped(
       Effect.gen(function* () {
-        const process = yield* spawner.spawn(ChildProcess.make(command, args, { stdin: "ignore" }));
+        const process = yield* spawner.spawn(
+          ChildProcess.make(command, args, {
+            stdin: "ignore",
+            killSignal: "SIGTERM",
+            forceKillAfter: "2 seconds",
+          }),
+        );
         let bytes = 0;
         const stdout = process.stdout.pipe(
           Stream.mapEffect((chunk) => {
