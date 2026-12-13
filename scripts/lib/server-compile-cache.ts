@@ -24,6 +24,7 @@ export const cacheKey = (active: string, filename: string) =>
     .padStart(8, "0");
 
 export function seedPreparedCache(prepared: string, active: string, runtime: string): boolean {
+  let staging: string | undefined;
   try {
     const manifest: unknown = JSON.parse(
       NodeFS.readFileSync(NodePath.join(prepared, "manifest.json"), "utf8"),
@@ -55,7 +56,21 @@ export function seedPreparedCache(prepared: string, active: string, runtime: str
       );
       try {
         // Node replaces cache files atomically. A directory link would instead allow writes into signed resources.
-        if (process.platform === "win32") NodeFS.linkSync(source, destination);
+        if (prepared.endsWith(".asar")) {
+          if (!NodeFS.existsSync(destination)) {
+            staging ??= NodeFS.mkdtempSync(NodePath.join(active, ".seed-"));
+            const temporary = NodePath.join(staging, entry.file);
+            NodeFS.writeFileSync(temporary, NodeFS.readFileSync(source), {
+              flag: "wx",
+              mode: 0o600,
+            });
+            try {
+              NodeFS.linkSync(temporary, destination);
+            } finally {
+              NodeFS.unlinkSync(temporary);
+            }
+          }
+        } else if (process.platform === "win32") NodeFS.linkSync(source, destination);
         else NodeFS.symlinkSync(source, destination);
       } catch {}
       if (!NodeFS.existsSync(destination)) return false;
@@ -63,6 +78,12 @@ export function seedPreparedCache(prepared: string, active: string, runtime: str
     return true;
   } catch {
     return false;
+  } finally {
+    if (staging) {
+      try {
+        NodeFS.rmSync(staging, { recursive: true, force: true });
+      } catch {}
+    }
   }
 }
 
@@ -72,7 +93,10 @@ export function enablePreparedServerCache(entry: string, cacheRoot: string): boo
     if (!archive) return false;
     const resources = NodeFS.realpathSync(NodePath.dirname(archive));
     // Keep different installations and builds separate without reading or copying their source files.
-    const prepared = NodePath.join(resources, "server-compile-cache");
+    const packed = NodePath.join(resources, "server-compile-cache.asar");
+    const prepared = NodeFS.existsSync(packed)
+      ? packed
+      : NodePath.join(resources, "server-compile-cache");
     if (process.env.APPIMAGE && !NodeFS.existsSync(NodePath.join(prepared, "manifest.json")))
       return false;
     const identity = NodeZlib.crc32(resources).toString(16);
