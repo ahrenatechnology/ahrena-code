@@ -1,23 +1,21 @@
 # Local VPN integration (Labs)
 
-This first increment adds a Connections shortcut beside the sidebar development controls. It opens the existing Environments settings, retaining Map/List, SSH, pairing, Connect, and Sharing & access. There is no second environment catalog.
+Enable **Local VPN integration** in desktop Labs. The Connections shortcut beside the development controls opens the existing Environments settings; Map/List, SSH, pairing, Connect and Sharing & access remain the canonical environment workflows.
 
-Enable **Local VPN integration** in Labs on desktop to expose the system menu and the VPN section inside Environments. The system menu opens Environments or Sharing & access and reports the VPN count from the last explicit check. No background discovery occurs.
+On macOS, **Check** discovers names and states from an installed Tunnelblick client. Link a profile to an existing saved remote environment, then connect or disconnect from that row or from the system-menu profile submenu. The link is device-local and does not itself change the network. Several environments may use one profile; disconnecting it affects all of them. Removed environments cannot start a VPN, but their active profiles remain available for disconnection.
 
-On macOS, **Check** uses Tunnelblick's documented scripting interface to request profile names and connection states. macOS may request Automation permission. **Open Tunnelblick** launches the installed client for management; its own startup policies apply. Ahrena does not connect, disconnect, install, import profiles, read VPN configuration files, or change routes/DNS. Tunnelblick must already be installed at `/Applications/Tunnelblick.app`. Other platforms show the unavailable capability explicitly.
+Tunnelblick owns configuration, credentials and OS privileges. Ahrena does not install it or import/read configuration files. Tunnelblick must already be installed at `/Applications/Tunnelblick.app` and running; macOS may request Automation permission. Credentials and MFA prompts remain in Tunnelblick. Other platforms do not expose a functioning adapter in this increment.
 
-The setting is local to the desktop device. Disabling Labs removes the menu and panel without changing VPN profiles, network connections, environments, chats, or saved configuration. Quitting Ahrena destroys its tray item, but does not terminate externally owned VPNs. Existing platform window-close behavior remains unchanged.
+## Network and lifecycle boundaries
 
-## Network boundaries
+A linked VPN runs on the desktop computer, not on the remote workstation. A link does not scope routes, DNS or traffic to an environment. Because the scripting interface does not establish route/DNS isolation, Ahrena refuses a new connection when another Tunnelblick profile is active or has unknown state. It can display and individually disconnect simultaneous profiles started elsewhere. It does not detect every other VPN client or enforce an OS-wide isolation boundary.
 
-VPN status describes the computer running the desktop client, not the selected remote workstation. Multiple connected profiles do not prove route or DNS isolation. Overlapping networks and full-tunnel configurations require separate network contexts or machines; this release does not adjudicate them. Status is a snapshot, not continuous monitoring. Remote workstation VPN management and cloud account/SSM provisioning are not implemented by this increment.
+Commands initiate attempts. Ahrena observes the resulting state, publishes it to the panel and system menu, and leaves unresolved attempts explicitly unconfirmed. It never automatically replays a command after an uncertain result. A subsequent check can confirm completion; a targeted disconnect can cancel a pending connection. Snapshots may be stale after an external client action, so every command performs a fresh check, including another check inside the scripting request. The system menu also exposes an explicit status check.
 
-## Validation
+Disabling Labs removes the menu and panel without changing VPNs, environment links, profiles or chats. Window-close behavior remains the platform's existing behavior. Quitting Ahrena stops its observers; it does not disconnect Tunnelblick-owned connections. No automatic connect on environment selection or automatic VPN reconnect is introduced.
 
-Automated tests mock subprocess and filesystem boundaries, cover gating, multiple profiles, malformed and oversized output, and ensure discovery only follows an explicit action. Browser coverage verifies the panel's explicit check and client-management action. No real VPN credentials or networks are needed by tests.
+## Native validation boundary
 
-Before claiming native production validation, manually test a signed macOS build on a disposable machine with preinstalled Tunnelblick and synthetic profiles: Automation allowed/denied, app absent/stopped/running, several states, repeated checks, Labs off/on, window close/reopen, and quit. Verify the menu opens the existing routes. Any real VPN connection or profile import requires separate operator authorization; no such validation has been performed here.
-
-Next increments should validate destination policy and route/DNS conflicts before adding direct connect/disconnect, then add independent platform adapters. AWS identity/instance discovery and SSM transport must reuse the existing environment pairing/server identity contract; they are separate from this local client adapter.
+Automated tests replace subprocess, filesystem, catalog and Electron boundaries; they do not connect VPNs. Before claiming native production validation, use a signed macOS build on a disposable machine with preinstalled Tunnelblick and synthetic profiles. Check Automation allowed/denied, absent/stopped/running client, confirmation and timeout, two-profile refusal, targeted disconnect, environment removal, Labs off/on, window close/reopen and quit. Real profile import or network connection requires separate operator authorization. Native validation has not been performed by this change.
 
 Reference: https://www.tunnelblick.net/cAppleScriptSupport.html

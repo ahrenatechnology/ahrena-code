@@ -1,4 +1,4 @@
-import { DesktopVpnState } from "@t3tools/contracts";
+import { DesktopVpnState, DesktopVpnAction } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as DesktopVpn from "../../connections/DesktopVpn.ts";
@@ -32,5 +32,14 @@ export const openVpnClient = DesktopIpc.makeIpcMethod({
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.vpn.openClient")(function* () {
     yield* (yield* DesktopVpn.DesktopVpn).openClient;
+  }),
+});
+
+export const controlVpn = DesktopIpc.makeIpcMethod({
+  channel: Channels.CONTROL_VPN_CHANNEL,
+  payload: DesktopVpnAction,
+  result: DesktopVpnState,
+  handler: Effect.fn("desktop.ipc.vpn.control")(function* (action) {
+    return yield* (yield* DesktopVpn.DesktopVpn).control(action);
   }),
 });

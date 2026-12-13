@@ -198,6 +198,15 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       IpcChannels.SET_CONNECTION_CATALOG_CHANNEL,
       sshTunnelClaim === undefined ? catalog : { catalog, sshTunnelClaim },
     ),
+  controlVpn: (action) => ipcRenderer.invoke(IpcChannels.CONTROL_VPN_CHANNEL, action),
+  onVpnState: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: unknown) => {
+      if (typeof state === "object" && state !== null)
+        listener(state as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IpcChannels.VPN_STATE_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.VPN_STATE_CHANNEL, handler);
+  },
   getVpnState: () => ipcRenderer.invoke(IpcChannels.GET_VPN_STATE_CHANNEL),
   refreshVpnState: () => ipcRenderer.invoke(IpcChannels.REFRESH_VPN_STATE_CHANNEL),
   openVpnClient: () => ipcRenderer.invoke(IpcChannels.OPEN_VPN_CLIENT_CHANNEL),
