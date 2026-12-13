@@ -1,3 +1,74 @@
 {
-  "releases": []
+  "releases": [
+    {
+      "version": "0.2.0",
+      "stable": true,
+      "assets": [
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "format": "DEB",
+          "url": "https://github.com/ahrenatechnology/ahrena-code/releases/download/v0.2.0/Ahrena-Code-0.2.0-arm64.deb",
+          "sha256": "1ac7daa9ac9b356392763c9d23a4b82b0557481fe513f47d8582cde3c9b48a88",
+          "validated": true
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "format": "AppImage",
+          "url": "https://github.com/ahrenatechnology/ahrena-code/releases/download/v0.2.0/Ahrena-Code-arm64.AppImage",
+          "sha256": "1d470db3e3af523b91000dc2d4fa548aac2717002574d2191cf0bd3bccfcf9d5",
+          "validated": true
+        },
+        {
+          "os": "linux",
+          "arch": "x64",
+          "format": "DEB",
+          "url": "https://github.com/ahrenatechnology/ahrena-code/releases/download/v0.2.0/Ahrena-Code-0.2.0-amd64.deb",
+          "sha256": "c9e4c546afca2adc2408b30abd616a1f20a1c86d6068b443e47c766ab11bd305",
+          "validated": true
+        },
+        {
+          "os": "linux",
+          "arch": "x64",
+          "format": "AppImage",
+          "url": "https://github.com/ahrenatechnology/ahrena-code/releases/download/v0.2.0/Ahrena-Code-x86_64.AppImage",
+          "sha256": "77a702d14bfce23c7703f866411c719f749ce21acac430b2b3dd43410ce040c4",
+          "validated": true
+        },
+        {
+          "os": "mac",
+          "arch": "arm64",
+          "format": "DMG",
+          "url": "https://github.com/ahrenatechnology/ahrena-code/releases/download/v0.2.0/Ahrena-Code-0.2.0-arm64.dmg",
+          "sha256": "287454ee65e93eba1895b2b2bd4f647fd2a284d9feb4c54cd7387f7f9481013c",
+          "validated": true
+        },
+        {
+          "os": "mac",
+          "arch": "x64",
+          "format": "DMG",
+          "url": "https://github.com/ahrenatechnology/ahrena-code/releases/download/v0.2.0/Ahrena-Code-0.2.0-x64.dmg",
+          "sha256": "ce0a920d16ceb1f7b06c66c9565a49fdd0fd8ad927c9dcd349474f4c655305e8",
+          "validated": true
+        },
+        {
+          "os": "win",
+          "arch": "arm64",
+          "format": "EXE",
+          "url": "https://github.com/ahrenatechnology/ahrena-code/releases/download/v0.2.0/Ahrena-Code-0.2.0-arm64.exe",
+          "sha256": "cac376acf547d6cca509ef6c2597c7ccd4bfd2f319fed3c43fbfca568a0b9000",
+          "validated": true
+        },
+        {
+          "os": "win",
+          "arch": "x64",
+          "format": "EXE",
+          "url": "https://github.com/ahrenatechnology/ahrena-code/releases/download/v0.2.0/Ahrena-Code-0.2.0-x64.exe",
+          "sha256": "1af5d63593b56908c82a6b5b1bfe5cf3c36237d2cd30ee7239ef2337b4a68088",
+          "validated": true
+        }
+      ]
+    }
+  ]
 }

@@ -49,6 +49,8 @@ async function init() {
     box.append(arch);
     document.querySelector("#architecture summary").textContent = "Escolher sistema e arquitetura";
     const render = () => {
+      arch.options[1].text = select.value === "mac" ? "Apple Silicon (ARM64)" : "ARM64";
+      arch.options[2].text = select.value === "mac" ? "Intel (x64)" : "x64 (Intel / AMD)";
       const asset = assets.find((a) => a.os === select.value && a.arch === arch.value);
       button.disabled = !asset;
       button.textContent = asset
@@ -61,7 +63,9 @@ async function init() {
         : null;
       document.querySelector("#download-note").textContent = asset
         ? `${latest.version} · ${asset.format}`
-        : "Confirme a arquitetura do seu computador. Downloads serão habilitados após a publicação e validação.";
+        : assets.some((a) => a.os === select.value)
+          ? "Confirme a arquitetura do seu computador para baixar a versão estável."
+          : "Downloads serão habilitados após a publicação e validação.";
     };
     select.onchange = render;
     arch.onchange = render;
