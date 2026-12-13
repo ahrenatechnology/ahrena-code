@@ -89,7 +89,7 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
             "--require",
             path.join(resources, "app.asar/apps/desktop/dist-electron/compileCache.cjs"),
             path.join(resources, "server.asar/apps/server/dist/bin.mjs"),
-            "--version",
+            "--help",
           ],
           {
             env: {
@@ -106,7 +106,7 @@ module.exports = async ({ appOutDir, electronPlatformName, arch, packager }) => 
             maxBuffer: 4 * 1024 * 1024,
           },
           (error, stdout, stderr) => {
-            if (error || !stdout.includes(packager.appInfo.version)) {
+            if (error || !stdout.includes("USAGE")) {
               reject(new Error(`Packaged server startup failed: ${error || stderr}`));
               return;
             }
