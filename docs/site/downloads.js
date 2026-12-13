@@ -40,7 +40,8 @@ const architecture = detectArchitecture();
 const valid = (asset) =>
   asset.validated === true &&
   /^[a-f0-9]{64}$/.test(asset.sha256) &&
-  /^https:\/\/github\.com\/ahrenatechnology\/ahrena-code\/releases\/download\//.test(asset.url);
+  typeof asset.url === "string" &&
+  asset.url.startsWith("https://github.com/ahrenatechnology/ahrena-code/releases/download/");
 const link = (asset, version) => {
   const a = document.createElement("a");
   a.href = asset.url;
@@ -57,7 +58,8 @@ async function init() {
     const data = await response.json();
     releases = data.releases.filter((r) => r.stable === true && Array.isArray(r.assets));
   } catch {
-    /* Keep unavailable states when the catalog cannot be loaded. */
+    // Keep the validated static catalog usable when the request fails.
+    return;
   }
   const latest = releases[0];
   const assets = latest?.assets.filter(valid) ?? [];
@@ -74,17 +76,13 @@ async function init() {
           : "EXE";
     const asset = assets.find((a) => a.os === detected && a.arch === arch && a.format === format);
     const available = assets.some((a) => !detected || a.os === detected);
-    button.disabled = !available;
+    button.href =
+      available && asset ? asset.url : `downloads.html${detected ? `#${detected}` : ""}`;
     button.textContent = available
       ? detected
         ? `Baixar para ${systems[detected]}`
         : "Escolher download"
       : "Download indisponível";
-    button.onclick = available
-      ? () => {
-          location.href = asset?.url ?? `downloads.html${detected ? `#${detected}` : ""}`;
-        }
-      : null;
     document.querySelector("#download-note").textContent = asset
       ? `${latest.version} · ${asset.format} · ${asset.arch === "arm64" ? "ARM64" : "x64"}`
       : available
@@ -97,7 +95,8 @@ async function init() {
       (a) =>
         a.os === row.dataset.os && a.arch === row.dataset.arch && a.format === row.dataset.format,
     );
-    if (asset) row.querySelector("button").replaceWith(link(asset, latest.version));
+    if (asset)
+      row.querySelector("button, .package-download").replaceWith(link(asset, latest.version));
   });
   const history = document.querySelector("#history");
   if (history && releases.length > 1) {

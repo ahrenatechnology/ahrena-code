@@ -2,7 +2,8 @@ name: Ahrena downloads site
 on:
   push:
     branches: [main]
-    paths: ["docs/site/**", ".github/workflows/ahrena-pages.yml"]
+    paths:
+      ["docs/site/**", "scripts/build-downloads-site.mjs", ".github/workflows/ahrena-pages.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,6 +23,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Render crawlable downloads
+        run: node scripts/build-downloads-site.mjs
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: docs/site
