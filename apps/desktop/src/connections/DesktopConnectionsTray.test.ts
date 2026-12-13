@@ -116,6 +116,12 @@ it.effect(
         assert.isTrue(connect?.enabled);
         connect?.click?.();
         yield* Deferred.await(connected);
+        state = {
+          ...state,
+          operation: { profileName: "Atlas", action: "connect", phase: "running" },
+          profiles: [{ name: "Atlas", state: "connecting" }],
+        };
+        yield* tray.configure;
         const disconnect = native.menu
           .find((item) => item.label === "Atlas: Existing workstation")
           ?.submenu?.find((item) => item.label === "Disconnect");

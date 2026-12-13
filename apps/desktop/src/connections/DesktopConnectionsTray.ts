@@ -123,7 +123,9 @@ const make = Effect.gen(function* () {
                   {
                     label: m(msg("Disconnect")),
                     enabled:
-                      !active &&
+                      (!active ||
+                        (state.operation?.profileName === profile.name &&
+                          state.operation.action === "connect")) &&
                       (profile.state !== "disconnected" ||
                         state.operation?.profileName === profile.name),
                     click: act({ profileName: profile.name, action: "disconnect" }),
