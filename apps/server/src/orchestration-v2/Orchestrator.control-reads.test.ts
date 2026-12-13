@@ -3179,6 +3179,30 @@ it.effect(
       const child = yield* projections.getThreadProjection(task.childThreadId!);
       assert.deepEqual(child.thread.agentSelection, ATHENA_FRAMEWORK_AGENT);
       assert.deepEqual(first.thread.agentSelection, DEFAULT_FRAMEWORK_AGENT);
+      const childRun = child.runs[0]!;
+      yield* orchestrator.dispatch({
+        ...request,
+        commandId: CommandId.make("auto:nested-specialist"),
+        parentThreadId: child.thread.id,
+        parentRunId: childRun.id,
+        parentNodeId: childRun.rootNodeId!,
+        agentSelection: {
+          id: "ahrena-engineering-frontend:daedalus",
+          revision: ATHENA_FRAMEWORK_AGENT.revision,
+        },
+        task: "Implement the planned interface",
+      });
+      const coordinator = yield* projections.getThreadProjection(child.thread.id);
+      assert.deepEqual(coordinator.thread.agentSelection, ATHENA_FRAMEWORK_AGENT);
+      assert.lengthOf(coordinator.subagents, 1);
+      const specialist = yield* projections.getThreadProjection(
+        coordinator.subagents[0]!.childThreadId!,
+      );
+      assert.equal(specialist.thread.agentSelection?.id, "ahrena-engineering-frontend:daedalus");
+      assert.deepEqual(
+        (yield* projections.getThreadProjection(parentThreadId)).thread.agentSelection,
+        DEFAULT_FRAMEWORK_AGENT,
+      );
       assert.deepEqual(
         (yield* projections.getThreadShell(parentThreadId))?.autoState?.activeAgent,
         ATHENA_FRAMEWORK_AGENT,
@@ -3267,7 +3291,7 @@ it.effect(
       assert.deepEqual(second.thread.autoState?.coordinatorAgent, ATHENA_FRAMEWORK_AGENT);
       assert.deepEqual(second.thread.agentSelection, DEFAULT_FRAMEWORK_AGENT);
       assert.equal(second.thread.autoState?.handoffs, 2);
-      assert.isTrue(second.turnItems.some((item) => item.title?.includes("athena → themis")));
+      assert.isTrue(second.turnItems.some((item) => item.title?.includes("Ahrena Auto → themis")));
       const secondTask = second.subagents.find((item) => item.id !== task.id)!;
       yield* projections.apply({
         id: EventId.make("auto:second-finished"),

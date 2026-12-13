@@ -165,7 +165,7 @@ it("commits the reviewed intent and its fixed destination", async () => {
   );
 });
 
-it("keeps Athena visible in the main chat while Daedalus executes a delegation", async () => {
+it("keeps Auto selected while its specialist executes a delegation", async () => {
   const history = threadWithHistory("stable-coordinator", 2);
   const thread = {
     ...history,
@@ -195,7 +195,7 @@ it("keeps Athena visible in the main chat while Daedalus executes a delegation",
   await using _app = await render(<AppRoot router={router} />, { router: false });
   await expect
     .element(page.getByRole("button", { name: "Open agent shelf" }))
-    .toHaveTextContent("Auto· Athena");
+    .toHaveTextContent("Agents· Ahrena Auto");
   await expect
     .element(page.getByRole("button", { name: "Open agent shelf" }))
     .not.toHaveTextContent("Daedalus");

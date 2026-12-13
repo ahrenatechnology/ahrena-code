@@ -11188,9 +11188,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         };
       }
       const previousRole =
-        FRAMEWORK_AGENTS.find(
-          (agent) => agent.id === parentProjection.thread.autoState?.activeAgent.id,
-        )?.name ?? "Ahrena Auto";
+        FRAMEWORK_AGENTS.find((agent) => agent.id === parentProjection.thread.agentSelection?.id)
+          ?.name ?? "Ahrena Auto";
       const delegationTitle =
         auto && role
           ? `${previousRole} → ${role.name}: ${command.title ?? role.role}`
