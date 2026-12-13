@@ -198,6 +198,17 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       IpcChannels.SET_CONNECTION_CATALOG_CHANNEL,
       sshTunnelClaim === undefined ? catalog : { catalog, sshTunnelClaim },
     ),
+  getAwsState: () => ipcRenderer.invoke(IpcChannels.GET_AWS_STATE_CHANNEL),
+  refreshAwsState: () => ipcRenderer.invoke(IpcChannels.REFRESH_AWS_STATE_CHANNEL),
+  controlAws: (action) => ipcRenderer.invoke(IpcChannels.CONTROL_AWS_CHANNEL, action),
+  onAwsState: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: unknown) => {
+      if (typeof state === "object" && state !== null)
+        listener(state as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IpcChannels.AWS_STATE_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.AWS_STATE_CHANNEL, handler);
+  },
   controlVpn: (action) => ipcRenderer.invoke(IpcChannels.CONTROL_VPN_CHANNEL, action),
   onVpnState: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, state: unknown) => {

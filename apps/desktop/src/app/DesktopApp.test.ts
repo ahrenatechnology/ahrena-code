@@ -1,3 +1,4 @@
+import * as DesktopAwsCloud from "../cloud/DesktopAwsCloud.ts";
 import * as DesktopVpn from "../connections/DesktopVpn.ts";
 import * as DesktopConnectionsTray from "../connections/DesktopConnectionsTray.ts";
 import { assert, it } from "@effect/vitest";
@@ -217,6 +218,10 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           Layer.mock(DesktopConnectionCatalogStore.DesktopConnectionCatalogStore, {}),
           Layer.mock(DesktopIpc.DesktopIpc, {}),
           Layer.mock(DesktopVpn.DesktopVpn, {}),
+          Layer.mock(DesktopAwsCloud.DesktopAwsCloud, {
+            subscribe: () => Effect.void,
+            configure: Effect.void,
+          }),
           Layer.mock(DesktopConnectionsTray.DesktopConnectionsTray, {}),
           Layer.mock(DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth, {
             getBearerToken: stub

@@ -165,3 +165,8 @@ export const OPEN_VPN_CLIENT_CHANNEL = "desktop:vpn:open-client";
 
 export const CONTROL_VPN_CHANNEL = "desktop:vpn:control";
 export const VPN_STATE_CHANNEL = "desktop:vpn:state";
+
+export const GET_AWS_STATE_CHANNEL = "desktop:cloud:aws:get-state";
+export const REFRESH_AWS_STATE_CHANNEL = "desktop:cloud:aws:refresh";
+export const CONTROL_AWS_CHANNEL = "desktop:cloud:aws:control";
+export const AWS_STATE_CHANNEL = "desktop:cloud:aws:state";
