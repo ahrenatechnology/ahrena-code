@@ -61,3 +61,23 @@ function providerNote(entry: ProviderInstanceEntry | undefined, resolve: Message
   if (!entry.enabled) return resolve(msg`${{ provider: entry.displayName }} is turned off.`);
   return resolve(msg`${{ provider: entry.displayName }} is unavailable.`);
 }
+
+/** Account changes keep the model only when its live catalog and every scoped destination allow it. */
+export function modelForDefaultAccount(
+  entry: ProviderInstanceEntry,
+  previous: ModelSelection | null,
+  disabledReason: (instanceId: ProviderInstanceEntry["instanceId"], model: string) => string | null,
+): ModelSelection | null {
+  if (!entry.enabled || !entry.isAvailable) return null;
+  const models = entry.models.filter(
+    (model) => disabledReason(entry.instanceId, model.slug) === null,
+  );
+  const model =
+    models.find((candidate) => candidate.slug === previous?.model) ??
+    models.find((candidate) => candidate.isDefault) ??
+    models[0];
+  if (!model) return null;
+  return previous?.instanceId === entry.instanceId && previous.model === model.slug
+    ? previous
+    : { instanceId: entry.instanceId, model: model.slug };
+}

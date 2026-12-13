@@ -7,6 +7,7 @@ import { useEnvironmentProviders } from "../../state/environments";
 import { useEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -42,6 +43,7 @@ function ProjectAccounts({ member }: { member: SidebarProjectGroupMember }) {
       instanceId,
       name: config.displayName ?? id,
       config,
+      models,
       model: models.find((model) => model.isDefault)?.slug ?? models[0]?.slug,
     };
   });
@@ -170,7 +172,7 @@ function ProjectAccounts({ member }: { member: SidebarProjectGroupMember }) {
       {accounts.length === 0 && (
         <p className="text-sm">{gt`No provider instances are configured on this environment.`}</p>
       )}
-      <h4 className="text-sm font-medium">{gt`Saved priority`}</h4>
+      <h4 className="text-sm font-medium">{gt`Recovery account and model priority`}</h4>
       <ol className="space-y-2">
         {policy?.targets.map((target, index) => {
           const account = accounts.find((entry) => entry.instanceId === target.instanceId);
@@ -182,6 +184,36 @@ function ProjectAccounts({ member }: { member: SidebarProjectGroupMember }) {
                 {!account && ` · ${gt`Unavailable account`}`}
               </span>
               <div className="flex gap-2">
+                <Select
+                  value={target.model}
+                  onValueChange={(model) => {
+                    if (!model || !account?.models.some((candidate) => candidate.slug === model))
+                      return;
+                    update((current) => ({
+                      ...current,
+                      targets: current.targets.map((entry) =>
+                        entry.instanceId === target.instanceId
+                          ? { ...entry, model, options: [] }
+                          : entry,
+                      ),
+                    }));
+                  }}
+                >
+                  <SelectTrigger
+                    size="sm"
+                    disabled={disabled || !account?.models.length}
+                    aria-label={gt`Recovery model for ${name}`}
+                  >
+                    <SelectValue>{target.model}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {account?.models.map((model) => (
+                      <SelectItem key={model.slug} value={model.slug}>
+                        {model.name}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
                 <Button
                   size="sm"
                   variant="ghost"
