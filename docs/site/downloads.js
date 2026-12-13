@@ -63,57 +63,35 @@ async function init() {
   const assets = latest?.assets.filter(valid) ?? [];
   const button = document.querySelector("#download");
   if (button) {
-    const box = document.querySelector("#architecture-options");
-    const select = document.createElement("select");
-    select.setAttribute("aria-label", "Sistema operacional");
-    for (const [value, label] of Object.entries(systems)) select.add(new Option(label, value));
-    select.value = detected ?? "mac";
-    box.append(select);
-    const arch = document.createElement("select");
-    arch.setAttribute("aria-label", "Arquitetura");
-    arch.add(new Option("Escolha a arquitetura", ""));
-    arch.add(new Option("ARM64 / Apple Silicon", "arm64"));
-    arch.add(new Option("x64 / Intel", "x64"));
-    arch.value = await architecture;
-    box.append(arch);
-    document.querySelector("#architecture summary").textContent = "Escolher sistema e arquitetura";
-    const render = () => {
-      arch.options[1].text = select.value === "mac" ? "Apple Silicon (ARM64)" : "ARM64";
-      arch.options[2].text = select.value === "mac" ? "Intel (x64)" : "x64 (Intel / AMD)";
-      const format =
-        select.value === "linux"
-          ? detected === "linux" && /Ubuntu|Debian/i.test(ua)
-            ? "DEB"
-            : "AppImage"
-          : select.value === "mac"
-            ? "DMG"
-            : "EXE";
-      const asset = assets.find(
-        (a) => a.os === select.value && a.arch === arch.value && a.format === format,
-      );
-      button.disabled = !asset;
-      button.textContent = asset
-        ? `Baixar para ${systems[select.value]}`
-        : `${systems[select.value]} · ${assets.some((a) => a.os === select.value) ? "escolha a arquitetura" : "indisponível"}`;
-      button.onclick = asset
-        ? () => {
-            location.href = asset.url;
-          }
-        : null;
-      document.querySelector("#download-note").textContent = asset
-        ? `${latest.version} · ${asset.format}`
-        : assets.some((a) => a.os === select.value)
-          ? "Confirme a arquitetura do seu computador para baixar a versão estável."
-          : "Downloads serão habilitados após a publicação e validação.";
-    };
-    select.onchange = () => {
-      arch.value = "";
-      render();
-    };
-    arch.onchange = render;
-    render();
-    if (assets.length) document.querySelector("#architecture").open = button.disabled;
+    const arch = await architecture;
+    const format =
+      detected === "linux"
+        ? /Ubuntu|Debian/i.test(ua)
+          ? "DEB"
+          : "AppImage"
+        : detected === "mac"
+          ? "DMG"
+          : "EXE";
+    const asset = assets.find((a) => a.os === detected && a.arch === arch && a.format === format);
+    const available = assets.some((a) => !detected || a.os === detected);
+    button.disabled = !available;
+    button.textContent = available
+      ? detected
+        ? `Baixar para ${systems[detected]}`
+        : "Escolher download"
+      : "Download indisponível";
+    button.onclick = available
+      ? () => {
+          location.href = asset?.url ?? `downloads.html${detected ? `#${detected}` : ""}`;
+        }
+      : null;
+    document.querySelector("#download-note").textContent = asset
+      ? `${latest.version} · ${asset.format} · ${asset.arch === "arm64" ? "ARM64" : "x64"}`
+      : available
+        ? "Escolha a versão para o seu computador na página de downloads."
+        : "Downloads serão habilitados após a publicação e validação.";
   }
+
   document.querySelectorAll("[data-os]").forEach((row) => {
     const asset = assets.find(
       (a) =>

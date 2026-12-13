@@ -147,7 +147,7 @@
     button.primary {
       width: 100%;
       padding: 14px;
-      background: #f47720;
+      background: #ff7a16;
       color: #201b17;
       border: 0;
       border-radius: 7px;
@@ -410,7 +410,7 @@
       margin: 12px 4px 0;
     }
     .architecture-choice button[aria-pressed="true"] {
-      border-color: #f47720;
+      border-color: #ff7a16;
       color: #f49a5c;
     }
     @media (max-width: 720px) {
@@ -451,7 +451,7 @@
     }
 
     :root {
-      background: #0e1016;
+      background: #17171b;
       color: #fdfdfd;
     }
     body {
@@ -462,25 +462,11 @@
       content: "";
       position: absolute;
       z-index: -1;
-      inset: 35px 0 auto;
-      height: 850px;
-      background:
-        radial-gradient(58% 84% at 8% 0%, rgba(244, 119, 32, 0.14), transparent 68%),
-        radial-gradient(42% 68% at 92% 12%, rgba(244, 119, 32, 0.06), transparent 70%);
-      pointer-events: none;
-    }
-    body:after {
-      content: "";
-      position: absolute;
-      z-index: -1;
-      inset: 35px 0 auto;
-      height: 850px;
-      background-image:
-        linear-gradient(to right, #28282f 1px, transparent 1px),
-        linear-gradient(to bottom, #28282f 1px, transparent 1px);
-      background-size: 72px 72px;
-      mask-image: radial-gradient(120% 100% at 0% 0%, #000 12%, transparent 72%);
-      opacity: 0.55;
+      inset: 0;
+      background-image: radial-gradient(circle, #35353f 1px, transparent 1px);
+      background-size: 24px 24px;
+      mask-image: linear-gradient(to right, transparent, #000 35%, #000);
+      opacity: 0.6;
       pointer-events: none;
     }
     header {
@@ -494,9 +480,18 @@
       background: #17171b;
       color: #a6a6aa;
     }
+    .eyebrow::before {
+      content: "";
+      display: inline-block;
+      width: 10px;
+      height: 9px;
+      margin-right: 10px;
+      background: #df285d;
+      clip-path: polygon(0 0, 100% 0, 50% 100%);
+    }
     .eyebrow {
       font-family: ui-monospace, monospace;
-      color: #f47720;
+      color: #ff7a16;
       font-size: 12px;
     }
     .badge {
@@ -526,7 +521,7 @@
       border-radius: 7px;
     }
     .actions .text-link:hover {
-      border-color: #f47720;
+      border-color: #ff7a16;
     }
     .architecture-choice {
       color: #a6a6aa;
@@ -670,7 +665,7 @@
     }
     .package-download {
       display: inline-block;
-      background: #f47720;
+      background: #ff7a16;
       color: #131318;
       padding: 12px 18px;
       border-radius: 7px;
@@ -678,7 +673,7 @@
       font-weight: 600;
     }
     button.primary:enabled {
-      background: #f47720;
+      background: #ff7a16;
       color: #131318;
       cursor: pointer;
     }
@@ -691,7 +686,7 @@
     }
   </style>
   <header>
-    <a class="brand" href="index.html"><img src="logo.svg" alt="" />Ahrena Code</a>
+    <a class="brand" href="index.html"><img src="logo.svg?v=2" alt="" />Ahrena Code</a>
     <nav>
       <a href="downloads.html">Downloads</a><a href="downloads.html#history">Versões anteriores</a
       ><a
@@ -718,7 +713,7 @@
       </p>
     </section>
     <section class="catalog">
-      <article class="platform">
+      <article class="platform" id="mac">
         <h2>macOS</h2>
         <div class="package" data-os="mac" data-arch="arm64" data-format="DMG">
           <strong>Apple Silicon (arm64)</strong><small>DMG</small
@@ -728,7 +723,7 @@
           <strong>Intel (x64)</strong><small>DMG</small><button disabled>Indisponível</button>
         </div>
       </article>
-      <article class="platform">
+      <article class="platform" id="win">
         <h2>Windows</h2>
         <div class="package" data-os="win" data-arch="x64" data-format="EXE">
           <strong>x64</strong><small>EXE</small><button disabled>Indisponível</button>
@@ -737,7 +732,7 @@
           <strong>ARM64</strong><small>EXE</small><button disabled>Indisponível</button>
         </div>
       </article>
-      <article class="platform">
+      <article class="platform" id="linux">
         <h2>Linux</h2>
         <p>DEB para Ubuntu / Debian. AppImage para distribuições compatíveis.</p>
         <div class="package" data-os="linux" data-arch="x64" data-format="AppImage">
@@ -769,5 +764,5 @@
   <script>
     if (location.hash === "#history") document.querySelector("#history").open = true;
   </script>
-  <script src="downloads.js" defer></script>
+  <script src="downloads.js?v=2" defer></script>
 </html>
