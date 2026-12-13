@@ -92,3 +92,5 @@ export * from "./projectProviderPolicy.ts";
 export * from "./agentCatalog.ts";
 
 export * from "./desktopVpn.ts";
+
+export * from "./desktopCloud.ts";
