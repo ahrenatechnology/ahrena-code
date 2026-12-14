@@ -6,21 +6,19 @@ import {
   MessageId,
   RunId,
   ThreadId,
-  ProviderThreadId,
   ProviderDriverKind,
-  TurnItemId,
-  ProviderTurnId,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 
-import {
-  isAutoSpecialistAction,
-  autoInteractionAllowsCompletion,
-  isAutoLocalWorkspacePreparation,
-} from "./autoOutcome.ts";
+import { isAutoSpecialistAction, autoInteractionAllowsCompletion } from "./autoOutcome.ts";
 
 const decodeItem = Schema.decodeUnknownSync(OrchestrationV2TurnItem);
+
+const driver = ProviderDriverKind.make("codex");
+
+// The coordinator's provider stamps a native reference on every item it produces.
+const providerRef = { driver, nativeId: "native-item", strength: "strong" } as const;
 
 const item = (toolName: string, input: unknown = {}) =>
   decodeItem({
@@ -30,7 +28,7 @@ const item = (toolName: string, input: unknown = {}) =>
     nodeId: null,
     providerThreadId: null,
     providerTurnId: null,
-    nativeItemRef: null,
+    nativeItemRef: providerRef,
     parentItemId: null,
     ordinal: 0,
     status: "completed",
@@ -43,23 +41,106 @@ const item = (toolName: string, input: unknown = {}) =>
     input,
   });
 
-describe("Auto coordination tool aliases", () => {
-  it.each(["read", "list", "send"])(
-    "keeps canonical and legacy thread %s calls as coordination",
-    (action) => {
-      for (const prefix of ["ahrena", "t3"]) {
-        const name = `${prefix}_thread_${action}`;
-        expect(isAutoSpecialistAction(item(name))).toBe(false);
-        expect(isAutoSpecialistAction(item(`mcp__ahrena-code__${name}`))).toBe(false);
-        expect(isAutoSpecialistAction(item("tool_call", { name }))).toBe(false);
-      }
+describe("Auto coordination tools", () => {
+  it.each([
+    "orchestrator_capabilities",
+    "task_status",
+    "delegate_task",
+    "task_cancel",
+    "send_to_user",
+    "create_threads",
+    "ahrena_thread_launch",
+    "ahrena_thread_read",
+    "ahrena_thread_list",
+    "ahrena_thread_send",
+    "ahrena_thread_wait",
+    "ahrena_background_wait",
+    "t3_thread_read",
+    "t3_thread_send",
+  ])("keeps the app's own %s tool as coordination in every provider's naming", (name) => {
+    for (const toolName of [
+      name,
+      `mcp__ahrena-code__${name}`,
+      `mcp__t3-code__${name}`,
+      `ahrena-code-direct.${name}`,
+    ])
+      expect(isAutoSpecialistAction(item(toolName)), toolName).toBe(false);
+    expect(isAutoSpecialistAction(item("tool_call", { name }))).toBe(false);
+  });
+
+  it.each(["tool_search", "ToolSearch", "mcp__ahrena-code__tool_search"])(
+    "keeps tool search %s as coordination",
+    (name) => {
+      expect(isAutoSpecialistAction(item(name))).toBe(false);
     },
   );
 
-  it("keeps specialist tools and unknown proxy targets classified as work", () => {
-    expect(isAutoSpecialistAction(item("ahrena_project_create"))).toBe(true);
-    expect(isAutoSpecialistAction(item("tool_call", { name: "ahrena_project_create" }))).toBe(true);
+  it("counts a tool of an external server, even one named like an app tool, as work", () => {
+    expect(isAutoSpecialistAction(item("mcp__slack__search"))).toBe(true);
+    expect(isAutoSpecialistAction(item("mcp__linear__delegate_task"))).toBe(true);
+    expect(isAutoSpecialistAction(item("tool_call", { name: "mcp__slack__search" }))).toBe(true);
     expect(isAutoSpecialistAction(item("tool_call", {}))).toBe(true);
+    expect(isAutoSpecialistAction(item("brand_new_third_party_tool"))).toBe(true);
+  });
+});
+
+describe("Auto turn item provenance", () => {
+  const command = (overrides: Record<string, unknown>) =>
+    decodeItem({
+      ...item("task_status"),
+      type: "command_execution",
+      input: "pnpm test",
+      exitCode: 0,
+      ...overrides,
+    });
+
+  it.each(["command_execution", "file_change", "file_search", "web_search"] as const)(
+    "counts a %s the coordinator's provider produced as specialist work",
+    (type) => {
+      const base = { ...item("task_status"), type };
+      const produced =
+        type === "command_execution"
+          ? { input: "ls" }
+          : type === "file_change"
+            ? { fileName: "billing.ts" }
+            : { query: "billing" };
+      expect(isAutoSpecialistAction(decodeItem({ ...base, ...produced }))).toBe(true);
+    },
+  );
+
+  it.each([undefined, "local_pending", "local_ready", "effects_possible"] as const)(
+    "never counts a server-owned workspace preparation (%s)",
+    (workspacePreparation) => {
+      const runId = RunId.make("run");
+      const preparation = command({
+        id: derive.turnItemFromProviderItem({
+          driver,
+          nativeItemId: `workspace-preparation:${runId}`,
+        }),
+        threadId: ThreadId.make("thread"),
+        runId,
+        nodeId: NodeId.make("root"),
+        nativeItemRef: null,
+        title: "Workspace ready",
+        input: "Preparing workspace",
+        ...(workspacePreparation === undefined ? {} : { workspacePreparation }),
+      });
+      expect(isAutoSpecialistAction(preparation)).toBe(false);
+    },
+  );
+
+  it("does not let a provider-produced command borrow the preparation marker", () => {
+    expect(
+      isAutoSpecialistAction(
+        command({ title: "Workspace ready", workspacePreparation: "local_ready" }),
+      ),
+    ).toBe(true);
+  });
+
+  it("never counts a server-owned tool item, whatever its name", () => {
+    expect(
+      isAutoSpecialistAction(decodeItem({ ...item("slack_search"), nativeItemRef: null })),
+    ).toBe(false);
   });
 });
 
@@ -81,60 +162,3 @@ it.each(["consult", "continue", "delegate", "blocked"] as const)(
     );
   },
 );
-
-it.each([
-  "local",
-  "title-only",
-  "setup",
-  "pending",
-  "real-command",
-  "wrong-run",
-  "wrong-node",
-  "wrong-thread",
-  "wrong-provider",
-  "native-turn",
-  "native-item",
-  "failed",
-  "unfinished",
-])("Auto workspace exemption validates %s provenance", (variant) => {
-  const driver = ProviderDriverKind.make("codex");
-  const run = {
-    id: RunId.make("run"),
-    threadId: ThreadId.make("thread"),
-    rootNodeId: NodeId.make("root"),
-    providerThreadId: ProviderThreadId.make("provider"),
-  };
-  const preparation = decodeItem({
-    ...item("task_status"),
-    id: derive.turnItemFromProviderItem({
-      driver,
-      nativeItemId: `workspace-preparation:${run.id}`,
-    }),
-    threadId: run.threadId,
-    runId: run.id,
-    nodeId: run.rootNodeId,
-    providerThreadId: run.providerThreadId,
-    type: "command_execution",
-    input: "Preparing workspace",
-    title: "Workspace ready",
-    workspacePreparation: "local_ready",
-    exitCode: 0,
-    completedAt: DateTime.makeUnsafe("2026-12-13T00:00:00Z"),
-    ...(variant === "title-only" ? { workspacePreparation: undefined } : {}),
-    ...(variant === "setup" ? { workspacePreparation: "effects_possible" } : {}),
-    ...(variant === "pending" ? { workspacePreparation: "local_pending" } : {}),
-    ...(variant === "real-command" ? { id: TurnItemId.make("provider-command") } : {}),
-    ...(variant === "wrong-run" ? { runId: RunId.make("other") } : {}),
-    ...(variant === "wrong-node" ? { nodeId: NodeId.make("other") } : {}),
-    ...(variant === "wrong-thread" ? { threadId: ThreadId.make("other") } : {}),
-    ...(variant === "wrong-provider" ? { providerThreadId: ProviderThreadId.make("other") } : {}),
-    ...(variant === "native-turn" ? { providerTurnId: ProviderTurnId.make("native") } : {}),
-    ...(variant === "native-item"
-      ? { nativeItemRef: { driver, nativeId: "native", strength: "strong" } }
-      : {}),
-    ...(variant === "failed" ? { exitCode: 1 } : {}),
-    ...(variant === "unfinished" ? { completedAt: null } : {}),
-  });
-  expect(isAutoSpecialistAction(preparation)).toBe(true);
-  expect(isAutoLocalWorkspacePreparation(preparation, run, driver)).toBe(variant === "local");
-});

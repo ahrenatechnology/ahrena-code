@@ -1,7 +1,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { canonicalAhrenaMcpToolName } from "@t3tools/shared/t3McpToolPresentation";
+import {
+  canonicalAhrenaMcpToolName,
+  resolveAhrenaMcpToolName,
+} from "@t3tools/shared/t3McpToolPresentation";
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
@@ -146,6 +149,18 @@ const codexAdditionalContext = () =>
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(toolHandlerServices),
+);
+
+// Auto judges a coordinator's turn by this registry, so a tool the server adds without it would fail turns.
+it.effect("every tool the server advertises resolves as an Ahrena MCP tool", () =>
+  Effect.gen(function* () {
+    const mcp = yield* McpServer.McpServer;
+    expect(
+      mcp.tools
+        .map(({ tool }) => tool.name)
+        .filter((name) => resolveAhrenaMcpToolName(`mcp__ahrena-code__${name}`) === null),
+    ).toEqual([]);
+  }).pipe(Effect.provide(layerAdvertisedTools)),
 );
 
 // Claude Code loads these tools up front instead of behind ToolSearch, outside this budget.

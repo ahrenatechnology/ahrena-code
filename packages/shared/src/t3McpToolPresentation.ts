@@ -520,6 +520,8 @@ const AHRENA_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
 };
 
 const ADDITIONAL_AHRENA_MCP_TOOL_NAMES = new Set([
+  "tool_search",
+  "tool_call",
   "ahrena_feedback",
   "ahrena_groups_list",
   "ahrena_groups_update",
@@ -535,6 +537,17 @@ export function canonicalAhrenaMcpToolName(name: string): string {
 }
 
 export const AHRENA_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(AHRENA_MCP_TOOLS));
+
+/**
+ * The app's own MCP tool a name addresses, or null. A tool of the same name on an
+ * external server is not one, and neither is a bare name the server does not register.
+ */
+export function resolveAhrenaMcpToolName(toolName: string): string | null {
+  const name = canonicalAhrenaMcpToolName(resolveT3McpToolName(toolName) ?? toolName);
+  return Object.hasOwn(AHRENA_MCP_TOOLS, name) || ADDITIONAL_AHRENA_MCP_TOOL_NAMES.has(name)
+    ? name
+    : null;
+}
 
 function normalizeT3McpToolLabel(value: string): string {
   return value.replace(/\s+(?:complete|completed)\s*$/i, "").trim();

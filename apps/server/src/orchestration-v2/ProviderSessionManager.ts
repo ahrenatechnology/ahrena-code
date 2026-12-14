@@ -1,8 +1,8 @@
 import {
   autoInteractionAllowsCompletion,
   AUTO_COORDINATION_ACTION_TYPES,
+  AUTO_SPECIALIST_WORK_FAILURE_MESSAGE,
   isAutoSpecialistAction,
-  isAutoLocalWorkspacePreparation,
 } from "../ahrena/autoOutcome.ts";
 import { frameworkInstructions, frameworkTurnText } from "../ahrena/frameworkRuntime.ts";
 import { ServerConfig } from "../config.ts";
@@ -3570,14 +3570,7 @@ export const layerWithOptions = (
                           turnItemTypes: [...AUTO_COORDINATION_ACTION_TYPES],
                         },
                       );
-                      if (
-                        actions.turnItems.some(
-                          (item) =>
-                            isAutoSpecialistAction(item) &&
-                            !isAutoLocalWorkspacePreparation(item, records.runs[0], event.driver),
-                        )
-                      )
-                        return false;
+                      if (actions.turnItems.some(isAutoSpecialistAction)) return false;
                     }
                     if (interaction?.workPending === true)
                       return autoInteractionAllowsCompletion(interaction);
@@ -3621,6 +3614,18 @@ export const layerWithOptions = (
                       ).pipe(Effect.as("unavailable" as const)),
                     ),
                   );
+                  // A rejection names its real cause when the coordinator did the work itself.
+                  const coordinatorPerformedWork =
+                    accepted === false &&
+                    (yield* projectionStore
+                      .getThreadRecords(auto.threadId, ["turnItems"], {
+                        turnItemRunIds: [auto.runId],
+                        turnItemTypes: [...AUTO_COORDINATION_ACTION_TYPES],
+                      })
+                      .pipe(
+                        Effect.map(({ turnItems }) => turnItems.some(isAutoSpecialistAction)),
+                        Effect.orElseSucceed(() => false),
+                      ));
                   if (accepted === false || accepted === "unavailable")
                     event = {
                       ...event,
@@ -3636,7 +3641,9 @@ export const layerWithOptions = (
                         message:
                           accepted === "unavailable"
                             ? "Auto could not read the recorded coordination outcome. No additional specialist work was started."
-                            : "Auto could not confirm specialist work or a coordination outcome for this request. The request remains unresolved.",
+                            : coordinatorPerformedWork
+                              ? AUTO_SPECIALIST_WORK_FAILURE_MESSAGE
+                              : "Auto could not confirm specialist work or a coordination outcome for this request. The request remains unresolved.",
                       },
                     };
                 }
