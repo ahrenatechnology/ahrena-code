@@ -2,7 +2,6 @@ import {
   autoInteractionAllowsCompletion,
   AUTO_COORDINATION_ACTION_TYPES,
   isAutoSpecialistAction,
-  isAutoLocalWorkspacePreparation,
 } from "../ahrena/autoOutcome.ts";
 import { HandoffBuilder, handoffSummary } from "./ExplicitHandoff.ts";
 import {
@@ -19051,21 +19050,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         if (command.completeCoordination === true) {
           const actions = yield* projectionStore
-            .getThreadRecords(command.threadId, ["turnItems", "providerThreads"], {
+            .getThreadRecords(command.threadId, ["turnItems"], {
               turnItemRunIds: [run.id],
               turnItemTypes: [...AUTO_COORDINATION_ACTION_TYPES],
             })
             .pipe(mapDispatchError(command));
-          const providerThread = actions.providerThreads.find(
-            (thread) => thread.id === run.providerThreadId,
-          );
-          if (
-            actions.turnItems.some(
-              (item) =>
-                isAutoSpecialistAction(item) &&
-                !isAutoLocalWorkspacePreparation(item, run, providerThread?.driver),
-            )
-          )
+          if (actions.turnItems.some(isAutoSpecialistAction))
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,
