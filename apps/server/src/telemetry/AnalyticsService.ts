@@ -1,4 +1,7 @@
-// Ahrena ingest retains events and deduplicates retries by UUID.
+// Stable event IDs let a collector deduplicate retried batches.
+import * as SharedObservability from "@t3tools/shared/observability";
+import * as OtlpResource from "effect/observability/OtlpResource";
+import * as OtlpSerialization from "effect/observability/OtlpSerialization";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isCiEnvironment, isDoNotTrackSet } from "@t3tools/shared/otelEnvironment";
 import type { ClientOs } from "@t3tools/contracts";
@@ -19,6 +22,8 @@ import * as Semaphore from "effect/Semaphore";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+
+import { resolveAnalyticsDestination } from "./destination.ts";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
@@ -69,12 +74,6 @@ function retryDelayMs(failures: number, random: number): number {
 }
 
 const TelemetryEnvConfig = Config.all({
-  ingestKey: withLegacyBrandConfig(Config.String("AHRENA_CODE_TELEMETRY_KEY"), () =>
-    Config.String("T3CODE_TELEMETRY_KEY"),
-  ).pipe(Config.withDefault("phc_XOWci4oZP4VvLiEyrFqkFjP4CZn55mjYYBMREK5Wd6m")),
-  ingestHost: withLegacyBrandConfig(Config.String("AHRENA_CODE_TELEMETRY_HOST"), () =>
-    Config.String("T3CODE_TELEMETRY_HOST"),
-  ).pipe(Config.withDefault("https://ingest.t3.codes")),
   enabled: withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_TELEMETRY_ENABLED"), () =>
     Config.Boolean("T3CODE_TELEMETRY_ENABLED"),
   ).pipe(Config.option),
@@ -154,12 +153,19 @@ function serverOsFromNodePlatform(platform: string): ClientOs {
 }
 
 /** @public */
-/** @public */
 export const make = Effect.gen(function* () {
   const telemetryConfig = yield* TelemetryEnvConfig;
   const hostEnvironment = yield* HostProcess.Environment;
   const awaitingShellConsent =
     brandEnvironmentValue(hostEnvironment, "AHRENA_CODE_DESKTOP_SHELL_DISCOVERY_PENDING") === "1";
+  const serverConfig = yield* ServerConfig.ServerConfig;
+  const destination = resolveAnalyticsDestination(serverConfig);
+  const endpoint = destination?.url;
+  const serialization = yield* OtlpSerialization.OtlpSerialization.pipe(
+    Effect.provide(
+      SharedObservability.layerOtlpSerialization(destination?.protocol ?? "http/json"),
+    ),
+  );
   const enabledByDefault = !isCiEnvironment(hostEnvironment);
   const enabledAtStartup = Option.getOrElse(telemetryConfig.enabled, () => enabledByDefault);
   // A managed policy can switch analytics off over the environment, never on.
@@ -167,7 +173,13 @@ export const make = Effect.gen(function* () {
     ManagedPolicy.deniedBy(yield* ManagedPolicy.ManagedPolicy, "telemetry") === undefined;
   // A cached PATH does not establish consent from the current login shell.
   const telemetryEnabled = Effect.suspend(() => {
-    if (!enabledAtStartup || !policyAllows || isDoNotTrackSet(hostEnvironment))
+    if (
+      !endpoint ||
+      serverConfig.otelEnvironment.disabled ||
+      !enabledAtStartup ||
+      !policyAllows ||
+      isDoNotTrackSet(hostEnvironment)
+    )
       return Effect.succeed(false);
     if (!awaitingShellConsent) return Effect.succeed(true);
     if (
@@ -189,7 +201,6 @@ export const make = Effect.gen(function* () {
     );
   });
   const httpClient = yield* HttpClient.HttpClient;
-  const serverConfig = yield* ServerConfig.ServerConfig;
   const { distinctId, installId } = yield* getTelemetryIdentity;
   const crypto = yield* SecureRandom.SecureRandom;
   const bufferRef = yield* Ref.make<ReadonlyArray<BufferedAnalyticsEvent>>([]);
@@ -249,10 +260,9 @@ export const make = Effect.gen(function* () {
   const sendBatch = Effect.fn("AnalyticsService.sendBatch")(function* (
     events: ReadonlyArray<BufferedAnalyticsEvent>,
   ) {
-    if (!(yield* telemetryEnabled) || !distinctId) return;
+    if (!(yield* telemetryEnabled) || !distinctId || !endpoint) return;
 
     const payload = {
-      api_key: telemetryConfig.ingestKey,
       batch: events.map((event) => ({
         uuid: event.uuid,
         event: event.event,
@@ -261,7 +271,7 @@ export const make = Effect.gen(function* () {
           ? {
               ...event.properties,
               $process_person_profile: false,
-              t3CodeVersion: packageJson.version,
+              ahrenaCodeVersion: packageJson.version,
               telemetryChannel: ServerConfig.telemetryChannel,
             }
           : {
@@ -271,7 +281,7 @@ export const make = Effect.gen(function* () {
               platform: hostPlatform,
               wsl: wslDistro,
               arch: hostArchitecture,
-              t3CodeVersion: packageJson.version,
+              ahrenaCodeVersion: packageJson.version,
               telemetryChannel: ServerConfig.telemetryChannel,
               clientType,
               serverOs: serverOsFromNodePlatform(hostPlatform),
@@ -284,9 +294,42 @@ export const make = Effect.gen(function* () {
       })),
     };
 
-    yield* HttpClientRequest.post(`${telemetryConfig.ingestHost}/batch/`).pipe(
-      HttpClientRequest.bodyJson(payload),
-      Effect.flatMap(httpClient.execute),
+    const observedTime = yield* Clock.currentTimeMillis;
+    const body = serialization.logs({
+      resourceLogs: [
+        {
+          resource: OtlpResource.make({
+            serviceName: "ahrena-code",
+            serviceVersion: packageJson.version,
+          }),
+          scopeLogs: [
+            {
+              scope: { name: "ahrena-code.product", version: packageJson.version },
+              logRecords: payload.batch.map((event) => ({
+                timeUnixNano: (BigInt(Date.parse(event.timestamp)) * 1_000_000n).toString(),
+                observedTimeUnixNano: (BigInt(observedTime) * 1_000_000n).toString(),
+                droppedAttributesCount: 0,
+                severityNumber: 9,
+                severityText: "INFO",
+                body: { stringValue: event.event },
+                attributes: OtlpResource.entriesToAttributes(
+                  Object.entries({
+                    ...event.properties,
+                    "event.name": event.event,
+                    "event.id": event.uuid,
+                    distinct_id: event.distinct_id,
+                  }),
+                ),
+              })),
+            },
+          ],
+        },
+      ],
+    });
+    yield* HttpClientRequest.post(endpoint).pipe(
+      HttpClientRequest.setHeaders(destination?.headers ?? {}),
+      HttpClientRequest.setBody(body),
+      httpClient.execute,
       Effect.flatMap(HttpClientResponse.filterStatusOk),
       Effect.timeout(SEND_TIMEOUT),
     );

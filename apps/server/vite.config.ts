@@ -159,6 +159,12 @@ export default mergeConfig(
         js: "#!/usr/bin/env node\n",
       },
       define: {
+        __AHRENA_ANALYTICS_OTLP_URL__: JSON.stringify(
+          repoEnv.AHRENA_ANALYTICS_OTLP_URL?.trim() ?? "",
+        ),
+        __AHRENA_ANALYTICS_PROJECT_TOKEN__: JSON.stringify(
+          repoEnv.AHRENA_ANALYTICS_PROJECT_TOKEN?.trim() ?? "",
+        ),
         __T3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __T3CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
         __T3CODE_BUILD_RELAY_URL__: JSON.stringify(
