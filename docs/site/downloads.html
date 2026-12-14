@@ -1,768 +1,949 @@
 <!doctype html>
 <html lang="pt-BR">
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Downloads · Ahrena Code</title>
-  <style>
-    :root {
-      color-scheme: dark;
-      font-family: Inter, Arial, sans-serif;
-      background: #202022;
-      color: #f4f3f2;
-    }
-    * {
-      box-sizing: border-box;
-    }
-    body {
-      margin: 0;
-    }
-    a {
-      color: inherit;
-      text-decoration: none;
-    }
-    button,
-    select {
-      font: inherit;
-    }
-    header,
-    main,
-    footer {
-      max-width: 1120px;
-      margin: auto;
-      padding: 28px 32px;
-    }
-    header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border-bottom: 1px solid #3b3b3e;
-    }
-    .brand {
-      display: flex;
-      gap: 12px;
-      align-items: center;
-      font-weight: 650;
-      font-size: 20px;
-    }
-    .brand img {
-      width: 44px;
-    }
-    small,
-    .muted {
-      color: #aaa9af;
-    }
-    .badge {
-      font-size: 12px;
-      color: #e9a8bb;
-      background: #372a30;
-      padding: 6px 9px;
-      border-radius: 5px;
-      letter-spacing: 0.08em;
-    }
-    nav {
-      display: flex;
-      gap: 26px;
-      font-size: 14px;
-    }
-    .review {
-      padding: 10px 20px;
-      text-align: center;
-      background: #302a27;
-      color: #edbc9b;
-      font-size: 13px;
-    }
-    main {
-      padding-top: 68px;
-    }
-    .hero {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 70px;
-      align-items: start;
-    }
-    .eyebrow {
-      color: #f49a5c;
-      font-size: 13px;
-      letter-spacing: 0.13em;
-      text-transform: uppercase;
-    }
-    h1 {
-      font-size: 58px;
-      letter-spacing: -2.8px;
-      line-height: 1.04;
-      margin: 20px 0 24px;
-      font-weight: 600;
-    }
-    p {
-      color: #bdbcc1;
-      line-height: 1.6;
-      font-size: 16px;
-    }
-    .intro {
-      max-width: 440px;
-    }
-    .download {
-      border: 1px solid #49494c;
-      border-radius: 14px;
-      padding: 28px;
-      background: #262628;
-    }
-    .download h2 {
-      font-size: 23px;
-      margin: 0 0 8px;
-      letter-spacing: -0.5px;
-    }
-    .detected {
-      font-size: 14px;
-      margin-bottom: 25px;
-    }
-    .fields {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 16px;
-    }
-    label {
-      display: block;
-      font-size: 14px;
-      color: #cbc9cf;
-    }
-    select {
-      width: 100%;
-      margin: 9px 0 18px;
-      background: #303033;
-      color: #fff;
-      border: 1px solid #555459;
-      border-radius: 7px;
-      padding: 12px;
-      min-height: 46px;
-    }
-    .wide {
-      grid-column: 1/-1;
-    }
-    .hint {
-      font-size: 13px;
-      line-height: 1.5;
-      margin: 0 0 20px;
-    }
-    button.primary {
-      width: 100%;
-      padding: 14px;
-      background: #ff7a16;
-      color: #201b17;
-      border: 0;
-      border-radius: 7px;
-      font-weight: 650;
-    }
-    button.primary:disabled {
-      background: #49413b;
-      color: #d8baa4;
-      cursor: not-allowed;
-    }
-    .status {
-      font-size: 13px;
-      margin-bottom: 0;
-    }
-    .text-link {
-      display: inline-block;
-      margin-top: 20px;
-      font-size: 14px;
-      text-decoration: underline;
-      text-underline-offset: 5px;
-    }
-    .preview {
-      margin-top: 64px;
-      border-top: 1px solid #414145;
-      padding-top: 28px;
-    }
-    .preview-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 18px;
-    }
-    .preview-head h2 {
-      font-size: 20px;
-      font-weight: 500;
-      margin: 0;
-    }
-    .preview img {
-      width: 100%;
-      display: block;
-      border: 1px solid #49494e;
-      border-radius: 10px;
-    }
-    .preview p {
-      font-size: 13px;
-    }
-    .platforms {
-      margin-top: 58px;
-      padding-top: 32px;
-      border-top: 1px solid #414145;
-    }
-    h2 {
-      font-size: 28px;
-      letter-spacing: -0.7px;
-    }
-    .rows {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 26px;
-    }
-    .rows article {
-      padding: 0 0 20px;
-    }
-    .rows h3 {
-      font-size: 19px;
-    }
-    .rows p {
-      font-size: 14px;
-      margin: 8px 0;
-    }
-    .pending {
-      color: #c7a2af;
-      font-size: 13px;
-    }
-    details {
-      margin-top: 24px;
-      border-top: 1px solid #414145;
-      border-bottom: 1px solid #414145;
-      padding: 24px 0;
-    }
-    summary {
-      cursor: pointer;
-      font-size: 19px;
-    }
-    footer {
-      display: flex;
-      justify-content: space-between;
-      gap: 20px;
-      color: #a4a2a9;
-      font-size: 13px;
-      padding-top: 40px;
-      padding-bottom: 35px;
-    }
-    .focus:focus-visible,
-    a:focus-visible,
-    button:focus-visible,
-    select:focus-visible,
-    summary:focus-visible {
-      outline: 2px solid #f47720;
-      outline-offset: 4px;
-    }
-    @media (max-width: 720px) {
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Baixar Ahrena Code para macOS, Windows e Linux</title>
+    <meta
+      name="description"
+      content="Baixe o Ahrena Code para macOS, Windows e Linux. Escolha instaladores x64 ou ARM64 em DMG, EXE, AppImage e DEB, com checksums SHA-256."
+    />
+    <link rel="canonical" href="https://ahrenatechnology.github.io/ahrena-code/downloads.html" />
+    <meta name="robots" content="index,follow,max-image-preview:large" />
+    <meta name="theme-color" content="#202022" />
+    <link rel="icon" href="favicon.ico" sizes="any" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="favicon-96.png" type="image/png" sizes="96x96" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:site_name" content="Ahrena Code" />
+    <meta property="og:title" content="Baixar Ahrena Code para macOS, Windows e Linux" />
+    <meta
+      property="og:description"
+      content="Baixe o Ahrena Code para macOS, Windows e Linux. Escolha instaladores x64 ou ARM64 em DMG, EXE, AppImage e DEB, com checksums SHA-256."
+    />
+    <meta
+      property="og:url"
+      content="https://ahrenatechnology.github.io/ahrena-code/downloads.html"
+    />
+    <meta
+      property="og:image"
+      content="https://ahrenatechnology.github.io/ahrena-code/social-preview.png"
+    />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Ahrena Code — seu espaço para construir com agentes de código"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Baixar Ahrena Code para macOS, Windows e Linux" />
+    <meta
+      name="twitter:description"
+      content="Baixe o Ahrena Code para macOS, Windows e Linux. Escolha instaladores x64 ou ARM64 em DMG, EXE, AppImage e DEB, com checksums SHA-256."
+    />
+    <meta
+      name="twitter:image"
+      content="https://ahrenatechnology.github.io/ahrena-code/social-preview.png"
+    />
+    <meta name="twitter:image:alt" content="Ahrena Code — desenvolvimento com agentes de código" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://ahrenatechnology.github.io/ahrena-code/#website",
+            "url": "https://ahrenatechnology.github.io/ahrena-code/",
+            "name": "Ahrena Code",
+            "inLanguage": "pt-BR"
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://ahrenatechnology.github.io/ahrena-code/#app",
+            "name": "Ahrena Code",
+            "url": "https://ahrenatechnology.github.io/ahrena-code/",
+            "description": "Ahrena Code é um aplicativo desktop para desenvolver software com agentes de código. Reúne projetos, conversas e um catálogo de agentes especializados em um ambiente de trabalho.",
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": ["macOS", "Windows", "Linux"],
+            "downloadUrl": "https://ahrenatechnology.github.io/ahrena-code/downloads.html",
+            "image": "https://ahrenatechnology.github.io/ahrena-code/social-preview.png"
+          },
+          {
+            "@type": "WebPage",
+            "@id": "https://ahrenatechnology.github.io/ahrena-code/downloads.html#page",
+            "url": "https://ahrenatechnology.github.io/ahrena-code/downloads.html",
+            "name": "Baixar Ahrena Code para macOS, Windows e Linux",
+            "description": "Baixe o Ahrena Code para macOS, Windows e Linux. Escolha instaladores x64 ou ARM64 em DMG, EXE, AppImage e DEB, com checksums SHA-256.",
+            "inLanguage": "pt-BR",
+            "isPartOf": { "@id": "https://ahrenatechnology.github.io/ahrena-code/#website" },
+            "about": { "@id": "https://ahrenatechnology.github.io/ahrena-code/#app" },
+            "breadcrumb": {
+              "@type": "BreadcrumbList",
+              "itemListElement": [
+                {
+                  "@type": "ListItem",
+                  "position": 1,
+                  "name": "Ahrena Code",
+                  "item": "https://ahrenatechnology.github.io/ahrena-code/"
+                },
+                {
+                  "@type": "ListItem",
+                  "position": 2,
+                  "name": "Downloads",
+                  "item": "https://ahrenatechnology.github.io/ahrena-code/downloads.html"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    </script>
+
+    <style>
+      .skip-link {
+        position: absolute;
+        top: -100px;
+        left: 16px;
+        padding: 12px;
+        background: #202022;
+        z-index: 10;
+      }
+      .skip-link:focus {
+        top: 16px;
+      }
+      :focus-visible {
+        outline: 2px solid #ff7a16;
+        outline-offset: 4px;
+      }
+      .faq {
+        margin: 48px 0;
+        max-width: 800px;
+      }
+      .faq h3 {
+        margin-top: 28px;
+      }
+      .faq p {
+        color: #c5c4c9;
+        line-height: 1.65;
+      }
+      img {
+        height: auto;
+      }
+
+      :root {
+        color-scheme: dark;
+        font-family: Inter, Arial, sans-serif;
+        background: #202022;
+        color: #f4f3f2;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+      button,
+      select {
+        font: inherit;
+      }
       header,
       main,
       footer {
-        padding-left: 22px;
-        padding-right: 22px;
+        max-width: 1120px;
+        margin: auto;
+        padding: 28px 32px;
       }
-      nav {
-        gap: 16px;
-      }
-      nav a:last-child {
-        display: none;
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid #3b3b3e;
       }
       .brand {
-        font-size: 17px;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        font-weight: 650;
+        font-size: 20px;
       }
       .brand img {
-        width: 36px;
+        width: 44px;
       }
-      main {
-        padding-top: 40px;
+      small,
+      .muted {
+        color: #aaa9af;
       }
-      .hero {
-        grid-template-columns: 1fr;
+      .badge {
+        font-size: 12px;
+        color: #e9a8bb;
+        background: #372a30;
+        padding: 6px 9px;
+        border-radius: 5px;
+        letter-spacing: 0.08em;
+      }
+      nav {
+        display: flex;
         gap: 26px;
-      }
-      h1 {
-        font-size: 44px;
-        letter-spacing: -1.8px;
-        margin-top: 16px;
-      }
-      .download {
-        padding: 22px;
-      }
-      .rows {
-        grid-template-columns: 1fr;
-        gap: 0;
-      }
-      .rows article {
-        border-bottom: 1px solid #39393c;
-      }
-      .preview {
-        margin-top: 40px;
-      }
-      .preview-head {
-        align-items: start;
-        gap: 15px;
-      }
-      .preview-head small {
-        max-width: 100px;
-        text-align: right;
-      }
-      footer {
-        flex-direction: column;
-      }
-      .fields {
-        gap: 12px;
+        font-size: 14px;
       }
       .review {
-        font-size: 12px;
+        padding: 10px 20px;
+        text-align: center;
+        background: #302a27;
+        color: #edbc9b;
+        font-size: 13px;
       }
-    }
-
-    .hero {
-      display: block;
-      text-align: center;
-    }
-    .intro {
-      max-width: 760px;
-      margin: auto;
-    }
-    h1 {
-      font-size: 70px;
-      line-height: 1.06;
-      letter-spacing: -3px;
-    }
-    .intro > p {
-      max-width: 560px;
-      margin: 0 auto 28px;
-    }
-    .actions {
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      gap: 22px;
-      flex-wrap: wrap;
-    }
-    .actions .primary {
-      width: auto;
-      min-width: 245px;
-    }
-    .actions .text-link {
-      margin: 0;
-    }
-    .download-note {
-      font-size: 13px !important;
-      margin-top: 14px !important;
-    }
-    .preview {
-      margin-top: 42px;
-      border: 0;
-      padding-top: 0;
-    }
-    .preview-head {
-      display: none;
-    }
-    .catalog-header {
-      max-width: 720px;
-    }
-    .catalog-header h1 {
-      font-size: 52px;
-    }
-    .catalog {
-      margin-top: 42px;
-    }
-    .platform {
-      padding: 24px 0;
-      border-top: 1px solid #454548;
-    }
-    .platform h2 {
-      margin: 0 0 10px;
-      font-size: 24px;
-    }
-    .package {
-      display: grid;
-      grid-template-columns: 1fr 1fr auto;
-      gap: 20px;
-      align-items: center;
-      padding: 18px 0;
-      border-bottom: 1px solid #353538;
-    }
-    .package button {
-      border: 1px solid #565054;
-      border-radius: 6px;
-      color: #b8a8b0;
-      background: #302c2e;
-      padding: 10px 14px;
-    }
-    .package small {
-      font-size: 14px;
-    }
-    .architecture-choice {
-      font-size: 13px;
-    }
-    .architecture-choice summary {
-      font-size: 14px;
-    }
-    .architecture-choice {
-      border: 0;
-      margin: 8px 0 0;
-      padding: 0;
-    }
-    .architecture-choice button {
-      background: transparent;
-      border: 1px solid #777;
-      color: #eee;
-      padding: 8px 14px;
-      border-radius: 5px;
-      margin: 12px 4px 0;
-    }
-    .architecture-choice button[aria-pressed="true"] {
-      border-color: #ff7a16;
-      color: #f49a5c;
-    }
-    @media (max-width: 720px) {
-      h1 {
-        font-size: 45px;
-        letter-spacing: -1.8px;
+      main {
+        padding-top: 68px;
       }
       .hero {
-        text-align: left;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 70px;
+        align-items: start;
       }
-      .intro > p {
-        margin-left: 0;
+      .eyebrow {
+        color: #f49a5c;
+        font-size: 13px;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
       }
-      .actions {
-        justify-content: flex-start;
-        gap: 18px;
+      h1 {
+        font-size: 58px;
+        letter-spacing: -2.8px;
+        line-height: 1.04;
+        margin: 20px 0 24px;
+        font-weight: 600;
       }
-      .actions .primary {
+      p {
+        color: #bdbcc1;
+        line-height: 1.6;
+        font-size: 16px;
+      }
+      .intro {
+        max-width: 440px;
+      }
+      .download {
+        border: 1px solid #49494c;
+        border-radius: 14px;
+        padding: 28px;
+        background: #262628;
+      }
+      .download h2 {
+        font-size: 23px;
+        margin: 0 0 8px;
+        letter-spacing: -0.5px;
+      }
+      .detected {
+        font-size: 14px;
+        margin-bottom: 25px;
+      }
+      .fields {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+      }
+      label {
+        display: block;
+        font-size: 14px;
+        color: #cbc9cf;
+      }
+      select {
         width: 100%;
+        margin: 9px 0 18px;
+        background: #303033;
+        color: #fff;
+        border: 1px solid #555459;
+        border-radius: 7px;
+        padding: 12px;
+        min-height: 46px;
       }
-      .catalog-header h1 {
-        font-size: 40px;
+      .wide {
+        grid-column: 1/-1;
       }
-      .package {
-        grid-template-columns: 1fr auto;
-        gap: 10px;
+      .hint {
+        font-size: 13px;
+        line-height: 1.5;
+        margin: 0 0 20px;
       }
-      .package small {
-        grid-column: 1;
+      button.primary {
+        width: 100%;
+        padding: 14px;
+        background: #ff7a16;
+        color: #201b17;
+        border: 0;
+        border-radius: 7px;
+        font-weight: 650;
       }
-      .package button {
-        grid-column: 2;
-        grid-row: 1/3;
+      button.primary:disabled {
+        background: #49413b;
+        color: #d8baa4;
+        cursor: not-allowed;
+      }
+      .status {
+        font-size: 13px;
+        margin-bottom: 0;
+      }
+      .text-link {
+        display: inline-block;
+        margin-top: 20px;
+        font-size: 14px;
+        text-decoration: underline;
+        text-underline-offset: 5px;
       }
       .preview {
-        margin-top: 32px;
+        margin-top: 64px;
+        border-top: 1px solid #414145;
+        padding-top: 28px;
       }
-    }
+      .preview-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 18px;
+      }
+      .preview-head h2 {
+        font-size: 20px;
+        font-weight: 500;
+        margin: 0;
+      }
+      .preview img {
+        width: 100%;
+        display: block;
+        border: 1px solid #49494e;
+        border-radius: 10px;
+      }
+      .preview p {
+        font-size: 13px;
+      }
+      .platforms {
+        margin-top: 58px;
+        padding-top: 32px;
+        border-top: 1px solid #414145;
+      }
+      h2 {
+        font-size: 28px;
+        letter-spacing: -0.7px;
+      }
+      .rows {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 26px;
+      }
+      .rows article {
+        padding: 0 0 20px;
+      }
+      .rows h3 {
+        font-size: 19px;
+      }
+      .rows p {
+        font-size: 14px;
+        margin: 8px 0;
+      }
+      .pending {
+        color: #c7a2af;
+        font-size: 13px;
+      }
+      details {
+        margin-top: 24px;
+        border-top: 1px solid #414145;
+        border-bottom: 1px solid #414145;
+        padding: 24px 0;
+      }
+      summary {
+        cursor: pointer;
+        font-size: 19px;
+      }
+      footer {
+        display: flex;
+        justify-content: space-between;
+        gap: 20px;
+        color: #a4a2a9;
+        font-size: 13px;
+        padding-top: 40px;
+        padding-bottom: 35px;
+      }
+      .focus:focus-visible,
+      a:focus-visible,
+      button:focus-visible,
+      select:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid #f47720;
+        outline-offset: 4px;
+      }
+      @media (max-width: 720px) {
+        header,
+        main,
+        footer {
+          padding-left: 22px;
+          padding-right: 22px;
+        }
+        nav {
+          gap: 16px;
+        }
+        nav a:last-child {
+          display: none;
+        }
+        .brand {
+          font-size: 17px;
+        }
+        .brand img {
+          width: 36px;
+        }
+        main {
+          padding-top: 40px;
+        }
+        .hero {
+          grid-template-columns: 1fr;
+          gap: 26px;
+        }
+        h1 {
+          font-size: 44px;
+          letter-spacing: -1.8px;
+          margin-top: 16px;
+        }
+        .download {
+          padding: 22px;
+        }
+        .rows {
+          grid-template-columns: 1fr;
+          gap: 0;
+        }
+        .rows article {
+          border-bottom: 1px solid #39393c;
+        }
+        .preview {
+          margin-top: 40px;
+        }
+        .preview-head {
+          align-items: start;
+          gap: 15px;
+        }
+        .preview-head small {
+          max-width: 100px;
+          text-align: right;
+        }
+        footer {
+          flex-direction: column;
+        }
+        .fields {
+          gap: 12px;
+        }
+        .review {
+          font-size: 12px;
+        }
+      }
 
-    :root {
-      background: #17171b;
-      color: #fdfdfd;
-    }
-    body {
-      position: relative;
-      isolation: isolate;
-    }
-    body:before {
-      content: "";
-      position: absolute;
-      z-index: -1;
-      inset: 0;
-      background-image: radial-gradient(circle, #35353f 1px, transparent 1px);
-      background-size: 24px 24px;
-      mask-image: linear-gradient(to right, transparent, #000 35%, #000);
-      opacity: 0.6;
-      pointer-events: none;
-    }
-    header {
-      border-color: #28282f;
-    }
-    header .brand img {
-      width: 36px;
-      height: 36px;
-    }
-    .review {
-      background: #17171b;
-      color: #a6a6aa;
-    }
-    .eyebrow::before {
-      content: "";
-      display: inline-block;
-      width: 10px;
-      height: 9px;
-      margin-right: 10px;
-      background: #df285d;
-      clip-path: polygon(0 0, 100% 0, 50% 100%);
-    }
-    .eyebrow {
-      font-family: ui-monospace, monospace;
-      color: #ff7a16;
-      font-size: 12px;
-    }
-    .badge {
-      background: #241a21;
-      color: #d19aaa;
-    }
-    .intro {
-      max-width: 900px;
-    }
-    h1 {
-      font-weight: 550;
-      font-size: 66px;
-    }
-    .intro > p {
-      color: #bcbcc2;
-    }
-    .preview img {
-      border-color: #33333a;
-      box-shadow: 0 24px 90px #0006;
-    }
-    .text-link {
-      text-decoration: none;
-    }
-    .actions .text-link {
-      padding: 13px 18px;
-      border: 1px solid #34343c;
-      border-radius: 7px;
-    }
-    .actions .text-link:hover {
-      border-color: #ff7a16;
-    }
-    .architecture-choice {
-      color: #a6a6aa;
-    }
-    .download-note {
-      color: #a6a6aa !important;
-    }
-    .platform {
-      border-color: #28282f;
-    }
-    .package {
-      border-color: #28282f;
-    }
-    .package button {
-      background: #17171b;
-      border-color: #35353d;
-    }
-    .agent-feature {
-      display: grid;
-      grid-template-columns: 0.8fr 1.2fr;
-      gap: 50px;
-      align-items: center;
-      margin-top: 70px;
-      padding: 38px 0;
-      border-top: 1px solid #28282f;
-    }
-    .agent-feature h2 {
-      font-size: 35px;
-      line-height: 1.15;
-      margin: 15px 0;
-    }
-    .agent-crop {
-      overflow: hidden;
-      aspect-ratio: 1.22;
-      border: 1px solid #383840;
-      border-radius: 10px;
-      background: #000;
-    }
-    .agent-crop img {
-      width: 290%;
-      max-width: none;
-      display: block;
-      transform: translate(-65%, -9%);
-    }
-    .agent-feature p {
-      font-size: 15px;
-    }
-    footer {
-      border-top: 1px solid #28282f;
-      margin-top: 40px;
-    }
-    .preview p {
-      color: #93939d;
-      font-size: 12px;
-    }
-    .catalog-header h1 {
-      font-size: 52px;
-    }
-    @media (max-width: 720px) {
+      .hero {
+        display: block;
+        text-align: center;
+      }
+      .intro {
+        max-width: 760px;
+        margin: auto;
+      }
       h1 {
-        font-size: 44px;
+        font-size: 70px;
+        line-height: 1.06;
+        letter-spacing: -3px;
       }
-      .agent-feature {
-        grid-template-columns: 1fr;
-        gap: 18px;
-        margin-top: 40px;
+      .intro > p {
+        max-width: 560px;
+        margin: 0 auto 28px;
       }
-      .agent-feature h2 {
-        font-size: 30px;
+      .actions {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 22px;
+        flex-wrap: wrap;
+      }
+      .actions .primary {
+        width: auto;
+        min-width: 245px;
+      }
+      .actions .text-link {
+        margin: 0;
+      }
+      .download-note {
+        font-size: 13px !important;
+        margin-top: 14px !important;
+      }
+      .preview {
+        margin-top: 42px;
+        border: 0;
+        padding-top: 0;
+      }
+      .preview-head {
+        display: none;
+      }
+      .catalog-header {
+        max-width: 720px;
       }
       .catalog-header h1 {
-        font-size: 40px;
+        font-size: 52px;
       }
-      .brand {
-        gap: 9px;
+      .catalog {
+        margin-top: 42px;
+      }
+      .platform {
+        padding: 24px 0;
+        border-top: 1px solid #454548;
+      }
+      .platform h2 {
+        margin: 0 0 10px;
+        font-size: 24px;
+      }
+      .package {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        gap: 20px;
+        align-items: center;
+        padding: 18px 0;
+        border-bottom: 1px solid #353538;
+      }
+      .package button {
+        border: 1px solid #565054;
+        border-radius: 6px;
+        color: #b8a8b0;
+        background: #302c2e;
+        padding: 10px 14px;
+      }
+      .package small {
+        font-size: 14px;
+      }
+      .architecture-choice {
+        font-size: 13px;
+      }
+      .architecture-choice summary {
+        font-size: 14px;
+      }
+      .architecture-choice {
+        border: 0;
+        margin: 8px 0 0;
+        padding: 0;
+      }
+      .architecture-choice button {
+        background: transparent;
+        border: 1px solid #777;
+        color: #eee;
+        padding: 8px 14px;
+        border-radius: 5px;
+        margin: 12px 4px 0;
+      }
+      .architecture-choice button[aria-pressed="true"] {
+        border-color: #ff7a16;
+        color: #f49a5c;
+      }
+      @media (max-width: 720px) {
+        h1 {
+          font-size: 45px;
+          letter-spacing: -1.8px;
+        }
+        .hero {
+          text-align: left;
+        }
+        .intro > p {
+          margin-left: 0;
+        }
+        .actions {
+          justify-content: flex-start;
+          gap: 18px;
+        }
+        .actions .primary {
+          width: 100%;
+        }
+        .catalog-header h1 {
+          font-size: 40px;
+        }
+        .package {
+          grid-template-columns: 1fr auto;
+          gap: 10px;
+        }
+        .package small {
+          grid-column: 1;
+        }
+        .package button {
+          grid-column: 2;
+          grid-row: 1/3;
+        }
+        .preview {
+          margin-top: 32px;
+        }
+      }
+
+      :root {
+        background: #17171b;
+        color: #fdfdfd;
+      }
+      body {
+        position: relative;
+        isolation: isolate;
+      }
+      body:before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: 0;
+        background-image: radial-gradient(circle, #35353f 1px, transparent 1px);
+        background-size: 24px 24px;
+        mask-image: linear-gradient(to right, transparent, #000 35%, #000);
+        opacity: 0.6;
+        pointer-events: none;
+      }
+      header {
+        border-color: #28282f;
       }
       header .brand img {
-        width: 32px;
-        height: 32px;
+        width: 36px;
+        height: 36px;
       }
-    }
-    .github-link {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      border: 1px solid #34343c;
-      padding: 8px 12px;
-      border-radius: 7px;
-    }
-    nav {
-      align-items: center;
-    }
-    .repo-state {
-      font-size: 12px;
-      color: #a6a6aa;
-      border-left: 1px solid #34343c;
-      padding-left: 8px;
-    }
-    .catalog-preview {
-      margin: 0;
-      min-width: 0;
-    }
-    .catalog-preview img {
-      width: 100%;
-      border: 1px solid #34343c;
-      border-radius: 10px;
-    }
-    .catalog-preview figcaption {
-      font-size: 12px;
-      color: #93939d;
-      line-height: 1.5;
-      margin-top: 10px;
-    }
-    .agent-feature {
-      grid-template-columns: 0.65fr 1.35fr;
-    }
-    @media (max-width: 720px) {
-      nav a:last-child {
-        display: inline-flex;
+      .review {
+        background: #17171b;
+        color: #a6a6aa;
       }
-      nav > a:nth-child(2) {
-        display: none;
+      .eyebrow::before {
+        content: "";
+        display: inline-block;
+        width: 10px;
+        height: 9px;
+        margin-right: 10px;
+        background: #df285d;
+        clip-path: polygon(0 0, 100% 0, 50% 100%);
       }
-      .github-link span {
-        display: none;
+      .eyebrow {
+        font-family: ui-monospace, monospace;
+        color: #ff7a16;
+        font-size: 12px;
       }
-      .github-link {
-        padding: 8px;
+      .badge {
+        background: #241a21;
+        color: #d19aaa;
+      }
+      .intro {
+        max-width: 900px;
+      }
+      h1 {
+        font-weight: 550;
+        font-size: 66px;
+      }
+      .intro > p {
+        color: #bcbcc2;
+      }
+      .preview img {
+        border-color: #33333a;
+        box-shadow: 0 24px 90px #0006;
+      }
+      .text-link {
+        text-decoration: none;
+      }
+      .actions .text-link {
+        padding: 13px 18px;
+        border: 1px solid #34343c;
+        border-radius: 7px;
+      }
+      .actions .text-link:hover {
+        border-color: #ff7a16;
+      }
+      .architecture-choice {
+        color: #a6a6aa;
+      }
+      .download-note {
+        color: #a6a6aa !important;
+      }
+      .platform {
+        border-color: #28282f;
+      }
+      .package {
+        border-color: #28282f;
+      }
+      .package button {
+        background: #17171b;
+        border-color: #35353d;
       }
       .agent-feature {
-        grid-template-columns: 1fr;
+        display: grid;
+        grid-template-columns: 0.8fr 1.2fr;
+        gap: 50px;
+        align-items: center;
+        margin-top: 70px;
+        padding: 38px 0;
+        border-top: 1px solid #28282f;
       }
-    }
-    select {
-      background: #17171b;
-      color: #eee;
-      border: 1px solid #45454d;
-      padding: 10px;
-      border-radius: 6px;
-      margin: 10px 5px;
-    }
-    .package-download {
-      display: inline-block;
-      background: #ff7a16;
-      color: #131318;
-      padding: 12px 18px;
-      border-radius: 7px;
-      text-decoration: none;
-      font-weight: 600;
-    }
-    button.primary:enabled {
-      background: #ff7a16;
-      color: #131318;
-      cursor: pointer;
-    }
-    a:focus-visible,
-    button:focus-visible,
-    select:focus-visible,
-    summary:focus-visible {
-      outline: 2px solid #f47720;
-      outline-offset: 4px;
-    }
-  </style>
-  <header>
-    <a class="brand" href="index.html"><img src="logo.svg?v=2" alt="" />Ahrena Code</a>
-    <nav>
-      <a href="downloads.html">Downloads</a><a href="downloads.html#history">Versões anteriores</a
-      ><a
-        class="github-link"
-        href="https://github.com/ahrenatechnology/ahrena-code"
-        target="_blank"
-        rel="noopener"
-        aria-label="GitHub"
-        ><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path
-            d="M12 .9a11.1 11.1 0 0 0-3.5 21.6c.6.1.8-.2.8-.5v-2c-3.3.7-4-1.4-4-1.4-.5-1.3-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6A4.7 4.7 0 0 1 6 7.5c-.1-.3-.5-1.6.1-3.3 0 0 1-.3 3.5 1.3a12 12 0 0 1 6.3 0c2.4-1.6 3.4-1.3 3.4-1.3.7 1.7.3 3 .2 3.3a4.7 4.7 0 0 1 1.2 3.3c0 4.7-2.8 5.7-5.5 6 .4.4.8 1.1.8 2.2v3.1c0 .3.2.6.8.5A11.1 11.1 0 0 0 12 .9Z"
-          /></svg
-        ><span>GitHub</span></a
+      .agent-feature h2 {
+        font-size: 35px;
+        line-height: 1.15;
+        margin: 15px 0;
+      }
+      .agent-crop {
+        overflow: hidden;
+        aspect-ratio: 1.22;
+        border: 1px solid #383840;
+        border-radius: 10px;
+        background: #000;
+      }
+      .agent-crop img {
+        width: 290%;
+        max-width: none;
+        display: block;
+        transform: translate(-65%, -9%);
+      }
+      .agent-feature p {
+        font-size: 15px;
+      }
+      footer {
+        border-top: 1px solid #28282f;
+        margin-top: 40px;
+      }
+      .preview p {
+        color: #93939d;
+        font-size: 12px;
+      }
+      .catalog-header h1 {
+        font-size: 52px;
+      }
+      @media (max-width: 720px) {
+        h1 {
+          font-size: 44px;
+        }
+        .agent-feature {
+          grid-template-columns: 1fr;
+          gap: 18px;
+          margin-top: 40px;
+        }
+        .agent-feature h2 {
+          font-size: 30px;
+        }
+        .catalog-header h1 {
+          font-size: 40px;
+        }
+        .brand {
+          gap: 9px;
+        }
+        header .brand img {
+          width: 32px;
+          height: 32px;
+        }
+      }
+      .github-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        border: 1px solid #34343c;
+        padding: 8px 12px;
+        border-radius: 7px;
+      }
+      nav {
+        align-items: center;
+      }
+      .repo-state {
+        font-size: 12px;
+        color: #a6a6aa;
+        border-left: 1px solid #34343c;
+        padding-left: 8px;
+      }
+      .catalog-preview {
+        margin: 0;
+        min-width: 0;
+      }
+      .catalog-preview img {
+        width: 100%;
+        border: 1px solid #34343c;
+        border-radius: 10px;
+      }
+      .catalog-preview figcaption {
+        font-size: 12px;
+        color: #93939d;
+        line-height: 1.5;
+        margin-top: 10px;
+      }
+      .agent-feature {
+        grid-template-columns: 0.65fr 1.35fr;
+      }
+      @media (max-width: 720px) {
+        nav a:last-child {
+          display: inline-flex;
+        }
+        nav > a:nth-child(2) {
+          display: none;
+        }
+        .github-link span {
+          display: none;
+        }
+        .github-link {
+          padding: 8px;
+        }
+        .agent-feature {
+          grid-template-columns: 1fr;
+        }
+      }
+      select {
+        background: #17171b;
+        color: #eee;
+        border: 1px solid #45454d;
+        padding: 10px;
+        border-radius: 6px;
+        margin: 10px 5px;
+      }
+      .package-download {
+        display: inline-block;
+        background: #ff7a16;
+        color: #131318;
+        padding: 12px 18px;
+        border-radius: 7px;
+        text-decoration: none;
+        font-weight: 600;
+      }
+      button.primary:enabled {
+        background: #ff7a16;
+        color: #131318;
+        cursor: pointer;
+      }
+      a:focus-visible,
+      button:focus-visible,
+      select:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid #f47720;
+        outline-offset: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Ir para o conteúdo</a>
+    <header>
+      <a class="brand" href="./"
+        ><img src="logo.svg?v=2" alt="" width="44" height="44" />Ahrena Code</a
       >
-    </nav>
-  </header>
-  <main>
-    <section class="catalog-header">
-      <a class="text-link" href="index.html">Voltar ao Ahrena Code</a>
-      <h1>Todos os downloads.</h1>
-      <p>
-        Encontre a versão para o seu computador. A arquitetura deve ser confirmada nas informações
-        do sistema.
-      </p>
-    </section>
-    <section class="catalog">
-      <article class="platform" id="mac">
-        <h2>macOS</h2>
-        <div class="package" data-os="mac" data-arch="arm64" data-format="DMG">
-          <strong>Apple Silicon (arm64)</strong><small>DMG</small
-          ><button disabled>Indisponível</button>
-        </div>
-        <div class="package" data-os="mac" data-arch="x64" data-format="DMG">
-          <strong>Intel (x64)</strong><small>DMG</small><button disabled>Indisponível</button>
-        </div>
-      </article>
-      <article class="platform" id="win">
-        <h2>Windows</h2>
-        <div class="package" data-os="win" data-arch="x64" data-format="EXE">
-          <strong>x64</strong><small>EXE</small><button disabled>Indisponível</button>
-        </div>
-        <div class="package" data-os="win" data-arch="arm64" data-format="EXE">
-          <strong>ARM64</strong><small>EXE</small><button disabled>Indisponível</button>
-        </div>
-      </article>
-      <article class="platform" id="linux">
-        <h2>Linux</h2>
-        <p>DEB para Ubuntu / Debian. AppImage para distribuições compatíveis.</p>
-        <div class="package" data-os="linux" data-arch="x64" data-format="AppImage">
-          <strong>x64</strong><small>AppImage</small><button disabled>Indisponível</button>
-        </div>
-        <div class="package" data-os="linux" data-arch="x64" data-format="DEB">
-          <strong>x64</strong><small>DEB</small><button disabled>Indisponível</button>
-        </div>
-        <div class="package" data-os="linux" data-arch="arm64" data-format="AppImage">
-          <strong>ARM64</strong><small>AppImage</small><button disabled>Indisponível</button>
-        </div>
-        <div class="package" data-os="linux" data-arch="arm64" data-format="DEB">
-          <strong>ARM64</strong><small>DEB</small><button disabled>Indisponível</button>
-        </div>
-      </article>
-    </section>
-    <details id="history">
-      <summary>Versões anteriores</summary>
-      <p>Nenhuma versão anterior disponível para download público.</p>
-      <p>
-        Quando publicadas, as versões serão listadas por sistema, arquitetura e formato, com
-        checksum.
-      </p>
-    </details>
-  </main>
-  <footer>
-    <span>Ahrena Code</span><span>Uma distribuição independente baseada no T3 Code.</span>
-  </footer>
-  <script>
-    if (location.hash === "#history") document.querySelector("#history").open = true;
-  </script>
-  <script src="downloads.js?v=2" defer></script>
+      <nav aria-label="Navegação principal">
+        <a href="downloads.html">Downloads</a><a href="downloads.html#history">Versões anteriores</a
+        ><a
+          class="github-link"
+          href="https://github.com/ahrenatechnology/ahrena-code"
+          target="_blank"
+          rel="noopener"
+          aria-label="GitHub"
+          ><svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path
+              d="M12 .9a11.1 11.1 0 0 0-3.5 21.6c.6.1.8-.2.8-.5v-2c-3.3.7-4-1.4-4-1.4-.5-1.3-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6A4.7 4.7 0 0 1 6 7.5c-.1-.3-.5-1.6.1-3.3 0 0 1-.3 3.5 1.3a12 12 0 0 1 6.3 0c2.4-1.6 3.4-1.3 3.4-1.3.7 1.7.3 3 .2 3.3a4.7 4.7 0 0 1 1.2 3.3c0 4.7-2.8 5.7-5.5 6 .4.4.8 1.1.8 2.2v3.1c0 .3.2.6.8.5A11.1 11.1 0 0 0 12 .9Z"
+            /></svg
+          ><span>GitHub</span></a
+        >
+      </nav>
+    </header>
+    <main id="main">
+      <section class="catalog-header">
+        <a class="text-link" href="./">Voltar ao Ahrena Code</a>
+        <h1>Todos os downloads.</h1>
+        <p>
+          Encontre a versão para o seu computador. A arquitetura deve ser confirmada nas informações
+          do sistema.
+        </p>
+      </section>
+      <section class="catalog">
+        <article class="platform" id="mac">
+          <h2>macOS</h2>
+          <div class="package" data-os="mac" data-arch="arm64" data-format="DMG">
+            <strong>Apple Silicon (arm64)</strong><small>DMG</small
+            ><a
+              class="package-download"
+              href="https://github.com/ahrenatechnology/ahrena-code/releases/download/v0.2.0/Ahrena-Code-0.2.0-arm64.dmg"
+              title="SHA-256: 287454ee65e93eba1895b2b2bd4f647fd2a284d9feb4c54cd7387f7f9481013c"
+              >Baixar 0.2.0 · DMG</a
+            >
+          </div>
+          <div class="package" data-os="mac" data-arch="x64" data-format="DMG">
+            <strong>Intel (x64)</strong><small>DMG</small
+            ><a
+              class="package-download"
+              href="https://github.com/ahrenatechnology/ahrena-code/releases/download/v0.2.0/Ahrena-Code-0.2.0-x64.dmg"
+              title="SHA-256: ce0a920d16ceb1f7b06c66c9565a49fdd0fd8ad927c9dcd349474f4c655305e8"
+              >Baixar 0.2.0 · DMG</a
+            >
+          </div>
+        </article>
+        <article class="platform" id="win">
+          <h2>Windows</h2>
+          <div class="package" data-os="win" data-arch="x64" data-format="EXE">
+            <strong>x64</strong><small>EXE</small
+            ><a
+              class="package-download"
+              href="https://github.com/ahrenatechnology/ahrena-code/releases/download/v0.2.0/Ahrena-Code-0.2.0-x64.exe"
+              title="SHA-256: 1af5d63593b56908c82a6b5b1bfe5cf3c36237d2cd30ee7239ef2337b4a68088"
+              >Baixar 0.2.0 · EXE</a
+            >
+          </div>
+          <div class="package" data-os="win" data-arch="arm64" data-format="EXE">
+            <strong>ARM64</strong><small>EXE</small
+            ><a
+              class="package-download"
+              href="https://github.com/ahrenatechnology/ahrena-code/releases/download/v0.2.0/Ahrena-Code-0.2.0-arm64.exe"
+              title="SHA-256: cac376acf547d6cca509ef6c2597c7ccd4bfd2f319fed3c43fbfca568a0b9000"
+              >Baixar 0.2.0 · EXE</a
+            >
+          </div>
+        </article>
+        <article class="platform" id="linux">
+          <h2>Linux</h2>
+          <p>DEB para Ubuntu / Debian. AppImage para distribuições compatíveis.</p>
+          <div class="package" data-os="linux" data-arch="x64" data-format="AppImage">
+            <strong>x64</strong><small>AppImage</small
+            ><a
+              class="package-download"
+              href="https://github.com/ahrenatechnology/ahrena-code/releases/download/v0.2.0/Ahrena-Code-x86_64.AppImage"
+              title="SHA-256: 77a702d14bfce23c7703f866411c719f749ce21acac430b2b3dd43410ce040c4"
+              >Baixar 0.2.0 · AppImage</a
+            >
+          </div>
+          <div class="package" data-os="linux" data-arch="x64" data-format="DEB">
+            <strong>x64</strong><small>DEB</small
+            ><a
+              class="package-download"
+              href="https://github.com/ahrenatechnology/ahrena-code/releases/download/v0.2.0/Ahrena-Code-0.2.0-amd64.deb"
+              title="SHA-256: c9e4c546afca2adc2408b30abd616a1f20a1c86d6068b443e47c766ab11bd305"
+              >Baixar 0.2.0 · DEB</a
+            >
+          </div>
+          <div class="package" data-os="linux" data-arch="arm64" data-format="AppImage">
+            <strong>ARM64</strong><small>AppImage</small
+            ><a
+              class="package-download"
+              href="https://github.com/ahrenatechnology/ahrena-code/releases/download/v0.2.0/Ahrena-Code-arm64.AppImage"
+              title="SHA-256: 1d470db3e3af523b91000dc2d4fa548aac2717002574d2191cf0bd3bccfcf9d5"
+              >Baixar 0.2.0 · AppImage</a
+            >
+          </div>
+          <div class="package" data-os="linux" data-arch="arm64" data-format="DEB">
+            <strong>ARM64</strong><small>DEB</small
+            ><a
+              class="package-download"
+              href="https://github.com/ahrenatechnology/ahrena-code/releases/download/v0.2.0/Ahrena-Code-0.2.0-arm64.deb"
+              title="SHA-256: 1ac7daa9ac9b356392763c9d23a4b82b0557481fe513f47d8582cde3c9b48a88"
+              >Baixar 0.2.0 · DEB</a
+            >
+          </div>
+        </article>
+      </section>
+      <details id="history">
+        <summary>Versões anteriores</summary>
+        <p>Nenhuma versão anterior disponível para download público.</p>
+        <p>
+          Quando publicadas, as versões serão listadas por sistema, arquitetura e formato, com
+          checksum.
+        </p>
+      </details>
+    </main>
+    <footer>
+      <span>Ahrena Code</span><span>Uma distribuição independente baseada no T3 Code.</span>
+    </footer>
+    <script>
+      if (location.hash === "#history") document.querySelector("#history").open = true;
+    </script>
+    <script src="downloads.js?v=2" defer></script>
+  </body>
 </html>
