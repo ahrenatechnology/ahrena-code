@@ -107,6 +107,9 @@ describe("SidebarUpdatePill update everything", () => {
     using _bridge = stubGlobal("desktopBridge", { checkForUpdate });
     setup(upToDate, { hasUpdates: true });
     await using screen = await render(<SidebarUpdatePill />);
+    await expect
+      .element(screen.getByRole("button", { name: "Update everything" }))
+      .toHaveClass("bg-primary", "text-primary-foreground");
     await userEvent.click(screen.getByRole("button", { name: "Update everything" }));
 
     await expect.element(page.getByRole("button", { name: "Cancel" })).toBeVisible();

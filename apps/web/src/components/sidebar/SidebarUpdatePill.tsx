@@ -445,6 +445,7 @@ function SidebarUpdateControl() {
         key={showCheckIcon ? checkAnimationKey : iconStatus}
         downloadPercent={state?.downloadPercent ?? null}
         isCheckAnimating={showCheckIcon && !prefersReducedMotion}
+        onPrimary={run === null && showUpdateIconState}
         onCheckAnimationIteration={handleCheckAnimationIteration}
         status={iconStatus}
       />
@@ -496,8 +497,8 @@ function SidebarUpdateControl() {
             isInteractionDisabled ? "cursor-not-allowed" : "cursor-pointer",
             showUpdateIconState
               ? cn(
-                  "bg-sidebar-control-surface text-sidebar-foreground",
-                  !isInteractionDisabled && "hover:bg-sidebar-row-hover",
+                  "bg-primary text-primary-foreground",
+                  !isInteractionDisabled && "hover:bg-primary/90",
                 )
               : cn(
                   "text-(--sidebar-icon-color)",
