@@ -247,11 +247,10 @@ export function useTimelineFollow(input: TimelineFollowInput) {
       scroll.anchorScrollRestoreFrame = null;
     }
     if (before.mode === "following") legendListRef.current?.cancelScroll();
-    // Released away from the end, the list reports no further isAtEnd change.
-    if (
+    const releasedAwayFromEnd =
       before.mode === "following" &&
-      resolveTimelineIsAtEnd(legendListRef.current?.getState()) === false
-    ) {
+      resolveTimelineIsAtEnd(legendListRef.current?.getState()) === false;
+    if (releasedAwayFromEnd) {
       followStore.dispatch(visit, { type: "leftEnd" });
       scroll.showScrollDebouncer.maybeExecute();
     }

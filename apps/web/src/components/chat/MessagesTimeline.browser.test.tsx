@@ -1210,7 +1210,6 @@ describe("MessagesTimeline citations", () => {
       expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeLessThan(2);
     });
 
-    // Retry scroll-away and pointerdown until the release lands away from the end.
     const row = screen.container.querySelector('[data-timeline-row-id="entry-released-user-0"]')!;
     await vi.waitFor(() => {
       if (viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 2) {
