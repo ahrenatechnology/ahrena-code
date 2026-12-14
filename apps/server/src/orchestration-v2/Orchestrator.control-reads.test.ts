@@ -4441,6 +4441,7 @@ it.effect.each([
   "permission-declined",
   "permission-pending",
   "consult-empty",
+  "answer-direct",
 ] as const)("Auto runtime persists $0 decisions before a provider can reply", (scenario) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -4483,7 +4484,11 @@ it.effect.each([
       threadId,
       messageId: MessageId.make("runtime:first"),
       text:
-        scenario === "consult-empty" ? "Which agents are available?" : "Investigate an API failure",
+        scenario === "consult-empty"
+          ? "Which agents are available?"
+          : scenario === "answer-direct"
+            ? "What does useMemo do?"
+            : "Investigate an API failure",
       attachments,
       createdBy: "user",
       creationSource: "web",
@@ -4517,6 +4522,22 @@ it.effect.each([
       const saved = (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction!;
       assert.equal(saved.resolution, "coordination");
       assert.equal(saved.runtimeDecision?.action, "consult");
+      assert.lengthOf((yield* projections.getThreadRecords(threadId, ["subagents"])).subagents, 0);
+      return;
+    }
+    if (scenario === "answer-direct") {
+      yield* orchestrator.dispatch({
+        ...initial,
+        proposal: {
+          action: "answer",
+          taskId: null,
+          agentSelection: null,
+          handoff: "Explain useMemo.",
+        },
+      });
+      const saved = (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction!;
+      assert.equal(saved.resolution, "coordination");
+      assert.equal(saved.runtimeDecision?.action, "answer");
       assert.lengthOf((yield* projections.getThreadRecords(threadId, ["subagents"])).subagents, 0);
       return;
     }

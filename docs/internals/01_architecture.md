@@ -52,7 +52,9 @@ Auto routing proposals are untrusted model output. The runtime validates and com
 before starting the coordinator response, using the same transaction as the specialist message and
 outbox effect. The receipt belongs to a user request, not the provider session: reconnects and
 restarts must consult accepted work instead of sending it again. A status answer is a coordination
-outcome, not proof that new specialist work was accepted.
+outcome, not proof that new specialist work was accepted. A small, self-contained request is
+recorded as an `answer` decision and the coordinator does it itself; it is the only decision under
+which the coordinator's own tool actions are not rejected as specialist work.
 
 The initial routing receipt prevents replaying initial routing; it does not close the conversation
 or prohibit subsequent specialist work. Later delegations and follow-ups retain that receipt and
