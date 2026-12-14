@@ -1210,9 +1210,7 @@ describe("MessagesTimeline citations", () => {
       expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeLessThan(2);
     });
 
-    // A scroll no input explains leaves the timeline following, away from the end. Until
-    // layout settles, following snaps back to the end, and a click releases only once the
-    // list has measured the scroll, so both repeat until the click lands away from the end.
+    // Retry scroll-away and pointerdown until the release lands away from the end.
     const row = screen.container.querySelector('[data-timeline-row-id="entry-released-user-0"]')!;
     await vi.waitFor(() => {
       if (viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 2) {
