@@ -247,6 +247,13 @@ export function useTimelineFollow(input: TimelineFollowInput) {
       scroll.anchorScrollRestoreFrame = null;
     }
     if (before.mode === "following") legendListRef.current?.cancelScroll();
+    const releasedAwayFromEnd =
+      before.mode === "following" &&
+      resolveTimelineIsAtEnd(legendListRef.current?.getState()) === false;
+    if (releasedAwayFromEnd) {
+      followStore.dispatch(visit, { type: "leftEnd" });
+      scroll.showScrollDebouncer.maybeExecute();
+    }
   };
 
   // A run that starts while the live end is followed anchors its user message

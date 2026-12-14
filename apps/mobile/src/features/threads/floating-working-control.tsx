@@ -349,7 +349,7 @@ export function FloatingWorkingControl(props: {
             style={arrowTransformStyle}
           >
             <Animated.View style={arrowContentStyle}>
-              <ScrollToEndButton disabled={!props.showScrollToEnd} onPress={props.onScrollToEnd} />
+              <ScrollToEndButton onPress={props.onScrollToEnd} />
             </Animated.View>
           </AnimatedGlassView>
         </UniwindGlassContainer>
@@ -371,10 +371,10 @@ export function FloatingWorkingControl(props: {
           >
             <ControlPill
               accessibilityLabel={gt`Scroll to end`}
-              className="h-11 w-11 border border-border bg-glass-fallback shadow-md shadow-black/10"
-              disabled={!props.showScrollToEnd}
-              icon={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
+              className="h-11 w-11 shadow-md shadow-black/10"
+              icon="arrow.down"
               onPress={props.onScrollToEnd}
+              variant="primary"
             />
           </Animated.View>
         </View>
@@ -390,9 +390,10 @@ export function FloatingWorkingControl(props: {
       ) : (
         <ControlPill
           accessibilityLabel={gt`Scroll to end`}
-          className="h-11 w-11 border border-border bg-glass-fallback shadow-md shadow-black/10"
-          icon={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
+          className="h-11 w-11 shadow-md shadow-black/10"
+          icon="arrow.down"
           onPress={props.onScrollToEnd}
+          variant="primary"
         />
       )}
     </Animated.View>
@@ -583,15 +584,15 @@ function StatusLabelRow(props: {
   );
 }
 
-function ScrollToEndButton(props: { readonly disabled?: boolean; readonly onPress: () => void }) {
+function ScrollToEndButton(props: { readonly onPress: () => void }) {
   const gt = useGT();
   return (
     <ControlPill
       accessibilityLabel={gt`Scroll to end`}
-      className="h-11 w-11 bg-transparent"
-      disabled={props.disabled}
-      icon={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
+      className="h-11 w-11"
+      icon="arrow.down"
       onPress={props.onPress}
+      variant="primary"
     />
   );
 }
