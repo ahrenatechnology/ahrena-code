@@ -1,4 +1,5 @@
 import {
+  AHRENA_AUTO_ID,
   type ChatAttachment,
   isCompactionCommandMessage,
   type OrchestrationV2ProjectedTurnItem,
@@ -204,6 +205,8 @@ export function deriveThreadQueueWorkflowState(
       (turn) => turn.runAttemptId === activeRun.activeAttemptId && turn.status === "running",
     );
   const stopRequested = runStopRequested(projection, activeRun?.id) && !promoteSkipsCompaction;
+  // The server leaves a queued message on an Auto thread queued; promoting it always fails.
+  const isAutoThread = projection.thread.agentSelection?.id === AHRENA_AUTO_ID;
   const queuedRuns = copySorted(
     getUserQueuedThreadRuns(projection),
     (left, right) =>
@@ -232,10 +235,11 @@ export function deriveThreadQueueWorkflowState(
       projection.thread.archivedAt == null &&
       projection.thread.deletedAt == null,
     canPromoteToSteer:
-      promoteSkipsCompaction ||
-      ((activeRun?.status === "preparing" || activeRun?.status === "starting") &&
-        (capabilities === undefined || canSteer)) ||
-      (hasSteerableProviderTurn && canSteer),
+      !isAutoThread &&
+      (promoteSkipsCompaction ||
+        ((activeRun?.status === "preparing" || activeRun?.status === "starting") &&
+          (capabilities === undefined || canSteer)) ||
+        (hasSteerableProviderTurn && canSteer)),
     promoteSkipsCompaction,
   };
 }
