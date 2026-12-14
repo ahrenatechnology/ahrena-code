@@ -113,8 +113,7 @@ private class KeyboardInsetHostView(context: Context) : NitroViewGroup(context) 
         Configuration.UI_MODE_NIGHT_YES
     val bg = GradientDrawable().apply {
       shape = GradientDrawable.OVAL
-      setColor(if (isDark) 0xFF1F1F23.toInt() else 0xFFFFFFFF.toInt())
-      setStroke((1 * density).roundToInt().coerceAtLeast(1), if (isDark) 0xFF3F3F46.toInt() else 0xFFE4E4E7.toInt())
+      setColor(if (isDark) 0xFF346BF1.toInt() else 0xFF1B4ED8.toInt())
     }
     return ImageButton(context).apply {
       background = bg
@@ -126,7 +125,7 @@ private class KeyboardInsetHostView(context: Context) : NitroViewGroup(context) 
       val iconRes = context.resources.getIdentifier("ic_t3_arrow_down", "drawable", context.packageName)
       if (iconRes != 0) {
         val drawable = context.resources.getDrawable(iconRes, context.theme)?.mutate()
-        drawable?.setTint(if (isDark) 0xFFFAFAFA.toInt() else 0xFF18181B.toInt())
+        drawable?.setTint(0xFFFFFFFF.toInt())
         setImageDrawable(drawable)
       }
     }
