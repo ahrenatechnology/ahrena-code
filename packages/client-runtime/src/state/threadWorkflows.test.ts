@@ -176,6 +176,45 @@ describe("thread workflows", () => {
   });
 
   it.each([
+    ["a steerable run", "First", { id: "ahrena:auto" }, false],
+    ["a steerable run on a specialist thread", "First", { id: "ahrena:specialist" }, true],
+    ["a steerable run with no agent selection", "First", null, true],
+    ["a compaction run", "/compact", { id: "ahrena:auto" }, false],
+    ["a compaction run with no agent selection", "/compact", null, true],
+  ] as const)(
+    "#213/AC-1 hides promotion to steer on Auto for %s",
+    (_, activeText, agentSelection, expected) => {
+      const state = deriveThreadQueueWorkflowState({
+        thread: { id: "thread", activeProviderThreadId: "provider-thread", agentSelection },
+        turnItems: [],
+        runs: [
+          {
+            id: "active",
+            ordinal: 1,
+            status: "running",
+            userMessageId: "first",
+            activeAttemptId: "attempt",
+          },
+          { id: "queued", ordinal: 2, status: "queued", userMessageId: "second" },
+        ],
+        messages: [
+          { id: "first", role: "user", text: activeText, attachments: [] },
+          { id: "second", role: "user", text: "Follow up", attachments: [] },
+        ],
+        providerTurns: [{ id: "turn", runAttemptId: "attempt", status: "running" }],
+        providerThreads: [
+          { id: "provider-thread", appThreadId: "thread", providerSessionId: "session" },
+        ],
+        providerSessions: [
+          { id: "session", status: "running", capabilities: capabilities({ steer: true }) },
+        ],
+      } as never);
+
+      expect(state.canPromoteToSteer).toBe(expected);
+    },
+  );
+
+  it.each([
     ["a message before Stop", "Follow up", false, false],
     ["a message once Stop reaches the run", "Follow up", true, true],
   ] as const)("gates promoting %s", (_, text, stopped, blocked) => {
