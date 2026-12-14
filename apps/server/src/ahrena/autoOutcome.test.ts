@@ -11,7 +11,11 @@ import {
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 
-import { isAutoSpecialistAction, autoInteractionAllowsCompletion } from "./autoOutcome.ts";
+import {
+  isAutoSpecialistAction,
+  autoInteractionAllowsCompletion,
+  autoInteractionPermitsCoordinatorWork,
+} from "./autoOutcome.ts";
 
 const decodeItem = Schema.decodeUnknownSync(OrchestrationV2TurnItem);
 
@@ -144,7 +148,7 @@ describe("Auto turn item provenance", () => {
   });
 });
 
-it.each(["consult", "continue", "delegate", "blocked"] as const)(
+it.each(["answer", "consult", "continue", "delegate", "blocked"] as const)(
   "preserves the durable %s decision after a status observation",
   (action) => {
     const interaction = {
@@ -160,5 +164,22 @@ it.each(["consult", "continue", "delegate", "blocked"] as const)(
     expect(autoInteractionAllowsCompletion(interaction, false)).toBe(
       action === "delegate" || action === "continue",
     );
+  },
+);
+
+it.each(["answer", "consult", "continue", "delegate", "blocked"] as const)(
+  "lets the coordinator's own tool actions stand only under a recorded answer (%s)",
+  (action) => {
+    const interaction = {
+      taskId: NodeId.make("task"),
+      kind: "status" as const,
+      runtimeDecision: {
+        requestId: MessageId.make("request"),
+        action,
+        context: "Accepted by runtime",
+      },
+    };
+    expect(autoInteractionPermitsCoordinatorWork(interaction, "request")).toBe(action === "answer");
+    expect(autoInteractionPermitsCoordinatorWork(interaction, "another-request")).toBe(false);
   },
 );
