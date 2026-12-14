@@ -108,6 +108,7 @@ const cases: ReadonlyArray<{
     action: "consult",
   },
   // Small, self-contained requests the coordinator answers itself.
+  { id: "answer-greeting", text: "Bom dia!", tasks: [], action: "answer" },
   {
     id: "answer-quick-question",
     text: "What does the useMemo hook do in React?",
