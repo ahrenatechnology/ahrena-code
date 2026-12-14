@@ -1,6 +1,6 @@
 # Auto coordination decisions
 
-Checks the runtime's routing proposal prompt against synthetic requests: small requests the coordinator answers itself (#215) with substantive controls that must still delegate, the December 12 recap failure, status while a specialist is active, related and unrelated work, intake, and untrusted specialist output. The runtime must still validate every proposal; this eval does not grant execution authority.
+Checks the runtime's routing proposal prompt against synthetic requests: small requests and read-only lookups the coordinator answers itself (#215, #225) with substantive controls that must still delegate, the December 12 recap failure, status while a specialist is active, related and unrelated work, intake, and untrusted specialist output. The runtime must still validate every proposal; this eval does not grant execution authority.
 
 Run from `evals/` with an authenticated Claude CLI:
 
