@@ -247,6 +247,15 @@ export function useTimelineFollow(input: TimelineFollowInput) {
       scroll.anchorScrollRestoreFrame = null;
     }
     if (before.mode === "following") legendListRef.current?.cancelScroll();
+    // Released while already away from the end: the list reports no further
+    // isAtEnd change, so the pill would stay hidden until a round trip to the end.
+    if (
+      before.mode === "following" &&
+      resolveTimelineIsAtEnd(legendListRef.current?.getState()) === false
+    ) {
+      followStore.dispatch(visit, { type: "leftEnd" });
+      scroll.showScrollDebouncer.maybeExecute();
+    }
   };
 
   // A run that starts while the live end is followed anchors its user message

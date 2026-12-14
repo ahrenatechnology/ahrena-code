@@ -1190,6 +1190,39 @@ describe("MessagesTimeline citations", () => {
       .element(screen.getByRole("button", { name: "Scroll to end" }))
       .not.toBeInTheDocument();
   });
+
+  it("shows Scroll to end when follow is released already away from the end", async () => {
+    setup();
+    const routeThreadKey = `environment-local:thread-released-${Math.random().toString(36).slice(2)}`;
+    const entries = Array.from({ length: 16 }, (_, index) => [
+      message(`Question ${index}`, {}, `released-user-${index}`),
+      message(`Answer ${index}`, { role: "assistant" }, `released-assistant-${index}`),
+    ]).flat();
+    await using screen = await renderElement(
+      <CitationFollowTimeline
+        entries={entries}
+        routeThreadKey={routeThreadKey}
+        citationRequest={null}
+      />,
+    );
+    const viewport = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+    await vi.waitFor(() => {
+      expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeLessThan(2);
+    });
+
+    // A scroll no input explains leaves the timeline following, away from the end. Until
+    // layout settles, following snaps back to the end, and a click releases only once the
+    // list has measured the scroll, so both repeat until the click lands away from the end.
+    const row = screen.container.querySelector('[data-timeline-row-id="entry-released-user-0"]')!;
+    await vi.waitFor(() => {
+      if (viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 2) {
+        viewport.scrollTop = 0;
+      }
+      row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      expect(screen.container.querySelector("[data-scroll-to-end]")).not.toBeNull();
+    });
+    await expect.element(screen.getByRole("button", { name: "Scroll to end" })).toBeVisible();
+  });
 });
 
 describe("MessagesTimeline automation prompts", () => {
