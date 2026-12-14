@@ -18863,9 +18863,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const requested = projection.subagents.find((task) => task.id === command.proposal.taskId);
         const task = requested;
         let interaction: NonNullable<OrchestrationV2Run["autoSpecialistInteraction"]>;
-        let action: "consult" | "continue" | "delegate" | "blocked" = command.proposal.action;
+        let action: "answer" | "consult" | "continue" | "delegate" | "blocked" =
+          command.proposal.action;
         let context: string;
-        if (action === "consult" && command.proposal.taskId === null && !active) {
+        if (action === "answer") {
+          if (command.proposal.taskId !== null || command.proposal.agentSelection !== null)
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: "An Auto direct answer selects no specialist task.",
+            });
+          interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
+          context =
+            "The runtime recorded a direct answer: this request is small and self-contained, and no specialist work was accepted. Answer it yourself in this chat with at most a few reads or one trivial edit. If it proves substantive, delegate it with delegate_task instead.";
+        } else if (action === "consult" && command.proposal.taskId === null && !active) {
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context =
             "The runtime recorded administrative coordination. There is no selected specialist task and no specialist work was accepted. Answer only the administrative request; ask for clarification if substantive work is needed.";

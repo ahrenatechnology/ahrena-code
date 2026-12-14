@@ -1,5 +1,6 @@
 import {
   autoInteractionAllowsCompletion,
+  autoInteractionPermitsCoordinatorWork,
   AUTO_COORDINATION_ACTION_TYPES,
   AUTO_SPECIALIST_WORK_FAILURE_MESSAGE,
   isAutoSpecialistAction,
@@ -3559,8 +3560,9 @@ export const layerWithOptions = (
                     );
                     const interaction = records.runs[0]?.autoSpecialistInteraction;
                     if (
-                      interaction?.resolution !== undefined ||
-                      interaction?.runtimeDecision !== undefined
+                      (interaction?.resolution !== undefined ||
+                        interaction?.runtimeDecision !== undefined) &&
+                      !autoInteractionPermitsCoordinatorWork(interaction, auto.messageId)
                     ) {
                       const actions = yield* projectionStore.getThreadRecords(
                         auto.threadId,

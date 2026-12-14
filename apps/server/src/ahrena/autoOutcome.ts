@@ -16,9 +16,21 @@ export function autoInteractionAllowsCompletion(
     return true;
   if (interaction.runtimeDecision !== undefined) {
     const action = interaction.runtimeDecision.action;
-    return action === "consult" || action === "blocked" ? allowCoordination : true;
+    return action === "answer" || action === "consult" || action === "blocked"
+      ? allowCoordination
+      : true;
   }
   return allowCoordination && interaction.resolution === "coordination";
+}
+
+// A recorded direct answer is the one decision under which the coordinator's own tool actions
+// are the work, not a bypass of delegation.
+export function autoInteractionPermitsCoordinatorWork(
+  interaction: OrchestrationV2Run["autoSpecialistInteraction"],
+  requestId: string,
+): boolean {
+  const decision = interaction?.runtimeDecision;
+  return decision?.action === "answer" && decision.requestId === requestId;
 }
 
 export const AUTO_COORDINATION_ACTION_TYPES = [
