@@ -146,3 +146,16 @@ it("binds specialists for arbitrary provider drivers without rewriting native co
       "Analyze backlog",
     );
 });
+
+it("delivers a per-turn routing note in the text only for the driver that reads instructions once per process", () => {
+  expect(frameworkTurnText("claudeAgent", "role", "Reply to Ana", "Routing resolved.")).toBe(
+    "Routing resolved.\n\nUser request:\nReply to Ana",
+  );
+  expect(frameworkTurnText("claudeAgent", "role", "/compact", "Routing resolved.")).toBe(
+    "/compact",
+  );
+  for (const driver of ["codex", "opencode"])
+    expect(frameworkTurnText(driver, undefined, "Reply to Ana", "Routing resolved.")).toBe(
+      "Reply to Ana",
+    );
+});

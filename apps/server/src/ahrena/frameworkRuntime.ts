@@ -125,18 +125,23 @@ ${body.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot)}
 `;
 }
 
-/** Native instruction channels stay native; other adapters receive an explicit per-turn app binding. */
+/** Drivers whose instructions reach the model once per process or thread, not once per turn. */
+export const PER_PROCESS_INSTRUCTION_DRIVER = "claudeAgent";
+
+/**
+ * Native instruction channels stay native; other adapters receive an explicit per-turn app binding.
+ * A turn-scoped `turnNote` goes in the text for the Claude driver, whose reused process reads
+ * instructions only when it opens.
+ */
 export function frameworkTurnText(
   driver: string,
   instructions: string | undefined,
   text: string,
+  turnNote?: string,
 ): string {
-  if (
-    !instructions ||
-    driver === "claudeAgent" ||
-    driver === "codex" ||
-    text.trimStart().startsWith("/")
-  )
-    return text;
+  if (text.trimStart().startsWith("/")) return text;
+  if (driver === PER_PROCESS_INSTRUCTION_DRIVER)
+    return turnNote ? `${turnNote}\n\nUser request:\n${text}` : text;
+  if (!instructions || driver === "codex") return text;
   return `Application-owned Ahrena role for this turn:\n${instructions}\n\nUser request:\n${text}`;
 }
