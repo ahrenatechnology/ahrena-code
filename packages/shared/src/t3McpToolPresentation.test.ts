@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   AHRENA_MCP_TOOL_NAMES,
   canonicalAhrenaMcpToolName,
+  resolveAhrenaMcpToolName,
   resolveT3McpSummaryAction,
   resolveT3McpToolPresentation,
 } from "./t3McpToolPresentation.ts";
@@ -54,5 +55,14 @@ describe("resolveT3McpSummaryAction", () => {
       "schedule-update",
     );
     expect(resolveT3McpSummaryAction("delegate_task", { task: "x" })).toBe("delegate");
+  });
+});
+
+describe("resolveAhrenaMcpToolName", () => {
+  it("names only tools the app's own server serves", () => {
+    expect(resolveAhrenaMcpToolName("mcp__ahrena-code__send_to_user")).toBe("send_to_user");
+    expect(resolveAhrenaMcpToolName("ahrena_feedback")).toBe("ahrena_feedback");
+    expect(resolveAhrenaMcpToolName("mcp__linear__send_to_user")).toBeNull();
+    expect(resolveAhrenaMcpToolName("mcp__ahrena-code__not_a_tool")).toBeNull();
   });
 });

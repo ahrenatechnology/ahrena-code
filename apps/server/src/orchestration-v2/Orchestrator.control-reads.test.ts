@@ -3321,10 +3321,24 @@ it.effect(
     }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect.each(["followup", "status", "result", "coordination", "blocked", "stopped"] as const)(
+it.effect.each([
+  "followup",
+  "status",
+  "result",
+  "coordination",
+  "blocked",
+  "stopped",
+  "coordination-after-workspace-preparation",
+  "coordination-after-provider-command",
+] as const)(
   "Ahrena Auto records a durable $0 receipt without duplicating its specialist",
-  (kind) =>
+  (scenario) =>
     Effect.gen(function* () {
+      const kind =
+        scenario === "coordination-after-workspace-preparation" ||
+        scenario === "coordination-after-provider-command"
+          ? ("coordination" as const)
+          : scenario;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const threadId = ThreadId.make(`auto-receipt-${kind}`);
@@ -3424,6 +3438,64 @@ it.effect.each(["followup", "status", "result", "coordination", "blocked", "stop
             taskId: task.id,
             workBlocked: true,
           });
+        if (
+          scenario === "coordination-after-workspace-preparation" ||
+          scenario === "coordination-after-provider-command"
+        )
+          yield* projections.apply({
+            id: EventId.make("receipt:item"),
+            type: "turn-item.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: {
+              id: TurnItemId.make("receipt:item"),
+              threadId,
+              runId: run.id,
+              nodeId: run.rootNodeId,
+              providerThreadId: run.providerThreadId,
+              providerTurnId: null,
+              // Only the coordinator's provider stamps a native reference.
+              nativeItemRef:
+                scenario === "coordination-after-provider-command"
+                  ? {
+                      driver: ProviderDriverKind.make("codex"),
+                      nativeId: "item",
+                      strength: "strong",
+                    }
+                  : null,
+              parentItemId: null,
+              ordinal: 20,
+              status: "completed",
+              title: scenario === "coordination-after-provider-command" ? null : "Workspace ready",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              type: "command_execution",
+              input: "pnpm test",
+              exitCode: 0,
+              ...(scenario === "coordination-after-provider-command"
+                ? {}
+                : { workspacePreparation: "effects_possible" as const }),
+            },
+          });
+        if (scenario === "coordination-after-provider-command") {
+          assert.isTrue(
+            Exit.isFailure(
+              yield* Effect.exit(
+                orchestrator.dispatch({
+                  type: "auto.specialist.observe",
+                  commandId: CommandId.make("receipt:after-command"),
+                  threadId,
+                  runId: run.id,
+                  taskId: task.id,
+                  completeCoordination: true,
+                }),
+              ),
+            ),
+          );
+          return;
+        }
         if (kind === "stopped") {
           yield* orchestrator.dispatch({
             type: "thread.stop",
