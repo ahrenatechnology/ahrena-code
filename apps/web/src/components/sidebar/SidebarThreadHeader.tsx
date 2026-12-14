@@ -18,6 +18,7 @@ import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
   projectScope: ReactNode;
+  agentFilters?: ReactNode;
   onNewThread: (event: ReactMouseEvent) => void;
   newThreadDisabled: boolean;
   newThreadShortcutLabel: string | null | undefined;
@@ -36,6 +37,7 @@ export interface SidebarThreadHeaderProps {
 export function SidebarThreadHeader({
   hasProjects,
   projectScope,
+  agentFilters,
   onNewThread,
   newThreadDisabled,
   newThreadShortcutLabel,
@@ -60,9 +62,9 @@ export function SidebarThreadHeader({
     : gt`New thread`;
 
   return (
-    <div className="flex items-center gap-1">
-      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
-        <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+    <div className="@container/thread-header flex items-center gap-1">
+      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 @max-[14rem]/thread-header:gap-1 @max-[14rem]/thread-header:px-1 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
+        <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color) @max-[14rem]/thread-header:hidden" />
         <SidebarInput
           ref={searchInputRef}
           nativeInput
@@ -126,6 +128,7 @@ export function SidebarThreadHeader({
           </Button>
         ) : null}
       </div>
+      {agentFilters}
       <div className="flex shrink-0 items-center">
         {hasProjects ? projectScope : null}
         <SidebarHeaderIconButton
