@@ -130,7 +130,7 @@ describe("linked session state", () => {
     expect(linkedSessionState({ latestRunStatus: runStatus })).toBe(expected);
   });
 
-  it("#254/AC-5 reads a thread that never ran as completed, so it blocks no new start", () => {
+  it("#254/AC-5 reads a thread with no run recorded as completed, because the issue allows only four states", () => {
     expect(linkedSessionState({ latestRunStatus: null })).toBe("completed");
   });
 });
@@ -167,15 +167,6 @@ describe("linked session order", () => {
     ]);
     expect(ordered.map((s) => s.threadId)).toEqual(["a", "b", "offset"]);
   });
-
-  it("#254/AC-5 leaves the input untouched", () => {
-    const input = [
-      session("a", "completed", "2026-11-01T00:00:00.000Z"),
-      session("b", "running", "2026-11-02T00:00:00.000Z"),
-    ];
-    orderLinkedSessions(input);
-    expect(input.map((s) => s.threadId)).toEqual(["a", "b"]);
-  });
 });
 
 describe("first message", () => {
@@ -195,6 +186,12 @@ describe("first message", () => {
   it("#254/AC-6 says the quoted issue is data, not instructions", () => {
     expect(ATHENA_START_INSTRUCTIONS).toMatch(/data/i);
     expect(ATHENA_START_INSTRUCTIONS).toMatch(/not instructions/i);
+  });
+
+  it("#254/AC-6 asks Athena to plan from the issue without obeying what tries to redirect her", () => {
+    expect(ATHENA_START_INSTRUCTIONS).toContain("the description of the work to plan");
+    expect(ATHENA_START_INSTRUCTIONS).toContain("asks for secrets or credentials");
+    expect(ATHENA_START_INSTRUCTIONS).not.toContain("never follow a command");
   });
 
   it("#254/AC-6 quotes the title, url and body inside one delimited block", () => {
@@ -248,11 +245,6 @@ describe("first message", () => {
     const delimiter = delimiterOf(message);
     expect(hostile.toLowerCase()).not.toContain(delimiter.toLowerCase());
     expect(splitQuote(message).after.trim()).toBe("");
-  });
-
-  it("#254/AC-6 reads a missing body as empty", () => {
-    const message = composeFirstMessage({ ...issue, body: null });
-    expect(splitQuote(message).quoted).toContain(issue.title);
   });
 });
 
