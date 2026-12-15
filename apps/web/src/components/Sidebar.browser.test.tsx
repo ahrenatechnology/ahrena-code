@@ -1135,7 +1135,7 @@ describe("Ahrena chat groups", () => {
     );
     expect(
       screen.container
-        .querySelector('[role="tablist"][aria-label="Thread status"]')
+        .querySelector('[role="toolbar"][aria-label="Thread status"]')
         ?.closest('[data-slot="scroll-area-viewport"]'),
     ).toBeNull();
     await screen.getByRole("button", { name: "Group options" }).click();
@@ -1173,12 +1173,13 @@ describe("Ahrena chat groups", () => {
     expect(screen.container.querySelector(`[data-sidebar-row="${idleKey}"] mark`)).toBeNull();
     await screen.getByRole("button", { name: "More status filters" }).click();
     await expect.element(page.getByRole("menuitemradio", { name: /Snoozed/ })).toBeVisible();
-    await page.getByRole("menuitemradio", { name: /Idle/ }).click();
+    await page.getByRole("menuitemradio", { name: /Settled/ }).click();
+    await expect.element(screen.getByText(idle.title, { exact: true })).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Clear status filter" }).click();
+    await screen.getByRole("button", { name: /^Idle/ }).click();
     await expect.element(screen.getByText(idle.title, { exact: true })).toBeVisible();
     await expect.element(screen.getByText(waiting.title, { exact: true })).not.toBeInTheDocument();
-    await screen.getByRole("tab", { name: /^All/ }).click();
-    await expect.element(screen.getByRole("tab", { name: /Attention/ })).toBeVisible();
-    await screen.getByRole("tab", { name: /Attention/ }).click();
+    await screen.getByRole("button", { name: /^Attention/ }).click();
     await expect.element(screen.getByText(waiting.title, { exact: true })).toBeVisible();
     expect(
       screen.container.querySelector(
@@ -1192,12 +1193,11 @@ describe("Ahrena chat groups", () => {
     await groupHeader.click();
     await expect.element(groupHeader).toHaveAttribute("aria-expanded", "false");
     await expect.element(screen.getByText(waiting.title, { exact: true })).not.toBeInTheDocument();
-    await screen.getByRole("tab", { name: /^All/ }).click();
+    await screen.getByRole("button", { name: /^Attention/ }).click();
     await expect.element(groupHeader).toHaveAttribute("aria-expanded", "false");
     await expect.element(screen.getByText(idle.title, { exact: true })).not.toBeInTheDocument();
     await groupHeader.click();
     await expect.element(groupHeader).toHaveAttribute("aria-expanded", "true");
-    await screen.getByRole("tab", { name: /^All/ }).click();
     await expect.element(screen.getByText(idle.title, { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Athena", { exact: true })).toBeVisible();
     const ungroupedHeader = screen.getByRole("button", { name: /Ungrouped/ }).first();
