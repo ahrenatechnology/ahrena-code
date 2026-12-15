@@ -180,6 +180,11 @@ describe("DesktopUpdates", () => {
           const updates = yield* DesktopUpdates.DesktopUpdates;
           yield* updates.configure;
 
+          // The window opens at launch; the startup poller owns the first check.
+          harness.emit("browser-window-focus");
+          yield* flushCallbacks;
+          assert.equal(harness.checkCount(), 0);
+
           yield* TestClock.adjust("15 seconds");
           assert.equal(harness.checkCount(), 1);
 

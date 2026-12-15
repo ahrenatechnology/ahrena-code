@@ -1143,7 +1143,8 @@ export const make = Effect.gen(function* () {
 
   const isFocusCheckDue = Effect.gen(function* () {
     const lastStartedAt = yield* Ref.get(lastCheckStartedAtRef);
-    if (Option.isNone(lastStartedAt)) return true;
+    // The window opens before the first check; the startup poller owns that one.
+    if (Option.isNone(lastStartedAt)) return false;
     return (yield* Clock.currentTimeMillis) - lastStartedAt.value > AUTO_UPDATE_FOCUS_MIN_GAP_MS;
   });
 
