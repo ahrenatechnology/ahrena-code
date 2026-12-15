@@ -15,16 +15,17 @@ export function SidebarModeSwitch({
   return (
     <ToggleGroup
       aria-label={gt`Sidebar mode`}
+      className="w-full"
       value={[mode]}
       onValueChange={(next) => {
         const selected = next[0];
         if (selected === "builder" || selected === "planner") onModeChange(selected);
       }}
     >
-      <Toggle value="builder">
+      <Toggle className="flex-1" value="builder">
         <T>Builder</T>
       </Toggle>
-      <Toggle value="planner">
+      <Toggle className="flex-1" value="planner">
         <T>Planner</T>
       </Toggle>
     </ToggleGroup>
