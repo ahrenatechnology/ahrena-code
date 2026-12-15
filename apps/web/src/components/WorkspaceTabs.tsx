@@ -55,6 +55,7 @@ import {
   type WorkspaceTab,
 } from "~/workspaceTabsStore";
 import { cn } from "~/lib/utils";
+import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { useTheme } from "~/hooks/useTheme";
 import { PierreEntryIcon } from "./chat/PierreEntryIcon";
 import { Button } from "./ui/button";
@@ -350,7 +351,10 @@ export function WorkspaceTabs({
   if (!enabled) return null;
   return (
     <div
-      className="flex min-h-10 shrink-0 items-center gap-1 border-b border-border bg-background pl-2 pr-32"
+      className={cn(
+        "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 border-b border-border bg-background pl-2 pr-32",
+        COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+      )}
       inert={background}
       data-workspace-tabs
     >
