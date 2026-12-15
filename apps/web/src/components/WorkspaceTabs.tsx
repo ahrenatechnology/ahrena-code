@@ -24,7 +24,9 @@ import { AuthPreviewOperateScope } from "@t3tools/contracts";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 
 import { useClientSettings, getClientSettings } from "~/hooks/useSettings";
+import { contextMenuSourceOf } from "~/contextMenuSource";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
+import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -101,6 +103,12 @@ export function WorkspaceTabs({
   const browserAvailable = usePreviewAvailable(ref?.environmentId ?? null);
   const canBrowse = useEnvironmentScope(ref?.environmentId ?? null, AuthPreviewOperateScope);
   const openPreview = useAtomCommand(previewEnvironment.open);
+  // One menu for every tab: each right-click names its own thread, so tabs hold no hook of their own.
+  const { openMenu: openThreadMenu } = useThreadActionMenu({
+    threadRef: null,
+    projectCwd: null,
+    canShareWithGuest: false,
+  });
 
   async function focus(tab: WorkspaceTab) {
     if (!getClientSettings().centralWorkspaceTabsEnabled) return;
@@ -392,6 +400,15 @@ export function WorkspaceTabs({
                   pinned ? "max-w-32" : "max-w-56",
                 )}
                 onClick={() => void focus(tab)}
+                onContextMenu={(event) => {
+                  if (tab.target.kind !== "server" || tab.surfaceId) return;
+                  event.preventDefault();
+                  openThreadMenu(
+                    { x: event.clientX, y: event.clientY },
+                    contextMenuSourceOf(event),
+                    tab.target.threadRef,
+                  );
+                }}
                 onKeyDown={(event) => {
                   const direction =
                     event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;

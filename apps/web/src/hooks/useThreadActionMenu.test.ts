@@ -36,6 +36,8 @@ function recordEffect(action: string) {
 }
 
 vi.mock("../components/customSnoozeDialogStore", () => ({ requestCustomSnooze: vi.fn() }));
+vi.mock("../components/chat/guestShareAvailability", () => ({ canShareWithGuestAtom: vi.fn() }));
+vi.mock("../rpc/atomRegistry", () => ({ appAtomRegistry: { get: () => false } }));
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),

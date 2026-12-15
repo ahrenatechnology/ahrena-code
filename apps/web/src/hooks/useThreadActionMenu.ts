@@ -47,6 +47,8 @@ import {
 } from "../state/entities";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { readLocalApi } from "../localApi";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { canShareWithGuestAtom } from "../components/chat/guestShareAvailability";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -90,7 +92,13 @@ export function useThreadActionMenu(input: {
   readonly onFind?: ((threadRef: ScopedThreadRef) => void) | undefined;
   readonly canShareWithGuest: boolean;
 }) {
-  const { threadRef, projectCwd, onStartRename, onFind, canShareWithGuest } = input;
+  const {
+    threadRef: defaultThreadRef,
+    projectCwd,
+    onStartRename,
+    onFind,
+    canShareWithGuest,
+  } = input;
   const router = useRouter();
   const projects = useProjects();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -135,11 +143,25 @@ export function useThreadActionMenu(input: {
     onError: (error) => failureToast(m(msg("Failed to copy thread ID")), error),
   });
 
-  /** The thread's menu as of now, and a runner for its actions. Null until the thread loads. */
-  const readMenu = () => {
+  /**
+   * The thread's menu as of now, and a runner for its actions. Null until the thread loads.
+   * A `threadOverride` opens the menu for another thread than the hook's own, such as a workspace
+   * tab's; the share and path inputs then come from that thread instead of from `input`.
+   */
+  const readMenu = (threadOverride?: ScopedThreadRef) => {
+    const threadRef = threadOverride ?? defaultThreadRef;
     if (threadRef === null) return null;
     const thread = readThreadShell(threadRef);
     if (!thread) return null;
+    const canShare = threadOverride
+      ? appAtomRegistry.get(canShareWithGuestAtom(threadRef.environmentId))
+      : canShareWithGuest;
+    const workspaceRoot = threadOverride
+      ? (projects.find(
+          (candidate) =>
+            candidate.environmentId === thread.environmentId && candidate.id === thread.projectId,
+        )?.workspaceRoot ?? null)
+      : projectCwd;
     const now = new Date();
     const configLoaded = readEnvironmentServerConfigLoaded(threadRef.environmentId);
     const supports = {
@@ -168,7 +190,7 @@ export function useThreadActionMenu(input: {
       hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
       supports,
       snoozePresets,
-      canShareWithGuest,
+      canShareWithGuest: canShare,
       canMoveWorkspace:
         thread.lineage.relationshipToParent !== "subagent" &&
         threadCanStartHandoff(thread.handoff) &&
@@ -336,7 +358,7 @@ export function useThreadActionMenu(input: {
           return;
         }
         case "copy-path": {
-          const workspacePath = thread.worktreePath ?? projectCwd;
+          const workspacePath = thread.worktreePath ?? workspaceRoot;
           if (!workspacePath) {
             toastManager.add(
               stackedThreadToast({
@@ -417,11 +439,15 @@ export function useThreadActionMenu(input: {
     return { items, run };
   };
 
-  const openMenu = (position: { x: number; y: number }, source?: ContextMenuSource) => {
+  const openMenu = (
+    position: { x: number; y: number },
+    source?: ContextMenuSource,
+    threadOverride?: ScopedThreadRef,
+  ) => {
     void (async () => {
       const api = readLocalApi();
-      if (!api || threadRef === null) return;
-      const menu = readMenu();
+      if (!api || (threadOverride ?? defaultThreadRef) === null) return;
+      const menu = readMenu(threadOverride);
       if (!menu) {
         failureToast(
           m(msg("Thread actions unavailable")),
