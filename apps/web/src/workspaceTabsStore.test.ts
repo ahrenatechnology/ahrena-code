@@ -108,6 +108,14 @@ describe("openRoute", () => {
     expect(store().activeId).toBe(tab("a").id);
   });
 
+  it("#239/AC-3 drops every stored copy of a pinned chat, so regular indexes match the strip", () => {
+    store().open(tab("a"));
+    store().open(tab("b"));
+    store().open(tab("c"));
+    store().openRoute(tab("c"), new Set([tab("a").id]));
+    expect(ids()).toEqual(["b", "c"]);
+  });
+
   it("appends when the active tab holds a surface", () => {
     store().open(tab("a", "files"));
     store().openRoute(tab("b"), none);

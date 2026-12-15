@@ -226,7 +226,7 @@ it("#239/AC-3 pinned chats lead the strip, activate without a stored tab and unp
     .element(page.getByRole("button", { name: /Close workspace tab: Thread pin-p/ }))
     .not.toBeInTheDocument();
   await userEvent.keyboard("{ArrowRight}");
-  await userEvent.click(page.getByRole("button", { name: /Unpin chat: Thread pin-p/ }));
+  await userEvent.click(page.getByRole("button", { name: /Unpin thread: Thread pin-p/ }));
   await vi.waitFor(() =>
     expect(dispatchedCommands().some((command) => command.type.includes("unpin"))).toBe(true),
   );

@@ -9,6 +9,7 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   AuthOrchestrationOperateScope,
@@ -60,8 +61,24 @@ import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useWorkspaceTabsStore, workspaceTabId } from "../workspaceTabsStore";
 import { useNewThreadHandler } from "./useHandleNewThread";
-import { getClientSettings, useClientSettings } from "./useSettings";
+import { moveChatsToGroup } from "../sidebarChatGroups";
+import { getClientSettings, persistClientSettingsUpdate, useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
+
+/** Runs a `chat-group:<id>` menu choice; false when `action` is not one. Shared with the sidebar. */
+export function runChatGroupAction(action: string, threadRef: ScopedThreadRef): boolean {
+  if (!action.startsWith("chat-group:")) return false;
+  const targetGroupId = action.slice("chat-group:".length) || null;
+  void persistClientSettingsUpdate((current) => ({
+    ...current,
+    sidebarChatGroups: moveChatsToGroup(
+      current.sidebarChatGroups,
+      [scopedThreadKey(threadRef)],
+      targetGroupId,
+    ),
+  }));
+  return true;
+}
 
 function failureToast(title: string, error: unknown) {
   toastManager.add(
@@ -128,6 +145,8 @@ export function useThreadActionMenu(input: {
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
+  const chatGroupsEnabled = useClientSettings((s) => s.sidebarChatGroupsEnabled);
+  const chatGroups = useClientSettings((s) => s.sidebarChatGroups);
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
     onError: (error) => failureToast(m(msg("Failed to copy path")), error),
   });
@@ -204,8 +223,10 @@ export function useThreadActionMenu(input: {
         threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
       canOpenInNewTab: canOpenThreadInNewTab(threadRef, thread.pinnedAt != null),
+      chatGroups: chatGroupsEnabled ? chatGroups : null,
     });
     const run = async (action: ThreadActionMenuId) => {
+      if (runChatGroupAction(action, threadRef)) return;
       const api = readLocalApi();
       if (!api) return;
       if (

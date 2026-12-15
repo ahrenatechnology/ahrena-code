@@ -159,6 +159,7 @@ import {
   useAcknowledgeThreadWoke,
   useThreadActions,
 } from "../hooks/useThreadActions";
+import { runChatGroupAction } from "../hooks/useThreadActionMenu";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
@@ -3076,40 +3077,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   titleRegeneration: configLoaded,
                 },
                 snoozePresets,
+                chatGroups: chatGroupsEnabled ? chatGroups : null,
               }),
-              ...(chatGroupsEnabled
-                ? [
-                    {
-                      id: "move-chat-group",
-                      label: gt`Move to group`,
-                      children: [
-                        ...chatGroups.map((group) => ({
-                          id: `chat-group:${group.id}`,
-                          label: group.name,
-                        })),
-                        { id: "chat-group:", label: gt`Ungrouped` },
-                      ],
-                    },
-                  ]
-                : []),
             ],
             position,
             source,
           ),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
-        if (clicked.value.startsWith("chat-group:")) {
-          const targetGroupId = clicked.value.slice("chat-group:".length) || null;
-          void persistClientSettingsUpdate((current) => ({
-            ...current,
-            sidebarChatGroups: moveChatsToGroup(
-              current.sidebarChatGroups,
-              [scopedThreadKey(threadRef)],
-              targetGroupId,
-            ),
-          }));
-          return;
-        }
+        if (runChatGroupAction(clicked.value, threadRef)) return;
         if (
           threadActionRequiresOperate(clicked.value) &&
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value))

@@ -26,6 +26,8 @@ export type ThreadActionMenuId =
   | "mark-unread"
   | "share-guest"
   | "move-workspace"
+  | "move-chat-group"
+  | `chat-group:${string}`
   | "continue-elsewhere"
   | "continue-new-chat"
   | "copy"
@@ -102,6 +104,8 @@ export interface ThreadActionMenuState {
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
+  /** The sidebar's chat groups, or null when chat groups are off. */
+  readonly chatGroups?: ReadonlyArray<{ readonly id: string; readonly name: string }> | null;
   /** The workspace strip is on and this thread has no tab yet. */
   readonly canOpenInNewTab?: boolean;
   /** False where no inline title editor is rendered, such as sidebar search results. */
@@ -141,19 +145,23 @@ export interface ThreadActionMenuState {
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
 export function threadActionRequiresOperate(action: string): boolean {
-  return ![
-    "find",
-    "open-in-new-tab",
-    "new-thread-on-branch",
-    "project-settings",
-    "mark-unread",
-    "share-guest",
-    "copy",
-    "copy-path",
-    "copy-branch",
-    "copy-thread",
-    "copy-thread-id",
-  ].includes(action);
+  return (
+    !action.startsWith("chat-group:") &&
+    ![
+      "find",
+      "open-in-new-tab",
+      "move-chat-group",
+      "new-thread-on-branch",
+      "project-settings",
+      "mark-unread",
+      "share-guest",
+      "copy",
+      "copy-path",
+      "copy-branch",
+      "copy-thread",
+      "copy-thread-id",
+    ].includes(action)
+  );
 }
 
 /**
@@ -276,6 +284,21 @@ export function buildThreadActionMenuItems(
             label: resolve(msg("Move to project…")),
             icon: "folder",
             disabled: state.isRunning,
+          },
+        ]
+      : []),
+    ...(state.chatGroups
+      ? [
+          {
+            id: "move-chat-group" as const,
+            label: resolve(msg("Move to group")),
+            children: [
+              ...state.chatGroups.map((group) => ({
+                id: `chat-group:${group.id}` as const,
+                label: group.name,
+              })),
+              { id: "chat-group:" as const, label: resolve(msg("Ungrouped")) },
+            ],
           },
         ]
       : []),

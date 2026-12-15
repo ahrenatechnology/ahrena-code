@@ -439,8 +439,8 @@ export function WorkspaceTabs({
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={gt`Unpin chat: ${{ title: tab.title }}`}
-                  title={gt`Unpin chat`}
+                  aria-label={gt`Unpin thread: ${{ title: tab.title }}`}
+                  title={gt`Unpin thread`}
                   onClick={() => void unpin(tab)}
                 >
                   <PinOffIcon />

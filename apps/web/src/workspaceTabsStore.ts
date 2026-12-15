@@ -49,6 +49,10 @@ type PinnedShell = Pick<
   "environmentId" | "id" | "title" | "pinnedAt" | "pinOrderKey"
 >;
 
+function hasPinnedTab(tabs: ReadonlyArray<WorkspaceTab>, pinnedIds: ReadonlySet<string>): boolean {
+  return tabs.some((entry) => pinnedIds.has(entry.id));
+}
+
 /** Pinned tabs are derived from server pins, so they are never stored in `tabs`. */
 export function pinnedWorkspaceTabs(shells: ReadonlyArray<PinnedShell>): WorkspaceTab[] {
   return shells
@@ -129,6 +133,8 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
       },
       openRoute: (tab, pinnedIds) => {
         if (!enabled()) return;
+        if (hasPinnedTab(get().tabs, pinnedIds))
+          set({ tabs: get().tabs.filter((entry) => !pinnedIds.has(entry.id)) });
         const state = get();
         const request = state.newTabRequest;
         const requested =
@@ -137,8 +143,6 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
           Date.now() - request.at < NEW_TAB_REQUEST_TTL_MS;
         if (request) set({ newTabRequest: null });
         if (pinnedIds.has(tab.id)) {
-          if (state.tabs.some((entry) => entry.id === tab.id))
-            set({ tabs: state.tabs.filter((entry) => entry.id !== tab.id) });
           state.activate(tab.id);
           return;
         }
