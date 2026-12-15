@@ -7,7 +7,11 @@ import {
   TextGenerationError,
 } from "@t3tools/contracts";
 import { autoInteractionAllowsCompletion } from "../ahrena/autoOutcome.ts";
-import { autoCoordinationPrompt, shortReplyToQuestionTask } from "../ahrena/autoCoordination.ts";
+import {
+  autoCoordinationPrompt,
+  latestQuestionTask,
+  shortReplyBypassesModel,
+} from "../ahrena/autoCoordination.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -20,6 +24,9 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { makeProjectProviderAccess } from "./ProjectProviderAccess.ts";
+
+// Enough of the parent's latest user-role messages to see past completion wakes.
+const RECENT_USER_MESSAGES = 50;
 
 export class AutoCoordinationService extends Context.Service<
   AutoCoordinationService,
@@ -109,7 +116,26 @@ export const layer = Layer.effect(
               operation: "generateAutoCoordination",
               detail: "The project no longer exists.",
             });
-          const questionTaskId = shortReplyToQuestionTask(message, tasks);
+          const asked = latestQuestionTask(tasks);
+          let questionTaskId: (typeof tasks)[number]["id"] | null = null;
+          if (asked !== undefined) {
+            const recent = yield* projections.getThreadRecords(threadId, ["messages"], {
+              messageRoles: ["user"],
+              recentMessageLimit: RECENT_USER_MESSAGES,
+            });
+            const child =
+              asked.childThreadId === null
+                ? null
+                : yield* projections.findThread(asked.childThreadId);
+            if (
+              shortReplyBypassesModel(message, asked, tasks, {
+                userMessages: recent.messages,
+                messagesTruncated: recent.messages.length >= RECENT_USER_MESSAGES,
+                child,
+              })
+            )
+              questionTaskId = asked.id;
+          }
           const proposal =
             accepted && autoInteractionAllowsCompletion(accepted, false)
               ? {
@@ -151,7 +177,7 @@ export const layer = Layer.effect(
                         // Routing precedes workspace restoration and only needs the request/task data.
                         cwd: project.value.workspaceRoot,
                         modelSelection: run.modelSelection,
-                        prompt: autoCoordinationPrompt(message, tasks),
+                        prompt: autoCoordinationPrompt(message, tasks, asked?.id),
                       });
                     }),
                   );

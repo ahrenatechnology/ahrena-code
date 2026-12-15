@@ -4444,6 +4444,7 @@ it.effect.each([
   "planner-compatible",
   "planner-missing-worktree",
   "planner-short-reply",
+  "planner-question-hint",
   "queued-intake",
   "delegate-next",
   "delegate-parallel",
@@ -4553,11 +4554,13 @@ it.effect.each([
     }
     if (scenario.startsWith("planner")) {
       let proposals = 0;
+      let lastPrompt = "";
       const entered = yield* Deferred.make<void>();
       const released = yield* Deferred.make<void>();
       const textGeneration = TextGenerationOperations.fromRunner("AutoTest", (request) =>
         Effect.gen(function* () {
           proposals += 1;
+          lastPrompt = request.prompt;
           assert.deepEqual(request.modelSelection, modelSelection);
           assert.equal(request.cwd, "/repo");
           if (scenario === "planner-stopped") {
@@ -4687,7 +4690,7 @@ it.effect.each([
           ?.action,
         "delegate",
       );
-      if (scenario === "planner-short-reply") {
+      if (scenario === "planner-short-reply" || scenario === "planner-question-hint") {
         const asked = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
         yield* projections.apply({
           id: EventId.make("runtime:asked"),
@@ -4714,7 +4717,7 @@ it.effect.each([
           commandId: CommandId.make("runtime:short-reply"),
           threadId,
           messageId: MessageId.make("runtime:short-reply"),
-          text: "todos",
+          text: scenario === "planner-short-reply" ? "todos" : "pesquisa leões",
           attachments: [],
           createdBy: "user",
           creationSource: "web",
@@ -4724,9 +4727,19 @@ it.effect.each([
           (item) => item.id !== first.id,
         )!;
         yield* prepare(replyRun.id);
-        assert.equal(proposals, 1);
         const routed = (yield* projections.getRun(threadId, replyRun.id))!
           .autoSpecialistInteraction;
+        if (scenario === "planner-question-hint") {
+          // Not an answer's shape: the model decides, told which task asked.
+          assert.equal(proposals, 2);
+          assert.include(
+            lastPrompt,
+            `The latest finished task ${JSON.stringify(asked.id)} ended with a question to the user.`,
+          );
+          assert.equal(routed?.runtimeDecision?.action, "delegate");
+          return;
+        }
+        assert.equal(proposals, 1);
         assert.equal(routed?.runtimeDecision?.action, "continue");
         assert.equal(routed?.taskId, asked.id);
         return;
@@ -5089,6 +5102,8 @@ it.effect.each([
 // and a child that is gone or refuses the send gets the request as a fresh delegation.
 it.effect.each([
   "consult-finished",
+  "consult-finished-held-task",
+  "consult-finished-child-run",
   "continue-settled",
   "continue-archived",
   "consult-settled-failed",
@@ -5189,7 +5204,42 @@ it.effect.each([
       ],
     });
     const child = yield* projections.getThread(childThreadId);
-    if (scenario !== "consult-finished")
+    if (scenario === "consult-finished-held-task")
+      // A follow-up held in the child's queue keeps the child busy.
+      yield* projections.apply({
+        id: EventId.make(`reroute-${scenario}:held`),
+        type: "subagent.updated",
+        threadId,
+        nodeId: NodeId.make(`reroute-${scenario}:held`),
+        occurredAt: now,
+        payload: {
+          ...task,
+          id: NodeId.make(`reroute-${scenario}:held`),
+          status: "idle",
+          result: null,
+          completedAt: null,
+          updatedAt: now,
+        },
+      });
+    if (scenario === "consult-finished-child-run")
+      // A run queued in the child that no parent task tracks, as when the user writes there.
+      yield* projections.apply({
+        id: EventId.make(`reroute-${scenario}:direct`),
+        type: "run.updated",
+        threadId: childThreadId,
+        runId: RunId.make(`reroute-${scenario}:direct`),
+        occurredAt: now,
+        payload: {
+          ...childRun,
+          id: RunId.make(`reroute-${scenario}:direct`),
+          ordinal: childRun.ordinal + 1,
+          status: "queued",
+          activeAttemptId: null,
+          startedAt: null,
+          completedAt: null,
+        },
+      });
+    if (!scenario.startsWith("consult-finished"))
       yield* projections.apply({
         id: EventId.make(`reroute-${scenario}:child-gone`),
         type: "thread.metadata-updated",
@@ -5239,8 +5289,17 @@ it.effect.each([
     const subagents = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents;
     const childAfter = yield* projections.getThreadRecords(childThreadId, ["messages"]);
     assert.equal(childAfter.messages.length, childBefore.messages.length);
+    if (scenario === "consult-finished-held-task" || scenario === "consult-finished-child-run") {
+      assert.equal(saved.runtimeDecision?.action, "consult");
+      assert.isFalse(autoInteractionPermitsCoordinatorWork(saved, second.userMessageId));
+      return;
+    }
     if (scenario === "consult-finished") {
       assert.equal(saved.runtimeDecision?.action, "answer");
+      // A restart must not mistake the answer for accepted specialist work.
+      assert.equal(saved.kind, "status");
+      assert.equal(saved.taskId, second.rootNodeId);
+      assert.isFalse(autoInteractionAllowsCompletion(saved, false));
       assert.include(saved.runtimeDecision?.context, `"taskId":"${task.id}"`);
       assert.isTrue(autoInteractionPermitsCoordinatorWork(saved, second.userMessageId));
       assert.lengthOf(subagents, 1);

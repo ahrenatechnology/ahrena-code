@@ -18999,11 +18999,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             child.archivedAt !== null ||
             child.settledOverride === "settled" ||
             child.settledAt !== null;
-          const childBusy = projection.subagents.some(
-            (other) =>
-              other.childThreadId === child.id &&
-              ["running", "pending", "waiting"].includes(other.status),
-          );
+          // Held follow-ups and runs a user started directly in the child keep it busy too.
+          const childBusy =
+            projection.subagents.some(
+              (other) =>
+                other.childThreadId === child.id &&
+                ["idle", "running", "pending", "waiting"].includes(other.status),
+            ) ||
+            (yield* projectionStore
+              .getThreadRecords(child.id, ["runs"], {
+                runStatuses: ["preparing", "queued", "starting", "running", "waiting"],
+              })
+              .pipe(mapDispatchError(command))).runs.some(
+              (childRun) => isActiveRun(childRun) || childRun.status === "queued",
+            );
           const specialist =
             child.agentSelection?.id === AHRENA_AUTO_ID ? undefined : child.agentSelection;
           let permissionBlocked = false;
@@ -19016,7 +19025,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ) {
             // A finished task holds no pending work, so the coordinator answers this request itself.
             action = "answer";
-            interaction = { taskId: task.id, kind: "result", resolution: "coordination" };
+            // Status, not result: after a restart this must not read as accepted specialist work.
+            interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
             context = `${directAnswer}\nFinished specialist task, for reference: ${yield* encodeAutoCoordinationContext(
               {
                 taskId: task.id,
@@ -19128,7 +19138,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     type: "system_notice",
                     status: "completed",
                     title: "Follow-up not delivered",
-                    message: `The request could not be sent to ${child.agentSelection!.id} (child ${child.id}): ${reason} It was delegated as a new task.`,
+                    message: `The request could not be sent to ${child.agentSelection!.id} (child ${child.id}): ${/[.!?]$/.test(reason.trim()) ? reason.trim() : `${reason.trim()}.`} It was delegated as a new task.`,
                     startedAt: now,
                     completedAt: now,
                     updatedAt: now,
