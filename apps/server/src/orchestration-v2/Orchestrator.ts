@@ -18895,6 +18895,42 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         let action: "answer" | "consult" | "continue" | "delegate" | "blocked" =
           command.proposal.action;
         let context: string;
+        const directAnswer =
+          "The runtime recorded a direct answer: no specialist work was accepted. Answer it yourself in this chat: a small self-contained request with at most a few reads or one trivial edit, or a read-only lookup however many reads it takes. If it proves substantive, or a lookup turns into sending, replying, writing or multi-step work, delegate it with delegate_task instead.";
+        const delegateTo = Effect.fn("Orchestrator.autoDelegateTo")(function* (
+          agentSelection: NonNullable<typeof command.proposal.agentSelection>,
+          parentNodeId: NodeId,
+        ) {
+          yield* dispatchDelegatedTaskRequest(
+            {
+              type: "delegated_task.request",
+              commandId: command.commandId,
+              parentThreadId: command.threadId,
+              parentRunId: run.id,
+              parentNodeId,
+              task:
+                message.text.trim() ||
+                "Review the attached material and clarify the requested work.",
+              handoff: command.proposal.handoff,
+              agentSelection,
+              modelSelection: run.modelSelection,
+              runtimeMode: projection.thread.runtimeMode,
+              interactionMode: projection.thread.interactionMode,
+              createdBy: "agent",
+              creationSource: "server",
+            },
+            events,
+            effects,
+            message,
+          );
+          return {
+            interaction: {
+              taskId: idAllocator.derive.delegatedTaskNode({ commandId: command.commandId }),
+              kind: "handoff" as const,
+            },
+            context: `The runtime accepted delegation to ${agentSelection.id}. The specialist work is pending. Do not delegate this request again.`,
+          };
+        });
         if (action === "answer") {
           if (command.proposal.taskId !== null || command.proposal.agentSelection !== null)
             return yield* new OrchestratorDispatchError({
@@ -18903,8 +18939,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               cause: "An Auto direct answer selects no specialist task.",
             });
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
-          context =
-            "The runtime recorded a direct answer: no specialist work was accepted. Answer it yourself in this chat: a small self-contained request with at most a few reads or one trivial edit, or a read-only lookup however many reads it takes. If it proves substantive, or a lookup turns into sending, replying, writing or multi-step work, delegate it with delegate_task instead.";
+          context = directAnswer;
         } else if (action === "consult" && command.proposal.taskId === null && !active) {
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context =
@@ -18916,33 +18951,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               commandType: command.type,
               cause: "Auto delegation requires a canonical specialist proposal.",
             });
-          yield* dispatchDelegatedTaskRequest(
-            {
-              type: "delegated_task.request",
-              commandId: command.commandId,
-              parentThreadId: command.threadId,
-              parentRunId: run.id,
-              parentNodeId: run.rootNodeId,
-              task:
-                message.text.trim() ||
-                "Review the attached material and clarify the requested work.",
-              handoff: command.proposal.handoff,
-              agentSelection: command.proposal.agentSelection,
-              modelSelection: run.modelSelection,
-              runtimeMode: projection.thread.runtimeMode,
-              interactionMode: projection.thread.interactionMode,
-              createdBy: "agent",
-              creationSource: "server",
-            },
-            events,
-            effects,
-            message,
-          );
-          interaction = {
-            taskId: idAllocator.derive.delegatedTaskNode({ commandId: command.commandId }),
-            kind: "handoff",
-          };
-          context = `The runtime accepted delegation to ${command.proposal.agentSelection.id}. The specialist work is pending. Do not delegate this request again.`;
+          ({ interaction, context } = yield* delegateTo(
+            command.proposal.agentSelection,
+            run.rootNodeId,
+          ));
         } else {
           const child =
             task?.childThreadId == null ? undefined : yield* findThread(task.childThreadId);
@@ -18959,80 +18971,172 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               commandType: command.type,
               cause: "Auto coordination requires the request's canonical specialist task.",
             });
+          const childGone =
+            child.deletedAt !== null ||
+            child.archivedAt !== null ||
+            child.settledOverride === "settled" ||
+            child.settledAt !== null;
+          const childBusy = projection.subagents.some(
+            (other) =>
+              other.childThreadId === child.id &&
+              ["running", "pending", "waiting"].includes(other.status),
+          );
+          const specialist =
+            child.agentSelection?.id === AHRENA_AUTO_ID ? undefined : child.agentSelection;
           let permissionBlocked = false;
-          if (action === "continue") {
-            const controls = yield* projectionStore
-              .getThreadRecords(child.id, ["runs", "runtimeRequests"])
-              .pipe(mapDispatchError(command));
-            const latest = latestExecutedRun(controls.runs);
-            const requests = controls.runtimeRequests.filter(
-              (request) =>
-                request.status === "pending" ||
-                request.decision === "decline" ||
-                request.decision === "cancel",
-            );
-            if (latest && requests.length > 0) {
-              const nodes = yield* projectionStore
-                .getThreadRecords(child.id, ["nodes"], {
-                  nodeIds: requests.map((request) => request.nodeId),
-                })
-                .pipe(mapDispatchError(command));
-              permissionBlocked = nodes.nodes.some((node) => node.runId === latest.id);
-              if (permissionBlocked) action = "blocked";
-            }
-          }
-          if (action === "continue") {
-            if (
-              !modelSelectionsEqual(run.modelSelection, child.modelSelection) ||
-              child.runtimeMode !== projection.thread.runtimeMode ||
-              child.interactionMode !== projection.thread.interactionMode
-            )
-              return yield* new OrchestratorDispatchError({
-                commandId: command.commandId,
-                commandType: command.type,
-                cause: "Auto follow-ups must preserve the account, model and permission modes.",
-              });
-            const followup = {
-              type: "message.dispatch" as const,
-              commandId: command.commandId,
-              threadId: child.id,
-              senderThreadId: command.threadId,
-              messageId: MessageId.make(`auto-followup:${run.userMessageId}`),
-              text: message.text,
-              attachments: message.attachments,
-              ...(message.context === undefined ? {} : { context: message.context }),
-              createdBy: "agent" as const,
-              creationSource: "server" as const,
-              dispatchMode: { type: "queue_after_active" as const },
-            };
-            yield* dispatchMessage(followup, events, effects);
-            yield* recordSubagentFollowup(followup, events).pipe(mapDispatchError(command));
-            interaction = { taskId: task.id, kind: "followup" };
-            context = `The runtime accepted this request in existing specialist ${child.agentSelection!.id}, child ${child.id}. Work remains pending. Do not send it again.`;
+          if (
+            action === "consult" &&
+            task.status === "completed" &&
+            task.result !== null &&
+            !childBusy &&
+            run.restartContinuationOfRunId === undefined
+          ) {
+            // A finished task holds no pending work, so the coordinator answers this request itself.
+            action = "answer";
+            interaction = { taskId: task.id, kind: "result", resolution: "coordination" };
+            context = `${directAnswer}\nFinished specialist task, for reference: ${yield* encodeAutoCoordinationContext(
+              {
+                taskId: task.id,
+                childThreadId: child.id,
+                specialist: child.agentSelection!.id,
+                result: task.result.slice(0, 4000),
+              },
+            ).pipe(mapDispatchError(command))}`;
+          } else if ((action === "continue" || action === "consult") && childGone) {
+            // A settled, archived or deleted child takes no more work; its specialist starts fresh.
+            action = "delegate";
+            ({ interaction, context } = yield* delegateTo(specialist!, run.rootNodeId));
           } else {
-            interaction = {
-              taskId: task.id,
-              kind: task.status === "completed" && task.result !== null ? "result" : "status",
-              resolution: action === "blocked" ? "blocked" : "coordination",
-              ...(action === "blocked" ? { workPending: true as const } : {}),
-            };
-            context = yield* encodeAutoCoordinationContext({
-              action,
-              taskId: task.id,
-              childThreadId: child.id,
-              specialist: child.agentSelection!.id,
-              status: task.status,
-              result: task.result?.slice(0, 4000) ?? null,
-              workAccepted: false,
-              workPending: action === "blocked",
-              instruction: AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
-              ...(permissionBlocked
-                ? {
-                    blocker:
-                      "The specialist has a pending or refused runtime request. No follow-up was sent.",
-                  }
-                : {}),
-            }).pipe(mapDispatchError(command));
+            if (action === "continue") {
+              const controls = yield* projectionStore
+                .getThreadRecords(child.id, ["runs", "runtimeRequests"])
+                .pipe(mapDispatchError(command));
+              const latest = latestExecutedRun(controls.runs);
+              const requests = controls.runtimeRequests.filter(
+                (request) =>
+                  request.status === "pending" ||
+                  request.decision === "decline" ||
+                  request.decision === "cancel",
+              );
+              if (latest && requests.length > 0) {
+                const nodes = yield* projectionStore
+                  .getThreadRecords(child.id, ["nodes"], {
+                    nodeIds: requests.map((request) => request.nodeId),
+                  })
+                  .pipe(mapDispatchError(command));
+                permissionBlocked = nodes.nodes.some((node) => node.runId === latest.id);
+                if (permissionBlocked) action = "blocked";
+              }
+            }
+            if (action === "continue") {
+              if (
+                !modelSelectionsEqual(run.modelSelection, child.modelSelection) ||
+                child.runtimeMode !== projection.thread.runtimeMode ||
+                child.interactionMode !== projection.thread.interactionMode
+              )
+                return yield* new OrchestratorDispatchError({
+                  commandId: command.commandId,
+                  commandType: command.type,
+                  cause: "Auto follow-ups must preserve the account, model and permission modes.",
+                });
+              const followup = {
+                type: "message.dispatch" as const,
+                commandId: command.commandId,
+                threadId: child.id,
+                senderThreadId: command.threadId,
+                messageId: MessageId.make(`auto-followup:${run.userMessageId}`),
+                text: message.text,
+                attachments: message.attachments,
+                ...(message.context === undefined ? {} : { context: message.context }),
+                createdBy: "agent" as const,
+                creationSource: "server" as const,
+                dispatchMode: { type: "queue_after_active" as const },
+              };
+              const pendingEvents = yield* Ref.get(events);
+              const pendingEffects = yield* Ref.get(effects);
+              const refused = yield* dispatchMessage(followup, events, effects).pipe(
+                Effect.as(undefined),
+                Effect.catchTags({
+                  OrchestratorDispatchError: (error) =>
+                    Ref.set(events, pendingEvents).pipe(
+                      Effect.andThen(Ref.set(effects, pendingEffects)),
+                      Effect.as(error),
+                    ),
+                }),
+              );
+              if (refused === undefined) {
+                yield* recordSubagentFollowup(followup, events).pipe(mapDispatchError(command));
+                interaction = { taskId: task.id, kind: "followup" };
+                context = `The runtime accepted this request in existing specialist ${child.agentSelection!.id}, child ${child.id}. Work remains pending. Do not send it again.`;
+              } else {
+                // A refused send must not vanish: delegate afresh and tell the parent why.
+                action = "delegate";
+                ({ interaction, context } = yield* delegateTo(specialist!, run.rootNodeId));
+                const reason =
+                  refused.cause instanceof Error
+                    ? refused.cause.message
+                    : typeof refused.cause === "string"
+                      ? refused.cause
+                      : refused.message;
+                const now = yield* DateTime.now;
+                yield* emit(
+                  events,
+                  command,
+                )({
+                  type: "turn-item.updated",
+                  threadId: command.threadId,
+                  runId: run.id,
+                  occurredAt: now,
+                  payload: {
+                    id: TurnItemId.make(`auto-followup:${run.id}:notice`),
+                    threadId: command.threadId,
+                    runId: run.id,
+                    nodeId: null,
+                    providerThreadId: run.providerThreadId,
+                    providerTurnId: null,
+                    nativeItemRef: null,
+                    parentItemId: null,
+                    ordinal: yield* nextTurnItemOrdinal({
+                      thread: projection.thread,
+                      turnItems: (yield* Ref.get(events)).flatMap((event) =>
+                        event.type === "turn-item.updated" ? [event.payload] : [],
+                      ),
+                    }),
+                    type: "system_notice",
+                    status: "completed",
+                    title: "Follow-up not delivered",
+                    message: `The request could not be sent to ${child.agentSelection!.id} (child ${child.id}): ${reason} It was delegated as a new task.`,
+                    startedAt: now,
+                    completedAt: now,
+                    updatedAt: now,
+                  },
+                });
+              }
+            } else {
+              interaction = {
+                taskId: task.id,
+                kind: task.status === "completed" && task.result !== null ? "result" : "status",
+                resolution: action === "blocked" ? "blocked" : "coordination",
+                ...(action === "blocked" ? { workPending: true as const } : {}),
+              };
+              context = yield* encodeAutoCoordinationContext({
+                action,
+                taskId: task.id,
+                childThreadId: child.id,
+                specialist: child.agentSelection!.id,
+                status: task.status,
+                result: task.result?.slice(0, 4000) ?? null,
+                workAccepted: false,
+                workPending: action === "blocked",
+                instruction: AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
+                ...(permissionBlocked
+                  ? {
+                      blocker:
+                        "The specialist has a pending or refused runtime request. No follow-up was sent.",
+                    }
+                  : {}),
+              }).pipe(mapDispatchError(command));
+            }
           }
         }
         yield* emit(

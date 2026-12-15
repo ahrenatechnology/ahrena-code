@@ -1,4 +1,7 @@
-import { autoInteractionAllowsCompletion } from "../ahrena/autoOutcome.ts";
+import {
+  autoInteractionAllowsCompletion,
+  autoInteractionPermitsCoordinatorWork,
+} from "../ahrena/autoOutcome.ts";
 import * as NodeSqlite from "node:sqlite";
 
 import { assert, it } from "@effect/vitest";
@@ -5033,5 +5036,188 @@ it.effect.each([
         (yield* projections.getRun(threadId, run.id))!.autoSpecialistInteraction,
       ),
     );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+// A finished specialist is not a lane for unrelated work: the coordinator may answer itself,
+// and a child that is gone or refuses the send gets the request as a fresh delegation.
+it.effect.each([
+  "consult-finished",
+  "continue-settled",
+  "continue-archived",
+  "consult-settled-failed",
+  "continue-send-refused",
+] as const)("Auto runtime reroutes requests about a finished specialist (%s)", (scenario) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const threadId = ThreadId.make(`runtime-auto-reroute-${scenario}`);
+    const now = yield* DateTime.now;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`reroute-${scenario}:create`),
+      threadId,
+      projectId: ProjectId.make("project:runtime"),
+      title: "Auto request",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      agentSelection: DEFAULT_FRAMEWORK_AGENT,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const send = (name: string, text: string) =>
+      orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`reroute-${scenario}:${name}`),
+        threadId,
+        messageId: MessageId.make(`reroute-${scenario}:${name}`),
+        text,
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+      });
+    yield* send("first", "Research lions");
+    const first = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+    yield* orchestrator.dispatch({
+      type: "auto.request.resolve",
+      commandId: CommandId.make(`reroute-${scenario}:route`),
+      threadId,
+      runId: first.id,
+      attemptId: first.activeAttemptId!,
+      childThreadId: null,
+      proposal: {
+        action: "delegate",
+        taskId: null,
+        agentSelection: ATHENA_FRAMEWORK_AGENT,
+        handoff: "Research lions.",
+      },
+    });
+    const task = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
+    const childThreadId = task.childThreadId!;
+    const childRun = (yield* projections.getThreadRecords(childThreadId, ["runs"])).runs[0]!;
+    const failed = scenario === "consult-settled-failed";
+    yield* eventSink.write({
+      commandId: CommandId.make(`reroute-${scenario}:first-settled`),
+      events: [
+        {
+          id: EventId.make(`reroute-${scenario}:child-completed`),
+          type: "run.updated",
+          threadId: childThreadId,
+          runId: childRun.id,
+          occurredAt: now,
+          payload: {
+            ...childRun,
+            status: failed ? "failed" : "completed",
+            startedAt: now,
+            completedAt: now,
+          },
+        },
+        {
+          id: EventId.make(`reroute-${scenario}:task-completed`),
+          type: "subagent.updated",
+          threadId,
+          nodeId: task.id,
+          occurredAt: now,
+          payload: {
+            ...task,
+            status: failed ? "failed" : "completed",
+            result: failed ? null : "Lions live in prides.",
+            completionDelivery: { state: "delivered", observedByRunId: first.id },
+            completedAt: now,
+            updatedAt: now,
+          },
+        },
+        {
+          id: EventId.make(`reroute-${scenario}:parent-completed`),
+          type: "run.updated",
+          threadId,
+          runId: first.id,
+          occurredAt: now,
+          payload: { ...first, status: "completed", completedAt: now },
+        },
+      ],
+    });
+    const child = yield* projections.getThread(childThreadId);
+    if (scenario !== "consult-finished")
+      yield* projections.apply({
+        id: EventId.make(`reroute-${scenario}:child-gone`),
+        type: "thread.metadata-updated",
+        threadId: childThreadId,
+        occurredAt: now,
+        payload:
+          scenario === "continue-archived"
+            ? { ...child, archivedAt: now }
+            : scenario === "continue-send-refused"
+              ? {
+                  ...child,
+                  explicitHandoff: {
+                    intentId: CommandId.make(`reroute-${scenario}:handoff`),
+                    builderSessionId: "builder",
+                    expiresAt: "2099-01-01T00:00:00.000Z",
+                    sourceRunId: childRun.id,
+                    targetThreadId: ThreadId.make(`reroute-${scenario}:elsewhere`),
+                    reason: "Moved",
+                    summary: "Moved",
+                    status: "committed" as const,
+                  },
+                }
+              : { ...child, settledOverride: "settled" as const, settledAt: now },
+      });
+    const childBefore = yield* projections.getThreadRecords(childThreadId, ["messages"]);
+
+    yield* send("second", "The output formatting is bad, let's fix it");
+    const second = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
+      (item) => item.id !== first.id,
+    )!;
+    const consult = scenario.startsWith("consult");
+    yield* orchestrator.dispatch({
+      type: "auto.request.resolve",
+      commandId: CommandId.make(`reroute-${scenario}:second-route`),
+      threadId,
+      runId: second.id,
+      attemptId: second.activeAttemptId!,
+      childThreadId: consult ? null : childThreadId,
+      proposal: {
+        action: consult ? "consult" : "continue",
+        taskId: task.id,
+        agentSelection: null,
+        handoff: "Fix the formatting.",
+      },
+    });
+    const saved = (yield* projections.getRun(threadId, second.id))!.autoSpecialistInteraction!;
+    const subagents = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents;
+    const childAfter = yield* projections.getThreadRecords(childThreadId, ["messages"]);
+    assert.equal(childAfter.messages.length, childBefore.messages.length);
+    if (scenario === "consult-finished") {
+      assert.equal(saved.runtimeDecision?.action, "answer");
+      assert.include(saved.runtimeDecision?.context, `"taskId":"${task.id}"`);
+      assert.isTrue(autoInteractionPermitsCoordinatorWork(saved, second.userMessageId));
+      assert.lengthOf(subagents, 1);
+      return;
+    }
+    assert.equal(saved.runtimeDecision?.action, "delegate");
+    assert.lengthOf(subagents, 2);
+    const fresh = subagents.find((item) => item.id !== task.id)!;
+    assert.equal(saved.taskId, fresh.id);
+    assert.notEqual(fresh.childThreadId, childThreadId);
+    assert.equal(
+      (yield* projections.getThread(fresh.childThreadId!)).agentSelection?.id,
+      ATHENA_FRAMEWORK_AGENT.id,
+    );
+    assert.include(
+      (yield* projections.getThreadRecords(fresh.childThreadId!, ["messages"])).messages[0]?.text,
+      "The output formatting is bad, let's fix it",
+    );
+    const notices = (yield* projections.getThreadRecords(threadId, ["turnItems"])).turnItems.filter(
+      (item) => item.id === `auto-followup:${second.id}:notice`,
+    );
+    assert.lengthOf(notices, scenario === "continue-send-refused" ? 1 : 0);
+    if (scenario === "continue-send-refused")
+      assert.include(JSON.stringify(notices), "It was delegated as a new task.");
   }).pipe(Effect.provide(layerTest)),
 );
