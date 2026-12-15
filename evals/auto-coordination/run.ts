@@ -158,6 +158,19 @@ const cases: ReadonlyArray<{
     tasks: [],
     action: "answer",
   },
+  // A lookup that fits an existing task stays with that task.
+  {
+    id: "continue-lookup-in-existing-task",
+    text: "Dentro dessa mesma análise da API, busca no código quais outras queries usam a mesma tabela sem índice e me lista quais são.",
+    tasks: [task],
+    action: "continue",
+  },
+  {
+    id: "continue-log-lookup-in-existing-task",
+    text: "procura nos logs de produção outras consultas lentas na mesma tabela",
+    tasks: [task],
+    action: "continue",
+  },
   // Controls: the opposite regression, a coordinator that answers real work itself.
   {
     id: "delegate-multi-file-feature",
