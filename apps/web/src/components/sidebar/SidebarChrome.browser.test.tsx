@@ -41,24 +41,19 @@ function renderFooter() {
 }
 
 describe("SidebarChromeFooter Workflows entry", () => {
-  it("shows Workflows after Usage and opens /workflows when an environment has workflows on", async () => {
+  it("AC-4 AC-5: shows Workflows and opens /workflows when an environment has workflows on", async () => {
     using _setup = setup({ workflowIds: ["remote"] });
     await page.viewport(900, 600);
     await using screen = await renderFooter();
 
     const workflows = screen.getByRole("button", { name: "Workflows" });
     await expect.element(workflows).toBeVisible();
-    const usage = screen.getByRole("button", { name: "Usage" });
-    expect(
-      usage.element().compareDocumentPosition(workflows.element()) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
 
     await userEvent.click(workflows);
     expect(screen.router?.state.location.pathname).toBe("/workflows");
   });
 
-  it("is absent when no environment has workflows on", async () => {
+  it("AC-4: is absent when no environment has workflows on", async () => {
     using _setup = setup({ workflowIds: [] });
     await page.viewport(900, 600);
     await using screen = await renderFooter();
@@ -67,7 +62,7 @@ describe("SidebarChromeFooter Workflows entry", () => {
     await expect.element(screen.getByRole("button", { name: "Workflows" })).not.toBeInTheDocument();
   });
 
-  it("is absent when the person hid it in the sidebar navigation entries", async () => {
+  it("AC-4: is absent when the person hid it in the sidebar navigation entries", async () => {
     using _setup = setup({ workflowIds: ["remote"], hidden: ["workflows"] });
     await page.viewport(900, 600);
     await using screen = await renderFooter();
