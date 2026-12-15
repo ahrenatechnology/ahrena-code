@@ -292,6 +292,7 @@ export function buildThreadActionMenuItems(
           {
             id: "move-chat-group" as const,
             label: resolve(msg("Move to group")),
+            icon: "folder-plus",
             children: [
               ...state.chatGroups.map((group) => ({
                 id: `chat-group:${group.id}` as const,

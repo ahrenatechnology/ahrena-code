@@ -159,7 +159,7 @@ import {
   useAcknowledgeThreadWoke,
   useThreadActions,
 } from "../hooks/useThreadActions";
-import { runChatGroupAction } from "../hooks/useThreadActionMenu";
+import { canOpenThreadInNewTab, runChatGroupAction } from "../hooks/useThreadActionMenu";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
@@ -3078,6 +3078,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 },
                 snoozePresets,
                 chatGroups: chatGroupsEnabled ? chatGroups : null,
+                canOpenInNewTab: canOpenThreadInNewTab(threadRef, isPinned),
               }),
             ],
             position,
@@ -3105,6 +3106,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         switch (clicked.value) {
+          case "open-in-new-tab":
+            useWorkspaceTabsStore
+              .getState()
+              .requestNewTab(workspaceTabId({ kind: "server", threadRef }));
+            void navigateToThread(threadRef);
+            return;
           case "filter-by-project":
             if (threadProjectGroup) {
               setProjectScopeKeys(

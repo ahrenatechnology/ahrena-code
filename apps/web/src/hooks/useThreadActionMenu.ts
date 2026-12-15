@@ -94,7 +94,7 @@ const openThreadTabId = (threadRef: ScopedThreadRef) =>
   workspaceTabId({ kind: "server", threadRef });
 
 /** Pinned chats already have a strip tab, and an open or stored chat is focused rather than duplicated. */
-function canOpenThreadInNewTab(threadRef: ScopedThreadRef, pinned: boolean): boolean {
+export function canOpenThreadInNewTab(threadRef: ScopedThreadRef, pinned: boolean): boolean {
   if (!getClientSettings().centralWorkspaceTabsEnabled || pinned) return false;
   const { tabs, activeId } = useWorkspaceTabsStore.getState();
   const id = openThreadTabId(threadRef);
