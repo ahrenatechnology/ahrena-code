@@ -80,6 +80,30 @@ export function resolveDesktopUpdateButtonAction(
   return "none";
 }
 
+export interface DesktopUpdatePromptInput {
+  readonly state: DesktopUpdateState | null;
+  /** The version the user postponed with "Later". */
+  readonly dismissedVersion: string | null;
+  /** The version already offered in this session. */
+  readonly promptedVersion: string | null;
+  readonly isUpdateEverythingRunning: boolean;
+}
+
+/** The version to offer in a toast, or null while the sidebar icon is the only prompt. */
+export function resolveDesktopUpdatePromptVersion({
+  state,
+  dismissedVersion,
+  promptedVersion,
+  isUpdateEverythingRunning,
+}: DesktopUpdatePromptInput): string | null {
+  if (state === null || state.status !== "available" || isUpdateEverythingRunning) return null;
+  const version = state.availableVersion;
+  // A failed download or install is already shown on the sidebar icon; a toast would nag.
+  if (version === null || state.errorContext !== null) return null;
+  if (state.downloadedVersion === version || state.notAppliedVersion === version) return null;
+  return version === dismissedVersion || version === promptedVersion ? null : version;
+}
+
 export function shouldShowArm64IntelBuildWarning(state: DesktopUpdateState | null): boolean {
   return state?.hostArch === "arm64" && state.appArch === "x64";
 }

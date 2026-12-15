@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { errorTag } from "@t3tools/shared/observability";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -34,6 +35,7 @@ import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -65,7 +67,9 @@ import {
 const CHANNEL_CHANGE_RETRY_DELAY = Duration.seconds(1);
 const CHANNEL_CHANGE_RETRIES = 30;
 const AUTO_UPDATE_STARTUP_DELAY = "15 seconds";
-const AUTO_UPDATE_POLL_INTERVAL = "1 hour";
+const AUTO_UPDATE_POLL_INTERVAL = "15 minutes";
+// A window that regains focus checks only when the last check began longer ago than this.
+const AUTO_UPDATE_FOCUS_MIN_GAP_MS = Duration.toMillis(Duration.minutes(5));
 const AUTO_UPDATE_RETRY_DELAY = "2 minutes";
 const UPDATE_CHECK_WAIT = Duration.seconds(90);
 
@@ -130,7 +134,7 @@ export class DesktopUpdateChannelPersistenceError extends Schema.TaggedError<Des
 export class DesktopUpdatePollerError extends Schema.TaggedError<DesktopUpdatePollerError>()(
   "DesktopUpdatePollerError",
   {
-    poller: Schema.Literals(["startup", "poll", "resume"]),
+    poller: Schema.Literals(["startup", "poll", "resume", "focus"]),
     cause: Schema.Defect(),
   },
 ) {
@@ -394,6 +398,7 @@ export const make = Effect.gen(function* () {
   const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
   const desktopState = yield* DesktopState.DesktopState;
   const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
+  const electronApp = yield* ElectronApp.ElectronApp;
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -411,6 +416,7 @@ export const make = Effect.gen(function* () {
   const finishedUpdateActions = yield* PubSub.unbounded<UpdateAction>();
   const updaterConfiguredRef = yield* Ref.make(false);
   const lastCheckFailedRef = yield* Ref.make(false);
+  const lastCheckStartedAtRef = yield* Ref.make(Option.none<number>());
   const lastLoggedDownloadMilestoneRef = yield* Ref.make(-1);
   const notAppliedVersionRef = yield* Ref.make(Option.none<string>());
   const downloadedFileRef = yield* Ref.make(Option.none<string>());
@@ -632,6 +638,7 @@ export const make = Effect.gen(function* () {
     }
 
     const check = Effect.gen(function* () {
+      yield* Ref.set(lastCheckStartedAtRef, Option.some(yield* Clock.currentTimeMillis));
       // An offer stays on screen while re-checking, so finding it again changes nothing.
       if (!isOffered(state)) {
         yield* setState(reduceDesktopUpdateStateOnCheckStart(state, yield* currentIsoTimestamp));
@@ -1134,6 +1141,13 @@ export const make = Effect.gen(function* () {
     if (yield* Ref.get(lastCheckFailedRef)) yield* checkForUpdates(`${poller}-retry`);
   });
 
+  const isFocusCheckDue = Effect.gen(function* () {
+    const lastStartedAt = yield* Ref.get(lastCheckStartedAtRef);
+    // The window opens before the first check; the startup poller owns that one.
+    if (Option.isNone(lastStartedAt)) return false;
+    return (yield* Clock.currentTimeMillis) - lastStartedAt.value > AUTO_UPDATE_FOCUS_MIN_GAP_MS;
+  });
+
   const forkPoller = (
     poller: DesktopUpdatePollerError["poller"],
     schedule: (poll: Effect.Effect<void>) => Effect.Effect<unknown>,
@@ -1169,6 +1183,18 @@ export const make = Effect.gen(function* () {
       Queue.take(resumes).pipe(
         Effect.andThen(Effect.sleep(AUTO_UPDATE_STARTUP_DELAY)),
         Effect.andThen(poll),
+        Effect.forever,
+      ),
+    );
+    // A user who returns to the app between polls sees a release that appeared meanwhile.
+    const focuses = yield* Queue.sliding<void>(1);
+    yield* electronApp.on("browser-window-focus", () => {
+      Queue.offerUnsafe(focuses, undefined);
+    });
+    yield* forkPoller("focus", (poll) =>
+      Queue.take(focuses).pipe(
+        Effect.andThen(isFocusCheckDue),
+        Effect.flatMap((due) => (due ? poll : Effect.void)),
         Effect.forever,
       ),
     );

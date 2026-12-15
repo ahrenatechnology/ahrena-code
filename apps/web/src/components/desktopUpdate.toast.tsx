@@ -46,9 +46,11 @@ function ReleaseNotesLink({
   );
 }
 
+/** `restart` is the same confirm-and-install path the sidebar button runs. */
 export function showDesktopUpdateDownloadedToast(
   shell: DesktopUpdateShell,
   state: DesktopUpdateState,
+  restart: () => void,
 ): void {
   const releaseUrl = getDesktopUpdateReleaseUrl(getDesktopUpdateDownloadedVersion(state));
   toastManager.add({
@@ -56,9 +58,12 @@ export function showDesktopUpdateDownloadedToast(
     title: m(msg("Update downloaded")),
     description: (
       <>
-        <T>Restart the app from the update button to install it.</T>
+        <T>Restart the app to install it.</T>
         {releaseUrl ? <ReleaseNotesLink releaseUrl={releaseUrl} shell={shell} /> : null}
       </>
     ),
+    timeout: 0,
+    actionProps: { children: m(msg("Restart now")), onClick: restart },
+    data: { actionLayout: "stacked-end" },
   });
 }

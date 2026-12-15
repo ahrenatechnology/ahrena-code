@@ -146,7 +146,7 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
-  it.effect("checks shortly after startup, every hour, and after a wake", () => {
+  it.effect("checks shortly after startup, every 15 minutes, and after a wake", () => {
     const harness = makeHarness();
 
     return Effect.scoped(
@@ -157,7 +157,7 @@ describe("DesktopUpdates", () => {
         yield* TestClock.adjust("15 seconds");
         assert.equal(harness.checkCount(), 1);
 
-        yield* TestClock.adjust("59 minutes");
+        yield* TestClock.adjust("14 minutes");
         assert.equal(harness.checkCount(), 1);
 
         yield* TestClock.adjust("1 minute");
@@ -169,6 +169,46 @@ describe("DesktopUpdates", () => {
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
+
+  it.effect(
+    "checks when a window regains focus only if the last check is over 5 minutes old",
+    () => {
+      const harness = makeHarness();
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+
+          // The window opens at launch; the startup poller owns the first check.
+          harness.emit("browser-window-focus");
+          yield* flushCallbacks;
+          assert.equal(harness.checkCount(), 0);
+
+          yield* TestClock.adjust("15 seconds");
+          assert.equal(harness.checkCount(), 1);
+
+          harness.emit("browser-window-focus");
+          yield* flushCallbacks;
+          assert.equal(harness.checkCount(), 1);
+
+          yield* TestClock.adjust("5 minutes");
+          harness.emit("browser-window-focus");
+          yield* flushCallbacks;
+          assert.equal(harness.checkCount(), 1);
+
+          yield* TestClock.adjust("1 minute");
+          harness.emit("browser-window-focus");
+          yield* flushCallbacks;
+          assert.equal(harness.checkCount(), 2);
+
+          harness.emit("browser-window-focus");
+          yield* flushCallbacks;
+          assert.equal(harness.checkCount(), 2);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    },
+  );
 
   it.effect("keeps an offered update and retries once when a poll fails", () => {
     let online = true;
