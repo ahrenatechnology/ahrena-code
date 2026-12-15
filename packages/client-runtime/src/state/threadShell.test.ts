@@ -869,6 +869,34 @@ describe("v2 thread shell lists", () => {
       harness.registry.dispose();
     }
   });
+
+  it("shows a parent's running native subagent when the server omits its idle child shell", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const childId = ThreadId.make("native-child");
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [
+        {
+          ...v2ThreadShell,
+          pendingBackgroundTasks: [
+            {
+              kind: "subagent",
+              taskId: "native",
+              description: "Aglaia: camada estado",
+              childThreadId: childId,
+            },
+          ],
+        },
+      ],
+    });
+    const tree = threads.subagentTreeAtom({ environmentId, threadId: v2ThreadShell.id });
+    const dispose = registry.mount(tree);
+    expect(registry.get(tree).map((row) => [row.threadId, row.status])).toEqual([
+      [childId, "working"],
+    ]);
+    dispose();
+    registry.dispose();
+  });
 });
 
 describe("filterVisibleThreadListThreads", () => {

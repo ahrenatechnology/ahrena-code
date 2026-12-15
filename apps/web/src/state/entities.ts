@@ -1,4 +1,5 @@
 import type * as DateTime from "effect/DateTime";
+import type { SubagentTreeRow } from "@t3tools/client-runtime/state/subagentTree";
 import { msg } from "gt-react";
 import { delegatedChildIsWorking } from "@t3tools/client-runtime/state/models";
 import { useAtomValue } from "@effect/atom-react";
@@ -180,6 +181,11 @@ export function useQuietThreadShells(live = false): ReadonlyArray<EnvironmentThr
       ? environmentThreadShells.visibleThreadShellsAtom
       : environmentThreadShells.quietThreadShellsAtom,
   );
+}
+
+/** A parent's subagent children for its sidebar row. */
+export function useSubagentTree(ref: ScopedThreadRef): ReadonlyArray<SubagentTreeRow> {
+  return useAtomValue(environmentThreadShells.subagentTreeAtom(ref));
 }
 
 export function useChildThreadInputs(ref: ScopedThreadRef | null) {
