@@ -18875,7 +18875,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             });
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context =
-            "The runtime recorded a direct answer: this request is small and self-contained, and no specialist work was accepted. Answer it yourself in this chat with at most a few reads or one trivial edit. If it proves substantive, delegate it with delegate_task instead.";
+            "The runtime recorded a direct answer: no specialist work was accepted. Answer it yourself in this chat: a small self-contained request with at most a few reads or one trivial edit, or a read-only lookup however many reads it takes. If it proves substantive, or a lookup turns into sending, replying, writing or multi-step work, delegate it with delegate_task instead.";
         } else if (action === "consult" && command.proposal.taskId === null && !active) {
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context =

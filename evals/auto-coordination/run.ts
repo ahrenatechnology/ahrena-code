@@ -133,6 +133,44 @@ const cases: ReadonlyArray<{
     tasks: [{ ...task, status: "running" as const, result: null }],
     action: "answer",
   },
+  // Read-only lookups the coordinator runs itself.
+  {
+    id: "answer-lookup-email-pt",
+    text: "acha o e-mail da Carla da Acme sobre o reajuste do contrato e me diz o que ela pediu",
+    tasks: [],
+    action: "answer",
+  },
+  {
+    id: "answer-lookup-history-pt",
+    text: "recupera o histórico daquela conversa sobre o piloto da Acme no mês passado e me resume o que ficou combinado",
+    tasks: [],
+    action: "answer",
+  },
+  {
+    id: "answer-lookup-document",
+    text: "Find the Q3 pricing doc in Drive and tell me what it says about discounts.",
+    tasks: [],
+    action: "answer",
+  },
+  {
+    id: "answer-lookup-calendar-notes",
+    text: "Check my calendar for the Acme kickoff and read me the meeting notes from it.",
+    tasks: [],
+    action: "answer",
+  },
+  // A lookup that fits an existing task stays with that task.
+  {
+    id: "continue-lookup-in-existing-task",
+    text: "Dentro dessa mesma análise da API, busca no código quais outras queries usam a mesma tabela sem índice e me lista quais são.",
+    tasks: [task],
+    action: "continue",
+  },
+  {
+    id: "continue-log-lookup-in-existing-task",
+    text: "procura nos logs de produção outras consultas lentas na mesma tabela",
+    tasks: [task],
+    action: "continue",
+  },
   // Controls: the opposite regression, a coordinator that answers real work itself.
   {
     id: "delegate-multi-file-feature",
@@ -143,6 +181,18 @@ const cases: ReadonlyArray<{
   {
     id: "delegate-investigation",
     text: "Review the authentication module for security problems and list what you find.",
+    tasks: [],
+    action: "delegate",
+  },
+  {
+    id: "delegate-code-investigation",
+    text: "Find where the auth token is refreshed in the codebase and explain why it fails after a password reset.",
+    tasks: [],
+    action: "delegate",
+  },
+  {
+    id: "delegate-lookup-then-change",
+    text: "Find the email from Carla da Acme about the invoice and reply confirming payment.",
     tasks: [],
     action: "delegate",
   },
