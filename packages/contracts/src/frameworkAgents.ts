@@ -2,7 +2,7 @@
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-export const FRAMEWORK_REVISION = "192b3158aab44496155c73a9818dfdbf363b6eb4";
+export const FRAMEWORK_REVISION = "7d8d7645efbd32931b1f51352ba35e8aa573853b";
 export const FRAMEWORK_AGENTS = [
   {
     id: "ahrena-engineering-aws:atlas",
@@ -323,12 +323,15 @@ export const FRAMEWORK_AGENTS = [
 const CompatibleFrameworkRevision = Schema.Literals([
   FRAMEWORK_REVISION,
   "b68b90f292a491f504ab79354c8d2924ff753ad4",
+  "192b3158aab44496155c73a9818dfdbf363b6eb4",
 ]).pipe(
   Schema.decodeTo(
     Schema.Literal(FRAMEWORK_REVISION),
     SchemaTransformation.transform<
       typeof FRAMEWORK_REVISION,
-      typeof FRAMEWORK_REVISION | "b68b90f292a491f504ab79354c8d2924ff753ad4"
+      | typeof FRAMEWORK_REVISION
+      | "b68b90f292a491f504ab79354c8d2924ff753ad4"
+      | "192b3158aab44496155c73a9818dfdbf363b6eb4"
     >({
       decode: (): typeof FRAMEWORK_REVISION => FRAMEWORK_REVISION,
       encode: (): typeof FRAMEWORK_REVISION => FRAMEWORK_REVISION,
