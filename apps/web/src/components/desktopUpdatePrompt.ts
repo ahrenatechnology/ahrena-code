@@ -8,12 +8,16 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { desktopUpdateStateAtom } from "../state/desktopUpdate";
 import { resolveDesktopUpdatePromptVersion } from "./desktopUpdate.logic";
 import { downloadLocalUpdate } from "./sidebar/SidebarUpdatePill";
-import { getUpdateEverythingRun } from "./sidebar/updateEverythingRun";
+import {
+  getUpdateEverythingRun,
+  subscribeUpdateEverythingRun,
+} from "./sidebar/updateEverythingRun";
 import { toastManager } from "./ui/toast";
 
 const DISMISSED_VERSION_KEY = "t3code:desktop-update-prompt:dismissed-version";
 
 let promptedVersion: string | null = null;
+let activeToastId: string | null = null;
 
 function readDismissedVersion(): string | null {
   try {
@@ -40,6 +44,9 @@ function showPrompt(version: string): void {
     type: "info",
     title: m(msg`Ahrena Code ${{ version }} is available`),
     timeout: 0,
+    onClose: () => {
+      if (activeToastId === id) activeToastId = null;
+    },
     actionProps: {
       children: m(msg("Download and install")),
       onClick: () => {
@@ -59,6 +66,7 @@ function showPrompt(version: string): void {
       secondaryActionVariant: "ghost",
     },
   });
+  activeToastId = id;
 }
 
 function offerAvailableUpdate(): void {
@@ -74,7 +82,17 @@ function offerAvailableUpdate(): void {
 /** Offers a newly found desktop release in a toast. Inert without the desktop bridge. */
 export function startDesktopUpdatePrompt(): () => void {
   if (!window.desktopBridge) return () => {};
-  return appAtomRegistry.subscribe(desktopUpdateStateAtom, offerAvailableUpdate, {
+  const unsubscribeState = appAtomRegistry.subscribe(desktopUpdateStateAtom, offerAvailableUpdate, {
     immediate: true,
   });
+  // A run that starts while the prompt is open takes over the update flow.
+  const unsubscribeRun = subscribeUpdateEverythingRun(() => {
+    if (activeToastId === null || getUpdateEverythingRun() === null) return;
+    toastManager.close(activeToastId);
+    activeToastId = null;
+  });
+  return () => {
+    unsubscribeState();
+    unsubscribeRun();
+  };
 }

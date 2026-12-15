@@ -46,6 +46,10 @@ export function getUpdateEverythingRun(): UpdateEverythingRun | null {
   return appAtomRegistry.get(updateEverythingRunAtom);
 }
 
+export function subscribeUpdateEverythingRun(listener: () => void): () => void {
+  return appAtomRegistry.subscribe(updateEverythingRunAtom, listener);
+}
+
 export function setUpdateEverythingRun(
   update: (run: UpdateEverythingRun | null) => UpdateEverythingRun | null,
 ): void {
