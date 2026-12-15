@@ -10,10 +10,10 @@ import {
   CircleDashedIcon,
   CircleDotIcon,
   EllipsisIcon,
-  FolderIcon,
   PlusIcon,
   PinIcon,
   PinOffIcon,
+  XIcon,
 } from "lucide-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { persistClientSettingsUpdate, useClientSettings } from "../../hooks/useSettings";
@@ -31,7 +31,6 @@ import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuRadioGroup, MenuRadioItem }
 import { cn, randomUUID } from "../../lib/utils";
 
 const icons = {
-  all: FolderIcon,
   attention: CircleAlertIcon,
   working: CircleDotIcon,
   snoozed: AlarmClockIcon,
@@ -42,7 +41,6 @@ const icons = {
 function useChatStatusLabels() {
   const gt = useGT();
   return {
-    all: gt`All`,
     attention: gt`Needs you`,
     working: gt`Working`,
     snoozed: gt`Snoozed`,
@@ -60,21 +58,21 @@ export function ChatStatusTabs(props: {
 }) {
   const gt = useGT();
   const labels = useChatStatusLabels();
-  const keys = ["all", "attention", "working"] as const;
-  const moreKeys = ["snoozed", "settled", "idle", "problem"] as const;
-  const moreSelected = moreKeys.some((key) => key === props.value);
+  const keys = ["attention", "working", "idle"] as const;
+  const moreKeys = ["snoozed", "settled", "problem"] as const;
+  const moreSelected = moreKeys.find((key) => key === props.value);
   const loadedSettled = props.threads.filter(
     (thread) => thread.settledOverride === "settled",
   ).length;
-  const countFor = (key: ChatStatusFilter) =>
-    props.threads.filter((thread) => key === "all" || chatStatus(thread, props.now) === key)
-      .length +
-    (key === "all" || key === "settled" ? Math.max(0, props.settledCount - loadedSettled) : 0);
+  const countFor = (key: ChatStatus) =>
+    props.threads.filter((thread) => chatStatus(thread, props.now) === key).length +
+    (key === "settled" ? Math.max(0, props.settledCount - loadedSettled) : 0);
+  const rowSelected = keys.some((key) => key === props.value);
   return (
     <div className="@container mx-2 mb-2 pt-2">
       <div className="flex min-w-0 items-stretch gap-1 border-b border-sidebar-border">
         <div
-          role="tablist"
+          role="toolbar"
           aria-label={gt`Thread status`}
           className="flex min-w-0 flex-1 gap-1 overflow-x-auto @max-[15rem]:gap-0"
         >
@@ -82,10 +80,9 @@ export function ChatStatusTabs(props: {
             <button
               key={key}
               type="button"
-              role="tab"
-              aria-selected={props.value === key}
-              tabIndex={props.value === key || (moreSelected && index === 0) ? 0 : -1}
-              onClick={() => props.onChange(key)}
+              aria-pressed={props.value === key}
+              tabIndex={props.value === key || (!rowSelected && index === 0) ? 0 : -1}
+              onClick={() => props.onChange(props.value === key ? "all" : key)}
               onKeyDown={(event) => {
                 const next =
                   event.key === "ArrowRight"
@@ -99,15 +96,12 @@ export function ChatStatusTabs(props: {
                           : null;
                 if (next === null) return;
                 event.preventDefault();
-                props.onChange(keys[next]!);
-                const tabs =
-                  event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(
-                    '[role="tab"]',
-                  );
-                tabs?.[next]?.focus();
+                event.currentTarget.parentElement
+                  ?.querySelectorAll<HTMLButtonElement>("button")
+                  [next]?.focus();
               }}
               className={cn(
-                "flex shrink-0 grow items-center justify-center gap-1 border-b-2 border-transparent px-1 py-2 text-2xs text-muted-foreground @max-[15rem]:px-0.5 outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                "flex min-w-0 grow items-center justify-center gap-1 border-b-2 border-transparent px-1 py-2 text-2xs text-muted-foreground @max-[15rem]:px-0.5 outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                 props.value === key && "border-warning text-warning-foreground",
               )}
             >
@@ -131,7 +125,7 @@ export function ChatStatusTabs(props: {
               }
             >
               {gt`More`}
-              {moreSelected ? <span className="sr-only">{labels[props.value]}</span> : null}
+              {moreSelected ? <span className="sr-only">{labels[moreSelected]}</span> : null}
               <ChevronDownIcon aria-hidden className="@max-[15rem]:hidden" />
             </MenuTrigger>
             <MenuPopup align="end" width="content">
@@ -162,8 +156,16 @@ export function ChatStatusTabs(props: {
         </div>
       </div>
       {moreSelected ? (
-        <div className="pt-1 text-xs text-muted-foreground" role="status">
-          {labels[props.value]}
+        <div className="flex items-center gap-1 pt-1 text-xs text-muted-foreground" role="status">
+          {labels[moreSelected]}
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={gt`Clear status filter`}
+            onClick={() => props.onChange("all")}
+          >
+            <XIcon aria-hidden />
+          </Button>
         </div>
       ) : null}
     </div>

@@ -121,19 +121,21 @@ it.each([true, false])(
         expect(document.querySelectorAll('[data-testid="sidebar-row-card"]')).toHaveLength(1),
       );
       await expect.element(page.getByRole("button", { name: /^Infrastructure/ })).toBeVisible();
-      const tabs = page.getByRole("tablist", { name: "Thread status" }).element();
+      const tabs = page.getByRole("toolbar", { name: "Thread status" }).element();
       expect(tabs.scrollWidth).toBeLessThanOrEqual(tabs.clientWidth + 1);
-      await userEvent.click(page.getByRole("tab", { name: /^All/ }));
+      const attention = page.getByRole("button", { name: /^Attention/ });
+      await userEvent.click(attention);
       await userEvent.keyboard("{ArrowRight}");
-      await expect.element(page.getByRole("tab", { name: /^Attention/ })).toHaveFocus();
-      await userEvent.keyboard("{ArrowRight}");
-      await expect.element(page.getByRole("tab", { name: /^Working/ })).toHaveFocus();
-      await userEvent.keyboard("{Tab}");
-      await expect.element(page.getByRole("button", { name: "More status filters" })).toHaveFocus();
+      await expect.element(page.getByRole("button", { name: /^Working/ })).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
       await vi.waitFor(() =>
         expect(document.querySelectorAll('[data-testid="sidebar-row-card"]')).toHaveLength(0),
       );
-      await userEvent.click(page.getByRole("tab", { name: /^All/ }));
+      await userEvent.keyboard("{ArrowRight}");
+      await expect.element(page.getByRole("button", { name: /^Idle/ })).toHaveFocus();
+      await userEvent.keyboard("{Tab}");
+      await expect.element(page.getByRole("button", { name: "More status filters" })).toHaveFocus();
+      await userEvent.click(page.getByRole("button", { name: /^Working/ }));
       await vi.waitFor(() =>
         expect(document.querySelectorAll('[data-testid="sidebar-row-card"]')).toHaveLength(1),
       );
@@ -148,7 +150,7 @@ it.each([true, false])(
     );
     await userEvent.keyboard("{Escape}");
     const active = page.getByRole("button", { name: "Filters 2" });
-    if (groups) await userEvent.click(page.getByRole("tab", { name: /^Working/ }));
+    if (groups) await userEvent.click(page.getByRole("button", { name: /^Working/ }));
     await userEvent.click(active);
     await expect.element(page.getByRole("button", { name: "Type Coordinator" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Specialty AWS" })).toBeVisible();
@@ -157,9 +159,9 @@ it.each([true, false])(
     await expect.element(filters).toBeVisible();
     if (groups) {
       await expect
-        .element(page.getByRole("tab", { name: /^Working/ }))
-        .toHaveAttribute("aria-selected", "true");
-      await userEvent.click(page.getByRole("tab", { name: /^All/ }));
+        .element(page.getByRole("button", { name: /^Working/ }))
+        .toHaveAttribute("aria-pressed", "true");
+      await userEvent.click(page.getByRole("button", { name: /^Working/ }));
     }
     await userEvent.click(filters);
     await userEvent.click(page.getByRole("button", { name: "Agent Any" }));
