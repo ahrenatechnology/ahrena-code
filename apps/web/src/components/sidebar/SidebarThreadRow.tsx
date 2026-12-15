@@ -1050,6 +1050,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       props.search.onSelect();
     else onThreadClick(event, threadRef);
   };
+  // Middle-click opens the chat in a new workspace tab; the mousedown guard stops browser autoscroll.
+  const handleAuxClick = (event: ReactMouseEvent) => {
+    if (event.button !== 1 || props.search) return;
+    event.preventDefault();
+    onThreadClick(event, threadRef);
+  };
+  const handleMouseDown = (event: ReactMouseEvent) => {
+    if (event.button === 1) event.preventDefault();
+  };
   const handleAcknowledgeWokeClick = (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -1802,6 +1811,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 inFolder && "ps-9",
               )}
               onClick={handleClick}
+              onAuxClick={handleAuxClick}
+              onMouseDown={handleMouseDown}
               onPointerEnter={intentPrefetch.onPointerEnter}
               onPointerLeave={intentPrefetch.onPointerLeave}
               onPointerDown={intentPrefetch.onPointerDown}
@@ -2057,6 +2068,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             aria-busy={isRegeneratingTitle || undefined}
             className={rowSurfaceClassName}
             onClick={handleClick}
+            onAuxClick={handleAuxClick}
+            onMouseDown={handleMouseDown}
             onPointerEnter={intentPrefetch.onPointerEnter}
             onPointerLeave={intentPrefetch.onPointerLeave}
             onPointerDown={intentPrefetch.onPointerDown}

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildThreadActionMenuItems, type ThreadActionMenuState } from "./threadActionMenu.logic";
+import {
+  buildThreadActionMenuItems,
+  threadActionRequiresOperate,
+  type ThreadActionMenuState,
+} from "./threadActionMenu.logic";
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
@@ -27,6 +31,19 @@ const baseState: ThreadActionMenuState = {
 };
 
 describe("buildThreadActionMenuItems", () => {
+  it("#239/AC-4 offers Open in new tab only when asked, and it needs no operate scope", () => {
+    expect(
+      buildThreadActionMenuItems(baseState).some((item) => item.id === "open-in-new-tab"),
+    ).toBe(false);
+    const items = buildThreadActionMenuItems({
+      ...baseState,
+      canOperate: false,
+      canOpenInNewTab: true,
+    });
+    expect(items.find((item) => item.id === "open-in-new-tab")?.disabled).toBeFalsy();
+    expect(threadActionRequiresOperate("open-in-new-tab")).toBe(false);
+  });
+
   it.each([false, true])(
     "disables both lifecycle directions without permission (reversed: %s)",
     (reversed) => {

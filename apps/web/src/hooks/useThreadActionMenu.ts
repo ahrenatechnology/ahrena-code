@@ -56,8 +56,9 @@ import {
 import { buildPhysicalToLogicalProjectKeyMap } from "../sidebarProjectGrouping";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { useCopyToClipboard } from "./useCopyToClipboard";
+import { useWorkspaceTabsStore, workspaceTabId } from "../workspaceTabsStore";
 import { useNewThreadHandler } from "./useHandleNewThread";
-import { useClientSettings } from "./useSettings";
+import { getClientSettings, useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
 
 function failureToast(title: string, error: unknown) {
@@ -68,6 +69,17 @@ function failureToast(title: string, error: unknown) {
       description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
     }),
   );
+}
+
+const openThreadTabId = (threadRef: ScopedThreadRef) =>
+  workspaceTabId({ kind: "server", threadRef });
+
+/** Pinned chats already have a strip tab, and an open or stored chat is focused rather than duplicated. */
+function canOpenThreadInNewTab(threadRef: ScopedThreadRef, pinned: boolean): boolean {
+  if (!getClientSettings().centralWorkspaceTabsEnabled || pinned) return false;
+  const { tabs, activeId } = useWorkspaceTabsStore.getState();
+  const id = openThreadTabId(threadRef);
+  return activeId !== id && !tabs.some((tab) => tab.id === id);
 }
 
 export function useThreadActionMenu(input: {
@@ -169,6 +181,7 @@ export function useThreadActionMenu(input: {
       canContinueElsewhere:
         threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+      canOpenInNewTab: canOpenThreadInNewTab(threadRef, thread.pinnedAt != null),
     });
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();
@@ -244,6 +257,13 @@ export function useThreadActionMenu(input: {
           }
           return;
         }
+        case "open-in-new-tab":
+          useWorkspaceTabsStore.getState().requestNewTab(openThreadTabId(threadRef));
+          await router.navigate({
+            to: "/$environmentId/$threadId",
+            params: { environmentId: threadRef.environmentId, threadId: threadRef.threadId },
+          });
+          return;
         case "settle":
           await reportFailure(m(msg("Failed to settle thread")), () => settleThread(threadRef));
           return;

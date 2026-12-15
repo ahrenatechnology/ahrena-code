@@ -5,6 +5,7 @@ import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
@@ -164,4 +165,91 @@ it("#239/AC-1 opening another chat replaces the active plain chat tab", async ()
   await router.history.back();
   await expect.element(page.getByRole("tab", { name: /Thread replace-first/ })).toBeVisible();
   expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(1);
+});
+
+function stripTabTitles() {
+  return [...document.querySelectorAll<HTMLElement>('[data-workspace-tabs] [role="tab"]')].map(
+    (tab) => tab.textContent ?? "",
+  );
+}
+
+it("#239/AC-3 pinned chats lead the strip, activate without a stored tab and unpin from it", async () => {
+  const pinned = {
+    ...threadWithHistory("pin-p", 2),
+    pinned: { at: "2026-01-01T00:00:00.000Z", orderKey: "a0" },
+  };
+  const other = threadWithHistory("pin-o", 2);
+  using _environment = installFakeEnvironment([pinned, other], {
+    acceptCommands: true,
+    providers: [CODEX_PROVIDER],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    centralWorkspaceTabsEnabled: true,
+    confirmThreadUnpin: false,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  useWorkspaceTabsStore.setState({ tabs: [], closed: [], activeId: null });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${other.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByRole("tab", { name: /Thread pin-p/ })).toBeVisible();
+  expect(stripTabTitles()[0]).toContain("Thread pin-p");
+  expect(stripTabTitles()[1]).toContain("Thread pin-o");
+  // The sidebar's Pinned section is hidden while the strip shows the pins.
+  expect(
+    document.querySelector(
+      `[data-sidebar-row="${scopedThreadKey({ environmentId: ENVIRONMENT_ID, threadId: pinned.id })}"]`,
+    ),
+  ).toBeNull();
+  await userEvent.click(page.getByRole("tab", { name: /Thread pin-p/ }));
+  await expect
+    .element(page.getByRole("tab", { name: /Thread pin-p/ }))
+    .toHaveAttribute("aria-selected", "true");
+  expect(router.state.location.pathname).toContain(pinned.id);
+  expect(useWorkspaceTabsStore.getState().tabs.map((entry) => entry.title)).toEqual([
+    "Thread pin-o",
+  ]);
+  // A pinned tab has no close button, only an unpin button.
+  await expect
+    .element(page.getByRole("button", { name: /Close workspace tab: Thread pin-p/ }))
+    .not.toBeInTheDocument();
+  await userEvent.keyboard("{ArrowRight}");
+  await userEvent.click(page.getByRole("button", { name: /Unpin chat: Thread pin-p/ }));
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().some((command) => command.type.includes("unpin"))).toBe(true),
+  );
+});
+
+it("#239/AC-4 middle-click and New chat open a new tab", async () => {
+  const first = threadWithHistory("new-first", 2);
+  const second = threadWithHistory("new-second", 2);
+  using _environment = installFakeEnvironment([first, second], {
+    acceptCommands: true,
+    providers: [CODEX_PROVIDER],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    centralWorkspaceTabsEnabled: true,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  useWorkspaceTabsStore.setState({ tabs: [], closed: [], activeId: null });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${first.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByRole("tab", { name: /Thread new-first/ })).toBeVisible();
+  const row = document.querySelector(
+    `[data-sidebar-row="${scopedThreadKey({ environmentId: ENVIRONMENT_ID, threadId: second.id })}"]`,
+  );
+  expect(row).not.toBeNull();
+  row?.dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true }));
+  await expect.element(page.getByRole("tab", { name: /Thread new-second/ })).toBeVisible();
+  expect(stripTabTitles()).toHaveLength(2);
+  await userEvent.click(page.getByRole("button", { name: "New workspace tab" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "New chat", exact: true }));
+  await vi.waitFor(() => expect(stripTabTitles()).toHaveLength(3));
 });

@@ -93,6 +93,14 @@ describe("openRoute", () => {
     expect(store().activeId).toBe(tab("p").id);
   });
 
+  it("#239/AC-3 keeps an unpinned active chat in the strip as a regular tab", () => {
+    store().openRoute(tab("other"), none);
+    store().openRoute(tab("p"), new Set([tab("p").id]));
+    store().openRoute(tab("p"), none);
+    expect(ids()).toEqual(["other", "p"]);
+    expect(store().activeId).toBe(tab("p").id);
+  });
+
   it("drops a stored copy of a tab that became pinned", () => {
     store().openRoute(tab("a"), none);
     store().openRoute(tab("a"), new Set([tab("a").id]));

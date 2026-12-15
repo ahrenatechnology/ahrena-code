@@ -123,6 +123,7 @@ vi.mock("./useHandleNewThread", () => ({
   useNewThreadHandler: () => async () => recordEffect("draft"),
 }));
 vi.mock("./useSettings", () => ({
+  getClientSettings: () => ({ centralWorkspaceTabsEnabled: true }),
   useClientSettings: (select: (settings: unknown) => unknown) =>
     select({
       confirmThreadDelete: true,
@@ -154,6 +155,7 @@ vi.mock("./useThreadActions", () => ({
     ),
 }));
 
+import { useWorkspaceTabsStore, workspaceTabId } from "../workspaceTabsStore";
 import { useThreadActionMenu } from "./useThreadActionMenu";
 
 const target = {
@@ -188,5 +190,19 @@ describe("thread menu permissions", () => {
     choice.resolve(action);
     await state.completed.promise;
     expect(state.effects).toEqual([]);
+  });
+});
+
+describe("open in new tab", () => {
+  it("#239/AC-4 requests a tab for the thread, then navigates to it", async () => {
+    useWorkspaceTabsStore.setState({ tabs: [], closed: [], activeId: null, newTabRequest: null });
+    state.show.mockResolvedValue("open-in-new-tab");
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.show.mock.calls[0]?.[0].some((item) => item.id === "open-in-new-tab")).toBe(true);
+    expect(state.effects).toEqual(["project-settings"]);
+    expect(useWorkspaceTabsStore.getState().newTabRequest?.id).toBe(
+      workspaceTabId({ kind: "server", threadRef: target }),
+    );
   });
 });
