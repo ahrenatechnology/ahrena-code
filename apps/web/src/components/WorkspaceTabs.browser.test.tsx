@@ -62,6 +62,7 @@ it("switches and closes tabs without deleting drafts or starting tasks, includin
   // AppRoot owns the real router and sidebar.
   await using app = await render(<AppRoot router={router} />, { router: false });
   await expect.element(page.getByRole("tab", { name: /Thread workspace-first/ })).toBeVisible();
+  useWorkspaceTabsStore.getState().requestNewTab();
   await router.navigate({
     to: "/$environmentId/$threadId",
     params: { environmentId: ENVIRONMENT_ID, threadId: second.id },
@@ -126,4 +127,37 @@ it("switches and closes tabs without deleting drafts or starting tasks, includin
   expect(ownerPanel).toBeDefined();
   expect(ownerPanel?.maximized ?? false).toBe(false);
   expect(useWorkspaceTabsStore.getState().tabs).toEqual(savedTabs);
+});
+
+it("#239/AC-1 opening another chat replaces the active plain chat tab", async () => {
+  const first = threadWithHistory("replace-first", 2);
+  const second = threadWithHistory("replace-second", 2);
+  using _environment = installFakeEnvironment([first, second], {
+    acceptCommands: true,
+    providers: [CODEX_PROVIDER],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    centralWorkspaceTabsEnabled: true,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  useWorkspaceTabsStore.setState({ tabs: [], closed: [], activeId: null });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${first.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByRole("tab", { name: /Thread replace-first/ })).toBeVisible();
+  await router.navigate({
+    to: "/$environmentId/$threadId",
+    params: { environmentId: ENVIRONMENT_ID, threadId: second.id },
+  });
+  await expect.element(page.getByRole("tab", { name: /Thread replace-second/ })).toBeVisible();
+  await expect
+    .element(page.getByRole("tab", { name: /Thread replace-first/ }))
+    .not.toBeInTheDocument();
+  expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(1);
+  await router.history.back();
+  await expect.element(page.getByRole("tab", { name: /Thread replace-first/ })).toBeVisible();
+  expect(useWorkspaceTabsStore.getState().tabs).toHaveLength(1);
 });
