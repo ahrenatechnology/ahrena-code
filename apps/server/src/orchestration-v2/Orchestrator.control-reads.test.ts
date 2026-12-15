@@ -4443,6 +4443,7 @@ it.effect.each([
   "planner-manual",
   "planner-compatible",
   "planner-missing-worktree",
+  "planner-short-reply",
   "queued-intake",
   "delegate-next",
   "delegate-parallel",
@@ -4686,6 +4687,50 @@ it.effect.each([
           ?.action,
         "delegate",
       );
+      if (scenario === "planner-short-reply") {
+        const asked = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
+        yield* projections.apply({
+          id: EventId.make("runtime:asked"),
+          type: "subagent.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            ...asked,
+            status: "completed",
+            result: "Three gaps found.\nQuais destes itens vamos resolver?",
+            completedAt: now,
+            updatedAt: now,
+          },
+        });
+        yield* projections.apply({
+          id: EventId.make("runtime:asked-finish"),
+          type: "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...first, status: "completed", completedAt: now },
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("runtime:short-reply"),
+          threadId,
+          messageId: MessageId.make("runtime:short-reply"),
+          text: "todos",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "start_immediately" },
+        });
+        const replyRun = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
+          (item) => item.id !== first.id,
+        )!;
+        yield* prepare(replyRun.id);
+        assert.equal(proposals, 1);
+        const routed = (yield* projections.getRun(threadId, replyRun.id))!
+          .autoSpecialistInteraction;
+        assert.equal(routed?.runtimeDecision?.action, "continue");
+        assert.equal(routed?.taskId, asked.id);
+        return;
+      }
       if (
         [
           "planner-restart-missing",

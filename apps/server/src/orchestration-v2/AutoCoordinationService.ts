@@ -7,7 +7,7 @@ import {
   TextGenerationError,
 } from "@t3tools/contracts";
 import { autoInteractionAllowsCompletion } from "../ahrena/autoOutcome.ts";
-import { autoCoordinationPrompt } from "../ahrena/autoCoordination.ts";
+import { autoCoordinationPrompt, shortReplyToQuestionTask } from "../ahrena/autoCoordination.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -109,6 +109,7 @@ export const layer = Layer.effect(
               operation: "generateAutoCoordination",
               detail: "The project no longer exists.",
             });
+          const questionTaskId = shortReplyToQuestionTask(message, tasks);
           const proposal =
             accepted && autoInteractionAllowsCompletion(accepted, false)
               ? {
@@ -118,34 +119,42 @@ export const layer = Layer.effect(
                   handoff:
                     "Reconcile previously accepted work after restart; do not send the request twice.",
                 }
-              : yield* installation.execute(
-                  run.providerInstanceId,
-                  Effect.gen(function* () {
-                    const currentSettings = yield* settings.getSettings;
-                    const instance = yield* registry.getInstance(run.providerInstanceId);
-                    const generate = instance?.textGeneration.generateAutoCoordination;
-                    if (
-                      !instance?.enabled ||
-                      !generate ||
-                      !(yield* allows(
-                        currentSettings,
-                        records.thread.projectId,
-                        run.providerInstanceId,
-                      ))
-                    )
-                      return yield* new TextGenerationError({
-                        operation: "generateAutoCoordination",
-                        detail:
-                          "The selected provider cannot propose an Auto decision under the current project policy.",
+              : questionTaskId !== null
+                ? {
+                    action: "continue" as const,
+                    taskId: questionTaskId,
+                    agentSelection: null,
+                    handoff:
+                      "The user's short reply answers the question this task ended with; continue the task with it.",
+                  }
+                : yield* installation.execute(
+                    run.providerInstanceId,
+                    Effect.gen(function* () {
+                      const currentSettings = yield* settings.getSettings;
+                      const instance = yield* registry.getInstance(run.providerInstanceId);
+                      const generate = instance?.textGeneration.generateAutoCoordination;
+                      if (
+                        !instance?.enabled ||
+                        !generate ||
+                        !(yield* allows(
+                          currentSettings,
+                          records.thread.projectId,
+                          run.providerInstanceId,
+                        ))
+                      )
+                        return yield* new TextGenerationError({
+                          operation: "generateAutoCoordination",
+                          detail:
+                            "The selected provider cannot propose an Auto decision under the current project policy.",
+                        });
+                      return yield* generate({
+                        // Routing precedes workspace restoration and only needs the request/task data.
+                        cwd: project.value.workspaceRoot,
+                        modelSelection: run.modelSelection,
+                        prompt: autoCoordinationPrompt(message, tasks),
                       });
-                    return yield* generate({
-                      // Routing precedes workspace restoration and only needs the request/task data.
-                      cwd: project.value.workspaceRoot,
-                      modelSelection: run.modelSelection,
-                      prompt: autoCoordinationPrompt(message, tasks),
-                    });
-                  }),
-                );
+                    }),
+                  );
           const selected = tasks.find((task) => task.id === proposal.taskId);
           yield* threads.dispatch({
             type: "auto.request.resolve",
