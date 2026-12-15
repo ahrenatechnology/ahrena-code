@@ -155,7 +155,11 @@ export async function downloadLocalUpdate(
   try {
     const result = await bridge.downloadUpdate();
     if (result.completed && notifyDownloaded) {
-      showDesktopUpdateDownloadedToast(bridge, result.state);
+      showDesktopUpdateDownloadedToast(
+        bridge,
+        result.state,
+        () => void confirmAndInstallLocalUpdate(bridge, result.state),
+      );
     }
     const actionError = shouldToastDesktopUpdateActionResult(result)
       ? getDesktopUpdateActionError(result)
@@ -179,7 +183,11 @@ export async function installLocalUpdate(
   try {
     const result = await installDesktopUpdate(bridge, expectedVersion);
     if (!result.accepted) {
-      showDesktopUpdateDownloadedToast(bridge, result.state);
+      showDesktopUpdateDownloadedToast(
+        bridge,
+        result.state,
+        () => void confirmAndInstallLocalUpdate(bridge, result.state),
+      );
       return false;
     }
     const actionError = shouldToastDesktopUpdateActionResult(result)
@@ -195,6 +203,30 @@ export async function installLocalUpdate(
     );
     return false;
   }
+}
+
+/** Asks before restarting, since a restart interrupts running tasks; the pill and the toasts share it. */
+async function confirmAndInstallLocalUpdate(
+  bridge: DesktopBridge,
+  state: DesktopUpdateState,
+): Promise<boolean> {
+  let confirmed = false;
+  try {
+    confirmed = await ensureLocalApi().dialogs.confirm(
+      getDesktopUpdateInstallConfirmationMessage(state),
+      { initialFocus: "confirm" },
+    );
+  } catch (error) {
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: m(msg("Could not confirm update")),
+        description: thrownErrorMessage(error, m) ?? m(msg("Update confirmation failed.")),
+      }),
+    );
+    return false;
+  }
+  return confirmed && (await installLocalUpdate(bridge));
 }
 
 export function SidebarUpdatePill() {
@@ -326,28 +358,7 @@ function SidebarUpdateControl() {
     }
 
     if (action === "install") {
-      let confirmed = false;
-      try {
-        confirmed = await ensureLocalApi().dialogs.confirm(
-          getDesktopUpdateInstallConfirmationMessage(state),
-          { initialFocus: "confirm" },
-        );
-      } catch (error) {
-        setIsActionPending(false);
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt`Could not confirm update`,
-            description: thrownErrorMessage(error, m) ?? gt`Update confirmation failed.`,
-          }),
-        );
-        return;
-      }
-      if (!confirmed) {
-        setIsActionPending(false);
-        return;
-      }
-      void installLocalUpdate(bridge).finally(() => setIsActionPending(false));
+      void confirmAndInstallLocalUpdate(bridge, state).finally(() => setIsActionPending(false));
       return;
     }
 

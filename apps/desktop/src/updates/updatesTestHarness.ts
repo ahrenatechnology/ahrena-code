@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -124,6 +125,19 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       Effect.acquireRelease(
         Effect.sync(() => addListener(eventName, listener)),
         () => Effect.sync(() => removeListener(eventName, listener)),
+      ),
+  });
+
+  const layerApp = Layer.mock(ElectronApp.ElectronApp, {
+    on: (eventName, listener) =>
+      Effect.acquireRelease(
+        Effect.sync(() =>
+          addListener(eventName, listener as (...args: readonly unknown[]) => void),
+        ),
+        () =>
+          Effect.sync(() =>
+            removeListener(eventName, listener as (...args: readonly unknown[]) => void),
+          ),
       ),
   });
 
@@ -306,6 +320,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     Layer.provide(DesktopUpdatePolicy.layerTest(options.policy)),
     Layer.provideMerge(layerUpdater),
     Layer.provideMerge(layerPowerMonitor),
+    Layer.provideMerge(layerApp),
     Layer.provideMerge(layerWindow),
     Layer.provideMerge(layerBackend),
     Layer.provideMerge(layerSshEnvironment),

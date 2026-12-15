@@ -5,6 +5,7 @@ import {
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateActionError,
   installDesktopUpdate,
+  resolveDesktopUpdatePromptVersion,
   resolveDesktopUpdateButtonAction,
 } from "./desktopUpdate.logic";
 
@@ -88,5 +89,49 @@ describe("desktop update button state", () => {
       downloadedVersion: "1.1.0",
     };
     expect(resolveDesktopUpdateButtonAction(state)).toBe("download");
+  });
+});
+
+describe("desktop update prompt", () => {
+  const available: DesktopUpdateState = {
+    ...baseState,
+    status: "available",
+    availableVersion: "1.1.0",
+  };
+  const prompt = (
+    state: DesktopUpdateState | null,
+    overrides: Partial<Parameters<typeof resolveDesktopUpdatePromptVersion>[0]> = {},
+  ) =>
+    resolveDesktopUpdatePromptVersion({
+      state,
+      dismissedVersion: null,
+      promptedVersion: null,
+      isUpdateEverythingRunning: false,
+      ...overrides,
+    });
+
+  it("offers a version that is available and not yet downloaded", () => {
+    expect(prompt(available)).toBe("1.1.0");
+  });
+
+  it("stays quiet when there is nothing new to offer", () => {
+    expect(prompt(null)).toBeNull();
+    expect(prompt({ ...baseState, status: "up-to-date" })).toBeNull();
+    expect(prompt({ ...baseState, status: "downloading", availableVersion: "1.1.0" })).toBeNull();
+    expect(prompt({ ...available, status: "downloaded", downloadedVersion: "1.1.0" })).toBeNull();
+    expect(prompt({ ...available, errorContext: "download", canRetry: true })).toBeNull();
+    expect(prompt({ ...available, notAppliedVersion: "1.1.0" })).toBeNull();
+    expect(prompt(available, { isUpdateEverythingRunning: true })).toBeNull();
+  });
+
+  it("offers a version once per session", () => {
+    expect(prompt(available, { promptedVersion: "1.1.0" })).toBeNull();
+  });
+
+  it("silences the postponed version only", () => {
+    expect(prompt(available, { dismissedVersion: "1.1.0" })).toBeNull();
+    expect(prompt({ ...available, availableVersion: "1.2.0" }, { dismissedVersion: "1.1.0" })).toBe(
+      "1.2.0",
+    );
   });
 });
