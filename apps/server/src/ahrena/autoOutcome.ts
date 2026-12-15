@@ -23,14 +23,19 @@ export function autoInteractionAllowsCompletion(
   return allowCoordination && interaction.resolution === "coordination";
 }
 
-// A recorded direct answer is the one decision under which the coordinator's own tool actions
-// are the work, not a bypass of delegation.
+// The check runs after the turn, so it cannot prevent a tool call; it can only mislabel a turn
+// whose request is being handled. A turn whose request was answered directly, or handed to a
+// specialist task the runtime accepted (delegate or continue), is not failed for the
+// coordinator's own tool use. Consult and blocked decisions keep the stricter rule.
 export function autoInteractionPermitsCoordinatorWork(
   interaction: OrchestrationV2Run["autoSpecialistInteraction"],
   requestId: string,
 ): boolean {
   const decision = interaction?.runtimeDecision;
-  return decision?.action === "answer" && decision.requestId === requestId;
+  if (decision === undefined || decision.requestId !== requestId) return false;
+  return (
+    decision.action === "answer" || decision.action === "delegate" || decision.action === "continue"
+  );
 }
 
 export const AUTO_COORDINATION_ACTION_TYPES = [
