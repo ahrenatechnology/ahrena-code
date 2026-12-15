@@ -107,15 +107,20 @@ describe("framework runtime binding", () => {
     const revision = "2cd767a91e23f6384ee072d19eed7ee246b77fcc";
     expect(decode({ ...ATHENA_FRAMEWORK_AGENT, revision })).toEqual(ATHENA_FRAMEWORK_AGENT);
     for (const id of [DEFAULT_FRAMEWORK_AGENT.id, ...FRAMEWORK_AGENTS.map((agent) => agent.id)]) {
-      const migrated = decode({ id, revision: "b68b90f292a491f504ab79354c8d2924ff753ad4" });
-      expect(encodeSelection(migrated)).toEqual({
-        id,
-        revision: FRAMEWORK_REVISION,
-      });
-      expect(migrated).toEqual({
-        id,
-        revision: FRAMEWORK_REVISION,
-      });
+      for (const pinned of [
+        "b68b90f292a491f504ab79354c8d2924ff753ad4",
+        "192b3158aab44496155c73a9818dfdbf363b6eb4",
+      ]) {
+        const migrated = decode({ id, revision: pinned });
+        expect(encodeSelection(migrated)).toEqual({
+          id,
+          revision: FRAMEWORK_REVISION,
+        });
+        expect(migrated).toEqual({
+          id,
+          revision: FRAMEWORK_REVISION,
+        });
+      }
     }
     expect(decode({ id: "ahrena-engineering-delivery:hermes", revision })).toEqual(
       ATHENA_FRAMEWORK_AGENT,
