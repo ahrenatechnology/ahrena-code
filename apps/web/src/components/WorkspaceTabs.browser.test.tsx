@@ -62,6 +62,15 @@ it("switches and closes tabs without deleting drafts or starting tasks, includin
   // AppRoot owns the real router and sidebar.
   await using app = await render(<AppRoot router={router} />, { router: false });
   await expect.element(page.getByRole("tab", { name: /Thread workspace-first/ })).toBeVisible();
+  // A chat tab opens the same thread menu as the sidebar thread card.
+  await userEvent.click(page.getByRole("tab", { name: /Thread workspace-first/ }), {
+    button: "right",
+  });
+  await expect.element(page.getByRole("menuitem", { name: "Archive thread" })).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect
+    .element(page.getByRole("menuitem", { name: "Archive thread" }))
+    .not.toBeInTheDocument();
   await router.navigate({
     to: "/$environmentId/$threadId",
     params: { environmentId: ENVIRONMENT_ID, threadId: second.id },
