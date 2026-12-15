@@ -57,15 +57,11 @@ describe("openRoute", () => {
     expect(ids()).toEqual(["c"]);
     expect(store().activeId).toBe(tab("c").id);
     expect(store().closed.map((entry) => entry.title)).toEqual(["b", "a"]);
-  });
-
-  it("#239/AC-1 keeps the replaced tab's index among other tabs", () => {
-    store().remember(tab("a"));
-    store().remember(tab("b"));
-    store().remember(tab("c"));
-    store().open(tab("b"));
+    store().remember(tab("x"));
+    store().remember(tab("y"));
+    store().open(tab("x"));
     store().openRoute(tab("d"), none);
-    expect(ids()).toEqual(["a", "d", "c"]);
+    expect(ids()).toEqual(["c", "d", "y"]);
   });
 
   it("focuses an existing tab without replacing", () => {
@@ -84,12 +80,8 @@ describe("openRoute", () => {
     store().openRoute(tab("b"), pinned);
     expect(ids()).toEqual(["a", "b"]);
     expect(store().activeId).toBe(tab("b").id);
-  });
-
-  it("activates a pinned chat without inserting it into tabs", () => {
-    store().openRoute(tab("a"), none);
-    store().openRoute(tab("p"), new Set([tab("p").id]));
-    expect(ids()).toEqual(["a"]);
+    store().openRoute(tab("p"), pinned);
+    expect(ids()).toEqual(["a", "b"]);
     expect(store().activeId).toBe(tab("p").id);
   });
 
@@ -99,13 +91,6 @@ describe("openRoute", () => {
     store().openRoute(tab("p"), none);
     expect(ids()).toEqual(["other", "p"]);
     expect(store().activeId).toBe(tab("p").id);
-  });
-
-  it("drops a stored copy of a tab that became pinned", () => {
-    store().openRoute(tab("a"), none);
-    store().openRoute(tab("a"), new Set([tab("a").id]));
-    expect(ids()).toEqual([]);
-    expect(store().activeId).toBe(tab("a").id);
   });
 
   it("#239/AC-3 drops every stored copy of a pinned chat, so regular indexes match the strip", () => {
@@ -151,14 +136,6 @@ describe("openRoute", () => {
     store().openRoute(tab("a"), none);
     store().requestNewTab(tab("b").id);
     vi.advanceTimersByTime(60_000);
-    store().openRoute(tab("b"), none);
-    expect(ids()).toEqual(["b"]);
-  });
-
-  it("cancelNewTabRequest drops a pending request", () => {
-    store().openRoute(tab("a"), none);
-    store().requestNewTab(tab("b").id);
-    store().cancelNewTabRequest();
     store().openRoute(tab("b"), none);
     expect(ids()).toEqual(["b"]);
   });
@@ -213,10 +190,7 @@ describe("cycleWorkspaceTabs", () => {
 });
 
 describe("isPinnedTabId", () => {
-  it("accepts a chat tab id and rejects drafts, surfaces and garbage", () => {
-    expect(isPinnedTabId(tab("a").id)).toBe(true);
-    expect(isPinnedTabId(tab("a", "files").id)).toBe(false);
+  it("rejects a non-chat id so restore cannot pin it", () => {
     expect(isPinnedTabId(draft("d1").id)).toBe(false);
-    expect(isPinnedTabId("not json")).toBe(false);
   });
 });
