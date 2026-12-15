@@ -11,7 +11,9 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import {
+  delegatedTaskRuns,
   isRestartNoteContinuation,
+  originalTaskRuns,
   pendingRestartCancelledBackgroundWork,
   pendingStoppedDelegatedTasks,
   restartContinuationNote,
@@ -187,4 +189,27 @@ it("tells the next completed turn about delegated tasks its Stop interrupted, on
   );
   // Rolling back the stopped turn itself must not inject a stale note.
   assert.deepEqual(pending([{ ...spawning, status: "rolled_back" }]), []);
+});
+
+it("splits a child's runs between the original task and each follow-up task with its wakes", () => {
+  const followupId = NodeId.make("task:followup");
+  const original = run(1, claudeThread);
+  const followup = run(2, claudeThread, { delegatedTaskId: followupId, status: "queued" });
+  const followupWake = run(3, claudeThread, { status: "queued" });
+  const originalWake = run(4, claudeThread);
+  const projection = {
+    runs: [original, followup, followupWake, originalWake],
+    messages: [
+      { runId: followupWake.id, delegatedCompletion: { parentRunId: followup.id } },
+      { runId: originalWake.id, delegatedCompletion: { parentRunId: original.id } },
+    ] as never,
+  };
+  assert.deepEqual(
+    originalTaskRuns(projection).map((item) => item.id),
+    [original.id, originalWake.id],
+  );
+  assert.deepEqual(
+    delegatedTaskRuns(projection, followupId).map((item) => item.id),
+    [followup.id, followupWake.id],
+  );
 });

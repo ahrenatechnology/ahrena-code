@@ -178,6 +178,7 @@ import {
   delegatedTaskAwaitsWork,
   delegatedTaskResultRun,
   delegatedTaskRuns,
+  originalTaskRuns,
   isRestartContinuationSource,
   latestRestartContinuation,
   runOutcome,
@@ -11668,7 +11669,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         task.childThreadId === child.id &&
         task.id === (child.forkedFrom?.type === "node" ? child.forkedFrom.nodeId : undefined),
     );
-    if (original === undefined || original.result === null) return;
+    // Auto's follow-up gets its own task even while the original still runs.
+    if (
+      original === undefined ||
+      (original.result === null && !isServerMessageFromAnotherThread(command))
+    )
+      return;
     const openFollowup = parent.subagents.find(
       (task) =>
         task.id === latestFollowupId &&
@@ -17273,6 +17279,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       taskIds: ReadonlyArray<NodeId>,
       options?: Parameters<typeof delegatedTaskProgress>[1],
     ) {
+      // The original task's progress ignores the runs of its follow-up tasks.
+      const progressOf = (read: Omit<DelegatedChildControls, "runsFloor">) => ({
+        progress: delegatedTaskProgress(read, options),
+        originalProgress: delegatedTaskProgress({ ...read, runs: originalTaskRuns(read) }, options),
+      });
       // Progress tells a held wake from a held message the user wrote by the run's message.
       const withHeldMessages = Effect.fn("Orchestrator.readHeldRunMessages")(function* <
         A extends Omit<DelegatedChildControls, "runsFloor">,
@@ -17293,16 +17304,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           windowSize: DELEGATED_CHILD_RUN_WINDOW,
         }),
       );
-      const progress = delegatedTaskProgress(controls, options);
+      const read = progressOf(controls);
       // The latest result may have ended before the runs read above; then read them all.
+      const floor = controls.runsFloor;
+      const forkedFrom = controls.thread.forkedFrom;
+      const originalOpen = forkedFrom?.type === "node" && taskIds.includes(forkedFrom.nodeId);
       if (
-        controls.runsFloor !== undefined &&
-        (progress.resultRun === undefined || !ranSince(progress.resultRun, controls.runsFloor))
+        floor !== undefined &&
+        (originalOpen ? [read.progress, read.originalProgress] : [read.progress]).some(
+          ({ resultRun }) => resultRun === undefined || !ranSince(resultRun, floor),
+        )
       ) {
         const all = yield* withHeldMessages(yield* readAllDelegatedChildControls(childThreadId));
-        return { controls: all, progress: delegatedTaskProgress(all, options) };
+        return { controls: all, ...progressOf(all) };
       }
-      return { controls, progress };
+      return { controls, ...read };
     },
   );
 
@@ -17677,7 +17693,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         task.childThreadId === childThreadId &&
         !(task.result !== null && resultSent),
     );
-    const { controls: childControls, progress } = yield* readDelegatedChildControls(
+    const {
+      controls: childControls,
+      progress,
+      originalProgress,
+    } = yield* readDelegatedChildControls(
       childThreadId,
       openTasks.map((task) => task.id),
       {
@@ -17686,19 +17706,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       },
     );
-    const cancelAwaitsWork = progress.state === "working" && !progress.onlyAwaitsUserRun;
+    const awaitsWork = (read: typeof progress) =>
+      read.state === "working" && !read.onlyAwaitsUserRun;
+    const cancelAwaitsWork = awaitsWork(progress);
     for (const task of openTasks) {
       // A cancelled task does not wait for the work its cancel is stopping.
       const cancelled = task.cancelledRunId !== undefined;
       if (
         task.id === forkedFrom.nodeId &&
-        (cancelled ? cancelAwaitsWork : progress.state !== "result_available")
+        (cancelled ? awaitsWork(originalProgress) : originalProgress.state !== "result_available")
       )
         continue;
+      const { resultRun } = task.id === forkedFrom.nodeId ? originalProgress : progress;
       yield* finalizeAppOwnedSubagentTask(childControls, {
         ...options,
         task,
-        ...(progress.resultRun === undefined ? {} : { resultRun: progress.resultRun }),
+        ...(resultRun === undefined ? {} : { resultRun }),
       });
     }
 
