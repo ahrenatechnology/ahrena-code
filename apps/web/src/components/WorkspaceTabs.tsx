@@ -24,7 +24,12 @@ import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 
 import { useClientSettings, getClientSettings } from "~/hooks/useSettings";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
-import { readThreadShells, useQuietThreadShell } from "~/state/entities";
+import {
+  readPinnedWorkspaceTabs,
+  useAllEnvironmentShellsBootstrapped,
+  usePinnedWorkspaceTabs,
+  useQuietThreadShell,
+} from "~/state/entities";
 import { useEnvironmentPresentation } from "~/state/presentation";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -40,12 +45,10 @@ import {
 import {
   useWorkspaceTabsStore,
   cycleWorkspaceTabs,
-  pinnedWorkspaceTabs,
   workspaceTabId,
   workspaceTargetKey,
   type WorkspaceTab,
 } from "~/workspaceTabsStore";
-import { usePinnedWorkspaceTabs } from "~/hooks/usePinnedWorkspaceTabs";
 import { useTheme } from "~/hooks/useTheme";
 import { PierreEntryIcon } from "./chat/PierreEntryIcon";
 import { Button } from "./ui/button";
@@ -54,13 +57,9 @@ import { addBrowserSurface } from "./preview/addBrowserSurface";
 import { toastManager } from "./ui/toast";
 import { flushWorkspaceTimelinePositions } from "./chat/timelineScrollAnchoring";
 
-function readPinnedTabs() {
-  return pinnedWorkspaceTabs(readThreadShells());
-}
-
 function activateTab(tab: WorkspaceTab) {
   const store = useWorkspaceTabsStore.getState();
-  if (readPinnedTabs().some((pinned) => pinned.id === tab.id)) store.activate(tab.id);
+  if (readPinnedWorkspaceTabs().some((pinned) => pinned.id === tab.id)) store.activate(tab.id);
   else store.open(tab);
 }
 
@@ -81,6 +80,7 @@ export function WorkspaceTabs({
   const pinnedKey = usePinnedWorkspaceTabs(enabled)
     .map((pinned) => pinned.id)
     .join("\n");
+  const shellsKnown = useAllEnvironmentShellsBootstrapped();
   const navigate = useNavigate();
   const surfaceSearch = useSearch({ strict: false, select: (search) => search.workspaceSurface });
   const routeKey = target ? workspaceTargetKey(target) : null;
@@ -137,16 +137,22 @@ export function WorkspaceTabs({
       selectedSurface: string | undefined,
       isBackground: boolean,
       pinned: string,
+      shellsLoaded: boolean,
     ) => {
       if (!routeEnabled || isBackground) return;
       if (!restored.current) {
-        restored.current = true;
-        if (!target) {
+        if (target) restored.current = true;
+        else {
           const saved = useWorkspaceTabsStore.getState();
-          const tab = [...saved.tabs, ...readPinnedTabs()].find(
+          const tab = [...saved.tabs, ...readPinnedWorkspaceTabs()].find(
             (entry) => entry.id === saved.activeId,
           );
-          if (tab) void focus(tab);
+          // A saved pinned tab can only be found once shells load; retry until they have.
+          if (tab || saved.activeId === null || shellsLoaded) {
+            restored.current = true;
+            if (tab) void focus(tab);
+            else if (saved.activeId !== null) useWorkspaceTabsStore.setState({ activeId: null });
+          }
         }
       }
       if (!target) return;
@@ -170,6 +176,7 @@ export function WorkspaceTabs({
           panelStore.activateSurface(target.threadRef, surface.id);
           panelStore.show(target.threadRef);
           panelStore.setMaximized(target.threadRef, true);
+          state.cancelNewTabRequest();
           return;
         }
         if (panel.maximized) panelStore.close(target.threadRef);
@@ -183,8 +190,8 @@ export function WorkspaceTabs({
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronizes saved workspace selection with URL navigation including Back/Forward
   useEffect(() => {
-    syncRoute(enabled, routeKey, surfaceSearch, background, pinnedKey);
-  }, [enabled, routeKey, surfaceSearch, background, pinnedKey]);
+    syncRoute(enabled, routeKey, surfaceSearch, background, pinnedKey, shellsKnown);
+  }, [enabled, routeKey, surfaceSearch, background, pinnedKey, shellsKnown]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- updates the saved display title after the thread shell loads
   useEffect(() => {
@@ -270,7 +277,7 @@ export function WorkspaceTabs({
       if (tab) void close(tab);
       return;
     }
-    const pinned = readPinnedTabs();
+    const pinned = readPinnedWorkspaceTabs();
     const order = [...pinned, ...state.tabs.filter((tab) => !pinned.some((p) => p.id === tab.id))];
     const next = cycleWorkspaceTabs(order, state.activeId, action === "next" ? 1 : -1);
     if (next) void focus(next);

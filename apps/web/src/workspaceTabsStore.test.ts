@@ -1,12 +1,13 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { DraftId } from "./composerDraftStore";
 import { __setClientSettingsForTests } from "./hooks/useSettings";
 import {
   cycleWorkspaceTabs,
+  isPinnedTabId,
   pinnedWorkspaceTabs,
   useWorkspaceTabsStore,
   workspaceTabId,
@@ -40,8 +41,12 @@ beforeEach(() => {
     tabs: [],
     closed: [],
     activeId: null,
-    newTabRequested: false,
+    newTabRequest: null,
   });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("openRoute", () => {
@@ -101,13 +106,45 @@ describe("openRoute", () => {
     expect(ids()).toEqual(["a", "b"]);
   });
 
-  it("#239/AC-4 appends once after requestNewTab, then replaces again", () => {
+  it("#239/AC-4 appends once for the requested tab, then replaces again", () => {
     store().openRoute(tab("a"), none);
-    store().requestNewTab();
+    store().requestNewTab(tab("b").id);
     store().openRoute(tab("b"), none);
     expect(ids()).toEqual(["a", "b"]);
     store().openRoute(tab("c"), none);
     expect(ids()).toEqual(["a", "c"]);
+  });
+
+  it("ignores a request made for another tab and clears it", () => {
+    store().openRoute(tab("a"), none);
+    store().requestNewTab(tab("x").id);
+    store().openRoute(tab("b"), none);
+    expect(ids()).toEqual(["b"]);
+    store().openRoute(tab("x"), none);
+    expect(ids()).toEqual(["x"]);
+  });
+
+  it("does not record a request for a tab that already exists", () => {
+    store().openRoute(tab("a"), none);
+    store().requestNewTab(tab("a").id);
+    expect(store().newTabRequest).toBeNull();
+  });
+
+  it("lets a stale request expire", () => {
+    vi.useFakeTimers();
+    store().openRoute(tab("a"), none);
+    store().requestNewTab(tab("b").id);
+    vi.advanceTimersByTime(60_000);
+    store().openRoute(tab("b"), none);
+    expect(ids()).toEqual(["b"]);
+  });
+
+  it("cancelNewTabRequest drops a pending request", () => {
+    store().openRoute(tab("a"), none);
+    store().requestNewTab(tab("b").id);
+    store().cancelNewTabRequest();
+    store().openRoute(tab("b"), none);
+    expect(ids()).toEqual(["b"]);
   });
 
   it("replaces a plain draft tab", () => {
@@ -156,5 +193,14 @@ describe("cycleWorkspaceTabs", () => {
     expect(cycleWorkspaceTabs(order, tab("b").id, 1)?.title).toBe("p");
     expect(cycleWorkspaceTabs(order, tab("p").id, -1)?.title).toBe("b");
     expect(cycleWorkspaceTabs([], null, 1)).toBeNull();
+  });
+});
+
+describe("isPinnedTabId", () => {
+  it("accepts a chat tab id and rejects drafts, surfaces and garbage", () => {
+    expect(isPinnedTabId(tab("a").id)).toBe(true);
+    expect(isPinnedTabId(tab("a", "files").id)).toBe(false);
+    expect(isPinnedTabId(draft("d1").id)).toBe(false);
+    expect(isPinnedTabId("not json")).toBe(false);
   });
 });

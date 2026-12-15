@@ -22,6 +22,9 @@ export function workspaceTabId(target: ThreadRouteTarget, surfaceId?: string): s
   return JSON.stringify([workspaceTargetKey(target), surfaceId ?? null]);
 }
 
+/** A request that no route open consumes within this window is stale. */
+const NEW_TAB_REQUEST_TTL_MS = 5000;
+
 const enabled = () => getClientSettings().centralWorkspaceTabsEnabled;
 
 interface WorkspaceTabsState {
@@ -34,9 +37,10 @@ interface WorkspaceTabsState {
   reopen: () => WorkspaceTab | null;
   move: (id: string, index: number) => void;
   promote: (draftKey: string, target: ThreadRouteTarget) => void;
-  newTabRequested: boolean;
+  newTabRequest: { id: string; at: number } | null;
   activate: (id: string) => void;
-  requestNewTab: () => void;
+  requestNewTab: (id: string) => void;
+  cancelNewTabRequest: () => void;
   openRoute: (tab: WorkspaceTab, pinnedIds: ReadonlySet<string>) => void;
 }
 
@@ -70,6 +74,22 @@ export function cycleWorkspaceTabs(
   return order[(index + step + order.length) % order.length] ?? null;
 }
 
+/** A plain chat tab id, the only shape a pinned tab can have. */
+export function isPinnedTabId(id: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(id);
+    return (
+      Array.isArray(parsed) &&
+      parsed.length === 2 &&
+      typeof parsed[0] === "string" &&
+      !parsed[0].startsWith("draft:") &&
+      parsed[1] === null
+    );
+  } catch {
+    return false;
+  }
+}
+
 function validTab(value: unknown): value is WorkspaceTab {
   if (typeof value !== "object" || value === null) return false;
   const tab = value as Partial<WorkspaceTab>;
@@ -93,18 +113,29 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
       tabs: [],
       closed: [],
       activeId: null,
-      newTabRequested: false,
+      newTabRequest: null,
       activate: (id) => {
         if (!enabled()) return;
         if (get().activeId !== id) set({ activeId: id });
       },
-      requestNewTab: () => {
-        if (enabled()) set({ newTabRequested: true });
+      requestNewTab: (id) => {
+        if (!enabled()) return;
+        const state = get();
+        if (state.activeId === id || state.tabs.some((entry) => entry.id === id)) return;
+        set({ newTabRequest: { id, at: Date.now() } });
+      },
+      cancelNewTabRequest: () => {
+        if (get().newTabRequest) set({ newTabRequest: null });
       },
       openRoute: (tab, pinnedIds) => {
         if (!enabled()) return;
         const state = get();
-        if (state.newTabRequested) set({ newTabRequested: false });
+        const request = state.newTabRequest;
+        const requested =
+          request !== null &&
+          request.id === tab.id &&
+          Date.now() - request.at < NEW_TAB_REQUEST_TTL_MS;
+        if (request) set({ newTabRequest: null });
         if (pinnedIds.has(tab.id)) {
           if (state.tabs.some((entry) => entry.id === tab.id))
             set({ tabs: state.tabs.filter((entry) => entry.id !== tab.id) });
@@ -114,7 +145,7 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
         const index = state.tabs.findIndex((entry) => entry.id === state.activeId);
         const active = state.tabs[index];
         const replaceable =
-          !state.newTabRequested &&
+          !requested &&
           active !== undefined &&
           active.surfaceId === undefined &&
           !pinnedIds.has(active.id) &&
@@ -217,7 +248,11 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
           ...current,
           tabs,
           closed: Array.isArray(data.closed) ? data.closed.filter(validTab).slice(0, 20) : [],
-          activeId: typeof data.activeId === "string" ? data.activeId : null,
+          activeId:
+            typeof data.activeId === "string" &&
+            (tabs.some((tab) => tab.id === data.activeId) || isPinnedTabId(data.activeId))
+              ? data.activeId
+              : null,
         };
       },
     },

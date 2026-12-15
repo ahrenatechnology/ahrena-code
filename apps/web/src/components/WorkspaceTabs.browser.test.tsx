@@ -36,7 +36,7 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   trackRpcRequestSent: () => {},
 }));
 
-import { useWorkspaceTabsStore } from "~/workspaceTabsStore";
+import { useWorkspaceTabsStore, workspaceTabId } from "~/workspaceTabsStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { useComposerDraftStore } from "~/composerDraftStore";
 
@@ -54,6 +54,10 @@ it("switches and closes tabs without deleting drafts or starting tasks, includin
   });
   useWorkspaceTabsStore.setState({ tabs: [], closed: [], activeId: null });
   const firstRef = { environmentId: ENVIRONMENT_ID, threadId: first.id };
+  const secondTarget = {
+    kind: "server",
+    threadRef: { environmentId: ENVIRONMENT_ID, threadId: second.id },
+  } as const;
   useComposerDraftStore.getState().setPrompt(firstRef, "Preserve this unsent draft");
   const router = getRouter(
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${first.id}`] }),
@@ -62,7 +66,7 @@ it("switches and closes tabs without deleting drafts or starting tasks, includin
   // AppRoot owns the real router and sidebar.
   await using app = await render(<AppRoot router={router} />, { router: false });
   await expect.element(page.getByRole("tab", { name: /Thread workspace-first/ })).toBeVisible();
-  useWorkspaceTabsStore.getState().requestNewTab();
+  useWorkspaceTabsStore.getState().requestNewTab(workspaceTabId(secondTarget));
   await router.navigate({
     to: "/$environmentId/$threadId",
     params: { environmentId: ENVIRONMENT_ID, threadId: second.id },

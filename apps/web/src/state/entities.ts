@@ -32,6 +32,7 @@ import type {
 } from "@t3tools/contracts";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { Atom } from "effect/reactivity";
+import { pinnedWorkspaceTabs, type WorkspaceTab } from "../workspaceTabsStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentProjects } from "./projects";
 import { environmentPresentations } from "./presentation";
@@ -417,6 +418,33 @@ export function readEnvironmentThreadRefs(
   environmentId: EnvironmentId,
 ): ReadonlyArray<ScopedThreadRef> {
   return appAtomRegistry.get(environmentThreadShells.environmentThreadRefsAtom(environmentId));
+}
+
+const EMPTY_PINNED_TABS_ATOM = Atom.make<ReadonlyArray<WorkspaceTab>>(Object.freeze([])).pipe(
+  Atom.withLabel("web-pinned-workspace-tabs:empty"),
+);
+
+/** Every server-pinned chat, whatever the sidebar's tag filter hides; the identity holds until a pin or title changes. */
+const pinnedWorkspaceTabsAtom = (() => {
+  let previous: ReadonlyArray<WorkspaceTab> = [];
+  return Atom.make((get) => {
+    const next = pinnedWorkspaceTabs(get(environmentThreadShells.threadShellsAtom));
+    if (
+      previous.length === next.length &&
+      previous.every((tab, index) => tab.id === next[index]?.id && tab.title === next[index]?.title)
+    )
+      return previous;
+    previous = next;
+    return next;
+  }).pipe(Atom.withLabel("web-pinned-workspace-tabs"));
+})();
+
+export function usePinnedWorkspaceTabs(enabled: boolean): ReadonlyArray<WorkspaceTab> {
+  return useAtomValue(enabled ? pinnedWorkspaceTabsAtom : EMPTY_PINNED_TABS_ATOM);
+}
+
+export function readPinnedWorkspaceTabs(): ReadonlyArray<WorkspaceTab> {
+  return appAtomRegistry.get(pinnedWorkspaceTabsAtom);
 }
 
 export function readThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
