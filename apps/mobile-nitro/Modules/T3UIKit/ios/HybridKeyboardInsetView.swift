@@ -275,15 +275,19 @@ final class KeyboardInsetHostView: UIView {
   private static func makeScrollToEndButton() -> UIButton {
     var configuration: UIButton.Configuration
     if #available(iOS 26.0, *) {
-      configuration = .glass()
+      configuration = .prominentGlass()
     } else {
       configuration = .filled()
-      configuration.baseBackgroundColor = .secondarySystemBackground
+    }
+    configuration.baseBackgroundColor = UIColor { traits in
+      traits.userInterfaceStyle == .dark
+        ? UIColor(red: 0x34 / 255, green: 0x6b / 255, blue: 0xf1 / 255, alpha: 1)
+        : UIColor(red: 0x1b / 255, green: 0x4e / 255, blue: 0xd8 / 255, alpha: 1)
     }
     configuration.image = UIImage(
-      systemName: "chevron.down",
+      systemName: "arrow.down",
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
-    configuration.baseForegroundColor = .label
+    configuration.baseForegroundColor = .white
     configuration.cornerStyle = .capsule
     let button = UIButton(configuration: configuration)
     button.accessibilityLabel = "Scroll to latest"

@@ -929,7 +929,7 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
 export const AutoCoordinationProposal = Schema.Struct({
-  action: Schema.Literals(["consult", "continue", "delegate"]),
+  action: Schema.Literals(["answer", "consult", "continue", "delegate"]),
   taskId: Schema.NullOr(NodeId),
   agentSelection: Schema.NullOr(FrameworkSpecialistSelection),
   handoff: TrimmedNonEmptyString,
@@ -938,7 +938,7 @@ export type AutoCoordinationProposal = typeof AutoCoordinationProposal.Type;
 
 const AutoRuntimeDecision = Schema.Struct({
   requestId: MessageId,
-  action: Schema.Literals(["consult", "continue", "delegate", "blocked"]),
+  action: Schema.Literals(["answer", "consult", "continue", "delegate", "blocked"]),
   context: Schema.String,
 });
 
