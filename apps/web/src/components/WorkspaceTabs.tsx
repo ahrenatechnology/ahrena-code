@@ -16,6 +16,7 @@ import {
   GlobeIcon,
   Files,
   MessageSquareIcon,
+  PinOffIcon,
   PlusIcon,
   XIcon,
 } from "lucide-react";
@@ -26,7 +27,14 @@ import { useClientSettings, getClientSettings } from "~/hooks/useSettings";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
-import { useQuietThreadShell } from "~/state/entities";
+import { useThreadActions } from "~/hooks/useThreadActions";
+import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
+import {
+  readPinnedWorkspaceTabs,
+  useAllEnvironmentShellsBootstrapped,
+  usePinnedWorkspaceTabs,
+  useQuietThreadShell,
+} from "~/state/entities";
 import { useEnvironmentPresentation } from "~/state/presentation";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -41,10 +49,12 @@ import {
 } from "~/threadRoutes";
 import {
   useWorkspaceTabsStore,
+  cycleWorkspaceTabs,
   workspaceTabId,
   workspaceTargetKey,
   type WorkspaceTab,
 } from "~/workspaceTabsStore";
+import { cn } from "~/lib/utils";
 import { useTheme } from "~/hooks/useTheme";
 import { PierreEntryIcon } from "./chat/PierreEntryIcon";
 import { Button } from "./ui/button";
@@ -52,6 +62,12 @@ import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from "./ui/menu
 import { addBrowserSurface } from "./preview/addBrowserSurface";
 import { toastManager } from "./ui/toast";
 import { flushWorkspaceTimelinePositions } from "./chat/timelineScrollAnchoring";
+
+function activateTab(tab: WorkspaceTab) {
+  const store = useWorkspaceTabsStore.getState();
+  if (readPinnedWorkspaceTabs().some((pinned) => pinned.id === tab.id)) store.activate(tab.id);
+  else store.open(tab);
+}
 
 export function WorkspaceTabs({
   target,
@@ -67,6 +83,13 @@ export function WorkspaceTabs({
   const tabs = useWorkspaceTabsStore((state) => state.tabs);
   const activeId = useWorkspaceTabsStore((state) => state.activeId);
   const closed = useWorkspaceTabsStore((state) => state.closed);
+  const pinnedTabs = usePinnedWorkspaceTabs(enabled);
+  const pinnedKey = pinnedTabs.map((pinned) => pinned.id).join("\n");
+  const pinnedIds = new Set(pinnedTabs.map((pinned) => pinned.id));
+  const regularTabs = tabs.filter((tab) => !pinnedIds.has(tab.id));
+  const stripTabs = [...pinnedTabs, ...regularTabs];
+  const { confirmAndUnpinThread } = useThreadActions();
+  const shellsKnown = useAllEnvironmentShellsBootstrapped();
   const navigate = useNavigate();
   const surfaceSearch = useSearch({ strict: false, select: (search) => search.workspaceSurface });
   const routeKey = target ? workspaceTargetKey(target) : null;
@@ -90,7 +113,7 @@ export function WorkspaceTabs({
   async function focus(tab: WorkspaceTab) {
     if (!getClientSettings().centralWorkspaceTabsEnabled) return;
     if (tab.target.kind === "draft") {
-      useWorkspaceTabsStore.getState().open(tab);
+      activateTab(tab);
       await navigate({
         to: "/draft/$draftId",
         params: buildDraftThreadRouteParams(tab.target.draftId),
@@ -112,7 +135,7 @@ export function WorkspaceTabs({
         const panel = selectThreadRightPanelState(panelStore.byThreadKey, owner);
         if (panel.maximized) panelStore.close(owner);
       }
-      useWorkspaceTabsStore.getState().open(tab);
+      activateTab(tab);
       panelStore.setMaximized(owner, Boolean(tab.surfaceId));
       await navigate({
         to: "/$environmentId/$threadId",
@@ -128,14 +151,23 @@ export function WorkspaceTabs({
       key: string | null,
       selectedSurface: string | undefined,
       isBackground: boolean,
+      pinned: string,
+      shellsLoaded: boolean,
     ) => {
       if (!routeEnabled || isBackground) return;
       if (!restored.current) {
-        restored.current = true;
-        if (!target) {
+        if (target) restored.current = true;
+        else {
           const saved = useWorkspaceTabsStore.getState();
-          const tab = saved.tabs.find((entry) => entry.id === saved.activeId);
-          if (tab) void focus(tab);
+          const tab = [...saved.tabs, ...readPinnedWorkspaceTabs()].find(
+            (entry) => entry.id === saved.activeId,
+          );
+          // A saved pinned tab can only be found once shells load; retry until they have.
+          if (tab || saved.activeId === null || shellsLoaded) {
+            restored.current = true;
+            if (tab) void focus(tab);
+            else if (saved.activeId !== null) useWorkspaceTabsStore.setState({ activeId: null });
+          }
         }
       }
       if (!target) return;
@@ -159,18 +191,22 @@ export function WorkspaceTabs({
           panelStore.activateSurface(target.threadRef, surface.id);
           panelStore.show(target.threadRef);
           panelStore.setMaximized(target.threadRef, true);
+          state.cancelNewTabRequest();
           return;
         }
         if (panel.maximized) panelStore.close(target.threadRef);
         panelStore.setMaximized(target.threadRef, false);
       }
-      state.open({ id: workspaceTabId(target), target, title });
+      state.openRoute(
+        { id: workspaceTabId(target), target, title },
+        new Set(pinned ? pinned.split("\n") : []),
+      );
     },
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronizes saved workspace selection with URL navigation including Back/Forward
   useEffect(() => {
-    syncRoute(enabled, routeKey, surfaceSearch, background);
-  }, [enabled, routeKey, surfaceSearch, background]);
+    syncRoute(enabled, routeKey, surfaceSearch, background, pinnedKey, shellsKnown);
+  }, [enabled, routeKey, surfaceSearch, background, pinnedKey, shellsKnown]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- updates the saved display title after the thread shell loads
   useEffect(() => {
@@ -228,6 +264,12 @@ export function WorkspaceTabs({
     if (next) await focus(next);
     else await navigate({ to: "/" });
   }
+  async function unpin(tab: WorkspaceTab) {
+    if (tab.target.kind !== "server") return;
+    const result = await confirmAndUnpinThread(tab.target.threadRef);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
+      toastManager.add({ type: "error", title: gt`Failed to unpin thread` });
+  }
   function reopen() {
     const tab = useWorkspaceTabsStore.getState().reopen();
     if (tab) void focus(tab);
@@ -247,18 +289,18 @@ export function WorkspaceTabs({
   const runAction = useEffectEvent((action: WorkspaceTabAction) => {
     if (!enabled || background) return;
     const state = useWorkspaceTabsStore.getState();
-    const index = state.tabs.findIndex((tab) => tab.id === state.activeId);
     if (action === "reopen") {
       reopen();
       return;
     }
     if (action === "close") {
-      const tab = state.tabs[index];
+      const tab = state.tabs.find((entry) => entry.id === state.activeId);
       if (tab) void close(tab);
       return;
     }
-    const next =
-      state.tabs[(index + (action === "next" ? 1 : -1) + state.tabs.length) % state.tabs.length];
+    const pinned = readPinnedWorkspaceTabs();
+    const order = [...pinned, ...state.tabs.filter((tab) => !pinned.some((p) => p.id === tab.id))];
+    const next = cycleWorkspaceTabs(order, state.activeId, action === "next" ? 1 : -1);
     if (next) void focus(next);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- installs client-local palette and keybinding commands while this workspace owns focus
@@ -300,11 +342,11 @@ export function WorkspaceTabs({
   }, [enabled]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the selected tab visible when the strip overflows
   useEffect(() => {
-    if (!enabled || !activeId || tabs.length === 0) return;
+    if (!enabled || !activeId || stripTabs.length === 0) return;
     tabListRef.current
       ?.querySelector<HTMLElement>('[aria-selected="true"]')
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [enabled, activeId, tabs.length]);
+  }, [enabled, activeId, stripTabs.length]);
   if (!enabled) return null;
   return (
     <div
@@ -318,78 +360,105 @@ export function WorkspaceTabs({
         role="tablist"
         aria-label={gt`Workspace tabs`}
       >
-        {tabs.map((tab, index) => (
-          <div
-            key={tab.id}
-            className="flex shrink-0 items-center"
-            draggable
-            onDragStart={(event) =>
-              event.dataTransfer.setData("application/x-ahrena-workspace-tab", tab.id)
-            }
-            onDragOver={(event) => {
-              if (event.dataTransfer.types.includes("application/x-ahrena-workspace-tab"))
-                event.preventDefault();
-            }}
-            onDrop={(event) => {
-              event.preventDefault();
-              useWorkspaceTabsStore
-                .getState()
-                .move(event.dataTransfer.getData("application/x-ahrena-workspace-tab"), index);
-            }}
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab.id === activeId}
-              aria-controls="workspace-active-panel"
-              tabIndex={tab.id === activeId ? 0 : -1}
-              className="flex max-w-56 items-center gap-2 rounded-md px-2 py-2 text-xs hover:bg-accent aria-selected:bg-accent"
-              onClick={() => void focus(tab)}
-              onContextMenu={(event) => {
-                if (tab.target.kind !== "server" || tab.surfaceId) return;
-                event.preventDefault();
-                openThreadMenu(
-                  { x: event.clientX, y: event.clientY },
-                  contextMenuSourceOf(event),
-                  tab.target.threadRef,
-                );
+        {stripTabs.map((tab, index) => {
+          const pinned = index < pinnedTabs.length;
+          const regularIndex = index - pinnedTabs.length;
+          return (
+            <div
+              key={tab.id}
+              className="flex shrink-0 items-center"
+              draggable={!pinned}
+              onDragStart={(event) =>
+                event.dataTransfer.setData("application/x-ahrena-workspace-tab", tab.id)
+              }
+              onDragOver={(event) => {
+                if (
+                  !pinned &&
+                  event.dataTransfer.types.includes("application/x-ahrena-workspace-tab")
+                )
+                  event.preventDefault();
               }}
-              onKeyDown={(event) => {
-                const direction =
-                  event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-                if (!direction && event.key !== "Home" && event.key !== "End") return;
+              onDrop={(event) => {
+                if (pinned) return;
                 event.preventDefault();
-                if (event.altKey && direction) {
-                  useWorkspaceTabsStore.getState().move(tab.id, index + direction);
-                  return;
-                }
-                const next =
-                  event.key === "Home"
-                    ? tabs[0]
-                    : event.key === "End"
-                      ? tabs.at(-1)
-                      : tabs[(index + direction + tabs.length) % tabs.length];
-                if (next) {
-                  void focus(next);
-                  const list = event.currentTarget.closest('[role="tablist"]');
-                  const buttons = list?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-                  buttons?.[tabs.indexOf(next)]?.focus();
-                }
+                useWorkspaceTabsStore
+                  .getState()
+                  .move(
+                    event.dataTransfer.getData("application/x-ahrena-workspace-tab"),
+                    regularIndex,
+                  );
               }}
             >
-              <WorkspaceTabLabel tab={tab} />
-            </button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label={gt`Close workspace tab: ${{ title: tab.title }}`}
-              title={gt`Close workspace tab (keeps chats and browser sessions)`}
-              onClick={() => void close(tab)}
-            >
-              <XIcon />
-            </Button>
-          </div>
-        ))}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab.id === activeId}
+                aria-controls="workspace-active-panel"
+                tabIndex={tab.id === activeId ? 0 : -1}
+                className={cn(
+                  "flex items-center gap-2 rounded-md px-2 py-2 text-xs hover:bg-accent aria-selected:bg-accent",
+                  pinned ? "max-w-32" : "max-w-56",
+                )}
+                onClick={() => void focus(tab)}
+                onContextMenu={(event) => {
+                  if (tab.target.kind !== "server" || tab.surfaceId) return;
+                  event.preventDefault();
+                  openThreadMenu(
+                    { x: event.clientX, y: event.clientY },
+                    contextMenuSourceOf(event),
+                    tab.target.threadRef,
+                  );
+                }}
+                onKeyDown={(event) => {
+                  const direction =
+                    event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+                  if (!direction && event.key !== "Home" && event.key !== "End") return;
+                  event.preventDefault();
+                  if (event.altKey && direction) {
+                    if (!pinned)
+                      useWorkspaceTabsStore.getState().move(tab.id, regularIndex + direction);
+                    return;
+                  }
+                  const next =
+                    event.key === "Home"
+                      ? stripTabs[0]
+                      : event.key === "End"
+                        ? stripTabs.at(-1)
+                        : stripTabs[(index + direction + stripTabs.length) % stripTabs.length];
+                  if (next) {
+                    void focus(next);
+                    const list = event.currentTarget.closest('[role="tablist"]');
+                    const buttons = list?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                    buttons?.[stripTabs.indexOf(next)]?.focus();
+                  }
+                }}
+              >
+                <WorkspaceTabLabel tab={tab} compact={pinned} />
+              </button>
+              {pinned ? (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={gt`Unpin thread: ${{ title: tab.title }}`}
+                  title={gt`Unpin thread`}
+                  onClick={() => void unpin(tab)}
+                >
+                  <PinOffIcon />
+                </Button>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={gt`Close workspace tab: ${{ title: tab.title }}`}
+                  title={gt`Close workspace tab (keeps chats and browser sessions)`}
+                  onClick={() => void close(tab)}
+                >
+                  <XIcon />
+                </Button>
+              )}
+            </div>
+          );
+        })}
       </div>
       <Menu>
         <MenuTrigger
@@ -402,7 +471,12 @@ export function WorkspaceTabs({
             disabled={!defaultProjectRef}
             onClick={() => {
               if (getClientSettings().centralWorkspaceTabsEnabled && defaultProjectRef)
-                void handleNewThread(defaultProjectRef);
+                void handleNewThread(defaultProjectRef, {
+                  onDraftReady: (draftId) =>
+                    useWorkspaceTabsStore
+                      .getState()
+                      .requestNewTab(workspaceTabId({ kind: "draft", draftId })),
+                });
             }}
           >
             <T>New chat</T>
@@ -425,7 +499,7 @@ export function WorkspaceTabs({
           <ChevronDownIcon />
         </MenuTrigger>
         <MenuPopup align="end">
-          {tabs.map((tab) => (
+          {stripTabs.map((tab) => (
             <MenuItem key={tab.id} onClick={() => void focus(tab)}>
               {tab.title}
             </MenuItem>
@@ -464,7 +538,7 @@ export function WorkspaceTabs({
   );
 }
 
-function WorkspaceTabLabel({ tab }: { tab: WorkspaceTab }) {
+function WorkspaceTabLabel({ tab, compact }: { tab: WorkspaceTab; compact: boolean }) {
   const gt = useGT();
   const shell = useQuietThreadShell(tab.target.kind === "server" ? tab.target.threadRef : null);
   const environment = useEnvironmentPresentation(
@@ -501,11 +575,13 @@ function WorkspaceTabLabel({ tab }: { tab: WorkspaceTab }) {
       {running ? (
         <span aria-label={gt`Running`} className="size-1.5 shrink-0 rounded-full bg-primary" />
       ) : null}
-      <span className="max-w-20 truncate text-muted-foreground">
-        {tab.target.kind === "server"
-          ? (environment.presentation?.entry.target.label ?? tab.target.threadRef.environmentId)
-          : gt`Draft`}
-      </span>
+      {compact ? null : (
+        <span className="max-w-20 truncate text-muted-foreground">
+          {tab.target.kind === "server"
+            ? (environment.presentation?.entry.target.label ?? tab.target.threadRef.environmentId)
+            : gt`Draft`}
+        </span>
+      )}
     </>
   );
 }

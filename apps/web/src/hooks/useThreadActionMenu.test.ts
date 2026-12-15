@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   effects: [] as string[],
   latestRun: null as { readonly status: string; readonly completedAt: string | null } | null,
   completed: deferred<void>(),
+  persist: vi.fn(async (_update: unknown) => undefined),
   show: vi.fn<
     (
       items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
@@ -125,11 +126,18 @@ vi.mock("./useHandleNewThread", () => ({
   useNewThreadHandler: () => async () => recordEffect("draft"),
 }));
 vi.mock("./useSettings", () => ({
+  getClientSettings: () => ({ centralWorkspaceTabsEnabled: true }),
+  persistClientSettingsUpdate: (update: unknown) => {
+    state.completed.resolve();
+    return state.persist(update);
+  },
   useClientSettings: (select: (settings: unknown) => unknown) =>
     select({
       confirmThreadDelete: true,
       confirmThreadArchive: true,
       timestampFormat: "12-hour",
+      sidebarChatGroupsEnabled: true,
+      sidebarChatGroups: [{ id: "g1", name: "Work", threadKeys: [], collapsed: false }],
     }),
 }));
 vi.mock("./useThreadActions", () => ({
@@ -156,6 +164,7 @@ vi.mock("./useThreadActions", () => ({
     ),
 }));
 
+import { useWorkspaceTabsStore, workspaceTabId } from "../workspaceTabsStore";
 import { useThreadActionMenu } from "./useThreadActionMenu";
 
 const target = {
@@ -190,5 +199,30 @@ describe("thread menu permissions", () => {
     choice.resolve(action);
     await state.completed.promise;
     expect(state.effects).toEqual([]);
+  });
+});
+
+describe("open in new tab", () => {
+  it("#239/AC-4 requests a tab for the thread, then navigates to it", async () => {
+    useWorkspaceTabsStore.setState({ tabs: [], closed: [], activeId: null, newTabRequest: null });
+    state.show.mockResolvedValue("open-in-new-tab");
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.show.mock.calls[0]?.[0].some((item) => item.id === "open-in-new-tab")).toBe(true);
+    expect(state.effects).toEqual(["project-settings"]);
+    expect(useWorkspaceTabsStore.getState().newTabRequest?.id).toBe(
+      workspaceTabId({ kind: "server", threadRef: target }),
+    );
+  });
+});
+
+describe("move to group", () => {
+  it("offers the group submenu and moves the thread without the operate scope", async () => {
+    state.show.mockResolvedValue("chat-group:g1");
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    const item = state.show.mock.calls[0]?.[0].find((entry) => entry.id === "move-chat-group");
+    expect(item?.children?.map((child) => child.id)).toEqual(["chat-group:g1", "chat-group:"]);
+    expect(state.persist).toHaveBeenCalledTimes(1);
   });
 });

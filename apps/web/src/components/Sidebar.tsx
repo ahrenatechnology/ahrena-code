@@ -12,6 +12,7 @@ import {
   chatStatus,
   groupChats,
   moveChatsToGroup,
+  PINNED_CHAT_GROUP_ID,
   type ChatStatusFilter,
 } from "../sidebarChatGroups";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -158,6 +159,7 @@ import {
   useAcknowledgeThreadWoke,
   useThreadActions,
 } from "../hooks/useThreadActions";
+import { canOpenThreadInNewTab, runChatGroupAction } from "../hooks/useThreadActionMenu";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
@@ -166,7 +168,12 @@ import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
-import { useClientSettings, persistClientSettingsUpdate } from "../hooks/useSettings";
+import {
+  getClientSettings,
+  useClientSettings,
+  persistClientSettingsUpdate,
+} from "../hooks/useSettings";
+import { useWorkspaceTabsStore, workspaceTabId } from "../workspaceTabsStore";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
@@ -1013,6 +1020,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const { mode: sidebarMode, selectMode: selectSidebarMode, activeSection } = useSidebarMode();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  // Pinned chats live in the workspace strip while it is on; the lists below still hold them for navigation.
+  const hidePinnedSection = useClientSettings((s) => s.centralWorkspaceTabsEnabled);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
@@ -1806,6 +1815,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       rangeSelectTo(threadKey, orderedThreadKeysRef.current, openThreadKey);
       return;
     }
+    if (event.button === 1) {
+      if (!getClientSettings().centralWorkspaceTabsEnabled) return;
+      useWorkspaceTabsStore.getState().requestNewTab(workspaceTabId({ kind: "server", threadRef }));
+      void navigateToThread(threadRef);
+      return;
+    }
     // macOS keeps counting quick clicks across rows, so only the open row's trailing click is a double-click.
     if (isTrailingDoubleClick(event.detail) && routeThreadKey === threadKey) {
       return;
@@ -2250,7 +2265,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       });
     if (chatOrganization)
       return chatOrganization.flatMap((entry) =>
-        !entry.group.collapsed
+        !entry.group.collapsed && !(hidePinnedSection && entry.group.id === PINNED_CHAT_GROUP_ID)
           ? entry.threads.map((thread) => ({
               kind: "thread" as const,
               key: threadShellKey(thread),
@@ -2271,7 +2286,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return [];
     }
     const items: SidebarListItem[] = [{ kind: "marker", marker: "pinned-header" }];
-    const pinnedRows = rowsOf(pinnedThreads, "pinned");
+    const pinnedRows = hidePinnedSection ? [] : rowsOf(pinnedThreads, "pinned");
     items.push(...pinnedRows);
     items.push({ kind: "marker", marker: "pinned-divider" });
     const activeRows = rowsOf(activeThreads, "active");
@@ -3062,40 +3077,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   titleRegeneration: configLoaded,
                 },
                 snoozePresets,
+                chatGroups: chatGroupsEnabled ? chatGroups : null,
+                canOpenInNewTab: canOpenThreadInNewTab(threadRef, isPinned),
               }),
-              ...(chatGroupsEnabled
-                ? [
-                    {
-                      id: "move-chat-group",
-                      label: gt`Move to group`,
-                      children: [
-                        ...chatGroups.map((group) => ({
-                          id: `chat-group:${group.id}`,
-                          label: group.name,
-                        })),
-                        { id: "chat-group:", label: gt`Ungrouped` },
-                      ],
-                    },
-                  ]
-                : []),
             ],
             position,
             source,
           ),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
-        if (clicked.value.startsWith("chat-group:")) {
-          const targetGroupId = clicked.value.slice("chat-group:".length) || null;
-          void persistClientSettingsUpdate((current) => ({
-            ...current,
-            sidebarChatGroups: moveChatsToGroup(
-              current.sidebarChatGroups,
-              [scopedThreadKey(threadRef)],
-              targetGroupId,
-            ),
-          }));
-          return;
-        }
+        if (runChatGroupAction(clicked.value, threadRef)) return;
         if (
           threadActionRequiresOperate(clicked.value) &&
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value))
@@ -3115,6 +3106,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         switch (clicked.value) {
+          case "open-in-new-tab":
+            useWorkspaceTabsStore
+              .getState()
+              .requestNewTab(workspaceTabId({ kind: "server", threadRef }));
+            void navigateToThread(threadRef);
+            return;
           case "filter-by-project":
             if (threadProjectGroup) {
               setProjectScopeKeys(
@@ -4067,6 +4064,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     if (visibleChatOrganization) {
                       if (isSearchingThreads) items.length = 0;
                       for (const entry of visibleChatOrganization) {
+                        if (
+                          hidePinnedSection &&
+                          !isSearchingThreads &&
+                          entry.group.id === PINNED_CHAT_GROUP_ID
+                        )
+                          continue;
                         const expanded = !entry.group.collapsed;
                         items.push(
                           <ChatGroupHeader

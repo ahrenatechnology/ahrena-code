@@ -113,6 +113,8 @@ export function createNewThreadHandler(router: AnyRouter) {
       replace?: boolean;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
+      /** Called with the draft the new chat lands on, just before navigating to it. */
+      onDraftReady?: (draftId: DraftId) => void;
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     const projects = readProjects();
@@ -359,6 +361,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         ) {
           return opened;
         }
+        options?.onDraftReady?.(emptyStoredDraftThread.draftId);
         await router.navigate({
           to: "/draft/$draftId",
           params: { draftId: emptyStoredDraftThread.draftId },
@@ -423,6 +426,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       }
       seedPrompt(draftId);
       defaultEnvMode?.applyProjectFile(draftId);
+      options?.onDraftReady?.(draftId);
       await router.navigate({
         to: "/draft/$draftId",
         params: { draftId },

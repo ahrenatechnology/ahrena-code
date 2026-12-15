@@ -54,6 +54,7 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
+import { useWorkspaceTabsStore, workspaceTabId } from "../workspaceTabsStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
@@ -458,6 +459,61 @@ describe("sidebar thread click", () => {
     expect(navigate).toHaveBeenCalledWith(
       expect.objectContaining({ params: expect.objectContaining({ threadId: "thread-1" }) }),
     );
+  });
+});
+
+describe("sidebar thread menu", () => {
+  it("#239/AC-4 offers Open in new tab for an unopened chat and requests a tab for it", async () => {
+    const activeProject = project("active");
+    const threads = [threadShell(activeProject.id, 0), threadShell(activeProject.id, 1)];
+    const routeThreadRef: ScopedThreadRef = {
+      environmentId: activeProject.environmentId,
+      threadId: threads[0]!.id,
+    };
+    const previousSettings = getClientSettings();
+    __setClientSettingsForTests({ ...previousSettings, centralWorkspaceTabsEnabled: true });
+    useWorkspaceTabsStore.setState({ tabs: [], closed: [], activeId: null, newTabRequest: null });
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(readThreadShell).mockImplementation(
+      (ref) => threads.find((thread) => thread.id === ref.threadId) ?? null,
+    );
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: routeThreadRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: {
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+      },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef,
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/local/thread-0" },
+    );
+    const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+    try {
+      await userEvent.click(screen.getByText("Thread 1").first(), { button: "right" });
+      await page.getByRole("menuitem", { name: "Open in new tab", exact: true }).click();
+      expect(useWorkspaceTabsStore.getState().newTabRequest?.id).toBe(
+        workspaceTabId({
+          kind: "server",
+          threadRef: { environmentId: activeProject.environmentId, threadId: threads[1]!.id },
+        }),
+      );
+      expect(navigate).toHaveBeenCalledWith(
+        expect.objectContaining({ params: expect.objectContaining({ threadId: "thread-1" }) }),
+      );
+    } finally {
+      __setClientSettingsForTests(previousSettings);
+      vi.mocked(readThreadShell).mockReset();
+    }
   });
 });
 

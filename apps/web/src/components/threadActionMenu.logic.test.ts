@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildThreadActionMenuItems, type ThreadActionMenuState } from "./threadActionMenu.logic";
+import {
+  buildThreadActionMenuItems,
+  threadActionRequiresOperate,
+  type ThreadActionMenuState,
+} from "./threadActionMenu.logic";
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
@@ -27,6 +31,45 @@ const baseState: ThreadActionMenuState = {
 };
 
 describe("buildThreadActionMenuItems", () => {
+  it("#239/AC-4 offers Open in new tab only when asked, and it needs no operate scope", () => {
+    expect(
+      buildThreadActionMenuItems(baseState).some((item) => item.id === "open-in-new-tab"),
+    ).toBe(false);
+    const items = buildThreadActionMenuItems({
+      ...baseState,
+      canOperate: false,
+      canOpenInNewTab: true,
+    });
+    expect(items.find((item) => item.id === "open-in-new-tab")?.disabled).toBeFalsy();
+    expect(threadActionRequiresOperate("open-in-new-tab")).toBe(false);
+  });
+
+  it("offers Move to group right below Move to project and above Delete, only when groups are on", () => {
+    const withMove = { ...baseState, canMoveWorkspace: true };
+    expect(
+      buildThreadActionMenuItems({ ...withMove, chatGroups: null }).some(
+        (item) => item.id === "move-chat-group",
+      ),
+    ).toBe(false);
+    const items = buildThreadActionMenuItems({
+      ...withMove,
+      chatGroups: [{ id: "g1", name: "Work" }],
+    });
+    const ids = items.map((item) => item.id);
+    expect(ids.indexOf("move-chat-group")).toBe(ids.indexOf("move-workspace") + 1);
+    expect(ids.indexOf("move-chat-group")).toBeLessThan(ids.indexOf("delete"));
+    const group = items.find((item) => item.id === "move-chat-group");
+    expect(group?.children?.map((child) => child.id)).toEqual(["chat-group:g1", "chat-group:"]);
+    expect(threadActionRequiresOperate("chat-group:g1")).toBe(false);
+  });
+
+  it("keeps Move to group in place when Move to project is not shown", () => {
+    const items = buildThreadActionMenuItems({ ...baseState, chatGroups: [] });
+    const ids = items.map((item) => item.id);
+    expect(ids).toContain("move-chat-group");
+    expect(ids.indexOf("move-chat-group")).toBeLessThan(ids.indexOf("delete"));
+  });
+
   it.each([false, true])(
     "disables both lifecycle directions without permission (reversed: %s)",
     (reversed) => {
