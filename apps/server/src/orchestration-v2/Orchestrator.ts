@@ -961,7 +961,23 @@ function mayStartSubagentFollowup(
   return (
     command.createdBy === "user" ||
     command.creationSource === "mcp" ||
-    command.usageLimitContinuationOfRunId !== undefined
+    command.usageLimitContinuationOfRunId !== undefined ||
+    isServerMessageFromAnotherThread(command)
+  );
+}
+
+/**
+ * Auto's runtime sends a follow-up to its own specialist as a server message from the parent.
+ * The shape only admits the candidate; `recordSubagentFollowup` checks the lineage and the parent.
+ */
+function isServerMessageFromAnotherThread(
+  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+): boolean {
+  return (
+    command.createdBy === "agent" &&
+    command.creationSource === "server" &&
+    command.senderThreadId !== undefined &&
+    command.senderThreadId !== command.threadId
   );
 }
 
@@ -11452,6 +11468,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  // A server message starts a follow-up only when the parent that sent it is the child's own Auto parent.
+  const isAutoFollowupFromParent = Effect.fnUntraced(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+  ) {
+    if (!isServerMessageFromAnotherThread(command)) return false;
+    const child = yield* projectionStore.getThread(command.threadId);
+    if (
+      child.lineage.relationshipToParent !== "subagent" ||
+      child.lineage.parentThreadId !== command.senderThreadId
+    )
+      return false;
+    const parent = yield* projectionStore.getThread(child.lineage.parentThreadId);
+    return parent.agentSelection?.id === AHRENA_AUTO_ID;
+  });
+
   const recordSubagentFollowup = Effect.fnUntraced(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -11466,6 +11497,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       )
       .at(-1);
     if (message?.runId == null) return;
+    if (isServerMessageFromAnotherThread(command) && !(yield* isAutoFollowupFromParent(command)))
+      return;
     // An accepted send to the canonical child is a handoff too, including a steer into its live run.
     if (
       command.createdBy === "agent" &&
@@ -18963,23 +18996,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 commandType: command.type,
                 cause: "Auto follow-ups must preserve the account, model and permission modes.",
               });
-            yield* dispatchMessage(
-              {
-                type: "message.dispatch",
-                commandId: command.commandId,
-                threadId: child.id,
-                senderThreadId: command.threadId,
-                messageId: MessageId.make(`auto-followup:${run.userMessageId}`),
-                text: message.text,
-                attachments: message.attachments,
-                ...(message.context === undefined ? {} : { context: message.context }),
-                createdBy: "agent",
-                creationSource: "server",
-                dispatchMode: { type: "queue_after_active" },
-              },
-              events,
-              effects,
-            );
+            const followup = {
+              type: "message.dispatch" as const,
+              commandId: command.commandId,
+              threadId: child.id,
+              senderThreadId: command.threadId,
+              messageId: MessageId.make(`auto-followup:${run.userMessageId}`),
+              text: message.text,
+              attachments: message.attachments,
+              ...(message.context === undefined ? {} : { context: message.context }),
+              createdBy: "agent" as const,
+              creationSource: "server" as const,
+              dispatchMode: { type: "queue_after_active" as const },
+            };
+            yield* dispatchMessage(followup, events, effects);
+            // The parent is owed this run's result; the parent lock is held by this command.
+            yield* recordSubagentFollowup(followup, events).pipe(mapDispatchError(command));
             interaction = { taskId: task.id, kind: "followup" };
             context = `The runtime accepted this request in existing specialist ${child.agentSelection!.id}, child ${child.id}. Work remains pending. Do not send it again.`;
           } else {
