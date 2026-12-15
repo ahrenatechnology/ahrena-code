@@ -23,10 +23,6 @@ export function autoInteractionAllowsCompletion(
   return allowCoordination && interaction.resolution === "coordination";
 }
 
-// The check runs after the turn, so it cannot prevent a tool call; it can only mislabel a turn
-// whose request is being handled. A turn whose request was answered directly, or handed to a
-// specialist task the runtime accepted (delegate or continue), is not failed for the
-// coordinator's own tool use. Consult and blocked decisions keep the stricter rule.
 export function autoInteractionPermitsCoordinatorWork(
   interaction: OrchestrationV2Run["autoSpecialistInteraction"],
   requestId: string,
