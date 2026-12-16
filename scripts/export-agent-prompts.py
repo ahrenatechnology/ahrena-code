@@ -19,7 +19,6 @@ for source in re.findall(r'source: "([^"]+)"', metadata):
 print(f'Exported agent prompts from {revision}')
 
 communication = re.sub(r"^---\r?\n[\s\S]*?\r?\n---\r?\n", "", files["foundation/rules/person-facing-text.md"])
-# The Auto export is built by the source itself so it cannot drift from it.
 script = "import { autoExportText } from './src/ahrena/autoInstructions.ts'; process.stdout.write(autoExportText(JSON.parse(process.argv[1])));"
 auto = subprocess.run(["node", "--input-type=module", "-e", script, json.dumps(communication)], cwd=repo / "apps/server", check=True, capture_output=True, text=True).stdout
 (target / "auto.txt").write_text(auto)

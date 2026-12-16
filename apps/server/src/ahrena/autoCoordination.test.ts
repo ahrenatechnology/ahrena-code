@@ -1,7 +1,7 @@
 import { NodeId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { autoCoordinationPrompt } from "./autoCoordination.ts";
-import { autoExportText } from "./autoInstructions.ts";
+import { autoExportText, autoInstructions } from "./autoInstructions.ts";
 import { AUTO_HIDDEN_AGENT_NAMES, AUTO_ROUTING_CRITERIA } from "./autoRouting.ts";
 
 const task = (id: string, status: "running" | "completed", result: string | null) => ({
@@ -23,9 +23,11 @@ describe("Auto routing prompts", () => {
     expect(second.startsWith(prefix)).toBe(true);
     expect(prefix).toContain(AUTO_ROUTING_CRITERIA);
     expect(autoExportText("person-facing")).toContain(AUTO_ROUTING_CRITERIA);
+    const instructions = autoInstructions("/root", "person-facing");
+    expect(instructions).toContain("Available agents:");
     for (const name of AUTO_HIDDEN_AGENT_NAMES) {
       expect(first).not.toMatch(new RegExp(`:${name}\\b`));
-      expect(autoExportText("person-facing")).not.toMatch(new RegExp(`:${name}\\b`));
+      expect(instructions).not.toMatch(new RegExp(`:${name}\\b`));
     }
   });
 
@@ -36,6 +38,14 @@ describe("Auto routing prompts", () => {
     ]);
     expect(prompt).toContain("Do you approve the plan?");
     expect(prompt.length).toBeLessThan(prefixLength(prompt) + 2500);
+  });
+
+  it("keeps a finished task that awaits approval ahead of newer finished ones", () => {
+    const awaiting = task("t-awaiting", "completed", "The plan is ready. Do you approve it?");
+    const newer = ["t1", "t2", "t3", "t4"].map((id) => task(id, "completed", "Done."));
+    const prompt = autoCoordinationPrompt({ text: "ok", attachments: [] }, [awaiting, ...newer]);
+    expect(prompt).toContain('"taskId":"t-awaiting"');
+    expect(prompt).not.toContain('"taskId":"t1"');
   });
 });
 
