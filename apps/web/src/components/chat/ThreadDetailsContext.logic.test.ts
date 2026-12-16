@@ -2,7 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   categoryColour,
+  completedRunCount,
+  contextReportKey,
   contextTone,
+  resolveContextActivity,
   resolveContextView,
   type ContextBreakdownEntry,
   type ContextWindowUsage,
@@ -189,5 +192,39 @@ describe("#249/AC-1 context window logic", () => {
   it("tells a thread before its first turn from one whose provider reported nothing", () => {
     expect(resolveContextView(null, 0)).toEqual({ kind: "empty", reason: "awaiting-first-turn" });
     expect(resolveContextView(null, 2)).toEqual({ kind: "empty", reason: "not-reported" });
+  });
+});
+
+describe("#249/AC-1 context window state", () => {
+  it("identifies a report by its figures, not by the object that carries them", () => {
+    const first = usage({ usedTokens: 78_000, maxTokens: 200_000 });
+    expect(contextReportKey({ ...first })).toBe(contextReportKey(first));
+    expect(contextReportKey({ ...first, updatedAt: "2026-12-15T12:05:00.000Z" })).not.toBe(
+      contextReportKey(first),
+    );
+    expect(contextReportKey({ ...first, usedTokens: 22_000 })).not.toBe(contextReportKey(first));
+    expect(contextReportKey(null)).toBe("none");
+  });
+
+  it("puts a pending approval ahead of a running turn, and idle only when neither holds", () => {
+    expect([
+      resolveContextActivity({ working: false, approvalPending: false }),
+      resolveContextActivity({ working: true, approvalPending: false }),
+      resolveContextActivity({ working: false, approvalPending: true }),
+      resolveContextActivity({ working: true, approvalPending: true }),
+    ]).toEqual(["idle", "running", "awaiting-approval", "awaiting-approval"]);
+  });
+
+  it("counts the runs that are over, so a first turn in flight is still before the first turn", () => {
+    const items = [
+      { item: { runId: null } },
+      { item: { runId: "run-1" } },
+      { item: { runId: "run-1" } },
+      { item: { runId: "run-2" } },
+    ];
+    expect(completedRunCount([], null)).toBe(0);
+    expect(completedRunCount(items, "run-2")).toBe(1);
+    expect(completedRunCount(items, null)).toBe(2);
+    expect(completedRunCount([{ item: { runId: "run-1" } }], "run-1")).toBe(0);
   });
 });

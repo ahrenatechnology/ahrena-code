@@ -2,8 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   moveThreadDetailsBlock,
+  RESET_THREAD_DETAILS_ITEMS,
   resolveThreadDetailsOrder,
   resolveThreadDetailsVisibility,
+  setThreadDetailsItem,
+  THREAD_DETAILS_ITEMS,
 } from "./threadDetailsItems";
 
 describe("thread details items", () => {
@@ -31,6 +34,19 @@ describe("thread details items", () => {
     expect(visibility.usage).toBe(row.usage);
     expect(visibility.context).toBe(row.context);
     expect(visibility.servers).toBe(true);
+  });
+
+  it("shows Context on a new install and stores only an explicit hide", () => {
+    const context = THREAD_DETAILS_ITEMS.find((item) => item.id === "context")!;
+    const fresh = { threadDetailsItems: {}, threadDetailsUsageEnabled: false };
+    expect(resolveThreadDetailsVisibility(fresh).context).toBe(true);
+    expect(setThreadDetailsItem(fresh, context, false)).toEqual({ context: false });
+    expect(
+      setThreadDetailsItem({ ...fresh, threadDetailsItems: { context: false } }, context, true),
+    ).toEqual({});
+    expect(
+      resolveThreadDetailsVisibility({ ...fresh, ...RESET_THREAD_DETAILS_ITEMS }),
+    ).toMatchObject({ usage: false, context: true });
   });
 
   it("orders blocks from the saved list, keeping unknown ids out and missing ones near their default neighbor", () => {

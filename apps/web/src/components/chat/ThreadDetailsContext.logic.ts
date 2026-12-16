@@ -217,3 +217,30 @@ export function formatContextShare(percent: number, locale: string | undefined):
   }
   return `${format.format(percent)}%`;
 }
+
+/** What identifies one report: a render that rebuilds the same figures is not a new report. */
+export function contextReportKey(usage: ContextWindowUsage | null): string {
+  return usage === null
+    ? "none"
+    : `${usage.updatedAt}|${usage.usedTokens}|${usage.maxTokens ?? ""}`;
+}
+
+export function resolveContextActivity(input: {
+  readonly working: boolean;
+  readonly approvalPending: boolean;
+}): ContextActivity {
+  if (input.approvalPending) return "awaiting-approval";
+  return input.working ? "running" : "idle";
+}
+
+/** Distinct finished runs: the run in flight is not a turn the provider could have reported on. */
+export function completedRunCount(
+  entries: ReadonlyArray<{ readonly item: { readonly runId: string | null } }>,
+  activeRunId: string | null | undefined,
+): number {
+  const runs = new Set<string>();
+  for (const { item } of entries) {
+    if (item.runId !== null && item.runId !== activeRunId) runs.add(item.runId);
+  }
+  return runs.size;
+}
