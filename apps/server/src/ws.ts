@@ -79,6 +79,7 @@ import {
   type OrchestrationV2SearchThreadInput,
   type OrchestrationV2ThreadProjection,
   OrchestrationGetTurnDiffError,
+  CONTEXT_WINDOW_WS_METHODS,
   ORCHESTRATION_V2_WS_METHODS,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   CLIENT_CAPABILITIES_QUERY_PARAM,
@@ -169,6 +170,7 @@ import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
+import * as ContextWindowDetailService from "./orchestration-v2/ContextWindowDetailService.ts";
 import {
   applyShellStreamWireOptions,
   bufferShellLiveStream,
@@ -2054,6 +2056,7 @@ export const layerWsRpc = (
       const secretRequests = yield* SecretRequests.SecretRequests;
       const feedbackStore = yield* FeedbackStore.FeedbackStore;
       const guestShares = yield* GuestShareService.GuestShareService;
+      const contextWindowDetail = yield* ContextWindowDetailService.ContextWindowDetailService;
       const pullRequests = yield* PullRequestService.PullRequestService;
       const issues = yield* IssueService.IssueService;
       const threadIssues = yield* ThreadIssueService.ThreadIssueService;
@@ -3462,6 +3465,7 @@ export const layerWsRpc = (
         [WS_METHODS.mcpAppsToolInfo]: (input) => mcpAppRequests.toolInfo(input),
         [WS_METHODS.mcpAppsUpdateModelContext]: (input) => mcpAppRequests.updateModelContext(input),
         [WS_METHODS.mcpAppsReadResource]: (input) => mcpAppRequests.readResource(input),
+        [CONTEXT_WINDOW_WS_METHODS.detail]: (input) => contextWindowDetail.read(input),
         [WS_METHODS.providerMcpSignInStart]: (input) => mcpSignIn.start(input),
         [WS_METHODS.providerMcpSignInComplete]: (input) => mcpSignIn.complete(input),
         [WS_METHODS.mcpGatewayServers]: () => mcpSignIn.gatewayServers,

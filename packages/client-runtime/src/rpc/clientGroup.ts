@@ -3,7 +3,6 @@ import {
   OrchestrationV2ThreadShell,
   ORCHESTRATION_V2_WS_METHODS,
   RpcScopeAuthorization,
-  WsContextWindowDetailRpc,
   withCompactShellStreamItemWire,
   WsOrchestrationV2SubscribeShellRpc,
   WsRpcGroup,
@@ -65,7 +64,6 @@ const ShellStreamItem = withCompactShellStreamItemWire(
 
 /**
  * `WsRpcGroup` as the client decodes it: shell stream thread updates reuse unchanged decodes.
- * The context window detail is added here, not in `WsRpcGroup`, until the server answers it.
  */
 export const WsRpcClientGroup = WsRpcGroup.omit(ORCHESTRATION_V2_WS_METHODS.subscribeShell)
   .add(
@@ -73,5 +71,4 @@ export const WsRpcClientGroup = WsRpcGroup.omit(ORCHESTRATION_V2_WS_METHODS.subs
       RpcSchema.Stream(ShellStreamItem, WsOrchestrationV2SubscribeShellRpc.successSchema.error),
     ),
   )
-  .add(WsContextWindowDetailRpc)
   .middleware(RpcScopeAuthorization);

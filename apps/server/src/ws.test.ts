@@ -19,6 +19,7 @@ import {
   AuthSessionId,
   AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
+  CONTEXT_WINDOW_WS_METHODS,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -37,6 +38,8 @@ import {
   ProjectId,
   ThreadId,
   TurnItemId,
+  ContextWindowDetailError,
+  WsContextWindowDetailRpc,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
@@ -87,6 +90,7 @@ import * as Exit from "effect/Exit";
 import * as Cause from "effect/Cause";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
@@ -229,6 +233,7 @@ import * as EventStore from "./orchestration-v2/EventStore.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
+import * as ContextWindowDetailService from "./orchestration-v2/ContextWindowDetailService.ts";
 import * as EventSink from "./orchestration-v2/EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { projectIdentitiesDigest } from "./orchestration-v2/ShellStream.ts";
@@ -1632,6 +1637,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
   Layer.mock(NativeChildWorkQuery.NativeChildWorkQuery)({}),
   Layer.mock(CommandOutputHub.CommandOutputHub)({}),
+  Layer.mock(ContextWindowDetailService.ContextWindowDetailService)({}),
   ThreadViewers.layer,
   Layer.mock(CodexInstallation.CodexInstallation)({ managedDirectory: "/unused" }),
   Layer.mock(DeviceService.DeviceService)({}),
@@ -7270,5 +7276,245 @@ it.effect("vcs.refreshStatus omits the full status payload when omitResult is tr
       { cwd: "/repo", localOnly: false },
       { cwd: "/repo", localOnly: true },
     ]);
+  }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+const contextDetailRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      typeof CONTEXT_WINDOW_WS_METHODS.detail
+    > => tag !== CONTEXT_WINDOW_WS_METHODS.detail,
+  ),
+);
+
+const contextDetailThreadId = ThreadId.make("thread:context-detail");
+const contextDetailProviderThreadId = ProviderThreadId.make("provider-thread:context-detail");
+const contextDetailSessionId = ProviderSessionId.make("session:context-detail");
+const contextDetailCanary = "upstream-secret-canary https://provider.example/v1?key=sk-canary";
+const contextDetailItems = [
+  { label: "CLAUDE.md", tokens: 1200 },
+  { label: "docs/AGENTS.md", tokens: 300 },
+];
+
+const decodeContextDetailResult = Schema.decodeUnknownSync(WsContextWindowDetailRpc.successSchema);
+const encodeContextDetailError = Schema.encodeUnknownSync(ContextWindowDetailError);
+
+class ContextDetailProviderError extends Schema.TaggedError<ContextDetailProviderError>()(
+  "ContextDetailProviderError",
+  { text: Schema.String },
+) {}
+
+type ContextDetailRuntime = {
+  readonly detail?: (
+    category: string,
+  ) => Effect.Effect<unknown, ContextWindowDetailError | ContextDetailProviderError>;
+};
+
+/** A ws client for `threads.contextWindowDetail` over the real service, with the stores and the live session doubled. */
+const makeContextDetailClient = Effect.fn("test.makeContextDetailClient")(function* (options: {
+  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly thread?: "live" | "deleted" | "no-session" | "unknown";
+  readonly session?: "live" | "ended";
+  readonly runtime?: ContextDetailRuntime;
+}) {
+  const calls = { threadReads: 0, sessionReads: 0, detailReads: [] as Array<string> };
+  const thread = options.thread ?? "live";
+  const services = Layer.mergeAll(
+    layerUnusedConfigRpcServices,
+    Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+    Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+    Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+    Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+    Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+    Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+    Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+    Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+    ContextWindowDetailService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getThreadRecords: (threadId) =>
+              Effect.sync(() => calls.threadReads++).pipe(
+                Effect.andThen(
+                  thread === "unknown"
+                    ? Effect.fail(
+                        new ProjectionStore.ProjectionStoreThreadNotFoundError({ threadId }),
+                      )
+                    : Effect.succeed({
+                        thread: {
+                          id: threadId,
+                          activeProviderThreadId: contextDetailProviderThreadId,
+                          deletedAt: thread === "deleted" ? "2026-12-01T00:00:00.000Z" : null,
+                        },
+                        providerThreads: [
+                          {
+                            id: contextDetailProviderThreadId,
+                            providerSessionId:
+                              thread === "no-session" ? null : contextDetailSessionId,
+                          },
+                        ],
+                      } as never),
+                ),
+              ),
+          }),
+          Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
+            get: () =>
+              Effect.sync(() => calls.sessionReads++).pipe(
+                Effect.as(
+                  options.session === "ended"
+                    ? Option.none()
+                    : Option.some({
+                        driver: "claudeAgent",
+                        ...(options.runtime?.detail === undefined
+                          ? {}
+                          : {
+                              readContextWindowDetail: ({ category }: { category: string }) =>
+                                Effect.sync(() => calls.detailReads.push(category)).pipe(
+                                  Effect.andThen(
+                                    options.runtime?.detail?.(category) ?? Effect.void,
+                                  ),
+                                ),
+                            }),
+                      } as never),
+                ),
+              ),
+          }),
+        ),
+      ),
+    ),
+  );
+  const client = yield* RpcTest.makeClient(contextDetailRpcs).pipe(
+    Effect.provide(
+      layerWsRpc(
+        {
+          sessionId: AuthSessionId.make("context-detail-test"),
+          subject: "context-detail-test",
+          method: "browser-session-cookie",
+          scopes: options.scopes,
+        },
+        {},
+        yield* ServerBrowser.ServerBrowser,
+        () => Effect.void,
+        { secretReferences: true },
+      ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(options.scopes))),
+    ),
+  );
+  const detail = (threadId: ThreadId = contextDetailThreadId) =>
+    client[CONTEXT_WINDOW_WS_METHODS.detail]({ threadId, category: "memory_files" });
+  return { calls, detail };
+});
+
+const readsContextDetail = [AuthOrchestrationReadScope];
+const readableItems = {
+  detail: () => Effect.succeed({ category: "memory_files", items: contextDetailItems }),
+};
+
+it.effect(
+  "#293/AC-1: a caller with orchestration read gets the items of an expanded category of a live Claude thread",
+  () =>
+    Effect.gen(function* () {
+      const { calls, detail } = yield* makeContextDetailClient({
+        scopes: readsContextDetail,
+        runtime: readableItems,
+      });
+
+      const result = yield* detail();
+
+      assert.deepEqual(result, { category: "memory_files", items: contextDetailItems });
+      assert.doesNotThrow(() => decodeContextDetailResult(result));
+      assert.deepEqual(calls.detailReads, ["memory_files"]);
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect(
+  "#293/AC-2: a caller without orchestration read is refused before the thread is looked up",
+  () =>
+    Effect.gen(function* () {
+      const { calls, detail } = yield* makeContextDetailClient({
+        scopes: [AuthSettingsWriteScope],
+        runtime: readableItems,
+      });
+
+      const refused = yield* detail().pipe(Effect.flip);
+
+      assert.strictEqual(refused._tag, "EnvironmentAuthorizationError");
+      assert.deepEqual([calls.threadReads, calls.sessionReads, calls.detailReads], [0, 0, []]);
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect(
+  "#293/AC-2: an unknown thread and one the caller may not read get the same unavailable answer",
+  () =>
+    Effect.gen(function* () {
+      const answers = yield* Effect.forEach(["unknown", "deleted"] as const, (thread) =>
+        Effect.gen(function* () {
+          const { calls, detail } = yield* makeContextDetailClient({
+            scopes: readsContextDetail,
+            thread,
+            runtime: readableItems,
+          });
+          const error = yield* detail().pipe(Effect.flip);
+          assert.deepEqual([calls.sessionReads, calls.detailReads], [0, []]);
+          return encodeContextDetailError(error);
+        }),
+      );
+
+      assert.deepEqual(answers, [
+        { _tag: "ContextWindowDetailError", reason: "unavailable" },
+        { _tag: "ContextWindowDetailError", reason: "unavailable" },
+      ]);
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect.each([
+  { name: "a provider without detail", options: { runtime: {} }, reason: "unsupported" },
+  {
+    name: "a provider that has no items for the category",
+    options: {
+      runtime: {
+        detail: () => Effect.fail(new ContextWindowDetailError({ reason: "unsupported" })),
+      },
+    },
+    reason: "unsupported",
+  },
+  {
+    name: "a thread that never opened a session",
+    options: { thread: "no-session" },
+    reason: "unavailable",
+  },
+  {
+    name: "a thread whose session has ended",
+    options: { session: "ended" },
+    reason: "unavailable",
+  },
+  {
+    name: "a provider that fails with its own text",
+    options: {
+      runtime: {
+        detail: () => Effect.fail(new ContextDetailProviderError({ text: contextDetailCanary })),
+      },
+    },
+    reason: "unavailable",
+  },
+  {
+    name: "a provider that dies with its own text",
+    options: { runtime: { detail: () => Effect.die(new Error(contextDetailCanary)) } },
+    reason: "unavailable",
+  },
+] as const)("#293/AC-3: $name fails as $reason with no provider text", ({ options, reason }) =>
+  Effect.gen(function* () {
+    const { detail } = yield* makeContextDetailClient({ scopes: readsContextDetail, ...options });
+
+    const error = yield* detail().pipe(Effect.flip);
+
+    assert.deepEqual(encodeContextDetailError(error), {
+      _tag: "ContextWindowDetailError",
+      reason,
+    });
+    assert.notInclude(JSON.stringify(error), "canary");
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );

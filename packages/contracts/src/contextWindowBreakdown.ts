@@ -126,7 +126,6 @@ export const CONTEXT_WINDOW_WS_METHODS = {
   detail: "threads.contextWindowDetail",
 } as const;
 
-/** Not in `WsRpcGroup` until a server handler exists; the client group adds it. */
 export const WsContextWindowDetailRpc = Rpc.make(CONTEXT_WINDOW_WS_METHODS.detail, {
   payload: ContextWindowDetailInput,
   success: ContextWindowDetailResult,
