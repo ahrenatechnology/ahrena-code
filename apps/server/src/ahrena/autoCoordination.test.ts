@@ -40,12 +40,30 @@ describe("Auto routing prompts", () => {
     expect(prompt.length).toBeLessThan(prefixLength(prompt) + 2500);
   });
 
-  it("keeps a finished task that awaits approval ahead of newer finished ones", () => {
-    const awaiting = task("t-awaiting", "completed", "The plan is ready. Do you approve it?");
+  it.each([
+    "The plan is ready. Do you approve it?",
+    "Plano pronto. Aguardando sua aprovação.",
+    "Plano pronto para revisão. **Aprova?**",
+    "Checks are green. Ready to merge.",
+  ])("keeps a finished task that awaits approval ahead of newer finished ones: %s", (result) => {
+    const awaiting = task("t-awaiting", "completed", result);
     const newer = ["t1", "t2", "t3", "t4"].map((id) => task(id, "completed", "Done."));
     const prompt = autoCoordinationPrompt({ text: "ok", attachments: [] }, [awaiting, ...newer]);
     expect(prompt).toContain('"taskId":"t-awaiting"');
     expect(prompt).not.toContain('"taskId":"t1"');
+  });
+
+  it("gives Auto the same agent cards as the router, with the source path", () => {
+    const instructions = autoInstructions("/root", "person-facing");
+    expect(instructions).toContain("Not for: messages to people (Slack, email)");
+    expect(instructions).toMatch(/Source: \S+/);
+  });
+
+  it("tells the router and Auto how a split request is delegated", () => {
+    const prompt = autoCoordinationPrompt({ text: "a and b", attachments: [] }, []);
+    const marker = "Separate tasks still to delegate:";
+    expect(prompt).toContain(marker);
+    expect(autoInstructions("/root", "person-facing")).toContain(marker);
   });
 });
 

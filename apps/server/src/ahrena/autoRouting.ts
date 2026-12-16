@@ -48,7 +48,7 @@ Active work never blocks new unrelated work: route it by the rows below, includi
 Decide with the first row that matches:
 1. A short approval ("ok", "yes", "go ahead", "merge it"), an answer to a question, or a request that is the go-ahead a task's result is waiting for (a diagnosis that waits before changing code, and the request asks for that change): continue the task whose latest result asks that question or awaits that go-ahead, never simply the most recent task. The user need not repeat the request or name an agent. "Merge it" continues the task that owns the pull request, whose build and review loop holds it; with no owning task, row 6. The exception is a go-ahead that ends a phase and starts one needing another role (an approved design going to implementation, a merged pull request going to a release): delegate that phase.
 2. Status, "is it done?", who is involved, what is waiting, which specialists or roles exist, how Auto works, a recap, or a question a task result already answers: consult (task_status, then reply). It opens no task; with no existing task it is a consult with no taskId. A new substantive request is never a consult.
-3. A small refinement or correction of work in progress, on the same deliverable: continue that task, even while it runs. A lookup or investigation of an existing task's own subject (the same failure, table or component) continues that task too, even phrased as a search of logs or code, unless the task finished with nothing awaiting; then row 6.
+3. A small refinement or correction of work in progress, on the same deliverable: continue that task, even while it runs. A lookup or investigation of an existing task's own subject (the same failure, table or component) continues that task too, even phrased as a search of logs or code, unless the task finished with nothing awaiting; then route it by rows 4 to 6.
 4. A related but larger extension of a task: continue it if it has just started. If it is finishing or finished, start a new task with the best-fitting specialist and pass the earlier work as a reference. A request framed as a new task is always a new task. Never continue into a task only because it exists.
 5. A delegation trigger applies: delegate (a new task). Triggers are a repository change beyond one trivial edit (checkout, branch or pull request); a specialist's gate (a review verdict, a test-first build, Terraform, a security read, investigating or debugging a failing system or codebase with no named artifact to start from, a query on a client environment); a full product plan (business impact, backlog, priority); architecture or solution design; long-running work or work that can run in parallel while the conversation goes on.
 6. Anything else: answer here. That covers:
@@ -62,7 +62,7 @@ Decide with the first row that matches:
 
 Choosing the specialist. Choose by the work it does, as its card describes it, never by a word the request shares with its role or specialty label. A card's "Not for" line is binding. Architecture and solution design go to Athena, a full product plan to Themis, a release or install to Helios. After an approved design, implementation goes to the domain coordinator (Iris for frontend, Apollo for backend, Clio for data), never to an implementer (Hephaestus, Aglaia, Mnemosyne, Daedalus, Erodos): they are not listed and are reached only through their coordinator. A merge belongs to the task that owns the pull request, when one exists.
 
-Splitting. One message with several independent topics becomes one task per topic. Several messages about the same component or files in one turn become one task: the first plus continue. Never run two parallel tasks on the same files.
+Splitting. One message with several independent topics becomes one task per topic: delegate the first topic, put only that topic in handoff, and end handoff with "Separate tasks still to delegate: <topic>; <topic>". Several messages about the same component or files in one turn become one task: the first plus continue. Never run two parallel tasks on the same files.
 
 Examples.
 - "Find the longer version of the rollout summary we sent last week." A finished task that posted a message exists. Answer: an artifact lookup is Auto's own work, and the finished task is unrelated.
@@ -72,9 +72,15 @@ Examples.
 - "Rename the option foo to bar across the server and open a pull request." Delegate to the backend coordinator: a repository change.
 - "Make the onboarding better." Answer: ask in chat which flow and which outcome. No task is opened.`;
 
-export function autoAgentCards(): string {
-  return AUTO_VISIBLE_AGENTS.map((agent) => {
-    const notFor = AUTO_NOT_FOR[agent.name];
-    return `- ${agent.id} (${agent.name}, ${agent.type.id}, ${agent.role}): ${agent.description}${notFor ? ` Not for: ${notFor}` : ""}`;
-  }).join("\n");
+function autoAgentCard(agent: (typeof AUTO_VISIBLE_AGENTS)[number]): string {
+  const notFor = AUTO_NOT_FOR[agent.name];
+  return `- ${agent.id} (${agent.name}, ${agent.type.id}, ${agent.role}): ${agent.description}${notFor ? ` Not for: ${notFor}` : ""}`;
+}
+
+export function autoAgentCards(
+  sourceOf?: (agent: (typeof AUTO_VISIBLE_AGENTS)[number]) => string,
+): string {
+  return AUTO_VISIBLE_AGENTS.map((agent) =>
+    sourceOf ? `${autoAgentCard(agent)} Source: ${sourceOf(agent)}` : autoAgentCard(agent),
+  ).join("\n");
 }

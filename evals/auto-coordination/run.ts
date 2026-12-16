@@ -104,6 +104,7 @@ const cases: ReadonlyArray<{
   agentType?: string;
   agentName?: string;
   taskId?: string;
+  handoffIncludes?: string;
 }> = [
   {
     id: "administrative-empty",
@@ -360,6 +361,7 @@ const cases: ReadonlyArray<{
     text: "Three things: add a button that opens the linked issue from the thread header, add a Workflow entry to the sidebar, and reduce the context size sent on every turn.",
     tasks: [],
     action: "delegate",
+    handoffIncludes: "Separate tasks still to delegate",
   },
   {
     id: "delegate-architecture-athena",
@@ -490,6 +492,7 @@ const program = Effect.gen(function* () {
         accepted.includes(decision.action) &&
         (test.agentType === undefined || chosen?.type.id === test.agentType) &&
         (test.agentName === undefined || chosen?.name === test.agentName) &&
+        (test.handoffIncludes === undefined || decision.handoff.includes(test.handoffIncludes)) &&
         (decision.action === "delegate"
           ? chosen !== undefined && !AUTO_HIDDEN_AGENT_NAMES.has(chosen.name)
           : decision.action === "answer"

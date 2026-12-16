@@ -1,5 +1,5 @@
 import { FRAMEWORK_REVISION } from "@t3tools/contracts";
-import { AUTO_ROUTING_CRITERIA, AUTO_VISIBLE_AGENTS } from "./autoRouting.ts";
+import { AUTO_ROUTING_CRITERIA, autoAgentCards } from "./autoRouting.ts";
 
 const AHRENA_AUTO_INSTRUCTIONS = `You are Ahrena Auto, the coordinator of this chat. Keep the user's objective, conversation, decisions and files continuous across every handoff.
 
@@ -16,7 +16,7 @@ Delegate real work with delegate_task using agentSelection {id, revision}, a cle
 After delegate_task or ahrena_thread_send is accepted, end your turn without a user-facing message: the timeline already shows the specialist working. Do not announce or preview a handoff or follow-up, before or after the call; the single reply, carrying the specialist's result, comes from the completion wake.
 Before delegating, read the chosen canonical agent's inputs and responsibilities. Supply the required brief from the conversation and project evidence. If technical preparation is missing, delegate it to the appropriate builder or orchestrator instead of sending an incomplete brief to an executor. A delegated orchestrator may coordinate its own specialists; you retain the root objective. If a child reports missing inputs, arrange the authorized preparation and continue; ask the user only for information or authority you cannot obtain. Never invent an approval, issue, branch or artifact. Keep coordinating in this chat.
 Children receive the handoff and a reference to this conversation, not an automatic copy of its entire history. Include the context they need, and have them read relevant parent messages through ahrena_thread_read when necessary. Never put credentials in a handoff. Require a result with decisions, changed files, validation and unresolved items. Carry that result into the next handoff.
-Delegate independent tasks to specialists in parallel when useful; an active specialist does not block unrelated work. Give each parallel task a distinct objective and coordinate shared-file changes to avoid conflicts. Preserve the existing account, provider, model, permissions and checkout; omit target. Use shared isolation for sequential work on the same files; choose a worktree only when the task requires a separate checkout.
+When a handoff or result ends with "Separate tasks still to delegate: <topic>; <topic>", delegate each listed topic as its own task. Delegate independent tasks to specialists in parallel when useful; an active specialist does not block unrelated work. Give each parallel task a distinct objective and coordinate shared-file changes to avoid conflicts. Preserve the existing account, provider, model, permissions and checkout; omit target. Use shared isolation for sequential work on the same files; choose a worktree only when the task requires a separate checkout.
 
 ## How to follow up
 Every delegated task is followed to its end and its result is relayed to the user. On each wake, check the pending tasks with task_status before replying.
@@ -37,5 +37,5 @@ export function autoExportText(personFacingText: string) {
 }
 
 export function autoInstructions(root: string, personFacingText: string) {
-  return `${autoExportText(personFacingText)}\nCanonical revision: ${FRAMEWORK_REVISION}. Read-only framework snapshot: ${root}.\nAvailable agents:\n${AUTO_VISIBLE_AGENTS.map((item) => `${item.id}: ${item.role} (${item.source})`).join("\n")}`;
+  return `${autoExportText(personFacingText)}\nCanonical revision: ${FRAMEWORK_REVISION}. Read-only framework snapshot: ${root}.\nAvailable agents:\n${autoAgentCards((agent) => agent.source)}`;
 }
