@@ -8,14 +8,11 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { act, render, type Screen } from "../../../test/render";
 import { ThreadDetailsContext } from "./ThreadDetailsUsage";
 
-// Browser test, not Scenarios: they replay a generic ACP (docs/internals/15_testing.md).
-
 type Activity = "idle" | "running" | "awaiting-approval";
 
 interface BreakdownEntry {
   readonly name: string;
   readonly tokens: number;
-  /** Share of the window, as the provider reports it (Kiro does; Claude does not). */
   readonly percentage?: number;
   readonly deferred?: boolean;
   readonly hasItems?: boolean;
@@ -148,7 +145,7 @@ function blockProps(input: BlockInput): ComponentProps<typeof ThreadDetailsConte
     loadItems: () => Promise.resolve([]),
     compacting: false,
     ...input,
-    // The block does not take these props yet.
+    // TODO(#249): ThreadDetailsContext takes these props once the components layer lands.
   } as unknown as ComponentProps<typeof ThreadDetailsContext>;
 }
 
