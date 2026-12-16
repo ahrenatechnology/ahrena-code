@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
+import type { ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -258,6 +259,7 @@ function Panel({
   forceNewWorktree = false,
   onMachines = false,
   withScripts = false,
+  contextControls,
 }: {
   fixture: ReturnType<typeof setup>;
   draftId?: DraftId;
@@ -269,6 +271,7 @@ function Panel({
   forceNewWorktree?: boolean;
   onMachines?: boolean;
   withScripts?: boolean;
+  contextControls?: ComponentProps<typeof ThreadDetailsPanel>["contextControls"];
 }) {
   const noop = () => {};
   const scriptResult = async () => ({ ok: true }) as never;
@@ -326,6 +329,7 @@ function Panel({
         onUpdateProjectScript={scriptResult}
         onDeleteProjectScript={scriptResult}
         usage={{} as never}
+        {...(contextControls ? { contextControls } : {})}
         taskList={null}
       />
     </ChatCanvasContext>
@@ -383,4 +387,19 @@ it("updates the draft base branch instead of checking out a previous worktree wh
     worktreePath: null,
     envMode: "worktree",
   });
+});
+
+it("#249/AC-1: the Context window block is there on a new install before any usage is reported, and Compact sends the chat's /compact", async () => {
+  const onCompact = vi.fn();
+  using fixture = setup({ workspaceRoot: "/work/repo", folder: "/work/repo" });
+  await using screen = await render(
+    <Panel
+      fixture={fixture}
+      contextControls={{ supportsCompaction: true, onCompact, turnsCompleted: 0 }}
+    />,
+  );
+  await expect.element(screen.getByRole("heading", { name: "Context window" })).toBeVisible();
+  await expect.element(screen.getByText(/Waiting for the first turn/)).toBeVisible();
+  await screen.getByRole("button", { name: "Compact" }).click();
+  expect(onCompact).toHaveBeenCalledTimes(1);
 });
