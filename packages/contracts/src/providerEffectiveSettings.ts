@@ -73,6 +73,11 @@ export const ProviderEffectiveSettings = Schema.Struct({
 });
 export type ProviderEffectiveSettings = typeof ProviderEffectiveSettings.Type;
 
+export const ProviderEffectiveSettingsInput = Schema.Struct({
+  instanceId: ProviderInstanceId,
+});
+export type ProviderEffectiveSettingsInput = typeof ProviderEffectiveSettingsInput.Type;
+
 /** The id names no provider instance on this environment, stored or default. */
 export class ProviderSettingsInstanceNotFoundError extends Schema.TaggedError<ProviderSettingsInstanceNotFoundError>()(
   "ProviderSettingsInstanceNotFoundError",
