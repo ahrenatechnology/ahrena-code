@@ -1,6 +1,8 @@
 import { FRAMEWORK_AGENTS } from "@t3tools/contracts";
 
-export const AUTO_HIDDEN_AGENT_NAMES: ReadonlySet<string> = new Set([
+type AgentName = (typeof FRAMEWORK_AGENTS)[number]["name"];
+
+export const AUTO_HIDDEN_AGENT_NAMES: ReadonlySet<AgentName> = new Set<AgentName>([
   "hephaestus",
   "aglaia",
   "mnemosyne",
@@ -15,7 +17,7 @@ export const AUTO_VISIBLE_AGENTS = FRAMEWORK_AGENTS.filter(
 const CLOUD_LOOKUP = "read-only lookups or checks, which Auto answers itself";
 const TRIVIAL_EDIT = "a trivial single-file edit, which Auto does itself";
 
-const AUTO_NOT_FOR: Readonly<Record<string, string>> = {
+const AUTO_NOT_FOR: Readonly<Partial<Record<AgentName, string>>> = {
   apollo:
     "a trivial edit, a lookup, an operational action, a change outside the backend, or architecture (Athena).",
   clio: "a one-off query or lookup, a trivial edit, or a change outside data pipelines.",

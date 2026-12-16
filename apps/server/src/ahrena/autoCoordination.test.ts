@@ -31,6 +31,11 @@ describe("Auto routing prompts", () => {
     }
   });
 
+  it("rejects a misspelled hidden agent name at compile time", () => {
+    // @ts-expect-error "hepaestus" is not a framework agent name
+    expect(AUTO_HIDDEN_AGENT_NAMES.has("hepaestus")).toBe(false);
+  });
+
   it("keeps the end of a long result so the router sees what a task awaits", () => {
     const result = `${"x".repeat(5000)} Do you approve the plan?`;
     const prompt = autoCoordinationPrompt({ text: "ok", attachments: [] }, [
