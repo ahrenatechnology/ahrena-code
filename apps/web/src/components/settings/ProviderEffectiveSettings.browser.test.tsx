@@ -1,4 +1,8 @@
-import { ProviderInstanceId, type ProviderEffectiveSettings } from "@t3tools/contracts";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ProviderEffectiveSettings,
+} from "@t3tools/contracts";
 import { useState } from "react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -70,7 +74,10 @@ function Harness(props: {
       <button
         type="button"
         onClick={(event) =>
-          open({ instanceId, driver: "claude", providerLabel: "Claude" }, event.currentTarget)
+          open(
+            { instanceId, driver: ProviderDriverKind.make("claude"), providerLabel: "Claude" },
+            event.currentTarget,
+          )
         }
       >
         Open settings
@@ -111,7 +118,7 @@ describe("provider settings sheet state", () => {
     await expect.element(page.getByText(/^Saved\./)).toBeVisible();
     expect(save).toHaveBeenLastCalledWith({
       instanceId,
-      driver: "claude",
+      driver: ProviderDriverKind.make("claude"),
       rowId: "autoCompaction",
       value: "350000",
     });

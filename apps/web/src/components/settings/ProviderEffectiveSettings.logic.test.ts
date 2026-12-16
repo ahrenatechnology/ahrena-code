@@ -1,4 +1,5 @@
 import {
+  ProviderDriverKind,
   ProviderInstanceId,
   type ProviderEffectiveSettings,
   type ProviderSettingRow,
@@ -25,7 +26,7 @@ import {
 
 const target: SheetTarget = {
   instanceId: ProviderInstanceId.make("claude"),
-  driver: "claude",
+  driver: ProviderDriverKind.make("claude"),
   providerLabel: "Claude",
 };
 const compaction: ProviderSettingRow = {

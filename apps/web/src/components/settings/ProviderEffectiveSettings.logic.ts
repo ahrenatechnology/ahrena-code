@@ -1,4 +1,5 @@
 import type {
+  ProviderDriverKind,
   ProviderEffectiveSettings,
   ProviderInstanceId,
   ProviderSettingRowId,
@@ -18,7 +19,7 @@ export type ReadOutcome =
 
 export interface SheetTarget {
   readonly instanceId: ProviderInstanceId;
-  readonly driver: string;
+  readonly driver: ProviderDriverKind;
   readonly providerLabel: string;
 }
 

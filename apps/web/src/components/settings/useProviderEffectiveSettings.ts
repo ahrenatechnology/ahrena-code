@@ -1,4 +1,4 @@
-import type { ProviderInstanceId } from "@t3tools/contracts";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import { useReducer, useRef, useState } from "react";
 
 import {
@@ -19,7 +19,7 @@ import type { ProviderEffectiveSettingsSheetProps } from "./ProviderEffectiveSet
 
 export interface SaveRequest {
   readonly instanceId: ProviderInstanceId;
-  readonly driver: string;
+  readonly driver: ProviderDriverKind;
   readonly rowId: AppRowId;
   /** Empty removes the app setting, so the value falls back to the file, variable or default. */
   readonly value: string;
