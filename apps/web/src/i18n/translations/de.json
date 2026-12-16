@@ -10718,6 +10718,8 @@
   "972334b269bdd611": "Komprimieren",
   "95cba65ce6556a6d": "Warte, bis die aktuelle Runde beendet ist, bevor du komprimierst.",
   "5dd961e0d74bf90f": "Beantworte die ausstehende Genehmigung, bevor du komprimierst.",
+  "e3197ab3ebf761a4": "Beantworte die ausstehende Frage, bevor du komprimierst.",
+  "650b32bf05ab8672": "Komprimieren ist gerade nicht verfügbar.",
   "8b55896cd9047cf2": "Frei",
   "fc5e0b8255667b2c": "Dieser Anbieter schlüsselt den Kontext nicht nach Kategorien auf.",
   "e284d76bb8a2f715": [["used"], " von ", ["max"], " Tokens"],

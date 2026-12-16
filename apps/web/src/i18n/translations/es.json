@@ -10610,6 +10610,8 @@
   "972334b269bdd611": "Compactar",
   "95cba65ce6556a6d": "Espera a que termine el turno actual antes de compactar.",
   "5dd961e0d74bf90f": "Responde a la aprobación pendiente antes de compactar.",
+  "e3197ab3ebf761a4": "Responde a la pregunta pendiente antes de compactar.",
+  "650b32bf05ab8672": "Compactar no está disponible ahora.",
   "8b55896cd9047cf2": "Libre",
   "fc5e0b8255667b2c": "Este proveedor no desglosa el contexto en categorías.",
   "e284d76bb8a2f715": [["used"], " de ", ["max"], " tokens"],
