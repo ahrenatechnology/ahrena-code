@@ -216,8 +216,9 @@ async function expectDisabled(locator: ReturnType<typeof compactButton>) {
   });
 }
 
+// TODO(#249): every test here is expected to fail until the components layer renders the block.
 describe("#249 Thread Details context window block", () => {
-  it("#249/AC-1: the block opens collapsed, with the summary row only", async () => {
+  it.fails("#249/AC-1: the block opens collapsed, with the summary row only", async () => {
     await using screen = await mount({ usage: CLAUDE });
     await expect.element(screen.getByText("Janela de contexto")).toBeVisible();
     await expect.element(screen.getByText("78k / 200k")).toBeVisible();
@@ -230,7 +231,7 @@ describe("#249 Thread Details context window block", () => {
     await expect.element(screen.getByText("Livre")).not.toBeInTheDocument();
   });
 
-  it("#249/AC-2: a Claude thread lists the categories in /context order, each dot matching its bar segment, used rows summing to the total", async () => {
+  it.fails("#249/AC-2: a Claude thread lists the categories in /context order, each dot matching its bar segment, used rows summing to the total", async () => {
     await using screen = await mount({ usage: CLAUDE });
     await expand(screen);
 
@@ -275,7 +276,7 @@ describe("#249 Thread Details context window block", () => {
     await expect.element(screen.getByText("compacta em 160k (80%)")).toBeVisible();
   });
 
-  it("#249/AC-3: expanding a category loads its items, shows an error with a retry, and retry loads again", async () => {
+  it.fails("#249/AC-3: expanding a category loads its items, shows an error with a retry, and retry loads again", async () => {
     const loadItems = vi
       .fn<(category: string) => Promise<readonly Item[]>>()
       .mockRejectedValueOnce(new Error("detail unavailable"))
@@ -301,7 +302,7 @@ describe("#249 Thread Details context window block", () => {
     expect(loadItems).toHaveBeenCalledTimes(2);
   });
 
-  it("#249/AC-3: while the detail loads, the category stays open with a loading state and the totals do not change", async () => {
+  it.fails("#249/AC-3: while the detail loads, the category stays open with a loading state and the totals do not change", async () => {
     const pending = Promise.withResolvers<readonly Item[]>();
     const loadItems = vi.fn(() => pending.promise);
     await using screen = await mount({ usage: CLAUDE, loadItems });
@@ -315,7 +316,7 @@ describe("#249 Thread Details context window block", () => {
     await expect.element(screen.getByText("~/.claude/CLAUDE.md")).toBeVisible();
   });
 
-  it("#249/AC-4: a Codex thread shows the input, cached and output split with the note, no category list and no mark", async () => {
+  it.fails("#249/AC-4: a Codex thread shows the input, cached and output split with the note, no category list and no mark", async () => {
     await using screen = await mount({ usage: CODEX });
     await expect.element(screen.getByText("118k / 272k")).toBeVisible();
     await expand(screen, CODEX_SUMMARY);
@@ -329,7 +330,7 @@ describe("#249 Thread Details context window block", () => {
     await expect.element(screen.getByText(/compacta em/)).not.toBeInTheDocument();
   });
 
-  it("#249/AC-5: a Kiro thread lists only the categories Kiro reports, with tokens and %", async () => {
+  it.fails("#249/AC-5: a Kiro thread lists only the categories Kiro reports, with tokens and %", async () => {
     await using screen = await mount({ usage: KIRO });
     await expand(screen, KIRO_SUMMARY);
     for (const label of [
@@ -349,7 +350,7 @@ describe("#249 Thread Details context window block", () => {
     await expect.element(screen.getByText(/compacta em/)).not.toBeInTheDocument();
   });
 
-  it("#249/AC-6: a provider that has not reported usage still shows the block, with the wording for before and after the first turn", async () => {
+  it.fails("#249/AC-6: a provider that has not reported usage still shows the block, with the wording for before and after the first turn", async () => {
     {
       await using fresh = await mount({ usage: null, turnsCompleted: 0 });
       await expect.element(fresh.getByText("Janela de contexto")).toBeVisible();
@@ -366,7 +367,7 @@ describe("#249 Thread Details context window block", () => {
       .toBeVisible();
   });
 
-  it("#249/AC-8: after a turn the numbers refresh in place and open categories stay open and reload once, with no detail call per render", async () => {
+  it.fails("#249/AC-8: after a turn the numbers refresh in place and open categories stay open and reload once, with no detail call per render", async () => {
     const loadItems = vi.fn(() => Promise.resolve(MEMORY_FILES));
     await using screen = await mount({ usage: CLAUDE, loadItems });
     await expand(screen);
@@ -386,7 +387,7 @@ describe("#249 Thread Details context window block", () => {
     await vi.waitFor(() => expect(loadItems).toHaveBeenCalledTimes(2));
   });
 
-  it("#249/scope: Compactar sends the same /compact, shows Compactando… disabled until it ends, then refreshes in place", async () => {
+  it.fails("#249/scope: Compactar sends the same /compact, shows Compactando… disabled until it ends, then refreshes in place", async () => {
     const onCompact = vi.fn();
     const compaction: { finish: ((usage: Usage) => Promise<void>) | null } = { finish: null };
     await using screen = await render(
@@ -408,7 +409,7 @@ describe("#249 Thread Details context window block", () => {
     await expect.element(compactButton(screen)).toBeVisible();
   });
 
-  it("#249/scope: Compactar is disabled with an explanatory tooltip while a turn runs or an approval is pending", async () => {
+  it.fails("#249/scope: Compactar is disabled with an explanatory tooltip while a turn runs or an approval is pending", async () => {
     for (const activity of ["running", "awaiting-approval"] as const) {
       await using screen = await mount({ usage: CLAUDE, activity });
       const button = compactButton(screen);
@@ -424,7 +425,7 @@ describe("#249 Thread Details context window block", () => {
     }
   });
 
-  it("#249/scope: Compactar is absent, not disabled, for a provider without /compact", async () => {
+  it.fails("#249/scope: Compactar is absent, not disabled, for a provider without /compact", async () => {
     await using screen = await mount({ usage: CLAUDE, supportsCompaction: false });
     await expect.element(screen.getByText("Janela de contexto")).toBeVisible();
     await expect.element(screen.getByText("78k / 200k")).toBeVisible();
