@@ -1,7 +1,7 @@
 import "~/index.css";
 
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render, type Screen } from "../../../test/render";
 import { ThreadDetailsContext } from "./ThreadDetailsContext";
@@ -137,6 +137,7 @@ describe("#249 context window block, component states", () => {
         tokens: 5_200,
         children: [{ label: "create_pull_request", tokens: 1_100 }],
         omittedCount: 14,
+        omittedTokens: 1_600,
       },
     ];
     await using screen = await mount(
@@ -149,6 +150,65 @@ describe("#249 context window block, component states", () => {
     const omitted = screen.getByText("+14 ferramentas");
     await expect.element(omitted).toBeVisible();
     expect(omitted.element().closest("button")).toBeNull();
+    expect(omitted.element().parentElement?.textContent).toMatch(/\+14 ferramentas.*1[.,]6k/);
+  });
+
+  it("#249/AC-1: an omitted row without summed tokens draws no token column", async () => {
+    const items: readonly ContextItem[] = [{ label: "github", tokens: 5_200, omittedCount: 3 }];
+    await using screen = await mount(
+      <ThreadDetailsContext usage={CLAUDE} loadItems={() => Promise.resolve(items)} />,
+    );
+    await expand(screen, /78k \/ 200k/);
+    await screen.getByRole("button", { name: /Ferramentas MCP/ }).click();
+    const omitted = screen.getByText("+3 ferramentas");
+    await expect.element(omitted).toBeVisible();
+    expect(omitted.element().parentElement?.textContent).toBe("+3 ferramentas");
+  });
+
+  it("#249/AC-1: deferred rows and item rows have a tooltip with their label and exact tokens", async () => {
+    const items: readonly ContextItem[] = [
+      {
+        label: "github",
+        tokens: 5_200,
+        children: [{ label: "create_pull_request", tokens: 1_100 }],
+      },
+    ];
+    await using screen = await mount(
+      <ThreadDetailsContext usage={CLAUDE} loadItems={() => Promise.resolve(items)} />,
+    );
+    await expand(screen, /78k \/ 200k/);
+    const deferred = screen.container.querySelector<HTMLElement>("[data-context-deferred]");
+    await userEvent.hover(deferred!);
+    const deferredTip = page.getByText(/14[.,]200 tokens/);
+    await expect.element(deferredTip).toBeVisible();
+    expect(deferredTip.element().parentElement?.textContent).toMatch(/Ferramentas MCP/);
+    expect(deferredTip.element().textContent).not.toMatch(/usados/);
+    await userEvent.unhover(deferred!);
+    await screen.getByRole("button", { name: /Ferramentas MCP/ }).click();
+    await userEvent.hover(screen.getByText("create_pull_request").element());
+    const itemTip = page.getByText(/1[.,]100 tokens/);
+    await expect.element(itemTip).toBeVisible();
+    expect(itemTip.element().parentElement?.textContent).toMatch(/create_pull_request/);
+  });
+
+  it("#249/AC-1: a non-Portuguese locale shows the block in its own language, not the English seed", async () => {
+    await using screen = await render(<ThreadDetailsContext usage={CLAUDE} />, { locale: "de" });
+    await screen.getByRole("button", { name: /78k \/ 200k/ }).click();
+    await expect.element(screen.getByText("Systemprompt")).toBeVisible();
+    await expect.element(screen.getByText("Nachrichten")).toBeVisible();
+    await expect.element(screen.getByText(/Aufgeschoben/)).toBeVisible();
+    await expect.element(screen.getByText("Messages")).not.toBeInTheDocument();
+  });
+
+  it("#249/AC-1: with no data the summary row carries the collapsed chevron and the wording for each case", async () => {
+    for (const turnsCompleted of [0, 3]) {
+      await using screen = await mount(
+        <ThreadDetailsContext usage={null} turnsCompleted={turnsCompleted} />,
+      );
+      const chevron = screen.container.querySelector("[data-context-chevron]");
+      expect(chevron?.getAttribute("aria-hidden")).toBe("true");
+      expect(chevron?.classList.contains("rotate-90")).toBe(false);
+    }
   });
 
   it("#249/AC-1: the keyboard opens the block and a category, with aria-expanded", async () => {

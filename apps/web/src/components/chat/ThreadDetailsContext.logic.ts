@@ -15,6 +15,7 @@ export interface ContextItem {
   readonly tokens: number;
   readonly children?: readonly ContextItem[];
   readonly omittedCount?: number;
+  readonly omittedTokens?: number;
 }
 
 export type ContextWindowUsage = ContextWindowSnapshot & {
@@ -206,7 +207,6 @@ function clampPercent(value: number): number {
 
 const shareFormats = new Map<string, Intl.NumberFormat>();
 
-// Callers pass `useFormattingLocale()` so the React Compiler re-formats on a language switch.
 export function formatContextShare(percent: number, locale: string | undefined): string {
   if (percent === 0) return "0%";
   const key = locale ?? "";

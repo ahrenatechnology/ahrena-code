@@ -211,6 +211,11 @@ function SummaryRow({
   const content =
     view.kind === "empty" ? (
       <>
+        <ChevronRightIcon
+          aria-hidden
+          data-context-chevron
+          className="size-3 shrink-0 text-muted-foreground"
+        />
         <Bar label={gt`Context usage unavailable`} segments={[]} threshold={null} />
         <span data-context-value data-context-tone="none" className="text-muted-foreground">
           {"–"}
@@ -257,6 +262,7 @@ function SummaryRow({
           >
             <ChevronRightIcon
               aria-hidden
+              data-context-chevron
               className={cn("size-3 shrink-0 text-muted-foreground", expanded && "rotate-90")}
             />
             {content}
@@ -448,12 +454,14 @@ function Tip({
   label,
   tokens,
   maxTokens,
+  plain = false,
   children,
 }: {
   readonly render: ReactElement;
   readonly label: string;
   readonly tokens: number;
   readonly maxTokens: number | null;
+  readonly plain?: boolean;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
@@ -466,9 +474,11 @@ function Tip({
         <div className="flex flex-col gap-0.5">
           <span className="text-foreground">{label}</span>
           <span className="text-muted-foreground">
-            {maxTokens !== null
-              ? gt`${{ used }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`
-              : gt`${{ used }} tokens used`}
+            {plain
+              ? gt`${{ used }} tokens`
+              : maxTokens !== null
+                ? gt`${{ used }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`
+                : gt`${{ used }} tokens used`}
           </span>
         </div>
       </TooltipPopup>
@@ -647,28 +657,36 @@ function ItemRows({
   return items.map((item) => (
     <div key={item.label}>
       <div className={cn("flex min-h-6 items-center gap-2 pr-2.5", depth === 0 ? "pl-7" : "pl-10")}>
-        <Tooltip>
-          <TooltipTrigger render={<span className="min-w-0 flex-1 truncate" />}>
-            {item.label}
-          </TooltipTrigger>
-          <TooltipPopup side="left" sideOffset={16}>
-            <span className="text-foreground">{item.label}</span>
-          </TooltipPopup>
-        </Tooltip>
+        <Tip
+          render={<span className="min-w-0 flex-1 truncate" />}
+          label={item.label}
+          tokens={item.tokens}
+          maxTokens={null}
+          plain
+        >
+          {item.label}
+        </Tip>
         <span className="shrink-0 tabular-nums text-muted-foreground">
           {formatContextWindowTokens(item.tokens, locale)}
         </span>
       </div>
       {item.children ? <ItemRows items={item.children} depth={1} /> : null}
       {item.omittedCount ? (
-        <div className="flex min-h-6 items-center pl-10 pr-2.5 text-muted-foreground">
-          {gt`${plural(
-            { count: item.omittedCount },
-            {
-              one: part`+${{ count: item.omittedCount }} tool`,
-              other: part`+${{ count: item.omittedCount }} tools`,
-            },
-          )}`}
+        <div className="flex min-h-6 items-center gap-2 pl-10 pr-2.5 text-muted-foreground">
+          <span className="min-w-0 flex-1">
+            {gt`${plural(
+              { count: item.omittedCount },
+              {
+                one: part`+${{ count: item.omittedCount }} tool`,
+                other: part`+${{ count: item.omittedCount }} tools`,
+              },
+            )}`}
+          </span>
+          {item.omittedTokens === undefined ? null : (
+            <span className="shrink-0 tabular-nums">
+              {formatContextWindowTokens(item.omittedTokens, locale)}
+            </span>
+          )}
         </div>
       ) : null}
     </div>
@@ -739,18 +757,29 @@ function DeferredRows({ deferred }: { readonly deferred: ReportedView["deferred"
       <p className="px-2.5 py-1 text-2xs text-muted-foreground">
         {gt`Deferred (not counted as used)`}
       </p>
-      {deferred.map((entry) => (
-        <div
-          key={entry.id}
-          data-context-deferred={entry.id}
-          className="flex min-h-6 items-center gap-2 pl-7 pr-2.5"
-        >
-          <span className="min-w-0 flex-1 break-words">{categoryLabel(entry.id, m)}</span>
-          <span className="shrink-0 tabular-nums text-muted-foreground">
-            {formatContextWindowTokens(entry.tokens, locale)}
-          </span>
-        </div>
-      ))}
+      {deferred.map((entry) => {
+        const label = categoryLabel(entry.id, m);
+        return (
+          <Tip
+            key={entry.id}
+            render={
+              <div
+                data-context-deferred={entry.id}
+                className="flex min-h-6 items-center gap-2 pl-7 pr-2.5"
+              />
+            }
+            label={label}
+            tokens={entry.tokens}
+            maxTokens={null}
+            plain
+          >
+            <span className="min-w-0 flex-1 break-words">{label}</span>
+            <span className="shrink-0 tabular-nums text-muted-foreground">
+              {formatContextWindowTokens(entry.tokens, locale)}
+            </span>
+          </Tip>
+        );
+      })}
     </>
   );
 }
