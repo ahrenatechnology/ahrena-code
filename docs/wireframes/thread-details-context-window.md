@@ -1,7 +1,7 @@
 # Wireframe: Thread Details, context window breakdown
 
 Issue: #249. Layer: wireframe (first layer of the outside-in stack).
-Status: **awaiting approval** by the design owner. Approver: _not yet recorded_.
+Status: **approved** as drawn, with the three recommendations, by Fernando (design owner) on 2026-12-15. See [Approval](#approval).
 
 This wireframe fixes structure, states, flow and which colour goes where. It does not fix type or motion: those stay the app's own. UI text is pt-BR (it is what the person reads); identifiers and this prose are English.
 
@@ -15,7 +15,7 @@ What changes against today:
 2. It always renders. Today it renders nothing when the thread has no snapshot; the new "no data yet" states replace that.
 3. It gets a visible heading, `Janela de contexto`, because the block now holds more than one row.
 4. Under the summary row it lists categories when the provider reports them.
-5. It opens collapsed: only the summary row shows (chevron, bar, `used / window`, the Compactar button, and the compaction mark when known). The categories open behind the chevron. Not decided by the design owner; drawn as the default, with the expanded form kept below.
+5. It opens collapsed: only the summary row shows (chevron, bar, `used / window`, the Compactar button, and the compaction mark when known). The categories open behind the chevron. Decided by the design owner (2026-12-15): collapsed is the default; the expanded form is kept below.
 6. The bar is split by category and in colour, and each category row carries a dot of the same colour.
 7. A `Compactar` button on the summary row runs manual compaction (same `/compact` the chat sends), only for providers that have `/compact`.
 8. The compaction buffer is not a row. The mark on the bar says where automatic compaction starts.
@@ -67,11 +67,12 @@ Rules that apply to every state:
 
 Sits on the summary row, to the right of `used / window`. Same size as the small buttons of the panel (20px high).
 
-| State | When | Draws |
-|---|---|---|
-| Enabled | the provider has `/compact` | `Compactar` |
-| Running | after a click, until the compaction ends | `Compactando…` with a spinner, disabled |
-| Absent | the provider has no `/compact` | nothing; no disabled button |
+| State    | When                                              | Draws                                                                                              |
+| -------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Enabled  | the provider has `/compact`                       | `Compactar`                                                                                        |
+| Disabled | the agent is in a turn or waiting for an approval | `Compactar`, disabled, with a tooltip that says why (text to be written with the components layer) |
+| Running  | after a click, until the compaction ends          | `Compactando…` with a spinner, disabled                                                            |
+| Absent   | the provider has no `/compact`                    | nothing; no disabled button                                                                        |
 
 - Click sends the same `/compact` the chat sends (`sendStandaloneCommand("/compact")` in `ChatView`), so the composer and the button cannot drift.
 - Support is per provider instance: it is true when the provider snapshot's `slashCommands` lists `compact` (`providerSupportsManualCompaction`). In today's code Codex, Kiro, OpenCode, Muse, Cursor and Pi advertise it; Claude depends on what the SDK lists; Antigravity advertises it dynamically. So "absent" is a runtime state, not a fixed provider list. Gemini and Copilot were not checked.
@@ -82,16 +83,16 @@ Sits on the summary row, to the right of `used / window`. Same size as the small
 
 Colours come from the app's chart tokens, `--chart-1` to `--chart-6`, plus two muted greys (`--m1`, `--m2`; today's muted foreground family). Free space is the neutral track. Which category gets which colour is fixed per provider, so a colour means the same thing between turns.
 
-| Claude category | Colour | Kiro category | Colour | Codex part | Colour |
-|---|---|---|---|---|---|
-| Mensagens | chart-1 | Respostas do Kiro | chart-1 | Entrada (nova) | chart-1 |
-| Ferramentas do sistema | chart-2 | Ferramentas | chart-2 | Entrada em cache | chart-2 |
-| Ferramentas MCP | chart-3 | Arquivos da sessão | chart-4 | Saída | chart-3 |
-| Agentes personalizados | chart-4 | Memória | chart-5 | (raciocínio: dentro da saída, sem cor própria) | |
-| Arquivos de memória | chart-5 | Arquivos de contexto | chart-6 | | |
-| Skills | chart-6 | Seus prompts | muted 1 | | |
-| Prompt do sistema | muted 1 | | | | |
-| Instruções MCP | muted 2 | | | | |
+| Claude category        | Colour  | Kiro category        | Colour  | Codex part                                     | Colour  |
+| ---------------------- | ------- | -------------------- | ------- | ---------------------------------------------- | ------- |
+| Mensagens              | chart-1 | Respostas do Kiro    | chart-1 | Entrada (nova)                                 | chart-1 |
+| Ferramentas do sistema | chart-2 | Ferramentas          | chart-2 | Entrada em cache                               | chart-2 |
+| Ferramentas MCP        | chart-3 | Arquivos da sessão   | chart-4 | Saída                                          | chart-3 |
+| Agentes personalizados | chart-4 | Memória              | chart-5 | (raciocínio: dentro da saída, sem cor própria) |         |
+| Arquivos de memória    | chart-5 | Arquivos de contexto | chart-6 |                                                |         |
+| Skills                 | chart-6 | Seus prompts         | muted 1 |                                                |         |
+| Prompt do sistema      | muted 1 |                      |         |                                                |         |
+| Instruções MCP         | muted 2 |                      |         |                                                |         |
 
 Kiro draws only the segments it reports with a non-zero value. Codex draws input (new), cached and output; the `Entrada` row has a two-tone dot (new + cached). No data: the bar stays one grey track.
 
@@ -388,7 +389,7 @@ The block is never hidden. The bar stays one grey track, with no segments and no
 └──────────────────────────────────────────────┘
 ```
 
-Both draw the button, enabled, because the provider has `/compact`. Whether the button should be off when there is nothing to compact is an open question below.
+Both draw the button as enabled, because the provider has `/compact` and the agent is idle. Decided (2026-12-15): the button is disabled while the agent is in a turn or waiting for an approval, like `/compact` in chat, with a tooltip that says why (see the Compactar table). Whether it is also off when there is nothing to compact is not decided: it stays enabled, as drawn.
 
 While a refresh is in flight (after a turn or a compaction) the last known numbers stay on screen. No spinner replaces them.
 
@@ -409,12 +410,14 @@ No call is made per render: the summary arrives with the turn, the detail only o
 
 ## Open design questions
 
-1. Colour tokens. `--chart-1` to `--chart-6` exist only in the rendered-HTML theme, not in `apps/web`; chart-1 is the accent, which varies by theme. Define them in the app theme, or map to existing tokens?
+Decided by the design owner on 2026-12-15 ("aprovado", with the three recommendations): question 5 (collapsed by default), question 6 (Compactar disabled during a turn or a pending approval, with a tooltip) and question 15 (`docs/wireframes/` approved). Defaults that stand: question 1 (the colour tokens `--chart-1` to `--chart-6` of `packages/shared/src/htmlRender.ts` move into the app theme) and question 3 (the 80% and 90% tones move from the bar to the `used / window` number). The other questions keep the answer drawn in the states above.
+
+1. **Decided (default stands).** Colour tokens. `--chart-1` to `--chart-6` exist only in the rendered-HTML theme, not in `apps/web`; chart-1 is the accent, which varies by theme. Define them in the app theme, or map to existing tokens?
 2. Bar height. Segments need more than today's 3px hairline; drawn at 6px. With about 80px of bar, five of the eight Claude categories are under 2px wide and show as 2px slivers.
-3. Tone. The warning (80%) and error (90%) tones move from the bar to the `used / window` text, since the bar now carries category colours. Or keep the tone as an outline on the bar?
+3. **Decided (default stands).** Tone. The warning (80%) and error (90%) tones move from the bar to the `used / window` text, since the bar now carries category colours. Or keep the tone as an outline on the bar?
 4. Summary row. The `Contexto` label is dropped for room; the bar is about 80px wide, about 50px while `Compactando…` shows.
-5. Collapsed by default, not yet decided by the design owner. It keeps the card out of compact density on shorter windows (about 568px against 927px of card height with Claude expanded).
-6. Compactar availability. The button is enabled whenever the provider has `/compact`. The chat's own action also disables it while a turn is running, with a pending approval or input, or with nothing to compact (State 6a draws it enabled). Mirror those, and with what tooltip?
+5. **Decided: collapsed by default.** It keeps the card out of compact density on shorter windows (about 568px against 927px of card height with Claude expanded).
+6. **Decided: disabled during a turn or a pending approval, with a tooltip.** Compactar availability. The button is enabled whenever the provider has `/compact`. The chat's own action also disables it while a turn is running, with a pending approval or input, or with nothing to compact (State 6a draws it enabled). Mirror those, and with what tooltip?
 7. Compaction mark. Read-only, from `autoCompactThreshold`; absent for Kiro and Codex today. Codex's own limit (`model_auto_compact_token_limit`) is unconfirmed. Settings are issue #259.
 8. Free space. Now the window minus used as one row (122,0k for the sample); the buffer row is gone.
 9. Colour pair. The two muted greys are the weakest pair to tell apart; accepted because the rows name every segment.
@@ -423,8 +426,18 @@ No call is made per render: the summary arrives with the turn, the detail only o
 12. Detail refresh. Open categories stay open and re-fetch on the next turn end.
 13. Failed summary request. Proposed: the block falls back to State 5 with the note `Detalhe por categoria indisponível`.
 14. Deferred rows. Listed under `Adiados`, tokens only, no %.
-15. Where this file lives. `docs/wireframes/` is a new folder: the repo has no wireframe convention.
+15. **Decided: `docs/wireframes/` approved.** Where this file lives. `docs/wireframes/` is a new folder: the repo has no wireframe convention.
 
 ## Approval
 
-Pending. To be recorded here by the layer owner, with who approved and when, before the end-to-end skeleton is written.
+- Approved by: Fernando (design owner).
+- When: 2026-12-15.
+- Answer: "aprovado", to the wireframe as drawn, with all three recommendations:
+  1. The block is collapsed by default and shows only the summary line; the categories open behind the disclosure arrow.
+  2. Compactar is disabled while the agent is in a turn or waiting for an approval, like `/compact` in chat, with a tooltip that says why.
+  3. The new folder `docs/wireframes/` is approved.
+- Defaults that stand: category colours come from the existing HTML chart colour tokens, moved into the app theme; the 80% (warning) and 90% (error) tones move from the bar to the `used / window` number.
+- Mockups (claude.ai, barte-ultra account):
+  - https://claude.ai/artifact/5RDHo49325Q1Gke3X467Qy
+  - https://claude.ai/artifact/HWUdCEEungmHTSW8f2W54L
+- The red end-to-end skeleton is `apps/web/src/components/chat/ThreadDetailsContext.browser.test.tsx`.
