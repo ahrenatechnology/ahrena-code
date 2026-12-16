@@ -296,4 +296,30 @@ describe("#249 context window block, component states", () => {
       warn.mockRestore();
     }
   });
+
+  it("#249/scope: Compactar never draws enabled when /compact would do nothing, and each reason has its own tooltip", async () => {
+    const reasons = [
+      ["running", "Aguarde o turno terminar antes de compactar."],
+      ["awaiting-approval", "Responda à aprovação pendente antes de compactar."],
+      ["awaiting-input", "Responda à pergunta pendente antes de compactar."],
+      ["unavailable", "Compactar não está disponível agora."],
+    ] as const;
+    for (const [activity, message] of reasons) {
+      const onCompact = vi.fn();
+      await using screen = await mount(
+        <ThreadDetailsContext
+          usage={CLAUDE}
+          supportsCompaction
+          activity={activity}
+          onCompact={onCompact}
+        />,
+      );
+      const button = screen.getByRole("button", { name: "Compactar" });
+      await expect.element(button).toHaveAttribute("aria-disabled", "true");
+      await userEvent.hover(button);
+      await expect.element(page.getByRole("tooltip")).toHaveTextContent(message);
+      await button.click({ force: true });
+      expect(onCompact, `${activity}: nothing is sent`).not.toHaveBeenCalled();
+    }
+  });
 });

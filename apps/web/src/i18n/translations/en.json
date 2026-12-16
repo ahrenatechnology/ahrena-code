@@ -10455,6 +10455,8 @@
   "972334b269bdd611": "Compact",
   "95cba65ce6556a6d": "Wait for the current turn to finish before compacting.",
   "5dd961e0d74bf90f": "Answer the pending approval before compacting.",
+  "e3197ab3ebf761a4": "Answer the pending question before compacting.",
+  "650b32bf05ab8672": "Compact is not available right now.",
   "8b55896cd9047cf2": "Free",
   "fc5e0b8255667b2c": "This provider does not break the context down into categories.",
   "e284d76bb8a2f715": [["used"], " of ", ["max"], " tokens"],

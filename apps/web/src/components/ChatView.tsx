@@ -4529,7 +4529,9 @@ export default function ChatView(props: ChatViewProps) {
                     supportsCompaction: manualCompactionProviderAvailable,
                     activity: resolveContextActivity({
                       working: isWorking,
-                      approvalPending: pendingApprovals.length > 0 || pendingUserInputs.length > 0,
+                      approvalPending: pendingApprovals.length > 0,
+                      inputPending: pendingUserInputs.length > 0,
+                      unavailable: compactDisabled,
                     }),
                     compacting: isCompacting,
                     onCompact: onComposerCompactContextStable,

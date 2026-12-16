@@ -11599,6 +11599,8 @@
   "972334b269bdd611": "Skompaktuj",
   "95cba65ce6556a6d": "Poczekaj, aż bieżąca tura się zakończy, zanim skompaktujesz.",
   "5dd961e0d74bf90f": "Odpowiedz na oczekujące zatwierdzenie, zanim skompaktujesz.",
+  "e3197ab3ebf761a4": "Odpowiedz na oczekujące pytanie, zanim skompaktujesz.",
+  "650b32bf05ab8672": "Kompaktowanie jest teraz niedostępne.",
   "8b55896cd9047cf2": "Wolne",
   "fc5e0b8255667b2c": "Ten dostawca nie dzieli kontekstu na kategorie.",
   "e284d76bb8a2f715": [["used"], " z ", ["max"], " tokenów"],

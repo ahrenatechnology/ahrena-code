@@ -10571,6 +10571,8 @@
   "972334b269bdd611": "Komprimera",
   "95cba65ce6556a6d": "Vänta tills den pågående omgången är klar innan du komprimerar.",
   "5dd961e0d74bf90f": "Svara på den väntande godkännandefrågan innan du komprimerar.",
+  "e3197ab3ebf761a4": "Svara på den väntande frågan innan du komprimerar.",
+  "650b32bf05ab8672": "Komprimering är inte tillgänglig just nu.",
   "8b55896cd9047cf2": "Ledigt",
   "fc5e0b8255667b2c": "Den här leverantören delar inte upp kontexten i kategorier.",
   "e284d76bb8a2f715": [["used"], " av ", ["max"], " token"],

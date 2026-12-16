@@ -1,6 +1,11 @@
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 
-export type ContextActivity = "idle" | "running" | "awaiting-approval";
+export type ContextActivity =
+  | "idle"
+  | "running"
+  | "awaiting-approval"
+  | "awaiting-input"
+  | "unavailable";
 
 export interface ContextBreakdownEntry {
   readonly name: string;
@@ -228,9 +233,13 @@ export function contextReportKey(usage: ContextWindowUsage | null): string {
 export function resolveContextActivity(input: {
   readonly working: boolean;
   readonly approvalPending: boolean;
+  readonly inputPending: boolean;
+  readonly unavailable: boolean;
 }): ContextActivity {
   if (input.approvalPending) return "awaiting-approval";
-  return input.working ? "running" : "idle";
+  if (input.inputPending) return "awaiting-input";
+  if (input.working) return "running";
+  return input.unavailable ? "unavailable" : "idle";
 }
 
 /** Distinct finished runs: the run in flight is not a turn the provider could have reported on. */

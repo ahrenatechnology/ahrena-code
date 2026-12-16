@@ -397,7 +397,11 @@ function CompactButton({
       <TooltipPopup role="tooltip" side="left" sideOffset={16}>
         {activity === "running"
           ? gt`Wait for the current turn to finish before compacting.`
-          : gt`Answer the pending approval before compacting.`}
+          : activity === "awaiting-approval"
+            ? gt`Answer the pending approval before compacting.`
+            : activity === "awaiting-input"
+              ? gt`Answer the pending question before compacting.`
+              : gt`Compact is not available right now.`}
       </TooltipPopup>
     </Tooltip>
   );

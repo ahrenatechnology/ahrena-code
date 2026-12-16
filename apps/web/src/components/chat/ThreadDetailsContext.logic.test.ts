@@ -206,13 +206,34 @@ describe("#249/AC-1 context window state", () => {
     expect(contextReportKey(null)).toBe("none");
   });
 
-  it("puts a pending approval ahead of a running turn, and idle only when neither holds", () => {
+  it("names the first reason Compact waits: approval, then user input, then a running turn, then anything else", () => {
+    const none = {
+      working: false,
+      approvalPending: false,
+      inputPending: false,
+      unavailable: false,
+    };
     expect([
-      resolveContextActivity({ working: false, approvalPending: false }),
-      resolveContextActivity({ working: true, approvalPending: false }),
-      resolveContextActivity({ working: false, approvalPending: true }),
-      resolveContextActivity({ working: true, approvalPending: true }),
-    ]).toEqual(["idle", "running", "awaiting-approval", "awaiting-approval"]);
+      resolveContextActivity(none),
+      resolveContextActivity({ ...none, working: true }),
+      resolveContextActivity({ ...none, approvalPending: true }),
+      resolveContextActivity({ ...none, working: true, approvalPending: true }),
+      resolveContextActivity({ ...none, inputPending: true }),
+      resolveContextActivity({ ...none, working: true, inputPending: true, unavailable: true }),
+      resolveContextActivity({ ...none, approvalPending: true, inputPending: true }),
+      resolveContextActivity({ ...none, unavailable: true }),
+      resolveContextActivity({ ...none, working: true, unavailable: true }),
+    ]).toEqual([
+      "idle",
+      "running",
+      "awaiting-approval",
+      "awaiting-approval",
+      "awaiting-input",
+      "awaiting-input",
+      "awaiting-approval",
+      "unavailable",
+      "running",
+    ]);
   });
 
   it("counts the runs that are over, so a first turn in flight is still before the first turn", () => {
