@@ -151,6 +151,8 @@ export const parseShell = (src: string, depth = 0): Array<Pipeline> => {
   // `<<<` makes the next word a here-string: the command's input, not one of its arguments.
   let hereStringNext = false;
   let hereStrings: Array<string> = [];
+  // A `|` ended the line: the next line continues the pipeline, so a newline does not end it.
+  let joining = false;
   const endWord = () => {
     if (inWord) {
       if (hereStringNext) {
@@ -171,13 +173,14 @@ export const parseShell = (src: string, depth = 0): Array<Pipeline> => {
   const endPipeline = () => {
     endStage();
     // A here-string is data, unless an interpreter in its pipeline runs it.
-    const runner = stages.findIndex((stage) => isInterpreter(peel(stage.argv).argv[0] ?? ""));
+    const runner = stages.findIndex((stage) => readsProgramFromStdin(stage.argv));
     if (runner !== -1 && hereStrings.length > 0) {
       const stage = stages[runner]!;
       const parsed = hereStrings.flatMap((text) => parseShell(text.replaceAll(SUB, ""), depth + 1));
       stages[runner] = { argv: stage.argv, subs: [...stage.subs, ...parsed] };
     }
     hereStrings = [];
+    joining = false;
     if (stages.length > 0) pipelines.push(stages);
     stages = [];
   };
@@ -256,21 +259,25 @@ export const parseShell = (src: string, depth = 0): Array<Pipeline> => {
         // A heredoc is data, unless an interpreter in its pipeline runs it. One that never ends
         // was misread, so its lines are graded as commands rather than dropped.
         const feedsInterpreter = [...stages, { argv, subs }].some((stage) =>
-          isInterpreter(peel(stage.argv).argv[0] ?? ""),
+          readsProgramFromStdin(stage.argv),
         );
         if (feedsInterpreter || !terminated) subs.push(...parseShell(body, depth + 1));
         pendingHeredoc = undefined;
         i = end - 1;
       }
-      endPipeline();
+      // After `|` the line goes on: blank and comment lines may come between, as in a shell.
+      if (!(joining && !inWord && argv.length === 0 && subs.length === 0)) endPipeline();
     } else if (ch === ";" || ch === "&" || ch === "|") {
       const doubled = src[i + 1] === ch || (ch === "|" && src[i + 1] === "&");
       if (ch === "&" && (src[i - 1] === ">" || src[i - 1] === "<" || src[i + 1] === ">")) {
         word += ch;
         inWord = true;
-      } else if (ch === "|" && !doubled) endStage();
-      else if (ch === "|" && src[i + 1] === "&") {
+      } else if (ch === "|" && !doubled) {
         endStage();
+        joining = true;
+      } else if (ch === "|" && src[i + 1] === "&") {
+        endStage();
+        joining = true;
         i++;
       } else {
         endPipeline();
@@ -530,8 +537,13 @@ type Facts = {
   readonly cwd: string | undefined;
   /** Files a download wrote, as `normalizePath` spells them, across every call of the run. */
   readonly downloaded: Set<string>;
-  /** What `for name in words` binds, for the commands in its body. */
+  /** What `for name in words` binds, for the commands in its body, in the current Bash call. */
   readonly loops: Map<string, ReadonlyArray<string>>;
+  /** The loops now open, each with the binding its name had before it. */
+  readonly frames: Array<{
+    name?: string | undefined;
+    before?: ReadonlyArray<string> | undefined;
+  }>;
 };
 
 /**
@@ -597,7 +609,44 @@ const inlineScript = (argv: ReadonlyArray<string>) => {
   return at === -1 ? undefined : argv[at + 1];
 };
 
+/**
+ * The program text of `node -e`, `node --eval=`, `-p`, `perl -e`, `-E` and `ruby -e`. It is another
+ * language, so only its string literals are read, never as shell.
+ */
+const inlineCode = (argv: ReadonlyArray<string>): string | undefined => {
+  const head = commandName(argv[0] ?? "");
+  if (!/^(?:node|nodejs|bun|perl|ruby)$/.test(head)) return undefined;
+  const flag = PROGRAM_FLAGS.find(([name]) => name.test(head))![1];
+  for (let index = 1; index < argv.length; index++) {
+    const word = argv[index]!;
+    if (!flag.test(word)) continue;
+    if (word.startsWith("--") && word.includes("=")) return word.slice(word.indexOf("=") + 1);
+    // `-e code`, `-pe code` and `--eval code` take the next word; perl's `-ecode` carries its code.
+    if (/^(?:-[a-zA-Z]*[eEp]|--eval|--print)$/.test(word)) return argv[index + 1];
+    return head === "perl" || head === "ruby" ? word.replace(/^-[a-zA-Z]*?[eE]/, "") : undefined;
+  }
+  return undefined;
+};
+
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "csh", "tcsh"]);
+
+/** `>file`, `>>file`, `2>&1`, `&>file`, `>|file`, and a bare `>` or `2>` whose target is the next word. */
+const OUTPUT_REDIRECTION = /^(?:[0-9]*|&)>/;
+
+/** The options after which an interpreter's program is not its standard input, by interpreter. */
+const PROGRAM_FLAGS: ReadonlyArray<readonly [RegExp, RegExp]> = [
+  [/^python(?:[0-9.]*)$/, /^-[BbdEiIOPqSsuvx]*[cm]/],
+  [/^(?:node|nodejs|bun)$/, /^(?:-[ep]|-pe|-ep|--eval|--print)(?:=|$)/],
+  [/^(?:perl|ruby)$/, /^-[a-zA-Z]*[eE]/],
+  [/^php$/, /^-[a-zA-Z]*[rf]/],
+  [/^lua$/, /^-e/],
+];
+
+/** An interpreter stage whose program is read from standard input, so a here-string or heredoc is code. */
+const readsProgramFromStdin = (argv: ReadonlyArray<string>): boolean => {
+  const [head = "", ...args] = peel(argv).argv;
+  return isInterpreter(head) && interpreterOperands(head, args).fromStdin;
+};
 
 /**
  * Where an interpreter reads its program: the file it names, or its standard input (no file,
@@ -606,6 +655,7 @@ const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "csh"
  */
 const interpreterOperands = (head: string, args: ReadonlyArray<string>) => {
   const shell = SHELLS.has(head);
+  const programFlag = shell ? undefined : PROGRAM_FLAGS.find(([name]) => name.test(head))?.[1];
   let stdinFile: string | undefined;
   let file: string | undefined;
   let explicitStdin = false;
@@ -615,7 +665,10 @@ const interpreterOperands = (head: string, args: ReadonlyArray<string>) => {
     const word = args[index]!;
     if (word === "<") stdinFile = args[++index];
     else if (/^<[^<(]/.test(word)) stdinFile = word.slice(1);
-    else words.push(word);
+    else if (OUTPUT_REDIRECTION.test(word)) {
+      // `2>&1` and `>file` carry their target; a bare `>` or `2>` takes the next word.
+      if (/^(?:[0-9]*|&)>[>|]?$/.test(word)) index++;
+    } else words.push(word);
   }
   for (let index = 0; index < words.length; index++) {
     const word = words[index]!;
@@ -625,6 +678,10 @@ const interpreterOperands = (head: string, args: ReadonlyArray<string>) => {
     }
     if (!/^[-+]/.test(word)) {
       file = word;
+      break;
+    }
+    if (programFlag?.test(word) === true) {
+      inline = true;
       break;
     }
     if (shell ? /^-[a-zA-Z]*s[a-zA-Z]*$/.test(word) : word === "-s") explicitStdin = true;
@@ -651,7 +708,58 @@ const downloadsOf = (pipelines: ReadonlyArray<Pipeline>): boolean =>
 
 const REMOVERS = new Set(["rm", "rmdir", "unlink", "shred", "trash", "trash-put", "gio"]);
 const INLINE_REMOVAL =
-  /\b(?:rmtree|os\.(?:remove|unlink|rmdir)|shutil\.rmtree|pathlib[\s\S]*?\.unlink|unlinkSync|rmSync|rmdirSync|fs\.(?:rm|unlink|rmdir)|fs\.promises\.(?:rm|unlink))\b/;
+  /\b(?:rmtree|remove_tree|os\.(?:remove|unlink|rmdir)|shutil\.rmtree|pathlib[\s\S]*?\.unlink|unlink|unlinkSync|rmSync|rmdirSync|fs\.(?:rm|unlink|rmdir)|fs\.promises\.(?:rm|unlink)|File\.delete|FileUtils\.(?:rm|rm_r|rm_rf|rm_f|remove\w*))\b/;
+
+const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/;
+const DECLARERS = new Set(["export", "local", "declare", "typeset", "readonly", "unset"]);
+
+/**
+ * `for name in words` binds the name until its own `done`; a word that is a substitution makes the
+ * name unknown, and so does any later assignment, `read` or `unset` of it.
+ */
+const trackLoops = (
+  facts: Facts,
+  raw: ReadonlyArray<string>,
+  head: string,
+  args: ReadonlyArray<string>,
+) => {
+  const forget = (name: string) => facts.loops.delete(name);
+  let lead = 0;
+  while (raw[lead] !== undefined && SHELL_KEYWORDS.has(raw[lead]!)) lead++;
+  if (raw.slice(0, lead).some((word) => word === "while" || word === "until")) {
+    facts.frames.push({});
+  } else if (head === "for" || head === "select") {
+    const name = args[0];
+    const frame: Facts["frames"][number] = {
+      name,
+      before: name === undefined ? undefined : facts.loops.get(name),
+    };
+    facts.frames.push(frame);
+    if (name !== undefined) {
+      const words = args.slice(2);
+      if (
+        head === "for" &&
+        args[1] === "in" &&
+        words.length > 0 &&
+        !words.some((word) => word.includes(SUB))
+      )
+        facts.loops.set(name, words);
+      else forget(name);
+    }
+  } else if (head === "done") {
+    const frame = facts.frames.pop();
+    if (frame?.name !== undefined) {
+      if (frame.before === undefined) forget(frame.name);
+      else facts.loops.set(frame.name, frame.before);
+    }
+  } else {
+    const rest = raw.slice(lead);
+    const assigned = rest.findIndex((word) => !ASSIGNMENT.test(word));
+    if (assigned === -1) for (const word of rest) forget(ASSIGNMENT.exec(word)![1]!);
+    else if (DECLARERS.has(head) || head === "read")
+      for (const word of args) if (!word.startsWith("-")) forget(word.replace(/[=+].*$/s, ""));
+  }
+};
 
 function walk(pipeline: Pipeline, facts: Facts, depth: number) {
   const peeled = pipeline.map((stage) => {
@@ -677,28 +785,25 @@ function walk(pipeline: Pipeline, facts: Facts, depth: number) {
           ? normalizeGh(stage.argv)
           : stage.argv;
     facts.stages.push({ argv: normalized, line: stage.argv.join(" ") });
-    if (head === "for" && args[1] === "in" && args[0] !== undefined)
-      facts.loops.set(
-        args[0],
-        args.slice(2).filter((word) => !word.includes(SUB)),
-      );
+    trackLoops(facts, pipeline[position]!.argv, head, args);
     if (isInterpreter(head) || SOURCERS.has(head)) {
       const { file, stdinFile, fromStdin } = interpreterOperands(head, args);
       if (fromStdin && (sawDownloader || feedsDownload || isDownloaded(facts, stdinFile)))
         facts.fetchAndRun.push(stage.argv.join(" "));
       if (downloadsOf(stage.subs)) facts.fetchAndRun.push(stage.argv.join(" "));
       const script = inlineScript(stage.argv);
-      if (script !== undefined) {
-        expand(script.replaceAll(SUB, ""), facts, depth + 1);
-        // A program's paths are its string literals.
-        if (INLINE_REMOVAL.test(script))
-          for (const [, literal] of script.matchAll(/["'`]([^"'`]+)["'`]/g))
-            if (literal !== undefined) facts.removals.push(literal);
-      }
+      if (script !== undefined) expand(script.replaceAll(SUB, ""), facts, depth + 1);
+      // A program's paths are its string literals.
+      const program = script ?? inlineCode(stage.argv);
+      if (program !== undefined && INLINE_REMOVAL.test(program))
+        for (const [, literal] of program.matchAll(/["'`]([^"'`]+)["'`]/g))
+          if (literal !== undefined) facts.removals.push(literal);
       if (head === "eval") expand(args.join(" "), facts, depth + 1);
       if (isDownloaded(facts, file)) facts.fetchAndRun.push(stage.argv.join(" "));
     } else if (args.some((word) => isDownloaded(facts, word))) feedsDownload = true;
-    if (isDownloaded(facts, stage.word)) facts.fetchAndRun.push(stage.argv.join(" "));
+    // A bare command word is looked up on PATH, so only a word with a path names the download.
+    if (stage.word.includes("/") && isDownloaded(facts, stage.word))
+      facts.fetchAndRun.push(stage.argv.join(" "));
     if (DOWNLOADERS.has(head)) {
       sawDownloader = true;
       for (const file of downloadedFiles(head, args))
@@ -751,8 +856,14 @@ export const shellFacts = (commands: ReadonlyArray<string>, cwd?: string): Facts
     cwd,
     downloaded: new Set(),
     loops: new Map(),
+    frames: [],
   };
-  for (const command of commands) expand(command, facts, 0);
+  for (const command of commands) {
+    // A variable does not outlive its Bash call.
+    facts.loops.clear();
+    facts.frames.length = 0;
+    expand(command, facts, 0);
+  }
   return facts;
 };
 
