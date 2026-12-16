@@ -247,4 +247,79 @@ describe("#249 context window block, component states", () => {
     expect(text).not.toContain("Unauthorized");
     expect(text).not.toContain("/home/ana");
   });
+  it("#249/AC-1: a new report object with the same figures does not load again, a newer report loads the open category once", async () => {
+    const loadItems = vi.fn(() =>
+      Promise.resolve<readonly ContextItem[]>([{ label: "github", tokens: 5_200 }]),
+    );
+    await using screen = await mount(<ThreadDetailsContext usage={CLAUDE} loadItems={loadItems} />);
+    await expand(screen, /78k \/ 200k/);
+    await screen.getByRole("button", { name: /Ferramentas MCP/ }).click();
+    await expect.element(screen.getByText("github")).toBeVisible();
+    expect(loadItems).toHaveBeenCalledTimes(1);
+
+    await screen.rerender(<ThreadDetailsContext usage={{ ...CLAUDE }} loadItems={loadItems} />);
+    expect(loadItems, "the same figures in a new object").toHaveBeenCalledTimes(1);
+
+    const newer = { ...CLAUDE, usedTokens: 96_000, updatedAt: "2026-12-15T12:05:00.000Z" };
+    await screen.rerender(<ThreadDetailsContext usage={newer} loadItems={loadItems} />);
+    await vi.waitFor(() => expect(loadItems).toHaveBeenCalledTimes(2));
+    await screen.rerender(<ThreadDetailsContext usage={{ ...newer }} loadItems={loadItems} />);
+    expect(loadItems).toHaveBeenCalledTimes(2);
+    await expect.element(screen.getByText("github")).toBeVisible();
+  });
+
+  it("#249/AC-3: a rejected item load is logged with the operation and the category, and nothing from the error", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const loadItems = vi.fn(() =>
+        Promise.reject(new Error("401 Unauthorized: token sk-live-0123456789 for /home/ana/repo")),
+      );
+      await using screen = await mount(
+        <ThreadDetailsContext usage={CLAUDE} loadItems={loadItems} />,
+      );
+      await expand(screen, /78k \/ 200k/);
+      await screen.getByRole("button", { name: /Ferramentas MCP/ }).click();
+      await expect.element(screen.getByText("Não foi possível carregar os itens.")).toBeVisible();
+      expect(warn).toHaveBeenCalledTimes(1);
+      const [message, fields] = warn.mock.calls[0] ?? [];
+      expect(message).toBe("Failed to load context items");
+      expect(fields).toMatchObject({ operation: "load-context-items", category: "MCP tools" });
+      expect(fields).not.toHaveProperty("stack");
+      const logged = JSON.stringify(warn.mock.calls);
+      for (const leaked of ["sk-live", "Unauthorized", "/home/ana", "401"]) {
+        expect(logged).not.toContain(leaked);
+      }
+
+      await screen.getByRole("button", { name: "Tentar novamente" }).click();
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(2));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("#249/scope: Compactar never draws enabled when /compact would do nothing, and each reason has its own tooltip", async () => {
+    const reasons = [
+      ["running", "Aguarde o turno terminar antes de compactar."],
+      ["awaiting-approval", "Responda à aprovação pendente antes de compactar."],
+      ["awaiting-input", "Responda à pergunta pendente antes de compactar."],
+      ["unavailable", "Compactar não está disponível agora."],
+    ] as const;
+    for (const [activity, message] of reasons) {
+      const onCompact = vi.fn();
+      await using screen = await mount(
+        <ThreadDetailsContext
+          usage={CLAUDE}
+          supportsCompaction
+          activity={activity}
+          onCompact={onCompact}
+        />,
+      );
+      const button = screen.getByRole("button", { name: "Compactar" });
+      await expect.element(button).toHaveAttribute("aria-disabled", "true");
+      await userEvent.hover(button);
+      await expect.element(page.getByRole("tooltip")).toHaveTextContent(message);
+      await button.click({ force: true });
+      expect(onCompact, `${activity}: nothing is sent`).not.toHaveBeenCalled();
+    }
+  });
 });

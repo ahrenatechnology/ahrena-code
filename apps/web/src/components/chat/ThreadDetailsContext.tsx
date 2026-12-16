@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from "react";
 
+import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
+
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
@@ -18,6 +20,7 @@ import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import {
+  contextReportKey,
   formatContextShare,
   resolveContextView,
   type ContextActivity,
@@ -60,11 +63,11 @@ const CATEGORY_LABEL = {
 } as const;
 
 type ItemsState =
-  | { readonly status: "loading"; readonly usage: ContextWindowUsage }
-  | { readonly status: "error"; readonly usage: ContextWindowUsage }
+  | { readonly status: "loading"; readonly report: string }
+  | { readonly status: "error"; readonly report: string }
   | {
       readonly status: "loaded";
-      readonly usage: ContextWindowUsage;
+      readonly report: string;
       readonly items: readonly ContextItem[];
     };
 
@@ -77,6 +80,7 @@ function useCategoryItems(
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const [states, setStates] = useState<Readonly<Record<string, ItemsState>>>({});
   const requests = useRef(new Map<string, number>());
+  const report = contextReportKey(usage);
 
   const load = (category: string) => {
     if (usage === null || loadItems === undefined) return;
@@ -90,11 +94,19 @@ function useCategoryItems(
       const known = previous[category];
       return known?.status === "loaded"
         ? previous
-        : { ...previous, [category]: { status: "loading", usage } };
+        : { ...previous, [category]: { status: "loading", report } };
     });
     loadItems(category).then(
-      (items) => settle({ status: "loaded", usage, items }),
-      () => settle({ status: "error", usage }),
+      (items) => settle({ status: "loaded", report, items }),
+      (error: unknown) => {
+        const { stack: _stack, errorName: _errorName, ...safe } = safeErrorLogAttributes(error);
+        console.warn("Failed to load context items", {
+          operation: "load-context-items",
+          category,
+          ...safe,
+        });
+        settle({ status: "error", report });
+      },
     );
   };
 
@@ -102,14 +114,14 @@ function useCategoryItems(
     for (const category of open) load(category);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync, react/set-state-in-effect, react/exhaustive-effect-dependencies -- refetches the open categories from the provider when a new report arrives; the settled responses are the only state it sets
-  useEffect(() => reloadOpen(), [usage]);
+  useEffect(() => reloadOpen(), [report]);
 
   const toggle = (category: string) => {
     const next = new Set(open);
     if (next.delete(category)) return setOpen(next);
     setOpen(next.add(category));
     const known = states[category];
-    if (known === undefined || known.status === "error" || known.usage !== usage) load(category);
+    if (known === undefined || known.status === "error" || known.report !== report) load(category);
   };
 
   return { open, states, toggle, retry: load };
@@ -124,6 +136,8 @@ export interface ThreadDetailsContextProps {
   readonly onCompact?: () => void;
   readonly loadItems?: LoadContextItems;
 }
+
+export type ThreadDetailsContextControls = Omit<ThreadDetailsContextProps, "usage">;
 
 /** The thread's context window: a summary row, and behind it the categories the provider reports. */
 export function ThreadDetailsContext({
@@ -383,7 +397,11 @@ function CompactButton({
       <TooltipPopup role="tooltip" side="left" sideOffset={16}>
         {activity === "running"
           ? gt`Wait for the current turn to finish before compacting.`
-          : gt`Answer the pending approval before compacting.`}
+          : activity === "awaiting-approval"
+            ? gt`Answer the pending approval before compacting.`
+            : activity === "awaiting-input"
+              ? gt`Answer the pending question before compacting.`
+              : gt`Compact is not available right now.`}
       </TooltipPopup>
     </Tooltip>
   );
