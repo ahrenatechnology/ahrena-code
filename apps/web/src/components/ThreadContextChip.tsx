@@ -1,10 +1,11 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { ThreadContextRecord, ProjectId } from "@t3tools/contracts";
+import type { ProjectId, ScopedThreadRef, ThreadContextRecord } from "@t3tools/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { MessagesSquareIcon } from "lucide-react";
 import { useGT } from "gt-react";
 
-import { resolveThreadOpenRoute } from "~/lib/sideChatPane";
+import { useSideThreadTrigger } from "~/hooks/useSideThreadTrigger";
+import { openSideThread, resolveThreadOpenRoute } from "~/lib/sideChatPane";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { useProject, useThreadShell } from "~/state/entities";
 import { orchestrationEnvironment } from "~/state/orchestration";
@@ -20,6 +21,8 @@ export function ThreadContextChip(props: {
   projectId?: ProjectId | null;
   copyMarkdown?: string;
   unreadable?: boolean;
+  /** The thread the chip is written in, whose right panel opens the session; without it the chip links. */
+  panelRef?: ScopedThreadRef | null;
 }) {
   const gt = useGT();
   const { environmentId, threadId } = props.record;
@@ -37,6 +40,23 @@ export function ThreadContextChip(props: {
   const project = useProject(projectId ? scopeProjectRef(environmentId, projectId) : null);
   const title = shell?.title?.trim() || metadata?.title.trim() || props.record.title;
   const navigate = useNavigate();
+  const trigger = useSideThreadTrigger();
+  const panelRef = props.panelRef ?? null;
+  const openProps =
+    panelRef === null
+      ? null
+      : trigger((intent) =>
+          openSideThread({
+            threadRef: { environmentId, threadId },
+            panelRef,
+            intent,
+            navigate: (threadRef) =>
+              void navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(resolveThreadOpenRoute(threadRef, shell)),
+              }),
+          }),
+        );
   return (
     <Tooltip>
       <TooltipTrigger
@@ -48,7 +68,14 @@ export function ThreadContextChip(props: {
               <Link
                 to="/$environmentId/$threadId"
                 params={{ environmentId, threadId }}
+                {...openProps}
                 onClick={(event) => {
+                  if (openProps !== null) {
+                    if (!("onClick" in openProps)) return;
+                    event.preventDefault();
+                    openProps.onClick(event);
+                    return;
+                  }
                   if (shell?.lineage.sideChat !== true || event.button !== 0) return;
                   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   // A side chat opens as a tab beside its parent, not as its own page.

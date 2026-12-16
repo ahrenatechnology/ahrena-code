@@ -126,6 +126,20 @@ function UserMessageSkillChip(props: {
   );
 }
 
+function UserMessageThreadChip(props: {
+  readonly record: Extract<KnownComposerContextRecord, { kind: "thread" }>;
+  readonly copyMarkdown: string;
+}) {
+  const { threadRef } = use(TimelineRowCtx);
+  return (
+    <ThreadContextChip
+      record={props.record}
+      copyMarkdown={props.copyMarkdown}
+      panelRef={threadRef}
+    />
+  );
+}
+
 function UserMessagePullRequestContextChip(props: {
   record: Extract<KnownComposerContextRecord, { kind: "review-comment" }>;
   copyMarkdown: string;
@@ -330,7 +344,7 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
       canRender: (record) => record.kind === "thread",
       render: (record, context) =>
         record.kind === "thread" ? (
-          <ThreadContextChip record={record} copyMarkdown={context.copyMarkdown} />
+          <UserMessageThreadChip record={record} copyMarkdown={context.copyMarkdown} />
         ) : (
           <UnavailableUserMessageContextChip {...context} />
         ),
