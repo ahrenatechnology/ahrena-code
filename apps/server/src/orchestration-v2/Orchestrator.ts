@@ -966,10 +966,6 @@ function mayStartSubagentFollowup(
   );
 }
 
-/**
- * Auto's runtime sends a follow-up to its own specialist as a server message from the parent.
- * The shape only admits the candidate; `recordSubagentFollowup` checks the lineage and the parent.
- */
 function isServerMessageFromAnotherThread(
   command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
 ): boolean {
@@ -11468,7 +11464,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
-  // A server message starts a follow-up only when the parent that sent it is the child's own Auto parent.
   const isAutoFollowupFromParent = Effect.fnUntraced(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
   ) {
@@ -19010,7 +19005,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               dispatchMode: { type: "queue_after_active" as const },
             };
             yield* dispatchMessage(followup, events, effects);
-            // The parent is owed this run's result; the parent lock is held by this command.
             yield* recordSubagentFollowup(followup, events).pipe(mapDispatchError(command));
             interaction = { taskId: task.id, kind: "followup" };
             context = `The runtime accepted this request in existing specialist ${child.agentSelection!.id}, child ${child.id}. Work remains pending. Do not send it again.`;
