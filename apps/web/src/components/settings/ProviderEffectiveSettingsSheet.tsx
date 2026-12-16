@@ -5,7 +5,7 @@ import type {
 } from "@t3tools/contracts";
 import { select, useGT } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Badge } from "../ui/badge";
@@ -54,6 +54,8 @@ export interface ProviderEffectiveSettingsSheetProps extends RowHandlers {
   /** The row whose last save succeeded. */
   readonly savedRowId?: ProviderSettingRowId | undefined;
   readonly onRefresh: () => void;
+  /** Where focus goes when the sheet closes: the control that opened it. */
+  readonly returnFocusTo?: RefObject<HTMLElement | null> | undefined;
 }
 
 const LOADING_ROW_COUNT = 4;
@@ -322,7 +324,7 @@ export function ProviderEffectiveSettingsSheet(
   const lost = view.status === "unreachable" || (view.status === "ready" && view.connectionLost);
   return (
     <Sheet open={props.open} onOpenChange={props.onOpenChange}>
-      <SheetPopup side="right">
+      <SheetPopup side="right" finalFocus={props.returnFocusTo}>
         <SheetHeader>
           <SheetTitle>{gt`Settings of ${{ provider: props.providerLabel }}`}</SheetTitle>
           <EnvironmentLine environmentLabel={props.environmentLabel} connectionLost={lost} />
