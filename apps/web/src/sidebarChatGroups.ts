@@ -87,3 +87,21 @@ export function groupChats(
       return priority(a.group.id) - priority(b.group.id);
     });
 }
+
+export function selectStatusTabThreads(
+  threads: readonly EnvironmentThreadShell[],
+  settledCount: number,
+  options: {
+    readonly hidePinned: boolean;
+    readonly matchesAgent: ((thread: EnvironmentThreadShell) => boolean) | null;
+  },
+): { threads: readonly EnvironmentThreadShell[]; settledCount: number } {
+  const kept = threads.filter(
+    (thread) =>
+      !(options.hidePinned && thread.pinnedAt !== null && thread.pinnedAt !== undefined) &&
+      (options.matchesAgent === null || options.matchesAgent(thread)),
+  );
+  const isSettled = (thread: EnvironmentThreadShell) => thread.settledOverride === "settled";
+  const removedSettled = threads.filter(isSettled).length - kept.filter(isSettled).length;
+  return { threads: kept, settledCount: Math.max(0, settledCount - removedSettled) };
+}
