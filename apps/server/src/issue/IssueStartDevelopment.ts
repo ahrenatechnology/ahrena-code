@@ -10,6 +10,7 @@ import {
   type IssueError,
   type ModelSelection,
   type OrchestrationV2CreationSource,
+  type RuntimeMode,
   type ProjectId,
 } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
@@ -103,6 +104,27 @@ export class IssueStartDevelopment extends Context.Service<
 
 const lower = (value: string) => value.trim().toLowerCase();
 
+/**
+ * PENDING THE OWNER'S DECISION (approval policy): the runtime mode and interaction mode of the
+ * thread this service starts. Today it takes the server's default runtime mode and the default
+ * interaction mode, as any new thread does. Change the approval policy here only.
+ */
+const startedThreadMode = (settings: { readonly defaultRuntimeMode: RuntimeMode }) => ({
+  runtimeMode: settings.defaultRuntimeMode,
+  interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+});
+
+/**
+ * PENDING THE OWNER'S DECISION (issue text in the first message): what of the issue the first message carries.
+ * Today it is the domain's composed message, which includes the issue body, so commands,
+ * installs or URLs written in the issue text reach the agent as given. Change it here only.
+ */
+const firstMessageFor = (issue: {
+  readonly title: string;
+  readonly body: string | null;
+  readonly url: string;
+}) => composeFirstMessage({ title: issue.title, body: issue.body, url: issue.url });
+
 const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const issues = yield* IssueService.IssueService;
@@ -151,15 +173,20 @@ const make = Effect.gen(function* () {
               }),
           ),
         );
-        const project = shells.find((shell) =>
-          sourceControlDefinitions
-            .issueBindings(shell.repositoryIdentity)
-            .some(
-              (binding) =>
-                IssueTrackerKind.make(binding.tracker) === input.tracker &&
-                lower(binding.host) === lower(input.host) &&
-                lower(binding.scope) === lower(input.scope),
-            ),
+        // The same rule as `IssueService.resolveUrl`: with no preferred project, the first mapped one.
+        const project = IssueService.preferProject(
+          shells.filter((shell) =>
+            sourceControlDefinitions
+              .issueBindings(shell.repositoryIdentity)
+              .some(
+                (binding) =>
+                  IssueTrackerKind.make(binding.tracker) === input.tracker &&
+                  lower(binding.host) === lower(input.host) &&
+                  lower(binding.scope) === lower(input.scope),
+              ),
+          ),
+          undefined,
+          (shell) => shell.id,
         );
         if (project === undefined) return yield* new IssueUnmappedRepositoryError(issueKey);
 
@@ -210,11 +237,10 @@ const make = Effect.gen(function* () {
             titleRenamed: true,
             agentSelection: ATHENA_FRAMEWORK_AGENT,
             modelSelection: model.selection,
-            runtimeMode: settings.defaultRuntimeMode,
-            interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+            ...startedThreadMode(settings),
             workspaceStrategy: { type: "root" },
             initialMessage: {
-              text: composeFirstMessage({ title: issue.title, body: issue.body, url: issue.url }),
+              text: firstMessageFor(issue),
               attachments: [],
             },
             createdBy: "user",

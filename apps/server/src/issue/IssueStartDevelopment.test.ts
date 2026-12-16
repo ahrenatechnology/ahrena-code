@@ -396,6 +396,40 @@ describe("IssueStartDevelopment", () => {
     });
   });
 
+  describe("project choice", () => {
+    it.effect(
+      "#255/AC-1 picks the first project when several map to the repository, as resolveUrl does",
+      () => {
+        const world = makeWorld({
+          projects: [
+            project({ id: "web-a", repository: "acme/web", defaultModelSelection: selection("a") }),
+            project({ id: "web-b", repository: "acme/web", defaultModelSelection: selection("b") }),
+          ],
+        });
+        return Effect.gen(function* () {
+          const result = yield* start(null);
+
+          expect(result.projectId).toEqual(ProjectId.make("web-a"));
+          expect(world.launches.map((launch) => launch.projectId)).toEqual(["web-a"]);
+          expect(world.launches[0]?.modelSelection).toEqual(selection("a"));
+          expect(world.reads).toEqual([{ projectId: "web-a", refresh: true }]);
+        }).pipe(provideWorld(world));
+      },
+    );
+
+    it("shares resolveUrl's rule: the preferred project when present, otherwise the first", () => {
+      const candidates = [{ id: ProjectId.make("a") }, { id: ProjectId.make("b") }];
+      const idOf = (candidate: { readonly id: ProjectIdType }) => candidate.id;
+
+      expect(IssueService.preferProject(candidates, ProjectId.make("b"), idOf)).toBe(candidates[1]);
+      expect(IssueService.preferProject(candidates, ProjectId.make("gone"), idOf)).toBe(
+        candidates[0],
+      );
+      expect(IssueService.preferProject(candidates, undefined, idOf)).toBe(candidates[0]);
+      expect(IssueService.preferProject([], undefined, idOf)).toBeUndefined();
+    });
+  });
+
   describe("concurrent starts", () => {
     it.effect("#255/AC-3 launches one thread when two calls start the same issue at once", () => {
       const world = makeWorld();

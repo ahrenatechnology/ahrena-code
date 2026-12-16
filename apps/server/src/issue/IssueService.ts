@@ -121,6 +121,21 @@ interface SupportedProject extends ProjectTrackerBinding {
 }
 
 /**
+ * The rule that picks one project among several that serve the same repository: the preferred
+ * project when it is a candidate, otherwise the first in the project list's order. `resolveUrl`
+ * and starting development share it, so both land on the same project.
+ */
+export function preferProject<A>(
+  candidates: ReadonlyArray<A>,
+  preferredProjectId: ProjectId | undefined,
+  projectIdOf: (candidate: A) => ProjectId,
+): A | undefined {
+  return (
+    candidates.find((candidate) => projectIdOf(candidate) === preferredProjectId) ?? candidates[0]
+  );
+}
+
+/**
  * The git-host path of resolution: the tracker is the host's own, named like the remote's
  * provider kind. A fork reads its upstream and its own repository.
  */
@@ -927,7 +942,7 @@ const make = Effect.gen(function* () {
       const onAuthority = onHost.filter((project) => project.host === authority);
       const onTracker = onAuthority.length > 0 ? onAuthority : onHost;
       const preferFirst = (projects: ReadonlyArray<SupportedProject>) =>
-        projects.find((project) => project.project.id === preferredProjectId) ?? projects[0];
+        preferProject(projects, preferredProjectId, (project) => project.project.id);
       const scope = link.scope.toLowerCase();
       const serve = (candidates: ReadonlyArray<SupportedProject>) => {
         const own =
