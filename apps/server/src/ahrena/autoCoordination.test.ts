@@ -87,6 +87,10 @@ describe("Auto routing prompts", () => {
     expect(router).toContain(rule);
     expect(instructions).toContain(rule);
     expect(instructions).toContain("otherwise the work goes to a coordinator");
+    const scope = "a listed executor such as Helios takes work directly when its card fits";
+    expect(router).toContain(scope);
+    expect(instructions).toContain(scope);
+    expect(router).not.toContain("coordinator: an executor");
     const listed = (prompt: string) =>
       prompt.slice(prompt.search(/Available agents:|## Specialists/));
     for (const name of AUTO_HIDDEN_AGENT_NAMES) {
@@ -95,8 +99,14 @@ describe("Auto routing prompts", () => {
     }
   });
 
-  it("records routing corrections as feedback memory and reads them before routing", () => {
-    expect(AUTO_ROUTING_CRITERIA).toMatch(/correction[\s\S]*feedback memory[\s\S]*before routing/i);
+  it("keeps the routing-correction rule in Auto's prompt and out of the router prompt", () => {
+    const router = autoCoordinationPrompt({ text: "a", attachments: [] }, []);
+    const instructions = autoInstructions("/root", "person-facing");
+    expect(instructions).toMatch(
+      /corrects a routing choice[\s\S]*memory tools[\s\S]*before routing/i,
+    );
+    expect(AUTO_ROUTING_CRITERIA).not.toMatch(/corrects a routing choice|memory/i);
+    expect(router).not.toMatch(/corrects a routing choice|memory/i);
   });
 });
 
