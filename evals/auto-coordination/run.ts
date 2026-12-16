@@ -400,6 +400,13 @@ const cases: ReadonlyArray<{
     agentName: "themis",
   },
   {
+    id: "delegate-client-database-query-chronos",
+    text: "Count yesterday's orders in the client's production database.",
+    tasks: [],
+    action: "delegate",
+    agentName: "chronos",
+  },
+  {
     id: "delegate-release-helios",
     text: "Cut release 1.4.0 and publish the installers.",
     tasks: [prTask],

@@ -104,6 +104,24 @@ describe("Auto routing prompts", () => {
     }
   });
 
+  it("#297/AC-3 sends a client database query to Chronos and leaves no card saying Auto answers it", () => {
+    const router = autoCoordinationPrompt({ text: "a", attachments: [] }, []);
+    const instructions = autoInstructions("/root", "person-facing");
+    for (const prompt of [router, instructions]) {
+      expect(prompt).toContain("a database query on a client environment");
+      expect(prompt).not.toContain("a query on a client environment");
+      expect(prompt).toContain(
+        "A database query on a client environment goes to Chronos, the database specialist",
+      );
+      const chronos = prompt.split("\n").find((line) => line.includes("(chronos,")) ?? "";
+      expect(chronos).toContain("Not for:");
+      expect(chronos).not.toMatch(/Auto answers/);
+      expect(chronos).not.toMatch(/read-only lookups or checks,/);
+      const clio = prompt.split("\n").find((line) => line.includes("(clio,")) ?? "";
+      expect(clio).toContain("a database query on a client environment (Chronos)");
+    }
+  });
+
   it("keeps the routing-correction rule in Auto's prompt and out of the router prompt", () => {
     const router = autoCoordinationPrompt({ text: "a", attachments: [] }, []);
     const instructions = autoInstructions("/root", "person-facing");

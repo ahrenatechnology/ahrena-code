@@ -38,6 +38,6 @@ export function autoExportText(personFacingText: string): string {
   return `${AHRENA_AUTO_INSTRUCTIONS}\n\n${personFacingText}`;
 }
 
-export function autoInstructions(root: string, personFacingText: string) {
+export function autoInstructions(root: string, personFacingText: string): string {
   return `${autoExportText(personFacingText)}\nCanonical revision: ${FRAMEWORK_REVISION}. Read-only framework snapshot: ${root}.\nAvailable agents:\n${autoAgentCards((agent) => agent.source)}`;
 }

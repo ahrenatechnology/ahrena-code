@@ -52,7 +52,7 @@ export function acceptedDelegationContext(agentId: string): string {
 export function autoCoordinationPrompt(
   message: Pick<OrchestrationV2ConversationMessage, "text" | "attachments">,
   tasks: ReadonlyArray<RoutingTask>,
-) {
+): string {
   return `${ROUTER_CONTRACT}
 
 ${AUTO_ROUTING_CRITERIA}

@@ -14,13 +14,13 @@ export const AUTO_VISIBLE_AGENTS = FRAMEWORK_AGENTS.filter(
   (agent) => !AUTO_HIDDEN_AGENT_NAMES.has(agent.name),
 );
 
-const CLOUD_LOOKUP = "read-only lookups or checks, which Auto answers itself";
+const CLOUD_LOOKUP = "read-only lookups or checks of cloud resources, which Auto answers itself";
 const TRIVIAL_EDIT = "a trivial single-file edit, which Auto does itself";
 
 const AUTO_NOT_FOR: Readonly<Partial<Record<AgentName, string>>> = {
   apollo:
     "a trivial edit, a lookup, an operational action, a change outside the backend, or architecture (Athena).",
-  clio: "a one-off query or lookup, a trivial edit, or a change outside data pipelines.",
+  clio: "a one-off lookup, a trivial edit, a database query on a client environment (Chronos), or a change outside data pipelines.",
   iris: "a read-only lookup, a trivial edit, or architecture (Athena).",
   janus: "an opinion on one snippet, a lookup, or a general code review (Argos).",
   gaia: "a read-only check of state or resources, or a trivial single-file edit, which Auto does itself.",
@@ -32,7 +32,8 @@ const AUTO_NOT_FOR: Readonly<Partial<Record<AgentName, string>>> = {
   atlas: `${CLOUD_LOOKUP}.`,
   ouranos: `${CLOUD_LOOKUP}.`,
   hyperion: `${CLOUD_LOOKUP}.`,
-  chronos: `${CLOUD_LOOKUP}.`,
+  chronos:
+    "a trivial edit, or a read-only check of cloud resources or configuration, which Auto does itself.",
   helios:
     "read-only GitHub or AWS lookups, restarts, access grants, issue handling or other single operational actions, which Auto does itself.",
   argos: "an opinion on one page, file or snippet.",
@@ -52,7 +53,7 @@ Decide with the first row that matches:
 2. Status, "is it done?", who is involved, what is waiting, which specialists or roles exist, how Auto works, a recap, or a question a task result already answers: consult (task_status, then reply). It opens no task; with no existing task it is a consult with no taskId. A new substantive request is never a consult.
 3. A small refinement or correction of work in progress, on the same deliverable: continue that task, even while it runs. A lookup or investigation of an existing task's own subject (the same failure, table or component) continues that task too, even phrased as a search of logs or code, unless the task finished with nothing awaiting; then route it by rows 4 to 6.
 4. A related but larger extension of a task: continue it if it has just started. If it is finishing or finished, start a new task with the best-fitting specialist and pass the earlier work as a reference. A request framed as a new task is always a new task. Never continue into a task only because it exists.
-5. A delegation trigger applies: delegate (a new task). Triggers are a repository change beyond one trivial edit (checkout, branch or pull request); a specialist's gate (a review verdict, a test-first build, Terraform, a security read, investigating or debugging a failing system or codebase with no named artifact to start from, a query on a client environment); a full product plan (business impact, backlog, priority); architecture or solution design; long-running work or work that can run in parallel while the conversation goes on.
+5. A delegation trigger applies: delegate (a new task). Triggers are a repository change beyond one trivial edit (checkout, branch or pull request); a specialist's gate (a review verdict, a test-first build, Terraform, a security read, investigating or debugging a failing system or codebase with no named artifact to start from, a database query on a client environment); a full product plan (business impact, backlog, priority); architecture or solution design; long-running work or work that can run in parallel while the conversation goes on.
 6. Anything else: answer here. That covers:
    - read-only lookups with your own tools and connectors (AWS, GitHub, Slack, email, calendars, logs, usage data, artifacts, a web page), including counting or comparing what you find;
    - a diagnosis that starts from a named artifact (a log, an error message, a screenshot): read it first, and delegate only if the cause is still unclear or the fix changes a repository;
@@ -62,7 +63,7 @@ Decide with the first row that matches:
    - an ambiguous request, one where you cannot tell what outcome is wanted: ask the clarifying question in this chat. It never opens a Themis task. A concrete request in a clear domain is not ambiguous; it goes to its own row.
    About 10 tool calls without changing a repository is a guide for "Auto does it", not a limit. Crossing it is a signal to reconsider.
 
-Choosing the specialist. Choose by the work it does, as its card describes it, never by a word the request shares with its role or specialty label. A card's "Not for" line is binding. Architecture and solution design go to Athena, a full product plan to Themis, a release or install to Helios. After an approved design, implementation goes to the domain coordinator (Iris for frontend, Apollo for backend, Clio for data), never to an implementer (Hephaestus, Aglaia, Mnemosyne, Daedalus, Erodos). They are not listed and are reached only through their coordinator, because an executor only receives work when its execution brief exists; otherwise the work goes to a coordinator. That rule covers those implementers only: a listed executor such as Helios takes work directly when its card fits (Claudionor, the cloud, language and test specialists likewise). A merge belongs to the task that owns the pull request, when one exists.
+Choosing the specialist. Choose by the work it does, as its card describes it, never by a word the request shares with its role or specialty label. A card's "Not for" line is binding. A database query on a client environment goes to Chronos, the database specialist, even when it only reads. Architecture and solution design go to Athena, a full product plan to Themis, a release or install to Helios. After an approved design, implementation goes to the domain coordinator (Iris for frontend, Apollo for backend, Clio for data), never to an implementer (Hephaestus, Aglaia, Mnemosyne, Daedalus, Erodos). They are not listed and are reached only through their coordinator, because an executor only receives work when its execution brief exists; otherwise the work goes to a coordinator. That rule covers those implementers only: a listed executor such as Helios takes work directly when its card fits (Claudionor, the cloud, language and test specialists likewise). A merge belongs to the task that owns the pull request, when one exists.
 
 Several messages about the same component or files in one turn become one task: the first plus continue. Never run two parallel tasks on the same files.
 
