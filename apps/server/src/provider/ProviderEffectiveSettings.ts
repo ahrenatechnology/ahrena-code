@@ -32,7 +32,7 @@ export interface ProviderEffectiveSettingsInput {
   /**
    * The instance's own app-stored environment (`ProviderInstanceConfig.environment`), which the
    * driver merges over the host environment. Only the whitelisted variables are read from it, and
-   * never a sensitive one or a secret reference.
+   * a sensitive one or a secret reference shows as set, without its value.
    */
   readonly instanceEnvironment?: ProviderInstanceEnvironment | undefined;
   /** The host environment. Only the whitelisted variables are read from it. */
@@ -123,22 +123,28 @@ function fileRow(
 }
 
 interface ReadEnv {
-  readonly value: string;
+  /** Absent when the variable is set but its value is withheld (`hidden`). */
+  readonly value?: string;
+  readonly hidden?: true;
   readonly source: "providerFile" | "appSetting" | "hostEnv";
   readonly key: string;
 }
 
-/** A whitelisted, plain variable of the instance; the last one of a name wins, as in the merge. */
+/**
+ * A whitelisted variable of the instance; the last one of a name wins, as in the merge. A sensitive
+ * variable or a secret reference is set but withheld: the lookup stops there and never reads the host.
+ */
 const instanceEnvValue = (
   environment: ProviderInstanceEnvironment | undefined,
   name: string,
-): string | undefined => {
+): { readonly value?: string; readonly hidden?: true } | undefined => {
   if (!COMPACTION_ENV_NAMES.includes(name)) return undefined;
   const matches = (environment ?? []).filter((variable) => variable.name === name);
   const last = matches[matches.length - 1];
-  return last !== undefined && !last.sensitive && typeof last.value === "string"
-    ? last.value
-    : undefined;
+  if (last === undefined) return undefined;
+  return last.sensitive || typeof last.value !== "string"
+    ? { hidden: true }
+    : { value: last.value };
 };
 
 function claudeAutoCompaction(
@@ -158,7 +164,7 @@ function claudeAutoCompaction(
     if (typeof fromFile === "string")
       return { value: fromFile, source: "providerFile", key: `env.${name}` };
     const fromInstance = instanceEnvValue(input.instanceEnvironment, name);
-    if (fromInstance !== undefined) return { value: fromInstance, source: "appSetting", key: name };
+    if (fromInstance !== undefined) return { ...fromInstance, source: "appSetting", key: name };
     const fromHost = input.hostEnv[name];
     return fromHost === undefined ? undefined : { value: fromHost, source: "hostEnv", key: name };
   };
@@ -171,9 +177,14 @@ function claudeAutoCompaction(
       ...extra,
     });
 
+  // Set in the instance's environment, value withheld: it cannot be told whether it turns compaction off.
+  const hiddenRow = (key: string) =>
+    row(id, "appSetting", { key, sensitive: true, editable: false });
+
   for (const name of ["DISABLE_COMPACT", "DISABLE_AUTO_COMPACT"]) {
     const found = readEnv(name);
-    if (found !== undefined && isTruthy(found.value)) {
+    if (found?.hidden) return hiddenRow(found.key);
+    if (found?.value !== undefined && isTruthy(found.value)) {
       return located(found, { disabled: true, editable: false });
     }
   }
@@ -188,7 +199,8 @@ function claudeAutoCompaction(
     return row(id, "appSetting", { key: "autoCompactWindow", value: app, editable: true });
   }
   const fromEnv = readEnv("CLAUDE_CODE_AUTO_COMPACT_WINDOW");
-  const envWindow = fromEnv === undefined ? undefined : validWindow(Number(fromEnv.value));
+  if (fromEnv?.hidden) return hiddenRow(fromEnv.key);
+  const envWindow = fromEnv?.value === undefined ? undefined : validWindow(Number(fromEnv.value));
   if (fromEnv !== undefined && envWindow !== undefined)
     return located(fromEnv, { value: envWindow });
 

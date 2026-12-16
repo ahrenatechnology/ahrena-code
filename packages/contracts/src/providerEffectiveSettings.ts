@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 import { ForwardCompatibleArray, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderDriverKind } from "./providerInstance.ts";
 
-/** Where a row's value comes from. An app setting wins over the host environment, then the provider file. */
+/** Where a row's value comes from; which source wins is in docs/user/provider-settings.md. */
 export const ProviderSettingSource = Schema.Literals([
   "providerFile",
   "hostEnv",
@@ -42,6 +42,8 @@ export const ProviderSettingRow = Schema.Struct({
   editable: Schema.Boolean,
   /** The value exists in its source but could not be read. */
   unreadable: Schema.optionalKey(Schema.Literal(true)),
+  /** The setting is set but its value is withheld because it is sensitive or a secret reference. */
+  sensitive: Schema.optionalKey(Schema.Literal(true)),
   /** Auto-compaction is turned off, so there is no threshold to show. */
   disabled: Schema.optionalKey(Schema.Literal(true)),
 });

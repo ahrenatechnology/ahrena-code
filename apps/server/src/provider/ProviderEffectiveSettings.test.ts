@@ -397,13 +397,43 @@ describe("provider effective settings", () => {
       expect(row(overridden, "autoCompaction")).not.toHaveProperty("disabled");
     });
 
-    it("never surfaces a non-whitelisted, sensitive or secret-reference variable, nor the environment", () => {
+    it("never surfaces a non-whitelisted variable, nor the environment", () => {
       const secret = "sk-ant-api03-SECRETSECRETSECRETSECRET";
       const result = resolve(CLAUDE, {
         instanceEnvironment: [
           variable("ANTHROPIC_API_KEY", secret),
           variable("HTTPS_PROXY", "http://alice:p@ss@proxy.local"),
-          variable(WINDOW, "900000", true),
+        ],
+        hostEnv: { [WINDOW]: "400000" },
+      });
+      expect(row(result, "autoCompaction")).toMatchObject({ value: "400000", source: "hostEnv" });
+      const wire = JSON.stringify(result);
+      for (const leaked of [secret, "alice", "proxy.local", "ANTHROPIC_", "HTTPS_PROXY"]) {
+        expect(wire).not.toContain(leaked);
+      }
+    });
+
+    it("shows a sensitive window variable as set without its value, and does not read the host", () => {
+      const result = resolve(CLAUDE, {
+        instanceEnvironment: [variable(WINDOW, "900000", true)],
+        hostEnv: { [WINDOW]: "400000" },
+      });
+      expect(row(result, "autoCompaction")).toEqual({
+        id: "autoCompaction",
+        key: WINDOW,
+        source: "appSetting",
+        sensitive: true,
+        editable: false,
+      });
+      expect(result.nothingConfigured).toBe(false);
+      const wire = JSON.stringify(result);
+      for (const leaked of ["900000", "400000"]) expect(wire).not.toContain(leaked);
+    });
+
+    it("shows a secret-reference DISABLE_COMPACT as set without its value, ahead of the window", () => {
+      const result = resolve(CLAUDE, {
+        appConfig: { autoCompactWindow: "300000" },
+        instanceEnvironment: [
           {
             name: "DISABLE_COMPACT",
             value: { provider: SecretProviderId.make("vault"), reference: "claude/disable" },
@@ -412,18 +442,32 @@ describe("provider effective settings", () => {
         ],
         hostEnv: { [WINDOW]: "400000" },
       });
-      expect(row(result, "autoCompaction")).toMatchObject({ value: "400000", source: "hostEnv" });
-      const wire = JSON.stringify(result);
-      for (const leaked of [
-        secret,
-        "alice",
-        "proxy.local",
-        "900000",
-        "ANTHROPIC_",
-        "HTTPS_PROXY",
-      ]) {
-        expect(wire).not.toContain(leaked);
-      }
+      const hidden = row(result, "autoCompaction");
+      expect(hidden).toEqual({
+        id: "autoCompaction",
+        key: "DISABLE_COMPACT",
+        source: "appSetting",
+        sensitive: true,
+        editable: false,
+      });
+      expect(JSON.stringify(result)).not.toContain("claude/disable");
+    });
+
+    it("shows a hidden DISABLE_AUTO_COMPACT the same way, and lets a later plain variable of the name win", () => {
+      const hidden = resolve(CLAUDE, {
+        instanceEnvironment: [variable("DISABLE_AUTO_COMPACT", "1", true)],
+      });
+      expect(row(hidden, "autoCompaction")).toMatchObject({
+        key: "DISABLE_AUTO_COMPACT",
+        sensitive: true,
+      });
+      const replaced = resolve(CLAUDE, {
+        instanceEnvironment: [
+          variable("DISABLE_AUTO_COMPACT", "1", true),
+          variable("DISABLE_AUTO_COMPACT", "0"),
+        ],
+      });
+      expect(row(replaced, "autoCompaction")).not.toHaveProperty("sensitive");
     });
   });
 
