@@ -237,3 +237,40 @@ it("opens an idle child beside the thread, and in its place with the modifier", 
   );
   expect(panel().surfaces).toHaveLength(1);
 });
+
+it("opens the parent session beside the thread, and in its place with the modifier", async () => {
+  setup();
+  state.relatedShells = [
+    {
+      id: ThreadId.make("source"),
+      title: "Source",
+      lineage: { parentThreadId: null, relationshipToParent: null },
+      forkedFrom: null,
+    },
+  ];
+  await using screen = await render(
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={threadId}
+      showLineage
+      showSideChats
+    />,
+    { router: "/environment/fork" },
+  );
+  const parent = screen.getByRole("button", { name: "Source Unknown" });
+  const panelRef = scopeThreadRef(environmentId, threadId);
+  const panel = () =>
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, panelRef);
+  await parent.click();
+  expect(panel()).toMatchObject({
+    isOpen: true,
+    activeSurfaceId: "thread:source",
+    surfaces: [{ kind: "thread", threadId: ThreadId.make("source") }],
+  });
+  expect(screen.router?.state.location.pathname).toBe("/environment/fork");
+  await parent.click({ modifiers: [isMacPlatform(navigator.platform) ? "Meta" : "Control"] });
+  await vi.waitFor(() =>
+    expect(screen.router?.state.location.pathname).toBe("/environment/source"),
+  );
+  expect(panel().surfaces).toHaveLength(1);
+});

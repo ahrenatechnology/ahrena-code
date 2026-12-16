@@ -8,7 +8,11 @@ import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
 import { isMacPlatform } from "../../lib/utils";
 import { linkedThreadSurface } from "../../linkedThreadSurface";
-import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
+import {
+  hostRightPanel,
+  selectThreadRightPanelState,
+  useRightPanelStore,
+} from "../../rightPanelStore";
 import { MarkdownThreadLink } from "./MarkdownThreadLink";
 
 const HERE = scopeThreadRef(EnvironmentId.make("environment"), ThreadId.make("here"));
@@ -206,6 +210,48 @@ it.for([{ name: "a machine only this environment links to", linkedId: "linked-vm
     await chip.click({ modifiers: [isMacPlatform(navigator.platform) ? "Meta" : "Control"] });
     await vi.waitFor(() =>
       expect(screen.router?.state.location.pathname).toBe(`/linked/environment/${linkedId}/there`),
+    );
+    expect(panel().surfaces).toHaveLength(1);
+  },
+);
+
+it.for([{ name: "a thread" }, { name: "a side chat, in its parent's panel" }])(
+  "opens a thread link in the panel of $name, and on the main screen with the modifier",
+  async ({ name }) => {
+    const { reply, registry } = setup();
+    using _registry = { [Symbol.dispose]: () => registry.dispose() };
+    const environmentId = EnvironmentId.make("environment");
+    const sideChat = scopeThreadRef(environmentId, ThreadId.make("side-chat"));
+    const inSideChat = name.startsWith("a side chat");
+    using _host = inSideChat ? { [Symbol.dispose]: hostRightPanel(sideChat, HERE) } : null;
+    const threadId = ThreadId.make("older-thread");
+    await using screen = await render(
+      <RegistryContext value={registry}>
+        <MarkdownThreadLink
+          environmentId={environmentId}
+          threadRef={inSideChat ? sideChat : HERE}
+          link={{ environmentId, threadId }}
+          label={null}
+        />
+      </RegistryContext>,
+    );
+    await act(() =>
+      registry.set(
+        reply,
+        AsyncResult.success({ [threadId]: { title: "Older essay", projectId: null } }),
+      ),
+    );
+    const link = screen.getByRole("link", { name: "Thread, Older essay" });
+    await link.click();
+    expect(panel()).toMatchObject({
+      isOpen: true,
+      activeSurfaceId: "thread:older-thread",
+      surfaces: [{ kind: "thread", threadId }],
+    });
+    expect(screen.router?.state.location.pathname).toBe("/");
+    await link.click({ modifiers: [isMacPlatform(navigator.platform) ? "Meta" : "Control"] });
+    await vi.waitFor(() =>
+      expect(screen.router?.state.location.pathname).toBe("/environment/older-thread"),
     );
     expect(panel().surfaces).toHaveLength(1);
   },
