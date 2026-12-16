@@ -453,6 +453,46 @@ describe("provider effective settings", () => {
       expect(JSON.stringify(result)).not.toContain("claude/disable");
     });
 
+    it("lets a visible DISABLE_AUTO_COMPACT decide off before a hidden DISABLE_COMPACT", () => {
+      const result = resolve(CLAUDE, {
+        file: claudeFile({ env: { DISABLE_AUTO_COMPACT: "1" } }),
+        instanceEnvironment: [variable("DISABLE_COMPACT", "1", true)],
+      });
+      expect(row(result, "autoCompaction")).toMatchObject({
+        key: "env.DISABLE_AUTO_COMPACT",
+        source: "providerFile",
+        disabled: true,
+      });
+      expect(row(result, "autoCompaction")).not.toHaveProperty("sensitive");
+    });
+
+    it("lets the file's autoCompactEnabled false decide off before a hidden DISABLE_COMPACT", () => {
+      const result = resolve(CLAUDE, {
+        file: claudeFile({ autoCompactEnabled: false }),
+        instanceEnvironment: [variable("DISABLE_COMPACT", "1", true)],
+      });
+      expect(row(result, "autoCompaction")).toMatchObject({
+        key: "autoCompactEnabled",
+        source: "providerFile",
+        disabled: true,
+      });
+      expect(row(result, "autoCompaction")).not.toHaveProperty("sensitive");
+    });
+
+    it("shows a hidden DISABLE_COMPACT as the withheld row when nothing visible decides off", () => {
+      const result = resolve(CLAUDE, {
+        file: claudeFile({ env: { DISABLE_AUTO_COMPACT: "0" } }),
+        instanceEnvironment: [variable("DISABLE_COMPACT", "1", true)],
+      });
+      expect(row(result, "autoCompaction")).toEqual({
+        id: "autoCompaction",
+        key: "DISABLE_COMPACT",
+        source: "appSetting",
+        sensitive: true,
+        editable: false,
+      });
+    });
+
     it("shows a hidden DISABLE_AUTO_COMPACT the same way, and lets a later plain variable of the name win", () => {
       const hidden = resolve(CLAUDE, {
         instanceEnvironment: [variable("DISABLE_AUTO_COMPACT", "1", true)],

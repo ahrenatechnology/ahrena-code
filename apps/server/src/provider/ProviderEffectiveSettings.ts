@@ -181,10 +181,14 @@ function claudeAutoCompaction(
   const hiddenRow = (key: string) =>
     row(id, "appSetting", { key, sensitive: true, editable: false });
 
+  // A visible signal that turns compaction off decides first; a hidden variable only
+  // shows as withheld when nothing visible already decides.
+  let hiddenKey: string | undefined;
   for (const name of ["DISABLE_COMPACT", "DISABLE_AUTO_COMPACT"]) {
     const found = readEnv(name);
-    if (found?.hidden) return hiddenRow(found.key);
-    if (found?.value !== undefined && isTruthy(found.value)) {
+    if (found?.hidden) {
+      hiddenKey ??= found.key;
+    } else if (found?.value !== undefined && isTruthy(found.value)) {
       return located(found, { disabled: true, editable: false });
     }
   }
@@ -194,6 +198,7 @@ function claudeAutoCompaction(
       { disabled: true, editable: false },
     );
   }
+  if (hiddenKey !== undefined) return hiddenRow(hiddenKey);
   const app = appConfig["autoCompactWindow"];
   if (typeof app === "string" && app !== "") {
     return row(id, "appSetting", { key: "autoCompactWindow", value: app, editable: true });
