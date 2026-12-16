@@ -97,6 +97,7 @@ import {
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
+import { mergeProviderTurnTokenUsage } from "@t3tools/shared/orchestrationV2TokenUsage";
 import {
   deriveBlockedOnThreadWait,
   derivePendingBackgroundWork,
@@ -1140,24 +1141,11 @@ function upsertProviderTurn(
   next: OrchestrationV2ProviderTurn,
 ): Array<OrchestrationV2ProviderTurn> {
   const current = turns.find((turn) => turn.id === next.id);
-  const tokenUsage = latestTokenUsage(current?.tokenUsage, next.tokenUsage);
+  const tokenUsage = mergeProviderTurnTokenUsage(current?.tokenUsage, next.tokenUsage);
   return upsertById(turns, {
     ...next,
     ...(tokenUsage === undefined ? {} : { tokenUsage }),
   });
-}
-
-/**
- * A report replaces the stored one whole, so a breakdown never rides on newer totals. A report
- * stamped before the stored one is a late arrival: it must not erase the later summary's breakdown.
- */
-function latestTokenUsage(
-  current: OrchestrationV2ProviderTurn["tokenUsage"],
-  next: OrchestrationV2ProviderTurn["tokenUsage"],
-): OrchestrationV2ProviderTurn["tokenUsage"] {
-  if (next === undefined) return current;
-  if (current === undefined) return next;
-  return Date.parse(next.updatedAt) < Date.parse(current.updatedAt) ? current : next;
 }
 
 function preserveRunRecordedFields(

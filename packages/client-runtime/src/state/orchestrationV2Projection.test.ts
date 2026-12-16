@@ -814,6 +814,60 @@ describe("provider-thread.updated", () => {
   });
 });
 
+describe("provider-turn.updated", () => {
+  const breakdown = {
+    coverage: "full",
+    categories: [{ id: "system_prompt", kind: "used", tokens: 1_200 }],
+  };
+  const turnWith = (tokenUsage: unknown) =>
+    ({
+      id: "provider-turn-usage",
+      providerThreadId: "provider-thread-usage",
+      nodeId: "node-usage",
+      runAttemptId: null,
+      nativeTurnRef: null,
+      ordinal: 1,
+      status: "running",
+      startedAt: now,
+      completedAt: null,
+      ...(tokenUsage === undefined ? {} : { tokenUsage }),
+    }) as unknown;
+  const report = (projection: OrchestrationV2ThreadProjection | null, tokenUsage: unknown) =>
+    applyOrchestrationV2ProjectionEvent(projection, {
+      id: "event-provider-turn",
+      type: "provider-turn.updated",
+      threadId,
+      occurredAt: now,
+      payload: turnWith(tokenUsage),
+    } as OrchestrationV2DomainEvent);
+  const stored = (projection: OrchestrationV2ThreadProjection | null) =>
+    projection?.providerTurns[0]?.tokenUsage;
+  const summary = {
+    usedTokens: 90_000,
+    contextBreakdown: breakdown,
+    updatedAt: "2026-06-20T00:00:02.000Z",
+  };
+
+  it("keeps the later usage and its breakdown against a report stamped earlier", () => {
+    const projection = report(emptyProjection, summary);
+    const late = report(projection, { usedTokens: 40_000, updatedAt: "2026-06-20T00:00:01.000Z" });
+    expect(stored(late)).toEqual(summary);
+  });
+
+  it("replaces the stored usage whole with a report stamped at or after it", () => {
+    const projection = report(emptyProjection, summary);
+    const same = { usedTokens: 91_000, updatedAt: summary.updatedAt };
+    expect(stored(report(projection, same))).toEqual(same);
+    const newer = { usedTokens: 92_000, updatedAt: "2026-06-20T00:00:03.000Z" };
+    expect(stored(report(projection, newer))).toEqual(newer);
+  });
+
+  it("keeps the stored usage when the report carries none", () => {
+    const projection = report(emptyProjection, summary);
+    expect(stored(report(projection, undefined))).toEqual(summary);
+  });
+});
+
 describe("applyOrchestrationV2ThreadTextDelta", () => {
   const later = DateTime.makeUnsafe("2026-06-20T00:00:01.000Z");
   const laterStill = DateTime.makeUnsafe("2026-06-20T00:00:02.000Z");

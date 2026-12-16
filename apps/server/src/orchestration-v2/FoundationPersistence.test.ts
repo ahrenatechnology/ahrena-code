@@ -57,7 +57,7 @@ import { vi } from "vite-plus/test";
 import {
   deriveLatestContextWindowSnapshot,
   latestProviderTurnTokenUsage,
-} from "../../../../packages/client-runtime/src/state/contextWindow.ts";
+} from "@t3tools/client-runtime/state/context-window";
 import * as ServerSettings from "../serverSettings.ts";
 import { LIVE_STREAM_MAX_ITEMS, LiveStreamBufferError } from "./LiveStreamBudget.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
