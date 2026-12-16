@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render, type Screen } from "../../../test/render";
-import { ThreadDetailsContext } from "./ThreadDetailsUsage";
+import { ThreadDetailsContext } from "./ThreadDetailsContext";
 
 type Activity = "idle" | "running" | "awaiting-approval";
 
