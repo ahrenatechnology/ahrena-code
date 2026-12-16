@@ -17456,6 +17456,95 @@
   ],
   "a11d2816a2b3106c": "サインイン用のターミナルを読み込んでいます…",
   "b2f7638eb3def111": "最後の localhost のページが読み込まれない場合は、その URL 全体をここに貼り付けてください。",
+  "81bad0f1c6f08dcb": "Automatic compaction after",
+  "7366f3d6b2488efc": "Permission mode",
+  "dddf34a25b97cde6": "Sandbox mode",
+  "14a782fa0ac9d05b": "Compact idle conversations",
+  "6dd647ab5f06aad0": "起動引数",
+  "73526a45684eebd7": "Automatic compaction limit",
+  "9a497d5741e07581": "Approval policy",
+  "dfa65f5c2fd8844f": "Automatic compaction",
+  "4f6393a44b2b157b": ["File · ", ["path"]],
+  "0fcde3459331c861": "Host environment variable",
+  "c463ce1eee1b6ea5": "App setting",
+  "621042a3ff7f4c2e": "Unknown source",
+  "7e9101562327bf52": [["amount"], " tokens"],
+  "3390a0ecd4e023da": "set, value hidden",
+  "592bc934f6413c50": "not exposed by the provider",
+  "b068244c5ecbb6e5": "provider default",
+  "33f26ea7b031bbfb": "none",
+  "709c52f644d0a54d": "off",
+  "c2c5f08db72d615a": "read-only",
+  "9ef9175fb71f1c97": "outdated",
+  "69f9ecb7fed4eb3b": "not read",
+  "24359291f61b8de1": ["key: ", ["key"]],
+  "9610c16a4a3f19e3": "Kiro reports only the usage percentage, not the size.",
+  "e20006d01655efe4": "Use a number between 100,000 and 1,000,000.",
+  "194afb4c67ecdc30": "Between 100,000 and 1,000,000. Empty uses Claude's default.",
+  "e2648fd3c04041b9": ["Saving on ", ["environment"], "..."],
+  "27cd798e23ec32e3": [
+    "Could not save on ",
+    ["environment"],
+    ". The previous value is still in effect."
+  ],
+  "3afd809797f0ccae": [
+    "Could not save on ",
+    ["environment"],
+    ". The previous value (",
+    ["previous"],
+    ") is still in effect."
+  ],
+  "200041d44ec307c8": "Restore default",
+  "4e10c3529d9e6b8a": "tokens",
+  "8a7b6e61ea39c108": "Set",
+  "d21e7e09cc3089b6": "Edit",
+  "c41e4d80c6950259": ["Saved. Applies to new conversations on ", ["environment"], "."],
+  "b8133d911ee7a7e4": "no connection",
+  "adf725d79a7c29eb": ["Reading the configuration of ", ["environment"], "..."],
+  "f1d41790a31f3087": ["Last read at ", ["time"]],
+  "17c4225df185abbc": ["Read at ", ["time"]],
+  "09c5f5c8b9943245": [
+    [
+      "reason",
+      "select",
+      {
+        "failed": "The connection failed.",
+        "other": "",
+        "refused": "The connection was refused.",
+        "timeout": "Timed out while connecting."
+      }
+    ]
+  ],
+  "136bd60e3a6cb00e": ["Could not connect to ", ["environment"], "."],
+  "db6ccb7f745dedc3": "The configuration is read on the environment, so no value is shown.",
+  "38f796092bf8ccab": "閉じる",
+  "3d47d465b2ca37d7": [
+    "Could not read ",
+    ["path"],
+    " on ",
+    ["environment"],
+    ": ",
+    [
+      "reason",
+      "select",
+      {
+        "invalidContent": "invalid content",
+        "other": "",
+        "permissionDenied": "permission denied",
+        "unavailable": "unavailable"
+      }
+    ],
+    "."
+  ],
+  "8ac533288c0ab8e7": [
+    "Limited permissions: this session can see the settings of ",
+    ["environment"],
+    ", but not change them."
+  ],
+  "130e610aad945fa2": "Nothing is configured on this environment. The values below are the provider's defaults.",
+  "99725b7ea2750f91": "No connection: values from the last read, editing disabled.",
+  "bc1074c3f2627189": "An app setting takes precedence over an environment variable and a file.",
+  "421076f3fe6b330c": ["Settings of ", ["provider"]],
   "c47139011d99f0e2": "更新中",
   "3cc17a9a8be985ae": [["version"], " をインストール"],
   "a4678daede86a9b0": "再インストール",
@@ -17489,6 +17578,7 @@
   "99bf362c59c64097": [["status"], "、詳細を表示"],
   "2e8d6bb7d3ab294e": [["provider"], " を選択"],
   "18e3d04a9ccf0009": ["更新中 · ", ["progress"]],
+  "b563d089c28025e0": ["View settings of ", ["provider"]],
   "c8dd07c646952679": [["provider"], " の有効化をデフォルトにリセット"],
   "0cd107bb75be1dc8": "デバイスの設定にリセット",
   "46d65943e4f39c17": [["provider"], " を有効にする"],
@@ -17512,6 +17602,7 @@
     "として認証済み"
   ],
   "04f54f84318fea01": "または、次のコマンドで手動更新",
+  "745676f85ca3a6d3": "View settings",
   "8e728d2eab98cf3d": "認証を続行",
   "a6f85db69fe94dc7": [
     "このインスタンスは",
@@ -17570,7 +17661,6 @@
   "f3208165e06efd92": "下へ移動",
   "b6ad307ba765d6f4": "名前とオプションを編集",
   "082c6baa31baf1c7": "カスタムモデルを削除",
-  "6dd647ab5f06aad0": "起動引数",
   "1133859d617c8eea": "CLAUDE_CONFIG_DIR のパス",
   "edc61db5a86061b3": "自動圧縮のしきい値",
   "7fd508716da071e1": "アイドル状態のスレッドを圧縮",
@@ -21392,7 +21482,6 @@
   "acf04563f65f2f57": ["明度 ", ["value"], "%"],
   "9c015d3d034316cb": "矢印キーでフォーカス中の値を調整します。Shift を押しながらだと大きく変わります。Home と End で最小値と最大値にします。Tab で彩度と明度を切り替えます。",
   "d1e37949be64f38d": "閉じる",
-  "38f796092bf8ccab": "閉じる",
   "01b207e2441ffb52": "サイドバーを表示",
   "5cf7212ba26f2046": "サイドバーのサイズを変更",
   "8f4c3f16439debac": "サイドバーの表示を切り替え",
