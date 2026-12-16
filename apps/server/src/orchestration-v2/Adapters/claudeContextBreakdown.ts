@@ -205,10 +205,26 @@ function mcpServerItems(usage: ClaudeContextUsage): ReadonlyArray<ContextBreakdo
   return items.sort((left, right) => right.tokens - left.tokens).slice(0, MAX_CONTEXT_ITEMS);
 }
 
+/** The categories whose items Claude's usage read lists; any other has no detail to answer. */
+const CLAUDE_DETAIL_CATEGORIES = [
+  "memory_files",
+  "mcp_tools",
+  "custom_agents",
+  "skills",
+] as const satisfies ReadonlyArray<ContextItemCategoryId>;
+
+type ClaudeDetailCategory = (typeof CLAUDE_DETAIL_CATEGORIES)[number];
+
+export function isClaudeDetailCategory(
+  category: ContextItemCategoryId,
+): category is ClaudeDetailCategory {
+  return CLAUDE_DETAIL_CATEGORIES.some((supported) => supported === category);
+}
+
 export function claudeContextDetail(
   usage: ClaudeContextUsage,
-  category: ContextItemCategoryId,
-): ContextWindowDetailResult | undefined {
+  category: ClaudeDetailCategory,
+): ContextWindowDetailResult {
   switch (category) {
     case "memory_files":
       return { category, items: memoryFileItems(usage) };
@@ -231,7 +247,5 @@ export function claudeContextDetail(
           })),
         ),
       };
-    default:
-      return undefined;
   }
 }
