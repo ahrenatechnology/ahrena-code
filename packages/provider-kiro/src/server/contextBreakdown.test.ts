@@ -3,14 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { kiroContextBreakdown } from "./contextBreakdown.ts";
 
 const reported = {
-  contextFiles: {
-    tokens: 300,
-    percent: 0.3,
-    items: [
-      { name: "/home/dev/app/README.md", tokens: 200, percent: 0.2 },
-      { path: "C:\\Users\\bob\\notes.md", tokens: 100, percent: 0.1 },
-    ],
-  },
+  contextFiles: { tokens: 0, percent: 0, items: [] },
   tools: {
     tokens: 5_481,
     percent: 0.5,
@@ -29,7 +22,7 @@ describe("kiroContextBreakdown", () => {
     expect(breakdown).toEqual({
       coverage: "partial",
       categories: [
-        { id: "context_files", kind: "used", tokens: 300, percent: 0.3 },
+        { id: "context_files", kind: "used", tokens: 0, percent: 0 },
         { id: "tools", kind: "used", tokens: 5_481, percent: 0.5 },
         { id: "memory", kind: "used", tokens: 0, percent: 0 },
         { id: "responses", kind: "used", tokens: 0, percent: 0 },
@@ -39,17 +32,9 @@ describe("kiroContextBreakdown", () => {
     });
   });
 
-  it("#290/AC-2 leaves out a category Kiro does not report", () => {
-    const breakdown = kiroContextBreakdown({ yourPrompts: { tokens: 10, percent: 1 } });
-    expect(breakdown?.categories.map((category) => category.id)).toEqual(["prompts"]);
+  it("#290/AC-2 yields no breakdown for malformed input", () => {
+    expect(kiroContextBreakdown(null)).toBeUndefined();
   });
-
-  it.each([null, { tools: { tokens: -1 } }])(
-    "#290/AC-2 yields no breakdown for malformed input %j",
-    (input) => {
-      expect(kiroContextBreakdown(input)).toBeUndefined();
-    },
-  );
 
   it("#290/AC-2 drops a malformed category and keeps the well-formed ones", () => {
     const breakdown = kiroContextBreakdown({

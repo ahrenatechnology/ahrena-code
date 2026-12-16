@@ -97,17 +97,17 @@ function percentOfWindow(tokens: number, maxTokens: number): number | undefined 
 }
 
 function loadedMcpTools(usage: ClaudeContextUsage) {
-  return (usage.mcpTools ?? []).filter((tool) => tool.isLoaded !== false);
+  return usage.mcpTools.filter((tool) => tool.isLoaded !== false);
 }
 
 function itemCountOf(usage: ClaudeContextUsage, id: ContextBreakdownCategoryId): number {
   switch (id) {
     case "memory_files":
-      return usage.memoryFiles?.length ?? 0;
+      return usage.memoryFiles.length;
     case "mcp_tools":
       return loadedMcpTools(usage).length;
     case "custom_agents":
-      return usage.agents?.length ?? 0;
+      return usage.agents.length;
     case "skills":
       return usage.skills?.skillFrontmatter?.length ?? 0;
     default:

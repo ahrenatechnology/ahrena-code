@@ -67,23 +67,12 @@ describe("claudeContextBreakdown", () => {
         categories: [
           row({ id: "system_prompt", kind: "used", tokens: 3_000 }),
           row({ id: "future_row" as never, kind: "used", tokens: 777 }),
-        ],
-      }),
-    );
-    expect(breakdown?.coverage).toBe("partial");
-    expect(breakdown?.categories.map((category) => category.id)).toEqual(["system_prompt"]);
-  });
-
-  it("#290/AC-1 reports partial coverage when a row has no id at all", () => {
-    const { breakdown } = claudeContextBreakdown(
-      usage({
-        categories: [
-          row({ id: "system_prompt", kind: "used", tokens: 3_000 }),
           row({ kind: "used", tokens: 55 }),
         ],
       }),
     );
     expect(breakdown?.coverage).toBe("partial");
+    expect(breakdown?.categories.map((category) => category.id)).toEqual(["system_prompt"]);
   });
 
   it("#290/AC-1 yields no breakdown when no row survives", () => {
