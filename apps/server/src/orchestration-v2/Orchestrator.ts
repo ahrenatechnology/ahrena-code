@@ -1,6 +1,7 @@
 import {
   autoInteractionAllowsCompletion,
   AUTO_COORDINATION_ACTION_TYPES,
+  AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
   isAutoSpecialistAction,
 } from "../ahrena/autoOutcome.ts";
 import { HandoffBuilder, handoffSummary } from "./ExplicitHandoff.ts";
@@ -18907,7 +18908,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         } else if (action === "consult" && command.proposal.taskId === null && !active) {
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context =
-            "The runtime recorded administrative coordination. There is no selected specialist task and no specialist work was accepted. Answer only the administrative request; ask for clarification if substantive work is needed.";
+            "The runtime recorded administrative coordination. There is no selected specialist task and no specialist work was accepted. Answer only the administrative request; ask for clarification if substantive work is needed. You must not run commands, change files, or send messages or comments yourself.";
         } else if (action === "delegate") {
           if (!command.proposal.agentSelection || command.childThreadId !== null)
             return yield* new OrchestratorDispatchError({
@@ -19024,6 +19025,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               result: task.result?.slice(0, 4000) ?? null,
               workAccepted: false,
               workPending: action === "blocked",
+              instruction: AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
               ...(permissionBlocked
                 ? {
                     blocker:

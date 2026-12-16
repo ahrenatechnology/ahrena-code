@@ -28,6 +28,7 @@ import {
   TurnItemId,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
+import * as Schema from "effect/Schema";
 import * as AutoCoordinationService from "./AutoCoordinationService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -60,6 +61,10 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+
+const decodeRecordedCoordinationContext = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ instruction: Schema.String, taskId: Schema.String })),
+);
 
 declare module "node:sqlite" {
   interface StatementSync {
@@ -4522,6 +4527,7 @@ it.effect.each([
       const saved = (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction!;
       assert.equal(saved.resolution, "coordination");
       assert.equal(saved.runtimeDecision?.action, "consult");
+      assert.include(saved.runtimeDecision?.context, "must not run commands");
       assert.lengthOf((yield* projections.getThreadRecords(threadId, ["subagents"])).subagents, 0);
       return;
     }
@@ -4964,6 +4970,12 @@ it.effect.each([
     if (scenario === "parallel") assert.notEqual(saved.taskId, task.id);
     else assert.equal(saved.taskId, task.id);
     assert.equal(saved.workPending === true, blockedByPermission);
+    if (scenario === "consult" || blockedByPermission) {
+      const recorded = yield* decodeRecordedCoordinationContext(saved.runtimeDecision?.context);
+      assert.equal(recorded.taskId, task.id);
+      assert.include(recorded.instruction, "must not run commands");
+      assert.include(recorded.instruction, "delegate_task");
+    }
     assert.lengthOf(
       (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents,
       scenario === "parallel" ? 2 : 1,
