@@ -50,12 +50,16 @@ test(
     const sheet = screen.getByRole("dialog", "Configurações de Claude");
     await expect(sheet).toBeVisible();
     await expect(sheet.getByText("Ambiente", { exact: true })).toBeVisible();
-    await expect(sheet.getByText(/Este Mac|Este dispositivo/)).toBeVisible();
+    // Anchored, so the loading line "Lendo a configuração de Este Mac..." cannot satisfy it.
+    await expect(sheet.getByText(/^(Este Mac|Este dispositivo)$/)).toBeVisible();
 
-    // The compaction point is the app's own setting: its value and source show, and it is editable.
-    await expect(sheet.getByText("Compactação automática após", { exact: true })).toBeVisible();
-    await expect(sheet.getByText("300.000 tokens", { exact: true })).toBeVisible();
-    await expect(sheet.getByText("Ajuste do app").first()).toBeVisible();
+    // The compaction point is the app's own setting: its value and source show in its own row,
+    // and it is editable.
+    const compaction = browser
+      .locator('[role="dialog"] [data-slot="settings-row"]')
+      .filter({ has: screen.getByText("Compactação automática após", { exact: true }) });
+    await expect(compaction.getByText("300.000 tokens", { exact: true })).toBeVisible();
+    await expect(compaction.getByText("Ajuste do app", { exact: true })).toBeVisible();
 
     // A provider-owned row is read-only: the Modelo row, scoped by its own label, says so
     // and offers no edit. Its source text depends on the host's files, so it is not asserted.
@@ -65,7 +69,7 @@ test(
     await expect(model.getByText("somente leitura")).toBeVisible();
     await expect(model.getByRole("button", "Editar")).toHaveCount(0);
 
-    await sheet.getByRole("button", "Editar").first().tap();
+    await compaction.getByRole("button", "Editar").tap();
     const input = sheet.getByRole("textbox", /Compactação automática/);
     await input.fill("50000");
     await expect(sheet.getByText("Use um número entre 100.000 e 1.000.000.")).toBeVisible();
@@ -73,7 +77,7 @@ test(
 
     await input.fill("350000");
     await sheet.getByRole("button", "Salvar", { exact: true }).tap();
-    await expect(sheet.getByText("350.000 tokens", { exact: true })).toBeVisible();
+    await expect(compaction.getByText("350.000 tokens", { exact: true })).toBeVisible();
     await expect(sheet.getByText(/Salvo\. Vale para novas conversas/)).toBeVisible();
     await app.screenshot("compaction-point-saved");
 
