@@ -2,9 +2,11 @@ import { IssueTrackerKind } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as IssueLinkedSessions from "./IssueLinkedSessions.ts";
 import { listLinkedIssueThreads } from "./linkedThreads.ts";
 
 const encodePayload = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -53,4 +55,104 @@ it.effect("finds every thread linked to exactly one issue, newest activity first
       ["older", false, null],
     ]);
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+const linearKey = {
+  tracker: IssueTrackerKind.make("linear"),
+  host: "linear.app",
+  scope: "eng",
+  key: "ENG-7",
+};
+
+it.effect(
+  "#256/AC-1 #256/AC-2 #256/AC-3 #256/AC-4 reads each linked session's state and pull requests, active first",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const at = (day: number) => `2026-11-0${day}T00:00:00.000Z`;
+      const pullRequest = (number: number, source: string) => ({
+        host: "github.com",
+        repository: "ahrenatechnology/ahrena-code",
+        number,
+        url: `https://github.com/ahrenatechnology/ahrena-code/pull/${number}`,
+        source,
+        linkedAt: at(4),
+        snapshot: null,
+        stack: null,
+      });
+      const fixtures = [
+        { id: "running-early", day: 1, runs: ["running"] },
+        { id: "waiting", day: 2, runs: ["waiting"] },
+        { id: "failed", day: 3, runs: ["failed"] },
+        {
+          id: "completed-late",
+          day: 4,
+          runs: ["failed", "completed"],
+          pullRequests: [pullRequest(301, "agent"), pullRequest(302, "stack-dismissed")],
+        },
+        { id: "never-run", day: 0, runs: [] },
+        { id: "unlinked", day: 6, runs: ["running"], issues: [] },
+        {
+          id: "other-issue",
+          day: 6,
+          runs: ["running"],
+          issues: [{ ...linearKey, key: "ENG-8" }],
+        },
+      ];
+      for (const fixture of fixtures) {
+        const payload = yield* encodePayload({
+          issues: fixture.issues ?? [linearKey],
+          pullRequests: fixture.pullRequests ?? [],
+        });
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_threads (
+            thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+            created_at, updated_at, archived_at, deleted_at, payload_json
+          ) VALUES (
+            ${fixture.id}, 'project-1', ${fixture.id}, 'codex', 'full-access', 'default',
+            ${at(1)}, ${at(fixture.day + 1)}, NULL, NULL, ${payload}
+          )
+        `;
+        for (const [ordinal, status] of fixture.runs.entries()) {
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_runs
+              (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+            VALUES (${`${fixture.id}-${ordinal}`}, ${fixture.id}, ${ordinal}, 'codex', ${status},
+              ${at(1)}, '{}')
+          `;
+        }
+      }
+
+      const result = yield* listLinkedIssueThreads(linearKey);
+      expect(
+        result.threads.map((thread) => [
+          thread.id,
+          thread.state,
+          thread.pullRequests?.map((link) => link.number),
+        ]),
+      ).toEqual([
+        ["waiting", "waiting", []],
+        ["running-early", "running", []],
+        ["completed-late", "completed", [301]],
+        ["failed", "failed", []],
+        ["never-run", "completed", []],
+      ]);
+
+      const sessions = yield* IssueLinkedSessions.IssueLinkedSessions.use((port) =>
+        port.list(linearKey),
+      );
+      expect(
+        sessions.map(({ threadId, latestRunStatus }) => [threadId, latestRunStatus]).toSorted(),
+      ).toEqual([
+        ["completed-late", "completed"],
+        ["failed", "failed"],
+        ["never-run", null],
+        ["running-early", "running"],
+        ["waiting", "waiting"],
+      ]);
+    }).pipe(
+      Effect.provide(
+        Layer.provideMerge(IssueLinkedSessions.layerSql, SqlitePersistence.layerMemory),
+      ),
+    ),
 );
