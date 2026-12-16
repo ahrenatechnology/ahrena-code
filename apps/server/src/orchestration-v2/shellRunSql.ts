@@ -2,7 +2,10 @@ import { IDLE_COMPACTION_TEXT } from "@t3tools/contracts";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
-/** SQL for the run a thread's shell presents, so every reader of "the latest run" agrees. */
+/**
+ * SQL for the run a thread's shell presents. It omits the shell's usage-limit override: a queued
+ * run behind a usage_limit failure reads as queued here, and as failed on the shell.
+ */
 export const makeShellRunSql = (sql: SqlClient.SqlClient) => {
   // Mirror idleCompactionOf, including JavaScript trim whitespace.
   const isIdleCompactionMessage = (alias: string) => {

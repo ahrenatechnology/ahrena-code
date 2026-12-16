@@ -280,6 +280,37 @@ it("signals linked-thread changes only when a linked answer could change", () =>
     null,
   ]);
 
+  // `issues.linkedThreads` lists each pull request's title and state, so those changes signal;
+  // a watch change does not.
+  const snapshot = (title: string, state: "open" | "merged") =>
+    ({ state, title, headBranch: "feat/x", baseBranch: "main" }) as never;
+  const issueKey = { tracker: "linear", host: "linear.app", scope: "eng", key: "ENG-7" };
+  const listed = {
+    issues: [issueKey as never],
+    pullRequests: [{ ...link, snapshot: snapshot("A", "open") }],
+  };
+  const update = (payload: Partial<ThreadPullRequestLink>) =>
+    ({
+      type: "thread.pull-request-link-updated",
+      threadId,
+      payload: { ...link, snapshot: snapshot("A", "open"), ...payload },
+    }) as never as OrchestrationV2DomainEvent;
+  const pullRequestView = makeLinkedThreadsChangeDetector();
+  expect(
+    [
+      event("thread.pull-request-synced", listed),
+      event("thread.pull-request-synced", {
+        ...listed,
+        pullRequests: [{ ...link, snapshot: snapshot("B", "open") }],
+      }),
+      update({ snapshot: snapshot("B", "merged") }),
+      update({ snapshot: snapshot("B", "merged"), watch: { since: "later" } as never }),
+      update({ snapshot: snapshot("B", "merged"), source: "stack-dismissed" }),
+    ].map(pullRequestView),
+  ).toEqual(["changed", "changed", "changed", null, "changed"]);
+  // A link update for a thread not seen since startup may change an answer, but not every one.
+  expect(makeLinkedThreadsChangeDetector()(update({}))).toBe("reordered");
+
   const issue = { tracker: "linear", host: "linear.app", scope: "eng", key: "ENG-7" };
   const issueLinks = makeLinkedThreadsChangeDetector();
   expect(

@@ -1,5 +1,7 @@
 import {
   IssueLinkedThreadsResult,
+  type IssueLinkedSessionPullRequest,
+  type IssueLinkedSessionState,
   IssueOperationError,
   OrchestrationV2RunStatus,
   threadIssueKeysEqual,
@@ -21,14 +23,27 @@ const decodePullRequests = Schema.decodeUnknownEffect(
 );
 const isRunStatus = Schema.is(OrchestrationV2RunStatus);
 
+/** The part of a pull request link an issue view lists. */
+export const linkedSessionPullRequestOf = (
+  link: ThreadPullRequestLink,
+): IssueLinkedSessionPullRequest => ({
+  host: link.host,
+  repository: link.repository,
+  number: link.number,
+  url: link.url,
+  snapshot:
+    link.snapshot === null ? null : { state: link.snapshot.state, title: link.snapshot.title },
+});
+
 /** A status the read model does not know reads as a failure, as the thread shell does. */
 const runStatusOf = (status: string | null): OrchestrationV2RunStatus | null =>
   status === null ? null : isRunStatus(status) ? status : "failed";
 
 /**
  * The threads an issue is linked to, with the run the thread's shell presents and the pull
- * requests the thread shows. Shared by the issue's linked-threads read and the sessions
- * `startDevelopment` reads, so the two cannot drift.
+ * requests an issue view lists. Shared by the linked-threads read and `startDevelopment`.
+ * Unlike the shell, a queued run behind a usage-limit failure reads as running here, which is
+ * what starting development should reuse.
  */
 export const readLinkedIssueThreads = Effect.fn("readLinkedIssueThreads")(function* (
   key: ThreadIssueKey,
@@ -88,7 +103,7 @@ export const readLinkedIssueThreads = Effect.fn("readLinkedIssueThreads")(functi
           settled: row.settled === 1,
           updatedAt: row.updatedAt,
           latestRunStatus: runStatusOf(row.latestRunStatus),
-          pullRequests: visibleThreadPullRequests(pullRequests),
+          pullRequests: visibleThreadPullRequests(pullRequests).map(linkedSessionPullRequestOf),
         };
       }),
   );
@@ -99,7 +114,8 @@ export const listLinkedIssueThreads = Effect.fn("listLinkedIssueThreads")(
   function* (key: ThreadIssueKey) {
     const linked = (yield* readLinkedIssueThreads(key)).map((thread) => ({
       ...thread,
-      state: linkedSessionState(thread),
+      // Fails to compile if the domain state outgrows the wire's.
+      state: linkedSessionState(thread) satisfies IssueLinkedSessionState,
     }));
     const byId = new Map(linked.map((thread) => [thread.id, thread]));
     const threads = orderLinkedSessions(

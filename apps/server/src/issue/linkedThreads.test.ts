@@ -77,8 +77,28 @@ it.effect(
         url: `https://github.com/ahrenatechnology/ahrena-code/pull/${number}`,
         source,
         linkedAt: at(4),
-        snapshot: null,
-        stack: null,
+        snapshot: {
+          state: "open",
+          title: `Pull request ${number}`,
+          headBranch: "feat/x",
+          baseBranch: "main",
+          isDraft: false,
+          updatedAt: at(4),
+          syncedAt: at(4),
+          additions: 12,
+        },
+        stack: { kind: "native", id: "s1", number, url: "https://x", base: "main", layers: [] },
+        watch: {
+          startedAt: at(4),
+          headSha: null,
+          failedChecks: ["lint"],
+          passed: false,
+          remarksThrough: at(4),
+          remarkIds: [],
+          conflicting: false,
+          wakes: 0,
+        },
+        repositoryWebUrl: "https://github.com/ahrenatechnology/ahrena-code",
       });
       const fixtures = [
         { id: "running-early", day: 1, runs: ["running"] },
@@ -125,15 +145,24 @@ it.effect(
 
       const result = yield* listLinkedIssueThreads(linearKey);
       expect(
-        result.threads.map((thread) => [
-          thread.id,
-          thread.state,
-          thread.pullRequests?.map((link) => link.number),
-        ]),
+        result.threads.map((thread) => [thread.id, thread.state, thread.pullRequests]),
       ).toEqual([
         ["waiting", "waiting", []],
         ["running-early", "running", []],
-        ["completed-late", "completed", [301]],
+        [
+          "completed-late",
+          "completed",
+          // What an issue view lists, not the whole link: no watch, stack or full snapshot.
+          [
+            {
+              host: "github.com",
+              repository: "ahrenatechnology/ahrena-code",
+              number: 301,
+              url: "https://github.com/ahrenatechnology/ahrena-code/pull/301",
+              snapshot: { state: "open", title: "Pull request 301" },
+            },
+          ],
+        ],
         ["failed", "failed", []],
         ["never-run", "completed", []],
       ]);
