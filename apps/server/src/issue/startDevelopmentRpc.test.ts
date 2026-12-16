@@ -28,13 +28,14 @@ import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
+import type { RPC_REQUIRED_SCOPES } from "../auth/RpcAuthorization.ts";
 import * as OrchestratorModule from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import { ServerRuntimeStartupError, type ServerRuntimeStartup } from "../serverRuntimeStartup.ts";
+import { ServerRuntimeStartupError } from "../serverRuntimeStartup.ts";
 import * as IssueLinkedSessions from "./IssueLinkedSessions.ts";
 import * as IssueService from "./IssueService.ts";
 import * as IssueStartDevelopment from "./IssueStartDevelopment.ts";
@@ -45,6 +46,7 @@ const FAKE_PATH = "/home/user/.config/gh/hosts.yml";
 const FAKE_TOKEN = "ghp_FAKE0123456789abcdef";
 const GITHUB = IssueTrackerKind.make("github");
 const decodeSelection = Schema.decodeSync(ModelSelection);
+const decodeInputExit = Schema.decodeUnknownExit(IssueStartDevelopmentInput);
 const selection = (model: string) => decodeSelection({ instanceId: "codex", model });
 const key = { tracker: GITHUB, host: "github.com", scope: "acme/app", key: "42" } as const;
 const at = (day: number) => `2026-11-${String(day).padStart(2, "0")}T00:00:00.000Z`;
@@ -53,7 +55,7 @@ const encodePayload = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 const TESTED = [WS_METHODS.issuesStartDevelopment, WS_METHODS.issuesLinkedThreads] as const;
 const group = WsRpcGroup.omit(
   ...[...WsRpcGroup.requests.keys()].filter(
-    (tag): tag is Exclude<Parameters<typeof WsRpcGroup.omit>[number], (typeof TESTED)[number]> =>
+    (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof TESTED)[number]> =>
       !(TESTED as ReadonlyArray<string>).includes(tag),
   ),
 );
@@ -233,23 +235,21 @@ function makeWorld(input: WorldInput = {}) {
     Layer.provideMerge(SqlitePersistence.layerMemory),
   );
 
-  const enqueueCommand: ServerRuntimeStartup["Service"]["enqueueCommand"] = <A, E>(
+  const enqueueCommand = <A, E>(
     effect: Effect.Effect<A, E>,
   ): Effect.Effect<A, E | ServerRuntimeStartupError> =>
-    Effect.sync(() => enqueued.push("start")).pipe(
-      Effect.andThen(
-        input.startupFails === true
-          ? Effect.fail(
-              new ServerRuntimeStartupError({
-                mode: "web",
-                host: "10.0.0.7",
-                port: 3773,
-                cause: new Error(`listen failed at ${FAKE_PATH} with ${FAKE_TOKEN}`),
-              }),
-            )
-          : effect,
-      ),
-    );
+    Effect.gen(function* () {
+      enqueued.push("start");
+      if (input.startupFails === true) {
+        return yield* new ServerRuntimeStartupError({
+          mode: "web",
+          host: "10.0.0.7",
+          port: 3773,
+          cause: new Error(`listen failed at ${FAKE_PATH} with ${FAKE_TOKEN}`),
+        });
+      }
+      return yield* effect;
+    });
   const startup = { enqueueCommand };
   const analytics = {
     record: (event: string, properties?: Readonly<Record<string, unknown>>) =>
@@ -398,7 +398,7 @@ describe("issues.startDevelopment", () => {
       for (const claimed of ["server", "mcp", "provider"]) {
         expect(
           Exit.isFailure(
-            Schema.decodeUnknownExit(IssueStartDevelopmentInput)({
+            decodeInputExit({
               ...key,
               creationSource: claimed,
             }),

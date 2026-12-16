@@ -298,8 +298,9 @@ export function peel(argv: ReadonlyArray<string>): { readonly argv: ReadonlyArra
     if (rest[0] === "--") rest.shift();
     if (head === "timeout" && rest[0] !== undefined && /^[0-9.]+[smhd]?$/.test(rest[0]))
       rest.shift();
-    while (head === "env" && rest[0] !== undefined && /^[A-Za-z_][A-Za-z0-9_]*=/.test(rest[0]))
-      rest.shift();
+    if (head === "env") {
+      while (rest[0] !== undefined && /^[A-Za-z_][A-Za-z0-9_]*=/.test(rest[0])) rest.shift();
+    }
   }
   return { argv: rest.map((word, index) => (index === 0 ? commandName(word) : word)) };
 }

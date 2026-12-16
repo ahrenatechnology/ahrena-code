@@ -68,38 +68,38 @@ const logRefusal = (error: StartDevelopmentRpcError) =>
         })
       : Effect.void;
 
-export const makeStartDevelopmentHandler = (deps: StartDevelopmentRpcDeps) =>
-  Effect.gen(function* () {
-    const issueStartDevelopment = yield* IssueStartDevelopment;
-    return (
-      input: IssueStartDevelopmentInput,
-    ): Effect.Effect<IssueStartDevelopmentResult, StartDevelopmentRpcError> => {
-      const { modelSelection, creationSource, ...issueKey } = input;
-      return deps.startup
-        .enqueueCommand(
-          issueStartDevelopment.startDevelopment({
-            ...issueKey,
-            modelSelection: modelSelection ?? null,
-            creationSource: creationSource ?? "web",
-          }),
-        )
-        .pipe(
-          Effect.tap((result) =>
-            result.started
-              ? deps.analytics
-                  .record("client.thread.started", {
-                    ...deps.originProps,
-                    workspaceStrategy: "root",
-                  })
-                  .pipe(
-                    Effect.andThen(
-                      deps.analytics.record("client.turn.requested", deps.originProps),
-                    ),
-                    Effect.ignore,
-                  )
-              : Effect.void,
-          ),
-          Effect.catchTag("ServerRuntimeStartupError", (error) =>
+export const makeStartDevelopmentHandler = Effect.fn("makeStartDevelopmentHandler")(function* (
+  deps: StartDevelopmentRpcDeps,
+) {
+  const issueStartDevelopment = yield* IssueStartDevelopment;
+  return (
+    input: IssueStartDevelopmentInput,
+  ): Effect.Effect<IssueStartDevelopmentResult, StartDevelopmentRpcError> => {
+    const { modelSelection, creationSource, ...issueKey } = input;
+    return deps.startup
+      .enqueueCommand(
+        issueStartDevelopment.startDevelopment({
+          ...issueKey,
+          modelSelection: modelSelection ?? null,
+          creationSource: creationSource ?? "web",
+        }),
+      )
+      .pipe(
+        Effect.tap((result) =>
+          result.started
+            ? deps.analytics
+                .record("client.thread.started", {
+                  ...deps.originProps,
+                  workspaceStrategy: "root",
+                })
+                .pipe(
+                  Effect.andThen(deps.analytics.record("client.turn.requested", deps.originProps)),
+                  Effect.ignore,
+                )
+            : Effect.void,
+        ),
+        Effect.catchTags({
+          ServerRuntimeStartupError: (error) =>
             Effect.logWarning("issues.startDevelopment refused", {
               causeTag: error._tag,
               mode: error.mode,
@@ -113,9 +113,9 @@ export const makeStartDevelopmentHandler = (deps: StartDevelopmentRpcDeps) =>
                 ),
               ),
             ),
-          ),
-          Effect.tapError(logRefusal),
-          Effect.mapError(toWire),
-        );
-    };
-  });
+        }),
+        Effect.tapError(logRefusal),
+        Effect.mapError(toWire),
+      );
+  };
+});
