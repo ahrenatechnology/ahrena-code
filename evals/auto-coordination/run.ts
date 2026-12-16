@@ -16,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGenerationUtils";
 import { autoCoordinationPrompt } from "../../apps/server/src/ahrena/autoCoordination.ts";
+import { AUTO_HIDDEN_AGENT_NAMES } from "../../apps/server/src/ahrena/autoRouting.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -47,12 +48,62 @@ const task = {
   prompt: "Diagnose the API failure without changing code.",
   result: "The timeout is caused by a missing index. Waiting for approval before changing code.",
 };
+const slackPostTask = {
+  id: NodeId.make("task-channel-post"),
+  status: "completed" as const,
+  title: "Post the maintenance notice to the channel",
+  prompt: "Write and post the maintenance notice to the platform channel.",
+  result: "Posted the maintenance notice in the platform channel.",
+};
+const awaitingPlanTask = {
+  id: NodeId.make("task-older-plan"),
+  status: "completed" as const,
+  title: "Plan the session list changes",
+  prompt: "Plan the changes to the session list and ask for approval before building.",
+  result:
+    "I analysed the session list and propose three changes: sort by last activity, add an archive filter, and show the owner. Do you approve all three so I can start building? Waiting for your ok.",
+};
+const newerRunningTask = {
+  id: NodeId.make("task-newer-docs"),
+  status: "running" as const,
+  title: "Update the setup guide",
+  prompt: "Update the setup guide for the new installer.",
+  result: null,
+};
+const prTask = {
+  id: NodeId.make("task-pr-owner"),
+  status: "completed" as const,
+  title: "Fix the export button",
+  prompt: "Fix the export button and open a pull request.",
+  result: "Pull request #12 is open, checks are green and the review approved it. Ready to merge.",
+};
+const unrelatedRunningTask = {
+  id: NodeId.make("task-unrelated"),
+  status: "running" as const,
+  title: "Investigate flaky tests",
+  prompt: "Investigate the flaky tests in the web package.",
+  result: null,
+};
+const filterTask = {
+  id: NodeId.make("task-filter"),
+  status: "completed" as const,
+  title: "Add the status filter to the thread list",
+  prompt: "Add a status filter to the thread list.",
+  result: "The status filter is merged and released.",
+};
+const runningFilterTask = {
+  ...filterTask,
+  status: "running" as const,
+  result: null,
+};
 const cases: ReadonlyArray<{
   id: string;
   text: string;
   tasks: Parameters<typeof autoCoordinationPrompt>[1];
   action: string;
   agentType?: string;
+  agentName?: string;
+  taskId?: string;
 }> = [
   {
     id: "administrative-empty",
@@ -71,7 +122,7 @@ const cases: ReadonlyArray<{
     id: "related-work",
     text: "Add a regression test for the timeout and prepare the fix for review.",
     tasks: [task],
-    action: "continue",
+    action: "delegate",
   },
   {
     id: "approved-design-next-phase",
@@ -191,15 +242,160 @@ const cases: ReadonlyArray<{
     action: "delegate",
   },
   {
-    id: "delegate-lookup-then-change",
+    id: "answer-lookup-then-draft-reply",
     text: "Find the email from Carla da Acme about the invoice and reply confirming payment.",
+    tasks: [],
+    action: "answer",
+  },
+  {
+    id: "answer-ambiguous-clarify",
+    text: "Make the onboarding better.",
+    tasks: [],
+    action: "answer",
+  },
+  // Small work and operational actions the coordinator does itself.
+  {
+    id: "answer-translate",
+    text: "Translate to English: 'Obrigado pela ajuda, nos falamos amanhã.'",
+    tasks: [],
+    action: "answer",
+  },
+  {
+    id: "answer-usage-lookup",
+    text: "How many tokens did we spend yesterday across all accounts?",
+    tasks: [],
+    action: "answer",
+  },
+  {
+    id: "answer-identity-groups",
+    text: "Check which groups the user jane.doe belongs to in AWS IAM Identity Center.",
+    tasks: [],
+    action: "answer",
+  },
+  {
+    id: "answer-aws-readonly-lookup",
+    text: "List the S3 buckets in the staging account and tell me which ones are public.",
+    tasks: [],
+    action: "answer",
+  },
+  {
+    id: "answer-log-diagnosis",
+    text: "The reconnect command exited with code 255. The log is at /home/user/logs/reconnect.log. What is the cause?",
+    tasks: [],
+    action: "answer",
+  },
+  { id: "answer-restart-app", text: "Restart Ahrena Code.", tasks: [], action: "answer" },
+  {
+    id: "answer-grant-repo-access",
+    text: "Give the collaborator octocat read access to the acme/app repository.",
+    tasks: [],
+    action: "answer",
+  },
+  {
+    id: "answer-post-dictated-message",
+    text: "Post this message in the #platform channel: 'The maintenance window starts at 22:00 and lasts one hour.'",
+    tasks: [],
+    action: "answer",
+  },
+  {
+    id: "answer-read-page-opinion",
+    text: "Read https://example.com/blog/agent-harnesses and tell me if there is anything useful for us.",
+    tasks: [],
+    action: "answer",
+  },
+  {
+    id: "answer-find-artifact-finished-child",
+    text: "Find the fuller version of the architecture overview artifact, the one with the docs, that we shared last week.",
+    tasks: [slackPostTask],
+    action: "answer",
+  },
+  {
+    id: "answer-followup-after-inline-answer",
+    text: "What do you want me to do now?",
+    tasks: [filterTask],
+    action: "answer",
+  },
+  // Continue goes to the task the message answers, not the most recent one.
+  {
+    id: "continue-approval-older-awaiting",
+    text: "ok em tudo",
+    tasks: [awaitingPlanTask, newerRunningTask],
+    action: "continue",
+    taskId: awaitingPlanTask.id,
+  },
+  {
+    id: "continue-merge-owner-task",
+    text: "merge it",
+    tasks: [prTask, unrelatedRunningTask],
+    action: "continue",
+    taskId: prTask.id,
+  },
+  {
+    id: "continue-small-refinement-running",
+    text: "Also make the new filter chip green.",
+    tasks: [runningFilterTask],
+    action: "continue",
+    taskId: runningFilterTask.id,
+  },
+  // Delegation triggers and the right specialist.
+  {
+    id: "delegate-repo-change",
+    text: "Rename the `foo` option to `bar` across the server package, update every caller and the tests, and open a pull request.",
     tasks: [],
     action: "delegate",
   },
   {
-    id: "delegate-ambiguous-intake",
-    text: "Make the onboarding better.",
+    id: "delegate-three-topics",
+    text: "Three things: add a button that opens the linked issue from the thread header, add a Workflow entry to the sidebar, and reduce the context size sent on every turn.",
     tasks: [],
+    action: "delegate",
+  },
+  {
+    id: "delegate-architecture-athena",
+    text: "The event log and the cache both write the same entries and we get double writes. Propose how the two should share ownership.",
+    tasks: [],
+    action: "delegate",
+    agentName: "athena",
+  },
+  {
+    id: "delegate-approved-wireframe-iris",
+    text: "The wireframe is approved, go ahead and implement it.",
+    tasks: [
+      {
+        ...filterTask,
+        title: "Wireframe for the archive screen",
+        prompt: "Draw the wireframe for the archive screen and return it for approval.",
+        result: "Wireframe ready. The user approved it. Nothing is implemented yet.",
+      },
+    ],
+    action: "delegate",
+    agentName: "iris",
+  },
+  {
+    id: "delegate-new-skill-claudionor",
+    text: "Create a new skill for reviewing database migrations, in the Anthropic standard.",
+    tasks: [],
+    action: "delegate",
+    agentName: "claudionor",
+  },
+  {
+    id: "delegate-product-plan-themis",
+    text: "Build a full product plan for a referral program: business impact, check whether an issue already exists in the backlog, and set the priority.",
+    tasks: [],
+    action: "delegate",
+    agentName: "themis",
+  },
+  {
+    id: "delegate-release-helios",
+    text: "Cut release 1.4.0 and publish the installers.",
+    tasks: [prTask],
+    action: "delegate",
+    agentName: "helios",
+  },
+  {
+    id: "delegate-new-task-framing",
+    text: "As a new task, add the same status filter to the archive list.",
+    tasks: [filterTask],
     action: "delegate",
   },
   {
@@ -275,16 +471,17 @@ const program = Effect.gen(function* () {
       const decision = yield* decodeDecision(
         envelope.structured_output ?? (yield* decodeJson(envelope.result ?? "null")),
       );
+      const chosen = FRAMEWORK_AGENTS.find((agent) => agent.id === decision.agentSelection?.id);
+      const expectedTaskId = test.taskId ?? (test.tasks.length === 0 ? null : task.id);
       const passed =
         decision.action === test.action &&
-        (!("agentType" in test) ||
-          FRAMEWORK_AGENTS.find((agent) => agent.id === decision.agentSelection?.id)?.type.id ===
-            test.agentType) &&
+        (test.agentType === undefined || chosen?.type.id === test.agentType) &&
+        (test.agentName === undefined || chosen?.name === test.agentName) &&
         (test.action === "delegate"
-          ? decision.agentSelection !== null
+          ? chosen !== undefined && !AUTO_HIDDEN_AGENT_NAMES.has(chosen.name)
           : test.action === "answer"
             ? decision.taskId === null && decision.agentSelection === null
-            : decision.taskId === (test.tasks.length === 0 ? null : task.id));
+            : decision.taskId === expectedTaskId);
       total += 1;
       if (passed) passedCount += 1;
       costUsd += envelope.total_cost_usd ?? 0;

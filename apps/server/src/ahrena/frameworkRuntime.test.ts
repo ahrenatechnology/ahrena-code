@@ -16,6 +16,7 @@ import {
   frameworkTurnText,
   splitFrameworkContext,
 } from "./frameworkRuntime.ts";
+import { autoExportText } from "./autoInstructions.ts";
 import { FRAMEWORK_BUNDLE_SHA256 } from "./frameworkBundle.ts";
 
 const encodeSelection = Schema.encodeSync(FrameworkAgentSelection);
@@ -86,7 +87,8 @@ describe("framework runtime binding", () => {
         `../../../web/public/agents/prompts/${FRAMEWORK_REVISION}/auto.txt`,
         import.meta.url,
       );
-      expect(await NodeFSP.readFile(autoExport, "utf8")).toContain(communication);
+      expect(await NodeFSP.readFile(autoExport, "utf8")).toBe(autoExportText(communication));
+      expect(auto).toContain(autoExportText(communication));
       expect(auto).toContain("delegate_task");
       expect(auto).toContain("handoff");
       expect(auto).toContain("at most eight");
