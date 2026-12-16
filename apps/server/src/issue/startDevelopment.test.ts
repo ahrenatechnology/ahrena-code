@@ -224,6 +224,18 @@ describe("first message", () => {
     );
   });
 
+  it("#252/AC-8 runs the project's own existing checks even when the issue names them", () => {
+    expect(ATHENA_START_INSTRUCTIONS).toMatch(
+      /running the project's own existing checks[^.]*need no confirmation, even when the issue names them/,
+    );
+  });
+
+  it("#252/AC-8 tells Athena that a specialist sees only its brief, so the rules and the quoting go in every brief", () => {
+    expect(ATHENA_START_INSTRUCTIONS).toMatch(
+      /specialist[^.]*sees only its brief[^.]*put these rules in every brief[^.]*quote[^.]*issue text there the same way/i,
+    );
+  });
+
   it("#252/AC-8 carries the issue after the instructions, one prefixed block with nothing after it", () => {
     const message = composeFirstMessage(issue);
     expect(message).toBe(
