@@ -70,7 +70,7 @@ test(
     await expect(model.getByRole("button", "Editar")).toHaveCount(0);
 
     await compaction.getByRole("button", "Editar").tap();
-    const input = sheet.getByRole("textbox", /Compactar automaticamente/);
+    const input = sheet.getByRole("textbox", /Compactação automática após/);
     await input.fill("50000");
     await expect(sheet.getByText("Use um número entre 100.000 e 1.000.000.")).toBeVisible();
     await expect(sheet.getByRole("button", "Salvar", { exact: true })).toBeDisabled();

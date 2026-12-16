@@ -38,6 +38,11 @@ const CODEX_ROW_LABELS: Readonly<Partial<Record<ProviderSettingRowId, string | M
   permissionMode: msg("Approval policy"),
 };
 
+/** A row the provider does not expose has no value to qualify, so its label drops "after". */
+const NOT_EXPOSED_ROW_LABELS: Readonly<Partial<Record<ProviderSettingRowId, string | Msg>>> = {
+  autoCompaction: msg("Automatic compaction"),
+};
+
 export interface RowEdit {
   readonly rowId: ProviderSettingRowId;
   readonly draft: string;
@@ -52,9 +57,12 @@ export interface RowHandlers {
   readonly onRestoreDefault: () => void;
 }
 
-function useRowLabel(driver: string, id: ProviderSettingRowId): string {
+function useRowLabel(driver: string, row: ProviderSettingRow): string {
   const m = useMessages();
-  return m((driver === "codex" ? CODEX_ROW_LABELS[id] : undefined) ?? ROW_LABELS[id]);
+  const notExposed = row.source === "notExposed" ? NOT_EXPOSED_ROW_LABELS[row.id] : undefined;
+  return m(
+    notExposed ?? (driver === "codex" ? CODEX_ROW_LABELS[row.id] : undefined) ?? ROW_LABELS[row.id],
+  );
 }
 
 function SourceText({ row }: { readonly row: ProviderSettingRow }) {
@@ -378,7 +386,7 @@ export function ProviderEffectiveSettingRow({
   readonly handlers: RowHandlers;
 }): ReactElement {
   const gt = useGT();
-  const label = useRowLabel(driver, row.id);
+  const label = useRowLabel(driver, row);
   const value = rowValue(row, launchArgsValue);
   const action = rowAction(row, gate, launchArgsValue);
   const editing = edit !== undefined && edit.rowId === row.id;
