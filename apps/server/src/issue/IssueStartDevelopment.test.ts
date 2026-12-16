@@ -198,7 +198,7 @@ function makeWorld(input: WorldInput = {}) {
               return {} as ThreadManagement.ThreadManagementSendResult;
             }),
         }),
-        ServerSettings.ServerSettingsService.layerTest({ defaultRuntimeMode: "auto-accept-edits" }),
+        ServerSettings.ServerSettingsService.layerTest({ defaultRuntimeMode: "full-access" }),
       ),
     ),
   );
@@ -234,10 +234,24 @@ describe("IssueStartDevelopment", () => {
             modelSelection: selection("given"),
             createdBy: "user",
             creationSource: "web",
-            runtimeMode: "auto-accept-edits",
           });
           expect(world.links).toEqual(["thread-1"]);
           expect(world.reads).toEqual([{ projectId: "web", refresh: true }]);
+        }).pipe(provideWorld(world));
+      },
+    );
+
+    it.effect(
+      "#252/AC-1 starts the thread approval-required, whatever the user's default runtime mode",
+      () => {
+        const world = makeWorld();
+        return Effect.gen(function* () {
+          yield* start();
+
+          expect(world.launches[0]).toMatchObject({
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+          });
         }).pipe(provideWorld(world));
       },
     );
@@ -392,6 +406,27 @@ describe("IssueStartDevelopment", () => {
           );
           expect(Option.isSome(failure) && failure.value.message).not.toContain("sk-secret-123");
           expect(world.linked.size).toBe(0);
+        }).pipe(provideWorld(world));
+      },
+    );
+
+    it.effect(
+      "#252/AC-6 carries the stage and a correlation id and nothing of the provider's error",
+      () => {
+        const world = makeWorld({ sendFails: true });
+        return Effect.gen(function* () {
+          const failure = yield* start().pipe(Effect.flip);
+
+          expect(Object.keys(failure).toSorted()).toEqual([
+            "_tag",
+            "correlationId",
+            "host",
+            "key",
+            "scope",
+            "stage",
+            "tracker",
+          ]);
+          expect(JSON.stringify(failure)).not.toContain("sk-secret-123");
         }).pipe(provideWorld(world));
       },
     );
