@@ -77,4 +77,4 @@ export const AUTO_SPECIALIST_WORK_FAILURE_MESSAGE =
   "Auto ran commands, file changes or other tools itself instead of handing the work to a specialist. Their effects, for example a message or comment already sent, may already exist. Check them before the request is repeated.";
 
 export const AUTO_COORDINATION_NO_ACTION_INSTRUCTION =
-  "You may only report this task's status from what you already have. You must not run commands, change files, or send messages or comments yourself. If the request asks for any action, hand it to the specialist through the coordination tools (a follow-up to the task or delegate_task).";
+  "You may only report this task's status from what you already have. You must not run commands, change files, or send messages or comments yourself. If the request asks for any action, send it to this task's specialist with ahrena_thread_send; use delegate_task only for new work that no existing specialist task covers.";
