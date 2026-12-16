@@ -1608,7 +1608,6 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
           events: [
             events.created,
             events.usage("turn-end", turnEnd),
-            // The turn finishing reports no usage of its own.
             events.usage("completed", undefined, "completed"),
           ],
         });
@@ -1650,7 +1649,6 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         yield* eventSink.write({
           events: [events.created, events.usage("summary", summary)],
         });
-        // The streamed update was reported before the summary and arrives after it.
         yield* eventSink.write({ events: [events.usage("late-streamed", lateStreamed)] });
         assert.deepEqual(
           (yield* projectionStore.getThreadProjection(events.threadId)).providerTurns[0]
@@ -1658,7 +1656,6 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
           summary,
         );
 
-        // Newer totals replace the report whole, so no older breakdown rides on them.
         yield* eventSink.write({ events: [events.usage("running-again", nextTurnRunning)] });
         const newer = yield* projectionStore.getThreadProjection(events.threadId);
         assert.deepEqual(newer.providerTurns[0]?.tokenUsage, nextTurnRunning);
@@ -1704,7 +1701,6 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
             events.compaction("2026-12-15T12:01:00.000Z"),
           ],
         });
-        // The stored usage keeps its breakdown; the compaction is what the latest window reports.
         const compacted = yield* projectionStore.getThreadProjection(events.threadId);
         assert.deepEqual(compacted.providerTurns[0]?.tokenUsage, beforeCompaction);
         assertLatest(compacted, { usedTokens: 20_000, updatedAt: "2026-12-15T12:01:00.000Z" });
