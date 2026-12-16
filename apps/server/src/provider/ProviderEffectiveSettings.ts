@@ -1,9 +1,11 @@
-import type {
-  ProviderDriverKind,
-  ProviderEffectiveSettings,
-  ProviderSettingRow,
-  ProviderSettingRowId,
-  ProviderSettingsFileFailure,
+import {
+  globalIdleCompaction,
+  type ProviderDriverKind,
+  type ProviderEffectiveSettings,
+  type ProviderSettingRow,
+  type ProviderSettingRowId,
+  type ProviderSettingsFileFailure,
+  type ServerSettings,
 } from "@t3tools/contracts";
 
 export type ProviderSettingsFileState =
@@ -19,6 +21,11 @@ export interface ProviderEffectiveSettingsInput {
    * from it; anything that is not an object counts as empty.
    */
   readonly appConfig: unknown;
+  /**
+   * The app-wide idle compaction mode (Providers > Advanced), as the server settings carry it,
+   * which the instance follows while its own `idleCompaction` is unset or "default".
+   */
+  readonly appIdleCompaction: Pick<ServerSettings, "compactIdleThreads" | "idleCompaction">;
   /** The provider's user settings file, parsed by the caller; `path` is its display path. */
   readonly file?: { readonly path: string; readonly state: ProviderSettingsFileState };
   /** The host environment. Only the whitelisted variables are read from it. */
@@ -217,13 +224,28 @@ const APP_ROWS: Readonly<Record<string, ReadonlyArray<ProviderSettingRowId>>> = 
   pi: ["binaryPath", "launchArgs"],
 };
 
-function appRow(id: ProviderSettingRowId, config: Content): ProviderSettingRow {
+/** The instance's own idle compaction mode, or undefined when it is unset or "default". */
+const instanceIdleCompaction = (config: Content): string | undefined => {
+  const raw = config["idleCompaction"];
+  return typeof raw === "string" && IDLE_COMPACTION_MODES.includes(raw) ? raw : undefined;
+};
+
+function appRow(
+  id: ProviderSettingRowId,
+  config: Content,
+  appIdleCompaction: ProviderEffectiveSettingsInput["appIdleCompaction"],
+): ProviderSettingRow {
+  if (id === "idleCompaction") {
+    return row(id, "appSetting", {
+      key: id,
+      value: instanceIdleCompaction(config) ?? globalIdleCompaction(appIdleCompaction),
+      editable: true,
+    });
+  }
   const raw = config[id];
-  const set =
-    typeof raw === "string" &&
-    raw !== "" &&
-    (id !== "idleCompaction" || IDLE_COMPACTION_MODES.includes(raw));
-  if (!set) return row(id, "providerDefault", { key: id, editable: true });
+  if (typeof raw !== "string" || raw === "") {
+    return row(id, "providerDefault", { key: id, editable: true });
+  }
   // Launch arguments can embed credentials; the client already holds them in its settings payload.
   return row(id, "appSetting", {
     key: id,
@@ -246,7 +268,7 @@ export function resolveProviderEffectiveSettings(
         : notExposedRows();
   const rows = [
     ...driverRows,
-    ...(APP_ROWS[input.driver] ?? []).map((id) => appRow(id, appConfig)),
+    ...(APP_ROWS[input.driver] ?? []).map((id) => appRow(id, appConfig, input.appIdleCompaction)),
   ].map((candidate) => (input.canEdit ? candidate : { ...candidate, editable: false }));
 
   const unreadableFiles =
@@ -259,7 +281,12 @@ export function resolveProviderEffectiveSettings(
     unreadableFiles,
     nothingConfigured:
       unreadableFiles.length === 0 &&
-      !rows.some((candidate) => FILE_SOURCES.includes(candidate.source)),
+      !rows.some(
+        (candidate) =>
+          FILE_SOURCES.includes(candidate.source) &&
+          // An idle mode that only follows the app-wide setting is not configured on this instance.
+          !(candidate.id === "idleCompaction" && instanceIdleCompaction(appConfig) === undefined),
+      ),
     limitedPermissions: !input.canEdit,
   };
 }

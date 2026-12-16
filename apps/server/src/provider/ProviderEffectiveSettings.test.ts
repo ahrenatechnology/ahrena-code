@@ -13,6 +13,7 @@ const resolve = (
   resolveProviderEffectiveSettings({
     driver: ProviderDriverKind.make(driver),
     appConfig: {},
+    appIdleCompaction: { compactIdleThreads: false },
     hostEnv: {},
     canEdit: true,
     ...overrides,
@@ -200,9 +201,63 @@ describe("provider effective settings", () => {
         source: "providerDefault",
         editable: true,
       });
-      expect(
-        row(resolve("claude", { appConfig: { idleCompaction: "default" } }), "idleCompaction"),
-      ).toMatchObject({ source: "providerDefault" });
+    });
+
+    describe("Compact idle threads follows the app-wide mode unless the instance sets one", () => {
+      const idle = (
+        appConfig: unknown,
+        appIdleCompaction: Partial<ProviderEffectiveSettingsInput["appIdleCompaction"]>,
+        canEdit = true,
+      ) =>
+        row(
+          resolve("claude", {
+            appConfig,
+            appIdleCompaction: { compactIdleThreads: false, ...appIdleCompaction },
+            canEdit,
+          }),
+          "idleCompaction",
+        );
+
+      it("shows the app-wide mode, from the app setting, when the instance value is unset or default", () => {
+        for (const appConfig of [{}, { idleCompaction: "default" }, { idleCompaction: "bogus" }]) {
+          expect(idle(appConfig, { idleCompaction: "beforeCacheExpires" })).toEqual({
+            id: "idleCompaction",
+            key: "idleCompaction",
+            value: "beforeCacheExpires",
+            source: "appSetting",
+            editable: true,
+          });
+        }
+      });
+
+      it("reads the legacy switch the way the app does", () => {
+        expect(idle({}, { compactIdleThreads: true })).toMatchObject({
+          value: "beforeCacheExpires",
+        });
+        expect(idle({}, { compactIdleThreads: false })).toMatchObject({ value: "onReturn" });
+        expect(idle({}, { compactIdleThreads: "off" })).toMatchObject({ value: "off" });
+      });
+
+      it("keeps the instance value over the app-wide mode", () => {
+        expect(idle({ idleCompaction: "off" }, { idleCompaction: "onReturn" })).toMatchObject({
+          value: "off",
+          source: "appSetting",
+        });
+      });
+
+      it("is read-only with limited permissions", () => {
+        expect(idle({}, { idleCompaction: "off" }, false)).toMatchObject({
+          value: "off",
+          editable: false,
+        });
+      });
+
+      it("does not count as something configured on this instance when it only follows the app", () => {
+        expect(resolve("claude").nothingConfigured).toBe(true);
+        expect(resolve("claude", { appConfig: { idleCompaction: "off" } }).nothingConfigured).toBe(
+          false,
+        );
+      });
     });
   });
 
