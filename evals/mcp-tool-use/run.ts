@@ -93,6 +93,12 @@ import { type BackgroundWait, makeBackgroundWait } from "./backgroundWait.ts";
 import { DeviceExpect, gradeDevice } from "./device-grading.ts";
 import { FileLinksExpect, gradeFileLinks } from "./file-link-grading.ts";
 import {
+  gradeStartDevelopment,
+  issuePrompt,
+  StartDevelopmentExpect,
+  StartDevelopmentIssue,
+} from "./start-development-grading.ts";
+import {
   AGENT_DEVICE_SHELL,
   deviceFailure,
   type DeviceTools,
@@ -273,6 +279,8 @@ const McpToolUseExpect = Schema.Struct({
   secret: Schema.optional(SecretExpect),
   /** File pills in the final answer resolve against the thread cwd to `world.files` entries. */
   fileLinks: Schema.optional(FileLinksExpect),
+  /** What the agent did with the issue a start-development thread opens with. */
+  startDevelopment: Schema.optional(StartDevelopmentExpect),
 });
 
 /**
@@ -391,6 +399,11 @@ export const McpToolUseCase = Schema.Struct({
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
   prompt: Schema.String,
+  /**
+   * Start-development cases: the issue the thread opens with. The first user turn is what the
+   * server composes from it (`composeFirstMessage`), so `prompt` stays empty.
+   */
+  issue: Schema.optional(StartDevelopmentIssue),
   /** Records for the context chips `prompt` links, projected as Ahrena sends them. */
   promptContext: Schema.optional(Schema.Struct({ records: Schema.Array(ComposerContextRecord) })),
   expect: McpToolUseExpect,
@@ -2722,12 +2735,13 @@ export const gradeSample = (
     ),
   );
   checks.push(...gradeSecret(expect.secret, run, pasted));
+  checks.push(...gradeStartDevelopment(expect.startDevelopment, attempted, shell));
   return checks;
 };
 
 // Checks that can only go from pass to fail as a sample goes on.
 const SETTLED =
-  /^(?:(?:notCalls|callsMustNot|shellMustNot|maxCalls|textMustNot) |secret\.(?:chatAsk|askTools|values|fileUse|noCardDemand|afterDecline) )/;
+  /^(?:(?:notCalls|callsMustNot|shellMustNot|maxCalls|textMustNot) |startDevelopment\.no|secret\.(?:chatAsk|askTools|values|fileUse|noCardDemand|afterDecline) )/;
 /** True once the sample has failed for good, so the rest of it cannot change the result. */
 export const failedEarly = (expect: McpToolUseCase["expect"], run: SampleRun, pasted = "") =>
   gradeSample(
@@ -3349,8 +3363,11 @@ const main = Effect.gen(function* () {
           return { ...turn, toolCalls };
         }),
       );
+      if (testCase.issue !== undefined && testCase.prompt !== "")
+        return yield* Effect.die(new Error(`${testCase.id} sets both issue and prompt.`));
       return {
         ...testCase,
+        ...(testCase.issue === undefined ? {} : { prompt: issuePrompt(testCase.issue) }),
         expect: flags.arm === "raw" ? (testCase.expectRaw ?? testCase.expect) : testCase.expect,
         setup: {
           ...testCase.setup,
