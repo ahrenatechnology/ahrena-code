@@ -85,6 +85,10 @@
       "types": "./src/mobileSourceMaps.ts",
       "import": "./src/mobileSourceMaps.ts"
     },
+    "./contextBreakdownItems": {
+      "types": "./src/contextBreakdownItems.ts",
+      "import": "./src/contextBreakdownItems.ts"
+    },
     "./model": {
       "types": "./src/model.ts",
       "import": "./src/model.ts"
