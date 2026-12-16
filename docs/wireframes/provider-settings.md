@@ -35,13 +35,13 @@ chave: nome    the identifier the value is read from (file key, env var or app s
 
 Source labels (second line of every row, always shown):
 
-| Label on screen | Meaning | Who can change it |
-| --- | --- | --- |
-| `Arquivo · <path>` | The provider's own config file on that environment | Read-only |
-| `Variável de ambiente (host)` | Set in the host's own environment | Read-only, but an app setting overrides it |
-| `Ajuste do app` | Stored by Ahrena Code in the provider instance config of that environment | Editable |
-| `Padrão do provedor` | Not set anywhere; the provider's built-in default | Read-only |
-| `Fonte desconhecida` | The provider does not expose it | Read-only |
+| Label on screen               | Meaning                                                                   | Who can change it                          |
+| ----------------------------- | ------------------------------------------------------------------------- | ------------------------------------------ |
+| `Arquivo · <path>`            | The provider's own config file on that environment                        | Read-only                                  |
+| `Variável de ambiente (host)` | Set in the host's own environment                                         | Read-only, but an app setting overrides it |
+| `Ajuste do app`               | Stored by Ahrena Code in the provider instance config of that environment | Editable                                   |
+| `Padrão do provedor`          | Not set anywhere; the provider's built-in default                         | Read-only                                  |
+| `Fonte desconhecida`          | The provider does not expose it                                           | Read-only                                  |
 
 ## Anatomy of the view
 
@@ -103,16 +103,16 @@ Opening the button on a row that is not selected opens the sheet for that row an
 
 This is the assumption behind each `[ Editar ]` and `somente leitura` drawn below, to be confirmed against the code at the state layer. The full table for all six providers (acceptance criterion 1) is a doc, not a screen, and is not drawn here.
 
-| Provider | Setting | Lives in | App reads | App writes |
-| --- | --- | --- | --- | --- |
-| Claude | model, effort, permission mode | `~/.claude/settings.json` | yes | no |
-| Claude | context window | derived from the model | yes | no |
-| Claude | auto-compaction | `autoCompactWindow` (app) over `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | yes | yes (app setting) |
-| Claude | idle compaction, launch arguments | app instance config | yes | yes |
-| Codex | model, `model_reasoning_effort`, `approval_policy`, `sandbox_mode`, `model_auto_compact_token_limit` | `~/.codex/config.toml` | yes | no |
-| Codex | context window | derived from the model | yes | no |
-| Codex, Kiro | binary path, launch arguments | app instance config | yes | yes |
-| Kiro, Cursor, OpenCode, Pi | model, effort, window, compaction, permissions | not exposed | no | no |
+| Provider                   | Setting                                                                                              | Lives in                                                         | App reads | App writes        |
+| -------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | --------- | ----------------- |
+| Claude                     | model, effort, permission mode                                                                       | `~/.claude/settings.json`                                        | yes       | no                |
+| Claude                     | context window                                                                                       | derived from the model                                           | yes       | no                |
+| Claude                     | auto-compaction                                                                                      | `autoCompactWindow` (app) over `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | yes       | yes (app setting) |
+| Claude                     | idle compaction, launch arguments                                                                    | app instance config                                              | yes       | yes               |
+| Codex                      | model, `model_reasoning_effort`, `approval_policy`, `sandbox_mode`, `model_auto_compact_token_limit` | `~/.codex/config.toml`                                           | yes       | no                |
+| Codex                      | context window                                                                                       | derived from the model                                           | yes       | no                |
+| Codex, Kiro                | binary path, launch arguments                                                                        | app instance config                                              | yes       | yes               |
+| Kiro, Cursor, OpenCode, Pi | model, effort, window, compaction, permissions                                                       | not exposed                                                      | no        | no                |
 
 The app never edits a provider's own files in this design (decision 1). The file keys named on screen (`model`, `effortLevel`, `permissions.defaultMode`) are the ones this wireframe assumes; the state layer verifies each against the provider before they are shown.
 
@@ -574,21 +574,21 @@ Also decided: `launchArgs` rows carry no value from the backend by design; the U
 
 The mockup (https://claude.ai/artifact/U4phsxGqYmzDidAy3ouJkj) is for structure and states only; it was not drawn in this app's design system. The implementation uses only components that exist in `apps/web/src/components/ui` and the current Settings > Providers patterns.
 
-| Wireframe element | Existing component or pattern |
-| --- | --- |
-| Side sheet, `side="right"`, close `[x]`, Escape, focus return | `ui/sheet.tsx` |
-| `Ver configurações` button (list row, editor header) | `ui/button.tsx` inside `ProviderInstanceCard` (`mode="list"` and `mode="editor"`) |
-| Environment badge `[Este Mac]` | `ui/badge.tsx` |
-| Loading rows (State 5) | `ui/skeleton.tsx` |
-| Unreachable, unreadable source, limited permissions, stale notices | `ui/alert.tsx`; the unreachable wording reuses `EnvironmentUnavailablePlaceholder` |
-| Compaction point input with unit and range hint (State 8) | `ui/number-field.tsx` or `ui/input.tsx`, as `ProviderSettingsForm` renders `autoCompactWindow` |
-| Idle compaction control | `ui/select.tsx`, as `ProviderSettingsForm` renders `idleCompaction` |
-| Launch arguments, binary path inputs | `ui/input.tsx` in `ProviderSettingsForm` |
-| Full text of a truncated value | `ui/tooltip.tsx` |
-| Sensitive value (`definido, valor oculto`) | `RedactedSensitiveText` |
-| `Detalhes` disclosure on the error | `ui/collapsible.tsx` |
-| Row separators | `ui/separator.tsx` |
-| Save, edit, restore actions | `ui/button.tsx`; the save mutation is the editor's own (`providerInstanceMutation` upsert) |
+| Wireframe element                                                  | Existing component or pattern                                                                  |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Side sheet, `side="right"`, close `[x]`, Escape, focus return      | `ui/sheet.tsx`                                                                                 |
+| `Ver configurações` button (list row, editor header)               | `ui/button.tsx` inside `ProviderInstanceCard` (`mode="list"` and `mode="editor"`)              |
+| Environment badge `[Este Mac]`                                     | `ui/badge.tsx`                                                                                 |
+| Loading rows (State 5)                                             | `ui/skeleton.tsx`                                                                              |
+| Unreachable, unreadable source, limited permissions, stale notices | `ui/alert.tsx`; the unreachable wording reuses `EnvironmentUnavailablePlaceholder`             |
+| Compaction point input with unit and range hint (State 8)          | `ui/number-field.tsx` or `ui/input.tsx`, as `ProviderSettingsForm` renders `autoCompactWindow` |
+| Idle compaction control                                            | `ui/select.tsx`, as `ProviderSettingsForm` renders `idleCompaction`                            |
+| Launch arguments, binary path inputs                               | `ui/input.tsx` in `ProviderSettingsForm`                                                       |
+| Full text of a truncated value                                     | `ui/tooltip.tsx`                                                                               |
+| Sensitive value (`definido, valor oculto`)                         | `RedactedSensitiveText`                                                                        |
+| `Detalhes` disclosure on the error                                 | `ui/collapsible.tsx`                                                                           |
+| Row separators                                                     | `ui/separator.tsx`                                                                             |
+| Save, edit, restore actions                                        | `ui/button.tsx`; the save mutation is the editor's own (`providerInstanceMutation` upsert)     |
 
 ## Approval
 

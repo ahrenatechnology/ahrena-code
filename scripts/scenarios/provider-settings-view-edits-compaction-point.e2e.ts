@@ -6,7 +6,7 @@ import * as Path from "effect/Path";
 import { T3_HOME } from "../e2e.config.ts";
 import { rpcClient, runPromise, test, WEB } from "./t3.ts";
 
-// Wireframe: docs/wireframes/provider-settings.md (#259). Red until the contract layer wires the
+// Wireframe: docs/wireframes/provider-settings.md. Red until the contract layer wires the
 // view: Settings > Providers has no `Ver configurações` entry yet.
 test(
   "A provider's settings view names its environment and edits the compaction point",
