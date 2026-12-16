@@ -5989,6 +5989,11 @@ it.effect.each([
             result.value.failure.message === AUTO_SPECIALIST_WORK_FAILURE_MESSAGE,
             "workMessage" in scenario,
           );
+          if ("workMessage" in scenario) {
+            assert.notInclude(result.value.failure.message, "remains unresolved");
+            assert.include(result.value.failure.message, "already exist");
+            assert.include(result.value.failure.message, "before the request is repeated");
+          }
         }
       }
     }).pipe(Effect.provide(layerTest({ state, autoEvidenceReadFailure })));
