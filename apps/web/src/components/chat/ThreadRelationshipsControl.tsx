@@ -793,17 +793,13 @@ export function ThreadRelationshipsPanel(props: {
     });
   };
 
-  // A subagent or side chat of this thread opens beside it or in its place, as the click asks.
+  // A session row opens beside this thread or in its place, as the click asks.
   const openSideThreadRow = (threadId: ThreadId, intent: SideThreadOpenIntent) => {
     openSideThread({
       threadRef: scopeThreadRef(props.environmentId, threadId),
       panelRef: ref,
       intent,
-      navigate: (threadRef) =>
-        void navigate({
-          to: "/$environmentId/$threadId",
-          params: buildThreadRouteParams(threadRef),
-        }),
+      navigate: (threadRef) => openThread(threadRef.threadId),
     });
   };
 
@@ -955,10 +951,7 @@ export function ThreadRelationshipsPanel(props: {
     const project = projects.find((project) => project.id === childThread?.projectId);
     const isSideChat = node?.thread?.lineage.sideChat === true && !isParent;
     const hint = relationshipHint(edge, props.threadId, isSideChat, m);
-    const openProps =
-      isSideChat || (isSubagent && !isParent)
-        ? trigger((intent) => openSideThreadRow(threadId, intent))
-        : { onClick: () => openThread(threadId) };
+    const openProps = trigger((intent) => openSideThreadRow(threadId, intent));
     const RelationshipPopup = agent ? ThreadHoverCardPopup : TooltipPopup;
     const relationshipTooltip = agent ? (
       <LineageSubagentTooltip
@@ -1069,7 +1062,7 @@ export function ThreadRelationshipsPanel(props: {
                     variant="ghost"
                     part="primary"
                     aria-label={`${threadTitle} ${threadRelationshipStatusLabel(rowStatus, m)}`}
-                    onClick={() => openThread(threadId)}
+                    {...openProps}
                   />
                 }
               >
