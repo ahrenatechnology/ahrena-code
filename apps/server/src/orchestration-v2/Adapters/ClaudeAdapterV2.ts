@@ -7743,7 +7743,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           );
           if (summary === null) return;
           const { breakdown, autoCompactThreshold } = claudeContextBreakdown(summary);
-          if (breakdown === undefined) return;
+          // The threshold follows what Claude reports now, even when no row maps to a breakdown.
           if (autoCompactThreshold === undefined) {
             reportedAutoCompactThresholds.delete(context.input.providerThread.id);
           } else {
@@ -7752,6 +7752,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               maxTokens: current.maxTokens ?? null,
             });
           }
+          if (breakdown === undefined) return;
           const { autoCompactThreshold: _streamedThreshold, ...streamed } = current;
           yield* emitTurnTokenUsage(context, {
             ...streamed,

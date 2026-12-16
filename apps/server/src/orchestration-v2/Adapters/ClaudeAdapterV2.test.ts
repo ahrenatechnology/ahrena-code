@@ -9740,6 +9740,26 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       yield* startFollowUpTurn(3, "00000000-0000-4000-8000-000000000703");
       yield* harness.until(() => usagesOf(3).length > 0);
       for (const usage of usagesOf(3)) assert.isUndefined(usage.autoCompactThreshold);
+      // Claude reports a compaction point again, then a summary with no mapped rows reports it off:
+      // the point is dropped even though no breakdown is emitted for that turn.
+      summary = CONTEXT_SUMMARY;
+      yield* Queue.offer(
+        harness.sdkMessages,
+        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000704", result: "Done." }),
+      );
+      yield* Queue.take(harness.terminalReceipts);
+      yield* startFollowUpTurn(4, "00000000-0000-4000-8000-000000000705");
+      yield* harness.until(() => usagesOf(4).length > 0);
+      for (const usage of usagesOf(4)) assert.equal(usage.autoCompactThreshold, 167_000);
+      summary = { ...CONTEXT_SUMMARY, categories: [], isAutoCompactEnabled: false };
+      yield* Queue.offer(
+        harness.sdkMessages,
+        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000706", result: "Done." }),
+      );
+      yield* Queue.take(harness.terminalReceipts);
+      yield* startFollowUpTurn(5, "00000000-0000-4000-8000-000000000707");
+      yield* harness.until(() => usagesOf(5).length > 0);
+      for (const usage of usagesOf(5)) assert.isUndefined(usage.autoCompactThreshold);
     }).pipe(Effect.provide(contextBreakdownLayer)),
   );
 
