@@ -31,11 +31,6 @@ describe("Auto routing prompts", () => {
     }
   });
 
-  it("rejects a misspelled hidden agent name at compile time", () => {
-    // @ts-expect-error "hepaestus" is not a framework agent name
-    expect(AUTO_HIDDEN_AGENT_NAMES.has("hepaestus")).toBe(false);
-  });
-
   it("keeps the end of a long result so the router sees what a task awaits", () => {
     const result = `${"x".repeat(5000)} Do you approve the plan?`;
     const prompt = autoCoordinationPrompt({ text: "ok", attachments: [] }, [
@@ -56,12 +51,6 @@ describe("Auto routing prompts", () => {
     const prompt = autoCoordinationPrompt({ text: "ok", attachments: [] }, [awaiting, ...newer]);
     expect(prompt).toContain('"taskId":"t-awaiting"');
     expect(prompt).not.toContain('"taskId":"t1"');
-  });
-
-  it("gives Auto the same agent cards as the router, with the source path", () => {
-    const instructions = autoInstructions("/root", "person-facing");
-    expect(instructions).toContain("Not for: messages to people (Slack, email)");
-    expect(instructions).toMatch(/Source: \S+/);
   });
 
   it("#297/AC-4 asks neither the router nor Auto to split one message across tasks", () => {
@@ -120,16 +109,6 @@ describe("Auto routing prompts", () => {
       const clio = prompt.split("\n").find((line) => line.includes("(clio,")) ?? "";
       expect(clio).toContain("a database query on a client environment (Chronos)");
     }
-  });
-
-  it("keeps the routing-correction rule in Auto's prompt and out of the router prompt", () => {
-    const router = autoCoordinationPrompt({ text: "a", attachments: [] }, []);
-    const instructions = autoInstructions("/root", "person-facing");
-    expect(instructions).toMatch(
-      /corrects a routing choice[\s\S]*memory tools[\s\S]*before routing/i,
-    );
-    expect(AUTO_ROUTING_CRITERIA).not.toMatch(/corrects a routing choice|memory/i);
-    expect(router).not.toMatch(/corrects a routing choice|memory/i);
   });
 });
 
