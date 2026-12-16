@@ -9,13 +9,14 @@ import {
   buildSheetView,
   CLOSED_SHEET,
   configWithAppValue,
-  createSheetEpochs,
+  createSheetFlow,
   overlayAppValues,
   readFailureReason,
   rowEditForView,
   sheetReducer,
   type AppValues,
   type ReadOutcome,
+  type ReadSource,
   type SheetAction,
   type SheetState,
   type SheetTarget,
@@ -208,29 +209,47 @@ describe("one source of truth for app-owned values", () => {
 });
 
 describe("answers that outlive what asked for them", () => {
-  it("refresh during saving still settles the save", () => {
-    const epochs = createSheetEpochs();
-    epochs.newSession();
-    const save = epochs.session();
-    const read = epochs.newRead();
-    expect(epochs.isSession(save)).toBe(true);
-    expect(epochs.isRead(read)).toBe(true);
+  /** Drives the real flow with the real reducer; each read stays pending until the test settles it. */
+  function harness() {
+    let state = CLOSED_SHEET;
+    const dispatch = (action: SheetAction) => {
+      state = sheetReducer(state, action);
+    };
+    const pending: Array<(outcome: ReadOutcome) => void> = [];
+    const source: ReadSource = {
+      read: () =>
+        new Promise<ReadOutcome>((resolve) => {
+          pending.push(resolve);
+        }),
+      now: () => 1,
+    };
+    return { flow: createSheetFlow(dispatch), source, pending, dispatch, state: () => state };
+  }
+
+  it("a read started by an open lands after a refresh, a close and a reopen", async () => {
+    const h = harness();
+    h.flow.open(target, true, h.source);
+    h.flow.refresh(target.instanceId, h.source);
+    h.flow.close();
+    h.flow.open(target, true, h.source);
+    expect(h.pending).toHaveLength(3);
+    h.pending[2]?.(read(settings()));
+    await Promise.resolve();
+    expect(h.state().read.kind).toBe("ready");
+    h.pending[0]?.({ _tag: "Unreachable", reason: "failed" });
+    await Promise.resolve();
+    expect(h.state().read.kind).toBe("ready");
   });
 
-  it("a close drops the save and the read in flight", () => {
-    const epochs = createSheetEpochs();
-    const session = epochs.newSession();
-    const read = epochs.read();
-    epochs.newSession();
-    expect(epochs.isSession(session)).toBe(false);
-    expect(epochs.isRead(read)).toBe(false);
-  });
-
-  it("a newer read drops the older one", () => {
-    const epochs = createSheetEpochs();
-    epochs.newSession();
-    const first = epochs.newRead();
-    epochs.newRead();
-    expect(epochs.isRead(first)).toBe(false);
+  it("refresh during saving still settles the save", async () => {
+    const h = harness();
+    h.flow.open(target, true, h.source);
+    h.pending[0]?.(read(settings()));
+    await Promise.resolve();
+    h.dispatch({ type: "editStarted", rowId: "autoCompaction", draft: "350000" });
+    h.flow.save(target.instanceId, () => Promise.resolve(true), h.source);
+    h.flow.refresh(target.instanceId, h.source);
+    await Promise.resolve();
+    expect(h.state().savedRowId).toBe("autoCompaction");
   });
 });

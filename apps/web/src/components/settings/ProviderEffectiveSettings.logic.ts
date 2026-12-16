@@ -155,12 +155,20 @@ export function sheetReducer(state: SheetState, action: SheetAction): SheetState
   }
 }
 
+interface SheetEpochs {
+  readonly newSession: () => number;
+  readonly newRead: () => number;
+  readonly session: () => number;
+  readonly isSession: (token: number) => boolean;
+  readonly isRead: (token: number) => boolean;
+}
+
 /**
  * Tokens that tell an answer whether what it was asked for is still current. A save is tied to the
  * session (an open or a close), so a refresh while it is in flight cannot leave the row saving; a
  * read is tied to the latest read, so an older answer never overwrites a newer one.
  */
-export function createSheetEpochs() {
+function createSheetEpochs(): SheetEpochs {
   let session = 0;
   let read = 0;
   return {
@@ -176,9 +184,70 @@ export function createSheetEpochs() {
       return read;
     },
     session: () => session,
-    read: () => read,
-    isSession: (token: number) => token === session,
-    isRead: (token: number) => token === read,
+    isSession: (token) => token === session,
+    isRead: (token) => token === read,
+  };
+}
+
+const NOT_CONNECTED: ReadOutcome = { _tag: "Unreachable", reason: "failed" };
+
+/** What a read needs from outside: the call to await and the clock that stamps its answer. */
+export interface ReadSource {
+  readonly read: (instanceId: ProviderInstanceId) => Promise<ReadOutcome>;
+  readonly now: () => number;
+}
+
+/** The open, refresh, close and save transitions, each dropping the answers it has outdated. */
+export interface SheetFlow {
+  readonly open: (target: SheetTarget, connected: boolean, source: ReadSource) => void;
+  readonly refresh: (instanceId: ProviderInstanceId, source: ReadSource) => void;
+  readonly close: () => void;
+  /** `perform` resolves `true` only when the app setting was stored. */
+  readonly save: (
+    instanceId: ProviderInstanceId,
+    perform: () => Promise<boolean>,
+    source: ReadSource,
+  ) => void;
+}
+
+export function createSheetFlow(dispatch: (action: SheetAction) => void): SheetFlow {
+  const epochs = createSheetEpochs();
+  const startRead = (instanceId: ProviderInstanceId, current: number, source: ReadSource) => {
+    const finish = (outcome: ReadOutcome) => {
+      if (epochs.isRead(current)) dispatch({ type: "readFinished", outcome, at: source.now() });
+    };
+    void source
+      .read(instanceId)
+      .then(finish, (error: unknown) =>
+        finish({ _tag: "Unreachable", reason: readFailureReason(error) }),
+      );
+  };
+  const refresh = (instanceId: ProviderInstanceId, source: ReadSource) => {
+    dispatch({ type: "readStarted" });
+    startRead(instanceId, epochs.newRead(), source);
+  };
+  return {
+    open: (target, connected, source) => {
+      epochs.newSession();
+      dispatch({ type: "opened", target });
+      if (connected) startRead(target.instanceId, epochs.newRead(), source);
+      else dispatch({ type: "readFinished", outcome: NOT_CONNECTED, at: source.now() });
+    },
+    refresh,
+    close: () => {
+      epochs.newSession();
+      dispatch({ type: "closed" });
+    },
+    save: (instanceId, perform, source) => {
+      const current = epochs.session();
+      const settle = (stored: boolean) => {
+        if (!epochs.isSession(current)) return;
+        dispatch({ type: stored ? "saveSucceeded" : "saveFailed" });
+        if (stored) refresh(instanceId, source);
+      };
+      dispatch({ type: "saveStarted" });
+      void perform().then(settle, () => settle(false));
+    },
   };
 }
 

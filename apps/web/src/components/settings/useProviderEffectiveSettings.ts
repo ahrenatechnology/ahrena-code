@@ -4,15 +4,15 @@ import { useReducer, useRef, useState } from "react";
 import {
   CLOSED_SHEET,
   buildSheetView,
-  createSheetEpochs,
+  createSheetFlow,
   initialDraft,
   isAppRowId,
-  readFailureReason,
   rowEditForView,
   sheetReducer,
   type AppRowId,
   type AppValues,
   type ReadOutcome,
+  type ReadSource,
   type SheetTarget,
 } from "./ProviderEffectiveSettings.logic";
 import type { ProviderEffectiveSettingsSheetProps } from "./ProviderEffectiveSettingsSheet";
@@ -44,34 +44,18 @@ export interface ProviderEffectiveSettingsController {
   readonly sheet: ProviderEffectiveSettingsSheetProps | null;
 }
 
-const NOT_CONNECTED: ReadOutcome = { _tag: "Unreachable", reason: "failed" };
-
 export function useProviderEffectiveSettings(
   deps: ProviderEffectiveSettingsDeps,
 ): ProviderEffectiveSettingsController {
   const [state, dispatch] = useReducer(sheetReducer, CLOSED_SHEET);
   const openerRef = useRef<HTMLElement | null>(null);
-  // An answer for a sheet or read that is gone is dropped.
-  const [epochs] = useState(createSheetEpochs);
-  const now = deps.now ?? Date.now;
-
-  const startRead = (instanceId: ProviderInstanceId, current: number) => {
-    const finish = (outcome: ReadOutcome) => {
-      if (epochs.isRead(current)) dispatch({ type: "readFinished", outcome, at: now() });
-    };
-    void deps
-      .read(instanceId)
-      .then(finish, (error: unknown) =>
-        finish({ _tag: "Unreachable", reason: readFailureReason(error) }),
-      );
-  };
+  // An answer for a sheet or read that is gone is dropped inside the flow.
+  const [flow] = useState(() => createSheetFlow(dispatch));
+  const source: ReadSource = { read: deps.read, now: deps.now ?? Date.now };
 
   const open: ProviderEffectiveSettingsController["open"] = (target, opener) => {
     openerRef.current = opener;
-    const current = epochs.newSession();
-    dispatch({ type: "opened", target });
-    if (deps.connected) startRead(target.instanceId, current);
-    else dispatch({ type: "readFinished", outcome: NOT_CONNECTED, at: now() });
+    flow.open(target, deps.connected, source);
   };
 
   const target = state.target;
@@ -85,20 +69,11 @@ export function useProviderEffectiveSettings(
     formatTime: deps.formatTime,
   };
 
-  const settle = (stored: boolean, current: number) => {
-    if (!epochs.isSession(current)) return;
-    dispatch({ type: stored ? "saveSucceeded" : "saveFailed" });
-    if (stored) {
-      dispatch({ type: "readStarted" });
-      startRead(target.instanceId, epochs.newRead());
-    }
-  };
   const send = (rowId: AppRowId, value: string) => {
-    const current = epochs.session();
-    dispatch({ type: "saveStarted" });
-    void deps.save({ instanceId: target.instanceId, driver: target.driver, rowId, value }).then(
-      (stored) => settle(stored, current),
-      () => settle(false, current),
+    flow.save(
+      target.instanceId,
+      () => deps.save({ instanceId: target.instanceId, driver: target.driver, rowId, value }),
+      source,
     );
   };
   const canSend = deps.canEdit && deps.connected;
@@ -106,9 +81,7 @@ export function useProviderEffectiveSettings(
   const sheet: ProviderEffectiveSettingsSheetProps = {
     open: state.open,
     onOpenChange: (next) => {
-      if (next) return;
-      epochs.newSession();
-      dispatch({ type: "closed" });
+      if (!next) flow.close();
     },
     driver: target.driver,
     providerLabel: target.providerLabel,
@@ -118,10 +91,7 @@ export function useProviderEffectiveSettings(
     edit: rowEditForView(state, viewInput),
     savedRowId: state.savedRowId,
     returnFocusTo: openerRef,
-    onRefresh: () => {
-      dispatch({ type: "readStarted" });
-      startRead(target.instanceId, epochs.newRead());
-    },
+    onRefresh: () => flow.refresh(target.instanceId, source),
     onEdit: (rowId) => {
       if (isAppRowId(rowId) && canSend) {
         dispatch({ type: "editStarted", rowId, draft: initialDraft(rowId, app) });
