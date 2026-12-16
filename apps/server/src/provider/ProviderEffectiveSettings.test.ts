@@ -188,7 +188,12 @@ describe("provider effective settings", () => {
         source: "appSetting",
         editable: true,
       });
-      expect(row(result, "launchArgs")).toMatchObject({ value: "--chrome", source: "appSetting" });
+      expect(row(result, "launchArgs")).toEqual({
+        id: "launchArgs",
+        key: "launchArgs",
+        source: "appSetting",
+        editable: true,
+      });
       expect(row(result, "binaryPath")).toEqual({
         id: "binaryPath",
         key: "binaryPath",
@@ -415,60 +420,26 @@ describe("provider effective settings", () => {
       expect(row(result, "model")).toMatchObject({ unreadable: true });
     });
 
-    it("redacts credential-like launch arguments", () => {
-      const result = resolve("codex", {
-        appConfig: {
-          launchArgs: `--chrome --api-key ${secret} --token=${secret} --password "hunter 2" ${secret}`,
-        },
-      });
-      const launchArgs = row(result, "launchArgs");
-      expect(JSON.stringify(result)).not.toContain(secret);
-      expect(JSON.stringify(result)).not.toContain("hunter");
-      expect(launchArgs?.value).toContain("--chrome");
-      expect(launchArgs?.value).toContain("--api-key <redacted>");
-      expect(launchArgs?.value).toContain("--token=<redacted>");
-    });
-
-    it("redacts a secret embedded inside a quoted argument or a header", () => {
-      const inline = `--settings '{"env":{"ANTHROPIC_AUTH_TOKEN":"${secret}"}}'`;
-      const header = `--header "Authorization: Bearer abc123secret"`;
-      const bare = `--header Authorization: Bearer abc123secret`;
-      const joined = `--settings='{"apiKey":"${secret}"}' --chrome`;
-      for (const launchArgs of [inline, header, bare, joined]) {
-        const wire = JSON.stringify(resolve("codex", { appConfig: { launchArgs } }));
-        expect(wire).not.toContain(secret);
-        expect(wire).not.toContain("abc123secret");
-        expect(wire).not.toContain("ANTHROPIC_AUTH_TOKEN");
-        expect(wire).not.toContain("Bearer");
-      }
-      expect(
-        row(resolve("codex", { appConfig: { launchArgs: joined } }), "launchArgs")?.value,
-      ).toBe("--settings=<redacted> --chrome");
-    });
-
-    it("redacts the userinfo of a URL and keeps the rest of it", () => {
-      const cases: ReadonlyArray<readonly [string, string, string]> = [
-        [
-          "--proxy http://alice:Pa55w0rdX@proxy.local:8080",
-          "Pa55w0rdX",
-          "--proxy http://<redacted>@proxy.local:8080",
-        ],
-        [
-          "--base-url https://user:hunter2@api.example.com",
-          "hunter2",
-          "--base-url https://<redacted>@api.example.com",
-        ],
-        [
-          "--proxy=http://alice:Pa55w0rdX@proxy.local:8080/path --chrome",
-          "Pa55w0rdX",
-          "--proxy=http://<redacted>@proxy.local:8080/path --chrome",
-        ],
+    it("never carries a value on the launch arguments row, whatever the stored config holds", () => {
+      const stored = [
+        "--proxy http://alice:p@ss@proxy.local:8080",
+        `--settings '{"env":{"ANTHROPIC_AUTH_TOKEN":"sk-ant-x"}}'`,
+        `--api-key ${secret} --chrome`,
       ];
-      for (const [launchArgs, password, expected] of cases) {
-        const result = resolve("codex", { appConfig: { launchArgs } });
-        expect(JSON.stringify(result)).not.toContain(password);
-        expect(JSON.stringify(result)).not.toContain("alice");
-        expect(row(result, "launchArgs")?.value).toBe(expected);
+      for (const launchArgs of stored) {
+        for (const driver of ["claude", "codex", "pi"]) {
+          const result = resolve(driver, { appConfig: { launchArgs } });
+          expect(row(result, "launchArgs")).toEqual({
+            id: "launchArgs",
+            key: "launchArgs",
+            source: "appSetting",
+            editable: true,
+          });
+          const wire = JSON.stringify(result);
+          for (const leaked of ["alice", "p@ss", "proxy.local", "sk-ant-x", "ANTHROPIC_", secret]) {
+            expect(wire).not.toContain(leaked);
+          }
+        }
       }
     });
   });

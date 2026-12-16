@@ -92,4 +92,4 @@ Every other provider is treated like Kiro: its model, reasoning effort, context 
 
 ## What is never shown
 
-Only the settings in these tables are read. Credentials, API keys, the rest of a settings file and the host's environment are never returned. A secret-looking value inside launch arguments is replaced by `<redacted>`: the value after `--api-key`, `token=…`, a header such as `Authorization: Bearer …`, the `user:password@` part of a URL (the rest of the URL stays), and any argument that contains a key, token, password or credential-style name or prefix, even inside quoted JSON.
+Only the settings in these tables are read. Credentials, API keys, the rest of a settings file and the host's environment are never returned. Launch arguments are shown as "set in the app" and are edited where they already are in the instance settings. The view never echoes their text, because they can carry credentials, proxy logins or inline settings.

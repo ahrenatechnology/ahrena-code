@@ -30,16 +30,9 @@ type Source = ProviderSettingRow["source"];
 type FileSource = NonNullable<ProviderEffectiveSettingsInput["file"]>;
 type Content = Readonly<Record<string, unknown>>;
 
-const REDACTED = "<redacted>";
 const SAFE_VALUE = /^[\w.:/[\]-]{1,100}$/;
 const CREDENTIAL_LIKE =
   /^(?:(?:sk|pk|rk)[-_]|gh[pousr]_|xox[a-z]-|AKIA[0-9A-Z]{8,}|eyJ[\w-]{10,})/i;
-const CREDENTIAL_INSIDE =
-  /(?<![A-Za-z0-9])(?:(?:sk|pk|rk)[-_]|gh[pousr]_|xox[a-z]-|AKIA[0-9A-Z]{8,}|eyJ[\w-]{10,})/i;
-const URL_USERINFO = /\/\/[^\s/@]+:[^\s/@]*@/g;
-const AUTH_SCHEME = /^(?:bearer|basic)$/i;
-const SENSITIVE_NAME = /key|token|secret|passw|credential|auth/i;
-const ARG_TOKEN = /(?:[^\s"']+|"[^"]*"|'[^']*')+/g;
 const IDLE_COMPACTION_MODES = ["onReturn", "beforeCacheExpires", "off"];
 const MIN_WINDOW = 100_000;
 const MAX_WINDOW = 1_000_000;
@@ -72,31 +65,6 @@ const validWindow = (raw: unknown): string | undefined =>
 // Claude Code's isEnvTruthy.
 const isTruthy = (value: string | undefined): boolean =>
   value !== undefined && ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
-
-function redactLaunchArgs(launchArgs: string): string {
-  let redactNext = false;
-  const out: string[] = [];
-  for (const raw of launchArgs.match(ARG_TOKEN) ?? []) {
-    const token = raw.replace(URL_USERINFO, `//${REDACTED}@`);
-    const equals = token.indexOf("=");
-    const name = equals === -1 ? token : token.slice(0, equals);
-    const isFlag = token.startsWith("-");
-    if (redactNext && !isFlag) {
-      out.push(REDACTED);
-      redactNext = AUTH_SCHEME.test(token);
-    } else if ((isFlag || equals !== -1) && SENSITIVE_NAME.test(name)) {
-      out.push(equals === -1 ? token : `${name}=${REDACTED}`);
-      redactNext = equals === -1;
-    } else if (SENSITIVE_NAME.test(token) || CREDENTIAL_INSIDE.test(token)) {
-      out.push(isFlag && equals !== -1 ? `${name}=${REDACTED}` : REDACTED);
-      redactNext = token.endsWith(":");
-    } else {
-      out.push(token);
-      redactNext = false;
-    }
-  }
-  return out.join(" ");
-}
 
 const row = (
   id: ProviderSettingRowId,
@@ -256,9 +224,10 @@ function appRow(id: ProviderSettingRowId, config: Content): ProviderSettingRow {
     raw !== "" &&
     (id !== "idleCompaction" || IDLE_COMPACTION_MODES.includes(raw));
   if (!set) return row(id, "providerDefault", { key: id, editable: true });
+  // Launch arguments can embed credentials; the client already holds them in its settings payload.
   return row(id, "appSetting", {
     key: id,
-    value: id === "launchArgs" ? redactLaunchArgs(raw) : raw,
+    ...(id === "launchArgs" ? {} : { value: raw }),
     editable: true,
   });
 }
