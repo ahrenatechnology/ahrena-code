@@ -12,6 +12,11 @@ import {
 } from "@t3tools/shared/toolOutput";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
 import { repeatsAttachmentPrompt } from "./promptSuggestion.ts";
+import {
+  claudeContextBreakdown,
+  claudeContextDetail,
+  type ClaudeContextUsage,
+} from "./claudeContextBreakdown.ts";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
 import {
   dynamicToolTitle,
@@ -109,6 +114,7 @@ import {
   type ChatAttachment,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   ClaudeSettings,
+  ContextWindowDetailError,
   TrimmedNonEmptyString,
   defaultInstanceIdForDriver,
   isCompactionCommandMessage,
@@ -870,6 +876,10 @@ export interface ClaudeAgentSdkQueryOpenInput {
 const isClaudeTurnStartError = Schema.is(ProviderAdapter.ProviderAdapterTurnStartError);
 
 export interface ClaudeAgentSdkQuerySession {
+  /** `summary` answers from the last response's usage; `full` counts every row's items. Absent in replays. */
+  readonly getContextUsage?: (
+    detail: "summary" | "full",
+  ) => Effect.Effect<ClaudeContextUsage, ClaudeAgentSdkQueryRunnerError>;
   readonly verifyRecoveryEligibility?: (
     selection: ModelSelection,
   ) => Effect.Effect<ProviderRecoveryEligibility, ClaudeAgentSdkQueryRunnerError>;
@@ -2320,6 +2330,11 @@ export const layerQueryRunner: Layer.Layer<
               }),
             ),
           ),
+        getContextUsage: (detail) =>
+          Effect.tryPromise({
+            try: () => queryRuntime.getContextUsage({ detail }),
+            catch: (cause) => queryRunnerError(cause, "getContextUsage"),
+          }),
         mcpServerStatus: Effect.tryPromise({
           try: () => queryRuntime.mcpServerStatus(),
           catch: (cause) => queryRunnerError(cause, "mcpServerStatus"),
@@ -5963,6 +5978,8 @@ interface ActiveClaudeTurnContext {
     usage: ClaudeMessageUsage | null;
   } | null;
   compactionTokens: number | undefined;
+  // The last usage emitted, which the end-of-turn breakdown rides on.
+  tokenUsage: OrchestrationV2ProviderTurn["tokenUsage"];
   readonly toolCalls: Map<string, ActiveClaudeToolCall>;
   // A successful status can precede the boundary that supplies its token counts.
   compaction: Extract<OrchestrationV2TurnItem, { type: "compaction" }> | null;
@@ -7653,6 +7670,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             if (tokenUsage.inputTokens <= 0) return;
             context.compactionTokens = undefined;
           }
+          yield* emitTurnTokenUsage(context, tokenUsage);
+        });
+
+        const emitTurnTokenUsage = Effect.fnUntraced(function* (
+          context: ActiveClaudeTurnContext,
+          tokenUsage: NonNullable<OrchestrationV2ProviderTurn["tokenUsage"]>,
+        ) {
+          context.tokenUsage = tokenUsage;
           yield* emitProviderEvent({
             type: "provider_turn.updated",
             driver: CLAUDE_PROVIDER,
@@ -7674,6 +7699,42 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               tokenUsage,
               ...(context.executedModel === undefined ? {} : { model: context.executedModel }),
             },
+          });
+        });
+
+        // One summary read where a turn ends or compacts, never while streaming. The breakdown's
+        // used rows are the used total, and Claude's own threshold replaces the estimate from settings.
+        const emitContextBreakdown = Effect.fn("ClaudeAdapterV2.emitContextBreakdown")(function* (
+          context: ActiveClaudeTurnContext,
+          query: ClaudeAgentSdkQuerySession,
+        ) {
+          const current = context.tokenUsage;
+          if (current === undefined || query.getContextUsage === undefined) return;
+          const summary = yield* query.getContextUsage("summary").pipe(
+            Effect.timeout("5 seconds"),
+            Effect.catch(() =>
+              Effect.logWarning("orchestration-v2.claude-context-usage-unavailable", {
+                operation: "getContextUsage",
+                threadId: context.input.threadId,
+              }).pipe(Effect.as(null)),
+            ),
+          );
+          if (summary === null) return;
+          const { breakdown, autoCompactThreshold } = claudeContextBreakdown(summary);
+          if (breakdown === undefined) return;
+          yield* emitTurnTokenUsage(context, {
+            ...current,
+            ...(breakdown.coverage === "full"
+              ? {
+                  usedTokens: breakdown.categories.reduce(
+                    (sum, row) => (row.kind === "used" ? sum + row.tokens : sum),
+                    0,
+                  ),
+                }
+              : {}),
+            ...(autoCompactThreshold === undefined ? {} : { autoCompactThreshold }),
+            contextBreakdown: breakdown,
+            updatedAt: DateTime.formatIso(yield* DateTime.now),
           });
         });
 
@@ -12898,7 +12959,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 ? Math.round(postTokens)
                 : undefined;
             context.compactionTokens = afterTokenCount;
-            if (afterTokenCount !== undefined) yield* emitContextUsage(context, afterTokenCount);
+            if (afterTokenCount !== undefined) {
+              yield* emitContextUsage(context, afterTokenCount);
+              yield* emitContextBreakdown(context, liveQuery.query);
+            }
             yield* emitProviderEvent({
               type: "turn_item.updated",
               driver: CLAUDE_PROVIDER,
@@ -13880,6 +13944,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }
             const preInitFailure =
               status === "failed" && message.num_turns === 0 && claudeQueryLeftNoSession(liveQuery);
+            if (!preInitFailure) yield* emitContextBreakdown(context, liveQuery.query);
             if (preInitFailure) {
               liveQuery.stopping = true;
               yield* Ref.update(queryContext, (current) =>
@@ -15637,6 +15702,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               },
               streamUsage: null,
               compactionTokens: undefined,
+              tokenUsage: undefined,
               toolCalls: new Map(),
               compaction: null,
               ignoredTaskIds: new Set(),
@@ -16749,6 +16815,30 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             );
             if (live === undefined) return;
             yield* applySessionTitle(live.query, live.nativeThreadId, title);
+          }),
+          readContextWindowDetail: Effect.fn("ClaudeAdapterV2.readContextWindowDetail")(function* ({
+            providerThread,
+            category,
+          }) {
+            const usage = yield* Effect.gen(function* () {
+              const liveQuery = yield* liveQueryForThread(providerThread);
+              const read = liveQuery.query.getContextUsage;
+              return read === undefined
+                ? yield* Effect.fail("no-read" as const)
+                : yield* read("full").pipe(Effect.timeout("10 seconds"));
+            }).pipe(
+              Effect.tapError(() =>
+                Effect.logWarning("orchestration-v2.claude-context-detail-unavailable", {
+                  operation: "getContextUsage",
+                  providerThreadId: providerThread.id,
+                }),
+              ),
+              Effect.mapError(() => new ContextWindowDetailError({ reason: "unavailable" })),
+            );
+            return (
+              claudeContextDetail(usage, category) ??
+              (yield* new ContextWindowDetailError({ reason: "unsupported" }))
+            );
           }),
           mcpSignIn: {
             start: Effect.fn("ClaudeAdapterV2.mcpSignIn.start")(function* ({

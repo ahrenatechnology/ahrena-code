@@ -2,6 +2,7 @@ import type {
   ContextBreakdown,
   ContextBreakdownCategory,
   ContextBreakdownCategoryId,
+  ThreadTokenUsageSnapshot,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
@@ -47,4 +48,19 @@ export function kiroContextBreakdown(breakdown: unknown): ContextBreakdown | und
     });
   }
   return categories.length === 0 ? undefined : { coverage: "partial", categories };
+}
+
+function fieldOf(value: unknown, key: string): unknown {
+  return typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+}
+
+/** Kiro reports no token total of its own, so the rows it reports are the total. */
+export function kiroContextUsage(meta: unknown): ThreadTokenUsageSnapshot | undefined {
+  const contextBreakdown = kiroContextBreakdown(fieldOf(fieldOf(meta, "kiro"), "breakdown"));
+  return contextBreakdown === undefined
+    ? undefined
+    : {
+        usedTokens: contextBreakdown.categories.reduce((sum, row) => sum + row.tokens, 0),
+        contextBreakdown,
+      };
 }

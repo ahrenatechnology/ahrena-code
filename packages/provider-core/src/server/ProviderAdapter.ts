@@ -1,4 +1,9 @@
-import type { OrchestrationV2HistoricalMessage } from "@t3tools/contracts";
+import type {
+  ContextItemCategoryId,
+  ContextWindowDetailError,
+  ContextWindowDetailResult,
+  OrchestrationV2HistoricalMessage,
+} from "@t3tools/contracts";
 import {
   type AgentFeedbackMode,
   ChatAttachment,
@@ -942,6 +947,15 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly mcpApps?: ProviderAdapterV2McpApps;
   /** Absent when the agent has no way to sign an MCP server in. */
   readonly mcpSignIn?: ProviderAdapterV2McpSignIn;
+  /**
+   * The items behind one row of the context window, read from the live provider thread.
+   * It fails `unavailable` when no session is live or the provider cannot answer, and
+   * `unsupported` for a row the provider has no items for. Absent means unsupported.
+   */
+  readonly readContextWindowDetail?: (input: {
+    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly category: ContextItemCategoryId;
+  }) => Effect.Effect<ContextWindowDetailResult, ContextWindowDetailError>;
   readonly rollbackThread: (
     input: ProviderAdapterV2RollbackThreadInput,
   ) => Effect.Effect<ProviderAdapterV2ThreadSnapshot, ProviderAdapterV2Error>;
