@@ -6,6 +6,7 @@ import {
   RunId,
   type ServerProvider,
   type ServerSettings,
+  type ThreadTokenUsageSnapshot,
 } from "@t3tools/contracts";
 import {
   CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
@@ -14,7 +15,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { compactBeforeSendTokens } from "./contextWindow.ts";
+import { compactBeforeSendTokens, deriveLatestContextWindowSnapshot } from "./contextWindow.ts";
 import type { ThreadStructure } from "./models.ts";
 import { v2Projection } from "./orchestrationV2TestFixtures.ts";
 
@@ -198,5 +199,55 @@ describe("compactBeforeSendTokens", () => {
     expect(compactBeforeSendTokens(sendInput(overrides as Parameters<typeof sendInput>[0]))).toBe(
       expected ? 293_611 : null,
     );
+  });
+});
+
+describe("deriveLatestContextWindowSnapshot breakdown", () => {
+  const breakdown = {
+    coverage: "full",
+    categories: [
+      { id: "messages", kind: "used", tokens: 60_000 },
+      { id: "memory_files", kind: "used", tokens: 18_000, hasItems: true },
+    ],
+  } as const;
+  const reportedAt = "2026-12-15T12:00:00.000Z";
+  const providerThread = (contextUsage: ThreadTokenUsageSnapshot | null) => ({
+    id: ProviderThreadId.make("provider-thread"),
+    contextUsage,
+    updatedAt: DateTime.makeUnsafe(reportedAt),
+  });
+
+  it("carries the breakdown of the turn's report", () => {
+    const snapshot = deriveLatestContextWindowSnapshot([], {
+      usedTokens: 78_000,
+      maxTokens: 200_000,
+      contextBreakdown: breakdown,
+      updatedAt: reportedAt,
+    });
+    expect(snapshot?.contextBreakdown).toEqual(breakdown);
+  });
+
+  it("carries the breakdown of the provider thread's report when no turn reported", () => {
+    const snapshot = deriveLatestContextWindowSnapshot(
+      [],
+      null,
+      providerThread({ usedTokens: 78_000, maxTokens: 200_000, contextBreakdown: breakdown }),
+    );
+    expect(snapshot?.contextBreakdown).toEqual(breakdown);
+  });
+
+  it("has none for a provider that reports totals only", () => {
+    const live = deriveLatestContextWindowSnapshot([], {
+      usedTokens: 118_000,
+      maxTokens: 272_000,
+      updatedAt: reportedAt,
+    });
+    const stored = deriveLatestContextWindowSnapshot(
+      [],
+      null,
+      providerThread({ usedTokens: 118_000, maxTokens: 272_000 }),
+    );
+    expect(live?.contextBreakdown ?? null).toBeNull();
+    expect(stored?.contextBreakdown ?? null).toBeNull();
   });
 });

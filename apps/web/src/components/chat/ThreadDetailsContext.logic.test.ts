@@ -3,8 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   categoryColour,
   completedRunCount,
+  contextItemCategoryId,
   contextReportKey,
   contextTone,
+  contextWindowUsageOf,
   resolveContextActivity,
   resolveContextView,
   type ContextBreakdownEntry,
@@ -247,5 +249,42 @@ describe("#249/AC-1 context window state", () => {
     expect(completedRunCount(items, "run-2")).toBe(1);
     expect(completedRunCount(items, null)).toBe(2);
     expect(completedRunCount([{ item: { runId: "run-1" } }], "run-1")).toBe(0);
+  });
+});
+
+describe("#263 the contract breakdown reaches the view", () => {
+  const snapshot = {
+    ...usage({ usedTokens: 78_000, maxTokens: 200_000 }),
+    contextBreakdown: {
+      coverage: "full",
+      categories: [
+        { id: "system_prompt", kind: "used", tokens: 3_200 },
+        { id: "mcp_tools", kind: "used", tokens: 9_800, hasItems: true },
+        { id: "responses", kind: "used", tokens: 20, percent: 0.1 },
+        { id: "free_space", kind: "free", tokens: 82_000 },
+        { id: "autocompact_buffer", kind: "buffer", tokens: 40_000 },
+        { id: "mcp_tools_deferred", kind: "deferred", tokens: 14_200 },
+      ],
+    },
+  } satisfies Parameters<typeof contextWindowUsageOf>[0];
+
+  it("lists the used rows by the names the view draws, the deferred ones apart, and drops free and buffer", () => {
+    expect(contextWindowUsageOf(snapshot)?.breakdown).toEqual([
+      { name: "System prompt", tokens: 3_200 },
+      { name: "MCP tools", tokens: 9_800, hasItems: true },
+      { name: "Kiro responses", tokens: 20, percentage: 0.1 },
+      { name: "MCP tools", tokens: 14_200, deferred: true },
+    ]);
+  });
+
+  it("leaves a snapshot with no breakdown with none", () => {
+    expect(contextWindowUsageOf(usage({ usedTokens: 1 }))?.breakdown).toBeUndefined();
+    expect(contextWindowUsageOf(null)).toBeNull();
+  });
+
+  it("names the contract category a drawn row asks the detail of", () => {
+    expect(contextItemCategoryId("Memory files")).toBe("memory_files");
+    expect(contextItemCategoryId("MCP tools")).toBe("mcp_tools");
+    expect(contextItemCategoryId("Messages")).toBeNull();
   });
 });
