@@ -1,0 +1,411 @@
+import { describe, expect, it } from "@effect/vitest";
+import {
+  ATHENA_FRAMEWORK_AGENT,
+  CommandId,
+  IssueOperationError,
+  IssueTrackerKind,
+  ModelSelection,
+  ProjectId,
+  SourceControlProviderKind,
+  ThreadId,
+  type IssueDetail,
+  type IssueStateCategory,
+  type OrchestrationProjectShell,
+  type ProjectId as ProjectIdType,
+} from "@t3tools/contracts";
+import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+import * as OrchestratorModule from "../orchestration-v2/Orchestrator.ts";
+import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
+import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as IssueLinkedSessions from "./IssueLinkedSessions.ts";
+import * as IssueService from "./IssueService.ts";
+import * as IssueStartDevelopment from "./IssueStartDevelopment.ts";
+import { composeFirstMessage } from "./startDevelopment.ts";
+
+const GITHUB = IssueTrackerKind.make("github");
+const decodeSelection = Schema.decodeSync(ModelSelection);
+const selection = (model: string) => decodeSelection({ instanceId: "codex", model });
+
+const key = { tracker: GITHUB, host: "github.com", scope: "acme/web", key: "42" } as const;
+const start = (modelSelection: ModelSelection | null = selection("given")) =>
+  IssueStartDevelopment.IssueStartDevelopment.pipe(
+    Effect.flatMap((service) =>
+      service.startDevelopment({ ...key, modelSelection, creationSource: "web" }),
+    ),
+  );
+
+function project(input: {
+  readonly id: string;
+  readonly repository: string;
+  readonly defaultModelSelection?: ModelSelection | null;
+}): OrchestrationProjectShell {
+  const remoteUrl = `https://github.com/${input.repository}.git`;
+  return {
+    id: ProjectId.make(input.id),
+    title: input.id,
+    workspaceRoot: `/w/${input.id}`,
+    repositoryIdentity: {
+      canonicalKey: normalizeGitRemoteUrl(remoteUrl),
+      locator: { source: "git-remote", remoteName: "origin", remoteUrl },
+      provider: SourceControlProviderKind.make("github"),
+      displayName: input.repository,
+    },
+    defaultModelSelection: input.defaultModelSelection ?? null,
+    scripts: [],
+    createdAt: "2026-07-01T00:00:00Z",
+    updatedAt: "2026-07-01T00:00:00Z",
+  };
+}
+
+const issueDetail = (state: IssueStateCategory) =>
+  ({
+    ...key,
+    projectId: ProjectId.make("web"),
+    displayKey: "#42",
+    title: "Cancel an order",
+    url: "https://github.com/acme/web/issues/42",
+    body: "Orders should be cancellable until they ship.",
+    state: { category: state, name: state },
+  }) as IssueDetail;
+
+const runningSession = (threadId: string, updatedAt = "2026-11-02T00:00:00.000Z") =>
+  ({
+    threadId,
+    projectId: ProjectId.make("web"),
+    archivedAt: null,
+    latestRunStatus: "running",
+    updatedAt,
+  }) as const;
+
+interface WorldInput {
+  readonly projects?: ReadonlyArray<OrchestrationProjectShell>;
+  readonly issueState?: IssueStateCategory;
+  readonly sessions?: ReadonlyArray<IssueLinkedSessions.LinkedSessionRecord>;
+  readonly launchFails?: boolean;
+  readonly linkFails?: boolean;
+  readonly trackerFails?: boolean;
+}
+
+function makeWorld(input: WorldInput = {}) {
+  const sessions = [...(input.sessions ?? [])];
+  const launches: Array<
+    Parameters<ThreadLaunchService.ThreadLaunchService["Service"]["launch"]>[0]
+  > = [];
+  const reads: Array<{
+    readonly projectId: ProjectIdType;
+    readonly refresh?: boolean | undefined;
+  }> = [];
+  const links: string[] = [];
+  const unlinks: string[] = [];
+  const linked = new Set<string>();
+
+  const layer = IssueStartDevelopment.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(ProjectService.ProjectService)({
+          listShells: () =>
+            Effect.succeed(input.projects ?? [project({ id: "web", repository: "acme/web" })]),
+        }),
+        Layer.mock(IssueService.IssueService)({
+          detail: (read) =>
+            input.trackerFails === true
+              ? Effect.fail(
+                  new IssueOperationError({ operation: "detail", detail: "Tracker is down." }),
+                )
+              : Effect.sync(() => {
+                  reads.push({ projectId: read.projectId, refresh: read.refresh });
+                  return issueDetail(input.issueState ?? "open");
+                }),
+        }),
+        Layer.succeed(IssueLinkedSessions.IssueLinkedSessions, {
+          list: () => Effect.sync(() => [...sessions]),
+        }),
+        Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+          launch: (launch) =>
+            Effect.gen(function* () {
+              yield* Effect.yieldNow;
+              if (input.launchFails === true) {
+                return yield* new ThreadLaunchService.ThreadLaunchError({
+                  operation: "dispatch-message",
+                  commandId: CommandId.make("launch"),
+                  projectId: launch.projectId,
+                  cause: new Error("provider exploded: token sk-secret-123"),
+                });
+              }
+              launches.push(launch);
+              const threadId = ThreadId.make(`thread-${launches.length}`);
+              return {
+                threadId,
+                resumed: false,
+                projection: {} as ThreadLaunchService.ThreadLaunchResult["projection"],
+              };
+            }),
+        }),
+        Layer.mock(ThreadIssueService.ThreadIssueService)({
+          link: (link) =>
+            Effect.gen(function* () {
+              yield* Effect.yieldNow;
+              if (input.linkFails === true) {
+                return yield* new OrchestratorModule.OrchestratorDispatchError({
+                  commandId: CommandId.make("link"),
+                  commandType: "thread.issue.link",
+                  cause: new Error("store exploded: token sk-secret-123"),
+                });
+              }
+              links.push(link.threadId);
+              linked.add(link.threadId);
+              sessions.push(runningSession(link.threadId, "2026-12-01T00:00:00.000Z"));
+              return { alreadyLinked: false };
+            }),
+          unlink: (unlink) =>
+            Effect.sync(() => {
+              unlinks.push(unlink.threadId);
+              linked.delete(unlink.threadId);
+              return { wasLinked: true };
+            }),
+        }),
+        ServerSettings.ServerSettingsService.layerTest({ defaultRuntimeMode: "auto-accept-edits" }),
+      ),
+    ),
+  );
+
+  return { layer, launches, reads, links, unlinks, linked };
+}
+
+type World = ReturnType<typeof makeWorld>;
+
+const provideWorld = (world: World) => Effect.provide(world.layer);
+
+describe("IssueStartDevelopment", () => {
+  describe("a start", () => {
+    it.effect(
+      "#255/AC-1 launches one thread on the mapped project with the given model and links it",
+      () => {
+        const world = makeWorld({
+          projects: [
+            project({ id: "web", repository: "acme/web", defaultModelSelection: selection("def") }),
+          ],
+        });
+        return Effect.gen(function* () {
+          const result = yield* start(selection("given"));
+
+          expect(result).toEqual({
+            threadId: ThreadId.make("thread-1"),
+            projectId: ProjectId.make("web"),
+            started: true,
+          });
+          expect(world.launches).toHaveLength(1);
+          expect(world.launches[0]).toMatchObject({
+            projectId: "web",
+            modelSelection: selection("given"),
+            createdBy: "user",
+            creationSource: "web",
+            runtimeMode: "auto-accept-edits",
+          });
+          expect(world.links).toEqual(["thread-1"]);
+          expect(world.reads).toEqual([{ projectId: "web", refresh: true }]);
+        }).pipe(provideWorld(world));
+      },
+    );
+
+    it.effect("#255/AC-1 uses the project's default model when none is given", () => {
+      const world = makeWorld({
+        projects: [
+          project({ id: "web", repository: "acme/web", defaultModelSelection: selection("def") }),
+        ],
+      });
+      return Effect.gen(function* () {
+        yield* start(null);
+
+        expect(world.launches[0]?.modelSelection).toEqual(selection("def"));
+      }).pipe(provideWorld(world));
+    });
+
+    it.effect("#255/AC-1 starts when the only linked sessions are archived or have ended", () => {
+      const world = makeWorld({
+        sessions: [
+          { ...runningSession("archived-running"), archivedAt: "2026-11-03T00:00:00.000Z" },
+          { ...runningSession("done"), latestRunStatus: "completed" },
+          { ...runningSession("never-ran"), latestRunStatus: null },
+        ],
+      });
+      return Effect.gen(function* () {
+        const result = yield* start();
+
+        expect(result.started).toBe(true);
+        expect(world.launches).toHaveLength(1);
+      }).pipe(provideWorld(world));
+    });
+
+    it.effect(
+      "#255/AC-7 selects Athena and sends the composed message as the user's first turn",
+      () => {
+        const world = makeWorld();
+        return Effect.gen(function* () {
+          yield* start();
+
+          const launch = world.launches[0];
+          expect(launch?.agentSelection).toEqual(ATHENA_FRAMEWORK_AGENT);
+          expect(launch?.initialMessage?.text).toBe(
+            composeFirstMessage({
+              title: "Cancel an order",
+              url: "https://github.com/acme/web/issues/42",
+              body: "Orders should be cancellable until they ship.",
+            }),
+          );
+          expect(launch?.initialMessage?.senderThreadId).toBeUndefined();
+          expect(launch?.createdBy).toBe("user");
+        }).pipe(provideWorld(world));
+      },
+    );
+  });
+
+  describe("a refusal", () => {
+    it.effect("#255/AC-2 fails with model required when no model and no default exist", () => {
+      const world = makeWorld();
+      return Effect.gen(function* () {
+        const exit = yield* Effect.exit(start(null));
+
+        expect(Exit.isFailure(exit) && Exit.findErrorOption(exit)).toEqual(
+          Option.some(expect.objectContaining({ _tag: "IssueModelRequiredError" })),
+        );
+        expect(world.launches).toHaveLength(0);
+        expect(world.links).toHaveLength(0);
+      }).pipe(provideWorld(world));
+    });
+
+    it.effect("#255/AC-3 returns a running session and launches nothing", () => {
+      const world = makeWorld({ sessions: [runningSession("existing")] });
+      return Effect.gen(function* () {
+        const result = yield* start();
+
+        expect(result).toEqual({
+          threadId: ThreadId.make("existing"),
+          projectId: ProjectId.make("web"),
+          started: false,
+        });
+        expect(world.launches).toHaveLength(0);
+        expect(world.links).toHaveLength(0);
+      }).pipe(provideWorld(world));
+    });
+
+    it.effect("#255/AC-3 returns a session that is waiting for the person", () => {
+      const world = makeWorld({
+        sessions: [{ ...runningSession("waiting-one"), latestRunStatus: "waiting" }],
+      });
+      return Effect.gen(function* () {
+        const result = yield* start(null);
+
+        expect(result.threadId).toBe("waiting-one");
+        expect(result.started).toBe(false);
+        expect(world.launches).toHaveLength(0);
+      }).pipe(provideWorld(world));
+    });
+
+    it.effect("#255/AC-4 fails on a closed issue even when a session is active", () => {
+      const world = makeWorld({ issueState: "closed", sessions: [runningSession("existing")] });
+      return Effect.gen(function* () {
+        const exit = yield* Effect.exit(start());
+
+        expect(Exit.isFailure(exit) && Exit.findErrorOption(exit)).toEqual(
+          Option.some(expect.objectContaining({ _tag: "IssueClosedError" })),
+        );
+        expect(world.launches).toHaveLength(0);
+      }).pipe(provideWorld(world));
+    });
+
+    it.effect(
+      "#255/AC-5 fails naming the repository when no project maps to it, before reading the tracker",
+      () => {
+        const world = makeWorld({ projects: [project({ id: "api", repository: "acme/api" })] });
+        return Effect.gen(function* () {
+          const exit = yield* Effect.exit(start());
+
+          const failure = Exit.isFailure(exit) ? Exit.findErrorOption(exit) : Option.none();
+          expect(failure).toEqual(
+            Option.some(
+              expect.objectContaining({
+                _tag: "IssueUnmappedRepositoryError",
+                scope: "acme/web",
+              }),
+            ),
+          );
+          expect(Option.isSome(failure) && failure.value.message).toContain("acme/web");
+          expect(world.reads).toHaveLength(0);
+          expect(world.launches).toHaveLength(0);
+        }).pipe(provideWorld(world));
+      },
+    );
+  });
+
+  describe("a failure to start", () => {
+    it.effect(
+      "#255/AC-6 fails with the stage and leaves nothing linked when the launch fails",
+      () => {
+        const world = makeWorld({ launchFails: true });
+        return Effect.gen(function* () {
+          const exit = yield* Effect.exit(start());
+
+          const failure = Exit.isFailure(exit) ? Exit.findErrorOption(exit) : Option.none();
+          expect(failure).toEqual(
+            Option.some(
+              expect.objectContaining({ _tag: "StartDevelopmentFailedError", stage: "launch" }),
+            ),
+          );
+          expect(Option.isSome(failure) && failure.value.message).not.toContain("sk-secret-123");
+          expect(world.linked.size).toBe(0);
+        }).pipe(provideWorld(world));
+      },
+    );
+
+    it.effect("#255/AC-6 removes the link and fails when linking the thread fails", () => {
+      const world = makeWorld({ linkFails: true });
+      return Effect.gen(function* () {
+        const exit = yield* Effect.exit(start());
+
+        const failure = Exit.isFailure(exit) ? Exit.findErrorOption(exit) : Option.none();
+        expect(failure).toEqual(
+          Option.some(
+            expect.objectContaining({ _tag: "StartDevelopmentFailedError", stage: "link" }),
+          ),
+        );
+        expect(Option.isSome(failure) && failure.value.message).not.toContain("sk-secret-123");
+        expect(world.unlinks).toEqual(["thread-1"]);
+        expect(world.linked.size).toBe(0);
+      }).pipe(provideWorld(world));
+    });
+
+    it.effect("#255/AC-6 passes a tracker failure through and launches nothing", () => {
+      const world = makeWorld({ trackerFails: true });
+      return Effect.gen(function* () {
+        const exit = yield* Effect.exit(start());
+
+        expect(Exit.isFailure(exit) && Exit.findErrorOption(exit)).toEqual(
+          Option.some(expect.objectContaining({ _tag: "IssueOperationError" })),
+        );
+        expect(world.launches).toHaveLength(0);
+      }).pipe(provideWorld(world));
+    });
+  });
+
+  describe("concurrent starts", () => {
+    it.effect("#255/AC-3 launches one thread when two calls start the same issue at once", () => {
+      const world = makeWorld();
+      return Effect.gen(function* () {
+        const results = yield* Effect.all([start(), start()], { concurrency: "unbounded" });
+
+        expect(world.launches).toHaveLength(1);
+        expect(results.map((result) => result.threadId)).toEqual(["thread-1", "thread-1"]);
+        expect(results.filter((result) => result.started)).toHaveLength(1);
+      }).pipe(provideWorld(world));
+    });
+  });
+});
