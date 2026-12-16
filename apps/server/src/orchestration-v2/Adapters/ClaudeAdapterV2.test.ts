@@ -9677,24 +9677,21 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     }).pipe(Effect.provide(contextBreakdownLayer)),
   );
 
-  it.effect(
-    "#291/AC-1 keeps Claude's compaction point for the streamed usage of a later turn",
-    () =>
-      Effect.gen(function* () {
-        const harness = yield* makeWakeHarnessWithOptions({
-          getContextUsage: () => Effect.succeed(CONTEXT_SUMMARY),
-        });
-        yield* contextBreakdownTurn(
-          harness,
-          turnUsageFrames("00000000-0000-4000-8000-000000000699"),
-        );
+  it.effect("#291/AC-1 keeps Claude's compaction point only while Claude reports it", () =>
+    Effect.gen(function* () {
+      let summary: ClaudeContextUsage = CONTEXT_SUMMARY;
+      const harness = yield* makeWakeHarnessWithOptions({
+        getContextUsage: () => Effect.sync(() => summary),
+      });
+      yield* contextBreakdownTurn(harness, turnUsageFrames("00000000-0000-4000-8000-000000000699"));
+      const startFollowUpTurn = Effect.fnUntraced(function* (ordinal: number, uuid: string) {
         yield* harness.runtime.startTurn(
           makeClaudeTestTurnInput({
             threadId: harness.threadId,
             providerThread: harness.providerThread,
             now: yield* DateTime.now,
-            attemptId: RunAttemptId.make("attempt-context-breakdown-2"),
-            providerTurnOrdinal: 2,
+            attemptId: RunAttemptId.make(`attempt-context-breakdown-${ordinal}`),
+            providerTurnOrdinal: ordinal,
             text: "Again.",
             attachments: [],
           }),
@@ -9704,27 +9701,46 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             type: "stream_event",
             event: {
               type: "message_start",
-              message: { id: "msg_native_2", usage: { input_tokens: 30, output_tokens: 1 } },
+              message: {
+                id: `msg_native_${ordinal}`,
+                usage: { input_tokens: 30, output_tokens: 1 },
+              },
             },
             parent_tool_use_id: null,
             session_id: WAKE_NATIVE_SESSION,
-            uuid: "00000000-0000-4000-8000-000000000701",
+            uuid,
           }),
         );
-        const streamed = () =>
-          harness.events.flatMap((event) =>
-            event.type === "provider_turn.updated" &&
-            event.providerTurn.ordinal === 2 &&
-            event.providerTurn.tokenUsage !== undefined
-              ? [event.providerTurn.tokenUsage]
-              : [],
-          );
-        yield* harness.until(() => streamed().length > 0);
-        for (const usage of streamed()) {
-          assert.equal(usage.autoCompactThreshold, 167_000);
-          assert.isUndefined(usage.contextBreakdown);
-        }
-      }).pipe(Effect.provide(contextBreakdownLayer)),
+      });
+      const usagesOf = (ordinal: number) =>
+        harness.events.flatMap((event) =>
+          event.type === "provider_turn.updated" &&
+          event.providerTurn.ordinal === ordinal &&
+          event.providerTurn.tokenUsage !== undefined
+            ? [event.providerTurn.tokenUsage]
+            : [],
+        );
+      yield* startFollowUpTurn(2, "00000000-0000-4000-8000-000000000701");
+      yield* harness.until(() => usagesOf(2).length > 0);
+      for (const usage of usagesOf(2)) {
+        assert.equal(usage.autoCompactThreshold, 167_000);
+        assert.isUndefined(usage.contextBreakdown);
+      }
+      // Claude then reports auto-compact off: the turn-end usage drops the point it kept.
+      summary = { ...CONTEXT_SUMMARY, isAutoCompactEnabled: false };
+      yield* Queue.offer(
+        harness.sdkMessages,
+        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000702", result: "Done." }),
+      );
+      yield* Queue.take(harness.terminalReceipts);
+      const turnEnd = usagesOf(2).filter((usage) => usage.contextBreakdown !== undefined);
+      assert.lengthOf(turnEnd, 1);
+      assert.isUndefined(turnEnd[0]?.autoCompactThreshold);
+      // and the next turn streams without it.
+      yield* startFollowUpTurn(3, "00000000-0000-4000-8000-000000000703");
+      yield* harness.until(() => usagesOf(3).length > 0);
+      for (const usage of usagesOf(3)) assert.isUndefined(usage.autoCompactThreshold);
+    }).pipe(Effect.provide(contextBreakdownLayer)),
   );
 
   it.effect("#291/AC-5 completes a turn whose summary read never answers, with its totals", () =>

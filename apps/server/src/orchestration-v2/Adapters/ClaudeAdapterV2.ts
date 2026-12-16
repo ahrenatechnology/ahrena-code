@@ -324,10 +324,7 @@ function claudeAutoCompactThreshold(autoCompactWindow: string, maxTokens: number
 }
 
 /** Why a context usage read gave nothing, as a bounded category: never the error's text. */
-function claudeContextReadFailure(
-  error: unknown,
-): "timeout" | "rejected" | "no-read" | "no-session" {
-  if (error === "no-read") return "no-read";
+function claudeContextReadFailure(error: unknown): "timeout" | "rejected" | "no-session" {
   if (Cause.isTimeoutError(error)) return "timeout";
   return Predicate.isTagged(error, "ProviderAdapterSessionStoppedError")
     ? "no-session"
@@ -6931,8 +6928,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         // A worktree handoff changes the project settings even within one session.
         let bypassCache: { cwd: string | null; availability: ClaudeBypassAvailability } | null =
           null;
-        // Claude's own compaction point, kept per thread for the streamed usage of later turns.
-        const reportedAutoCompactThresholds = new Map<string, number>();
+        // Claude's own compaction point, kept per thread with the window it was reported for, so a
+        // model change or a later report of auto-compact off never leaves a stale point behind.
+        const reportedAutoCompactThresholds = new Map<
+          string,
+          { readonly threshold: number; readonly maxTokens: number | null }
+        >();
         const queryPolicyForTurn = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
         ) {
@@ -7684,14 +7685,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             if (tokenUsage.inputTokens <= 0) return;
             context.compactionTokens = undefined;
           }
-          const reportedThreshold = reportedAutoCompactThresholds.get(
-            context.input.providerThread.id,
-          );
+          const reported = reportedAutoCompactThresholds.get(context.input.providerThread.id);
           yield* emitTurnTokenUsage(
             context,
-            reportedThreshold === undefined
+            reported === undefined || reported.maxTokens !== maxTokens
               ? tokenUsage
-              : { ...tokenUsage, autoCompactThreshold: reportedThreshold },
+              : { ...tokenUsage, autoCompactThreshold: reported.threshold },
           );
         });
 
@@ -7745,14 +7744,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           if (summary === null) return;
           const { breakdown, autoCompactThreshold } = claudeContextBreakdown(summary);
           if (breakdown === undefined) return;
-          if (autoCompactThreshold !== undefined) {
-            reportedAutoCompactThresholds.set(
-              context.input.providerThread.id,
-              autoCompactThreshold,
-            );
+          if (autoCompactThreshold === undefined) {
+            reportedAutoCompactThresholds.delete(context.input.providerThread.id);
+          } else {
+            reportedAutoCompactThresholds.set(context.input.providerThread.id, {
+              threshold: autoCompactThreshold,
+              maxTokens: current.maxTokens ?? null,
+            });
           }
+          const { autoCompactThreshold: _streamedThreshold, ...streamed } = current;
           yield* emitTurnTokenUsage(context, {
-            ...current,
+            ...streamed,
             // With full coverage the turn-end total is Claude's own count, the sum of its used
             // rows, so the bar equals the rows; a partial breakdown leaves the streamed total.
             ...(breakdown.coverage === "full"
@@ -16854,21 +16856,28 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             if (!isClaudeDetailCategory(category)) {
               return yield* new ContextWindowDetailError({ reason: "unsupported" });
             }
-            const usage = yield* Effect.gen(function* () {
-              const liveQuery = yield* liveQueryForThread(providerThread);
-              const read = liveQuery.query.getContextUsage;
-              return read === undefined
-                ? yield* Effect.fail("no-read" as const)
-                : yield* read("full").pipe(Effect.timeout("10 seconds"));
-            }).pipe(
-              Effect.tapError((error) =>
-                Effect.logWarning("orchestration-v2.claude-context-detail-unavailable", {
-                  operation: "getContextUsage",
-                  reason: claudeContextReadFailure(error),
-                  providerThreadId: providerThread.id,
-                }),
-              ),
-              Effect.mapError(() => new ContextWindowDetailError({ reason: "unavailable" })),
+            const logUnavailable = (
+              reason: ReturnType<typeof claudeContextReadFailure> | "no-read",
+            ) =>
+              Effect.logWarning("orchestration-v2.claude-context-detail-unavailable", {
+                operation: "getContextUsage",
+                reason,
+                providerThreadId: providerThread.id,
+              });
+            const unavailable = () => new ContextWindowDetailError({ reason: "unavailable" });
+            const liveQuery = yield* liveQueryForThread(providerThread).pipe(
+              Effect.tapError((error) => logUnavailable(claudeContextReadFailure(error))),
+              Effect.mapError(unavailable),
+            );
+            const read = liveQuery.query.getContextUsage;
+            if (read === undefined) {
+              yield* logUnavailable("no-read");
+              return yield* unavailable();
+            }
+            const usage = yield* read("full").pipe(
+              Effect.timeout("10 seconds"),
+              Effect.tapError((error) => logUnavailable(claudeContextReadFailure(error))),
+              Effect.mapError(unavailable),
             );
             return claudeContextDetail(usage, category);
           }),
