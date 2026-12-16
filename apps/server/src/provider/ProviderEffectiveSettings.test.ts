@@ -1,17 +1,32 @@
-import { ProviderDriverKind } from "@t3tools/contracts";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  SecretProviderId,
+  type ProviderInstanceConfig,
+} from "@t3tools/contracts";
+import { CursorDriver } from "@t3tools/provider-cursor/server";
+import { KiroDriver } from "@t3tools/provider-kiro/server";
+import { OpenCodeDriver } from "@t3tools/provider-opencode/server";
+import { PiDriver } from "@t3tools/provider-pi/server";
 import { describe, expect, it } from "vite-plus/test";
 
+import { ClaudeDriver } from "./Drivers/ClaudeDriver.ts";
+import { CodexDriver } from "./Drivers/CodexDriver.ts";
 import {
   resolveProviderEffectiveSettings,
   type ProviderEffectiveSettingsInput,
 } from "./ProviderEffectiveSettings.ts";
 
+// The drivers' own kinds, so a rename in a driver breaks these tests instead of the resolver going quiet.
+const CLAUDE = ClaudeDriver.driverKind;
+const CODEX = CodexDriver.driverKind;
+
 const resolve = (
-  driver: string,
+  driver: ProviderDriverKind,
   overrides: Partial<Omit<ProviderEffectiveSettingsInput, "driver">> = {},
 ) =>
   resolveProviderEffectiveSettings({
-    driver: ProviderDriverKind.make(driver),
+    driver,
     appConfig: {},
     appIdleCompaction: { compactIdleThreads: false },
     hostEnv: {},
@@ -43,7 +58,7 @@ describe("provider effective settings", () => {
     });
 
     it("lists model, effort, window, compaction, permission mode, then the app's own rows", () => {
-      const result = resolve("claude", { file, appConfig: { autoCompactWindow: "300000" } });
+      const result = resolve(CLAUDE, { file, appConfig: { autoCompactWindow: "300000" } });
       expect(ids(result)).toEqual([
         ...PROVIDER_ROW_IDS,
         "permissionMode",
@@ -54,7 +69,7 @@ describe("provider effective settings", () => {
     });
 
     it("reads model, effort and permission mode from the provider file, read-only", () => {
-      const result = resolve("claude", { file });
+      const result = resolve(CLAUDE, { file });
       for (const [id, key, value] of [
         ["model", "model", "opus"],
         ["reasoningEffort", "effortLevel", "high"],
@@ -77,7 +92,7 @@ describe("provider effective settings", () => {
     });
 
     it("takes auto-compaction from the app setting over the host variable and the file", () => {
-      const result = resolve("claude", {
+      const result = resolve(CLAUDE, {
         file: claudeFile({
           autoCompactWindow: 200000,
           env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "250000" },
@@ -96,7 +111,7 @@ describe("provider effective settings", () => {
 
     it("takes auto-compaction from the file env block, then the host variable, then the file key", () => {
       const fileKey = { autoCompactWindow: 200000 };
-      const fromFileEnv = resolve("claude", {
+      const fromFileEnv = resolve(CLAUDE, {
         file: claudeFile({ ...fileKey, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "250000" } }),
         hostEnv: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000" },
       });
@@ -107,7 +122,7 @@ describe("provider effective settings", () => {
         sourcePath: "~/.claude/settings.json",
         editable: true,
       });
-      const fromHost = resolve("claude", {
+      const fromHost = resolve(CLAUDE, {
         file: claudeFile(fileKey),
         hostEnv: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000" },
       });
@@ -118,7 +133,7 @@ describe("provider effective settings", () => {
         source: "hostEnv",
         editable: true,
       });
-      const fromFileKey = resolve("claude", { file: claudeFile(fileKey) });
+      const fromFileKey = resolve(CLAUDE, { file: claudeFile(fileKey) });
       expect(row(fromFileKey, "autoCompaction")).toMatchObject({
         key: "autoCompactWindow",
         value: "200000",
@@ -128,7 +143,7 @@ describe("provider effective settings", () => {
     });
 
     it("ignores a window outside 100000..1000000 and falls through to the next source", () => {
-      const result = resolve("claude", {
+      const result = resolve(CLAUDE, {
         file: claudeFile({ autoCompactWindow: 250000 }),
         hostEnv: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "50" },
       });
@@ -139,7 +154,7 @@ describe("provider effective settings", () => {
     });
 
     it("looks the model up in modelSettings by its name without the [1m] suffix, as the adapter does", () => {
-      const result = resolve("claude", {
+      const result = resolve(CLAUDE, {
         file: claudeFile({
           model: "claude-opus-4-6[1m]",
           modelSettings: { "claude-opus-4-6": { autoCompactWindow: 300000 } },
@@ -154,7 +169,7 @@ describe("provider effective settings", () => {
     });
 
     it("falls back to the provider default, still editable, when nothing sets a window", () => {
-      expect(row(resolve("claude", { file }), "autoCompaction")).toEqual({
+      expect(row(resolve(CLAUDE, { file }), "autoCompaction")).toEqual({
         id: "autoCompaction",
         source: "providerDefault",
         editable: true,
@@ -168,7 +183,7 @@ describe("provider effective settings", () => {
         ["providerFile", { file: claudeFile({ env: { DISABLE_AUTO_COMPACT: "yes" } }) }],
         ["providerFile", { file: claudeFile({ autoCompactEnabled: false }) }],
       ] as const) {
-        const result = resolve("claude", { ...input, appConfig: { autoCompactWindow: "300000" } });
+        const result = resolve(CLAUDE, { ...input, appConfig: { autoCompactWindow: "300000" } });
         expect(row(result, "autoCompaction")).toMatchObject({
           source,
           disabled: true,
@@ -179,7 +194,7 @@ describe("provider effective settings", () => {
     });
 
     it("lists the app's own settings, set ones from the app and empty ones as provider default", () => {
-      const result = resolve("claude", {
+      const result = resolve(CLAUDE, {
         appConfig: { idleCompaction: "onReturn", launchArgs: "--chrome", binaryPath: "" },
       });
       expect(row(result, "idleCompaction")).toEqual({
@@ -210,7 +225,7 @@ describe("provider effective settings", () => {
         canEdit = true,
       ) =>
         row(
-          resolve("claude", {
+          resolve(CLAUDE, {
             appConfig,
             appIdleCompaction: { compactIdleThreads: false, ...appIdleCompaction },
             canEdit,
@@ -253,11 +268,162 @@ describe("provider effective settings", () => {
       });
 
       it("does not count as something configured on this instance when it only follows the app", () => {
-        expect(resolve("claude").nothingConfigured).toBe(true);
-        expect(resolve("claude", { appConfig: { idleCompaction: "off" } }).nothingConfigured).toBe(
+        expect(resolve(CLAUDE).nothingConfigured).toBe(true);
+        expect(resolve(CLAUDE, { appConfig: { idleCompaction: "off" } }).nothingConfigured).toBe(
           false,
         );
       });
+    });
+  });
+
+  describe("Claude instance environment", () => {
+    const WINDOW = "CLAUDE_CODE_AUTO_COMPACT_WINDOW";
+    const variable = (name: string, value: string, sensitive = false) => ({
+      name,
+      value,
+      sensitive,
+    });
+
+    it("reads a stored Claude instance: the provider rows and the app rows are present", () => {
+      const stored: ProviderInstanceConfig = {
+        driver: ClaudeDriver.driverKind,
+        enabled: true,
+        environment: [variable(WINDOW, "450000")],
+        config: {
+          enabled: true,
+          binaryPath: "/opt/claude/bin/claude",
+          homePath: "/home/dev/.claude-work",
+          launchArgs: "--chrome",
+          idleCompaction: "off",
+        },
+      };
+      const result = resolveProviderEffectiveSettings({
+        driver: stored.driver,
+        appConfig: stored.config,
+        instanceEnvironment: stored.environment,
+        appIdleCompaction: { compactIdleThreads: false },
+        file: claudeFile({ model: "opus", permissions: { defaultMode: "plan" } }),
+        hostEnv: {},
+        canEdit: true,
+      });
+      expect(ProviderInstanceId.make("claude_work")).toBeDefined();
+      expect(ids(result)).toEqual([
+        ...PROVIDER_ROW_IDS,
+        "permissionMode",
+        "idleCompaction",
+        "launchArgs",
+        "binaryPath",
+      ]);
+      expect(row(result, "model")).toMatchObject({ value: "opus", source: "providerFile" });
+      expect(row(result, "permissionMode")).toMatchObject({ value: "plan" });
+      expect(row(result, "autoCompaction")).toMatchObject({
+        value: "450000",
+        source: "appSetting",
+      });
+      expect(row(result, "idleCompaction")).toMatchObject({ value: "off", source: "appSetting" });
+      expect(row(result, "launchArgs")).toMatchObject({ source: "appSetting", editable: true });
+      expect(row(result, "binaryPath")).toMatchObject({
+        value: "/opt/claude/bin/claude",
+        source: "appSetting",
+        editable: true,
+      });
+      expect(result.nothingConfigured).toBe(false);
+    });
+
+    it("lets the instance variable win over the host variable, as an app setting, read-only", () => {
+      const result = resolve(CLAUDE, {
+        instanceEnvironment: [variable(WINDOW, "450000")],
+        hostEnv: { [WINDOW]: "400000" },
+      });
+      expect(row(result, "autoCompaction")).toEqual({
+        id: "autoCompaction",
+        key: WINDOW,
+        value: "450000",
+        source: "appSetting",
+        editable: false,
+      });
+      expect(result.nothingConfigured).toBe(false);
+    });
+
+    it("keeps the app setting over the instance variable, and the file env block over both", () => {
+      const withApp = resolve(CLAUDE, {
+        appConfig: { autoCompactWindow: "300000" },
+        instanceEnvironment: [variable(WINDOW, "450000")],
+      });
+      expect(row(withApp, "autoCompaction")).toMatchObject({
+        key: "autoCompactWindow",
+        value: "300000",
+        editable: true,
+      });
+      const withFile = resolve(CLAUDE, {
+        file: claudeFile({ env: { [WINDOW]: "250000" } }),
+        instanceEnvironment: [variable(WINDOW, "450000")],
+      });
+      expect(row(withFile, "autoCompaction")).toMatchObject({
+        key: `env.${WINDOW}`,
+        value: "250000",
+        source: "providerFile",
+      });
+    });
+
+    it("ignores an out-of-range instance value without falling back to the host variable it shadows", () => {
+      const result = resolve(CLAUDE, {
+        file: claudeFile({ autoCompactWindow: 200000 }),
+        instanceEnvironment: [variable(WINDOW, "50")],
+        hostEnv: { [WINDOW]: "400000" },
+      });
+      expect(row(result, "autoCompaction")).toMatchObject({
+        value: "200000",
+        source: "providerFile",
+      });
+    });
+
+    it("shows compaction off from an instance variable, and an instance 0 overrides a host 1", () => {
+      const off = resolve(CLAUDE, {
+        instanceEnvironment: [variable("DISABLE_AUTO_COMPACT", "1")],
+        appConfig: { autoCompactWindow: "300000" },
+      });
+      expect(row(off, "autoCompaction")).toEqual({
+        id: "autoCompaction",
+        key: "DISABLE_AUTO_COMPACT",
+        source: "appSetting",
+        disabled: true,
+        editable: false,
+      });
+      const overridden = resolve(CLAUDE, {
+        instanceEnvironment: [variable("DISABLE_COMPACT", "0")],
+        hostEnv: { DISABLE_COMPACT: "1" },
+      });
+      expect(row(overridden, "autoCompaction")).not.toHaveProperty("disabled");
+    });
+
+    it("never surfaces a non-whitelisted, sensitive or secret-reference variable, nor the environment", () => {
+      const secret = "sk-ant-api03-SECRETSECRETSECRETSECRET";
+      const result = resolve(CLAUDE, {
+        instanceEnvironment: [
+          variable("ANTHROPIC_API_KEY", secret),
+          variable("HTTPS_PROXY", "http://alice:p@ss@proxy.local"),
+          variable(WINDOW, "900000", true),
+          {
+            name: "DISABLE_COMPACT",
+            value: { provider: SecretProviderId.make("vault"), reference: "claude/disable" },
+            sensitive: true,
+          },
+        ],
+        hostEnv: { [WINDOW]: "400000" },
+      });
+      expect(row(result, "autoCompaction")).toMatchObject({ value: "400000", source: "hostEnv" });
+      const wire = JSON.stringify(result);
+      for (const leaked of [
+        secret,
+        "alice",
+        "proxy.local",
+        "900000",
+        "ANTHROPIC_",
+        "HTTPS_PROXY",
+      ]) {
+        expect(wire).not.toContain(leaked);
+      }
     });
   });
 
@@ -271,7 +437,7 @@ describe("provider effective settings", () => {
     });
 
     it("lists the config.toml keys read-only, then binary path and launch arguments as app rows", () => {
-      const result = resolve("codex", { file, appConfig: { binaryPath: "/opt/codex" } });
+      const result = resolve(CODEX, { file, appConfig: { binaryPath: "/opt/codex" } });
       expect(ids(result)).toEqual([
         ...PROVIDER_ROW_IDS,
         "permissionMode",
@@ -311,7 +477,7 @@ describe("provider effective settings", () => {
     });
 
     it("reads model_context_window when the file sets it", () => {
-      const result = resolve("codex", { file: codexFile({ model_context_window: 272000 }) });
+      const result = resolve(CODEX, { file: codexFile({ model_context_window: 272000 }) });
       expect(row(result, "contextWindow")).toMatchObject({
         key: "model_context_window",
         value: "272000",
@@ -320,14 +486,14 @@ describe("provider effective settings", () => {
     });
 
     it("reads top-level keys only, not a profile's", () => {
-      const result = resolve("codex", {
+      const result = resolve(CODEX, {
         file: codexFile({ profiles: { work: { model: "other" } } }),
       });
       expect(row(result, "model")).toMatchObject({ source: "providerDefault" });
     });
 
     it("keeps a granular approval policy out of the row and marks the row unreadable", () => {
-      const result = resolve("codex", {
+      const result = resolve(CODEX, {
         file: codexFile({ approval_policy: { granular: { sandbox_approval: true } } }),
       });
       expect(row(result, "permissionMode")).toMatchObject({ unreadable: true, editable: false });
@@ -337,11 +503,11 @@ describe("provider effective settings", () => {
 
   describe("providers that expose nothing", () => {
     it.each([
-      ["kiro", ["binaryPath"]],
-      ["cursor", []],
-      ["opencode", ["binaryPath"]],
-      ["pi", ["binaryPath", "launchArgs"]],
-      ["someFutureDriver", []],
+      [KiroDriver.driverKind, ["binaryPath"]],
+      [CursorDriver.driverKind, []],
+      [OpenCodeDriver.driverKind, ["binaryPath"]],
+      [PiDriver.driverKind, ["binaryPath", "launchArgs"]],
+      [ProviderDriverKind.make("someFutureDriver"), []],
     ])("%s says not exposed and lists its app rows", (driver, appRows) => {
       const result = resolve(driver, { appConfig: { binaryPath: "/x", launchArgs: "--a" } });
       expect(ids(result)).toEqual([...PROVIDER_ROW_IDS, "permissionMode", ...appRows]);
@@ -356,7 +522,7 @@ describe("provider effective settings", () => {
 
   describe("missing, unreadable and empty sources", () => {
     it("falls back to defaults and says nothing is configured when no file and nothing set", () => {
-      const result = resolve("claude", {
+      const result = resolve(CLAUDE, {
         file: { path: "~/.claude/settings.json", state: { status: "missing" } },
       });
       expect(result).toMatchObject({
@@ -370,29 +536,29 @@ describe("provider effective settings", () => {
     });
 
     it("is configured as soon as one source sets something", () => {
-      expect(resolve("claude", { hostEnv: { DISABLE_AUTO_COMPACT: "1" } }).nothingConfigured).toBe(
+      expect(resolve(CLAUDE, { hostEnv: { DISABLE_AUTO_COMPACT: "1" } }).nothingConfigured).toBe(
         false,
       );
-      expect(resolve("claude", { appConfig: { launchArgs: "--chrome" } }).nothingConfigured).toBe(
+      expect(resolve(CLAUDE, { appConfig: { launchArgs: "--chrome" } }).nothingConfigured).toBe(
         false,
       );
     });
 
     it("reads the stored, undecoded instance config: empty means nothing configured, one app field means configured", () => {
-      expect(resolve("claude", { appConfig: {} }).nothingConfigured).toBe(true);
+      expect(resolve(CLAUDE, { appConfig: {} }).nothingConfigured).toBe(true);
       for (const stored of [undefined, null, "", []]) {
-        const result = resolve("claude", { appConfig: stored });
+        const result = resolve(CLAUDE, { appConfig: stored });
         expect(result.nothingConfigured).toBe(true);
         expect(row(result, "binaryPath")).toMatchObject({ source: "providerDefault" });
       }
-      const set = resolve("claude", { appConfig: { binaryPath: "/opt/claude" } });
+      const set = resolve(CLAUDE, { appConfig: { binaryPath: "/opt/claude" } });
       expect(set.nothingConfigured).toBe(false);
       expect(row(set, "binaryPath")).toMatchObject({ source: "appSetting", value: "/opt/claude" });
-      expect(resolve("claude", { appConfig: { binaryPath: "" } }).nothingConfigured).toBe(true);
+      expect(resolve(CLAUDE, { appConfig: { binaryPath: "" } }).nothingConfigured).toBe(true);
     });
 
     it("names an unreadable file, blanks the rows that depend on it and keeps the others", () => {
-      const result = resolve("claude", {
+      const result = resolve(CLAUDE, {
         file: {
           path: "~/.claude/settings.json",
           state: { status: "unreadable", reason: "permissionDenied" },
@@ -422,7 +588,7 @@ describe("provider effective settings", () => {
     });
 
     it("keeps host-variable compaction when the file is unreadable", () => {
-      const result = resolve("claude", {
+      const result = resolve(CLAUDE, {
         file: {
           path: "~/.claude/settings.json",
           state: { status: "unreadable", reason: "invalidContent" },
@@ -435,7 +601,7 @@ describe("provider effective settings", () => {
 
   describe("limited permissions", () => {
     it("makes every row read-only and says so", () => {
-      const result = resolve("claude", {
+      const result = resolve(CLAUDE, {
         file: claudeFile({ model: "opus" }),
         appConfig: { autoCompactWindow: "300000", launchArgs: "--chrome" },
         canEdit: false,
@@ -449,7 +615,7 @@ describe("provider effective settings", () => {
     const secret = "sk-ant-api03-SECRETSECRETSECRETSECRET";
 
     it("surfaces only whitelisted keys, never the file, env or app config objects", () => {
-      const result = resolve("claude", {
+      const result = resolve(CLAUDE, {
         file: claudeFile({
           model: "opus",
           apiKeyHelper: "/bin/get-key",
@@ -470,7 +636,7 @@ describe("provider effective settings", () => {
     });
 
     it("never returns a credential-like value from a whitelisted file key", () => {
-      const result = resolve("claude", { file: claudeFile({ model: secret }) });
+      const result = resolve(CLAUDE, { file: claudeFile({ model: secret }) });
       expect(JSON.stringify(result)).not.toContain(secret);
       expect(row(result, "model")).toMatchObject({ unreadable: true });
     });
@@ -482,7 +648,7 @@ describe("provider effective settings", () => {
         `--api-key ${secret} --chrome`,
       ];
       for (const launchArgs of stored) {
-        for (const driver of ["claude", "codex", "pi"]) {
+        for (const driver of [CLAUDE, CODEX, PiDriver.driverKind]) {
           const result = resolve(driver, { appConfig: { launchArgs } });
           expect(row(result, "launchArgs")).toEqual({
             id: "launchArgs",

@@ -1,6 +1,7 @@
 import {
   globalIdleCompaction,
   type ProviderDriverKind,
+  type ProviderInstanceEnvironment,
   type ProviderEffectiveSettings,
   type ProviderSettingRow,
   type ProviderSettingRowId,
@@ -28,6 +29,12 @@ export interface ProviderEffectiveSettingsInput {
   readonly appIdleCompaction: Pick<ServerSettings, "compactIdleThreads" | "idleCompaction">;
   /** The provider's user settings file, parsed by the caller; `path` is its display path. */
   readonly file?: { readonly path: string; readonly state: ProviderSettingsFileState };
+  /**
+   * The instance's own app-stored environment (`ProviderInstanceConfig.environment`), which the
+   * driver merges over the host environment. Only the whitelisted variables are read from it, and
+   * never a sensitive one or a secret reference.
+   */
+  readonly instanceEnvironment?: ProviderInstanceEnvironment | undefined;
   /** The host environment. Only the whitelisted variables are read from it. */
   readonly hostEnv: Readonly<Record<string, string | undefined>>;
   readonly canEdit: boolean;
@@ -41,6 +48,11 @@ const SAFE_VALUE = /^[\w.:/[\]-]{1,100}$/;
 const CREDENTIAL_LIKE =
   /^(?:(?:sk|pk|rk)[-_]|gh[pousr]_|xox[a-z]-|AKIA[0-9A-Z]{8,}|eyJ[\w-]{10,})/i;
 const IDLE_COMPACTION_MODES = ["onReturn", "beforeCacheExpires", "off"];
+const COMPACTION_ENV_NAMES = [
+  "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+  "DISABLE_AUTO_COMPACT",
+  "DISABLE_COMPACT",
+];
 const MIN_WINDOW = 100_000;
 const MAX_WINDOW = 1_000_000;
 
@@ -112,9 +124,22 @@ function fileRow(
 
 interface ReadEnv {
   readonly value: string;
-  readonly source: "providerFile" | "hostEnv";
+  readonly source: "providerFile" | "appSetting" | "hostEnv";
   readonly key: string;
 }
+
+/** A whitelisted, plain variable of the instance; the last one of a name wins, as in the merge. */
+const instanceEnvValue = (
+  environment: ProviderInstanceEnvironment | undefined,
+  name: string,
+): string | undefined => {
+  if (!COMPACTION_ENV_NAMES.includes(name)) return undefined;
+  const matches = (environment ?? []).filter((variable) => variable.name === name);
+  const last = matches[matches.length - 1];
+  return last !== undefined && !last.sensitive && typeof last.value === "string"
+    ? last.value
+    : undefined;
+};
 
 function claudeAutoCompaction(
   input: ProviderEffectiveSettingsInput,
@@ -126,11 +151,14 @@ function claudeAutoCompaction(
     file?.state.status === "read" && isRecord(file.state.content) ? file.state.content : {};
   const filePath = file === undefined ? {} : { sourcePath: file.path };
 
-  // The file's env block comes before the host environment, as in ClaudeAdapterV2.readSettingsSnapshot.
+  // The file's env block comes before the process environment, as in ClaudeAdapterV2.readSettingsSnapshot,
+  // and the instance's own variables win over the host's in that environment (mergeProviderInstanceEnvironment).
   const readEnv = (name: string): ReadEnv | undefined => {
     const fromFile = lookup(content, ["env", name]);
     if (typeof fromFile === "string")
       return { value: fromFile, source: "providerFile", key: `env.${name}` };
+    const fromInstance = instanceEnvValue(input.instanceEnvironment, name);
+    if (fromInstance !== undefined) return { value: fromInstance, source: "appSetting", key: name };
     const fromHost = input.hostEnv[name];
     return fromHost === undefined ? undefined : { value: fromHost, source: "hostEnv", key: name };
   };
@@ -138,7 +166,8 @@ function claudeAutoCompaction(
     row(id, found.source, {
       key: found.key,
       ...(found.source === "providerFile" ? filePath : {}),
-      editable: true,
+      // An instance variable is changed in the instance's environment, not in this view.
+      editable: found.source !== "appSetting",
       ...extra,
     });
 
@@ -214,9 +243,9 @@ const notExposedRows = () =>
     notExposed,
   );
 
-/** The app settings each driver's instance config has, in display order. */
+/** The app settings each driver's instance config has, in display order, keyed by driver kind. */
 const APP_ROWS: Readonly<Record<string, ReadonlyArray<ProviderSettingRowId>>> = {
-  claude: ["idleCompaction", "launchArgs", "binaryPath"],
+  claudeAgent: ["idleCompaction", "launchArgs", "binaryPath"],
   codex: ["binaryPath", "launchArgs"],
   kiro: ["binaryPath"],
   cursor: [],
@@ -261,7 +290,7 @@ export function resolveProviderEffectiveSettings(
 ): ProviderEffectiveSettings {
   const appConfig = isRecord(input.appConfig) ? input.appConfig : {};
   const driverRows =
-    input.driver === "claude"
+    input.driver === "claudeAgent"
       ? claudeRows(input, appConfig)
       : input.driver === "codex"
         ? codexRows(input)
