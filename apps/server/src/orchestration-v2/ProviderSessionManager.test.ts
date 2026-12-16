@@ -5647,6 +5647,28 @@ it.effect.each([
     activity: true,
   },
   {
+    name: "coordinator file change under an accepted delegate decision",
+    accepted: true,
+    interaction: "status",
+    decision: "delegate",
+    activity: true,
+  },
+  {
+    name: "coordinator file change under an accepted continue decision",
+    accepted: true,
+    interaction: "status",
+    decision: "continue",
+    activity: true,
+  },
+  {
+    name: "coordinator file change under a consult decision",
+    accepted: false,
+    workMessage: true,
+    interaction: "status",
+    decision: "consult",
+    activity: true,
+  },
+  {
     name: "coordinator shell command after coordination",
     accepted: false,
     workMessage: true,
@@ -5788,11 +5810,12 @@ it.effect.each([
                     autoSpecialistInteraction: {
                       taskId: NodeId.make("accepted-task"),
                       kind: interaction,
-                      ...("preparation" in scenario
+                      ...("preparation" in scenario || "decision" in scenario
                         ? {
                             runtimeDecision: {
                               requestId: messageId,
-                              action: "consult" as const,
+                              action:
+                                "decision" in scenario ? scenario.decision : ("consult" as const),
                               context: "Runtime consulted the task state.",
                             },
                           }
