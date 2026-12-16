@@ -4,6 +4,7 @@ import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   IssueOperationError,
   IssueTrackerKind,
+  MessageId,
   ThreadId,
   ThreadIssueKey,
   threadIssueKeyOf,
@@ -22,6 +23,7 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
@@ -65,7 +67,7 @@ export class StartDevelopmentFailedError extends Schema.TaggedError<StartDevelop
   "StartDevelopmentFailedError",
   {
     ...ThreadIssueKey.fields,
-    stage: Schema.Literals(["launch", "link"]),
+    stage: Schema.Literals(["launch", "link", "send"]),
     cause: Schema.Defect(),
   },
 ) {
@@ -131,6 +133,7 @@ const make = Effect.gen(function* () {
   const linkedSessions = yield* IssueLinkedSessions.IssueLinkedSessions;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const threadIssues = yield* ThreadIssueService.ThreadIssueService;
+  const threads = yield* ThreadManagement.ThreadManagementService;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
 
   // A start reads the sessions, then writes one; two starts of one issue must not both read none.
@@ -173,7 +176,7 @@ const make = Effect.gen(function* () {
               }),
           ),
         );
-        // The same rule as `IssueService.resolveUrl`: with no preferred project, the first mapped one.
+        // git-host bindings only; same ordering rule as resolveUrl
         const project = IssueService.preferProject(
           shells.filter((shell) =>
             sourceControlDefinitions
@@ -239,10 +242,6 @@ const make = Effect.gen(function* () {
             modelSelection: model.selection,
             ...startedThreadMode(settings),
             workspaceStrategy: { type: "root" },
-            initialMessage: {
-              text: firstMessageFor(issue),
-              attachments: [],
-            },
             createdBy: "user",
             creationSource: input.creationSource,
           })
@@ -269,6 +268,31 @@ const make = Effect.gen(function* () {
             ),
             Effect.mapError(
               (cause) => new StartDevelopmentFailedError({ ...issueKey, stage: "link", cause }),
+            ),
+          );
+
+        // The first message goes last: a thread that could not be linked never receives it.
+        const messageId = MessageId.make(`server:start-development:${yield* randomUuidV4}`);
+        yield* threads
+          .sendToThread({
+            projectId: project.id,
+            commandId: CommandId.make(`server:start-development:${yield* randomUuidV4}`),
+            threadId: launched.threadId,
+            messageId,
+            text: firstMessageFor(issue),
+            attachments: [],
+            mode: "queue",
+            createdBy: "user",
+            creationSource: input.creationSource,
+          })
+          .pipe(
+            Effect.onError(() =>
+              threadIssues
+                .unlink({ threadId: launched.threadId, key: issueKey })
+                .pipe(Effect.ignore),
+            ),
+            Effect.mapError(
+              (cause) => new StartDevelopmentFailedError({ ...issueKey, stage: "send", cause }),
             ),
           );
         return { threadId: launched.threadId, projectId: project.id, started: true };

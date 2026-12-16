@@ -23,6 +23,7 @@ import * as Schema from "effect/Schema";
 import * as OrchestratorModule from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as IssueLinkedSessions from "./IssueLinkedSessions.ts";
@@ -91,6 +92,7 @@ interface WorldInput {
   readonly sessions?: ReadonlyArray<IssueLinkedSessions.LinkedSessionRecord>;
   readonly launchFails?: boolean;
   readonly linkFails?: boolean;
+  readonly sendFails?: boolean;
   readonly trackerFails?: boolean;
 }
 
@@ -104,6 +106,11 @@ function makeWorld(input: WorldInput = {}) {
     readonly refresh?: boolean | undefined;
   }> = [];
   const links: string[] = [];
+  const sends: Array<{
+    readonly threadId: string;
+    readonly text: string;
+    readonly linkedAtSend: boolean;
+  }> = [];
   const unlinks: string[] = [];
   const linked = new Set<string>();
 
@@ -172,12 +179,31 @@ function makeWorld(input: WorldInput = {}) {
               return { wasLinked: true };
             }),
         }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          sendToThread: (send) =>
+            Effect.gen(function* () {
+              yield* Effect.yieldNow;
+              if (input.sendFails === true) {
+                return yield* new OrchestratorModule.OrchestratorDispatchError({
+                  commandId: send.commandId,
+                  commandType: "message.dispatch",
+                  cause: new Error("provider exploded: token sk-secret-123"),
+                });
+              }
+              sends.push({
+                threadId: send.threadId,
+                text: send.text,
+                linkedAtSend: linked.has(send.threadId),
+              });
+              return {} as ThreadManagement.ThreadManagementSendResult;
+            }),
+        }),
         ServerSettings.ServerSettingsService.layerTest({ defaultRuntimeMode: "auto-accept-edits" }),
       ),
     ),
   );
 
-  return { layer, launches, reads, links, unlinks, linked };
+  return { layer, launches, reads, links, sends, unlinks, linked };
 }
 
 type World = ReturnType<typeof makeWorld>;
@@ -246,7 +272,7 @@ describe("IssueStartDevelopment", () => {
     });
 
     it.effect(
-      "#255/AC-7 selects Athena and sends the composed message as the user's first turn",
+      "#255/AC-7 selects Athena and sends the composed message to the linked thread as the user's first turn",
       () => {
         const world = makeWorld();
         return Effect.gen(function* () {
@@ -254,14 +280,18 @@ describe("IssueStartDevelopment", () => {
 
           const launch = world.launches[0];
           expect(launch?.agentSelection).toEqual(ATHENA_FRAMEWORK_AGENT);
-          expect(launch?.initialMessage?.text).toBe(
-            composeFirstMessage({
-              title: "Cancel an order",
-              url: "https://github.com/acme/web/issues/42",
-              body: "Orders should be cancellable until they ship.",
-            }),
-          );
-          expect(launch?.initialMessage?.senderThreadId).toBeUndefined();
+          expect(launch?.initialMessage).toBeUndefined();
+          expect(world.sends).toEqual([
+            {
+              threadId: "thread-1",
+              text: composeFirstMessage({
+                title: "Cancel an order",
+                url: "https://github.com/acme/web/issues/42",
+                body: "Orders should be cancellable until they ship.",
+              }),
+              linkedAtSend: true,
+            },
+          ]);
           expect(launch?.createdBy).toBe("user");
         }).pipe(provideWorld(world));
       },
@@ -382,6 +412,41 @@ describe("IssueStartDevelopment", () => {
         expect(world.linked.size).toBe(0);
       }).pipe(provideWorld(world));
     });
+
+    it.effect(
+      "#255/AC-6 sends no first message to an unlinked thread when linking fails after the launch",
+      () => {
+        const world = makeWorld({ linkFails: true });
+        return Effect.gen(function* () {
+          yield* Effect.exit(start());
+
+          expect(world.launches).toHaveLength(1);
+          expect(world.launches[0]?.initialMessage).toBeUndefined();
+          expect(world.sends).toEqual([]);
+        }).pipe(provideWorld(world));
+      },
+    );
+
+    it.effect(
+      "#255/AC-6 removes the link and fails at the send stage when the first message fails",
+      () => {
+        const world = makeWorld({ sendFails: true });
+        return Effect.gen(function* () {
+          const exit = yield* Effect.exit(start());
+
+          const failure = Exit.isFailure(exit) ? Exit.findErrorOption(exit) : Option.none();
+          expect(failure).toEqual(
+            Option.some(
+              expect.objectContaining({ _tag: "StartDevelopmentFailedError", stage: "send" }),
+            ),
+          );
+          expect(Option.isSome(failure) && failure.value.message).not.toContain("sk-secret-123");
+          expect(world.links).toEqual(["thread-1"]);
+          expect(world.unlinks).toEqual(["thread-1"]);
+          expect(world.linked.size).toBe(0);
+        }).pipe(provideWorld(world));
+      },
+    );
 
     it.effect("#255/AC-6 passes a tracker failure through and launches nothing", () => {
       const world = makeWorld({ trackerFails: true });
