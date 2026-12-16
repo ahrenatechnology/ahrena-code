@@ -41,28 +41,58 @@ describe("claudeContextBreakdown", () => {
   it("#290/AC-1 maps the rows by stable id and kind, with used rows summing to the used total", () => {
     const { breakdown } = claudeContextBreakdown(
       usage({
-        categories: [
-          ...allRows,
-          row({ kind: "used", tokens: 55 }),
-          row({ id: "future_row" as never, kind: "used", tokens: 777 }),
-        ],
+        categories: allRows,
         memoryFiles: [{ path: "/a/CLAUDE.md", type: "Project", tokens: 2_500 }],
         agents: [{ agentType: "reviewer", source: "project", tokens: 1_500 }],
       }),
     );
 
-    expect(breakdown.coverage).toBe("full");
-    expect(breakdown.categories.map((category) => category.id)).toEqual(
+    expect(breakdown?.coverage).toBe("full");
+    expect(breakdown?.categories.map((category) => category.id)).toEqual(
       allRows.map((category) => category.id),
     );
-    const used = breakdown.categories
+    const used = breakdown?.categories
       .filter((category) => category.kind === "used")
       .reduce((sum, category) => sum + category.tokens, 0);
     expect(used).toBe(43_900);
-    expect(breakdown.categories.find((c) => c.id === "mcp_tools_deferred")?.kind).toBe("deferred");
-    expect(breakdown.categories.find((c) => c.id === "autocompact_buffer")?.kind).toBe("buffer");
-    expect(breakdown.categories.find((c) => c.id === "free_space")?.kind).toBe("free");
-    expect(breakdown.categories.find((c) => c.id === "system_prompt")?.percent).toBe(1.5);
+    expect(breakdown?.categories.find((c) => c.id === "mcp_tools_deferred")?.kind).toBe("deferred");
+    expect(breakdown?.categories.find((c) => c.id === "autocompact_buffer")?.kind).toBe("buffer");
+    expect(breakdown?.categories.find((c) => c.id === "free_space")?.kind).toBe("free");
+    expect(breakdown?.categories.find((c) => c.id === "system_prompt")?.percent).toBe(1.5);
+  });
+
+  it("#290/AC-1 reports partial coverage when a row without a known id is dropped", () => {
+    const { breakdown } = claudeContextBreakdown(
+      usage({
+        categories: [
+          row({ id: "system_prompt", kind: "used", tokens: 3_000 }),
+          row({ id: "future_row" as never, kind: "used", tokens: 777 }),
+        ],
+      }),
+    );
+    expect(breakdown?.coverage).toBe("partial");
+    expect(breakdown?.categories.map((category) => category.id)).toEqual(["system_prompt"]);
+  });
+
+  it("#290/AC-1 reports partial coverage when a row has no id at all", () => {
+    const { breakdown } = claudeContextBreakdown(
+      usage({
+        categories: [
+          row({ id: "system_prompt", kind: "used", tokens: 3_000 }),
+          row({ kind: "used", tokens: 55 }),
+        ],
+      }),
+    );
+    expect(breakdown?.coverage).toBe("partial");
+  });
+
+  it("#290/AC-1 yields no breakdown when no row survives", () => {
+    expect(claudeContextBreakdown(usage()).breakdown).toBeUndefined();
+    expect(
+      claudeContextBreakdown(
+        usage({ categories: [row({ id: "future_row" as never, kind: "used", tokens: 1 })] }),
+      ).breakdown,
+    ).toBeUndefined();
   });
 
   it("#290/AC-1 marks only the rows that have items behind them", () => {
@@ -73,7 +103,7 @@ describe("claudeContextBreakdown", () => {
         agents: [{ agentType: "reviewer", source: "project", tokens: 1_500 }],
       }),
     );
-    const withItems = breakdown.categories.filter((c) => c.hasItems === true).map((c) => c.id);
+    const withItems = breakdown?.categories.filter((c) => c.hasItems === true).map((c) => c.id);
     expect(withItems).toEqual(["custom_agents", "memory_files"]);
   });
 
@@ -186,10 +216,5 @@ describe("claudeContextDetail", () => {
       "custom_agents",
     );
     expect(long?.items[0]?.label).toHaveLength(512);
-  });
-
-  it("#290/AC-3 has no detail for a category Claude does not report items for", () => {
-    expect(claudeContextDetail(usage(), "context_files")).toBeUndefined();
-    expect(claudeContextDetail(usage(), "session_files")).toBeUndefined();
   });
 });

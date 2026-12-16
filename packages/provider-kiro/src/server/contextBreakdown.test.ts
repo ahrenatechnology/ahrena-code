@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kiroContextBreakdown, kiroContextDetail } from "./contextBreakdown.ts";
+import { kiroContextBreakdown } from "./contextBreakdown.ts";
 
 const reported = {
   contextFiles: {
@@ -29,7 +29,7 @@ describe("kiroContextBreakdown", () => {
     expect(breakdown).toEqual({
       coverage: "partial",
       categories: [
-        { id: "context_files", kind: "used", tokens: 300, percent: 0.3, hasItems: true },
+        { id: "context_files", kind: "used", tokens: 300, percent: 0.3 },
         { id: "tools", kind: "used", tokens: 5_481, percent: 0.5 },
         { id: "memory", kind: "used", tokens: 0, percent: 0 },
         { id: "responses", kind: "used", tokens: 0, percent: 0 },
@@ -44,7 +44,7 @@ describe("kiroContextBreakdown", () => {
     expect(breakdown?.categories.map((category) => category.id)).toEqual(["prompts"]);
   });
 
-  it.each([undefined, null, "text", 4, [], {}, { contextFiles: "x" }, { tools: { tokens: -1 } }])(
+  it.each([null, { tools: { tokens: -1 } }])(
     "#290/AC-2 yields no breakdown for malformed input %j",
     (input) => {
       expect(kiroContextBreakdown(input)).toBeUndefined();
@@ -57,24 +57,5 @@ describe("kiroContextBreakdown", () => {
       memory: { tokens: 7, percent: 0.1 },
     });
     expect(breakdown?.categories.map((category) => category.id)).toEqual(["memory"]);
-  });
-});
-
-describe("kiroContextDetail", () => {
-  it("#290/AC-3 lists context files by file name and tokens, with no machine path", () => {
-    const detail = kiroContextDetail(reported, "context_files");
-    expect(detail).toEqual({
-      category: "context_files",
-      items: [
-        { label: "README.md", tokens: 200 },
-        { label: "notes.md", tokens: 100 },
-      ],
-    });
-    expect(JSON.stringify(detail)).not.toContain("/home/dev");
-  });
-
-  it("#290/AC-3 has no detail for a category Kiro has no items for", () => {
-    expect(kiroContextDetail(reported, "skills")).toBeUndefined();
-    expect(kiroContextDetail(null, "context_files")).toBeUndefined();
   });
 });

@@ -8,12 +8,6 @@ import {
   type ContextItemCategoryId,
   type ContextWindowDetailResult,
 } from "@t3tools/contracts";
-import {
-  capContextItems,
-  capContextLeaves,
-  contextItemLabel,
-  contextTokens,
-} from "@t3tools/shared/contextBreakdownItems";
 import * as Schema from "effect/Schema";
 
 export type ClaudeContextUsage = Pick<
@@ -43,6 +37,55 @@ const CLAUDE_ROW_IDS = new Set<ContextBreakdownCategoryId>([
   "compact_buffer",
   "free_space",
 ]);
+
+const MAX_CONTEXT_ITEMS = 500;
+const MAX_CONTEXT_LABEL = 512;
+
+/** A label never carries a path: the last segment of either separator style is all that is kept. */
+function contextItemLabel(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const last = raw
+    .trim()
+    .split(/[\\/]/u)
+    .findLast((segment) => segment.trim().length > 0)
+    ?.trim();
+  return last === undefined || last.length === 0
+    ? undefined
+    : last.slice(0, MAX_CONTEXT_LABEL).trim();
+}
+
+function contextTokens(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.round(value)
+    : undefined;
+}
+
+/** Keeps the largest entries up to the contract's limit; the rest are counted, not listed. */
+function capContextLeaves(entries: ReadonlyArray<{ label: unknown; tokens: unknown }>): {
+  readonly leaves: NonNullable<ContextBreakdownItem["children"]>;
+  readonly omittedCount: number;
+  readonly omittedTokens: number;
+} {
+  const valid: Array<{ label: string; tokens: number }> = [];
+  let omittedCount = 0;
+  let omittedTokens = 0;
+  for (const entry of entries) {
+    const label = contextItemLabel(entry.label);
+    const tokens = contextTokens(entry.tokens);
+    if (label !== undefined && tokens !== undefined) {
+      valid.push({ label, tokens });
+    } else {
+      omittedCount += 1;
+      omittedTokens += tokens ?? 0;
+    }
+  }
+  valid.sort((left, right) => right.tokens - left.tokens);
+  for (const entry of valid.slice(MAX_CONTEXT_ITEMS)) {
+    omittedCount += 1;
+    omittedTokens += entry.tokens;
+  }
+  return { leaves: valid.slice(0, MAX_CONTEXT_ITEMS), omittedCount, omittedTokens };
+}
 
 const isCategoryId = Schema.is(ContextBreakdownCategoryId);
 const isKind = Schema.is(ContextBreakdownKind);
@@ -91,9 +134,12 @@ function categoryOf(
   };
 }
 
-/** Rows come from the stable `id` and `kind`; a row without a known id is not a row. */
+/**
+ * Rows come from the stable `id` and `kind`; a row without a known id is not a row.
+ * A dropped row makes the coverage `partial`; with no row left there is no breakdown.
+ */
 export function claudeContextBreakdown(usage: ClaudeContextUsage): {
-  readonly breakdown: ContextBreakdown;
+  readonly breakdown: ContextBreakdown | undefined;
   readonly autoCompactThreshold?: number;
 } {
   const categories = usage.categories
@@ -102,7 +148,13 @@ export function claudeContextBreakdown(usage: ClaudeContextUsage): {
     .slice(0, 32);
   const threshold = contextTokens(usage.autoCompactThreshold);
   return {
-    breakdown: { coverage: "full", categories },
+    breakdown:
+      categories.length === 0
+        ? undefined
+        : {
+            coverage: categories.length === usage.categories.length ? "full" : "partial",
+            categories,
+          },
     ...(usage.isAutoCompactEnabled && threshold !== undefined && threshold > 0
       ? { autoCompactThreshold: threshold }
       : {}),
@@ -150,7 +202,7 @@ function mcpServerItems(usage: ClaudeContextUsage): ReadonlyArray<ContextBreakdo
       ...(omittedCount > 0 ? { omittedCount, omittedTokens } : {}),
     });
   }
-  return items;
+  return items.sort((left, right) => right.tokens - left.tokens).slice(0, MAX_CONTEXT_ITEMS);
 }
 
 export function claudeContextDetail(
@@ -159,28 +211,24 @@ export function claudeContextDetail(
 ): ContextWindowDetailResult | undefined {
   switch (category) {
     case "memory_files":
-      return { category, items: capContextItems(memoryFileItems(usage)) };
+      return { category, items: memoryFileItems(usage) };
     case "mcp_tools":
-      return { category, items: capContextItems(mcpServerItems(usage)) };
+      return { category, items: mcpServerItems(usage) };
     case "custom_agents":
       return {
         category,
-        items: capContextItems(
-          leafItems(
-            usage.agents.map((agent) => ({ label: agent.agentType, tokens: agent.tokens })),
-          ),
+        items: leafItems(
+          usage.agents.map((agent) => ({ label: agent.agentType, tokens: agent.tokens })),
         ),
       };
     case "skills":
       return {
         category,
-        items: capContextItems(
-          leafItems(
-            (usage.skills?.skillFrontmatter ?? []).map((skill) => ({
-              label: skill.name,
-              tokens: skill.tokens,
-            })),
-          ),
+        items: leafItems(
+          (usage.skills?.skillFrontmatter ?? []).map((skill) => ({
+            label: skill.name,
+            tokens: skill.tokens,
+          })),
         ),
       };
     default:
