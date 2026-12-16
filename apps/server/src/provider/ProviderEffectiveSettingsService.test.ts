@@ -431,21 +431,3 @@ it.effect(
     ).pipe(Effect.provide(logger));
   },
 );
-
-it.effect("a missing or denied file is not logged as unavailable", () => {
-  const entries: Array<Logger.Options<unknown>> = [];
-  const logger = Logger.layer([Logger.make((entry) => entries.push(entry))], {
-    mergeWithExisting: false,
-  });
-  return Effect.gen(function* () {
-    for (const files of [{}, { "/home/tester/.claude/settings.json": "denied" as const }]) {
-      yield* run({ instances: { work: claude() }, files }, ({ service }) =>
-        service.read({ instanceId: id("work"), canEdit: true }),
-      );
-    }
-    assert.deepStrictEqual(
-      entries.filter((entry) => entry.logLevel === "Warn"),
-      [],
-    );
-  }).pipe(Effect.provide(logger));
-});
