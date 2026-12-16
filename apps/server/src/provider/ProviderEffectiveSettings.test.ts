@@ -445,5 +445,31 @@ describe("provider effective settings", () => {
         row(resolve("codex", { appConfig: { launchArgs: joined } }), "launchArgs")?.value,
       ).toBe("--settings=<redacted> --chrome");
     });
+
+    it("redacts the userinfo of a URL and keeps the rest of it", () => {
+      const cases: ReadonlyArray<readonly [string, string, string]> = [
+        [
+          "--proxy http://alice:Pa55w0rdX@proxy.local:8080",
+          "Pa55w0rdX",
+          "--proxy http://<redacted>@proxy.local:8080",
+        ],
+        [
+          "--base-url https://user:hunter2@api.example.com",
+          "hunter2",
+          "--base-url https://<redacted>@api.example.com",
+        ],
+        [
+          "--proxy=http://alice:Pa55w0rdX@proxy.local:8080/path --chrome",
+          "Pa55w0rdX",
+          "--proxy=http://<redacted>@proxy.local:8080/path --chrome",
+        ],
+      ];
+      for (const [launchArgs, password, expected] of cases) {
+        const result = resolve("codex", { appConfig: { launchArgs } });
+        expect(JSON.stringify(result)).not.toContain(password);
+        expect(JSON.stringify(result)).not.toContain("alice");
+        expect(row(result, "launchArgs")?.value).toBe(expected);
+      }
+    });
   });
 });

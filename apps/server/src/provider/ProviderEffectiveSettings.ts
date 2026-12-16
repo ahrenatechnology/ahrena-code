@@ -36,6 +36,7 @@ const CREDENTIAL_LIKE =
   /^(?:(?:sk|pk|rk)[-_]|gh[pousr]_|xox[a-z]-|AKIA[0-9A-Z]{8,}|eyJ[\w-]{10,})/i;
 const CREDENTIAL_INSIDE =
   /(?<![A-Za-z0-9])(?:(?:sk|pk|rk)[-_]|gh[pousr]_|xox[a-z]-|AKIA[0-9A-Z]{8,}|eyJ[\w-]{10,})/i;
+const URL_USERINFO = /\/\/[^\s/@]+:[^\s/@]*@/g;
 const AUTH_SCHEME = /^(?:bearer|basic)$/i;
 const SENSITIVE_NAME = /key|token|secret|passw|credential|auth/i;
 const ARG_TOKEN = /(?:[^\s"']+|"[^"]*"|'[^']*')+/g;
@@ -75,7 +76,8 @@ const isTruthy = (value: string | undefined): boolean =>
 function redactLaunchArgs(launchArgs: string): string {
   let redactNext = false;
   const out: string[] = [];
-  for (const token of launchArgs.match(ARG_TOKEN) ?? []) {
+  for (const raw of launchArgs.match(ARG_TOKEN) ?? []) {
+    const token = raw.replace(URL_USERINFO, `//${REDACTED}@`);
     const equals = token.indexOf("=");
     const name = equals === -1 ? token : token.slice(0, equals);
     const isFlag = token.startsWith("-");
