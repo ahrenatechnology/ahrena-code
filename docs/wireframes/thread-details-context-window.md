@@ -11,7 +11,7 @@ The existing `Context window` block of Thread Details (`ThreadDetailsContext`, b
 
 What changes against today:
 
-1. The block is on by default (new installs only; a stored choice to hide it is kept).
+1. The block is on by default for everyone with no stored choice; only an explicit "hide" is persisted (decided 2026-12-16, option a).
 2. It always renders. Today it renders nothing when the thread has no snapshot; the new "no data yet" states replace that.
 3. It gets a visible heading, `Janela de contexto`, because the block now holds more than one row.
 4. Under the summary row it lists categories when the provider reports them.
@@ -437,6 +437,7 @@ Decided by the design owner on 2026-12-15 ("aprovado", with the three recommenda
   2. Compactar is disabled while the agent is in a turn or waiting for an approval, like `/compact` in chat, with a tooltip that says why.
   3. The new folder `docs/wireframes/` is approved.
 - Defaults that stand: category colours come from the existing HTML chart colour tokens, moved into the app theme; the 80% (warning) and 90% (error) tones move from the bar to the `used / window` number.
+- Visibility, decided 2026-12-16 by Fernando (design owner), "ok em tudo": option (a). The block shows for everyone with no stored choice; only an explicit "hide" is persisted. The earlier approval of the wireframe as drawn stands. Backend work (Claude adapter `getContextUsage`, Kiro adapter mapping of `_meta.kiro.breakdown`, the expand-detail handler) is out of scope for this frontend stack.
 - Mockups (claude.ai, barte-ultra account):
   - https://claude.ai/artifact/5RDHo49325Q1Gke3X467Qy
   - https://claude.ai/artifact/HWUdCEEungmHTSW8f2W54L

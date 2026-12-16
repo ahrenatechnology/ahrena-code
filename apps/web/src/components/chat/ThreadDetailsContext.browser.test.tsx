@@ -15,6 +15,8 @@ type Activity = "idle" | "running" | "awaiting-approval";
 interface BreakdownEntry {
   readonly name: string;
   readonly tokens: number;
+  /** Share of the window, as the provider reports it (Kiro does; Claude does not). */
+  readonly percentage?: number;
   readonly deferred?: boolean;
   readonly hasItems?: boolean;
 }
@@ -120,12 +122,12 @@ const KIRO: Usage = {
   ...snapshot({ usedTokens: 9_784 }),
   usedPercentage: 0.9,
   breakdown: [
-    { name: "Context files", tokens: 0 },
-    { name: "Tools", tokens: 5_481 },
-    { name: "Memory", tokens: 0 },
-    { name: "Kiro responses", tokens: 0 },
-    { name: "Your prompts", tokens: 4_303 },
-    { name: "Session files", tokens: 0 },
+    { name: "Context files", tokens: 0, percentage: 0 },
+    { name: "Tools", tokens: 5_481, percentage: 0.5 },
+    { name: "Memory", tokens: 0, percentage: 0 },
+    { name: "Kiro responses", tokens: 0, percentage: 0 },
+    { name: "Your prompts", tokens: 4_303, percentage: 0.4 },
+    { name: "Session files", tokens: 0, percentage: 0 },
   ],
 };
 
@@ -260,8 +262,13 @@ describe("#249 Thread Details context window block", () => {
       );
       const dot = row?.querySelector<HTMLElement>("[data-context-dot]");
       expect(dot, `the row of ${segment.dataset.contextSegment} has a dot`).toBeTruthy();
+      const segmentColour = getComputedStyle(segment).backgroundColor;
+      expect(
+        segmentColour,
+        `the segment of ${segment.dataset.contextSegment} has a colour, not transparent`,
+      ).not.toBe("rgba(0, 0, 0, 0)");
       expect(getComputedStyle(dot!).backgroundColor, "the dot has the segment's colour").toBe(
-        getComputedStyle(segment).backgroundColor,
+        segmentColour,
       );
     }
 
