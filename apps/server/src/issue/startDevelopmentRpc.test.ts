@@ -9,6 +9,7 @@ import {
   IssueUnavailableError,
   ModelSelection,
   ProjectId,
+  ProviderInstanceId,
   SourceControlProviderKind,
   ThreadId,
   WS_METHODS,
@@ -22,6 +23,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
@@ -93,10 +95,20 @@ interface WorldInput {
   readonly trackerFailure?: IssueOperationError | IssueUnavailableError;
   readonly launchFails?: boolean;
   readonly sendFails?: boolean;
+  /** The provider instance the thread would use is switched off for the project. */
+  readonly launchDisabled?: boolean;
+  readonly sendDisabled?: boolean;
   /** The provider fails after the message was accepted: the run ends `failed`. */
   readonly providerFailsLater?: boolean;
   readonly startupFails?: boolean;
 }
+
+const DISABLED_INSTANCE = "codex-work-secret-instance";
+const disabledInstance = (projectId: ProjectId) =>
+  new ThreadManagement.ThreadManagementProviderInstanceDisabledError({
+    projectId,
+    instanceId: ProviderInstanceId.make(DISABLED_INSTANCE),
+  });
 
 const issueDetail = (state: IssueStateCategory) =>
   ({
@@ -170,6 +182,7 @@ function makeWorld(input: WorldInput = {}) {
       const launchService = Layer.mock(ThreadLaunchService.ThreadLaunchService)({
         launch: (launch) =>
           Effect.gen(function* () {
+            if (input.launchDisabled === true) return yield* disabledInstance(launch.projectId);
             if (input.launchFails === true) {
               return yield* new ThreadLaunchService.ThreadLaunchError({
                 operation: "dispatch-message",
@@ -191,6 +204,7 @@ function makeWorld(input: WorldInput = {}) {
       const management = Layer.mock(ThreadManagement.ThreadManagementService)({
         sendToThread: (send) =>
           Effect.gen(function* () {
+            if (input.sendDisabled === true) return yield* disabledInstance(send.projectId);
             if (input.sendFails === true) {
               return yield* new OrchestratorModule.OrchestratorDispatchError({
                 commandId: send.commandId,
@@ -312,6 +326,19 @@ const onWire = (error: unknown) => {
   if (rpc === undefined) throw new Error("issues.startDevelopment is not declared");
   return JSON.stringify(Schema.encodeSync(Rpc.exitSchema(rpc))(Exit.fail(error) as never));
 };
+
+const captureLog = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const lines: string[] = [];
+    const result = yield* effect.pipe(
+      Effect.provide(
+        Logger.layer([Logger.make((entry) => lines.push(JSON.stringify(entry.message)))], {
+          mergeWithExisting: false,
+        }),
+      ),
+    );
+    return { result, lines };
+  });
 
 const nothingCreated = (world: World) => {
   expect(world.launches).toHaveLength(0);
@@ -593,6 +620,80 @@ describe("issues.startDevelopment", () => {
         expect(wire).not.toContain("exploded");
       }).pipe(Effect.scoped, Effect.provide(world.layer));
     }),
+  );
+
+  it.effect(
+    "#252/AC-6 Given the selected model's provider is disabled, then the call returns that reason and no instance id, and nothing is linked",
+    () =>
+      Effect.forEach(
+        [
+          { world: makeWorld({ launchDisabled: true }), stage: "launch" },
+          { world: makeWorld({ sendDisabled: true }), stage: "send" },
+        ] as const,
+        ({ world, stage }) =>
+          Effect.gen(function* () {
+            const failure = yield* failureOf(world);
+            expect(failure).toMatchObject({
+              _tag: "StartDevelopmentFailedError",
+              stage,
+              reason: "provider-disabled",
+            });
+            expect(failure.message).toBe(
+              "Development could not be started: the selected model's provider is disabled.",
+            );
+            expect(onWire(failure)).not.toContain(DISABLED_INSTANCE);
+            expect(onWire(failure)).toContain("provider-disabled");
+            const client = yield* connect(world, operator);
+            expect((yield* client[WS_METHODS.issuesLinkedThreads](key)).threads).toEqual([]);
+          }).pipe(Effect.scoped, Effect.provide(world.layer)),
+      ),
+  );
+
+  it.effect(
+    "#252/AC-6 names the issue in every refusal it logs, and logs none of the tracker's detail",
+    () =>
+      Effect.forEach(
+        [
+          {
+            world: makeWorld({
+              trackerFailure: new IssueOperationError({
+                operation: "detail",
+                detail: `gh failed reading ${FAKE_PATH}: bad token ${FAKE_TOKEN}`,
+                reason: "rate-limited",
+              }),
+            }),
+          },
+          {
+            world: makeWorld({
+              trackerFailure: new IssueUnavailableError({
+                reason: "unauthenticated",
+                tracker: GITHUB,
+                cause: new Error(`${FAKE_PATH} ${FAKE_TOKEN}`),
+              }),
+            }),
+          },
+          { world: makeWorld({ startupFails: true }) },
+        ],
+        ({ world }) =>
+          Effect.gen(function* () {
+            const { lines } = yield* captureLog(failureOf(world));
+
+            const refusals = lines.filter((line) =>
+              line.includes("issues.startDevelopment refused"),
+            );
+            expect(refusals).toHaveLength(1);
+            for (const line of refusals) {
+              expect(line).toContain('"tracker":"github"');
+              expect(line).toContain('"host":"github.com"');
+              expect(line).toContain('"scope":"acme/app"');
+              expect(line).toContain('"key":"42"');
+            }
+            const everything = lines.join("\n");
+            expect(everything).not.toContain(FAKE_PATH);
+            expect(everything).not.toContain(FAKE_TOKEN);
+            expect(everything).not.toContain("10.0.0.7");
+          }).pipe(Effect.scoped, Effect.provide(world.layer)),
+      ),
   );
 
   it.effect(

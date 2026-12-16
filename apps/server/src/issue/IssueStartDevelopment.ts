@@ -14,6 +14,7 @@ import {
   type ModelSelection,
   type OrchestrationV2CreationSource,
   type ProjectId,
+  type StartDevelopmentFailureReason,
   type StartDevelopmentRpcError,
   type StartDevelopmentStage,
   type ThreadIssueKey,
@@ -22,6 +23,7 @@ import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
@@ -70,8 +72,21 @@ const STARTED_THREAD_MODE = {
   interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
 } as const;
 
+const isInstanceDisabled = Schema.is(
+  ThreadManagement.ThreadManagementProviderInstanceDisabledError,
+);
+const isLaunchError = Schema.is(ThreadLaunchService.ThreadLaunchError);
+
 const causeTag = (cause: unknown): string =>
   typeof cause === "object" && cause !== null && "_tag" in cause ? String(cause._tag) : "unknown";
+
+// The one cause a person can act on. Only linking cannot raise it; launch and the first send can.
+const reasonOf = (cause: unknown): StartDevelopmentFailureReason =>
+  isInstanceDisabled(cause) ? "provider-disabled" : "failed";
+
+// A closed literal of the launch service; the rest of the cause stays in that service's trace span.
+const launchOperationOf = (cause: unknown): string =>
+  isLaunchError(cause) ? cause.operation : "none";
 
 const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
@@ -167,7 +182,8 @@ const make = Effect.gen(function* () {
         if (model._tag === "Refused") return yield* new IssueModelRequiredError(issueKey);
 
         const commandId = CommandId.make(`server:start-development:${yield* randomUuidV4}`);
-        // The detail stays in the log, beside the id the caller is given; the caller gets neither the cause nor its text.
+        // The log holds the cause's tag and the launch operation beside the id the caller is given; the
+        // cause itself stays in the failing service's trace span. The caller gets neither it nor its text.
         const stageFailed =
           (stage: StartDevelopmentStage) =>
           <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -177,6 +193,8 @@ const make = Effect.gen(function* () {
                   stage,
                   correlationId: commandId,
                   causeTag: causeTag(cause),
+                  operation: launchOperationOf(cause),
+                  reason: reasonOf(cause),
                   tracker: issueKey.tracker,
                   host: issueKey.host,
                   scope: issueKey.scope,
@@ -184,10 +202,30 @@ const make = Effect.gen(function* () {
                 }),
               ),
               Effect.mapError(
-                () =>
-                  new StartDevelopmentFailedError({ ...issueKey, stage, correlationId: commandId }),
+                (cause) =>
+                  new StartDevelopmentFailedError({
+                    ...issueKey,
+                    stage,
+                    reason: reasonOf(cause),
+                    correlationId: commandId,
+                  }),
               ),
             );
+        // Best effort: the failure the caller gets is the stage's, so a failed unlink is only logged.
+        const unlinkAfterFailure = (threadId: ThreadId) =>
+          threadIssues.unlink({ threadId, key: issueKey }).pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("issues.startDevelopment thread could not be unlinked", {
+                threadId,
+                correlationId: commandId,
+                causeTag: causeTag(cause),
+                tracker: issueKey.tracker,
+                host: issueKey.host,
+                scope: issueKey.scope,
+                key: issueKey.key,
+              }),
+            ),
+          );
         const launched = yield* threadLaunch
           .launch({
             commandId,
@@ -213,11 +251,7 @@ const make = Effect.gen(function* () {
             source: "manual",
           })
           .pipe(
-            Effect.onError(() =>
-              threadIssues
-                .unlink({ threadId: launched.threadId, key: issueKey })
-                .pipe(Effect.ignore),
-            ),
+            Effect.onError(() => unlinkAfterFailure(launched.threadId)),
             stageFailed("link"),
           );
 
@@ -236,11 +270,7 @@ const make = Effect.gen(function* () {
             creationSource: input.creationSource,
           })
           .pipe(
-            Effect.onError(() =>
-              threadIssues
-                .unlink({ threadId: launched.threadId, key: issueKey })
-                .pipe(Effect.ignore),
-            ),
+            Effect.onError(() => unlinkAfterFailure(launched.threadId)),
             stageFailed("send"),
           );
         return { threadId: launched.threadId, projectId: project.id, started: true };

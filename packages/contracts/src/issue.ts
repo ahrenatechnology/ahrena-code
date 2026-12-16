@@ -692,20 +692,28 @@ export class IssueUnmappedRepositoryError extends Schema.TaggedError<IssueUnmapp
 export const StartDevelopmentStage = Schema.Literals(["launch", "link", "send"]);
 export type StartDevelopmentStage = typeof StartDevelopmentStage.Type;
 
+/** The one cause a person can act on is named; every other cause is `failed`. */
+export const StartDevelopmentFailureReason = Schema.Literals(["provider-disabled", "failed"]);
+export type StartDevelopmentFailureReason = typeof StartDevelopmentFailureReason.Type;
+
 /**
- * Development could not be started and nothing is left linked. It carries the stage that failed
- * and a correlation identifier, which the server's log repeats beside the detail; nothing of the
- * provider's or environment's own error travels with it.
+ * Development could not be started; the thread's unlink is best effort, so a failed one can leave
+ * it linked. The server's log repeats `correlationId` beside the cause's tag and launch operation,
+ * and the failing service's trace span holds the cause. No provider error travels with this.
  */
 export class StartDevelopmentFailedError extends Schema.TaggedError<StartDevelopmentFailedError>()(
   "StartDevelopmentFailedError",
   {
     ...ThreadIssueKey.fields,
     stage: StartDevelopmentStage,
+    reason: StartDevelopmentFailureReason,
     correlationId: TrimmedNonEmptyString,
   },
 ) {
   override get message(): string {
+    if (this.reason === "provider-disabled") {
+      return "Development could not be started: the selected model's provider is disabled.";
+    }
     switch (this.stage) {
       case "launch":
         return "Development could not be started: the thread could not be created.";

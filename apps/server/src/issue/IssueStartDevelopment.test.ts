@@ -6,6 +6,7 @@ import {
   IssueTrackerKind,
   ModelSelection,
   ProjectId,
+  ProviderInstanceId,
   SourceControlProviderKind,
   ThreadId,
   type IssueDetail,
@@ -17,6 +18,7 @@ import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -93,8 +95,18 @@ interface WorldInput {
   readonly launchFails?: boolean;
   readonly linkFails?: boolean;
   readonly sendFails?: boolean;
+  /** The provider instance the thread would use is switched off for the project. */
+  readonly launchDisabled?: boolean;
+  readonly sendDisabled?: boolean;
+  readonly unlinkFails?: boolean;
   readonly trackerFails?: boolean;
 }
+
+const disabledInstance = (projectId: ProjectIdType) =>
+  new ThreadManagement.ThreadManagementProviderInstanceDisabledError({
+    projectId,
+    instanceId: ProviderInstanceId.make("codex-work-secret-instance"),
+  });
 
 function makeWorld(input: WorldInput = {}) {
   const sessions = [...(input.sessions ?? [])];
@@ -139,6 +151,7 @@ function makeWorld(input: WorldInput = {}) {
           launch: (launch) =>
             Effect.gen(function* () {
               yield* Effect.yieldNow;
+              if (input.launchDisabled === true) return yield* disabledInstance(launch.projectId);
               if (input.launchFails === true) {
                 return yield* new ThreadLaunchService.ThreadLaunchError({
                   operation: "dispatch-message",
@@ -173,8 +186,15 @@ function makeWorld(input: WorldInput = {}) {
               return { alreadyLinked: false };
             }),
           unlink: (unlink) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               unlinks.push(unlink.threadId);
+              if (input.unlinkFails === true) {
+                return yield* new OrchestratorModule.OrchestratorDispatchError({
+                  commandId: CommandId.make("unlink"),
+                  commandType: "thread.issue.unlink",
+                  cause: new Error("store exploded: token sk-secret-123"),
+                });
+              }
               linked.delete(unlink.threadId);
               return { wasLinked: true };
             }),
@@ -183,6 +203,7 @@ function makeWorld(input: WorldInput = {}) {
           sendToThread: (send) =>
             Effect.gen(function* () {
               yield* Effect.yieldNow;
+              if (input.sendDisabled === true) return yield* disabledInstance(send.projectId);
               if (input.sendFails === true) {
                 return yield* new OrchestratorModule.OrchestratorDispatchError({
                   commandId: send.commandId,
@@ -209,6 +230,20 @@ function makeWorld(input: WorldInput = {}) {
 type World = ReturnType<typeof makeWorld>;
 
 const provideWorld = (world: World) => Effect.provide(world.layer);
+
+/** The server's log lines for the run, each message and its fields as one JSON array. */
+const captureLog = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const lines: string[] = [];
+    const result = yield* effect.pipe(
+      Effect.provide(
+        Logger.layer([Logger.make((entry) => lines.push(JSON.stringify(entry.message)))], {
+          mergeWithExisting: false,
+        }),
+      ),
+    );
+    return { result, lines };
+  });
 
 describe("IssueStartDevelopment", () => {
   describe("a start", () => {
@@ -411,7 +446,7 @@ describe("IssueStartDevelopment", () => {
     );
 
     it.effect(
-      "#252/AC-6 carries the stage and a correlation id and nothing of the provider's error",
+      "#252/AC-6 carries the stage, a closed reason and a correlation id and nothing of the provider's error",
       () => {
         const world = makeWorld({ sendFails: true });
         return Effect.gen(function* () {
@@ -422,6 +457,7 @@ describe("IssueStartDevelopment", () => {
             "correlationId",
             "host",
             "key",
+            "reason",
             "scope",
             "stage",
             "tracker",
@@ -482,6 +518,111 @@ describe("IssueStartDevelopment", () => {
         }).pipe(provideWorld(world));
       },
     );
+
+    it.effect(
+      "#252/AC-6 names a disabled provider as the reason when the thread cannot be created, without its instance id",
+      () => {
+        const world = makeWorld({ launchDisabled: true });
+        return Effect.gen(function* () {
+          const failure = yield* start().pipe(Effect.flip);
+
+          expect(failure).toMatchObject({
+            _tag: "StartDevelopmentFailedError",
+            stage: "launch",
+            reason: "provider-disabled",
+          });
+          expect(failure.message).toBe(
+            "Development could not be started: the selected model's provider is disabled.",
+          );
+          expect(JSON.stringify(failure)).not.toContain("codex-work-secret-instance");
+          expect(failure.message).not.toContain("codex-work-secret-instance");
+          expect(world.linked.size).toBe(0);
+        }).pipe(provideWorld(world));
+      },
+    );
+
+    it.effect(
+      "#252/AC-6 names a disabled provider as the reason when the first message is refused, and unlinks",
+      () => {
+        const world = makeWorld({ sendDisabled: true });
+        return Effect.gen(function* () {
+          const failure = yield* start().pipe(Effect.flip);
+
+          expect(failure).toMatchObject({
+            _tag: "StartDevelopmentFailedError",
+            stage: "send",
+            reason: "provider-disabled",
+          });
+          expect(world.unlinks).toEqual(["thread-1"]);
+          expect(world.linked.size).toBe(0);
+        }).pipe(provideWorld(world));
+      },
+    );
+
+    it.effect("#252/AC-6 gives the plain reason for every other failure of a stage", () =>
+      Effect.forEach(
+        [
+          { world: makeWorld({ launchFails: true }), stage: "launch" },
+          { world: makeWorld({ linkFails: true }), stage: "link" },
+          { world: makeWorld({ sendFails: true }), stage: "send" },
+        ] as const,
+        ({ world, stage }) =>
+          Effect.gen(function* () {
+            const failure = yield* start().pipe(Effect.flip);
+
+            expect(failure).toMatchObject({ stage, reason: "failed" });
+            expect(failure.message).not.toContain("provider is disabled");
+          }).pipe(provideWorld(world)),
+      ),
+    );
+
+    it.effect(
+      "#252/AC-6 logs the failing operation, the cause's tag and the correlation id, never the cause's text",
+      () => {
+        const world = makeWorld({ launchFails: true });
+        return Effect.gen(function* () {
+          const { result: failure, lines } = yield* captureLog(start().pipe(Effect.flip));
+
+          const line = lines.find((entry) => entry.includes("issues.startDevelopment failed"));
+          expect(line).toBeDefined();
+          expect(line).toContain("ThreadLaunchError");
+          expect(line).toContain("dispatch-message");
+          expect(line).toContain('"stage":"launch"');
+          expect(line).toContain(String(Reflect.get(failure, "correlationId")));
+          expect(lines.join("\n")).not.toContain("sk-secret-123");
+          expect(lines.join("\n")).not.toContain("exploded");
+        }).pipe(provideWorld(world));
+      },
+    );
+
+    it.effect(
+      "#252/AC-6 warns, with the thread, the issue and the correlation id, when the unlink after a failed send fails too",
+      () => {
+        const world = makeWorld({ sendFails: true, unlinkFails: true });
+        return Effect.gen(function* () {
+          const { result: failure, lines } = yield* captureLog(start().pipe(Effect.flip));
+
+          expect(failure).toMatchObject({ _tag: "StartDevelopmentFailedError", stage: "send" });
+          const line = lines.find((entry) => entry.includes("could not be unlinked"));
+          expect(line).toBeDefined();
+          expect(line).toContain("thread-1");
+          expect(line).toContain("acme/web");
+          expect(line).toContain("42");
+          expect(line).toContain(String(Reflect.get(failure, "correlationId")));
+          expect(lines.join("\n")).not.toContain("sk-secret-123");
+        }).pipe(provideWorld(world));
+      },
+    );
+
+    it.effect("#252/AC-6 warns the same way when the unlink after a failed link fails too", () => {
+      const world = makeWorld({ linkFails: true, unlinkFails: true });
+      return Effect.gen(function* () {
+        const { result: failure, lines } = yield* captureLog(start().pipe(Effect.flip));
+
+        expect(failure).toMatchObject({ stage: "link" });
+        expect(lines.filter((entry) => entry.includes("could not be unlinked"))).toHaveLength(1);
+      }).pipe(provideWorld(world));
+    });
 
     it.effect("#255/AC-6 passes a tracker failure through and launches nothing", () => {
       const world = makeWorld({ trackerFails: true });

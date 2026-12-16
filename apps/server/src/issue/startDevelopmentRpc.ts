@@ -4,10 +4,11 @@ import {
   type IssueStartDevelopmentInput,
   type IssueStartDevelopmentResult,
   type StartDevelopmentRpcError,
+  type ThreadIssueKey,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import type { ServerRuntimeStartup } from "../serverRuntimeStartup.ts";
+import type { ServerRuntimeStartup, ServerRuntimeStartupError } from "../serverRuntimeStartup.ts";
 import type { AnalyticsService } from "../telemetry/AnalyticsService.ts";
 import { IssueStartDevelopment } from "./IssueStartDevelopment.ts";
 
@@ -53,20 +54,25 @@ const toWire = (error: StartDevelopmentRpcError): StartDevelopmentRpcError => {
   }
 };
 
-const logRefusal = (error: StartDevelopmentRpcError) =>
-  error._tag === "IssueOperationError"
-    ? Effect.logWarning("issues.startDevelopment refused", {
-        causeTag: error._tag,
-        operation: error.operation,
-        reason: error.reason ?? "none",
-      })
-    : error._tag === "IssueUnavailableError"
+// Names the issue and what refused, never the tracker's detail.
+// A startup refusal logs itself below, with its mode.
+const logRefusal =
+  (issue: ThreadIssueKey) => (error: StartDevelopmentRpcError | ServerRuntimeStartupError) =>
+    error._tag === "IssueOperationError"
       ? Effect.logWarning("issues.startDevelopment refused", {
           causeTag: error._tag,
-          reason: error.reason,
-          tracker: error.tracker ?? "none",
+          operation: error.operation,
+          reason: error.reason ?? "none",
+          ...issue,
         })
-      : Effect.void;
+      : error._tag === "IssueUnavailableError"
+        ? Effect.logWarning("issues.startDevelopment refused", {
+            causeTag: error._tag,
+            reason: error.reason,
+            unavailableTracker: error.tracker ?? "none",
+            ...issue,
+          })
+        : Effect.void;
 
 export const makeStartDevelopmentHandler = Effect.fn("makeStartDevelopmentHandler")(function* (
   deps: StartDevelopmentRpcDeps,
@@ -76,6 +82,12 @@ export const makeStartDevelopmentHandler = Effect.fn("makeStartDevelopmentHandle
     input: IssueStartDevelopmentInput,
   ): Effect.Effect<IssueStartDevelopmentResult, StartDevelopmentRpcError> => {
     const { modelSelection, creationSource, ...issueKey } = input;
+    const issue = {
+      tracker: issueKey.tracker,
+      host: issueKey.host,
+      scope: issueKey.scope,
+      key: issueKey.key,
+    };
     return deps.startup
       .enqueueCommand(
         issueStartDevelopment.startDevelopment({
@@ -98,11 +110,13 @@ export const makeStartDevelopmentHandler = Effect.fn("makeStartDevelopmentHandle
                 )
             : Effect.void,
         ),
+        Effect.tapError(logRefusal(issue)),
         Effect.catchTags({
           ServerRuntimeStartupError: (error) =>
             Effect.logWarning("issues.startDevelopment refused", {
               causeTag: error._tag,
               mode: error.mode,
+              ...issue,
             }).pipe(
               Effect.andThen(
                 Effect.fail(
@@ -114,7 +128,6 @@ export const makeStartDevelopmentHandler = Effect.fn("makeStartDevelopmentHandle
               ),
             ),
         }),
-        Effect.tapError(logRefusal),
         Effect.mapError(toWire),
       );
   };
