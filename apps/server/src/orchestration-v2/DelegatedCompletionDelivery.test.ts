@@ -7,13 +7,17 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it, vi } from "@effect/vitest";
 import {
+  ATHENA_FRAMEWORK_AGENT,
   CheckpointId,
   CommandId,
+  DEFAULT_FRAMEWORK_AGENT,
   EventId,
   MessageId,
   type ModelSelection,
   NodeId,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2Run,
+  type OrchestrationV2Subagent,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -58,6 +62,11 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationService from "./ProviderContinuationService.ts";
+
+type AutoRequestResolve = Extract<
+  OrchestrationV2ServerCommand,
+  { readonly type: "auto.request.resolve" }
+>;
 
 const layerPlatformTest = Layer.merge(
   Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
@@ -4044,3 +4053,339 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
       }),
   );
 });
+
+it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
+  "Auto follow-ups to an existing specialist",
+  (it) => {
+    const seedAutoSpecialist = (name: string) =>
+      Effect.gen(function* () {
+        const projects = yield* ProjectService.ProjectService;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const sink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make(`thread:${name}`);
+        const projectId = ProjectId.make(`project:${name}`);
+        yield* projects.create({
+          commandId: CommandId.make(`command:${name}:project`),
+          projectId,
+          title: "Auto follow-up",
+          workspaceRoot: `/workspace/${projectId}`,
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`command:${name}:create`),
+          threadId,
+          projectId,
+          title: "Auto follow-up",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          agentSelection: DEFAULT_FRAMEWORK_AGENT,
+        });
+        const sendUserMessage = (step: string) =>
+          Effect.gen(function* () {
+            const messageId = MessageId.make(`message:${name}:${step}`);
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              createdBy: "user",
+              creationSource: "web",
+              commandId: CommandId.make(`command:${name}:${step}`),
+              threadId,
+              messageId,
+              text: `Request ${step}`,
+              attachments: [],
+              dispatchMode: { type: "start_immediately" },
+            });
+            return (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+              (run) => run.userMessageId === messageId,
+            )!;
+          });
+        const finishRun = (run: OrchestrationV2Run, text: string) =>
+          sink.write({
+            events: [
+              {
+                id: EventId.make(`event:${name}:${run.id}:result`),
+                type: "message.updated",
+                threadId: run.threadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: {
+                  id: MessageId.make(`message:${name}:${run.id}:result`),
+                  threadId: run.threadId,
+                  runId: run.id,
+                  nodeId: null,
+                  role: "assistant",
+                  text,
+                  attachments: [],
+                  streaming: false,
+                  createdBy: "agent",
+                  creationSource: "server",
+                  createdAt: now,
+                  updatedAt: now,
+                },
+              },
+              {
+                id: EventId.make(`event:${name}:${run.id}:finished`),
+                type: "run.updated",
+                threadId: run.threadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: { ...run, status: "completed", startedAt: now, completedAt: now },
+              },
+            ],
+          });
+        const route = (
+          run: OrchestrationV2Run,
+          step: string,
+          decision: Pick<AutoRequestResolve, "childThreadId" | "proposal">,
+        ) =>
+          orchestrator.dispatch({
+            type: "auto.request.resolve",
+            commandId: CommandId.make(`command:${name}:route:${step}`),
+            threadId,
+            runId: run.id,
+            attemptId: run.activeAttemptId!,
+            ...decision,
+          });
+
+        const first = yield* sendUserMessage("first");
+        yield* route(first, "first", {
+          childThreadId: null,
+          proposal: {
+            action: "delegate",
+            taskId: null,
+            agentSelection: ATHENA_FRAMEWORK_AGENT,
+            handoff: "Diagnose the failure.",
+          },
+        });
+        const task = (yield* orchestrator.getThreadProjection(threadId)).subagents[0]!;
+        const childThreadId = task.childThreadId!;
+        const childFirst = (yield* orchestrator.getThreadProjection(childThreadId)).runs[0]!;
+        return {
+          name,
+          orchestrator,
+          sink,
+          threadId,
+          task,
+          childThreadId,
+          childFirst,
+          first,
+          finishRun,
+          route,
+          sendUserMessage,
+        };
+      });
+
+    const continueWithSpecialist = (
+      fx: Effect.Success<ReturnType<typeof seedAutoSpecialist>>,
+      busyChild: boolean,
+    ) =>
+      Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        yield* fx.finishRun(fx.childFirst, "FIRST RESULT");
+        yield* fx.finishRun(fx.first, "The specialist answered.");
+        if (busyChild)
+          yield* fx.sink.write({
+            events: [
+              runEvent({
+                threadId: fx.childThreadId,
+                runId: RunId.make(`run:${fx.name}:child-busy`),
+                ordinal: 2,
+                status: "running",
+                now,
+              }),
+            ],
+          });
+        const second = yield* fx.sendUserMessage("second");
+        yield* fx.route(second, "second", {
+          childThreadId: fx.childThreadId,
+          proposal: {
+            action: "continue",
+            taskId: fx.task.id,
+            agentSelection: null,
+            handoff: "Include the API history.",
+          },
+        });
+        const parent = yield* fx.orchestrator.getThreadProjection(fx.threadId);
+        const child = yield* fx.orchestrator.getThreadProjection(fx.childThreadId);
+        const followupRun = child.runs.find(
+          (run) => run.userMessageId === MessageId.make(`auto-followup:${second.userMessageId}`),
+        )!;
+        return {
+          second,
+          followupRun,
+          followupTask: parent.subagents.find((task) => task.id !== fx.task.id),
+        };
+      });
+
+    const assertWokenByFollowup = (
+      fx: Effect.Success<ReturnType<typeof seedAutoSpecialist>>,
+      second: OrchestrationV2Run,
+      followupRun: OrchestrationV2Run,
+      followupTask: OrchestrationV2Subagent,
+    ) =>
+      Effect.gen(function* () {
+        const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+        const started = { ...followupRun, status: "running" as const };
+        yield* fx.finishRun(
+          (yield* fx.orchestrator.getThreadProjection(fx.threadId)).runs.find(
+            (run) => run.id === second.id,
+          )!,
+          "The specialist has the request.",
+        );
+        yield* fx.finishRun(started, "SECOND RESULT");
+        let wake = yield* requests.take;
+        while (wake.threadId !== fx.threadId || wake.delegatedCompletion?.parentRunId !== second.id)
+          wake = yield* requests.take;
+        const woken = (yield* fx.orchestrator.getThreadProjection(fx.threadId)).subagents.find(
+          (task) => task.id === followupTask.id,
+        )!;
+        assert.equal(woken.status, "completed");
+        assert.equal(woken.result, "SECOND RESULT");
+      });
+
+    it.effect.each([{ busyChild: false }, { busyChild: true }] as const)(
+      "binds an Auto follow-up to the parent run and wakes it when the specialist finishes (busy child: $busyChild) #250/AC-1 #250/AC-2",
+      ({ busyChild }) =>
+        Effect.gen(function* () {
+          const fx = yield* seedAutoSpecialist(`auto-followup-wake-${busyChild}`);
+          const { second, followupRun, followupTask } = yield* continueWithSpecialist(
+            fx,
+            busyChild,
+          );
+          assert.equal(followupRun.status, busyChild ? "queued" : "starting");
+          assert.isDefined(followupTask, "the follow-up has a task in the parent");
+          assert.equal(followupTask!.origin, "app_owned");
+          assert.equal(followupTask!.childThreadId, fx.childThreadId);
+          assert.equal(followupTask!.runId, second.id);
+          assert.equal(followupTask!.completionWake, "always");
+          assert.equal(followupTask!.completionDelivery?.state, "pending");
+          assert.equal(followupRun.delegatedTaskId, followupTask!.id);
+          yield* assertWokenByFollowup(fx, second, followupRun, followupTask!);
+        }),
+    );
+
+    it.effect.each([{ sender: "none" }, { sender: "unrelated thread" }] as const)(
+      "does not start a follow-up for a server-created message with $sender as sender #250/AC-3",
+      ({ sender }) =>
+        Effect.gen(function* () {
+          const fx = yield* seedAutoSpecialist(`auto-followup-server-${sender.replace(" ", "-")}`);
+          yield* fx.finishRun(fx.childFirst, "FIRST RESULT");
+          yield* fx.finishRun(fx.first, "The specialist answered.");
+          yield* fx.sendUserMessage("second");
+          const messageId = MessageId.make(`message:server-created:${sender.replace(" ", "-")}`);
+          yield* fx.orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "agent",
+            creationSource: "server",
+            commandId: CommandId.make(`command:${messageId}`),
+            threadId: fx.childThreadId,
+            ...(sender === "none" ? {} : { senderThreadId: ThreadId.make("thread:unrelated") }),
+            messageId,
+            text: "A server-created note.",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+          });
+          const child = yield* fx.orchestrator.getThreadProjection(fx.childThreadId);
+          const run = child.runs.find((row) => row.userMessageId === messageId)!;
+          assert.isDefined(run, "the message started a run in the child");
+          assert.isUndefined(run.delegatedTaskId);
+          const parent = yield* fx.orchestrator.getThreadProjection(fx.threadId);
+          assert.deepEqual(
+            parent.subagents.map((task) => task.id),
+            [fx.task.id],
+          );
+        }),
+    );
+
+    it.effect(
+      "does not start a follow-up for a server-created message from a parent that is not Auto #250/AC-3",
+      () =>
+        Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const sink = yield* EventSink.EventSinkV2;
+          const now = yield* DateTime.now;
+          const parentThreadId = ThreadId.make("thread:plain-parent");
+          yield* seedParentWithTerminalTask({
+            threadId: parentThreadId,
+            projectId: ProjectId.make("project:plain-parent"),
+            runId: RunId.make("run:plain-parent"),
+            rootNodeId: NodeId.make("node:plain-parent"),
+            taskId: NodeId.make("node:plain-parent-seed"),
+            deliveryState: "acknowledged",
+            parentRunStatus: "completed",
+            now,
+          });
+          const child = yield* seedRestartCancelledChild({
+            parentThreadId,
+            projectId: ProjectId.make("project:plain-parent"),
+            parentRunId: RunId.make("run:plain-parent"),
+            rootNodeId: NodeId.make("node:plain-parent"),
+            name: "plain-parent-child",
+            completionWake: "always",
+            continuationPending: false,
+            runStatus: "completed",
+            now,
+          });
+          yield* sink.write({
+            events: [
+              {
+                id: EventId.make("event:plain-parent-answer"),
+                type: "message.updated",
+                threadId: child.childThreadId,
+                runId: child.childRunId,
+                occurredAt: now,
+                payload: {
+                  id: MessageId.make("message:plain-parent-answer"),
+                  threadId: child.childThreadId,
+                  runId: child.childRunId,
+                  nodeId: null,
+                  role: "assistant",
+                  text: "PLAIN RESULT",
+                  attachments: [],
+                  streaming: false,
+                  createdBy: "agent",
+                  creationSource: "server",
+                  createdAt: now,
+                  updatedAt: now,
+                },
+              },
+            ],
+          });
+          yield* orchestrator.recoverDelegatedTasks;
+          const answered = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
+            (task) => task.childThreadId === child.childThreadId,
+          );
+          assert.isNotNull(answered?.result ?? null);
+          const messageId = MessageId.make("message:plain-parent-server");
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "agent",
+            creationSource: "server",
+            commandId: CommandId.make("command:plain-parent-server"),
+            threadId: child.childThreadId,
+            senderThreadId: parentThreadId,
+            messageId,
+            text: "A server-created note from the parent.",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+          });
+          const run = (yield* orchestrator.getThreadProjection(child.childThreadId)).runs.find(
+            (row) => row.userMessageId === messageId,
+          )!;
+          assert.isDefined(run, "the message started a run in the child");
+          assert.isUndefined(run.delegatedTaskId);
+          assert.lengthOf(
+            (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.filter(
+              (task) => task.childThreadId === child.childThreadId,
+            ),
+            1,
+          );
+        }),
+    );
+  },
+);
