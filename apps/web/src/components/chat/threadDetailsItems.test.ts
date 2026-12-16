@@ -10,21 +10,9 @@ import {
 } from "./threadDetailsItems";
 
 describe("thread details items", () => {
-  // TODO(#249): this row is expected to fail until the state layer shows Context by default.
-  it.fails.each([
-    { legacy: false, items: { usage: true, retired: false }, usage: true, context: true },
-  ])("resolves Usage and Context from overrides and the retired Labs flag: %o", (row) => {
-    const visibility = resolveThreadDetailsVisibility({
-      threadDetailsItems: row.items,
-      threadDetailsUsageEnabled: row.legacy,
-    });
-    expect(visibility.usage).toBe(row.usage);
-    expect(visibility.context).toBe(row.context);
-    expect(visibility.servers).toBe(true);
-  });
-
   it.each([
     { legacy: true, items: { usage: false }, usage: false, context: true },
+    { legacy: false, items: { usage: true, retired: false }, usage: true, context: true },
     { legacy: false, items: { context: false }, usage: false, context: false },
   ])("resolves Usage and Context from overrides and the retired Labs flag: %o", (row) => {
     const visibility = resolveThreadDetailsVisibility({
