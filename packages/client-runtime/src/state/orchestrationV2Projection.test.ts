@@ -4,6 +4,7 @@ import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2PlanArtifact,
+  type OrchestrationV2ProviderTurnTokenUsage,
   type OrchestrationV2Run,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadProjection,
@@ -818,21 +819,23 @@ describe("provider-turn.updated", () => {
   const breakdown = {
     coverage: "full",
     categories: [{ id: "system_prompt", kind: "used", tokens: 1_200 }],
-  };
-  const turnWith = (tokenUsage: unknown) =>
-    ({
-      id: "provider-turn-usage",
-      providerThreadId: "provider-thread-usage",
-      nodeId: "node-usage",
-      runAttemptId: null,
-      nativeTurnRef: null,
-      ordinal: 1,
-      status: "running",
-      startedAt: now,
-      completedAt: null,
-      ...(tokenUsage === undefined ? {} : { tokenUsage }),
-    }) as unknown;
-  const report = (projection: OrchestrationV2ThreadProjection | null, tokenUsage: unknown) =>
+  } as const;
+  const turnWith = (tokenUsage: OrchestrationV2ProviderTurnTokenUsage | undefined) => ({
+    id: "provider-turn-usage",
+    providerThreadId: "provider-thread-usage",
+    nodeId: "node-usage",
+    runAttemptId: null,
+    nativeTurnRef: null,
+    ordinal: 1,
+    status: "running",
+    startedAt: now,
+    completedAt: null,
+    ...(tokenUsage === undefined ? {} : { tokenUsage }),
+  });
+  const report = (
+    projection: OrchestrationV2ThreadProjection | null,
+    tokenUsage: OrchestrationV2ProviderTurnTokenUsage | undefined,
+  ) =>
     applyOrchestrationV2ProjectionEvent(projection, {
       id: "event-provider-turn",
       type: "provider-turn.updated",
@@ -846,19 +849,28 @@ describe("provider-turn.updated", () => {
     usedTokens: 90_000,
     contextBreakdown: breakdown,
     updatedAt: "2026-06-20T00:00:02.000Z",
-  };
+  } satisfies OrchestrationV2ProviderTurnTokenUsage;
 
   it("keeps the later usage and its breakdown against a report stamped earlier", () => {
     const projection = report(emptyProjection, summary);
-    const late = report(projection, { usedTokens: 40_000, updatedAt: "2026-06-20T00:00:01.000Z" });
+    const late = report(projection, {
+      usedTokens: 40_000,
+      updatedAt: "2026-06-20T00:00:01.000Z",
+    } satisfies OrchestrationV2ProviderTurnTokenUsage);
     expect(stored(late)).toEqual(summary);
   });
 
   it("replaces the stored usage whole with a report stamped at or after it", () => {
     const projection = report(emptyProjection, summary);
-    const same = { usedTokens: 91_000, updatedAt: summary.updatedAt };
+    const same = {
+      usedTokens: 91_000,
+      updatedAt: summary.updatedAt,
+    } satisfies OrchestrationV2ProviderTurnTokenUsage;
     expect(stored(report(projection, same))).toEqual(same);
-    const newer = { usedTokens: 92_000, updatedAt: "2026-06-20T00:00:03.000Z" };
+    const newer = {
+      usedTokens: 92_000,
+      updatedAt: "2026-06-20T00:00:03.000Z",
+    } satisfies OrchestrationV2ProviderTurnTokenUsage;
     expect(stored(report(projection, newer))).toEqual(newer);
   });
 
