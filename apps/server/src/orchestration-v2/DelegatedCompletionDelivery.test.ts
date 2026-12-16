@@ -4054,11 +4054,11 @@ it.layer(layerTest)("delegated tasks across a server restart", (it) => {
   );
 });
 
-// Auto routes a user's follow-up to the specialist that already did the work. (#250)
+// Auto routes a user's follow-up to the specialist that already did the work.
 it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
   "Auto follow-ups to an existing specialist",
   (it) => {
-    // An Auto thread whose first request was delegated and answered, with its second request starting. (#250)
+    // An Auto thread whose first request was delegated and answered, with its second request starting.
     const seedAutoSpecialist = (name: string) =>
       Effect.gen(function* () {
         const projects = yield* ProjectService.ProjectService;
@@ -4182,7 +4182,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         };
       });
 
-    // Routes the second request to the specialist that finished the first, as Auto's runtime does. (#250)
+    // Routes the second request to the specialist that finished the first, as Auto's runtime does.
     const continueWithSpecialist = (
       fx: Effect.Success<ReturnType<typeof seedAutoSpecialist>>,
       busyChild: boolean,
@@ -4225,7 +4225,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
         };
       });
 
-    // The Auto run ends its turn, then the specialist's follow-up run ends: the parent is owed a wake. (#250)
+    // The Auto run ends its turn, then the specialist's follow-up run ends: the parent is owed a wake.
     const assertWokenByFollowup = (
       fx: Effect.Success<ReturnType<typeof seedAutoSpecialist>>,
       second: OrchestrationV2Run,
@@ -4242,7 +4242,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           "The specialist has the request.",
         );
         yield* fx.finishRun(started, "SECOND RESULT");
-        // The first delegation's wake belongs to the earlier Auto run, so it is skipped. (#250)
+        // The first delegation's wake belongs to the earlier Auto run, so it is skipped.
         let wake = yield* requests.take;
         while (wake.threadId !== fx.threadId || wake.delegatedCompletion?.parentRunId !== second.id)
           wake = yield* requests.take;
@@ -4336,7 +4336,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
             runStatus: "completed",
             now,
           });
-          // The child has answered, so only the parent's kind keeps the message from binding. (#250)
+          // The child has answered, so only the parent's kind keeps the message from binding.
           yield* sink.write({
             events: [
               {
