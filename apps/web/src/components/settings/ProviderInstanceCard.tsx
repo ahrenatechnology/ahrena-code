@@ -776,6 +776,10 @@ interface ProviderInstanceCardProps {
   readonly isUpdating?: boolean | undefined;
   readonly onAcceptUrlAuth?: ((action: AcpRegistryUrlAuthAction) => void) | undefined;
   readonly environmentId?: EnvironmentId | undefined;
+  /** The environment's own label, named by a badge in the editor header. */
+  readonly environmentLabel?: string | undefined;
+  /** Opens the provider's effective settings, given the button that was pressed so focus can return to it. */
+  readonly onViewSettings?: ((opener: HTMLElement) => void) | undefined;
   readonly secretSources?: ReadonlyArray<SecretSource>;
   readonly projectOverride?: ProjectOverrideControl | undefined;
   readonly acpProjects?:
@@ -847,6 +851,8 @@ export function ProviderInstanceCard({
   isUpdating = false,
   onAcceptUrlAuth,
   environmentId,
+  environmentLabel,
+  onViewSettings,
   acpProjects = EMPTY_ACP_PROJECTS,
   secretSources = NO_SECRET_SOURCES,
   projectOverride,
@@ -1263,6 +1269,20 @@ export function ProviderInstanceCard({
                 </span>
               </ProviderStatusDiagnostic>
             </span>
+            {onViewSettings ? (
+              <span className="mt-1 flex">
+                <Button
+                  type="button"
+                  size="compact"
+                  variant="ghost-muted"
+                  className="pointer-events-auto relative -ms-2"
+                  aria-label={gt`View settings of ${{ provider: displayName }}`}
+                  onClick={(event) => onViewSettings(event.currentTarget)}
+                >
+                  <T>View settings</T>
+                </Button>
+              </span>
+            ) : null}
           </span>
         </div>
         <span className="pointer-events-none relative flex h-5 shrink-0 items-center gap-1 *:pointer-events-auto">
@@ -1305,8 +1325,24 @@ export function ProviderInstanceCard({
           {driverOption.badgeLabel}
         </Badge>
       ) : null}
+      {environmentLabel ? (
+        <Badge variant="outline" size="sm" className="shrink-0">
+          {environmentLabel}
+        </Badge>
+      ) : null}
       {versionCodeNode}
       {versionAdvisoryNode}
+      {onViewSettings ? (
+        <Button
+          type="button"
+          size="compact"
+          variant="outline"
+          aria-label={gt`View settings of ${{ provider: displayName }}`}
+          onClick={(event) => onViewSettings(event.currentTarget)}
+        >
+          <T>View settings</T>
+        </Button>
+      ) : null}
       <span
         inert={readOnly}
         aria-disabled={readOnly || undefined}

@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { ForwardCompatibleArray, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { ProviderDriverKind } from "./providerInstance.ts";
+import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 /** Where a row's value comes from; which source wins is in docs/user/provider-settings.md. */
 export const ProviderSettingSource = Schema.Literals([
@@ -72,3 +72,18 @@ export const ProviderEffectiveSettings = Schema.Struct({
   limitedPermissions: Schema.Boolean,
 });
 export type ProviderEffectiveSettings = typeof ProviderEffectiveSettings.Type;
+
+export const ProviderEffectiveSettingsInput = Schema.Struct({
+  instanceId: ProviderInstanceId,
+});
+export type ProviderEffectiveSettingsInput = typeof ProviderEffectiveSettingsInput.Type;
+
+/** The id names no provider instance on this environment, stored or default. */
+export class ProviderSettingsInstanceNotFoundError extends Schema.TaggedError<ProviderSettingsInstanceNotFoundError>()(
+  "ProviderSettingsInstanceNotFoundError",
+  { instanceId: ProviderInstanceId },
+) {
+  override get message(): string {
+    return `Provider instance '${this.instanceId}' does not exist.`;
+  }
+}

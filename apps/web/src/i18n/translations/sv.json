@@ -18223,6 +18223,95 @@
   ],
   "a11d2816a2b3106c": "Läser in inloggningsterminalen…",
   "b2f7638eb3def111": "Om den sista localhost-sidan inte laddas klistrar du in dess fullständiga URL här.",
+  "81bad0f1c6f08dcb": "Automatic compaction after",
+  "7366f3d6b2488efc": "Permission mode",
+  "dddf34a25b97cde6": "Sandbox mode",
+  "14a782fa0ac9d05b": "Compact idle conversations",
+  "6dd647ab5f06aad0": "Startargument",
+  "73526a45684eebd7": "Automatic compaction limit",
+  "9a497d5741e07581": "Approval policy",
+  "dfa65f5c2fd8844f": "Automatic compaction",
+  "4f6393a44b2b157b": ["File · ", ["path"]],
+  "0fcde3459331c861": "Host environment variable",
+  "c463ce1eee1b6ea5": "App setting",
+  "621042a3ff7f4c2e": "Unknown source",
+  "7e9101562327bf52": [["amount"], " tokens"],
+  "3390a0ecd4e023da": "set, value hidden",
+  "592bc934f6413c50": "not exposed by the provider",
+  "b068244c5ecbb6e5": "provider default",
+  "33f26ea7b031bbfb": "none",
+  "709c52f644d0a54d": "off",
+  "c2c5f08db72d615a": "read-only",
+  "9ef9175fb71f1c97": "outdated",
+  "69f9ecb7fed4eb3b": "not read",
+  "24359291f61b8de1": ["key: ", ["key"]],
+  "9610c16a4a3f19e3": "Kiro reports only the usage percentage, not the size.",
+  "e20006d01655efe4": "Use a number between 100,000 and 1,000,000.",
+  "194afb4c67ecdc30": "Between 100,000 and 1,000,000. Empty uses Claude's default.",
+  "e2648fd3c04041b9": ["Saving on ", ["environment"], "..."],
+  "27cd798e23ec32e3": [
+    "Could not save on ",
+    ["environment"],
+    ". The previous value is still in effect."
+  ],
+  "3afd809797f0ccae": [
+    "Could not save on ",
+    ["environment"],
+    ". The previous value (",
+    ["previous"],
+    ") is still in effect."
+  ],
+  "200041d44ec307c8": "Restore default",
+  "4e10c3529d9e6b8a": "tokens",
+  "8a7b6e61ea39c108": "Set",
+  "d21e7e09cc3089b6": "Edit",
+  "c41e4d80c6950259": ["Saved. Applies to new conversations on ", ["environment"], "."],
+  "b8133d911ee7a7e4": "no connection",
+  "adf725d79a7c29eb": ["Reading the configuration of ", ["environment"], "..."],
+  "f1d41790a31f3087": ["Last read at ", ["time"]],
+  "17c4225df185abbc": ["Read at ", ["time"]],
+  "09c5f5c8b9943245": [
+    [
+      "reason",
+      "select",
+      {
+        "failed": "The connection failed.",
+        "other": "",
+        "refused": "The connection was refused.",
+        "timeout": "Timed out while connecting."
+      }
+    ]
+  ],
+  "136bd60e3a6cb00e": ["Could not connect to ", ["environment"], "."],
+  "db6ccb7f745dedc3": "The configuration is read on the environment, so no value is shown.",
+  "38f796092bf8ccab": "Stäng",
+  "3d47d465b2ca37d7": [
+    "Could not read ",
+    ["path"],
+    " on ",
+    ["environment"],
+    ": ",
+    [
+      "reason",
+      "select",
+      {
+        "invalidContent": "invalid content",
+        "other": "",
+        "permissionDenied": "permission denied",
+        "unavailable": "unavailable"
+      }
+    ],
+    "."
+  ],
+  "8ac533288c0ab8e7": [
+    "Limited permissions: this session can see the settings of ",
+    ["environment"],
+    ", but not change them."
+  ],
+  "130e610aad945fa2": "Nothing is configured on this environment. The values below are the provider's defaults.",
+  "99725b7ea2750f91": "No connection: values from the last read, editing disabled.",
+  "bc1074c3f2627189": "An app setting takes precedence over an environment variable and a file.",
+  "421076f3fe6b330c": ["Settings of ", ["provider"]],
   "c47139011d99f0e2": "Uppdaterar",
   "3cc17a9a8be985ae": ["Installera ", ["version"]],
   "a4678daede86a9b0": "Installera om",
@@ -18256,6 +18345,7 @@
   "99bf362c59c64097": [["status"], ", visa detaljer"],
   "2e8d6bb7d3ab294e": ["Välj ", ["provider"]],
   "18e3d04a9ccf0009": ["Uppdaterar · ", ["progress"]],
+  "b563d089c28025e0": ["View settings of ", ["provider"]],
   "c8dd07c646952679": ["Återställ aktivering av ", ["provider"], " till standard"],
   "0cd107bb75be1dc8": "Återställ till enhetens inställning",
   "46d65943e4f39c17": ["Aktivera ", ["provider"]],
@@ -18279,6 +18369,7 @@
     }
   ],
   "04f54f84318fea01": "eller uppdatera manuellt med",
+  "745676f85ca3a6d3": "View settings",
   "8e728d2eab98cf3d": "Fortsätt autentiseringen",
   "a6f85db69fe94dc7": [
     "Den här instansen använder",
@@ -18339,7 +18430,6 @@
   "f3208165e06efd92": "Flytta ned",
   "b6ad307ba765d6f4": "Redigera namn och alternativ",
   "082c6baa31baf1c7": "Ta bort anpassad modell",
-  "6dd647ab5f06aad0": "Startargument",
   "1133859d617c8eea": "Sökväg för CLAUDE_CONFIG_DIR",
   "edc61db5a86061b3": "Komprimera automatiskt efter",
   "7fd508716da071e1": "Komprimera inaktiva trådar",
@@ -22224,7 +22314,6 @@
   "acf04563f65f2f57": ["Ljusstyrka ", ["value"], " %"],
   "9c015d3d034316cb": "Använd piltangenterna för att justera det fokuserade värdet. Håll ned Shift för större steg. Använd Home och End för minsta och högsta värde. Tryck Tab för att växla mellan mättnad och ljusstyrka.",
   "d1e37949be64f38d": "Stäng",
-  "38f796092bf8ccab": "Stäng",
   "01b207e2441ffb52": "Visa sidofältet",
   "5cf7212ba26f2046": "Ändra storlek på sidofältet",
   "8f4c3f16439debac": "Växla sidofält",
