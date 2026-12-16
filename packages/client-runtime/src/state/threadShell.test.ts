@@ -978,3 +978,113 @@ describe("runningSubagentCount", () => {
     registry.dispose();
   });
 });
+
+describe("a parent reflects its subagents", () => {
+  const settledParent = {
+    ...v2ThreadShell,
+    latestRunId: RunId.make("parent-run"),
+    status: "completed" as const,
+  };
+  const childOf = (
+    id: string,
+    creationSource: "mcp" | "provider",
+    overrides: Partial<OrchestrationV2ThreadShell> = {},
+  ): OrchestrationV2ThreadShell => ({
+    ...v2ThreadShell,
+    id: ThreadId.make(id),
+    creationSource,
+    latestRunId: RunId.make(`${id}-run`),
+    status: "running",
+    activityRunStatus: "running",
+    lineage: {
+      ...v2ThreadShell.lineage,
+      parentThreadId: v2ThreadShell.id,
+      relationshipToParent: "subagent",
+    },
+    ...overrides,
+  });
+  const approval = {
+    id: RuntimeRequestId.make("cat-file"),
+    kind: "command" as const,
+    createdAt: v2Now,
+  };
+
+  function parentAfter(threadsInSnapshot: ReadonlyArray<OrchestrationV2ThreadShell>) {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const parent = threads.threadShellAtom({ environmentId, threadId: v2ThreadShell.id });
+    const dispose = registry.mount(parent);
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: threadsInSnapshot });
+    const shell = registry.get(parent)!;
+    dispose();
+    registry.dispose();
+    return { shell, working: isThreadWorking(shell), status: resolveThreadListStatus(shell) };
+  }
+
+  it("reads as working while a delegated child runs, whatever its turn item says", () => {
+    const { working, status } = parentAfter([settledParent, childOf("delegated", "mcp")]);
+    expect(working).toBe(true);
+    expect(status).toBe("working");
+  });
+
+  it("reads as working while a native child runs and the server counts it", () => {
+    const { working, status } = parentAfter([
+      { ...settledParent, runningSubagentCount: 1 },
+      childOf("native", "provider", { status: "completed", activityRunStatus: null }),
+    ]);
+    expect(working).toBe(true);
+    expect(status).toBe("working");
+  });
+
+  it("reads as working through a child that waits on its own helper", () => {
+    const { working } = parentAfter([
+      settledParent,
+      childOf("review", "mcp", { blockedOnThreadWait: true }),
+      childOf("review-helper", "mcp", {
+        lineage: {
+          ...v2ThreadShell.lineage,
+          parentThreadId: ThreadId.make("review"),
+          relationshipToParent: "subagent",
+        },
+      }),
+    ]);
+    expect(working).toBe(true);
+  });
+
+  it("needs attention while a delegated child waits for approval", () => {
+    const { working, status } = parentAfter([
+      settledParent,
+      childOf("delegated", "mcp", { pendingRuntimeRequest: approval }),
+    ]);
+    expect(working).toBe(false);
+    expect(status).toBe("approval");
+  });
+
+  it("needs attention while a native child waits for approval on the parent", () => {
+    const { working, status } = parentAfter([
+      {
+        ...settledParent,
+        runningSubagentCount: 1,
+        pendingRuntimeRequest: approval,
+      },
+      childOf("native", "provider"),
+    ]);
+    expect(working).toBe(false);
+    expect(status).toBe("approval");
+  });
+
+  it("returns to its own status when no child is active", () => {
+    const finished = childOf("delegated", "mcp", { status: "completed", activityRunStatus: null });
+    const { working, status } = parentAfter([settledParent, finished]);
+    expect(working).toBe(false);
+    expect(status).toBe("ready");
+  });
+
+  it("keeps its own failure ahead of a running child", () => {
+    const { working, status } = parentAfter([
+      { ...settledParent, status: "failed" as const },
+      childOf("delegated", "mcp"),
+    ]);
+    expect(working).toBe(false);
+    expect(status).toBe("failed");
+  });
+});
