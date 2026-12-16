@@ -1,5 +1,4 @@
 import type {
-  EnvironmentId,
   ProviderEffectiveSettings,
   ProviderInstanceId,
   ProviderSettingRowId,
@@ -18,7 +17,6 @@ export type ReadOutcome =
   | { readonly _tag: "Unreachable"; readonly reason: UnreachableReason };
 
 export interface SheetTarget {
-  readonly environmentId: EnvironmentId;
   readonly instanceId: ProviderInstanceId;
   readonly driver: string;
   readonly providerLabel: string;
@@ -157,14 +155,31 @@ export function sheetReducer(state: SheetState, action: SheetAction): SheetState
   }
 }
 
-/** The sheet belongs to the environment tab it was opened from; on any other tab it is gone. */
-export function sheetTargetFor(
-  state: SheetState,
-  environmentId: EnvironmentId,
-): SheetTarget | null {
-  return state.target !== null && state.target.environmentId === environmentId
-    ? state.target
-    : null;
+/**
+ * Tokens that tell an answer whether what it was asked for is still current. A save is tied to the
+ * session (an open or a close), so a refresh while it is in flight cannot leave the row saving; a
+ * read is tied to the latest read, so an older answer never overwrites a newer one.
+ */
+export function createSheetEpochs() {
+  let session = 0;
+  let read = 0;
+  return {
+    /** An open or a close: every read and save in flight is dropped. */
+    newSession: () => {
+      session += 1;
+      read += 1;
+      return session;
+    },
+    /** A read, started by a refresh or after a save; the session and any save in flight stay. */
+    newRead: () => {
+      read += 1;
+      return read;
+    },
+    session: () => session,
+    read: () => read,
+    isSession: (token: number) => token === session,
+    isRead: (token: number) => token === read,
+  };
 }
 
 /** The values the app itself stores on the instance; the one source the editor and the sheet both read. */

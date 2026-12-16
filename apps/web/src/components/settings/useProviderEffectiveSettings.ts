@@ -1,15 +1,15 @@
-import type { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
-import { useReducer, useRef } from "react";
+import type { ProviderInstanceId } from "@t3tools/contracts";
+import { useReducer, useRef, useState } from "react";
 
 import {
   CLOSED_SHEET,
   buildSheetView,
+  createSheetEpochs,
   initialDraft,
   isAppRowId,
   readFailureReason,
   rowEditForView,
   sheetReducer,
-  sheetTargetFor,
   type AppRowId,
   type AppValues,
   type ReadOutcome,
@@ -27,7 +27,6 @@ export interface SaveRequest {
 
 /** The two functions the contract layer fills; the state only awaits them. */
 export interface ProviderEffectiveSettingsDeps {
-  readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly connected: boolean;
   /** The session holds both the settings-write and the providers-manage scopes. */
@@ -41,7 +40,7 @@ export interface ProviderEffectiveSettingsDeps {
 }
 
 export interface ProviderEffectiveSettingsController {
-  readonly open: (target: Omit<SheetTarget, "environmentId">, opener: HTMLElement | null) => void;
+  readonly open: (target: SheetTarget, opener: HTMLElement | null) => void;
   readonly sheet: ProviderEffectiveSettingsSheetProps | null;
 }
 
@@ -52,13 +51,13 @@ export function useProviderEffectiveSettings(
 ): ProviderEffectiveSettingsController {
   const [state, dispatch] = useReducer(sheetReducer, CLOSED_SHEET);
   const openerRef = useRef<HTMLElement | null>(null);
-  // Bumped on every open, close and read, so an answer for a sheet or read that is gone is dropped.
-  const epoch = useRef(0);
+  // An answer for a sheet or read that is gone is dropped.
+  const [epochs] = useState(createSheetEpochs);
   const now = deps.now ?? Date.now;
 
   const startRead = (instanceId: ProviderInstanceId, current: number) => {
     const finish = (outcome: ReadOutcome) => {
-      if (epoch.current === current) dispatch({ type: "readFinished", outcome, at: now() });
+      if (epochs.isRead(current)) dispatch({ type: "readFinished", outcome, at: now() });
     };
     void deps
       .read(instanceId)
@@ -69,13 +68,13 @@ export function useProviderEffectiveSettings(
 
   const open: ProviderEffectiveSettingsController["open"] = (target, opener) => {
     openerRef.current = opener;
-    epoch.current += 1;
-    dispatch({ type: "opened", target: { ...target, environmentId: deps.environmentId } });
-    if (deps.connected) startRead(target.instanceId, epoch.current);
+    const current = epochs.newSession();
+    dispatch({ type: "opened", target });
+    if (deps.connected) startRead(target.instanceId, current);
     else dispatch({ type: "readFinished", outcome: NOT_CONNECTED, at: now() });
   };
 
-  const target = sheetTargetFor(state, deps.environmentId);
+  const target = state.target;
   if (target === null) return { open, sheet: null };
 
   const app = deps.appValues(target.instanceId);
@@ -87,16 +86,15 @@ export function useProviderEffectiveSettings(
   };
 
   const settle = (stored: boolean, current: number) => {
-    if (epoch.current !== current) return;
+    if (!epochs.isSession(current)) return;
     dispatch({ type: stored ? "saveSucceeded" : "saveFailed" });
     if (stored) {
-      epoch.current += 1;
       dispatch({ type: "readStarted" });
-      startRead(target.instanceId, epoch.current);
+      startRead(target.instanceId, epochs.newRead());
     }
   };
   const send = (rowId: AppRowId, value: string) => {
-    const current = epoch.current;
+    const current = epochs.session();
     dispatch({ type: "saveStarted" });
     void deps.save({ instanceId: target.instanceId, driver: target.driver, rowId, value }).then(
       (stored) => settle(stored, current),
@@ -109,7 +107,7 @@ export function useProviderEffectiveSettings(
     open: state.open,
     onOpenChange: (next) => {
       if (next) return;
-      epoch.current += 1;
+      epochs.newSession();
       dispatch({ type: "closed" });
     },
     driver: target.driver,
@@ -121,9 +119,8 @@ export function useProviderEffectiveSettings(
     savedRowId: state.savedRowId,
     returnFocusTo: openerRef,
     onRefresh: () => {
-      epoch.current += 1;
       dispatch({ type: "readStarted" });
-      startRead(target.instanceId, epoch.current);
+      startRead(target.instanceId, epochs.newRead());
     },
     onEdit: (rowId) => {
       if (isAppRowId(rowId) && canSend) {

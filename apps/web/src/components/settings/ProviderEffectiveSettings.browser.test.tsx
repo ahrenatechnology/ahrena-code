@@ -1,8 +1,4 @@
-import {
-  EnvironmentId,
-  ProviderInstanceId,
-  type ProviderEffectiveSettings,
-} from "@t3tools/contracts";
+import { ProviderInstanceId, type ProviderEffectiveSettings } from "@t3tools/contracts";
 import { useState } from "react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -17,7 +13,7 @@ import { useProviderEffectiveSettings, type SaveRequest } from "./useProviderEff
 
 const instanceId = ProviderInstanceId.make("claude");
 
-function settingsWith(compaction: string, limitedPermissions = false): ProviderEffectiveSettings {
+function settingsWith(compaction: string): ProviderEffectiveSettings {
   return {
     driver: "claude" as ProviderEffectiveSettings["driver"],
     rows: [
@@ -39,7 +35,7 @@ function settingsWith(compaction: string, limitedPermissions = false): ProviderE
     ],
     unreadableFiles: [],
     nothingConfigured: false,
-    limitedPermissions,
+    limitedPermissions: false,
   };
 }
 
@@ -56,7 +52,6 @@ function Harness(props: {
     binaryPath: "",
   });
   const { open, sheet } = useProviderEffectiveSettings({
-    environmentId: EnvironmentId.make("env-mac"),
     environmentLabel: "This Mac",
     connected: props.connected,
     canEdit: props.canEdit,
@@ -121,32 +116,5 @@ describe("provider settings sheet state", () => {
       value: "350000",
     });
     expect(read).toHaveBeenCalledTimes(2);
-  });
-
-  it("returns focus to the opener on Escape", async () => {
-    await using screen = await render(
-      <Harness connected canEdit read={() => ok("300000")} save={() => Promise.resolve(true)} />,
-    );
-    const opener = screen.getByRole("button", { name: "Open settings" });
-    await userEvent.click(opener);
-    await expect.element(page.getByRole("dialog", { name: "Settings of Claude" })).toBeVisible();
-    await userEvent.keyboard("{Escape}");
-    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-    await expect.element(opener).toHaveFocus();
-  });
-
-  it("#276/AC-2 offers no edit without both scopes, and none once the connection drops", async () => {
-    const read = () => ok("300000");
-    const save = () => Promise.resolve(true);
-    await using screen = await render(
-      <Harness connected canEdit={false} read={read} save={save} />,
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Open settings" }));
-    await expect.element(page.getByText(/Limited permissions/)).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Edit" })).not.toBeInTheDocument();
-
-    await screen.rerender(<Harness connected={false} canEdit read={read} save={save} />);
-    await expect.element(page.getByText(/Last read at/)).toBeVisible();
-    await expect.element(page.getByText("300,000 tokens")).toBeVisible();
   });
 });

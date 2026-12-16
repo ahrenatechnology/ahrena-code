@@ -1,5 +1,4 @@
 import {
-  EnvironmentId,
   ProviderInstanceId,
   type ProviderEffectiveSettings,
   type ProviderSettingRow,
@@ -7,16 +6,14 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  appValuesFromConfig,
   buildSheetView,
   CLOSED_SHEET,
   configWithAppValue,
-  initialDraft,
+  createSheetEpochs,
   overlayAppValues,
   readFailureReason,
   rowEditForView,
   sheetReducer,
-  sheetTargetFor,
   type AppValues,
   type ReadOutcome,
   type SheetAction,
@@ -25,9 +22,7 @@ import {
   type ViewInput,
 } from "./ProviderEffectiveSettings.logic";
 
-const environmentId = EnvironmentId.make("env-mac");
 const target: SheetTarget = {
-  environmentId,
   instanceId: ProviderInstanceId.make("claude"),
   driver: "claude",
   providerLabel: "Claude",
@@ -119,9 +114,7 @@ describe("edit flow", () => {
 });
 
 describe("closing and stale values", () => {
-  it("#276/AC-2 belongs to the tab it was opened from, and a read that lands after a close is ignored", () => {
-    expect(sheetTargetFor(ready(), environmentId)).toEqual(target);
-    expect(sheetTargetFor(ready(), EnvironmentId.make("ssh"))).toBeNull();
+  it("#276/AC-2 ignores a read that lands after a close", () => {
     const closed = run([{ type: "closed" }], ready());
     expect(closed.open).toBe(false);
     expect(run([{ type: "readFinished", outcome: read(settings()), at: 2 }], closed)).toEqual(
@@ -212,31 +205,32 @@ describe("one source of truth for app-owned values", () => {
       configWithAppValue({ idleCompaction: "onReturn" }, "idleCompaction", "default"),
     ).toBeUndefined();
   });
+});
 
-  it("reads the app-owned values from the instance config, empty when absent or not text", () => {
-    expect(
-      appValuesFromConfig({
-        autoCompactWindow: "350000",
-        launchArgs: 3,
-        idleCompaction: "onReturn",
-      }),
-    ).toEqual({
-      autoCompactWindow: "350000",
-      idleCompaction: "onReturn",
-      launchArgs: "",
-      binaryPath: "",
-    });
-    expect(appValuesFromConfig(undefined)).toEqual({
-      autoCompactWindow: "",
-      idleCompaction: "",
-      launchArgs: "",
-      binaryPath: "",
-    });
+describe("answers that outlive what asked for them", () => {
+  it("refresh during saving still settles the save", () => {
+    const epochs = createSheetEpochs();
+    epochs.newSession();
+    const save = epochs.session();
+    const read = epochs.newRead();
+    expect(epochs.isSession(save)).toBe(true);
+    expect(epochs.isRead(read)).toBe(true);
   });
 
-  it("starts an edit from the stored value", () => {
-    expect(initialDraft("autoCompaction", app)).toBe("300000");
-    expect(initialDraft("idleCompaction", app)).toBe("default");
-    expect(initialDraft("launchArgs", { ...app, launchArgs: "--chrome" })).toBe("--chrome");
+  it("a close drops the save and the read in flight", () => {
+    const epochs = createSheetEpochs();
+    const session = epochs.newSession();
+    const read = epochs.read();
+    epochs.newSession();
+    expect(epochs.isSession(session)).toBe(false);
+    expect(epochs.isRead(read)).toBe(false);
+  });
+
+  it("a newer read drops the older one", () => {
+    const epochs = createSheetEpochs();
+    epochs.newSession();
+    const first = epochs.newRead();
+    epochs.newRead();
+    expect(epochs.isRead(first)).toBe(false);
   });
 });

@@ -95,7 +95,6 @@ export function ProviderEffectiveSettingsHost({
   };
 
   const { open, sheet } = useProviderEffectiveSettings({
-    environmentId,
     environmentLabel,
     connected,
     canEdit: canWrite && canManage,
