@@ -82,6 +82,12 @@ const AUTO_TOPICS = [
   "Add a Workflow entry to the sidebar",
   "Reduce the context size sent on every turn",
 ] as const;
+const CONTINUE_TOPICS = [
+  "Include the API history in the investigation",
+  "Draft a release note for the sidebar change",
+] as const;
+const CONTINUE_TOPICS_MESSAGE =
+  "Include the API history in the investigation, and draft a release note for the sidebar change.";
 const AUTO_TOPICS_MESSAGE =
   "Three things: the issue button, the Workflow entry and the context size.";
 const adapter = {
@@ -4439,6 +4445,7 @@ it.effect.each([
   "delegate",
   "consult",
   "continue",
+  "continue-topics",
   "parallel",
   "stopped",
   "late-attempt",
@@ -4582,7 +4589,7 @@ it.effect.each([
           return yield* TextGenerationOperations.decodeJsonReply(
             request,
             "AutoTest",
-            JSON.stringify(initial.proposal),
+            JSON.stringify({ topics: null, ...initial.proposal }),
           ).pipe(
             Effect.mapError(
               (cause) =>
@@ -4935,7 +4942,9 @@ it.effect.each([
           ? "Where did we stop?"
           : scenario === "parallel"
             ? "Design an independent onboarding flow"
-            : "Include the API history",
+            : scenario === "continue-topics"
+              ? CONTINUE_TOPICS_MESSAGE
+              : "Include the API history",
       attachments: [],
       createdBy: "user",
       creationSource: "web",
@@ -4976,22 +4985,24 @@ it.effect.each([
     }
     const blockedByPermission =
       scenario === "permission-declined" || scenario === "permission-pending";
+    const continuesTask = scenario === "continue" || scenario === "continue-topics";
     const decision = {
       ...initial,
       commandId: CommandId.make("runtime:second-route"),
       runId: run.id,
       attemptId: scenario === "late-attempt" ? first.activeAttemptId! : run.activeAttemptId!,
-      childThreadId: scenario === "continue" || blockedByPermission ? task.childThreadId : null,
+      childThreadId: continuesTask || blockedByPermission ? task.childThreadId : null,
       proposal: {
         action:
           scenario === "parallel"
             ? ("delegate" as const)
-            : scenario === "continue" || blockedByPermission
+            : continuesTask || blockedByPermission
               ? ("continue" as const)
               : ("consult" as const),
         taskId: scenario === "parallel" ? null : task.id,
         agentSelection: scenario === "parallel" ? ATHENA_FRAMEWORK_AGENT : null,
         handoff: "Preserve the existing request and permissions.",
+        ...(scenario === "continue-topics" ? { topics: CONTINUE_TOPICS } : {}),
       },
     };
     if (scenario === "stopped" || scenario === "late-attempt") {
@@ -5004,7 +5015,13 @@ it.effect.each([
     const saved = (yield* projections.getRun(threadId, run.id))!.autoSpecialistInteraction!;
     assert.equal(
       saved.runtimeDecision?.action,
-      blockedByPermission ? "blocked" : scenario === "parallel" ? "delegate" : scenario,
+      blockedByPermission
+        ? "blocked"
+        : scenario === "parallel"
+          ? "delegate"
+          : continuesTask
+            ? "continue"
+            : scenario,
     );
     if (scenario === "parallel") assert.notEqual(saved.taskId, task.id);
     else assert.equal(saved.taskId, task.id);
@@ -5039,8 +5056,23 @@ it.effect.each([
     const childAfter = yield* projections.getThreadRecords(task.childThreadId!, ["messages"]);
     assert.equal(
       childAfter.messages.length - childBefore.messages.length,
-      (scenario === "continue" ? 1 : 0) + (blockedByPermission ? 0 : 1),
+      (continuesTask ? 1 : 0) + (blockedByPermission ? 0 : 1),
     );
+    if (scenario === "continue-topics") {
+      const followupText = childAfter.messages.find((item) =>
+        item.id.startsWith("auto-followup:"),
+      )?.text;
+      assert.equal(followupText, CONTINUE_TOPICS[0], "#298/AC-2 the existing child gets its topic");
+      const context = saved.runtimeDecision?.context ?? "";
+      assert.include(context, CONTINUE_TOPICS[1]!, "#298/AC-2 the unrelated topic reaches Auto");
+      assert.notInclude(context, CONTINUE_TOPICS[0]!, "#298/AC-2 the first topic is not repeated");
+    }
+    if (scenario === "continue") {
+      const followupText = childAfter.messages.find((item) =>
+        item.id.startsWith("auto-followup:"),
+      )?.text;
+      assert.equal(followupText, "Include the API history", "#298/AC-3 the whole message");
+    }
     const latestInteraction = (yield* projections.getRun(threadId, run.id))!
       .autoSpecialistInteraction;
     assert.deepEqual(latestInteraction?.runtimeDecision, saved.runtimeDecision);

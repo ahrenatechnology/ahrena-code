@@ -16,6 +16,7 @@ import {
 } from "./index.ts";
 import {
   AutoCoordinationProposal,
+  AutoCoordinationRouterOutput,
   latestProviderTurnForAttempt,
   repositoryRewindCheckpoint,
   OrchestrationV2ProviderCapabilities,
@@ -724,5 +725,22 @@ describe("AutoCoordinationProposal topics", () => {
     const decoded = decode(base);
     expect("topics" in decoded).toBe(false);
     expect(decoded).toEqual(base);
+  });
+});
+
+describe("AutoCoordinationRouterOutput", () => {
+  const decode = Schema.decodeUnknownSync(AutoCoordinationRouterOutput);
+  const base = { action: "delegate", taskId: null, agentSelection: null, handoff: "Do the work." };
+
+  it("#298/AC-3 accepts a null topics field as no topics", () => {
+    expect(decode({ ...base, topics: null }).topics).toBeNull();
+  });
+
+  it("#298/AC-1 keeps the topics the router returned", () => {
+    expect(decode({ ...base, topics: ["A", "B"] }).topics).toEqual(["A", "B"]);
+  });
+
+  it("#298/AC-3 requires the topics key, so the strict schema lists it", () => {
+    expect(() => decode(base)).toThrow();
   });
 });

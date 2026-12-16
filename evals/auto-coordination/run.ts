@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
-  AutoCoordinationProposal,
+  AutoCoordinationRouterOutput,
   FRAMEWORK_AGENTS,
   NodeId,
   TextGenerationError,
@@ -36,7 +36,7 @@ if (!values.out || !Number.isInteger(samples) || samples < 1)
   throw new Error("Pass --out <directory> and positive --samples.");
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
-const decodeDecision = Schema.decodeUnknownEffect(AutoCoordinationProposal);
+const decodeDecision = Schema.decodeUnknownEffect(AutoCoordinationRouterOutput);
 const decodeRoute = Schema.decodeUnknownEffect(AutoRouteSchema);
 const decodeEnvelope = Schema.decodeEffect(
   Schema.fromJsonString(
@@ -111,7 +111,7 @@ const cases: ReadonlyArray<{
   agentName?: string;
   taskId?: string;
   handoffIncludes?: string;
-  handoffExcludes?: string;
+  handoffExcludes?: string | ReadonlyArray<string>;
   topicCount?: number;
 }> = [
   {
@@ -365,6 +365,15 @@ const cases: ReadonlyArray<{
     taskId: runningFilterTask.id,
   },
   {
+    id: "continue-refinement-plus-unrelated-topic",
+    text: "Also make the new filter chip green, and separately draft a release note for the sidebar change.",
+    tasks: [runningFilterTask],
+    action: "continue",
+    taskId: runningFilterTask.id,
+    topicCount: 2,
+    handoffExcludes: "release note",
+  },
+  {
     id: "delegate-repo-change",
     text: "Rename the `foo` option to `bar` across the server package, update every caller and the tests, and open a pull request.",
     tasks: [],
@@ -376,6 +385,7 @@ const cases: ReadonlyArray<{
     tasks: [],
     action: "delegate",
     topicCount: 3,
+    handoffExcludes: ["Workflow entry", "context size"],
   },
   {
     id: "delegate-architecture-athena",
@@ -452,7 +462,7 @@ const program = Effect.gen(function* () {
   const out = path.resolve(values.out!);
   yield* fs.makeDirectory(out, { recursive: true });
   const scratch = yield* fs.makeTempDirectoryScoped({ directory: out, prefix: "scratch-" });
-  const routerSchema = yield* encodeJson(toJsonSchemaObject(AutoCoordinationProposal));
+  const routerSchema = yield* encodeJson(toJsonSchemaObject(AutoCoordinationRouterOutput));
   const autoSchema = yield* encodeJson(toJsonSchemaObject(AutoRouteSchema));
   const systemPrompt = target === "auto" ? autoSystemPrompt() : undefined;
   const runs =

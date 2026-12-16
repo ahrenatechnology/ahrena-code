@@ -2,6 +2,7 @@ import { NodeId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   acceptedDelegationContext,
+  acceptedFollowupContext,
   autoCoordinationPrompt,
   autoRecoveryText,
   splitTopics,
@@ -100,6 +101,39 @@ describe("Auto routing prompts", () => {
     expect(prompt).toMatch(/topics/);
     expect(prompt).toMatch(/one task per independent deliverable and owner/i);
     expect(prompt).toContain("Never run two parallel tasks on the same files");
+  });
+
+  it("#298/AC-1 keeps the first child's handoff to the first topic and returns topics only for delegate or continue", () => {
+    const prompt = autoCoordinationPrompt({ text: "a and b", attachments: [] }, []);
+    expect(prompt).toContain(
+      "When you return topics, handoff carries only the first topic's objective, constraints and acceptance criteria; each remaining topic states its own in its entry,",
+    );
+    expect(prompt).toMatch(/topics only with action delegate or continue, otherwise null/i);
+    expect(prompt).toContain("handoff names no remaining topic, not even to exclude it");
+  });
+
+  it("#298/AC-2 names the remaining topics after a follow-up to the existing child", () => {
+    const context = acceptedFollowupContext("framework:athena", "child-1", [
+      "Draft a release note",
+    ]);
+    expect(context).toContain("framework:athena");
+    expect(context).toContain("child-1");
+    expect(context).toContain("Do not send the first topic again.");
+    expect(context).toContain("Draft a release note");
+    expect(context).toMatch(/none is lost/i);
+  });
+
+  it("#298/AC-3 keeps the follow-up context exactly as before when there are no remaining topics", () => {
+    expect(acceptedFollowupContext("framework:athena", "child-1")).toBe(
+      "The runtime accepted this request in existing specialist framework:athena, child child-1. Work remains pending. Do not send it again.",
+    );
+  });
+
+  it("#298/AC-4 points the start-inline criterion at the delegation triggers, in both places it is read", () => {
+    expect(AUTO_START_INLINE).toMatch(
+      /delegate when a delegation trigger in the routing criteria appears\.$/,
+    );
+    expect(AUTO_START_INLINE).not.toContain("a trigger below");
   });
 
   it("#298/AC-4 recovers by starting inline per the shared criteria, never forcing delegation", () => {

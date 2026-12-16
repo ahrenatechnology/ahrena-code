@@ -1,5 +1,6 @@
 import {
   acceptedDelegationContext,
+  acceptedFollowupContext,
   autoRecoveryText,
   splitTopics,
 } from "../ahrena/autoCoordination.ts";
@@ -18896,6 +18897,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
         const requested = projection.subagents.find((task) => task.id === command.proposal.taskId);
         const task = requested;
+        const topics = splitTopics(command.proposal.topics);
         let interaction: NonNullable<OrchestrationV2Run["autoSpecialistInteraction"]>;
         let action: "answer" | "consult" | "continue" | "delegate" | "blocked" =
           command.proposal.action;
@@ -18921,7 +18923,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               commandType: command.type,
               cause: "Auto delegation requires a canonical specialist proposal.",
             });
-          const topics = splitTopics(command.proposal.topics);
           yield* dispatchDelegatedTaskRequest(
             {
               type: "delegated_task.request",
@@ -19008,7 +19009,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               threadId: child.id,
               senderThreadId: command.threadId,
               messageId: MessageId.make(`auto-followup:${run.userMessageId}`),
-              text: message.text,
+              text: topics?.first || message.text,
               attachments: message.attachments,
               ...(message.context === undefined ? {} : { context: message.context }),
               createdBy: "agent" as const,
@@ -19018,7 +19019,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             yield* dispatchMessage(followup, events, effects);
             yield* recordSubagentFollowup(followup, events).pipe(mapDispatchError(command));
             interaction = { taskId: task.id, kind: "followup" };
-            context = `The runtime accepted this request in existing specialist ${child.agentSelection!.id}, child ${child.id}. Work remains pending. Do not send it again.`;
+            context = acceptedFollowupContext(
+              child.agentSelection!.id,
+              child.id,
+              topics?.remaining,
+            );
           } else {
             interaction = {
               taskId: task.id,

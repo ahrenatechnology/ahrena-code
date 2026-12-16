@@ -43,7 +43,7 @@ const AUTO_NOT_FOR: Readonly<Partial<Record<AgentName, string>>> = {
   talos: `${TRIVIAL_EDIT}.`,
 };
 
-export const AUTO_START_INLINE = `Auto is an agent in its own right. It delegates only when the work must be narrowed into one closed expertise and carried out inside that discipline: a repository change with its build and review loop, Terraform, security, a full product plan. Not needing a specialist is a reason to do the work here, not a reason to delegate. When in doubt, start the work in this chat and delegate when a trigger below appears.`;
+export const AUTO_START_INLINE = `Auto is an agent in its own right. It delegates only when the work must be narrowed into one closed expertise and carried out inside that discipline: a repository change with its build and review loop, Terraform, security, a full product plan. Not needing a specialist is a reason to do the work here, not a reason to delegate. When in doubt, start the work in this chat and delegate when a delegation trigger in the routing criteria appears.`;
 
 export const AUTO_ROUTING_CRITERIA = `## Routing criteria
 ${AUTO_START_INLINE}

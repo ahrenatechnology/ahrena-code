@@ -21,7 +21,12 @@ const agent = (name: string) => {
 };
 const decision = (
   action: "answer" | "consult" | "continue" | "delegate",
-  fields: { taskId?: string; agent?: string; handoff?: string; topics?: ReadonlyArray<string> } = {},
+  fields: {
+    taskId?: string;
+    agent?: string;
+    handoff?: string;
+    topics?: ReadonlyArray<string>;
+  } = {},
 ): AutoCoordinationProposal => ({
   action,
   taskId: fields.taskId === undefined ? null : NodeId.make(fields.taskId),
@@ -99,6 +104,48 @@ describe("casePassed, the router eval's grade", () => {
     expect(pick("the design is approved")).toBe(true);
     expect(pick("nothing relevant")).toBe(false);
     expect(pick("approved, split into tasks")).toBe(false);
+  });
+
+  it("rejects a handoff that holds any of several excluded texts", () => {
+    const test = {
+      action: "delegate",
+      handoffExcludes: ["Workflow entry", "context size"],
+      tasks: [],
+    };
+    const pick = (handoff: string) =>
+      casePassed(test, decision("delegate", { agent: "iris", handoff }), agent("iris"));
+    expect(pick("add the header button")).toBe(true);
+    expect(pick("add the header button and the Workflow entry")).toBe(false);
+    expect(pick("reduce the context size")).toBe(false);
+  });
+
+  it("accepts a router decision whose topics are null", () => {
+    const routed = { ...decision("delegate", { agent: "iris" }), topics: null };
+    expect(casePassed({ action: "delegate", tasks: [] }, routed, agent("iris"))).toBe(true);
+    expect(
+      casePassed({ action: "delegate", topicCount: 2, tasks: [] }, routed, agent("iris")),
+    ).toBe(false);
+  });
+
+  it("rejects a handoff that holds any of several excluded texts", () => {
+    const test = {
+      action: "delegate",
+      handoffExcludes: ["Workflow entry", "context size"],
+      tasks: [],
+    };
+    const pick = (handoff: string) =>
+      casePassed(test, decision("delegate", { agent: "iris", handoff }), agent("iris"));
+    expect(pick("add the header button")).toBe(true);
+    expect(pick("add the header button and the Workflow entry")).toBe(false);
+    expect(pick("reduce the context size")).toBe(false);
+  });
+
+  it("accepts a router decision whose topics are null", () => {
+    const routed = { ...decision("delegate", { agent: "iris" }), topics: null };
+    expect(casePassed({ action: "delegate", tasks: [] }, routed, agent("iris"))).toBe(true);
+    expect(
+      casePassed({ action: "delegate", topicCount: 2, tasks: [] }, routed, agent("iris")),
+    ).toBe(false);
   });
 
   it("requires the pinned number of topics and ignores topics when the case pins none", () => {

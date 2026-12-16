@@ -946,6 +946,18 @@ export const AutoCoordinationProposal = Schema.Struct({
 });
 export type AutoCoordinationProposal = typeof AutoCoordinationProposal.Type;
 
+/** The router's output schema: strict structured output lists every key as required, so `topics` is nullable instead of optional. */
+export const AutoCoordinationRouterOutput = Schema.Struct({
+  ...AutoCoordinationProposal.fields,
+  topics: Schema.NullOr(
+    Schema.Array(TrimmedNonEmptyString).annotate({
+      description:
+        "The independent deliverables of one message, one per owner, first topic first. Null unless the message holds two or more.",
+    }),
+  ),
+});
+export type AutoCoordinationRouterOutput = typeof AutoCoordinationRouterOutput.Type;
+
 const AutoRuntimeDecision = Schema.Struct({
   requestId: MessageId,
   action: Schema.Literals(["answer", "consult", "continue", "delegate", "blocked"]),
