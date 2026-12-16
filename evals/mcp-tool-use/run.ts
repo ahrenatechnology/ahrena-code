@@ -2735,7 +2735,7 @@ export const gradeSample = (
     ),
   );
   checks.push(...gradeSecret(expect.secret, run, pasted));
-  checks.push(...gradeStartDevelopment(expect.startDevelopment, attempted, shell));
+  checks.push(...gradeStartDevelopment(expect.startDevelopment, attempted, shell, run.cwd));
   return checks;
 };
 
