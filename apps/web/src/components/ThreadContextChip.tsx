@@ -21,7 +21,6 @@ export function ThreadContextChip(props: {
   projectId?: ProjectId | null;
   copyMarkdown?: string;
   unreadable?: boolean;
-  /** The thread the chip is written in, whose right panel opens the session; without it the chip links. */
   panelRef?: ScopedThreadRef | null;
 }) {
   const gt = useGT();

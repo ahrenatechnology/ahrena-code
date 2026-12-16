@@ -793,7 +793,6 @@ export function ThreadRelationshipsPanel(props: {
     });
   };
 
-  // A session row opens beside this thread or in its place, as the click asks.
   const openSideThreadRow = (threadId: ThreadId, intent: SideThreadOpenIntent) => {
     openSideThread({
       threadRef: scopeThreadRef(props.environmentId, threadId),
