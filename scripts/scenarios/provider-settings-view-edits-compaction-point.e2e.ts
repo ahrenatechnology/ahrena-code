@@ -11,7 +11,7 @@ import { rpcClient, runPromise, test, WEB } from "./t3.ts";
 test(
   "A provider's settings view names its environment and edits the compaction point",
   WEB,
-  async ({ t3, app, screen }) => {
+  async ({ t3, app, browser, screen }) => {
     await t3.project("demo");
     await runPromise(
       Effect.gen(function* () {
@@ -57,11 +57,13 @@ test(
     await expect(sheet.getByText("300.000 tokens", { exact: true })).toBeVisible();
     await expect(sheet.getByText("Ajuste do app").first()).toBeVisible();
 
-    // A provider-owned row is read-only: in this environment Claude's model falls
-    // back to the provider default, and no row of that kind offers an edit.
-    await expect(sheet.getByText("Modelo", { exact: true })).toBeVisible();
-    await expect(sheet.getByText("Padrão do provedor").first()).toBeVisible();
-    await expect(sheet.getByText("somente leitura").first()).toBeVisible();
+    // A provider-owned row is read-only: the Modelo row, scoped by its own label, says so
+    // and offers no edit. Its source text depends on the host's files, so it is not asserted.
+    const model = browser
+      .locator('[role="dialog"] [data-slot="settings-row"]')
+      .filter({ has: screen.getByText("Modelo", { exact: true }) });
+    await expect(model.getByText("somente leitura")).toBeVisible();
+    await expect(model.getByRole("button", "Editar")).toHaveCount(0);
 
     await sheet.getByRole("button", "Editar").first().tap();
     const input = sheet.getByRole("textbox", /Compactação automática/);
