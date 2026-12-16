@@ -200,7 +200,9 @@ export interface ReadSource {
 
 /** The open, refresh, close and save transitions, each dropping the answers it has outdated. */
 export interface SheetFlow {
-  readonly open: (target: SheetTarget, connected: boolean, source: ReadSource) => void;
+  readonly open: (target: SheetTarget, source: ReadSource) => void;
+  /** Opens the sheet on an environment that is not connected: no read is made. */
+  readonly openDisconnected: (target: SheetTarget, now: () => number) => void;
   readonly refresh: (instanceId: ProviderInstanceId, source: ReadSource) => void;
   readonly close: () => void;
   /** `perform` resolves `true` only when the app setting was stored. */
@@ -228,11 +230,15 @@ export function createSheetFlow(dispatch: (action: SheetAction) => void): SheetF
     startRead(instanceId, epochs.newRead(), source);
   };
   return {
-    open: (target, connected, source) => {
+    open: (target, source) => {
       epochs.newSession();
       dispatch({ type: "opened", target });
-      if (connected) startRead(target.instanceId, epochs.newRead(), source);
-      else dispatch({ type: "readFinished", outcome: NOT_CONNECTED, at: source.now() });
+      startRead(target.instanceId, epochs.newRead(), source);
+    },
+    openDisconnected: (target, now) => {
+      epochs.newSession();
+      dispatch({ type: "opened", target });
+      dispatch({ type: "readFinished", outcome: NOT_CONNECTED, at: now() });
     },
     refresh,
     close: () => {
@@ -241,13 +247,17 @@ export function createSheetFlow(dispatch: (action: SheetAction) => void): SheetF
     },
     save: (instanceId, perform, source) => {
       const current = epochs.session();
-      const settle = (stored: boolean) => {
+      const succeed = () => {
         if (!epochs.isSession(current)) return;
-        dispatch({ type: stored ? "saveSucceeded" : "saveFailed" });
-        if (stored) refresh(instanceId, source);
+        dispatch({ type: "saveSucceeded" });
+        refresh(instanceId, source);
+      };
+      const fail = () => {
+        if (!epochs.isSession(current)) return;
+        dispatch({ type: "saveFailed" });
       };
       dispatch({ type: "saveStarted" });
-      void perform().then(settle, () => settle(false));
+      void perform().then((stored) => (stored ? succeed() : fail()), fail);
     },
   };
 }

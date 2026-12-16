@@ -324,7 +324,7 @@ export function ProviderEffectiveSettingsSheet(
   const lost = view.status === "unreachable" || (view.status === "ready" && view.connectionLost);
   return (
     <Sheet open={props.open} onOpenChange={props.onOpenChange}>
-      <SheetPopup side="right" finalFocus={props.returnFocusTo}>
+      <SheetPopup side="right" layer="dialog" finalFocus={props.returnFocusTo}>
         <SheetHeader>
           <SheetTitle>{gt`Settings of ${{ provider: props.providerLabel }}`}</SheetTitle>
           <EnvironmentLine environmentLabel={props.environmentLabel} connectionLost={lost} />

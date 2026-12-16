@@ -229,22 +229,42 @@ describe("answers that outlive what asked for them", () => {
 
   it("a read started by an open lands after a refresh, a close and a reopen", async () => {
     const h = harness();
-    h.flow.open(target, true, h.source);
+    h.flow.open(target, h.source);
     h.flow.refresh(target.instanceId, h.source);
     h.flow.close();
-    h.flow.open(target, true, h.source);
+    h.flow.open(target, h.source);
     expect(h.pending).toHaveLength(3);
     h.pending[2]?.(read(settings()));
     await Promise.resolve();
-    expect(h.state().read.kind).toBe("ready");
+    expect(h.state().read).toMatchObject({ kind: "ready", stale: false });
     h.pending[0]?.({ _tag: "Unreachable", reason: "failed" });
     await Promise.resolve();
-    expect(h.state().read.kind).toBe("ready");
+    expect(h.state().read).toMatchObject({ kind: "ready", stale: false });
+  });
+
+  it("opens without a read when the environment is not connected", async () => {
+    const h = harness();
+    h.flow.openDisconnected(target, () => 7);
+    await Promise.resolve();
+    expect(h.pending).toHaveLength(0);
+    expect(h.state().read).toEqual({ kind: "unreachable", reason: "failed" });
+  });
+
+  it("a rejected save fails the save and leaves the edit open", async () => {
+    const h = harness();
+    h.flow.open(target, h.source);
+    h.pending[0]?.(read(settings()));
+    await Promise.resolve();
+    h.dispatch({ type: "editStarted", rowId: "autoCompaction", draft: "350000" });
+    h.flow.save(target.instanceId, () => Promise.reject(new Error("x")), h.source);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(h.state().edit?.phase).toBe("failed");
   });
 
   it("refresh during saving still settles the save", async () => {
     const h = harness();
-    h.flow.open(target, true, h.source);
+    h.flow.open(target, h.source);
     h.pending[0]?.(read(settings()));
     await Promise.resolve();
     h.dispatch({ type: "editStarted", rowId: "autoCompaction", draft: "350000" });

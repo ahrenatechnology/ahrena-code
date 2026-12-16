@@ -55,7 +55,8 @@ export function useProviderEffectiveSettings(
 
   const open: ProviderEffectiveSettingsController["open"] = (target, opener) => {
     openerRef.current = opener;
-    flow.open(target, deps.connected, source);
+    if (deps.connected) flow.open(target, source);
+    else flow.openDisconnected(target, source.now);
   };
 
   const target = state.target;

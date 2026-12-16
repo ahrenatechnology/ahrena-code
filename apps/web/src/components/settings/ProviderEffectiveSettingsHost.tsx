@@ -5,9 +5,14 @@ import {
 } from "@t3tools/contracts";
 import { createContext, use, type ReactElement, type ReactNode } from "react";
 
-import { useEnvironmentSettings } from "../../hooks/useSettings";
+import {
+  useEnvironmentSettings,
+  usePersistEnvironmentProviderInstanceMutation,
+} from "../../hooks/useSettings";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
+import { providerEffectiveSettingsRead } from "../../state/providerEffectiveSettings";
 import { useEnvironmentScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { appValuesFromConfig } from "./ProviderEffectiveSettings.logic";
 import { ProviderEffectiveSettingsSheet } from "./ProviderEffectiveSettingsSheet";
 import {
@@ -48,8 +53,10 @@ export function ProviderEffectiveSettingsHost({
   const settings = useEnvironmentSettings(environmentId);
   const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const read = providerEffectiveSettingsReader(environmentId);
-  const save = providerEffectiveSettingsWriter(environmentId);
+  const runRead = useAtomCommand(providerEffectiveSettingsRead, { reportFailure: false });
+  const persist = usePersistEnvironmentProviderInstanceMutation(environmentId);
+  const read = providerEffectiveSettingsReader(environmentId, runRead);
+  const save = providerEffectiveSettingsWriter({ settings, persist });
   const locale = useFormattingLocale();
 
   const { open, sheet } = useProviderEffectiveSettings({
