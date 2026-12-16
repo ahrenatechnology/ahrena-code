@@ -20,7 +20,7 @@ What changes against today:
 - It is a read-mostly reference the person opens, checks and closes. The list and the environment tabs stay visible behind it, so the environment context is never lost.
 - The right pane is already taken by the instance editor; replacing it would hide the form this view complements.
 - A modal dialog is centred and hides the list; a new route is heavier than a view that has no state of its own to link to.
-- `components/ui/sheet.tsx` exists (`side="right"`), so no new primitive. Width 28rem on desktop; full width on narrow screens. Escape or `[x]` closes it and focus returns to the `Ver configurações` button that opened it.
+- `components/ui/sheet.tsx` exists (`side="right"`), so no new primitive. Width is `ui/sheet.tsx`'s own for `side="right"`; no size override. Escape or `[x]` closes it and focus returns to the `Ver configurações` button that opened it.
 
 ## Legend
 
@@ -35,13 +35,13 @@ chave: nome    the identifier the value is read from (file key, env var or app s
 
 Source labels (second line of every row, always shown):
 
-| Label on screen               | Meaning                                                                   | Who can change it                          |
-| ----------------------------- | ------------------------------------------------------------------------- | ------------------------------------------ |
-| `Arquivo · <path>`            | The provider's own config file on that environment                        | Read-only                                  |
-| `Variável de ambiente (host)` | Set in the host's own environment                                         | Read-only, but an app setting overrides it |
-| `Ajuste do app`               | Stored by Ahrena Code in the provider instance config of that environment | Editable                                   |
-| `Padrão do provedor`          | Not set anywhere; the provider's built-in default                         | Read-only                                  |
-| `Fonte desconhecida`          | The provider does not expose it                                           | Read-only                                  |
+| Label on screen               | Meaning                                                                   | Who can change it                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `Arquivo · <path>`            | The provider's own config file on that environment                        | Read-only                                                                          |
+| `Variável de ambiente (host)` | Set in the host's own environment                                         | Read-only, but an app setting overrides it                                         |
+| `Ajuste do app`               | Stored by Ahrena Code in the provider instance config of that environment | Editable                                                                           |
+| `Padrão do provedor`          | Not set anywhere; the provider's built-in default                         | Read-only, unless the setting is app-owned; then `[ Definir ]` sets an app setting |
+| `Fonte desconhecida`          | The provider does not expose it                                           | Read-only                                                                          |
 
 ## Anatomy of the view
 
@@ -574,21 +574,28 @@ Also decided: `launchArgs` rows carry no value from the backend by design; the U
 
 The mockup (https://claude.ai/artifact/U4phsxGqYmzDidAy3ouJkj) is for structure and states only; it was not drawn in this app's design system. The implementation uses only components that exist in `apps/web/src/components/ui` and the current Settings > Providers patterns.
 
-| Wireframe element                                                  | Existing component or pattern                                                                  |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Side sheet, `side="right"`, close `[x]`, Escape, focus return      | `ui/sheet.tsx`                                                                                 |
-| `Ver configurações` button (list row, editor header)               | `ui/button.tsx` inside `ProviderInstanceCard` (`mode="list"` and `mode="editor"`)              |
-| Environment badge `[Este Mac]`                                     | `ui/badge.tsx`                                                                                 |
-| Loading rows (State 5)                                             | `ui/skeleton.tsx`                                                                              |
-| Unreachable, unreadable source, limited permissions, stale notices | `ui/alert.tsx`; the unreachable wording reuses `EnvironmentUnavailablePlaceholder`             |
-| Compaction point input with unit and range hint (State 8)          | `ui/number-field.tsx` or `ui/input.tsx`, as `ProviderSettingsForm` renders `autoCompactWindow` |
-| Idle compaction control                                            | `ui/select.tsx`, as `ProviderSettingsForm` renders `idleCompaction`                            |
-| Launch arguments, binary path inputs                               | `ui/input.tsx` in `ProviderSettingsForm`                                                       |
-| Full text of a truncated value                                     | `ui/tooltip.tsx`                                                                               |
-| Sensitive value (`definido, valor oculto`)                         | `RedactedSensitiveText`                                                                        |
-| `Detalhes` disclosure on the error                                 | `ui/collapsible.tsx`                                                                           |
-| Row separators                                                     | `ui/separator.tsx`                                                                             |
-| Save, edit, restore actions                                        | `ui/button.tsx`; the save mutation is the editor's own (`providerInstanceMutation` upsert)     |
+| Wireframe element                                                  | Existing component or pattern                                                                                                 |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| Side sheet, `side="right"`, close `[x]`, Escape, focus return      | `ui/sheet.tsx`                                                                                                                |
+| Sheet header: title, `Ambiente` line, `Lido às`                    | `SheetHeader`, `SheetTitle`, `SheetDescription` in `ui/sheet.tsx`                                                             |
+| `[ Atualizar ]` re-read                                            | `ui/button.tsx` in the sheet header                                                                                           |
+| Row group (the setting rows, in the issue's order)                 | `SettingsSection` (`components/settings/settingsLayout.tsx`)                                                                  |
+| Setting row: label, effective value, source line, muted `chave:`   | `SettingsRow` (same file): label in `title`, source and `chave:` lines in `description`                                       |
+| Row state: `somente leitura`, `desatualizado`, `não lido`          | `SettingsRow` `status`                                                                                                        |
+| Row action: `[ Editar ]`, `[ Definir ]`                            | `SettingsRow` `control`, holding a `ui/button.tsx`                                                                            |
+| Precedence footer                                                  | Muted text (`SheetDescription`) at the end of the `ui/sheet.tsx` content; the file has no footer component, and none is added |
+| `Ver configurações` button (list row, editor header)               | `ui/button.tsx` inside `ProviderInstanceCard` (`mode="list"` and `mode="editor"`)                                             |
+| Environment badge `[Este Mac]`                                     | `ui/badge.tsx`                                                                                                                |
+| Loading rows (State 5)                                             | `ui/skeleton.tsx`                                                                                                             |
+| Unreachable, unreadable source, limited permissions, stale notices | `ui/alert.tsx`; the unreachable wording reuses `EnvironmentUnavailablePlaceholder`                                            |
+| Compaction point input with unit and range hint (State 8)          | `ui/number-field.tsx` or `ui/input.tsx`, as `ProviderSettingsForm` renders `autoCompactWindow`                                |
+| Idle compaction control                                            | `ui/select.tsx`, as `ProviderSettingsForm` renders `idleCompaction`                                                           |
+| Launch arguments, binary path inputs                               | `ui/input.tsx` in `ProviderSettingsForm`                                                                                      |
+| Full text of a truncated value                                     | `ui/tooltip.tsx`                                                                                                              |
+| Sensitive value (`definido, valor oculto`)                         | `RedactedSensitiveText`                                                                                                       |
+| `Detalhes` disclosure on the error                                 | `ui/collapsible.tsx`                                                                                                          |
+| Row separators                                                     | `ui/separator.tsx`                                                                                                            |
+| Save, edit, restore actions                                        | `ui/button.tsx`; the save mutation is the editor's own (`providerInstanceMutation` upsert)                                    |
 
 ## Approval
 

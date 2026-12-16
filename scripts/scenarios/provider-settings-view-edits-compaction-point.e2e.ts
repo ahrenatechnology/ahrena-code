@@ -52,10 +52,16 @@ test(
     await expect(sheet.getByText("Ambiente", { exact: true })).toBeVisible();
     await expect(sheet.getByText(/Este Mac|Este dispositivo/)).toBeVisible();
 
-    // Every row shows its value and its source; the compaction point is the app's own setting.
+    // The compaction point is the app's own setting: its value and source show, and it is editable.
     await expect(sheet.getByText("Compactação automática após", { exact: true })).toBeVisible();
     await expect(sheet.getByText("300.000 tokens", { exact: true })).toBeVisible();
     await expect(sheet.getByText("Ajuste do app").first()).toBeVisible();
+
+    // A provider-owned row is read-only: in this environment Claude's model falls
+    // back to the provider default, and no row of that kind offers an edit.
+    await expect(sheet.getByText("Modelo", { exact: true })).toBeVisible();
+    await expect(sheet.getByText("Padrão do provedor").first()).toBeVisible();
+    await expect(sheet.getByText("somente leitura").first()).toBeVisible();
 
     await sheet.getByRole("button", "Editar").first().tap();
     const input = sheet.getByRole("textbox", /Compactação automática/);
