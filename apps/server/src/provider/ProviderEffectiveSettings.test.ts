@@ -1,0 +1,404 @@
+import { ProviderDriverKind } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  resolveProviderEffectiveSettings,
+  type ProviderEffectiveSettingsInput,
+} from "./ProviderEffectiveSettings.ts";
+
+const resolve = (
+  driver: string,
+  overrides: Partial<Omit<ProviderEffectiveSettingsInput, "driver">> = {},
+) =>
+  resolveProviderEffectiveSettings({
+    driver: ProviderDriverKind.make(driver),
+    appConfig: {},
+    hostEnv: {},
+    canEdit: true,
+    ...overrides,
+  });
+
+const claudeFile = (content: unknown) => ({
+  path: "~/.claude/settings.json",
+  state: { status: "read", content } as const,
+});
+const codexFile = (content: unknown) => ({
+  path: "~/.codex/config.toml",
+  state: { status: "read", content } as const,
+});
+
+const row = (result: ReturnType<typeof resolve>, id: string) =>
+  result.rows.find((candidate) => candidate.id === id);
+const ids = (result: ReturnType<typeof resolve>) => result.rows.map((candidate) => candidate.id);
+
+const PROVIDER_ROW_IDS = ["model", "reasoningEffort", "contextWindow", "autoCompaction"];
+
+describe("provider effective settings", () => {
+  describe("Claude", () => {
+    const file = claudeFile({
+      model: "opus",
+      effortLevel: "high",
+      permissions: { defaultMode: "acceptEdits" },
+    });
+
+    it("lists model, effort, window, compaction, permission mode, then the app's own rows", () => {
+      const result = resolve("claude", { file, appConfig: { autoCompactWindow: "300000" } });
+      expect(ids(result)).toEqual([
+        ...PROVIDER_ROW_IDS,
+        "permissionMode",
+        "idleCompaction",
+        "launchArgs",
+        "binaryPath",
+      ]);
+    });
+
+    it("reads model, effort and permission mode from the provider file, read-only", () => {
+      const result = resolve("claude", { file });
+      for (const [id, key, value] of [
+        ["model", "model", "opus"],
+        ["reasoningEffort", "effortLevel", "high"],
+        ["permissionMode", "permissions.defaultMode", "acceptEdits"],
+      ] as const) {
+        expect(row(result, id)).toEqual({
+          id,
+          key,
+          value,
+          source: "providerFile",
+          sourcePath: "~/.claude/settings.json",
+          editable: false,
+        });
+      }
+      expect(row(result, "contextWindow")).toEqual({
+        id: "contextWindow",
+        source: "providerDefault",
+        editable: false,
+      });
+    });
+
+    it("takes auto-compaction from the app setting over the host variable and the file", () => {
+      const result = resolve("claude", {
+        file: claudeFile({
+          autoCompactWindow: 200000,
+          env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "250000" },
+        }),
+        appConfig: { autoCompactWindow: "300000" },
+        hostEnv: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000" },
+      });
+      expect(row(result, "autoCompaction")).toEqual({
+        id: "autoCompaction",
+        key: "autoCompactWindow",
+        value: "300000",
+        source: "appSetting",
+        editable: true,
+      });
+    });
+
+    it("takes auto-compaction from the file env block, then the host variable, then the file key", () => {
+      const fileKey = { autoCompactWindow: 200000 };
+      const fromFileEnv = resolve("claude", {
+        file: claudeFile({ ...fileKey, env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "250000" } }),
+        hostEnv: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000" },
+      });
+      expect(row(fromFileEnv, "autoCompaction")).toMatchObject({
+        key: "env.CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+        value: "250000",
+        source: "providerFile",
+        sourcePath: "~/.claude/settings.json",
+        editable: true,
+      });
+      const fromHost = resolve("claude", {
+        file: claudeFile(fileKey),
+        hostEnv: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000" },
+      });
+      expect(row(fromHost, "autoCompaction")).toEqual({
+        id: "autoCompaction",
+        key: "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+        value: "400000",
+        source: "hostEnv",
+        editable: true,
+      });
+      const fromFileKey = resolve("claude", { file: claudeFile(fileKey) });
+      expect(row(fromFileKey, "autoCompaction")).toMatchObject({
+        key: "autoCompactWindow",
+        value: "200000",
+        source: "providerFile",
+        editable: true,
+      });
+    });
+
+    it("ignores a window outside 100000..1000000 and falls through to the next source", () => {
+      const result = resolve("claude", {
+        file: claudeFile({ autoCompactWindow: 250000 }),
+        hostEnv: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "50" },
+      });
+      expect(row(result, "autoCompaction")).toMatchObject({
+        value: "250000",
+        source: "providerFile",
+      });
+    });
+
+    it("falls back to the provider default, still editable, when nothing sets a window", () => {
+      expect(row(resolve("claude", { file }), "autoCompaction")).toEqual({
+        id: "autoCompaction",
+        source: "providerDefault",
+        editable: true,
+      });
+    });
+
+    it("shows compaction turned off, and not editable because an app window would not apply", () => {
+      for (const [source, input] of [
+        ["hostEnv", { hostEnv: { DISABLE_AUTO_COMPACT: "1" } }],
+        ["hostEnv", { hostEnv: { DISABLE_COMPACT: "true" } }],
+        ["providerFile", { file: claudeFile({ env: { DISABLE_AUTO_COMPACT: "yes" } }) }],
+        ["providerFile", { file: claudeFile({ autoCompactEnabled: false }) }],
+      ] as const) {
+        const result = resolve("claude", { ...input, appConfig: { autoCompactWindow: "300000" } });
+        expect(row(result, "autoCompaction")).toMatchObject({
+          source,
+          disabled: true,
+          editable: false,
+        });
+        expect(row(result, "autoCompaction")).not.toHaveProperty("value");
+      }
+    });
+
+    it("lists the app's own settings, set ones from the app and empty ones as provider default", () => {
+      const result = resolve("claude", {
+        appConfig: { idleCompaction: "onReturn", launchArgs: "--chrome", binaryPath: "" },
+      });
+      expect(row(result, "idleCompaction")).toEqual({
+        id: "idleCompaction",
+        key: "idleCompaction",
+        value: "onReturn",
+        source: "appSetting",
+        editable: true,
+      });
+      expect(row(result, "launchArgs")).toMatchObject({ value: "--chrome", source: "appSetting" });
+      expect(row(result, "binaryPath")).toEqual({
+        id: "binaryPath",
+        key: "binaryPath",
+        source: "providerDefault",
+        editable: true,
+      });
+      expect(
+        row(resolve("claude", { appConfig: { idleCompaction: "default" } }), "idleCompaction"),
+      ).toMatchObject({ source: "providerDefault" });
+    });
+  });
+
+  describe("Codex", () => {
+    const file = codexFile({
+      model: "gpt-5-codex",
+      model_reasoning_effort: "high",
+      model_auto_compact_token_limit: 200000,
+      approval_policy: "on-request",
+      sandbox_mode: "workspace-write",
+    });
+
+    it("lists the config.toml keys read-only, then binary path and launch arguments as app rows", () => {
+      const result = resolve("codex", { file, appConfig: { binaryPath: "/opt/codex" } });
+      expect(ids(result)).toEqual([
+        ...PROVIDER_ROW_IDS,
+        "permissionMode",
+        "sandboxMode",
+        "binaryPath",
+        "launchArgs",
+      ]);
+      for (const [id, key, value] of [
+        ["model", "model", "gpt-5-codex"],
+        ["reasoningEffort", "model_reasoning_effort", "high"],
+        ["autoCompaction", "model_auto_compact_token_limit", "200000"],
+        ["permissionMode", "approval_policy", "on-request"],
+        ["sandboxMode", "sandbox_mode", "workspace-write"],
+      ] as const) {
+        expect(row(result, id)).toEqual({
+          id,
+          key,
+          value,
+          source: "providerFile",
+          sourcePath: "~/.codex/config.toml",
+          editable: false,
+        });
+      }
+      expect(row(result, "contextWindow")).toMatchObject({
+        source: "providerDefault",
+        editable: false,
+      });
+      expect(row(result, "binaryPath")).toMatchObject({
+        value: "/opt/codex",
+        source: "appSetting",
+        editable: true,
+      });
+      expect(row(result, "launchArgs")).toMatchObject({
+        source: "providerDefault",
+        editable: true,
+      });
+    });
+
+    it("reads model_context_window when the file sets it", () => {
+      const result = resolve("codex", { file: codexFile({ model_context_window: 272000 }) });
+      expect(row(result, "contextWindow")).toMatchObject({
+        key: "model_context_window",
+        value: "272000",
+        source: "providerFile",
+      });
+    });
+
+    it("reads top-level keys only, not a profile's", () => {
+      const result = resolve("codex", {
+        file: codexFile({ profiles: { work: { model: "other" } } }),
+      });
+      expect(row(result, "model")).toMatchObject({ source: "providerDefault" });
+    });
+
+    it("keeps a granular approval policy out of the row and marks the row unreadable", () => {
+      const result = resolve("codex", {
+        file: codexFile({ approval_policy: { granular: { sandbox_approval: true } } }),
+      });
+      expect(row(result, "permissionMode")).toMatchObject({ unreadable: true, editable: false });
+      expect(row(result, "permissionMode")).not.toHaveProperty("value");
+    });
+  });
+
+  describe("providers that expose nothing", () => {
+    it.each([
+      ["kiro", ["binaryPath"]],
+      ["cursor", []],
+      ["opencode", ["binaryPath"]],
+      ["pi", ["binaryPath", "launchArgs"]],
+      ["someFutureDriver", []],
+    ])("%s says not exposed and lists its app rows", (driver, appRows) => {
+      const result = resolve(driver, { appConfig: { binaryPath: "/x", launchArgs: "--a" } });
+      expect(ids(result)).toEqual([...PROVIDER_ROW_IDS, "permissionMode", ...appRows]);
+      for (const id of [...PROVIDER_ROW_IDS, "permissionMode"]) {
+        expect(row(result, id)).toEqual({ id, source: "notExposed", editable: false });
+      }
+      for (const id of appRows) {
+        expect(row(result, id)).toMatchObject({ source: "appSetting", editable: true });
+      }
+    });
+  });
+
+  describe("missing, unreadable and empty sources", () => {
+    it("falls back to defaults and says nothing is configured when no file and nothing set", () => {
+      const result = resolve("claude", {
+        file: { path: "~/.claude/settings.json", state: { status: "missing" } },
+      });
+      expect(result).toMatchObject({
+        nothingConfigured: true,
+        limitedPermissions: false,
+        unreadableFiles: [],
+      });
+      for (const id of [...PROVIDER_ROW_IDS, "permissionMode"]) {
+        expect(row(result, id)).toMatchObject({ source: "providerDefault" });
+      }
+    });
+
+    it("is configured as soon as one source sets something", () => {
+      expect(resolve("claude", { hostEnv: { DISABLE_AUTO_COMPACT: "1" } }).nothingConfigured).toBe(
+        false,
+      );
+      expect(resolve("claude", { appConfig: { launchArgs: "--chrome" } }).nothingConfigured).toBe(
+        false,
+      );
+    });
+
+    it("names an unreadable file, blanks the rows that depend on it and keeps the others", () => {
+      const result = resolve("claude", {
+        file: {
+          path: "~/.claude/settings.json",
+          state: { status: "unreadable", reason: "permissionDenied" },
+        },
+        appConfig: { autoCompactWindow: "300000" },
+        hostEnv: {},
+      });
+      expect(result.unreadableFiles).toEqual([
+        { path: "~/.claude/settings.json", reason: "permissionDenied" },
+      ]);
+      expect(result.nothingConfigured).toBe(false);
+      for (const id of ["model", "reasoningEffort", "permissionMode"]) {
+        expect(row(result, id)).toEqual({
+          id,
+          key: expect.any(String),
+          source: "providerFile",
+          sourcePath: "~/.claude/settings.json",
+          editable: false,
+          unreadable: true,
+        });
+      }
+      expect(row(result, "autoCompaction")).toMatchObject({
+        value: "300000",
+        source: "appSetting",
+      });
+      expect(row(result, "contextWindow")).toMatchObject({ source: "providerDefault" });
+    });
+
+    it("keeps host-variable compaction when the file is unreadable", () => {
+      const result = resolve("claude", {
+        file: {
+          path: "~/.claude/settings.json",
+          state: { status: "unreadable", reason: "invalidContent" },
+        },
+        hostEnv: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000" },
+      });
+      expect(row(result, "autoCompaction")).toMatchObject({ value: "400000", source: "hostEnv" });
+    });
+  });
+
+  describe("limited permissions", () => {
+    it("makes every row read-only and says so", () => {
+      const result = resolve("claude", {
+        file: claudeFile({ model: "opus" }),
+        appConfig: { autoCompactWindow: "300000", launchArgs: "--chrome" },
+        canEdit: false,
+      });
+      expect(result.limitedPermissions).toBe(true);
+      expect(result.rows.every((candidate) => !candidate.editable)).toBe(true);
+    });
+  });
+
+  describe("nothing secret leaves", () => {
+    const secret = "sk-ant-api03-SECRETSECRETSECRETSECRET";
+
+    it("surfaces only whitelisted keys, never the file, env or app config objects", () => {
+      const result = resolve("claude", {
+        file: claudeFile({
+          model: "opus",
+          apiKeyHelper: "/bin/get-key",
+          env: {
+            ANTHROPIC_API_KEY: secret,
+            ANTHROPIC_AUTH_TOKEN: secret,
+            CLAUDE_CODE_AUTO_COMPACT_WINDOW: "250000",
+          },
+        }),
+        hostEnv: { ANTHROPIC_API_KEY: secret, AWS_SECRET_ACCESS_KEY: secret, HOME: "/Users/x" },
+        appConfig: { apiKey: secret, serverPassword: secret, homePath: "/Users/x/.claude" },
+      });
+      const wire = JSON.stringify(result);
+      expect(wire).not.toContain(secret);
+      expect(wire).not.toContain("apiKeyHelper");
+      expect(wire).not.toContain("/Users/x");
+      expect(wire).not.toContain("ANTHROPIC_");
+    });
+
+    it("never returns a credential-like value from a whitelisted file key", () => {
+      const result = resolve("claude", { file: claudeFile({ model: secret }) });
+      expect(JSON.stringify(result)).not.toContain(secret);
+      expect(row(result, "model")).toMatchObject({ unreadable: true });
+    });
+
+    it("redacts credential-like launch arguments", () => {
+      const result = resolve("codex", {
+        appConfig: {
+          launchArgs: `--chrome --api-key ${secret} --token=${secret} --password "hunter 2" ${secret}`,
+        },
+      });
+      const launchArgs = row(result, "launchArgs");
+      expect(JSON.stringify(result)).not.toContain(secret);
+      expect(JSON.stringify(result)).not.toContain("hunter");
+      expect(launchArgs?.value).toContain("--chrome");
+      expect(launchArgs?.value).toContain("--api-key <redacted>");
+      expect(launchArgs?.value).toContain("--token=<redacted>");
+    });
+  });
+});
