@@ -112,6 +112,7 @@ const cases: ReadonlyArray<{
   taskId?: string;
   handoffIncludes?: string;
   handoffExcludes?: string;
+  topicCount?: number;
 }> = [
   {
     id: "administrative-empty",
@@ -374,7 +375,7 @@ const cases: ReadonlyArray<{
     text: "Three things: add a button that opens the linked issue from the thread header, add a Workflow entry to the sidebar, and reduce the context size sent on every turn.",
     tasks: [],
     action: "delegate",
-    handoffExcludes: "Separate tasks still to delegate",
+    topicCount: 3,
   },
   {
     id: "delegate-architecture-athena",

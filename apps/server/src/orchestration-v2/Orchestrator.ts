@@ -1,4 +1,8 @@
-import { acceptedDelegationContext } from "../ahrena/autoCoordination.ts";
+import {
+  acceptedDelegationContext,
+  autoRecoveryText,
+  splitTopics,
+} from "../ahrena/autoCoordination.ts";
 import {
   autoInteractionAllowsCompletion,
   AUTO_COORDINATION_ACTION_TYPES,
@@ -18917,6 +18921,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               commandType: command.type,
               cause: "Auto delegation requires a canonical specialist proposal.",
             });
+          const topics = splitTopics(command.proposal.topics);
           yield* dispatchDelegatedTaskRequest(
             {
               type: "delegated_task.request",
@@ -18925,6 +18930,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               parentRunId: run.id,
               parentNodeId: run.rootNodeId,
               task:
+                topics?.first ||
                 message.text.trim() ||
                 "Review the attached material and clarify the requested work.",
               handoff: command.proposal.handoff,
@@ -18943,7 +18949,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             taskId: idAllocator.derive.delegatedTaskNode({ commandId: command.commandId }),
             kind: "handoff",
           };
-          context = acceptedDelegationContext(command.proposal.agentSelection.id);
+          context = acceptedDelegationContext(
+            command.proposal.agentSelection.id,
+            topics?.remaining,
+          );
         } else {
           const child =
             task?.childThreadId == null ? undefined : yield* findThread(task.childThreadId);
@@ -19947,10 +19956,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       activeTasks.length === 0
         ? ""
         : `The runtime has existing active tasks: ${activeTasks.map((task) => `${task.id} (child ${task.childThreadId}, ${task.status})`).join(", ")}. Read task_status first. For coordination or a blocker, call task_status with completeCoordination:true and report only its verified coordinationOutcome; do not start another delegation. For related work, send the request to that child. Unrelated work remains unstarted until the active task settles. Do not claim that it was delegated or completed.\n\n`;
-    const recoveryText = `${activeContext}The previous Auto turn did not record an accepted specialist handoff for the request below. Recover this request once, preserving its scope and permissions. Check existing delegated tasks first. If its specialist is still working, send the clarification to that child with ahrena_thread_send instead of creating a duplicate. If a completed specialist result answers the request, read it with task_status or ahrena_thread_read. Only when no specialist remains active, delegate the request to a canonical specialist with delegate_task and handoff. Do not answer the specialist question yourself or claim acceptance before a successful tool result. Respect Stop, denied permissions and blockers; do not retry a refused action. This is the only automatic recovery attempt.
-
-Original request:
-${message.text}`;
+    const recoveryText = autoRecoveryText(activeContext, message.text);
     // A durable message and command ID bound recovery to one attempt, including after replay.
     yield* dispatchWithReceiptEffect({
       type: "message.dispatch",

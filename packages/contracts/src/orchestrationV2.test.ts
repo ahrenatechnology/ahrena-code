@@ -15,6 +15,7 @@ import {
   TurnItemId,
 } from "./index.ts";
 import {
+  AutoCoordinationProposal,
   latestProviderTurnForAttempt,
   repositoryRewindCheckpoint,
   OrchestrationV2ProviderCapabilities,
@@ -704,5 +705,24 @@ describe("thread stream text-delta contract", () => {
       threadId: ThreadId.make("thread-1"),
       acceptTextDeltas: true,
     });
+  });
+});
+
+describe("AutoCoordinationProposal topics", () => {
+  const decode = Schema.decodeUnknownSync(AutoCoordinationProposal);
+  const base = { action: "delegate", taskId: null, agentSelection: null, handoff: "Do the work." };
+
+  it("#298/AC-1 keeps the independent topics the router found, in order", () => {
+    expect(decode({ ...base, topics: ["A", "B", "C"] }).topics).toEqual(["A", "B", "C"]);
+  });
+
+  it("#298/AC-3 treats a null topics field as no topics", () => {
+    expect(decode({ ...base, topics: null }).topics ?? null).toBeNull();
+  });
+
+  it("#298/AC-3 decodes a decision without topics as before", () => {
+    const decoded = decode(base);
+    expect("topics" in decoded).toBe(false);
+    expect(decoded).toEqual(base);
   });
 });

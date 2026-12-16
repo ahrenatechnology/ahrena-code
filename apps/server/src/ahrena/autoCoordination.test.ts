@@ -1,8 +1,17 @@
 import { NodeId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { acceptedDelegationContext, autoCoordinationPrompt } from "./autoCoordination.ts";
+import {
+  acceptedDelegationContext,
+  autoCoordinationPrompt,
+  autoRecoveryText,
+  splitTopics,
+} from "./autoCoordination.ts";
 import { autoExportText, autoInstructions } from "./autoInstructions.ts";
-import { AUTO_HIDDEN_AGENT_NAMES, AUTO_ROUTING_CRITERIA } from "./autoRouting.ts";
+import {
+  AUTO_HIDDEN_AGENT_NAMES,
+  AUTO_ROUTING_CRITERIA,
+  AUTO_START_INLINE,
+} from "./autoRouting.ts";
 
 const task = (id: string, status: "running" | "completed", result: string | null) => ({
   id: NodeId.make(id),
@@ -53,25 +62,54 @@ describe("Auto routing prompts", () => {
     expect(prompt).not.toContain('"taskId":"t1"');
   });
 
-  it("#297/AC-4 asks neither the router nor Auto to split one message across tasks", () => {
-    const prompts = [
-      autoCoordinationPrompt({ text: "a and b", attachments: [] }, []),
-      autoInstructions("/root", "person-facing"),
-    ];
-    for (const prompt of prompts) {
-      expect(prompt).not.toContain("Separate tasks still to delegate");
-      expect(prompt).not.toMatch(/one task per topic/i);
-      expect(prompt).not.toMatch(/delegate the first topic/i);
-      expect(prompt).not.toMatch(/delegate each listed topic/i);
-    }
-    expect(AUTO_ROUTING_CRITERIA).toContain("Never run two parallel tasks on the same files");
+  it("#298/AC-1 splits a decision with two or more topics into the first topic and the rest", () => {
+    expect(splitTopics(["A", "B", "C"])).toEqual({ first: "A", remaining: ["B", "C"] });
+    expect(splitTopics(["A", "B"])).toEqual({ first: "A", remaining: ["B"] });
   });
 
-  it("#297/AC-4 does not ask the delegating turn to delegate separate topics", () => {
-    const context = acceptedDelegationContext("framework:apollo");
+  it("#298/AC-3 leaves a decision with no topics, or fewer than two, unsplit", () => {
+    expect(splitTopics(undefined)).toBeNull();
+    expect(splitTopics(null)).toBeNull();
+    expect(splitTopics([])).toBeNull();
+    expect(splitTopics(["A"])).toBeNull();
+  });
+
+  it("#298/AC-2 names the remaining topics in Auto's turn context after the first delegation", () => {
+    const context = acceptedDelegationContext("framework:apollo", [
+      "Add a Workflow entry",
+      "Cut the context size",
+    ]);
     expect(context).toContain("framework:apollo");
-    expect(context).toContain("Do not delegate this request again.");
-    expect(context).not.toMatch(/separate topics|one task each/i);
+    expect(context).toContain("Add a Workflow entry");
+    expect(context).toContain("Cut the context size");
+    expect(context).toMatch(/one task per independent deliverable and owner/i);
+    expect(context).toContain("never two parallel tasks on the same files");
+    expect(context).toMatch(/answer (it|each) (inline|here)/i);
+    expect(context).toMatch(/none is lost/i);
+  });
+
+  it("#298/AC-3 keeps Auto's turn context exactly as before when there are no remaining topics", () => {
+    const before =
+      "The runtime accepted delegation to framework:apollo. The specialist work is pending. Do not delegate this request again.";
+    expect(acceptedDelegationContext("framework:apollo")).toBe(before);
+    expect(acceptedDelegationContext("framework:apollo", [])).toBe(before);
+  });
+
+  it("#298/AC-1 asks the router for topics, one per independent deliverable and owner", () => {
+    const prompt = autoCoordinationPrompt({ text: "a and b", attachments: [] }, []);
+    expect(prompt).toMatch(/topics/);
+    expect(prompt).toMatch(/one task per independent deliverable and owner/i);
+    expect(prompt).toContain("Never run two parallel tasks on the same files");
+  });
+
+  it("#298/AC-4 recovers by starting inline per the shared criteria, never forcing delegation", () => {
+    const recovery = autoRecoveryText("", "Explain the existing findings");
+    expect(recovery).toContain(AUTO_START_INLINE);
+    expect(recovery).toContain("Explain the existing findings");
+    expect(recovery).not.toMatch(/delegate the request to a canonical specialist/i);
+    expect(recovery).toMatch(/already answered/i);
+    expect(recovery).toContain("This is the only automatic recovery attempt.");
+    expect(autoRecoveryText("Active tasks.\n\n", "x").startsWith("Active tasks.")).toBe(true);
   });
 
   it("#297/AC-3 states the executor-brief rule in both prompts and lists no executor", () => {

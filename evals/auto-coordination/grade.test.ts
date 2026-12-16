@@ -21,7 +21,7 @@ const agent = (name: string) => {
 };
 const decision = (
   action: "answer" | "consult" | "continue" | "delegate",
-  fields: { taskId?: string; agent?: string; handoff?: string } = {},
+  fields: { taskId?: string; agent?: string; handoff?: string; topics?: ReadonlyArray<string> } = {},
 ): AutoCoordinationProposal => ({
   action,
   taskId: fields.taskId === undefined ? null : NodeId.make(fields.taskId),
@@ -30,6 +30,7 @@ const decision = (
       ? null
       : { id: agent(fields.agent).id, revision: FRAMEWORK_REVISION },
   handoff: fields.handoff ?? "handoff",
+  ...(fields.topics === undefined ? {} : { topics: fields.topics }),
 });
 const one = [{ id: DEFAULT_TASK_ID }];
 
@@ -98,6 +99,21 @@ describe("casePassed, the router eval's grade", () => {
     expect(pick("the design is approved")).toBe(true);
     expect(pick("nothing relevant")).toBe(false);
     expect(pick("approved, split into tasks")).toBe(false);
+  });
+
+  it("requires the pinned number of topics and ignores topics when the case pins none", () => {
+    const pinned = { action: "delegate", topicCount: 2, tasks: [] };
+    const withTopics = (topics?: ReadonlyArray<string>) =>
+      decision("delegate", { agent: "iris", ...(topics === undefined ? {} : { topics }) });
+    expect(casePassed(pinned, withTopics(["a", "b"]), agent("iris"))).toBe(true);
+    expect(casePassed({ ...pinned, topicCount: 3 }, withTopics(["a", "b"]), agent("iris"))).toBe(
+      false,
+    );
+    expect(casePassed(pinned, withTopics(), agent("iris"))).toBe(false);
+    expect(
+      casePassed({ action: "delegate", tasks: [] }, withTopics(["a", "b"]), agent("iris")),
+    ).toBe(true);
+    expect(casePassed({ action: "delegate", tasks: [] }, withTopics(), agent("iris"))).toBe(true);
   });
 
   it("expects the default task for a single-task continue and null for none", () => {

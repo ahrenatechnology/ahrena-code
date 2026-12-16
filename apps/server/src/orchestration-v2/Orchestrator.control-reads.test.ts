@@ -1,3 +1,5 @@
+import { acceptedDelegationContext } from "../ahrena/autoCoordination.ts";
+import { AUTO_START_INLINE } from "../ahrena/autoRouting.ts";
 import { autoInteractionAllowsCompletion } from "../ahrena/autoOutcome.ts";
 import * as NodeSqlite from "node:sqlite";
 
@@ -75,6 +77,13 @@ declare module "node:sqlite" {
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+const AUTO_TOPICS = [
+  "Add a button that opens the linked issue from the thread header",
+  "Add a Workflow entry to the sidebar",
+  "Reduce the context size sent on every turn",
+] as const;
+const AUTO_TOPICS_MESSAGE =
+  "Three things: the issue button, the Workflow entry and the context size.";
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
@@ -3840,6 +3849,12 @@ it.effect.each([
         scenario === "completed-specialist"
       ) {
         assert.include(recovered[0]!.text, "Explain the existing findings");
+        assert.include(recovered[0]!.text, AUTO_START_INLINE, "#298/AC-4 starts inline");
+        assert.notMatch(
+          recovered[0]!.text,
+          /delegate the request to a canonical specialist/i,
+          "#298/AC-4 forces no delegation",
+        );
         assert.equal(recovered[0]!.createdBy, "agent");
         assert.equal(recovered[0]!.creationSource, "server");
         assert.equal(recovered[0]!.notification?.source.kind, "system");
@@ -3933,7 +3948,7 @@ it.effect.each([
           assert.lengthOf(subagents, 1);
           assert.include(recovered[0]!.text, subagents[0]!.id);
           assert.include(recovered[0]!.text, "Unrelated work remains unstarted");
-          assert.include(recovered[0]!.text, "Only when no specialist remains active");
+          assert.include(recovered[0]!.text, "and no specialist remains active");
         }
       }
     }).pipe(Effect.provide(layer));
@@ -4443,6 +4458,7 @@ it.effect.each([
   "queued-intake",
   "delegate-next",
   "delegate-parallel",
+  "delegate-topics",
   "permission-declined",
   "permission-pending",
   "consult-empty",
@@ -4493,7 +4509,9 @@ it.effect.each([
           ? "Which agents are available?"
           : scenario === "answer-direct"
             ? "What does useMemo do?"
-            : "Investigate an API failure",
+            : scenario === "delegate-topics"
+              ? AUTO_TOPICS_MESSAGE
+              : "Investigate an API failure",
       attachments,
       createdBy: "user",
       creationSource: "web",
@@ -4512,6 +4530,7 @@ it.effect.each([
         taskId: null,
         agentSelection: ATHENA_FRAMEWORK_AGENT,
         handoff: "Read only; diagnose the failure.",
+        ...(scenario === "delegate-topics" ? { topics: AUTO_TOPICS } : {}),
       },
     };
     if (scenario === "consult-empty") {
@@ -4789,7 +4808,27 @@ it.effect.each([
     const replayed = yield* orchestrator.dispatch(initial);
     assert.isTrue(replayed.replayed);
     assert.equal(replayed.sequence, accepted[0]!.sequence);
-    if (scenario === "delegate" || scenario === "persistence-failure") return;
+    const delegated = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
+    if (scenario === "delegate-topics") {
+      assert.include(delegated.prompt, AUTO_TOPICS[0]!, "#298/AC-1 first child has its topic");
+      assert.notInclude(delegated.prompt, AUTO_TOPICS_MESSAGE, "#298/AC-1 not the whole message");
+      assert.notInclude(delegated.prompt, AUTO_TOPICS[1]!, "#298/AC-1 not the second topic");
+      assert.notInclude(delegated.prompt, AUTO_TOPICS[2]!, "#298/AC-1 not the third topic");
+      const context = firstReceipt.runtimeDecision?.context ?? "";
+      assert.include(context, AUTO_TOPICS[1]!, "#298/AC-2 second topic reaches Auto");
+      assert.include(context, AUTO_TOPICS[2]!, "#298/AC-2 third topic reaches Auto");
+      assert.notInclude(context, AUTO_TOPICS[0]!, "#298/AC-2 first topic is not repeated");
+      return;
+    }
+    if (scenario === "delegate" || scenario === "persistence-failure") {
+      assert.include(delegated.prompt, "Investigate an API failure", "#298/AC-3 whole message");
+      assert.equal(
+        firstReceipt.runtimeDecision?.context,
+        acceptedDelegationContext(ATHENA_FRAMEWORK_AGENT.id),
+        "#298/AC-3 context as before",
+      );
+      return;
+    }
     if (scenario === "queued-intake") {
       yield* orchestrator.dispatch({
         type: "message.dispatch",

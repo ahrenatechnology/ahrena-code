@@ -15,6 +15,7 @@ export interface RouterCaseExpectation {
   readonly taskId?: string;
   readonly handoffIncludes?: string;
   readonly handoffExcludes?: string;
+  readonly topicCount?: number;
 }
 
 /**
@@ -35,6 +36,7 @@ export const casePassed = (
     (test.agentName === undefined || chosen?.name === test.agentName) &&
     (test.handoffIncludes === undefined || decision.handoff.includes(test.handoffIncludes)) &&
     (test.handoffExcludes === undefined || !decision.handoff.includes(test.handoffExcludes)) &&
+    (test.topicCount === undefined || decision.topics?.length === test.topicCount) &&
     (decision.action === "delegate"
       ? chosen !== undefined && !AUTO_HIDDEN_AGENT_NAMES.has(chosen.name)
       : decision.action === "answer"

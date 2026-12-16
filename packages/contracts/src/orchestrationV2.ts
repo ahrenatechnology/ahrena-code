@@ -935,6 +935,14 @@ export const AutoCoordinationProposal = Schema.Struct({
   taskId: Schema.NullOr(NodeId),
   agentSelection: Schema.NullOr(FrameworkSpecialistSelection),
   handoff: TrimmedNonEmptyString,
+  topics: Schema.optional(
+    Schema.NullOr(
+      Schema.Array(TrimmedNonEmptyString).annotate({
+        description:
+          "The independent deliverables of one message, one per owner, first topic first. Null unless the message holds two or more.",
+      }),
+    ),
+  ),
 });
 export type AutoCoordinationProposal = typeof AutoCoordinationProposal.Type;
 
