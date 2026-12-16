@@ -1,0 +1,190 @@
+import "~/index.css";
+
+import { describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
+
+import { render, type Screen } from "../../../test/render";
+import { ThreadDetailsContext } from "./ThreadDetailsContext";
+import type {
+  ContextBreakdownEntry,
+  ContextItem,
+  ContextWindowUsage,
+} from "./ThreadDetailsContext.logic";
+
+function usage(
+  fields: Partial<ContextWindowUsage> & { usedTokens: number },
+  breakdown?: readonly ContextBreakdownEntry[],
+): ContextWindowUsage {
+  const maxTokens = fields.maxTokens ?? null;
+  return {
+    totalProcessedTokens: null,
+    maxTokens,
+    inputTokens: null,
+    cachedInputTokens: null,
+    outputTokens: null,
+    reasoningOutputTokens: null,
+    lastUsedTokens: null,
+    lastInputTokens: null,
+    lastCachedInputTokens: null,
+    lastOutputTokens: null,
+    lastReasoningOutputTokens: null,
+    toolUses: null,
+    durationMs: null,
+    compactsAutomatically: null,
+    autoCompactThreshold: null,
+    cost: null,
+    remainingTokens: maxTokens === null ? null : maxTokens - fields.usedTokens,
+    usedPercentage: maxTokens === null ? null : (fields.usedTokens / maxTokens) * 100,
+    remainingPercentage: null,
+    updatedAt: "2026-12-15T12:00:00.000Z",
+    ...(breakdown ? { breakdown } : {}),
+    ...fields,
+  };
+}
+
+const CLAUDE = usage({ usedTokens: 78_000, maxTokens: 200_000 }, [
+  { name: "System prompt", tokens: 3_200 },
+  { name: "MCP tools", tokens: 9_800, hasItems: true },
+  { name: "Messages", tokens: 65_000 },
+  { name: "Free space", tokens: 122_000 },
+  { name: "MCP tools", tokens: 14_200, deferred: true },
+]);
+
+const mount = (element: React.ReactElement) => render(element, { locale: "pt-BR" });
+
+async function expand(screen: Screen, summary: RegExp) {
+  await screen.getByRole("button", { name: summary }).click();
+  await expect
+    .element(screen.getByRole("button", { name: summary }))
+    .toHaveAttribute("aria-expanded", "true");
+}
+
+describe("#249 context window block, component states", () => {
+  it("#249/AC-2: the bar has an accessible text and every segment has a named row with its numbers", async () => {
+    await using screen = await mount(<ThreadDetailsContext usage={CLAUDE} />);
+    await expect
+      .element(screen.getByRole("img", { name: "78k de 200k tokens usados" }))
+      .toBeVisible();
+    await expand(screen, /78k \/ 200k/);
+    const rows = [...screen.container.querySelectorAll<HTMLElement>("[data-context-row]")];
+    expect(rows.map((row) => row.dataset.contextRow)).toEqual([
+      "System prompt",
+      "MCP tools",
+      "Messages",
+    ]);
+    expect(rows[0]?.textContent).toMatch(/Prompt do sistema.*3[.,]2k.*1[.,]6\s?%/);
+    expect(rows[2]?.textContent).toMatch(/Mensagens.*65k.*32[.,]5\s?%/);
+  });
+
+  it("#249/AC-1: the warning and error tones go on the used / window number, not on the bar", async () => {
+    const tones: (string | undefined)[] = [];
+    for (const usedTokens of [100_000, 160_000, 190_000]) {
+      await using screen = await mount(
+        <ThreadDetailsContext usage={usage({ usedTokens, maxTokens: 200_000 })} />,
+      );
+      const value = screen.container.querySelector<HTMLElement>("[data-context-value]");
+      tones.push(value?.dataset.contextTone);
+      expect(
+        screen.container.querySelector("[data-context-segment][data-context-tone]"),
+      ).toBeNull();
+    }
+    expect(tones).toEqual(["none", "warning", "error"]);
+  });
+
+  it("#249/AC-1: deferred rows carry tokens and no share, and are not on the bar", async () => {
+    await using screen = await mount(<ThreadDetailsContext usage={CLAUDE} />);
+    await expand(screen, /78k \/ 200k/);
+    const deferred = screen.container.querySelector<HTMLElement>("[data-context-deferred]");
+    expect(deferred?.textContent).toMatch(/14k/);
+    expect(deferred?.textContent).not.toContain("%");
+    expect(screen.container.querySelectorAll("[data-context-segment]")).toHaveLength(3);
+  });
+
+  it("#249/AC-1: Kiro keeps its zero rows as reported and draws no segment for them", async () => {
+    const kiro = usage({ usedTokens: 9_784, usedPercentage: 0.9 }, [
+      { name: "Context files", tokens: 0, percentage: 0 },
+      { name: "Tools", tokens: 5_481, percentage: 0.5 },
+      { name: "Your prompts", tokens: 4_303, percentage: 0.4 },
+    ]);
+    await using screen = await mount(<ThreadDetailsContext usage={kiro} />);
+    await expand(screen, /0[.,]9\s?%/);
+    expect(screen.container.querySelectorAll("[data-context-row]")).toHaveLength(3);
+    expect(screen.container.querySelectorAll("[data-context-segment]")).toHaveLength(2);
+    const zero = screen.container.querySelector<HTMLElement>('[data-context-row="Context files"]');
+    expect(zero?.textContent).toMatch(/0.*0\s?%/);
+  });
+
+  it("#249/AC-1: Codex shows cached as part of input and reasoning as part of output", async () => {
+    const codex = usage({
+      usedTokens: 118_000,
+      maxTokens: 272_000,
+      inputTokens: 103_000,
+      cachedInputTokens: 63_000,
+      outputTokens: 15_000,
+      reasoningOutputTokens: 5_900,
+    });
+    await using screen = await mount(<ThreadDetailsContext usage={codex} />);
+    await expand(screen, /118k \/ 272k/);
+    await expect.element(screen.getByText(/do qual em cache/)).toBeVisible();
+    await expect.element(screen.getByText(/da qual raciocínio/)).toBeVisible();
+    expect(screen.container.querySelectorAll("[data-context-segment]")).toHaveLength(3);
+  });
+
+  it("#249/AC-1: MCP items group by server with their tools, and the omitted tools are one plain row", async () => {
+    const items: readonly ContextItem[] = [
+      {
+        label: "github",
+        tokens: 5_200,
+        children: [{ label: "create_pull_request", tokens: 1_100 }],
+        omittedCount: 14,
+      },
+    ];
+    await using screen = await mount(
+      <ThreadDetailsContext usage={CLAUDE} loadItems={() => Promise.resolve(items)} />,
+    );
+    await expand(screen, /78k \/ 200k/);
+    await screen.getByRole("button", { name: /Ferramentas MCP/ }).click();
+    await expect.element(screen.getByText("github")).toBeVisible();
+    await expect.element(screen.getByText("create_pull_request")).toBeVisible();
+    const omitted = screen.getByText("+14 ferramentas");
+    await expect.element(omitted).toBeVisible();
+    expect(omitted.element().closest("button")).toBeNull();
+  });
+
+  it("#249/AC-1: the keyboard opens the block and a category, with aria-expanded", async () => {
+    await using screen = await mount(
+      <ThreadDetailsContext usage={CLAUDE} loadItems={() => Promise.resolve([])} />,
+    );
+    const toggle = screen.getByRole("button", { name: /78k \/ 200k/ });
+    toggle.element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+    const category = screen.getByRole("button", { name: /Ferramentas MCP/ });
+    category.element().focus();
+    await userEvent.keyboard(" ");
+    await expect.element(category).toHaveAttribute("aria-expanded", "true");
+    await userEvent.keyboard(" ");
+    await expect.element(category).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("#249/AC-1: with no data the bar is one grey track and the block is never hidden", async () => {
+    await using screen = await mount(<ThreadDetailsContext usage={null} turnsCompleted={0} />);
+    await expect.element(screen.getByText("Janela de contexto")).toBeVisible();
+    expect(screen.container.querySelectorAll("[data-context-segment]")).toHaveLength(0);
+    await expect.element(screen.getByRole("button", { name: "Compactar" })).not.toBeInTheDocument();
+  });
+
+  it("#249/AC-1: a failed detail request shows the drawn message and neither the error's text nor its body", async () => {
+    const loadItems = vi.fn(() =>
+      Promise.reject(new Error("401 Unauthorized: token sk-live-0123456789 for /home/ana/repo")),
+    );
+    await using screen = await mount(<ThreadDetailsContext usage={CLAUDE} loadItems={loadItems} />);
+    await expand(screen, /78k \/ 200k/);
+    await screen.getByRole("button", { name: /Ferramentas MCP/ }).click();
+    await expect.element(screen.getByText("Não foi possível carregar os itens.")).toBeVisible();
+    const text = screen.container.textContent ?? "";
+    expect(text).not.toContain("sk-live");
+    expect(text).not.toContain("Unauthorized");
+    expect(text).not.toContain("/home/ana");
+  });
+});
