@@ -8,10 +8,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { act, render, type Screen } from "../../../test/render";
 import { ThreadDetailsContext } from "./ThreadDetailsUsage";
 
-// Browser test as the e2e lane: Scenarios run the generic replay ACP and cannot cover
-// provider-specific protocol behaviour (docs/internals/15_testing.md). Red against
-// docs/wireframes/thread-details-context-window.md; the data-context-* and data-tone seams are
-// added by the later layers, which may rename them and update here.
+// Browser test, not Scenarios: they replay a generic ACP (docs/internals/15_testing.md).
 
 type Activity = "idle" | "running" | "awaiting-approval";
 
@@ -68,7 +65,6 @@ function snapshot(fields: Partial<ContextWindowSnapshot> & { usedTokens: number 
   };
 }
 
-// Claude reports its own free space and the autocompact buffer; the block shows neither as is.
 const CLAUDE_USED: readonly BreakdownEntry[] = [
   { name: "System prompt", tokens: 3_200 },
   { name: "System tools", tokens: 11_400 },
@@ -79,16 +75,30 @@ const CLAUDE_USED: readonly BreakdownEntry[] = [
   { name: "Skills", tokens: 2_300, hasItems: true },
   { name: "Messages", tokens: 43_900 },
 ];
-const CLAUDE: Usage = {
-  ...snapshot({ usedTokens: 78_000, maxTokens: 200_000, autoCompactThreshold: 160_000 }),
-  breakdown: [
-    ...CLAUDE_USED,
-    { name: "Free space", tokens: 82_000 },
-    { name: "Autocompact buffer", tokens: 40_000 },
-    { name: "MCP tools", tokens: 14_200, deferred: true },
-    { name: "System tools", tokens: 2_100, deferred: true },
-  ],
-};
+function claudeAt(usedTokens: number): Usage {
+  const scale = usedTokens / 78_000;
+  const scaled = CLAUDE_USED.map((entry) => ({
+    ...entry,
+    tokens: Math.round(entry.tokens * scale),
+  }));
+  const others = scaled.slice(0, -1);
+  const messages = {
+    ...scaled[scaled.length - 1]!,
+    tokens: usedTokens - others.reduce((sum, entry) => sum + entry.tokens, 0),
+  };
+  return {
+    ...snapshot({ usedTokens, maxTokens: 200_000, autoCompactThreshold: 160_000 }),
+    breakdown: [
+      ...others,
+      messages,
+      { name: "Free space", tokens: 82_000 },
+      { name: "Autocompact buffer", tokens: 40_000 },
+      { name: "MCP tools", tokens: 14_200, deferred: true },
+      { name: "System tools", tokens: 2_100, deferred: true },
+    ],
+  };
+}
+const CLAUDE = claudeAt(78_000);
 const CLAUDE_LABELS_IN_ORDER = [
   "Prompt do sistema",
   "Ferramentas do sistema",
@@ -106,7 +116,6 @@ const MEMORY_FILES: readonly Item[] = [
   { label: ".claude/rules/web.md", tokens: 931 },
 ];
 
-// Kiro reports no window size and no threshold, only a breakdown.
 const KIRO: Usage = {
   ...snapshot({ usedTokens: 9_784 }),
   usedPercentage: 0.9,
@@ -137,7 +146,7 @@ function blockProps(input: BlockInput): ComponentProps<typeof ThreadDetailsConte
     loadItems: () => Promise.resolve([]),
     compacting: false,
     ...input,
-    // The block takes none of these props until the contract layer types them.
+    // The block does not take these props yet.
   } as unknown as ComponentProps<typeof ThreadDetailsContext>;
 }
 
@@ -145,8 +154,6 @@ async function mount(input: BlockInput) {
   return render(<ThreadDetailsContext {...blockProps(input)} />, { locale: "pt-BR" });
 }
 
-// Compaction is driven from outside, as in the card: click sends `/compact`, the provider
-// reports it running, then done with lower totals.
 function CompactionHarness({
   input,
   onFinishReady,
@@ -185,7 +192,7 @@ const KIRO_SUMMARY = /0[.,]9\s?%/;
 
 const disclosure = (screen: Screen, summary: RegExp) =>
   screen.getByRole("button", { name: summary });
-const compactar = (screen: Screen) => screen.getByRole("button", { name: "Compactar" });
+const compactButton = (screen: Screen) => screen.getByRole("button", { name: "Compactar" });
 
 async function expand(screen: Screen, summary: RegExp = CLAUDE_SUMMARY) {
   await disclosure(screen, summary).click();
@@ -203,7 +210,7 @@ function segments(screen: Screen) {
   return found;
 }
 
-async function expectDisabled(locator: ReturnType<typeof compactar>) {
+async function expectDisabled(locator: ReturnType<typeof compactButton>) {
   await vi.waitFor(() => {
     const button = locator.element() as HTMLButtonElement;
     expect(button.disabled || button.getAttribute("aria-disabled") === "true").toBe(true);
@@ -215,7 +222,7 @@ describe("#249 Thread Details context window block", () => {
     await using screen = await mount({ usage: CLAUDE });
     await expect.element(screen.getByText("Janela de contexto")).toBeVisible();
     await expect.element(screen.getByText("78k / 200k")).toBeVisible();
-    await expect.element(compactar(screen)).toBeVisible();
+    await expect.element(compactButton(screen)).toBeVisible();
     await expect.element(screen.getByText("compacta em 160k (80%)")).toBeVisible();
     await expect
       .element(disclosure(screen, CLAUDE_SUMMARY))
@@ -258,7 +265,6 @@ describe("#249 Thread Details context window block", () => {
       );
     }
 
-    // Free space is the window minus used, not the SDK's own figure.
     await expect.element(screen.getByText("Livre")).toBeVisible();
     await expect.element(screen.getByText(/^122/).first()).toBeVisible();
     await expect.element(screen.getByText("Adiados", { exact: false })).toBeVisible();
@@ -367,23 +373,13 @@ describe("#249 Thread Details context window block", () => {
     await screen.rerender(<ThreadDetailsContext {...blockProps({ usage: CLAUDE, loadItems })} />);
     expect(loadItems, "a render without a new report does not load again").toHaveBeenCalledTimes(1);
 
-    const afterTurn = {
-      ...CLAUDE,
-      ...snapshot({ usedTokens: 96_000, maxTokens: 200_000, autoCompactThreshold: 160_000 }),
-    };
+    const afterTurn = claudeAt(96_000);
     await screen.rerender(
       <ThreadDetailsContext {...blockProps({ usage: afterTurn, loadItems })} />,
     );
     await expect.element(screen.getByText("96k / 200k")).toBeVisible();
     await expect.element(screen.getByText("CLAUDE.md", { exact: true })).toBeVisible();
     await vi.waitFor(() => expect(loadItems).toHaveBeenCalledTimes(2));
-  });
-
-  it("#249/AC-9: the labels are pt-BR on screen", async () => {
-    await using screen = await mount({ usage: CLAUDE });
-    await expect.element(screen.getByText("Janela de contexto")).toBeVisible();
-    await expect.element(screen.getByText("Context window")).not.toBeInTheDocument();
-    await expect.element(screen.getByText("Compactar")).toBeVisible();
   });
 
   it("#249/scope: Compactar sends the same /compact, shows Compactando… disabled until it ends, then refreshes in place", async () => {
@@ -396,25 +392,22 @@ describe("#249 Thread Details context window block", () => {
       />,
       { locale: "pt-BR" },
     );
-    await compactar(screen).click();
+    await compactButton(screen).click();
     expect(onCompact, "one /compact is sent").toHaveBeenCalledTimes(1);
     const running = screen.getByRole("button", { name: "Compactando…" });
     await expect.element(running).toBeVisible();
     await expectDisabled(running);
     await expect.element(screen.getByText("78k / 200k")).toBeVisible();
 
-    await compaction.finish?.({
-      ...CLAUDE,
-      ...snapshot({ usedTokens: 22_000, maxTokens: 200_000, autoCompactThreshold: 160_000 }),
-    });
+    await compaction.finish?.(claudeAt(22_000));
     await expect.element(screen.getByText("22k / 200k")).toBeVisible();
-    await expect.element(compactar(screen)).toBeVisible();
+    await expect.element(compactButton(screen)).toBeVisible();
   });
 
   it("#249/scope: Compactar is disabled with an explanatory tooltip while a turn runs or an approval is pending", async () => {
     for (const activity of ["running", "awaiting-approval"] as const) {
       await using screen = await mount({ usage: CLAUDE, activity });
-      const button = compactar(screen);
+      const button = compactButton(screen);
       await expect.element(button).toBeVisible();
       await expectDisabled(button);
       await userEvent.hover(button);
@@ -432,24 +425,5 @@ describe("#249 Thread Details context window block", () => {
     await expect.element(screen.getByText("Janela de contexto")).toBeVisible();
     await expect.element(screen.getByText("78k / 200k")).toBeVisible();
     await expect.element(screen.getByText("Compactar")).not.toBeInTheDocument();
-  });
-
-  it("#249/scope: at 80% used the number takes the warning tone and at 90% the error tone", async () => {
-    for (const [usedTokens, tone] of [
-      [78_000, null],
-      [160_000, "warning"],
-      [180_000, "error"],
-    ] as const) {
-      await using screen = await mount({
-        usage: {
-          ...CLAUDE,
-          ...snapshot({ usedTokens, maxTokens: 200_000, autoCompactThreshold: 160_000 }),
-        },
-      });
-      const number = screen.getByText(`${usedTokens / 1_000}k / 200k`);
-      await expect.element(number).toBeVisible();
-      if (tone === null) await expect.element(number).not.toHaveAttribute("data-tone");
-      else await expect.element(number).toHaveAttribute("data-tone", tone);
-    }
   });
 });

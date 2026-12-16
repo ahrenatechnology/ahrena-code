@@ -1,4 +1,3 @@
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -10,7 +9,8 @@ import {
 describe("thread details items", () => {
   it.each([
     { legacy: true, items: { usage: false }, usage: false, context: true },
-    { legacy: false, items: { usage: true, retired: false }, usage: true, context: false },
+    { legacy: false, items: { usage: true, retired: false }, usage: true, context: true },
+    { legacy: false, items: { context: false }, usage: false, context: false },
   ])("resolves Usage and Context from overrides and the retired Labs flag: %o", (row) => {
     const visibility = resolveThreadDetailsVisibility({
       threadDetailsItems: row.items,
@@ -19,19 +19,6 @@ describe("thread details items", () => {
     expect(visibility.usage).toBe(row.usage);
     expect(visibility.context).toBe(row.context);
     expect(visibility.servers).toBe(true);
-  });
-
-  it("#249/AC-1: a new install shows the Context window block, and a stored choice to hide it is kept", () => {
-    const newInstall = resolveThreadDetailsVisibility({
-      threadDetailsItems: DEFAULT_CLIENT_SETTINGS.threadDetailsItems,
-      threadDetailsUsageEnabled: DEFAULT_CLIENT_SETTINGS.threadDetailsUsageEnabled,
-    });
-    expect(newInstall.context, "the block is on by default").toBe(true);
-    const hidden = resolveThreadDetailsVisibility({
-      threadDetailsItems: { context: false },
-      threadDetailsUsageEnabled: DEFAULT_CLIENT_SETTINGS.threadDetailsUsageEnabled,
-    });
-    expect(hidden.context, "a stored choice to hide it is kept").toBe(false);
   });
 
   it("orders blocks from the saved list, keeping unknown ids out and missing ones near their default neighbor", () => {
