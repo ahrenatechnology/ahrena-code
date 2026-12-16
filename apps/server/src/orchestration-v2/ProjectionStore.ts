@@ -1140,12 +1140,24 @@ function upsertProviderTurn(
   next: OrchestrationV2ProviderTurn,
 ): Array<OrchestrationV2ProviderTurn> {
   const current = turns.find((turn) => turn.id === next.id);
+  const tokenUsage = latestTokenUsage(current?.tokenUsage, next.tokenUsage);
   return upsertById(turns, {
     ...next,
-    ...((next.tokenUsage ?? current?.tokenUsage) === undefined
-      ? {}
-      : { tokenUsage: next.tokenUsage ?? current?.tokenUsage }),
+    ...(tokenUsage === undefined ? {} : { tokenUsage }),
   });
+}
+
+/**
+ * A report replaces the stored one whole, so a breakdown never rides on newer totals. A report
+ * stamped before the stored one is a late arrival: it must not erase the later summary's breakdown.
+ */
+function latestTokenUsage(
+  current: OrchestrationV2ProviderTurn["tokenUsage"],
+  next: OrchestrationV2ProviderTurn["tokenUsage"],
+): OrchestrationV2ProviderTurn["tokenUsage"] {
+  if (next === undefined) return current;
+  if (current === undefined) return next;
+  return Date.parse(next.updatedAt) < Date.parse(current.updatedAt) ? current : next;
 }
 
 function preserveRunRecordedFields(
@@ -3443,15 +3455,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               break;
             }
             case "provider-turn.updated": {
-              const existingRows =
-                event.payload.tokenUsage === undefined
-                  ? yield* sql<PayloadRow>`
-                    SELECT payload_json
-                    FROM orchestration_v2_projection_provider_turns
-                    WHERE provider_turn_id = ${event.payload.id}
-                    LIMIT 1
-                  `
-                  : [];
+              const existingRows = yield* sql<PayloadRow>`
+                SELECT payload_json
+                FROM orchestration_v2_projection_provider_turns
+                WHERE provider_turn_id = ${event.payload.id}
+                LIMIT 1
+              `;
               const existing = existingRows[0];
               const providerTurn =
                 existing === undefined
