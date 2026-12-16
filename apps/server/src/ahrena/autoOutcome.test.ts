@@ -168,7 +168,7 @@ it.each(["answer", "consult", "continue", "delegate", "blocked"] as const)(
 );
 
 it.each(["answer", "consult", "continue", "delegate", "blocked"] as const)(
-  "lets the coordinator's own tool actions stand only under a recorded answer (%s)",
+  "lets the coordinator's own tool actions stand under an answer or an accepted specialist task (%s)",
   (action) => {
     const interaction = {
       taskId: NodeId.make("task"),
@@ -179,7 +179,9 @@ it.each(["answer", "consult", "continue", "delegate", "blocked"] as const)(
         context: "Accepted by runtime",
       },
     };
-    expect(autoInteractionPermitsCoordinatorWork(interaction, "request")).toBe(action === "answer");
+    expect(autoInteractionPermitsCoordinatorWork(interaction, "request")).toBe(
+      action === "answer" || action === "delegate" || action === "continue",
+    );
     expect(autoInteractionPermitsCoordinatorWork(interaction, "another-request")).toBe(false);
   },
 );
