@@ -1,3 +1,4 @@
+import { acceptedDelegationContext } from "../ahrena/autoCoordination.ts";
 import {
   autoInteractionAllowsCompletion,
   AUTO_COORDINATION_ACTION_TYPES,
@@ -18942,7 +18943,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             taskId: idAllocator.derive.delegatedTaskNode({ commandId: command.commandId }),
             kind: "handoff",
           };
-          context = `The runtime accepted delegation to ${command.proposal.agentSelection.id}. The specialist work is pending. Do not delegate this request again. Delegate any separate topics the handoff lists, one task each.`;
+          context = acceptedDelegationContext(command.proposal.agentSelection.id);
         } else {
           const child =
             task?.childThreadId == null ? undefined : yield* findThread(task.childThreadId);

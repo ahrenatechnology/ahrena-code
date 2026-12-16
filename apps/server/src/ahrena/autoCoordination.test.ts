@@ -1,6 +1,6 @@
 import { NodeId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { autoCoordinationPrompt } from "./autoCoordination.ts";
+import { acceptedDelegationContext, autoCoordinationPrompt } from "./autoCoordination.ts";
 import { autoExportText, autoInstructions } from "./autoInstructions.ts";
 import { AUTO_HIDDEN_AGENT_NAMES, AUTO_ROUTING_CRITERIA } from "./autoRouting.ts";
 
@@ -59,11 +59,44 @@ describe("Auto routing prompts", () => {
     expect(instructions).toMatch(/Source: \S+/);
   });
 
-  it("tells the router and Auto how a split request is delegated", () => {
-    const prompt = autoCoordinationPrompt({ text: "a and b", attachments: [] }, []);
-    const marker = "Separate tasks still to delegate:";
-    expect(prompt).toContain(marker);
-    expect(autoInstructions("/root", "person-facing")).toContain(marker);
+  it("#297/AC-4 asks neither the router nor Auto to split one message across tasks", () => {
+    const prompts = [
+      autoCoordinationPrompt({ text: "a and b", attachments: [] }, []),
+      autoInstructions("/root", "person-facing"),
+    ];
+    for (const prompt of prompts) {
+      expect(prompt).not.toContain("Separate tasks still to delegate");
+      expect(prompt).not.toMatch(/one task per topic/i);
+      expect(prompt).not.toMatch(/delegate the first topic/i);
+      expect(prompt).not.toMatch(/delegate each listed topic/i);
+    }
+    expect(AUTO_ROUTING_CRITERIA).toContain("Never run two parallel tasks on the same files");
+  });
+
+  it("#297/AC-4 does not ask the delegating turn to delegate separate topics", () => {
+    const context = acceptedDelegationContext("framework:apollo");
+    expect(context).toContain("framework:apollo");
+    expect(context).toContain("Do not delegate this request again.");
+    expect(context).not.toMatch(/separate topics|one task each/i);
+  });
+
+  it("#297/AC-3 states the executor-brief rule in both prompts and lists no executor", () => {
+    const rule = "an executor only receives work when its execution brief exists";
+    const router = autoCoordinationPrompt({ text: "a", attachments: [] }, []);
+    const instructions = autoInstructions("/root", "person-facing");
+    expect(router).toContain(rule);
+    expect(instructions).toContain(rule);
+    expect(instructions).toContain("otherwise the work goes to a coordinator");
+    const listed = (prompt: string) =>
+      prompt.slice(prompt.search(/Available agents:|## Specialists/));
+    for (const name of AUTO_HIDDEN_AGENT_NAMES) {
+      expect(listed(router)).not.toMatch(new RegExp(`\\(${name},`));
+      expect(listed(instructions)).not.toMatch(new RegExp(`\\(${name},`));
+    }
+  });
+
+  it("records routing corrections as feedback memory and reads them before routing", () => {
+    expect(AUTO_ROUTING_CRITERIA).toMatch(/correction[\s\S]*feedback memory[\s\S]*before routing/i);
   });
 });
 
