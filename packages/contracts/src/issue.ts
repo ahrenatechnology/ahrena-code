@@ -10,6 +10,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { ModelSelection } from "./modelSelection.ts";
 import {
   PullRequestActor,
   PullRequestLabel,
@@ -640,6 +641,88 @@ export const IssueLinkedThreadsResult = Schema.Struct({
   ),
 });
 export type IssueLinkedThreadsResult = typeof IssueLinkedThreadsResult.Type;
+
+/**
+ * Starts development on an issue: one thread on the project the issue's repository maps to,
+ * linked to the issue. Without `modelSelection` the project's default is used. Only the two
+ * client surfaces may name themselves; the server never takes another source from a client.
+ */
+export const IssueStartDevelopmentInput = Schema.Struct({
+  ...ThreadIssueKey.fields,
+  modelSelection: Schema.optional(ModelSelection),
+  creationSource: Schema.optional(Schema.Literals(["web", "mobile"])),
+});
+export type IssueStartDevelopmentInput = typeof IssueStartDevelopmentInput.Type;
+
+export const IssueStartDevelopmentResult = Schema.Struct({
+  threadId: ThreadId,
+  projectId: ProjectId,
+  /** False when an active session already existed and was returned instead. */
+  started: Schema.Boolean,
+});
+export type IssueStartDevelopmentResult = typeof IssueStartDevelopmentResult.Type;
+
+export class IssueClosedError extends Schema.TaggedError<IssueClosedError>()(
+  "IssueClosedError",
+  ThreadIssueKey.fields,
+) {
+  override get message(): string {
+    return "Development cannot start on a closed issue.";
+  }
+}
+
+export class IssueModelRequiredError extends Schema.TaggedError<IssueModelRequiredError>()(
+  "IssueModelRequiredError",
+  ThreadIssueKey.fields,
+) {
+  override get message(): string {
+    return "Development needs a model: none was given and the project has no default.";
+  }
+}
+
+export class IssueUnmappedRepositoryError extends Schema.TaggedError<IssueUnmappedRepositoryError>()(
+  "IssueUnmappedRepositoryError",
+  ThreadIssueKey.fields,
+) {
+  override get message(): string {
+    return `No project is mapped to repository ${this.scope}.`;
+  }
+}
+
+export const StartDevelopmentStage = Schema.Literals(["launch", "link", "send"]);
+export type StartDevelopmentStage = typeof StartDevelopmentStage.Type;
+
+/**
+ * Development could not be started and nothing is left linked. It carries the stage that failed
+ * and a correlation identifier, which the server's log repeats beside the detail; nothing of the
+ * provider's or environment's own error travels with it.
+ */
+export class StartDevelopmentFailedError extends Schema.TaggedError<StartDevelopmentFailedError>()(
+  "StartDevelopmentFailedError",
+  {
+    ...ThreadIssueKey.fields,
+    stage: StartDevelopmentStage,
+    correlationId: TrimmedNonEmptyString,
+  },
+) {
+  override get message(): string {
+    switch (this.stage) {
+      case "launch":
+        return "Development could not be started: the thread could not be created.";
+      case "link":
+        return "Development could not be started: the thread could not be linked to the issue.";
+      case "send":
+        return "Development could not be started: the first message could not be sent to the thread.";
+    }
+  }
+}
+
+export type StartDevelopmentRpcError =
+  | IssueClosedError
+  | IssueModelRequiredError
+  | IssueUnmappedRepositoryError
+  | StartDevelopmentFailedError
+  | IssueError;
 
 /**
  * A tracker that is not a git host: it is reached with its own credential rather than a
