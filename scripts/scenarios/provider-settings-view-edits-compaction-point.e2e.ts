@@ -6,8 +6,46 @@ import * as Path from "effect/Path";
 import { T3_HOME } from "../e2e.config.ts";
 import { rpcClient, runPromise, test, WEB } from "./t3.ts";
 
-// Wireframe: docs/wireframes/provider-settings.md. Red until the contract layer wires the
-// view: Settings > Providers has no `Ver configurações` entry yet.
+// Page-level accessibility check over the assembled sheet, run in the page so it sees the real
+// composition (the per-component checks cannot): a named dialog, a name on every control and
+// row, unique ids, and focus held inside the sheet. It returns the violations it found.
+function auditSheet(): ReadonlyArray<string> {
+  const found: Array<string> = [];
+  const sheet = document.querySelector('[role="dialog"][data-slot="sheet-popup"]');
+  if (!sheet) return ["no sheet dialog"];
+  const nameOf = (node: Element): string => {
+    const label = node.getAttribute("aria-label");
+    if (label) return label.trim();
+    const by = node.getAttribute("aria-labelledby");
+    if (by) {
+      return by
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent ?? "")
+        .join(" ")
+        .trim();
+    }
+    const labels = (node as HTMLInputElement).labels;
+    const fromLabel = labels ? Array.from(labels, (l) => l.textContent ?? "").join(" ") : "";
+    return (fromLabel || node.textContent || "").trim();
+  };
+  if (nameOf(sheet) === "") found.push("the sheet dialog has no accessible name");
+  if (sheet.querySelectorAll("h1, h2, h3, [role=heading]").length === 0) found.push("no heading");
+  for (const control of sheet.querySelectorAll("button, input, textarea, select, [role=switch]")) {
+    if (nameOf(control) === "") found.push(`a ${control.tagName.toLowerCase()} has no name`);
+  }
+  for (const row of sheet.querySelectorAll('[data-slot="settings-row"]')) {
+    if (!row.querySelector("h1, h2, h3, h4, [role=heading]")) found.push("a row has no heading");
+  }
+  const ids = Array.from(document.querySelectorAll("[id]"), (node) => node.id);
+  for (const id of new Set(ids.filter((id, at) => ids.indexOf(id) !== at))) {
+    found.push(`duplicate id ${id}`);
+  }
+  if (!sheet.contains(document.activeElement)) found.push("focus is outside the sheet");
+  return found;
+}
+
+// Wireframe: docs/wireframes/provider-settings.md. Drives the assembled view against the real
+// server: the sheet's read, its save through the editor's upsert, and the editor's own field.
 test(
   "A provider's settings view names its environment and edits the compaction point",
   WEB,
@@ -21,9 +59,9 @@ test(
           patch: {},
           providerInstanceMutation: {
             operation: "upsert",
-            instanceId: ProviderInstanceId.make("claude"),
+            instanceId: ProviderInstanceId.make("claudeAgent"),
             instance: {
-              driver: ProviderDriverKind.make("claude"),
+              driver: ProviderDriverKind.make("claudeAgent"),
               enabled: true,
               config: {
                 binaryPath: path.join(T3_HOME, "bin", "no-claude"),
@@ -39,10 +77,10 @@ test(
     await t3.open("/settings/general");
     await screen.getByLabel("Language", { exact: true }).tap();
     await screen.getByText("Português (Brasil)", { exact: true }).tap();
-    await t3.open("/settings/providers?instanceId=claude");
+    await t3.open("/settings/providers?instanceId=claudeAgent");
 
     // The list row and the editor header both carry the button; take the list row's.
-    const open = screen.getByRole("button", "Ver configurações").first();
+    const open = screen.getByRole("button", "Ver configurações de Claude").first();
     await expect(open).toBeVisible({ timeout: 60_000 });
     await open.tap();
 
@@ -50,8 +88,8 @@ test(
     const sheet = screen.getByRole("dialog", "Configurações de Claude");
     await expect(sheet).toBeVisible();
     await expect(sheet.getByText("Ambiente", { exact: true })).toBeVisible();
-    // Anchored, so the loading line "Lendo a configuração de Este Mac..." cannot satisfy it.
-    await expect(sheet.getByText(/^(Este Mac|Este dispositivo)$/)).toBeVisible();
+    // Anchored, so the loading line "Lendo a configuração de Scenario..." cannot satisfy it.
+    await expect(sheet.getByText("Scenario", { exact: true })).toBeVisible();
 
     // The compaction point is the app's own setting: its value and source show in its own row,
     // and it is editable.
@@ -69,6 +107,8 @@ test(
     await expect(model.getByText("somente leitura")).toBeVisible();
     await expect(model.getByRole("button", "Editar")).toHaveCount(0);
 
+    expect(await browser.evaluate(auditSheet)).toEqual([]);
+
     await compaction.getByRole("button", "Editar").tap();
     const input = sheet.getByRole("textbox", /Compactação automática após/);
     await input.fill("50000");
@@ -79,10 +119,13 @@ test(
     await sheet.getByRole("button", "Salvar", { exact: true }).tap();
     await expect(compaction.getByText("350.000 tokens", { exact: true })).toBeVisible();
     await expect(sheet.getByText(/Salvo\. Vale para novas conversas/)).toBeVisible();
+    expect(await browser.evaluate(auditSheet)).toEqual([]);
     await app.screenshot("compaction-point-saved");
 
     // The editor's Execution section edits the same field.
     await sheet.getByRole("button", "Fechar").tap();
+    // Focus goes back to the button that opened the sheet.
+    await expect(open).toBeFocused();
     await expect(screen.getByRole("textbox", /Compactar automaticamente/)).toHaveValue("350000");
   },
 );
