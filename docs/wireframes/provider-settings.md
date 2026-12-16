@@ -1,7 +1,7 @@
 # Wireframe: Provider settings view (Settings > Provedores)
 
 Issue: #259. Layer: wireframe (first layer of the outside-in stack).
-Status: **awaiting approval** by the design owner. Approver: _not yet recorded_.
+Status: **approved** by Fernando (design owner) on 2026-12-15, with the decisions in [Approval](#approval).
 
 This wireframe fixes structure, states and flow. It does not fix colour, type or motion: those stay the app's own. UI text is pt-BR (it is what the person reads); identifiers and this prose are English. Setting values (`opus`, `on-request`, `workspace-write`) are the provider's own and are shown as the provider writes them.
 
@@ -60,13 +60,13 @@ Ajuste do app vale mais que ...                footer: the precedence rule
 
 Rules that apply to every state:
 
-- The environment is named in the header, always, with the environment's own label. It is chosen outside the view: by the device tab the sheet was opened from. The view has no environment switcher (open question 3). Switching tab closes the sheet.
+- The environment is named in the header, always, with the environment's own label. It is chosen outside the view: by the device tab the sheet was opened from. The view has no environment switcher (decision 3). Switching tab closes the sheet.
 - Every row has label, effective value, source and either `[ Editar ]` or `somente leitura`. No row has a value without a source.
 - Effective means what the provider will use on that environment: an app setting wins over an environment variable, which wins over a file, which wins over the provider default. The footer says so in one line.
 - A setting the provider does not expose is never guessed: it shows `não exposto pelo provedor`, source `Fonte desconhecida`, read-only.
 - Row order follows the issue: model, reasoning effort, context window, auto-compaction, permissions, then the rest.
 - A value the app cannot show in full (a long argument string) truncates with the full text in the tooltip; labels wrap, they do not truncate.
-- Secrets are never shown: an env var marked sensitive shows `definida` and no value (reuses `RedactedSensitiveText`).
+- Secrets are never shown: an env var marked sensitive shows `definido, valor oculto` and no value (reuses `RedactedSensitiveText`).
 - Same permission gate as the editor: if the session has limited permissions (`readOnly`), every row is read-only (State 11).
 - While a re-read is in flight, the last values stay on screen; no spinner replaces them.
 
@@ -114,7 +114,7 @@ This is the assumption behind each `[ Editar ]` and `somente leitura` drawn belo
 | Codex, Kiro | binary path, launch arguments | app instance config | yes | yes |
 | Kiro, Cursor, OpenCode, Pi | model, effort, window, compaction, permissions | not exposed | no | no |
 
-The app never edits a provider's own files in this design (open question 1). The file keys named on screen (`model`, `effortLevel`, `permissions.defaultMode`) are the ones this wireframe assumes; the state layer verifies each against the provider before they are shown.
+The app never edits a provider's own files in this design (decision 1). The file keys named on screen (`model`, `effortLevel`, `permissions.defaultMode`) are the ones this wireframe assumes; the state layer verifies each against the provider before they are shown.
 
 ## State 1: Claude on Este Mac, populated
 
@@ -308,7 +308,7 @@ Opening the sheet starts the read on the selected environment. The header (title
 
 ## State 6: error, environment unreachable
 
-The SSH environment cannot be reached, so nothing can be read. The header keeps the environment name and says `sem conexão`. No values, no edit. Retry goes back to State 5. This reuses the panel's own unavailable wording (`EnvironmentUnavailablePlaceholder`), where the existing English says "device" (open question 4).
+The SSH environment cannot be reached, so nothing can be read. The header keeps the environment name and says `sem conexão`. No values, no edit. Retry goes back to State 5. This reuses the panel's own unavailable wording (`EnvironmentUnavailablePlaceholder`), where the existing English says "device" (decision 4).
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
@@ -557,17 +557,46 @@ Same gate as the editor (`readOnly`, notice `Permissões limitadas`). Every row 
 
 The read happens when the sheet opens and on `Atualizar`; not on every render and not on a timer.
 
-## Open design questions
+## Design questions, decided
 
-1. Read-only against provider files. The app never edits `~/.claude/settings.json` or `config.toml` here, so model, effort and permissions stay read-only. The alternative is to write them. It needs a decision on ownership of those files and is a bigger change than this issue asks for.
-2. Duplication with `Runtime`. `autoCompactWindow` and `idleCompaction` are already editable in the editor's `Runtime` section. Both places would write the same app setting. Proposed: keep both (they are the same field); say if the view should link to `Runtime` instead of editing.
-3. Environment choice. The environment is the tab the sheet was opened from, and the sheet has no switcher. A switcher would let the person compare the same provider across environments without closing, at the cost of a second source of truth. Proposed: none.
-4. Names. `Este Mac` and `workstation (SSH)` are the environments' own labels (renamable, `RenameEnvironmentDialog`); the `(SSH)` tag is assumed to come from the connection route (`routeKindLabel`). Today's English UI says `This device` for the local environment and "device" in error text, where the glossary says environment. Proposed: `ambiente` in the new view.
-5. Precedence line. The footer states app setting over environment variable over file over default. Real precedence differs per provider (Claude also reads project-level settings, which this view ignores because it shows the environment, not a project). Say if per-provider precedence must be spelled out.
-6. Where the entry point goes. A button on every list row adds a line to each row (`min-h-18` today). The alternative is the editor header only. Proposed: both.
-7. Keys on screen. The `chave:` line shows identifiers (`model_auto_compact_token_limit`). It helps people who know the files; it is noise for others. Proposed: show it, muted.
-8. Where this file lives. `docs/wireframes/` is a new folder: the repo has no wireframe convention (`docs/internals`, `docs/user`, `docs/operations` hold other things). The same choice is open on #249.
+1. Provider files stay read-only. Model, effort and permissions are shown, never written.
+2. The compaction point (`autoCompactWindow`) is editable in the sheet and in the editor's Execution section. Both edit the same existing field through the existing `serverUpdateSettings` / `providerInstanceMutation` upsert. No new storage.
+3. No environment selector. The environment is the tab the sheet was opened from, named at the top.
+4. Names: `ambiente` in the new view; the environments' own labels (`Este Mac`, `workstation (SSH)`).
+5. Precedence: the one-line footer stays; per-provider precedence is not spelled out.
+6. Entry point: a button on every list row and in the editor header.
+7. Keys: the `chave:` line is shown, muted.
+8. Location: `docs/wireframes/` is the folder for wireframes.
+
+Also decided: `launchArgs` rows carry no value from the backend by design; the UI binds them to the value the client already has in its settings payload. A not-exposed row shows `não exposto pelo provedor`.
+
+## Design system mapping
+
+The mockup (https://claude.ai/artifact/U4phsxGqYmzDidAy3ouJkj) is for structure and states only; it was not drawn in this app's design system. The implementation uses only components that exist in `apps/web/src/components/ui` and the current Settings > Providers patterns.
+
+| Wireframe element | Existing component or pattern |
+| --- | --- |
+| Side sheet, `side="right"`, close `[x]`, Escape, focus return | `ui/sheet.tsx` |
+| `Ver configurações` button (list row, editor header) | `ui/button.tsx` inside `ProviderInstanceCard` (`mode="list"` and `mode="editor"`) |
+| Environment badge `[Este Mac]` | `ui/badge.tsx` |
+| Loading rows (State 5) | `ui/skeleton.tsx` |
+| Unreachable, unreadable source, limited permissions, stale notices | `ui/alert.tsx`; the unreachable wording reuses `EnvironmentUnavailablePlaceholder` |
+| Compaction point input with unit and range hint (State 8) | `ui/number-field.tsx` or `ui/input.tsx`, as `ProviderSettingsForm` renders `autoCompactWindow` |
+| Idle compaction control | `ui/select.tsx`, as `ProviderSettingsForm` renders `idleCompaction` |
+| Launch arguments, binary path inputs | `ui/input.tsx` in `ProviderSettingsForm` |
+| Full text of a truncated value | `ui/tooltip.tsx` |
+| Sensitive value (`definido, valor oculto`) | `RedactedSensitiveText` |
+| `Detalhes` disclosure on the error | `ui/collapsible.tsx` |
+| Row separators | `ui/separator.tsx` |
+| Save, edit, restore actions | `ui/button.tsx`; the save mutation is the editor's own (`providerInstanceMutation` upsert) |
 
 ## Approval
 
-Pending. To be recorded here by the layer owner, with who approved and when, before the end-to-end skeleton is written.
+Approved by Fernando, design owner, on 2026-12-15, with these binding decisions:
+
+1. Provider files are read-only. Model, effort and permissions are shown read-only. Only app-owned values are editable: Claude `autoCompactWindow`, `idleCompaction`, `launchArgs`, and each instance's app-owned `binaryPath` where the backend marks it editable.
+2. The compaction point is editable in the sheet and in the editor's Execution section; both edit the same existing field through the existing `serverUpdateSettings` / `providerInstanceMutation` upsert. No new storage.
+3. No environment selector in the sheet. The environment is the tab it was opened from (`Este Mac` or `workstation (SSH)`), named at the top.
+4. Questions 4 to 8 take the proposals written for them (see above).
+5. Sensitive rows show `definido, valor oculto`; not-exposed rows show `não exposto pelo provedor`.
+6. The implementation uses only existing components (Design system mapping above).
