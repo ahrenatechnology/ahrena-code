@@ -1,5 +1,4 @@
 import {
-  ProviderDriverKind,
   type EnvironmentId,
   type ProviderEffectiveSettings,
   type ProviderInstanceConfig,
@@ -98,7 +97,7 @@ export function providerEffectiveSettingsWriter(
   return async (request) => {
     const current = ports.settings.providerInstances?.[request.instanceId];
     const { config: _previous, ...rest }: ProviderInstanceConfig = current ?? {
-      driver: ProviderDriverKind.make(request.driver),
+      driver: request.driver,
     };
     const config = configWithAppValue(current?.config, request.rowId, request.value);
     const next: ProviderInstanceConfig = config === undefined ? rest : { ...rest, config };

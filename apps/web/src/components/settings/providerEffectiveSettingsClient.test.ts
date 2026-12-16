@@ -16,7 +16,7 @@ import {
 
 const environmentId = EnvironmentId.make("env-1");
 const instanceId = ProviderInstanceId.make("claude");
-const driver = ProviderDriverKind.make("claude");
+const driver = ProviderDriverKind.make("claudeAgent");
 
 const effective: ProviderEffectiveSettings = {
   driver,
@@ -62,7 +62,7 @@ function settingsWith(config: unknown): Pick<ServerSettings, "providerInstances"
 describe("providerEffectiveSettingsWriter", () => {
   const request = {
     instanceId,
-    driver: "claude",
+    driver,
     rowId: "autoCompaction",
     value: "350000",
   } as const;
