@@ -41,7 +41,7 @@ function renderFooter() {
 }
 
 describe("SidebarChromeFooter Workflows entry", () => {
-  it("AC-4 AC-5: shows Workflows and opens /workflows when an environment has workflows on", async () => {
+  it("AC-4: shows Workflows and opens /workflows when an environment has workflows on", async () => {
     using _setup = setup({ workflowIds: ["remote"] });
     await page.viewport(900, 600);
     await using screen = await renderFooter();
@@ -53,7 +53,7 @@ describe("SidebarChromeFooter Workflows entry", () => {
     expect(screen.router?.state.location.pathname).toBe("/workflows");
   });
 
-  it("AC-4: is absent when no environment has workflows on", async () => {
+  it("AC-5: is absent when no environment has workflows on", async () => {
     using _setup = setup({ workflowIds: [] });
     await page.viewport(900, 600);
     await using screen = await renderFooter();
