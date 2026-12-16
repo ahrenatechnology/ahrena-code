@@ -1,8 +1,14 @@
 import * as Schema from "effect/Schema";
+import * as SchemaGetter from "effect/SchemaGetter";
 import * as Rpc from "effect/rpc/Rpc";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
-import { NonNegativeInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  ForwardCompatibleArray,
+  NonNegativeInt,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 
 /** Claude's row ids, then Kiro's. A provider reports the rows it has and no others. */
 export const ContextBreakdownCategoryId = Schema.Literals([
@@ -36,22 +42,31 @@ export const ContextBreakdownCategory = Schema.Struct({
   id: ContextBreakdownCategoryId,
   kind: ContextBreakdownKind,
   tokens: NonNegativeInt,
-  /** Share of the window, for a provider that reports it (Kiro does; Claude does not). */
   percent: Schema.optional(
     Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0)),
   ),
-  /** The row has items that `ContextWindowDetailResult` lists on request. */
   hasItems: Schema.optional(Schema.Boolean),
 });
 export type ContextBreakdownCategory = typeof ContextBreakdownCategory.Type;
 
+const ContextBreakdownCoverage = Schema.String.pipe(
+  Schema.decodeTo(Schema.Literals(["full", "partial"]), {
+    decode: SchemaGetter.transform((value): "full" | "partial" =>
+      value === "full" ? "full" : "partial",
+    ),
+    encode: SchemaGetter.passthrough(),
+  }),
+);
+
 /**
  * Rows only: the items behind a row never ride on a snapshot, they come from
  * `ContextWindowDetailResult`. `partial` is a provider that reports some rows of its scheme.
+ * A row this client does not know is dropped and an unknown coverage reads as `partial`, so a
+ * provider that adds a row never stops a stored snapshot from decoding.
  */
 export const ContextBreakdown = Schema.Struct({
-  coverage: Schema.Literals(["full", "partial"]),
-  categories: Schema.Array(ContextBreakdownCategory).check(Schema.isMaxLength(32)),
+  coverage: ContextBreakdownCoverage,
+  categories: ForwardCompatibleArray(ContextBreakdownCategory).check(Schema.isMaxLength(32)),
 });
 export type ContextBreakdown = typeof ContextBreakdown.Type;
 
@@ -80,7 +95,6 @@ export const ContextBreakdownItem = Schema.Struct({
   children: Schema.optional(
     Schema.Array(ContextBreakdownLeafItem).check(Schema.isMaxLength(MAX_ITEMS)),
   ),
-  /** Children the provider counts but leaves out of `children`, and what they cost. */
   omittedCount: Schema.optional(NonNegativeInt),
   omittedTokens: Schema.optional(NonNegativeInt),
 });

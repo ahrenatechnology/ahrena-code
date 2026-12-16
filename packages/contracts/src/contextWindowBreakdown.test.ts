@@ -68,16 +68,38 @@ describe("context window breakdown contract", () => {
     });
   });
 
-  it("refuses a breakdown the client could not draw", () => {
-    const withCategory = (category: unknown) =>
-      decodeSnapshotExit({
-        usedTokens: 1,
-        contextBreakdown: { coverage: "full", categories: [category] },
-      });
-    expect(Exit.isSuccess(withCategory({ id: "messages", kind: "used", tokens: 1 }))).toBe(true);
-    expect(Exit.isFailure(withCategory({ id: "messages", kind: "used", tokens: -1 }))).toBe(true);
-    expect(Exit.isFailure(withCategory({ id: "invented", kind: "used", tokens: 1 }))).toBe(true);
-    expect(Exit.isFailure(withCategory({ id: "messages", kind: "reserve", tokens: 1 }))).toBe(true);
+  it("drops a row it does not know and still decodes the snapshot", () => {
+    const decodeRows = (categories: ReadonlyArray<unknown>, coverage: unknown = "full") =>
+      decodeSnapshotExit({ usedTokens: 1, contextBreakdown: { coverage, categories } });
+    const known = { id: "messages", kind: "used", tokens: 1 };
+    const rows = (exit: ReturnType<typeof decodeRows>) =>
+      Exit.isSuccess(exit) ? exit.value.contextBreakdown?.categories : undefined;
+
+    expect(rows(decodeRows([known]))).toEqual([known]);
+    expect(rows(decodeRows([{ id: "invented", kind: "used", tokens: 1 }, known]))).toEqual([known]);
+    expect(rows(decodeRows([known, { id: "messages", kind: "reserve", tokens: 1 }]))).toEqual([
+      known,
+    ]);
+    expect(rows(decodeRows([{ id: "messages", kind: "used", tokens: -1 }, known]))).toEqual([
+      known,
+    ]);
+  });
+
+  it("falls back to partial coverage for a value it does not know", () => {
+    const exit = decodeSnapshotExit({
+      usedTokens: 1,
+      contextBreakdown: { coverage: "estimated", categories: [] },
+    });
+    expect(Exit.isSuccess(exit) && exit.value.contextBreakdown?.coverage).toBe("partial");
+  });
+
+  it("refuses more rows than a provider can report", () => {
+    const row = { id: "messages", kind: "used", tokens: 1 };
+    const exit = decodeSnapshotExit({
+      usedTokens: 1,
+      contextBreakdown: { coverage: "full", categories: Array.from({ length: 33 }, () => row) },
+    });
+    expect(Exit.isFailure(exit)).toBe(true);
   });
 
   it("types the detail request by thread and category, and answers with item groups", () => {

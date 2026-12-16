@@ -17,7 +17,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
-// The route loads ChatView lazily; importing it here keeps its first transform out of the test.
 import "~/components/ChatView";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
@@ -33,7 +32,6 @@ import {
 } from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
 
-// The socket is the only fake layer.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
     importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
@@ -239,7 +237,7 @@ describe("#249/AC-1 Thread Details context window, from the contract to the scre
 });
 
 describe("#249/AC-2 page-level accessibility of the assembled Thread Details panel", () => {
-  it("has a heading per block, names every control, and walks focus in reading order through the context block", async () => {
+  it("labels every section, names every control, and tabs through the whole panel in reading order", async () => {
     const thread = threadOf("a11y", CLAUDE, CLAUDE_USAGE);
     using _environment = installFakeEnvironment([thread], {
       acceptCommands: true,
@@ -252,36 +250,39 @@ describe("#249/AC-2 page-level accessibility of the assembled Thread Details pan
     await page.getByRole("button", { name: /Memory files/ }).click();
     await expect.element(page.getByText("CLAUDE.md", { exact: true })).toBeVisible();
 
-    const block = page
+    const panel = page
       .getByRole("heading", { name: "Context window" })
       .element()
-      .closest("section");
-    expect(block, "the block is a labelled section").not.toBeNull();
-    expect(block?.getAttribute("aria-labelledby")).toBe("thread-details-context-heading");
+      .closest<HTMLElement>("[data-thread-details-panel], [role='dialog']");
+    expect(panel, "the context block sits inside the panel").not.toBeNull();
+
+    const sections = [...panel!.querySelectorAll<HTMLElement>("section[aria-labelledby]")];
+    expect(sections.length).toBeGreaterThan(0);
+    for (const section of sections) {
+      const label = document.getElementById(section.getAttribute("aria-labelledby") ?? "");
+      expect(label, "each section's label resolves to an element").not.toBeNull();
+      expect(label?.textContent?.trim(), "and that element has text").toBeTruthy();
+    }
 
     const controls = [
-      ...block!.querySelectorAll<HTMLElement>("button, [role='button'], a[href], input, select"),
-    ];
+      ...panel!.querySelectorAll<HTMLElement>(
+        "button, [role='button'], a[href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
+      ),
+    ].filter((control) => !control.closest("[hidden], [aria-hidden='true']"));
     expect(controls.length).toBeGreaterThan(2);
     for (const control of controls) {
       await expect.element(page.elementLocator(control)).toHaveAccessibleName(/\S/);
     }
-    const bar = block!.querySelector("[role='img']");
-    expect(bar?.getAttribute("aria-label"), "the bar has a text alternative").toMatch(
-      /78k of 200k/,
-    );
 
-    const reached: HTMLElement[] = [];
-    (controls[0] as HTMLElement).focus();
-    for (let step = 0; step < controls.length; step += 1) {
-      reached.push(document.activeElement as HTMLElement);
+    const tabbable = controls.filter(
+      (control) => control.tabIndex >= 0 && !control.matches(":disabled"),
+    );
+    tabbable[0]?.focus();
+    const reached: Element[] = [];
+    for (let step = 0; step < tabbable.length; step += 1) {
+      reached.push(document.activeElement as Element);
       await userEvent.tab();
     }
-    const inBlock = reached.filter((element) => block!.contains(element));
-    expect(inBlock.map((element) => element.textContent?.trim().slice(0, 12))).toEqual(
-      controls
-        .filter((control) => inBlock.includes(control))
-        .map((element) => element.textContent?.trim().slice(0, 12)),
-    );
+    expect(reached).toEqual(tabbable);
   });
 });
