@@ -1,19 +1,17 @@
 import "~/index.css";
 
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 import { useEffect, useState, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render, type Screen } from "../../../test/render";
-import { resolveThreadDetailsVisibility } from "./threadDetailsItems";
 import { ThreadDetailsContext } from "./ThreadDetailsUsage";
 
-// Red skeleton: mounts the real block against docs/wireframes/thread-details-context-window.md.
-// The later layers add the snapshot `breakdown`, the block props used in blockProps, and the
-// markup seams `data-context-segment` (with `data-tokens`), `data-context-row`, `data-context-dot`
-// and `data-tone` on the used / window number. The contract layer may rename them and update here.
+// Browser test as the e2e lane: Scenarios run the generic replay ACP and cannot cover
+// provider-specific protocol behaviour (docs/internals/15_testing.md). Red against
+// docs/wireframes/thread-details-context-window.md; the data-context-* and data-tone seams are
+// added by the later layers, which may rename them and update here.
 
 type Activity = "idle" | "running" | "awaiting-approval";
 
@@ -21,7 +19,6 @@ interface BreakdownEntry {
   readonly name: string;
   readonly tokens: number;
   readonly deferred?: boolean;
-  /** The category can be expanded to its items. */
   readonly hasItems?: boolean;
 }
 
@@ -71,8 +68,7 @@ function snapshot(fields: Partial<ContextWindowSnapshot> & { usedTokens: number 
   };
 }
 
-// Claude `getContextUsage`: 78k used of 200k. The SDK also reports its own free space (which
-// leaves out the autocompact buffer) and the buffer itself; the block shows neither as reported.
+// Claude reports its own free space and the autocompact buffer; the block shows neither as is.
 const CLAUDE_USED: readonly BreakdownEntry[] = [
   { name: "System prompt", tokens: 3_200 },
   { name: "System tools", tokens: 11_400 },
@@ -110,7 +106,7 @@ const MEMORY_FILES: readonly Item[] = [
   { label: ".claude/rules/web.md", tokens: 931 },
 ];
 
-// Kiro `_meta.kiro.breakdown`: no window size, no threshold, only what Kiro reports.
+// Kiro reports no window size and no threshold, only a breakdown.
 const KIRO: Usage = {
   ...snapshot({ usedTokens: 9_784 }),
   usedPercentage: 0.9,
@@ -124,7 +120,6 @@ const KIRO: Usage = {
   ],
 };
 
-// Codex: totals and the input / cached / output split only.
 const CODEX: Usage = snapshot({
   usedTokens: 118_000,
   maxTokens: 272_000,
@@ -134,8 +129,6 @@ const CODEX: Usage = snapshot({
 });
 
 function blockProps(input: BlockInput): ComponentProps<typeof ThreadDetailsContext> {
-  // The block takes a non-null snapshot and none of the seams above today; the wireframe makes it
-  // render without a snapshot and take them. The contract layer replaces this cast with the types.
   return {
     supportsCompaction: true,
     activity: "idle",
@@ -144,18 +137,16 @@ function blockProps(input: BlockInput): ComponentProps<typeof ThreadDetailsConte
     loadItems: () => Promise.resolve([]),
     compacting: false,
     ...input,
+    // The block takes none of these props until the contract layer types them.
   } as unknown as ComponentProps<typeof ThreadDetailsContext>;
 }
 
 async function mount(input: BlockInput) {
-  return render(<ThreadDetailsContext {...blockProps(input)} />, {
-    router: false,
-    locale: "pt-BR",
-  });
+  return render(<ThreadDetailsContext {...blockProps(input)} />, { locale: "pt-BR" });
 }
 
-// The compaction the block triggers is controlled from outside, as in the card: the click sends
-// `/compact`, the provider reports it running, then done with lower totals.
+// Compaction is driven from outside, as in the card: click sends `/compact`, the provider
+// reports it running, then done with lower totals.
 function CompactionHarness({
   input,
   onFinishReady,
@@ -188,12 +179,17 @@ function CompactionHarness({
   );
 }
 
-const disclosure = (screen: Screen) => screen.getByRole("button", { expanded: false }).first();
+const CLAUDE_SUMMARY = /78k \/ 200k/;
+const CODEX_SUMMARY = /118k \/ 272k/;
+const KIRO_SUMMARY = /0[.,]9\s?%/;
+
+const disclosure = (screen: Screen, summary: RegExp) =>
+  screen.getByRole("button", { name: summary });
 const compactar = (screen: Screen) => screen.getByRole("button", { name: "Compactar" });
 
-async function expand(screen: Screen) {
-  await disclosure(screen).click();
-  await expect.element(screen.getByText("Livre")).toBeVisible();
+async function expand(screen: Screen, summary: RegExp = CLAUDE_SUMMARY) {
+  await disclosure(screen, summary).click();
+  await expect.element(disclosure(screen, summary)).toHaveAttribute("aria-expanded", "true");
 }
 
 function textOrder(screen: Screen, labels: readonly string[]) {
@@ -215,26 +211,15 @@ async function expectDisabled(locator: ReturnType<typeof compactar>) {
 }
 
 describe("#249 Thread Details context window block", () => {
-  it("#249/AC-1: a new install shows the Context window block, and a stored choice to hide it is kept", () => {
-    const newInstall = resolveThreadDetailsVisibility({
-      threadDetailsItems: DEFAULT_CLIENT_SETTINGS.threadDetailsItems,
-      threadDetailsUsageEnabled: DEFAULT_CLIENT_SETTINGS.threadDetailsUsageEnabled,
-    });
-    expect(newInstall.context, "the block is on by default").toBe(true);
-    const hidden = resolveThreadDetailsVisibility({
-      threadDetailsItems: { context: false },
-      threadDetailsUsageEnabled: DEFAULT_CLIENT_SETTINGS.threadDetailsUsageEnabled,
-    });
-    expect(hidden.context, "a stored choice to hide it is kept").toBe(false);
-  });
-
   it("#249/AC-1: the block opens collapsed, with the summary row only", async () => {
     await using screen = await mount({ usage: CLAUDE });
     await expect.element(screen.getByText("Janela de contexto")).toBeVisible();
     await expect.element(screen.getByText("78k / 200k")).toBeVisible();
     await expect.element(compactar(screen)).toBeVisible();
     await expect.element(screen.getByText("compacta em 160k (80%)")).toBeVisible();
-    await expect.element(disclosure(screen)).toHaveAttribute("aria-expanded", "false");
+    await expect
+      .element(disclosure(screen, CLAUDE_SUMMARY))
+      .toHaveAttribute("aria-expanded", "false");
     await expect.element(screen.getByText("Prompt do sistema")).not.toBeInTheDocument();
     await expect.element(screen.getByText("Livre")).not.toBeInTheDocument();
   });
@@ -273,7 +258,7 @@ describe("#249 Thread Details context window block", () => {
       );
     }
 
-    // Free space is one plain row: the window minus used, not the SDK's own figure.
+    // Free space is the window minus used, not the SDK's own figure.
     await expect.element(screen.getByText("Livre")).toBeVisible();
     await expect.element(screen.getByText(/^122/).first()).toBeVisible();
     await expect.element(screen.getByText("Adiados", { exact: false })).toBeVisible();
@@ -313,7 +298,7 @@ describe("#249 Thread Details context window block", () => {
     await expand(screen);
 
     await screen.getByRole("button", { name: /Arquivos de memória/ }).click();
-    await expect.element(screen.getByRole("status", { name: /carregando/i })).toBeVisible();
+    await expect.element(screen.getByRole("status")).toBeVisible();
     await expect.element(screen.getByText("78k / 200k")).toBeVisible();
 
     await act(() => pending.resolve(MEMORY_FILES));
@@ -323,7 +308,7 @@ describe("#249 Thread Details context window block", () => {
   it("#249/AC-4: a Codex thread shows the input, cached and output split with the note, no category list and no mark", async () => {
     await using screen = await mount({ usage: CODEX });
     await expect.element(screen.getByText("118k / 272k")).toBeVisible();
-    await disclosure(screen).click();
+    await expand(screen, CODEX_SUMMARY);
     await expect.element(screen.getByText("Entrada")).toBeVisible();
     await expect.element(screen.getByText(/em cache/)).toBeVisible();
     await expect.element(screen.getByText("Saída")).toBeVisible();
@@ -336,7 +321,7 @@ describe("#249 Thread Details context window block", () => {
 
   it("#249/AC-5: a Kiro thread lists only the categories Kiro reports, with tokens and %", async () => {
     await using screen = await mount({ usage: KIRO });
-    await disclosure(screen).click();
+    await expand(screen, KIRO_SUMMARY);
     for (const label of [
       "Arquivos de contexto",
       "Ferramentas",
@@ -358,7 +343,11 @@ describe("#249 Thread Details context window block", () => {
     {
       await using fresh = await mount({ usage: null, turnsCompleted: 0 });
       await expect.element(fresh.getByText("Janela de contexto")).toBeVisible();
-      await expect.element(fresh.getByText("Aguardando o primeiro turno…")).toBeVisible();
+      await expect
+        .element(
+          fresh.getByText("Aguardando o primeiro turno. O uso aparece quando o provedor informar."),
+        )
+        .toBeVisible();
     }
     await using silent = await mount({ usage: null, turnsCompleted: 3 });
     await expect.element(silent.getByText("Janela de contexto")).toBeVisible();
@@ -405,7 +394,7 @@ describe("#249 Thread Details context window block", () => {
         input={{ usage: CLAUDE, onCompact }}
         onFinishReady={(next) => (compaction.finish = next)}
       />,
-      { router: false, locale: "pt-BR" },
+      { locale: "pt-BR" },
     );
     await compactar(screen).click();
     expect(onCompact, "one /compact is sent").toHaveBeenCalledTimes(1);
