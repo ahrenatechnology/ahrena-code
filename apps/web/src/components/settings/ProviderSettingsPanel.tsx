@@ -102,6 +102,10 @@ import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ExpandableText } from "./ExpandableText";
 import { IntervalSecondsField } from "./IntervalSecondsField";
+import {
+  ProviderEffectiveSettingsHost,
+  useOpenProviderEffectiveSettings,
+} from "./ProviderEffectiveSettingsHost";
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
 import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
@@ -509,13 +513,19 @@ function RemoteSessionGatedProviderSettings({
     hasError: sessionState.hasError,
   });
   return (
-    <AccessGatedProviderSettings
-      environment={environment}
-      operateAccess={operateAccess}
-      deviceTabs={deviceTabs}
-      targetInstanceId={targetInstanceId}
-      projectIds={projectIds}
-    />
+    <ProviderEffectiveSettingsHost
+      environmentId={environment.environmentId}
+      environmentLabel={environment.label}
+      connected={environment.connection.phase === "connected"}
+    >
+      <AccessGatedProviderSettings
+        environment={environment}
+        operateAccess={operateAccess}
+        deviceTabs={deviceTabs}
+        targetInstanceId={targetInstanceId}
+        projectIds={projectIds}
+      />
+    </ProviderEffectiveSettingsHost>
   );
 }
 
@@ -1343,6 +1353,7 @@ function ProviderInstanceRow({
   readonly actions: ProviderInstanceRowActions;
 }) {
   const gt = useGT();
+  const openEffectiveSettings = useOpenProviderEffectiveSettings();
   const allProjects = useProjects();
   const secretSources = useSecretSources(environmentId);
   const acpProjects =
@@ -1395,6 +1406,12 @@ function ProviderInstanceRow({
       instance={instance}
       driverOption={driverOption}
       liveProvider={liveProvider}
+      onViewSettings={
+        openEffectiveSettings
+          ? (opener) =>
+              openEffectiveSettings({ instanceId, driver, providerLabel: resetLabel }, opener)
+          : undefined
+      }
       mode={mode}
       selected={selected}
       onSelect={mode === "list" ? () => actions.selectInstance(instanceId) : undefined}

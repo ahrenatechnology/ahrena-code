@@ -778,8 +778,8 @@ interface ProviderInstanceCardProps {
   readonly environmentId?: EnvironmentId | undefined;
   /** The environment's own label, named by a badge in the editor header. */
   readonly environmentLabel?: string | undefined;
-  /** Opens the provider's effective settings; the button shows only when this is given. */
-  readonly onViewSettings?: (() => void) | undefined;
+  /** Opens the provider's effective settings, given the button that was pressed so focus can return to it. */
+  readonly onViewSettings?: ((opener: HTMLElement) => void) | undefined;
   readonly secretSources?: ReadonlyArray<SecretSource>;
   readonly projectOverride?: ProjectOverrideControl | undefined;
   readonly acpProjects?:
@@ -1277,7 +1277,7 @@ export function ProviderInstanceCard({
                   variant="ghost-muted"
                   className="pointer-events-auto relative -ms-2"
                   aria-label={gt`View settings of ${{ provider: displayName }}`}
-                  onClick={onViewSettings}
+                  onClick={(event) => onViewSettings(event.currentTarget)}
                 >
                   <T>View settings</T>
                 </Button>
@@ -1338,7 +1338,7 @@ export function ProviderInstanceCard({
           size="compact"
           variant="outline"
           aria-label={gt`View settings of ${{ provider: displayName }}`}
-          onClick={onViewSettings}
+          onClick={(event) => onViewSettings(event.currentTarget)}
         >
           <T>View settings</T>
         </Button>
