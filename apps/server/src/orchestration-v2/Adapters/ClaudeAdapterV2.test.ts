@@ -64,6 +64,7 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
@@ -9528,13 +9529,15 @@ describe("ClaudeAdapterV2 background wake turns", () => {
   const contextBreakdownTurn = Effect.fnUntraced(function* (
     harness: Effect.Success<ReturnType<typeof makeWakeHarnessWithOptions>>,
     frames: ReadonlyArray<SDKMessage>,
+    ordinal = 1,
   ) {
     yield* harness.runtime.startTurn(
       makeClaudeTestTurnInput({
         threadId: harness.threadId,
         providerThread: harness.providerThread,
         now: yield* DateTime.now,
-        attemptId: RunAttemptId.make("attempt-context-breakdown"),
+        attemptId: RunAttemptId.make(`attempt-context-breakdown-${ordinal}`),
+        providerTurnOrdinal: ordinal,
         text: "Continue.",
         attachments: [],
       }),
@@ -9549,6 +9552,23 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     NodeServices.layer,
     NodeCrypto.layer,
   );
+
+  const withWarnings = <A, E, R>(body: (warnings: Array<string>) => Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => {
+      const warnings: Array<string> = [];
+      return body(warnings).pipe(
+        Effect.provide(
+          Logger.layer(
+            [
+              Logger.make(({ logLevel, message }) => {
+                if (logLevel === "Warn") warnings.push(JSON.stringify(message));
+              }),
+            ],
+            { mergeWithExisting: false },
+          ),
+        ),
+      );
+    });
 
   const turnUsageFrames = (resultUuid: string) => [
     usageStreamFrame({
@@ -9582,59 +9602,186 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     }).pipe(Effect.provide(contextBreakdownLayer)),
   );
 
-  it.effect("#291/AC-2 refreshes the breakdown from a new summary after a compaction", () =>
+  it.effect(
+    "#291/AC-2 refreshes the breakdown from one summary when the turn that compacted ends",
+    () =>
+      Effect.gen(function* () {
+        const reads: Array<"summary" | "full"> = [];
+        const harness = yield* makeWakeHarnessWithOptions({
+          getContextUsage: (detail) =>
+            Effect.sync(() => {
+              reads.push(detail);
+              return CONTEXT_SUMMARY;
+            }),
+        });
+        yield* contextBreakdownTurn(harness, [
+          ...turnUsageFrames("00000000-0000-4000-8000-000000000692").slice(0, 1),
+          claudeSdkFrame({
+            type: "system",
+            subtype: "compact_boundary",
+            compact_metadata: { trigger: "auto", pre_tokens: 1_075, post_tokens: 400 },
+            uuid: "00000000-0000-4000-8000-000000000693",
+            session_id: WAKE_NATIVE_SESSION,
+          }),
+          makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000694", result: "Done." }),
+        ]);
+        assert.deepEqual(reads, ["summary"]);
+        const [usage, ...rest] = breakdownUsages(harness.events);
+        assert.lengthOf(rest, 0);
+        assert.equal(usage?.usedTokens, 22_500);
+        assert.equal(usage?.contextBreakdown?.coverage, "full");
+      }).pipe(Effect.provide(contextBreakdownLayer)),
+  );
+
+  it.effect("#291/AC-1 reads no summary for an interrupted turn", () =>
     Effect.gen(function* () {
-      const reads: Array<"summary" | "full"> = [];
+      let reads = 0;
+      const stopRequested = yield* Deferred.make<void>();
       const harness = yield* makeWakeHarnessWithOptions({
-        getContextUsage: (detail) =>
+        interrupt: Deferred.succeed(stopRequested, undefined),
+        getContextUsage: () =>
           Effect.sync(() => {
-            reads.push(detail);
+            reads += 1;
             return CONTEXT_SUMMARY;
           }),
       });
-      yield* contextBreakdownTurn(harness, [
-        ...turnUsageFrames("00000000-0000-4000-8000-000000000692").slice(0, 1),
-        claudeSdkFrame({
-          type: "system",
-          subtype: "compact_boundary",
-          compact_metadata: { trigger: "auto", pre_tokens: 1_075, post_tokens: 400 },
-          uuid: "00000000-0000-4000-8000-000000000693",
-          session_id: WAKE_NATIVE_SESSION,
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("attempt-context-breakdown-interrupted"),
+          text: "Continue.",
+          attachments: [],
         }),
-        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000694", result: "Done." }),
-      ]);
-      assert.deepEqual(reads, ["summary", "summary"]);
-      assert.lengthOf(breakdownUsages(harness.events), 2);
+      );
+      yield* harness.offerAndWait(turnUsageFrames("00000000-0000-4000-8000-000000000697")[0]!);
+      // The stop waits for the CLI to close; its result frame lands while the turn is flagged.
+      yield* Effect.forkScoped(
+        harness.runtime.interruptTurn({
+          providerThread: harness.providerThread,
+          providerTurnId: (yield* IdAllocator.IdAllocatorV2).derive.providerTurn({
+            driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+            nativeTurnId: "turn:attempt-context-breakdown-interrupted",
+          }),
+        }),
+      );
+      yield* Deferred.await(stopRequested);
+      yield* harness.offerAndWait(
+        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000698", result: "Stopped." }),
+      );
+      const terminal = yield* Queue.take(harness.terminalReceipts);
+      assert.equal(terminal.status, "interrupted");
+      assert.equal(reads, 0);
+      assert.lengthOf(breakdownUsages(harness.events), 0);
     }).pipe(Effect.provide(contextBreakdownLayer)),
+  );
+
+  it.effect(
+    "#291/AC-1 keeps Claude's compaction point for the streamed usage of a later turn",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({
+          getContextUsage: () => Effect.succeed(CONTEXT_SUMMARY),
+        });
+        yield* contextBreakdownTurn(
+          harness,
+          turnUsageFrames("00000000-0000-4000-8000-000000000699"),
+        );
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("attempt-context-breakdown-2"),
+            providerTurnOrdinal: 2,
+            text: "Again.",
+            attachments: [],
+          }),
+        );
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            type: "stream_event",
+            event: {
+              type: "message_start",
+              message: { id: "msg_native_2", usage: { input_tokens: 30, output_tokens: 1 } },
+            },
+            parent_tool_use_id: null,
+            session_id: WAKE_NATIVE_SESSION,
+            uuid: "00000000-0000-4000-8000-000000000701",
+          }),
+        );
+        const streamed = () =>
+          harness.events.flatMap((event) =>
+            event.type === "provider_turn.updated" &&
+            event.providerTurn.ordinal === 2 &&
+            event.providerTurn.tokenUsage !== undefined
+              ? [event.providerTurn.tokenUsage]
+              : [],
+          );
+        yield* harness.until(() => streamed().length > 0);
+        for (const usage of streamed()) {
+          assert.equal(usage.autoCompactThreshold, 167_000);
+          assert.isUndefined(usage.contextBreakdown);
+        }
+      }).pipe(Effect.provide(contextBreakdownLayer)),
+  );
+
+  it.effect("#291/AC-5 completes a turn whose summary read never answers, with its totals", () =>
+    withWarnings((warnings) =>
+      Effect.gen(function* () {
+        const entered = yield* Deferred.make<void>();
+        const harness = yield* makeWakeHarnessWithOptions({
+          getContextUsage: () =>
+            Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
+        });
+        const turn = yield* Effect.forkScoped(
+          contextBreakdownTurn(harness, turnUsageFrames("00000000-0000-4000-8000-000000000700")),
+        );
+        yield* Deferred.await(entered);
+        yield* TestClock.adjust("2 seconds");
+        const terminal = yield* Fiber.join(turn);
+        assert.equal(terminal.status, "completed");
+        assert.deepEqual(reportedContextTokens(harness.events), [11]);
+        assert.lengthOf(breakdownUsages(harness.events), 0);
+        assert.lengthOf(warnings, 1);
+        assert.include(warnings[0], '"reason":"timeout"');
+      }),
+    ).pipe(Effect.provide(contextBreakdownLayer)),
   );
 
   it.effect(
     "#291/AC-5 keeps the totals and puts nothing from the provider on the wire when the read fails",
     () =>
-      Effect.gen(function* () {
-        let attempts = 0;
-        const harness = yield* makeWakeHarnessWithOptions({
-          getContextUsage: () =>
-            Effect.suspend(() => {
-              attempts += 1;
-              return Effect.fail(
-                new ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError({
-                  method: "getContextUsage",
-                  cause: new Error("upstream said: token sk-provider-secret rejected"),
-                }),
-              );
-            }),
-        });
-        const terminal = yield* contextBreakdownTurn(
-          harness,
-          turnUsageFrames("00000000-0000-4000-8000-000000000695"),
-        );
-        assert.equal(terminal.status, "completed");
-        assert.equal(attempts, 1);
-        assert.deepEqual(reportedContextTokens(harness.events), [11]);
-        assert.lengthOf(breakdownUsages(harness.events), 0);
-        assert.notInclude(JSON.stringify(harness.events), "sk-provider-secret");
-      }).pipe(Effect.provide(contextBreakdownLayer)),
+      withWarnings((warnings) =>
+        Effect.gen(function* () {
+          let attempts = 0;
+          const harness = yield* makeWakeHarnessWithOptions({
+            getContextUsage: () =>
+              Effect.suspend(() => {
+                attempts += 1;
+                return Effect.fail(
+                  new ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError({
+                    method: "getContextUsage",
+                    cause: new Error("upstream said: token sk-provider-secret rejected"),
+                  }),
+                );
+              }),
+          });
+          const terminal = yield* contextBreakdownTurn(
+            harness,
+            turnUsageFrames("00000000-0000-4000-8000-000000000695"),
+          );
+          assert.equal(terminal.status, "completed");
+          assert.equal(attempts, 1);
+          assert.deepEqual(reportedContextTokens(harness.events), [11]);
+          assert.lengthOf(breakdownUsages(harness.events), 0);
+          assert.notInclude(JSON.stringify(harness.events), "sk-provider-secret");
+          assert.lengthOf(warnings, 1);
+          assert.include(warnings[0], '"reason":"rejected"');
+          assert.notInclude(warnings[0], "sk-provider-secret");
+        }),
+      ).pipe(Effect.provide(contextBreakdownLayer)),
   );
 
   it.effect("#291/AC-4 answers a category's items from one full read of a live session", () =>
@@ -9658,6 +9805,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         items: [{ label: "CLAUDE.md (Project)", tokens: 2_500 }],
       });
       assert.deepEqual(reads, ["full"]);
+      reads.length = 0;
       const unsupported = yield* Effect.flip(
         harness.runtime.readContextWindowDetail!({
           providerThread: harness.providerThread,
@@ -9665,6 +9813,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         }),
       );
       assert.equal(unsupported.reason, "unsupported");
+      assert.deepEqual(reads, []);
     }).pipe(Effect.provide(contextBreakdownLayer)),
   );
 
