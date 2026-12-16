@@ -27,7 +27,7 @@ const ROW_LABELS: Readonly<Record<ProviderSettingRowId, string | Msg>> = {
   autoCompaction: msg("Automatic compaction after"),
   permissionMode: msg("Permission mode"),
   sandboxMode: msg("Sandbox mode"),
-  idleCompaction: msg("Compact idle threads"),
+  idleCompaction: msg("Compact idle conversations"),
   launchArgs: msg("Launch arguments"),
   binaryPath: msg("Binary path"),
 };

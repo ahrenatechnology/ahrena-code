@@ -1,10 +1,8 @@
-import type { ProviderSettingRow } from "@t3tools/contracts";
+import { IDLE_COMPACTION_MODES, type ProviderSettingRow } from "@t3tools/contracts";
 
 export const IDLE_COMPACTION_CHOICES = [
   "default",
-  "onReturn",
-  "beforeCacheExpires",
-  "off",
+  ...IDLE_COMPACTION_MODES.map((mode) => mode.value),
 ] as const;
 export type IdleChoice = (typeof IDLE_COMPACTION_CHOICES)[number];
 

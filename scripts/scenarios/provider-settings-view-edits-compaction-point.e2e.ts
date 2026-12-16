@@ -70,7 +70,7 @@ test(
     await expect(model.getByRole("button", "Editar")).toHaveCount(0);
 
     await compaction.getByRole("button", "Editar").tap();
-    const input = sheet.getByRole("textbox", /Compactação automática/);
+    const input = sheet.getByRole("textbox", /Compactar automaticamente/);
     await input.fill("50000");
     await expect(sheet.getByText("Use um número entre 100.000 e 1.000.000.")).toBeVisible();
     await expect(sheet.getByRole("button", "Salvar", { exact: true })).toBeDisabled();
@@ -83,6 +83,6 @@ test(
 
     // The editor's Execution section edits the same field.
     await sheet.getByRole("button", "Fechar").tap();
-    await expect(screen.getByRole("textbox", /Compactação automática/)).toHaveValue("350000");
+    await expect(screen.getByRole("textbox", /Compactar automaticamente/)).toHaveValue("350000");
   },
 );
