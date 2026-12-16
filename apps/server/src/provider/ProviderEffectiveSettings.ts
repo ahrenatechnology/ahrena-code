@@ -13,8 +13,12 @@ export type ProviderSettingsFileState =
 
 export interface ProviderEffectiveSettingsInput {
   readonly driver: ProviderDriverKind;
-  /** The decoded provider instance config. Only the whitelisted app settings are read from it. */
-  readonly appConfig: Readonly<Record<string, unknown>>;
+  /**
+   * The stored, undecoded provider instance config (`ProviderInstanceConfig.config`), so a driver's
+   * decoding fallback never passes for an app setting. Only the whitelisted app settings are read
+   * from it; anything that is not an object counts as empty.
+   */
+  readonly appConfig: unknown;
   /** The provider's user settings file, parsed by the caller; `path` is its display path. */
   readonly file?: { readonly path: string; readonly state: ProviderSettingsFileState };
   /** The host environment. Only the whitelisted variables are read from it. */
@@ -30,6 +34,9 @@ const REDACTED = "<redacted>";
 const SAFE_VALUE = /^[\w.:/[\]-]{1,100}$/;
 const CREDENTIAL_LIKE =
   /^(?:(?:sk|pk|rk)[-_]|gh[pousr]_|xox[a-z]-|AKIA[0-9A-Z]{8,}|eyJ[\w-]{10,})/i;
+const CREDENTIAL_INSIDE =
+  /(?<![A-Za-z0-9])(?:(?:sk|pk|rk)[-_]|gh[pousr]_|xox[a-z]-|AKIA[0-9A-Z]{8,}|eyJ[\w-]{10,})/i;
+const AUTH_SCHEME = /^(?:bearer|basic)$/i;
 const SENSITIVE_NAME = /key|token|secret|passw|credential|auth/i;
 const ARG_TOKEN = /(?:[^\s"']+|"[^"]*"|'[^']*')+/g;
 const IDLE_COMPACTION_MODES = ["onReturn", "beforeCacheExpires", "off"];
@@ -71,17 +78,20 @@ function redactLaunchArgs(launchArgs: string): string {
   for (const token of launchArgs.match(ARG_TOKEN) ?? []) {
     const equals = token.indexOf("=");
     const name = equals === -1 ? token : token.slice(0, equals);
-    const isNamed = equals !== -1 || token.startsWith("-");
-    if (redactNext && !token.startsWith("-")) {
+    const isFlag = token.startsWith("-");
+    if (redactNext && !isFlag) {
       out.push(REDACTED);
-    } else if (isNamed && SENSITIVE_NAME.test(name)) {
+      redactNext = AUTH_SCHEME.test(token);
+    } else if ((isFlag || equals !== -1) && SENSITIVE_NAME.test(name)) {
       out.push(equals === -1 ? token : `${name}=${REDACTED}`);
       redactNext = equals === -1;
-      continue;
+    } else if (SENSITIVE_NAME.test(token) || CREDENTIAL_INSIDE.test(token)) {
+      out.push(isFlag && equals !== -1 ? `${name}=${REDACTED}` : REDACTED);
+      redactNext = token.endsWith(":");
     } else {
-      out.push(CREDENTIAL_LIKE.test(token) ? REDACTED : token);
+      out.push(token);
+      redactNext = false;
     }
-    redactNext = false;
   }
   return out.join(" ");
 }
@@ -102,23 +112,19 @@ function fileRow(
   id: ProviderSettingRowId,
   path: ReadonlyArray<string>,
   file: FileSource | undefined,
-  editableByApp = false,
 ): ProviderSettingRow {
-  if (file === undefined || file.state.status === "missing") {
-    return providerDefault(id, editableByApp);
-  }
+  if (file === undefined || file.state.status === "missing") return providerDefault(id);
   const key = path.join(".");
   if (file.state.status === "unreadable") {
     return row(id, "providerFile", {
       key,
       sourcePath: file.path,
       unreadable: true,
-      editable: editableByApp,
     });
   }
   const content = isRecord(file.state.content) ? file.state.content : {};
   const raw = lookup(content, path);
-  if (raw === undefined || raw === null) return providerDefault(id, editableByApp);
+  if (raw === undefined || raw === null) return providerDefault(id);
   const value = displayValue(raw);
   return row(id, "providerFile", {
     key,
@@ -133,7 +139,10 @@ interface ReadEnv {
   readonly key: string;
 }
 
-function claudeAutoCompaction(input: ProviderEffectiveSettingsInput): ProviderSettingRow {
+function claudeAutoCompaction(
+  input: ProviderEffectiveSettingsInput,
+  appConfig: Content,
+): ProviderSettingRow {
   const id = "autoCompaction";
   const { file } = input;
   const content =
@@ -168,7 +177,7 @@ function claudeAutoCompaction(input: ProviderEffectiveSettingsInput): ProviderSe
       { disabled: true, editable: false },
     );
   }
-  const app = input.appConfig["autoCompactWindow"];
+  const app = appConfig["autoCompactWindow"];
   if (typeof app === "string" && app !== "") {
     return row(id, "appSetting", { key: "autoCompactWindow", value: app, editable: true });
   }
@@ -185,14 +194,16 @@ function claudeAutoCompaction(input: ProviderEffectiveSettingsInput): ProviderSe
       editable: true,
     });
   }
-  const model = content["model"];
+  // The adapter strips the [1m] suffix before the SDK looks the model up in modelSettings.
+  const model =
+    typeof content["model"] === "string" ? content["model"].replace(/\[1m\]$/i, "") : undefined;
   const modelWindow =
-    typeof model === "string"
-      ? lookup(content, ["modelSettings", model, "autoCompactWindow"])
-      : undefined;
+    model === undefined
+      ? undefined
+      : lookup(content, ["modelSettings", model, "autoCompactWindow"]);
   if (modelWindow === "auto") return providerDefault(id, true);
   const keyed = [
-    ...(typeof model === "string"
+    ...(model !== undefined
       ? [{ key: `modelSettings.${model}.autoCompactWindow`, raw: modelWindow }]
       : []),
     { key: "autoCompactWindow", raw: content["autoCompactWindow"] },
@@ -204,11 +215,11 @@ function claudeAutoCompaction(input: ProviderEffectiveSettingsInput): ProviderSe
   return providerDefault(id, true);
 }
 
-const claudeRows = (input: ProviderEffectiveSettingsInput) => [
+const claudeRows = (input: ProviderEffectiveSettingsInput, appConfig: Content) => [
   fileRow("model", ["model"], input.file),
   fileRow("reasoningEffort", ["effortLevel"], input.file),
   providerDefault("contextWindow"),
-  claudeAutoCompaction(input),
+  claudeAutoCompaction(input, appConfig),
   fileRow("permissionMode", ["permissions", "defaultMode"], input.file),
 ];
 
@@ -255,15 +266,16 @@ const FILE_SOURCES: ReadonlyArray<Source> = ["providerFile", "hostEnv", "appSett
 export function resolveProviderEffectiveSettings(
   input: ProviderEffectiveSettingsInput,
 ): ProviderEffectiveSettings {
+  const appConfig = isRecord(input.appConfig) ? input.appConfig : {};
   const driverRows =
     input.driver === "claude"
-      ? claudeRows(input)
+      ? claudeRows(input, appConfig)
       : input.driver === "codex"
         ? codexRows(input)
         : notExposedRows();
   const rows = [
     ...driverRows,
-    ...(APP_ROWS[input.driver] ?? []).map((id) => appRow(id, input.appConfig)),
+    ...(APP_ROWS[input.driver] ?? []).map((id) => appRow(id, appConfig)),
   ].map((candidate) => (input.canEdit ? candidate : { ...candidate, editable: false }));
 
   const unreadableFiles =

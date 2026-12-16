@@ -137,6 +137,21 @@ describe("provider effective settings", () => {
       });
     });
 
+    it("looks the model up in modelSettings by its name without the [1m] suffix, as the adapter does", () => {
+      const result = resolve("claude", {
+        file: claudeFile({
+          model: "claude-opus-4-6[1m]",
+          modelSettings: { "claude-opus-4-6": { autoCompactWindow: 300000 } },
+          autoCompactWindow: 200000,
+        }),
+      });
+      expect(row(result, "autoCompaction")).toMatchObject({
+        value: "300000",
+        source: "providerFile",
+        key: "modelSettings.claude-opus-4-6.autoCompactWindow",
+      });
+    });
+
     it("falls back to the provider default, still editable, when nothing sets a window", () => {
       expect(row(resolve("claude", { file }), "autoCompaction")).toEqual({
         id: "autoCompaction",
@@ -303,6 +318,19 @@ describe("provider effective settings", () => {
       );
     });
 
+    it("reads the stored, undecoded instance config: empty means nothing configured, one app field means configured", () => {
+      expect(resolve("claude", { appConfig: {} }).nothingConfigured).toBe(true);
+      for (const stored of [undefined, null, "", []]) {
+        const result = resolve("claude", { appConfig: stored });
+        expect(result.nothingConfigured).toBe(true);
+        expect(row(result, "binaryPath")).toMatchObject({ source: "providerDefault" });
+      }
+      const set = resolve("claude", { appConfig: { binaryPath: "/opt/claude" } });
+      expect(set.nothingConfigured).toBe(false);
+      expect(row(set, "binaryPath")).toMatchObject({ source: "appSetting", value: "/opt/claude" });
+      expect(resolve("claude", { appConfig: { binaryPath: "" } }).nothingConfigured).toBe(true);
+    });
+
     it("names an unreadable file, blanks the rows that depend on it and keeps the others", () => {
       const result = resolve("claude", {
         file: {
@@ -399,6 +427,23 @@ describe("provider effective settings", () => {
       expect(launchArgs?.value).toContain("--chrome");
       expect(launchArgs?.value).toContain("--api-key <redacted>");
       expect(launchArgs?.value).toContain("--token=<redacted>");
+    });
+
+    it("redacts a secret embedded inside a quoted argument or a header", () => {
+      const inline = `--settings '{"env":{"ANTHROPIC_AUTH_TOKEN":"${secret}"}}'`;
+      const header = `--header "Authorization: Bearer abc123secret"`;
+      const bare = `--header Authorization: Bearer abc123secret`;
+      const joined = `--settings='{"apiKey":"${secret}"}' --chrome`;
+      for (const launchArgs of [inline, header, bare, joined]) {
+        const wire = JSON.stringify(resolve("codex", { appConfig: { launchArgs } }));
+        expect(wire).not.toContain(secret);
+        expect(wire).not.toContain("abc123secret");
+        expect(wire).not.toContain("ANTHROPIC_AUTH_TOKEN");
+        expect(wire).not.toContain("Bearer");
+      }
+      expect(
+        row(resolve("codex", { appConfig: { launchArgs: joined } }), "launchArgs")?.value,
+      ).toBe("--settings=<redacted> --chrome");
     });
   });
 });
