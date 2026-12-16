@@ -13,6 +13,7 @@ import {
   groupChats,
   moveChatsToGroup,
   PINNED_CHAT_GROUP_ID,
+  selectStatusTabThreads,
   type ChatStatusFilter,
 } from "../sidebarChatGroups";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -1499,6 +1500,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+  });
+  const statusTabs = selectStatusTabThreads(organizationThreads, settledCount, {
+    hidePinned: hidePinnedSection,
+    matchesAgent: hasAgentFilters(effectiveAgentFilters) ? matchesThreadAgent : null,
   });
 
   // Ranked across environments as the palette ranks them, so one
@@ -3740,8 +3745,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 <ChatStatusTabs
                   value={chatStatusFilter}
                   onChange={setChatStatusFilter}
-                  threads={organizationThreads}
-                  settledCount={settledCount}
+                  threads={statusTabs.threads}
+                  settledCount={statusTabs.settledCount}
                   now={chatGroupsNow}
                 />
                 <NewChatGroupButton />
