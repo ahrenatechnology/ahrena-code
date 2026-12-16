@@ -46,9 +46,11 @@ interface SettingsFile {
   readonly parse: (text: string) => unknown;
 }
 
-const decodeOrDefault = <S extends Schema.Decoder<unknown>>(schema: S, stored: unknown) => {
+// An absent stored config is the driver's defaults; one that does not decode is an instance the
+// registry marks unavailable and never launches, so it has no settings file.
+const decodeStored = <S extends Schema.Decoder<unknown>>(schema: S, stored: unknown) => {
   const decode = Schema.decodeUnknownOption(schema);
-  return Option.getOrElse(decode(stored ?? {}), () => Option.getOrThrow(decode({})));
+  return decode(stored ?? {});
 };
 
 const failureReason = (cause: {
@@ -68,7 +70,7 @@ export const layer = Layer.effect(
         ? `~${filePath.slice(home.length)}`
         : filePath;
 
-    const readFile = (file: SettingsFile): Effect.Effect<ProviderSettingsFileState> =>
+    const readFile = (file: SettingsFile, home: string): Effect.Effect<ProviderSettingsFileState> =>
       fileSystem.readFileString(file.path).pipe(
         Effect.map((text): ProviderSettingsFileState => {
           try {
@@ -78,11 +80,16 @@ export const layer = Layer.effect(
           }
         }),
         Effect.catch((cause) =>
-          Effect.succeed<ProviderSettingsFileState>(
-            cause.reason._tag === "NotFound"
-              ? { status: "missing" }
-              : { status: "unreadable", reason: failureReason(cause) },
-          ),
+          Effect.gen(function* () {
+            if (cause.reason._tag === "NotFound") return { status: "missing" } as const;
+            if (cause.reason._tag !== "PermissionDenied") {
+              yield* Effect.logWarning("Provider settings file unavailable", {
+                path: displayPath(file.path, home),
+                reason: cause.reason._tag,
+              });
+            }
+            return { status: "unreadable", reason: failureReason(cause) } as const;
+          }),
         ),
       );
 
@@ -94,14 +101,18 @@ export const layer = Layer.effect(
       environment: NodeJS.ProcessEnv,
     ): Effect.fn.Return<SettingsFile | undefined> {
       if (driver === "claudeAgent") {
-        const config = decodeOrDefault(ClaudeSettings, stored);
+        const decoded = decodeStored(ClaudeSettings, stored);
+        if (Option.isNone(decoded)) return undefined;
+        const config = decoded.value;
         const home = yield* resolveClaudeHomePath(config, environment).pipe(
           Effect.provideService(Path.Path, path),
         );
         return { path: path.join(home, "settings.json"), parse: (text) => JSON.parse(text) };
       }
       if (driver === "codex") {
-        const config = decodeOrDefault(CodexSettings, stored);
+        const decoded = decodeStored(CodexSettings, stored);
+        if (Option.isNone(decoded)) return undefined;
+        const config = decoded.value;
         // CodexDriver reads CODEX_HOME from the merged environment when no home path is set.
         const environmentHome = environment.CODEX_HOME;
         const layout = yield* resolveCodexHomeLayout(
@@ -133,7 +144,7 @@ export const layer = Layer.effect(
       const home = yield* HostProcess.HomeDirectory;
       const environment = yield* mergeProviderInstanceEnvironment(instance.environment, hostEnv);
       const located = yield* settingsFileOf(instance.driver, instance.config, environment);
-      const state = located === undefined ? undefined : yield* readFile(located);
+      const state = located === undefined ? undefined : yield* readFile(located, home);
 
       return resolveProviderEffectiveSettings({
         driver: instance.driver,

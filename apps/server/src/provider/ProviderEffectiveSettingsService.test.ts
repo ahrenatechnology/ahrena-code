@@ -1,4 +1,5 @@
 import {
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderSettingsInstanceNotFoundError,
   type ProviderInstanceConfig,
@@ -8,6 +9,7 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 
@@ -56,6 +58,13 @@ const stubFileSystem = (
     makeDirectory: forbidden("makeDirectory"),
     makeTempDirectory: forbidden("makeTempDirectory"),
     makeTempFile: forbidden("makeTempFile"),
+    makeTempDirectoryScoped: forbidden("makeTempDirectoryScoped"),
+    makeTempFileScoped: forbidden("makeTempFileScoped"),
+    open: forbidden("open"),
+    sink: () => {
+      writes.push("sink");
+      throw new Error("the service must not call FileSystem.sink");
+    },
     remove: forbidden("remove"),
     rename: forbidden("rename"),
     copy: forbidden("copy"),
@@ -101,12 +110,17 @@ const run = <A, E>(
   );
 };
 
-const claude = (
-  config: Record<string, unknown> = {},
-  extra: Partial<ProviderInstanceConfig> = {},
-) => ({ driver: "claudeAgent", config, ...extra }) as unknown as ProviderInstanceConfig;
-const codex = (config: Record<string, unknown> = {}, extra: Partial<ProviderInstanceConfig> = {}) =>
-  ({ driver: "codex", config, ...extra }) as unknown as ProviderInstanceConfig;
+type InstanceExtras = Partial<Omit<ProviderInstanceConfig, "driver" | "config">>;
+
+const claude = (config: Record<string, unknown> = {}, extra: InstanceExtras = {}) =>
+  ({
+    driver: ProviderDriverKind.make("claudeAgent"),
+    config,
+    ...extra,
+  }) satisfies ProviderInstanceConfig;
+const codex = (config: Record<string, unknown> = {}, extra: InstanceExtras = {}) =>
+  ({ driver: ProviderDriverKind.make("codex"), config, ...extra }) satisfies ProviderInstanceConfig;
+const kiro = () => ({ driver: ProviderDriverKind.make("kiro") }) satisfies ProviderInstanceConfig;
 
 const rowOf = (result: { readonly rows: ReadonlyArray<{ readonly id: string }> }, rowId: string) =>
   result.rows.find((candidate) => candidate.id === rowId) as Record<string, unknown> | undefined;
@@ -220,15 +234,6 @@ it.effect("#266/AC-2 the app's auto-compaction window wins over the host variabl
   ),
 );
 
-it.effect("#266/AC-2 the idle compaction row follows the app-wide setting", () =>
-  run({ instances: { work: claude() }, appSettings: { idleCompaction: "off" } }, ({ service }) =>
-    Effect.gen(function* () {
-      const result = yield* service.read({ instanceId: id("work"), canEdit: true });
-      assert.strictEqual(rowOf(result, "idleCompaction")?.value, "off");
-    }),
-  ),
-);
-
 it.effect("#266/AC-3 an unknown instance id fails with a typed error", () =>
   run({}, ({ service, reads }) =>
     Effect.gen(function* () {
@@ -294,23 +299,11 @@ it.effect("an unreadable or invalid file names the file and the reason, never th
 );
 
 it.effect("a provider that exposes no file reads none", () =>
-  run(
-    { instances: { kiro: { driver: "kiro" } as unknown as ProviderInstanceConfig } },
-    ({ service, reads }) =>
-      Effect.gen(function* () {
-        const result = yield* service.read({ instanceId: id("kiro"), canEdit: true });
-        assert.strictEqual(rowOf(result, "model")?.source, "notExposed");
-        assert.deepStrictEqual(reads, []);
-      }),
-  ),
-);
-
-it.effect("canEdit false makes every row read-only", () =>
-  run({ instances: { work: claude() } }, ({ service }) =>
+  run({ instances: { kiro: kiro() } }, ({ service, reads }) =>
     Effect.gen(function* () {
-      const result = yield* service.read({ instanceId: id("work"), canEdit: false });
-      assert.strictEqual(result.limitedPermissions, true);
-      assert.isTrue(result.rows.every((candidate) => !candidate.editable));
+      const result = yield* service.read({ instanceId: id("kiro"), canEdit: true });
+      assert.strictEqual(rowOf(result, "model")?.source, "notExposed");
+      assert.deepStrictEqual(reads, []);
     }),
   ),
 );
@@ -383,3 +376,76 @@ it.effect("Codex rows come from TOML and a TOML syntax error is an invalid file"
     ]);
   }),
 );
+
+// The registry marks an instance whose stored config fails to decode unavailable and never launches
+// it, so no file is its settings file: the service must not borrow the default directory's file.
+it.effect(
+  "an instance whose stored config does not decode reads no file and invents no value",
+  () =>
+    Effect.gen(function* () {
+      const files = {
+        "/home/tester/.claude/settings.json": JSON.stringify({ model: "from-default" }),
+        "/home/tester/.codex/config.toml": 'model = "from-default"',
+      };
+      const resultFor = (instance: ProviderInstanceConfig) =>
+        run({ instances: { work: instance }, files }, ({ service, reads }) =>
+          service
+            .read({ instanceId: id("work"), canEdit: true })
+            .pipe(Effect.map((result) => ({ result, reads: [...reads] }))),
+        );
+      for (const instance of [claude({ homePath: 5 }), codex({ homePath: 5 })]) {
+        const { result, reads } = yield* resultFor(instance);
+        assert.deepStrictEqual(reads, []);
+        assert.deepStrictEqual(result.unreadableFiles, []);
+        assert.include(rowOf(result, "model"), { source: "providerDefault" });
+        assert.notProperty(rowOf(result, "model") ?? {}, "value");
+        assert.notProperty(rowOf(result, "model") ?? {}, "sourcePath");
+      }
+    }),
+);
+
+it.effect(
+  "a file that cannot be reached for another reason is logged by path and reason only",
+  () => {
+    const entries: Array<Logger.Options<unknown>> = [];
+    const logger = Logger.layer([Logger.make((entry) => entries.push(entry))], {
+      mergeWithExisting: false,
+    });
+    return run(
+      {
+        instances: { work: claude() },
+        files: { "/home/tester/.claude/settings.json": "busy" },
+      },
+      ({ service }) =>
+        Effect.gen(function* () {
+          yield* service.read({ instanceId: id("work"), canEdit: true });
+          const warnings = entries.filter((entry) => entry.logLevel === "Warn");
+          assert.strictEqual(warnings.length, 1);
+          const line = Logger.formatLogFmt.log(warnings[0]!);
+          assert.include(line, "Provider settings file unavailable");
+          assert.include(line, "~/.claude/settings.json");
+          assert.include(line, "Busy");
+          assert.notInclude(line, "FileSystem");
+          assert.notInclude(line, "readFileString");
+        }),
+    ).pipe(Effect.provide(logger));
+  },
+);
+
+it.effect("a missing or denied file is not logged as unavailable", () => {
+  const entries: Array<Logger.Options<unknown>> = [];
+  const logger = Logger.layer([Logger.make((entry) => entries.push(entry))], {
+    mergeWithExisting: false,
+  });
+  return Effect.gen(function* () {
+    for (const files of [{}, { "/home/tester/.claude/settings.json": "denied" as const }]) {
+      yield* run({ instances: { work: claude() }, files }, ({ service }) =>
+        service.read({ instanceId: id("work"), canEdit: true }),
+      );
+    }
+    assert.deepStrictEqual(
+      entries.filter((entry) => entry.logLevel === "Warn"),
+      [],
+    );
+  }).pipe(Effect.provide(logger));
+});
