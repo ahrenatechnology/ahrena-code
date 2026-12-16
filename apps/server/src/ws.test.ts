@@ -5171,6 +5171,28 @@ it.effect(
 );
 
 it.effect(
+  "#259/AC-4 #268/AC-2 a caller with settings-write but without providers-manage gets every row read-only and the limited-permissions state, because saving an instance needs both",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* makeEffectiveSettingsHost({});
+      yield* host.writeClaudeFile({ model: "opus" });
+      const client = yield* makeEffectiveSettingsClient(
+        [AuthOrchestrationReadScope, AuthSettingsWriteScope],
+        host,
+        { [claudeId]: { driver: claudeDriver, config: { binaryPath: "/opt/claude" } } },
+      );
+
+      const result = yield* client[WS_METHODS.serverGetProviderEffectiveSettings]({
+        instanceId: claudeId,
+      });
+
+      assert.isTrue(result.limitedPermissions);
+      assert.isAbove(result.rows.length, 0);
+      assert.isTrue(result.rows.every((row) => row.editable === false));
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect(
   "#259/AC-2 a provider that exposes nothing says so, and no credential from the host or the provider file leaves the server",
   () =>
     Effect.gen(function* () {

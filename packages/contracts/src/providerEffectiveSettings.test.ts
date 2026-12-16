@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   ProviderEffectiveSettings,
-  ProviderEffectiveSettingsInput,
   ProviderSettingsInstanceNotFoundError,
 } from "./providerEffectiveSettings.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
@@ -36,7 +35,7 @@ describe("ProviderEffectiveSettings", () => {
 const rpc = WsRpcGroup.requests.get(WS_METHODS.serverGetProviderEffectiveSettings);
 if (rpc === undefined) throw new Error("server.getProviderEffectiveSettings is not registered");
 const decodeInput = Schema.decodeUnknownExit(rpc.payloadSchema);
-const encodeInput = Schema.encodeSync(ProviderEffectiveSettingsInput);
+const encodeInput = Schema.encodeSync(rpc.payloadSchema as Schema.Codec<unknown, unknown>);
 const decodeSuccess = Schema.decodeUnknownSync(rpc.successSchema);
 const encodeSuccess = Schema.encodeSync(rpc.successSchema as Schema.Codec<unknown, unknown>);
 const encodeError = Schema.encodeSync(rpc.errorSchema as Schema.Codec<unknown, unknown>);

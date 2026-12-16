@@ -3452,7 +3452,11 @@ export const layerWsRpc = (
         [WS_METHODS.serverGetProviderEffectiveSettings]: ({ instanceId }) =>
           providerEffectiveSettings.read({
             instanceId,
-            canEdit: currentSession.scopes.includes(AuthSettingsWriteScope),
+            // Saving an instance row goes through serverUpdateSettings with providerInstanceMutation,
+            // which needs both scopes.
+            canEdit:
+              currentSession.scopes.includes(AuthSettingsWriteScope) &&
+              currentSession.scopes.includes(AuthProvidersManageScope),
           }),
         [WS_METHODS.mcpAppsCallTool]: (input) => mcpAppRequests.callTool(input),
         [WS_METHODS.mcpAppsToolInfo]: (input) => mcpAppRequests.toolInfo(input),
