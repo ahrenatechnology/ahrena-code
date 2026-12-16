@@ -217,6 +217,11 @@ import {
   ProviderUploadFeedbackInput,
   ProviderUploadFeedbackResult,
 } from "./provider.ts";
+import {
+  ProviderEffectiveSettings,
+  ProviderEffectiveSettingsInput,
+  ProviderSettingsInstanceNotFoundError,
+} from "./providerEffectiveSettings.ts";
 import { ProviderInstanceId, ProviderInstanceMutation } from "./providerInstance.ts";
 import {
   IssueCandidates,
@@ -631,6 +636,7 @@ export const WS_METHODS = {
   toolsList: "tools.list",
   toolsAgentMcpServers: "tools.agentMcpServers",
   serverGetProviderRuntimeModeLimits: "server.getProviderRuntimeModeLimits",
+  serverGetProviderEffectiveSettings: "server.getProviderEffectiveSettings",
   serverUpdateProvider: "server.updateProvider",
   serverUpdateServer: "server.updateServer",
   serverUpdateServerWithProgress: "server.updateServerWithProgress",
@@ -872,6 +878,19 @@ const WsServerGetProviderRuntimeModeLimitsRpc = Rpc.make(
     payload: ProviderRuntimeModeLimitsInput,
     success: ProviderRuntimeModeLimitsResult,
     error: EnvironmentAuthorizationError,
+  },
+);
+
+const WsServerGetProviderEffectiveSettingsRpc = Rpc.make(
+  WS_METHODS.serverGetProviderEffectiveSettings,
+  {
+    payload: ProviderEffectiveSettingsInput,
+    success: ProviderEffectiveSettings,
+    error: Schema.Union([
+      ProviderSettingsInstanceNotFoundError,
+      ServerSettingsError,
+      EnvironmentAuthorizationError,
+    ]),
   },
 );
 
@@ -2779,6 +2798,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerDeleteAcpRegistrySessionRpc,
   WsServerListAcpRegistryProvidersRpc,
   WsServerGetProviderRuntimeModeLimitsRpc,
+  WsServerGetProviderEffectiveSettingsRpc,
   WsServerSetAcpRegistryProviderRpc,
   WsServerDisableAcpRegistryProviderRpc,
   WsServerLogoutAcpRegistryRpc,
