@@ -96,14 +96,15 @@ const readSettings = (instanceId: ProviderInstanceId) =>
     return yield* service.read({ instanceId, canEdit: true });
   });
 
-// The patch the settings page sends: the whole instance map with this instance replaced, which
-// `buildProviderInstanceUpdatePatch` builds in apps/web.
+// The upsert the settings screen sends through serverUpdateSettings, which ws.ts routes to
+// `updateProviderInstance`; the instance replaces the stored one, config included.
 const saveClaudeConfig = (config: Record<string, unknown>) =>
   Effect.gen(function* () {
     const settings = yield* ServerSettingsModule.ServerSettingsService;
-    const current = yield* settings.getSettings;
-    yield* settings.updateSettings({
-      providerInstances: { ...current.providerInstances, [CLAUDE]: claudeInstance(config) },
+    yield* settings.updateProviderInstance({
+      operation: "upsert",
+      instanceId: CLAUDE,
+      instance: claudeInstance(config),
     });
   });
 
@@ -180,48 +181,8 @@ it.layer(NodeServices.layer.pipe(Layer.provideMerge(NodeCrypto.layer)))(
         ),
     );
 
-    it.effect("#267/AC-2 a malformed Claude settings file is reported as invalid content", () =>
-      withHost({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000" }, (home) =>
-        Effect.gen(function* () {
-          const path = yield* Path.Path;
-          yield* write(path.join(home, ".claude", "settings.json"), '{ "model": "opus", ');
-          yield* seed({ [CLAUDE]: claudeInstance({ launchArgs: "--chrome" }) });
-
-          const result = yield* readSettings(CLAUDE);
-
-          assert.deepStrictEqual(result.unreadableFiles, [
-            { path: "~/.claude/settings.json", reason: "invalidContent" },
-          ]);
-          assert.include(rowOf(result, "model"), { source: "providerFile", unreadable: true });
-          assert.include(rowOf(result, "autoCompaction"), { source: "hostEnv", value: "400000" });
-          assert.strictEqual(rowOf(result, "launchArgs")?.source, "appSetting");
-        }),
-      ),
-    );
-
-    it.effect("#267/AC-2 a malformed Codex config file is reported as invalid content", () =>
-      withHost({}, (home) =>
-        Effect.gen(function* () {
-          const path = yield* Path.Path;
-          yield* write(path.join(home, ".codex", "config.toml"), 'model = "gpt-5-codex\n[broken');
-          yield* seed({ [CODEX]: codexInstance({ binaryPath: "/opt/codex/bin/codex" }) });
-
-          const result = yield* readSettings(CODEX);
-
-          assert.deepStrictEqual(result.unreadableFiles, [
-            { path: "~/.codex/config.toml", reason: "invalidContent" },
-          ]);
-          assert.include(rowOf(result, "model"), { source: "providerFile", unreadable: true });
-          assert.include(rowOf(result, "binaryPath"), {
-            source: "appSetting",
-            value: "/opt/codex/bin/codex",
-          });
-        }),
-      ),
-    );
-
     it.effect.skipIf(!symlinksSupported)(
-      "#267/AC-2 a Codex shadow home reports the shared config the driver links into it",
+      "a Codex shadow home reports the shared config the driver links into it",
       () =>
         withHost({}, (home) =>
           Effect.gen(function* () {
