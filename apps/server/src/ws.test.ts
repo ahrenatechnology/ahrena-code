@@ -94,6 +94,9 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { Headers, HttpRouter, HttpServer } from "effect/http";
 import * as Context from "effect/Context";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as VcsProcess from "./vcs/VcsProcess.ts";
 import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
@@ -163,6 +166,7 @@ import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
+import * as ProviderEffectiveSettingsService from "./provider/ProviderEffectiveSettingsService.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
@@ -1657,6 +1661,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ProjectStore.ProjectStoreV2)({}),
   Layer.mock(ProviderAuthService.ProviderAuthService)({}),
   Layer.mock(ProviderInstallation.ProviderInstallation)({}),
+  Layer.mock(ProviderEffectiveSettingsService.ProviderEffectiveSettingsService)({}),
   Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
   Layer.mock(ProviderLatestVersions.ProviderLatestVersions)({}),
   Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
@@ -4926,6 +4931,386 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
       Array.from({ length: 3 }, () => "EnvironmentAuthorizationError"),
     );
     assert.deepEqual(calls, []);
+  }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+const effectiveSettingsTags = [
+  WS_METHODS.serverGetProviderEffectiveSettings,
+  WS_METHODS.serverUpdateSettings,
+] as const;
+const effectiveSettingsRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      (typeof effectiveSettingsTags)[number]
+    > => !(effectiveSettingsTags as ReadonlyArray<string>).includes(tag),
+  ),
+);
+
+// The real service over the real settings store and filesystem; only the host's home and
+// environment are a temp directory and a fixed map, so no test reads the developer's real home.
+const layerEffectiveSettingsOnHost = (host: {
+  readonly home: string;
+  readonly env: Record<string, string>;
+}) =>
+  Layer.effect(
+    ProviderEffectiveSettingsService.ProviderEffectiveSettingsService,
+    Effect.gen(function* () {
+      const context = yield* Layer.build(ProviderEffectiveSettingsService.layer);
+      const real = Context.get(
+        context,
+        ProviderEffectiveSettingsService.ProviderEffectiveSettingsService,
+      );
+      return ProviderEffectiveSettingsService.ProviderEffectiveSettingsService.of({
+        read: (input) =>
+          real
+            .read(input)
+            .pipe(
+              Effect.provideService(HostProcess.HomeDirectory, host.home),
+              Effect.provideService(HostProcess.Environment, host.env),
+            ),
+      });
+    }),
+  );
+
+const makeEffectiveSettingsHost = Effect.fn("test.makeEffectiveSettingsHost")(function* (
+  env: Record<string, string>,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const home = yield* fileSystem.realPath(
+    yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-ws-effective-home-" }),
+  );
+  const claudeDir = path.join(home, "claude-config");
+  return {
+    home,
+    claudeDir,
+    claudeFile: path.join(claudeDir, "settings.json"),
+    env: { CLAUDE_CONFIG_DIR: claudeDir, ...env },
+    writeClaudeFile: Effect.fn("test.writeClaudeFile")(function* (content: unknown) {
+      yield* fileSystem.makeDirectory(claudeDir, { recursive: true });
+      yield* fileSystem.writeFileString(
+        path.join(claudeDir, "settings.json"),
+        JSON.stringify(content),
+      );
+    }),
+  };
+});
+
+/** A client for the effective-settings and settings-update RPCs on a host whose session holds `scopes`. */
+const makeEffectiveSettingsClient = Effect.fn("test.makeEffectiveSettingsClient")(function* (
+  scopes: ReadonlyArray<AuthEnvironmentScope>,
+  host: { readonly home: string; readonly env: Record<string, string> },
+  instances: Record<string, { readonly driver: ProviderDriverKind; readonly config?: unknown }>,
+) {
+  const settings = yield* ServerSettings.ServerSettingsService;
+  yield* settings.updateSettings({ providerInstances: instances });
+  const services = Layer.mergeAll(
+    layerUnusedConfigRpcServices,
+    Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+    Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+    Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+    Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+    Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+    Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+    Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+    Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+    layerEffectiveSettingsOnHost(host),
+  );
+  return yield* RpcTest.makeClient(effectiveSettingsRpcs).pipe(
+    Effect.provide(
+      layerWsRpc(
+        {
+          sessionId: AuthSessionId.make("effective-settings-test"),
+          subject: "effective-settings-test",
+          method: "browser-session-cookie",
+          scopes: [...scopes],
+        },
+        {},
+        yield* ServerBrowser.ServerBrowser,
+        () => Effect.void,
+        { secretReferences: true },
+      ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+    ),
+  );
+});
+
+const effectiveSettingsReadScopes = [AuthOrchestrationReadScope];
+const effectiveSettingsWriteScopes = [
+  AuthOrchestrationReadScope,
+  AuthSettingsWriteScope,
+  AuthProvidersManageScope,
+];
+const claudeId = ProviderInstanceId.make("work");
+const claudeDriver = ProviderDriverKind.make("claudeAgent");
+const effectiveSettingsRow = <Row extends { readonly id: string }>(
+  result: { readonly rows: ReadonlyArray<Row> },
+  id: string,
+) => result.rows.find((row) => row.id === id);
+
+it.effect(
+  "#259/AC-2 #259/AC-3 #268/AC-1 a reader gets this environment's own provider file, host variable and app settings, with each value's source",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* makeEffectiveSettingsHost({
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000",
+      });
+      yield* host.writeClaudeFile({
+        model: "opus",
+        effortLevel: "high",
+        permissions: { defaultMode: "acceptEdits" },
+      });
+      const client = yield* makeEffectiveSettingsClient(effectiveSettingsReadScopes, host, {
+        [claudeId]: { driver: claudeDriver, config: {} },
+      });
+
+      const result = yield* client[WS_METHODS.serverGetProviderEffectiveSettings]({
+        instanceId: claudeId,
+      });
+
+      assert.deepEqual(
+        result.rows.map((row) => row.id),
+        [
+          "model",
+          "reasoningEffort",
+          "contextWindow",
+          "autoCompaction",
+          "permissionMode",
+          "idleCompaction",
+          "launchArgs",
+          "binaryPath",
+        ],
+      );
+      assert.include(effectiveSettingsRow(result, "model"), {
+        value: "opus",
+        source: "providerFile",
+      });
+      assert.include(effectiveSettingsRow(result, "reasoningEffort"), {
+        value: "high",
+        source: "providerFile",
+      });
+      assert.include(effectiveSettingsRow(result, "permissionMode"), {
+        value: "acceptEdits",
+        source: "providerFile",
+      });
+      assert.include(effectiveSettingsRow(result, "autoCompaction"), {
+        value: "400000",
+        source: "hostEnv",
+        key: "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+      });
+      assert.isFalse(result.nothingConfigured);
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect(
+  "#259/AC-4 with the settings-write scope app rows are editable, file rows are not, and saving through serverUpdateSettings shows as an app setting without touching the provider file",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* makeEffectiveSettingsHost({});
+      yield* host.writeClaudeFile({ model: "opus", autoCompactWindow: 250000 });
+      const fileSystem = yield* FileSystem.FileSystem;
+      const before = yield* fileSystem.readFileString(host.claudeFile);
+      const client = yield* makeEffectiveSettingsClient(effectiveSettingsWriteScopes, host, {
+        [claudeId]: { driver: claudeDriver, config: {} },
+      });
+
+      const first = yield* client[WS_METHODS.serverGetProviderEffectiveSettings]({
+        instanceId: claudeId,
+      });
+      assert.isFalse(first.limitedPermissions);
+      assert.isFalse(effectiveSettingsRow(first, "model")?.editable);
+      assert.isTrue(effectiveSettingsRow(first, "autoCompaction")?.editable);
+      assert.isTrue(effectiveSettingsRow(first, "binaryPath")?.editable);
+
+      yield* client[WS_METHODS.serverUpdateSettings]({
+        patch: {},
+        providerInstanceMutation: {
+          operation: "upsert",
+          instanceId: claudeId,
+          instance: { driver: claudeDriver, config: { autoCompactWindow: "350000" } },
+        },
+      });
+
+      const second = yield* client[WS_METHODS.serverGetProviderEffectiveSettings]({
+        instanceId: claudeId,
+      });
+      assert.include(effectiveSettingsRow(second, "autoCompaction"), {
+        value: "350000",
+        source: "appSetting",
+        key: "autoCompactWindow",
+      });
+      assert.strictEqual(yield* fileSystem.readFileString(host.claudeFile), before);
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect(
+  "#259/AC-4 #268/AC-2 a caller without the settings-write scope gets every row read-only and the limited-permissions state",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* makeEffectiveSettingsHost({});
+      yield* host.writeClaudeFile({ model: "opus" });
+      const client = yield* makeEffectiveSettingsClient(effectiveSettingsReadScopes, host, {
+        [claudeId]: { driver: claudeDriver, config: { binaryPath: "/opt/claude" } },
+      });
+
+      const result = yield* client[WS_METHODS.serverGetProviderEffectiveSettings]({
+        instanceId: claudeId,
+      });
+
+      assert.isTrue(result.limitedPermissions);
+      assert.isAbove(result.rows.length, 0);
+      assert.isTrue(result.rows.every((row) => row.editable === false));
+      assert.include(effectiveSettingsRow(result, "binaryPath"), {
+        value: "/opt/claude",
+        source: "appSetting",
+      });
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect(
+  "#259/AC-4 #268/AC-2 a caller with settings-write but without providers-manage gets every row read-only and the limited-permissions state, because saving an instance needs both",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* makeEffectiveSettingsHost({});
+      yield* host.writeClaudeFile({ model: "opus" });
+      const client = yield* makeEffectiveSettingsClient(
+        [AuthOrchestrationReadScope, AuthSettingsWriteScope],
+        host,
+        { [claudeId]: { driver: claudeDriver, config: { binaryPath: "/opt/claude" } } },
+      );
+
+      const result = yield* client[WS_METHODS.serverGetProviderEffectiveSettings]({
+        instanceId: claudeId,
+      });
+
+      assert.isTrue(result.limitedPermissions);
+      assert.isAbove(result.rows.length, 0);
+      assert.isTrue(result.rows.every((row) => row.editable === false));
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect(
+  "#259/AC-2 a provider that exposes nothing says so, and no credential from the host or the provider file leaves the server",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* makeEffectiveSettingsHost({
+        ANTHROPIC_API_KEY: "sk-host-secret-value",
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000",
+      });
+      yield* host.writeClaudeFile({
+        model: "opus",
+        apiKeyHelper: "/bin/print-key",
+        env: { ANTHROPIC_AUTH_TOKEN: "tok-file-secret-value" },
+      });
+      const cursorId = ProviderInstanceId.make("cursor");
+      const client = yield* makeEffectiveSettingsClient(effectiveSettingsReadScopes, host, {
+        [claudeId]: { driver: claudeDriver, config: {} },
+        [cursorId]: { driver: ProviderDriverKind.make("cursor"), config: {} },
+      });
+
+      const cursor = yield* client[WS_METHODS.serverGetProviderEffectiveSettings]({
+        instanceId: cursorId,
+      });
+      assert.isTrue(cursor.nothingConfigured);
+      assert.isTrue(cursor.rows.every((row) => row.source === "notExposed"));
+
+      const claude = yield* client[WS_METHODS.serverGetProviderEffectiveSettings]({
+        instanceId: claudeId,
+      });
+      const wire = JSON.stringify([cursor, claude]);
+      for (const secret of [
+        "sk-host-secret-value",
+        "tok-file-secret-value",
+        "/bin/print-key",
+        "ANTHROPIC_AUTH_TOKEN",
+      ]) {
+        assert.notInclude(wire, secret);
+      }
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect(
+  "#259/AC-1 every setting the server can return for a documented provider is in the settings map",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const doc = yield* fileSystem.readFileString(
+        path.resolve(import.meta.dirname, "../../../docs/user/provider-settings.md"),
+      );
+      const host = yield* makeEffectiveSettingsHost({});
+      const providers = [
+        { driver: "claudeAgent", heading: "Claude" },
+        { driver: "codex", heading: "Codex" },
+        { driver: "kiro", heading: "Kiro" },
+        { driver: "cursor", heading: "Cursor" },
+        { driver: "opencode", heading: "OpenCode" },
+        { driver: "pi", heading: "Pi" },
+      ] as const;
+      const client = yield* makeEffectiveSettingsClient(
+        effectiveSettingsWriteScopes,
+        host,
+        Object.fromEntries(
+          providers.map(({ driver }) => [
+            `i_${driver}`,
+            { driver: ProviderDriverKind.make(driver), config: {} },
+          ]),
+        ),
+      );
+      const documented: Record<string, string> = {
+        model: "model",
+        reasoningEffort: "reasoning effort",
+        contextWindow: "context window",
+        autoCompaction: "auto-compaction",
+        permissionMode: "permission mode",
+        sandboxMode: "sandbox mode",
+        idleCompaction: "compact idle threads",
+        launchArgs: "launch arguments",
+        binaryPath: "binary path",
+      };
+      for (const { driver, heading } of providers) {
+        const section = (
+          doc.split(/^## /m).find((part) => part.startsWith(`${heading}\n`)) ?? ""
+        ).toLowerCase();
+        assert.isAbove(section.length, 0, `${heading} has a section`);
+        const result = yield* client[WS_METHODS.serverGetProviderEffectiveSettings]({
+          instanceId: ProviderInstanceId.make(`i_${driver}`),
+        });
+        for (const row of result.rows) {
+          assert.include(section, documented[row.id] ?? row.id, `${heading} documents ${row.id}`);
+        }
+      }
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect("#268/AC-1 an unknown instance fails with the typed not-found error", () =>
+  Effect.gen(function* () {
+    const host = yield* makeEffectiveSettingsHost({});
+    const client = yield* makeEffectiveSettingsClient(effectiveSettingsReadScopes, host, {});
+
+    const error = yield* client[WS_METHODS.serverGetProviderEffectiveSettings]({
+      instanceId: ProviderInstanceId.make("ghost"),
+    }).pipe(Effect.flip);
+
+    assert.strictEqual(error._tag, "ProviderSettingsInstanceNotFoundError");
+  }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect("#268/AC-1 a caller without the read scope is refused and nothing is read", () =>
+  Effect.gen(function* () {
+    const host = yield* makeEffectiveSettingsHost({});
+    const client = yield* makeEffectiveSettingsClient([], host, {
+      [claudeId]: { driver: claudeDriver, config: {} },
+    });
+
+    const error = yield* client[WS_METHODS.serverGetProviderEffectiveSettings]({
+      instanceId: claudeId,
+    }).pipe(Effect.flip);
+
+    assert.strictEqual(error._tag, "EnvironmentAuthorizationError");
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );
 

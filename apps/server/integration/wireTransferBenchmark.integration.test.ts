@@ -172,6 +172,7 @@ import * as ModelManifest from "../src/provider/ModelManifest.ts";
 import * as ProviderAuthService from "../src/provider/ProviderAuthService.ts";
 import * as ProviderInstallation from "../src/provider/providerInstallation.ts";
 import * as ProviderInstallationGate from "../src/provider/ProviderInstallationGate.ts";
+import * as ProviderEffectiveSettingsService from "../src/provider/ProviderEffectiveSettingsService.ts";
 import * as ProviderInstanceRegistry from "../src/provider/ProviderInstanceRegistry.ts";
 import * as ProviderMaintenanceRunner from "../src/provider/providerMaintenanceRunner.ts";
 import * as ProviderRegistry from "../src/provider/ProviderRegistry.ts";
@@ -1356,6 +1357,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
         Layer.mock(ProviderAuthService.ProviderAuthService)({}),
         Layer.mock(ProviderInstallation.ProviderInstallation)({}),
+        Layer.mock(ProviderEffectiveSettingsService.ProviderEffectiveSettingsService)({}),
         Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
           listInstances: Effect.succeed([
             { instanceId: CODEX_PROVIDER, snapshotForCwd: () => Effect.die("unused") } as never,
