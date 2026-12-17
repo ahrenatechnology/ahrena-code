@@ -10,6 +10,7 @@ vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
   runAtomCommand: (async () => ({
     _tag: "Success",
     value: { environmentId: "local", id: "scratch" },
+    // The stub returns only the Success shape this test reads, not the full command result type.
   })) as unknown as (typeof import("@t3tools/client-runtime/state/runtime"))["runAtomCommand"],
 }));
 

@@ -558,6 +558,7 @@ function OpenCommandPaletteDialog(props: {
     useHandleNewThread();
   const openAsTab =
     props.openIntent?.kind === "new-thread-in" && props.openIntent.openAsTab === true;
+  const newThreadOptions = openAsTab ? { onDraftReady: openDraftAsWorkspaceTab } : undefined;
   const paletteRouteTarget = useThreadRouteTarget();
   const projects = useProjects();
   const referenceThreadRef =
@@ -685,7 +686,7 @@ function OpenCommandPaletteDialog(props: {
     if (!projectOpen.isCurrent()) return;
     if (project !== null && (await moveDraftToAddedProject(project, projectOpen.pathname))) return;
     if (router.latestLocation.pathname === projectOpen.pathname) {
-      await handleNewThread(projectRef);
+      await handleNewThread(projectRef, ...(newThreadOptions ? [newThreadOptions] : []));
     }
   };
   const openAddedProject = async (
@@ -2301,7 +2302,10 @@ function OpenCommandPaletteDialog(props: {
         });
       } else {
         const navigationResult = await settlePromise(() =>
-          handleNewThread(scopeProjectRef(existing.environmentId, existing.id)),
+          handleNewThread(
+            scopeProjectRef(existing.environmentId, existing.id),
+            ...(newThreadOptions ? [newThreadOptions] : []),
+          ),
         );
         if (navigationResult._tag === "Failure") {
           const error = squashAtomCommandFailure(navigationResult);
