@@ -172,7 +172,7 @@ describe("v2 thread shell lists", () => {
     registry.dispose();
   });
 
-  it("keeps a live subagent question inside the parent without flagging its thread", () => {
+  it("flags the parent while a live subagent waits on a question until it is answered", () => {
     const { registry, threads, snapshotAtom } = makeHarness();
     const root = v2ThreadShell;
     const child = {
@@ -196,10 +196,8 @@ describe("v2 thread shell lists", () => {
     const dispose = registry.mount(inputs);
     registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [root, child] });
     expect(registry.get(inputs).map((thread) => thread.id)).toEqual([child.id]);
-    expect(
-      registry.get(threads.threadShellAtom({ environmentId, threadId: root.id }))
-        ?.pendingSubagentRequest,
-    ).toBeNull();
+    const parent = threads.threadShellAtom({ environmentId, threadId: root.id });
+    expect(registry.get(parent)?.pendingSubagentRequest).toBe("user_input");
     registry.set(snapshotAtom(environmentId), {
       ...v2ShellSnapshot,
       threads: [root, { ...child, status: "queued" as const }],
@@ -210,6 +208,7 @@ describe("v2 thread shell lists", () => {
       threads: [root, { ...child, status: "completed" as const, activityRunStatus: null }],
     });
     expect(registry.get(inputs)).toEqual([]);
+    expect(registry.get(parent)?.pendingSubagentRequest).toBeNull();
     const { activityRunStatus: _omitted, ...legacyChild } = child;
     registry.set(snapshotAtom(environmentId), {
       ...v2ShellSnapshot,
@@ -645,10 +644,12 @@ describe("v2 thread shell lists", () => {
         { ...helper, pendingRuntimeRequest: { ...approval, kind: "user_input" as const } },
       ],
     });
-    expect(registry.get(threads.threadShellAtom(parentRef))?.pendingSubagentRequest).toBeNull();
+    expect(registry.get(threads.threadShellAtom(parentRef))?.pendingSubagentRequest).toBe(
+      "user_input",
+    );
     expect(registry.get(inputs).map((thread) => thread.id)).toEqual([helper.id]);
 
-    // A secret card needs the user, so it still reaches the parent here.
+    // A secret card reaches the parent the same way.
     registry.set(snapshotAtom(remoteEnvironmentId), {
       ...v2ShellSnapshot,
       threads: [
