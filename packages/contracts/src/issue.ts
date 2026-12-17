@@ -10,6 +10,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { ModelSelection } from "./modelSelection.ts";
 import {
   PullRequestActor,
   PullRequestLabel,
@@ -640,6 +641,107 @@ export const IssueLinkedThreadsResult = Schema.Struct({
   ),
 });
 export type IssueLinkedThreadsResult = typeof IssueLinkedThreadsResult.Type;
+
+/**
+ * Starts development on an issue: one thread on the project the issue's repository maps to,
+ * linked to the issue. Without `modelSelection` the project's default is used. Only the two
+ * client surfaces may name themselves; the server never takes another source from a client.
+ */
+export const IssueStartDevelopmentInput = Schema.Struct({
+  ...ThreadIssueKey.fields,
+  modelSelection: Schema.optional(ModelSelection),
+  creationSource: Schema.optional(Schema.Literals(["web", "mobile"])),
+});
+export type IssueStartDevelopmentInput = typeof IssueStartDevelopmentInput.Type;
+
+export const IssueStartDevelopmentResult = Schema.Struct({
+  threadId: ThreadId,
+  projectId: ProjectId,
+  /** False when an active session already existed and was returned instead. */
+  started: Schema.Boolean,
+});
+export type IssueStartDevelopmentResult = typeof IssueStartDevelopmentResult.Type;
+
+export class IssueClosedError extends Schema.TaggedError<IssueClosedError>()(
+  "IssueClosedError",
+  ThreadIssueKey.fields,
+) {
+  override get message(): string {
+    return "Development cannot start on a closed issue.";
+  }
+}
+
+export class IssueModelRequiredError extends Schema.TaggedError<IssueModelRequiredError>()(
+  "IssueModelRequiredError",
+  ThreadIssueKey.fields,
+) {
+  override get message(): string {
+    return "Development needs a model: none was given and the project has no default.";
+  }
+}
+
+/** The issue does not fit the first message, which carries its text and a prefix on every line. */
+export class IssueTooLongError extends Schema.TaggedError<IssueTooLongError>()(
+  "IssueTooLongError",
+  ThreadIssueKey.fields,
+) {
+  override get message(): string {
+    return "The issue is too long to fit in the first message. Shorten the issue and try again.";
+  }
+}
+
+export class IssueUnmappedRepositoryError extends Schema.TaggedError<IssueUnmappedRepositoryError>()(
+  "IssueUnmappedRepositoryError",
+  ThreadIssueKey.fields,
+) {
+  override get message(): string {
+    return `No project is mapped to repository ${this.scope}.`;
+  }
+}
+
+export const StartDevelopmentStage = Schema.Literals(["launch", "link", "send"]);
+export type StartDevelopmentStage = typeof StartDevelopmentStage.Type;
+
+/** The one cause a person can act on is named; every other cause is `failed`. */
+export const StartDevelopmentFailureReason = Schema.Literals(["provider-disabled", "failed"]);
+export type StartDevelopmentFailureReason = typeof StartDevelopmentFailureReason.Type;
+
+/**
+ * Development could not be started; the thread's unlink is best effort, so a failed one can leave
+ * it linked. The server's log repeats `correlationId` beside the cause's tag and launch operation,
+ * and the failing service's trace span holds the cause. No provider error travels with this.
+ */
+export class StartDevelopmentFailedError extends Schema.TaggedError<StartDevelopmentFailedError>()(
+  "StartDevelopmentFailedError",
+  {
+    ...ThreadIssueKey.fields,
+    stage: StartDevelopmentStage,
+    reason: StartDevelopmentFailureReason,
+    correlationId: TrimmedNonEmptyString,
+  },
+) {
+  override get message(): string {
+    if (this.reason === "provider-disabled") {
+      return "Development could not be started: the selected model's provider is disabled.";
+    }
+    switch (this.stage) {
+      case "launch":
+        return "Development could not be started: the thread could not be created.";
+      case "link":
+        return "Development could not be started: the thread could not be linked to the issue.";
+      case "send":
+        return "Development could not be started: the first message could not be sent to the thread.";
+    }
+  }
+}
+
+export type StartDevelopmentRpcError =
+  | IssueClosedError
+  | IssueModelRequiredError
+  | IssueTooLongError
+  | IssueUnmappedRepositoryError
+  | StartDevelopmentFailedError
+  | IssueError;
 
 /**
  * A tracker that is not a git host: it is reached with its own credential rather than a
