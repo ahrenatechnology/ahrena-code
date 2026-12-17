@@ -2034,6 +2034,41 @@ code {
   background: var(--app-scrollbar-thumb-hover);
 }
 
+/* The strip's scrollbar is up to 10px tall to be easy to grab, but the thumb is
+   drawn thin at rest through a transparent border and grows on hover.
+   The strip is 1px shorter than the topbar because its row has a bottom border,
+   so the space left over by a tab (2rem tall) is topbar - 1px - 2rem. The bar
+   takes that spare space instead of pushing the tabs up when the strip starts to
+   overflow: it is clamped between 4px and 10px, and with the 40px overlay topbar
+   (7px spare) it shrinks to fit rather than clip the tabs. The top padding then
+   centres the tabs as far as the bar's space allows, never below 0. */
+.workspace-tab-strip {
+  --tab-strip-spare: calc(var(--workspace-topbar-height) - 1px - 2rem);
+  --tab-strip-scrollbar: max(4px, min(10px, var(--tab-strip-spare)));
+  padding-top: max(
+    0px,
+    min(calc(var(--tab-strip-spare) / 2), calc(var(--tab-strip-spare) - var(--tab-strip-scrollbar)))
+  );
+}
+
+.workspace-tab-strip::-webkit-scrollbar {
+  height: var(--tab-strip-scrollbar);
+}
+
+.workspace-tab-strip::-webkit-scrollbar-thumb {
+  background: var(--app-scrollbar-thumb);
+  background-clip: padding-box;
+  /* 3px at 10px (4px thumb), about 2px at 7px (3px thumb): the thumb stays visible. */
+  border-block: calc(var(--tab-strip-scrollbar) * 0.3) solid transparent;
+  border-radius: 5px;
+}
+
+.workspace-tab-strip::-webkit-scrollbar-thumb:hover {
+  background: var(--app-scrollbar-thumb-hover);
+  background-clip: padding-box;
+  border-block-width: 1px;
+}
+
 /* Chat markdown rendering */
 
 .chat-markdown > :first-child {
