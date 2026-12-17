@@ -814,6 +814,61 @@ describe("ClaudeAdapterV2 Ahrena tool instructions", () => {
   });
 });
 
+describe("ClaudeAdapterV2 cd-before-git guard", () => {
+  const preToolUse = (toolName: string, toolInput: unknown) => {
+    const opened = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-opus-5-5",
+      },
+      nativeThreadId: "native-thread-cd-git",
+      resume: false,
+      cwd: "/workspace",
+      agentFeedback: "off",
+      environment: {},
+    });
+    const matchers = opened.hooks?.PreToolUse ?? [];
+    return Promise.all(
+      matchers
+        .filter((matcher) => matcher.matcher === undefined || matcher.matcher === toolName)
+        .flatMap((matcher) =>
+          matcher.hooks.map((hook) =>
+            hook(
+              {
+                hook_event_name: "PreToolUse",
+                tool_name: toolName,
+                tool_input: toolInput,
+                tool_use_id: "toolu-1",
+                agent_id: "agent-1",
+                session_id: "native-thread-cd-git",
+                transcript_path: "/transcript.jsonl",
+                cwd: "/workspace",
+              },
+              "toolu-1",
+              { signal: new AbortController().signal },
+            ),
+          ),
+        ),
+    );
+  };
+
+  it("denies a Bash cd followed by git, naming git -C, without changing permissions", async () => {
+    const [output] = await preToolUse("Bash", { command: "cd /work/repo && git status" });
+    assert.deepEqual(Object.keys(output ?? {}), ["hookSpecificOutput"]);
+    const specific = (output as { hookSpecificOutput: Record<string, string> }).hookSpecificOutput;
+    assert.equal(specific.hookEventName, "PreToolUse");
+    assert.equal(specific.permissionDecision, "deny");
+    assert.include(specific.permissionDecisionReason, "git -C /work/repo");
+  });
+
+  it("leaves other Bash commands and other tools untouched", async () => {
+    assert.deepEqual(await preToolUse("Bash", { command: "git -C /work/repo status" }), [{}]);
+    assert.deepEqual(await preToolUse("Bash", { command: "cd /work/repo && ls" }), [{}]);
+    assert.deepEqual(await preToolUse("Bash", {}), [{}]);
+    assert.deepEqual(await preToolUse("Read", { command: "cd /a && git status" }), []);
+  });
+});
+
 describe("ClaudeAdapterV2 approval presentation", () => {
   it("marks asks that full access could not auto-allow and keeps the CLI's reason", () => {
     const presentation = ClaudeAdapterV2.claudeApprovalPresentation({
