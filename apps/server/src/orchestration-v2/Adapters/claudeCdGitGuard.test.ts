@@ -44,6 +44,39 @@ describe("findCdBeforeGit", () => {
     expect(findCdBeforeGit(command)).toBeNull();
   });
 
+  it.each([
+    ["cd /a && cd /b && git status", "/b"],
+    ["cd /a; cd /b; git status", "/b"],
+    ["cd rel && git status", "rel"],
+    ["cd /a && cd rel && git status", null],
+    ["cd /a && cd .. && git status", null],
+    ['cd /a && cd "$X" && git status', null],
+    ["cd - && git status", null],
+    ["cd /a && git status && cd /b && git log", "/a"],
+  ])("names the directory git runs in for %j", (command, dir) => {
+    expect(findCdBeforeGit(command)).toEqual({ dir });
+  });
+
+  it.each([
+    "cat > s.sh <<'EOF'\ncd /repo\ngit pull\nEOF",
+    'cat > s.sh <<"EOF"\ncd /repo\ngit pull\nEOF',
+    "cat > s.sh <<EOF\ncd /repo\ngit pull\nEOF",
+    "cat > s.sh <<-EOF\n\tcd /repo\n\tgit pull\n\tEOF",
+    "cat <<A > a.sh <<B\ncd /r\nA\ngit pull\nB",
+    "cat <<'EOF' | sh\ncd /repo\ngit pull\nEOF\nls",
+  ])("does not read a heredoc body as commands in %j", (command) => {
+    expect(findCdBeforeGit(command)).toBeNull();
+  });
+
+  it("still reads commands around a heredoc", () => {
+    expect(findCdBeforeGit("cd /r && cat <<EOF\nx\nEOF\ngit status")).toEqual({ dir: "/r" });
+    expect(findCdBeforeGit("cat <<EOF\nx\nEOF\ncd /r && git status")).toEqual({ dir: "/r" });
+  });
+
+  it("falls back to a generic git -C <dir> when the directory is unknown", () => {
+    expect(cdBeforeGitDenialReason(null)).toContain("git -C <dir>");
+  });
+
   it("names git -C <dir> and absolute paths in the denial", () => {
     const reason = cdBeforeGitDenialReason("/work/repo");
     expect(reason).toContain("git -C /work/repo");
