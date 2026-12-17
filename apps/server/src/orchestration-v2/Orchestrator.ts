@@ -10,6 +10,7 @@ import {
   autoInteractionAllowsCompletion,
   AUTO_COORDINATION_ACTION_TYPES,
   AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
+  AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
   isAutoSpecialistAction,
 } from "../ahrena/autoOutcome.ts";
 import { HandoffBuilder, handoffSummary } from "./ExplicitHandoff.ts";
@@ -19040,7 +19041,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               result: task.result?.slice(0, 4000) ?? null,
               workAccepted: false,
               workPending: action === "blocked",
-              instruction: AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
+              instruction: topics
+                ? AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION
+                : AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
               ...(permissionBlocked
                 ? {
                     blocker:
