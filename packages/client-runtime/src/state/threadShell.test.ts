@@ -511,6 +511,88 @@ describe("v2 thread shell lists", () => {
     registry.dispose();
   });
 
+  // the overnight stall was an approval raised by a native Claude subagent inside a
+  // delegated child's run. The server records it on the child, so it must reach the root row.
+  it("#333/AC-2 marks the root Auto thread as needing approval while a delegated child waits on its native subagent's approval", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const root = {
+      ...v2ThreadShell,
+      runtimeMode: "auto" as const,
+      latestRunId: RunId.make("root-run"),
+      status: "completed" as const,
+      pendingBackgroundTasks: [
+        { taskId: "child", kind: "subagent" as const, childThreadId: ThreadId.make("child") },
+      ],
+    };
+    const child = {
+      ...v2ThreadShell,
+      id: ThreadId.make("child"),
+      creationSource: "mcp" as const,
+      runtimeMode: "full-access" as const,
+      status: "running" as const,
+      activityRunStatus: "running" as const,
+      lineage: {
+        ...v2ThreadShell.lineage,
+        parentThreadId: root.id,
+        relationshipToParent: "subagent" as const,
+      },
+    };
+    const nativeSubagent = {
+      ...child,
+      id: ThreadId.make("child-native-subagent"),
+      creationSource: "provider" as const,
+      lineage: { ...child.lineage, parentThreadId: child.id },
+    };
+    const approval = {
+      id: RuntimeRequestId.make("native-subagent-bash"),
+      kind: "command" as const,
+      createdAt: v2Now,
+    };
+    const rootRef = { environmentId, threadId: root.id };
+    const childRef = { environmentId, threadId: child.id };
+    const rootShell = threads.threadShellAtom(rootRef);
+    const childShell = threads.threadShellAtom(childRef);
+    const inputs = threads.childThreadInputsAtom(rootRef);
+    const disposeRoot = registry.mount(rootShell);
+    const disposeChild = registry.mount(childShell);
+    const disposeInputs = registry.mount(inputs);
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [root, child, nativeSubagent],
+    });
+    expect(resolveThreadListStatus(registry.get(rootShell)!)).not.toBe("approval");
+    expect(isThreadWorking(registry.get(rootShell)!)).toBe(true);
+
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [root, { ...child, pendingRuntimeRequest: approval }, nativeSubagent],
+    });
+    // The child itself carries the approval the native subagent raised.
+    expect(registry.get(childShell)?.hasPendingApprovals).toBe(true);
+    // The root row reads as needing the person, in the sidebar status and the Working roll-up.
+    expect(registry.get(rootShell)?.pendingSubagentRequest).toBe("approval");
+    expect(resolveThreadListStatus(registry.get(rootShell)!)).toBe("approval");
+    expect(isThreadWorking(registry.get(rootShell)!)).toBe(false);
+    const asking = registry.get(inputs);
+    expect(asking.map((thread) => thread.id)).toEqual([child.id]);
+    expect(childThreadInputsTitle(asking)).toBe("Subagent needs approval");
+    // The provider-native helper asks on its delegated parent, never on its own.
+    expect(
+      registry.get(threads.threadShellAtom({ environmentId, threadId: nativeSubagent.id }))
+        ?.pendingSubagentRequest,
+    ).toBeNull();
+
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [root, child, nativeSubagent],
+    });
+    expect(registry.get(rootShell)?.pendingSubagentRequest).toBeNull();
+    disposeInputs();
+    disposeChild();
+    disposeRoot();
+    registry.dispose();
+  });
+
   it.each(["direct", "nested"] as const)(
     "brings a parent into attention while a %s subagent waits on a plan decision",
     (depth) => {
