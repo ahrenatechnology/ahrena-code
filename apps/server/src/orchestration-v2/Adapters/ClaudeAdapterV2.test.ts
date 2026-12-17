@@ -9892,7 +9892,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       yield* harness.until(() => usagesOf(2).length > 0);
       for (const usage of usagesOf(2)) {
         assert.equal(usage.autoCompactThreshold, 167_000);
-        // The breakdown of the turn before stays on the streamed reports.
         assert.equal(usage.contextBreakdown?.coverage, "full");
       }
       // Claude then reports auto-compact off: the turn-end usage drops the point it kept.

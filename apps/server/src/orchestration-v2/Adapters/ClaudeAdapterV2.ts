@@ -6934,9 +6934,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           string,
           { readonly threshold: number; readonly maxTokens: number | null }
         >();
-        // The last category breakdown Claude reported per thread. Streamed reports carry it until a
-        // newer read replaces it, so the categories stay while the next turn answers, is interrupted
-        // or holds a steer result, none of which reads a summary.
         const lastContextBreakdowns = new Map<
           string,
           NonNullable<NonNullable<OrchestrationV2ProviderTurn["tokenUsage"]>["contextBreakdown"]>
