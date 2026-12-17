@@ -25,7 +25,11 @@ import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 
 import { useClientSettings, getClientSettings } from "~/hooks/useSettings";
 import { contextMenuSourceOf } from "~/contextMenuSource";
+import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
+import { openCommandPalette } from "~/commandPaletteBus";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
+import { useSidebarProjectGroups } from "~/hooks/useSidebarProjectGroups";
+import { startNewChat } from "~/lib/startNewChat";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
@@ -50,6 +54,7 @@ import {
 import {
   useWorkspaceTabsStore,
   cycleWorkspaceTabs,
+  openDraftAsWorkspaceTab,
   workspaceTabId,
   workspaceTargetKey,
   type WorkspaceTab,
@@ -100,7 +105,8 @@ export function WorkspaceTabs({
     ref ? selectThreadRightPanelState(state.byThreadKey, ref) : null,
   );
   const title = shell?.title ?? gt`New chat`;
-  const { handleNewThread, defaultProjectRef } = useHandleNewThread();
+  const newThreadContext = useHandleNewThread();
+  const projectGroups = useSidebarProjectGroups();
   const browserAvailable = usePreviewAvailable(ref?.environmentId ?? null);
   const canBrowse = useEnvironmentScope(ref?.environmentId ?? null, AuthPreviewOperateScope);
   const openPreview = useAtomCommand(previewEnvironment.open);
@@ -110,6 +116,25 @@ export function WorkspaceTabs({
     projectCwd: null,
     canShareWithGuest: false,
   });
+
+  // The sidebar's New chat decision and picker; the draft it starts opens as a tab.
+  function startNewChatTab() {
+    if (!getClientSettings().centralWorkspaceTabsEnabled) return;
+    void startNewChat({
+      shiftKey: false,
+      scopedProjectGroups: [],
+      scopeGroupCount: pickableProjectGroups(projectGroups).length,
+      projectGroupCount: projectGroups.length,
+      context: {
+        activeDraftThread: newThreadContext.activeDraftThread,
+        activeThread: newThreadContext.activeThread ?? undefined,
+        defaultProjectRef: newThreadContext.defaultProjectRef,
+        handleNewThread: newThreadContext.handleNewThread,
+      },
+      openPicker: () => openCommandPalette({ open: "new-thread-in", openAsTab: true }),
+      onDraftReady: openDraftAsWorkspaceTab,
+    });
+  }
 
   async function focus(tab: WorkspaceTab) {
     if (!getClientSettings().centralWorkspaceTabsEnabled) return;
@@ -471,18 +496,7 @@ export function WorkspaceTabs({
           <PlusIcon />
         </MenuTrigger>
         <MenuPopup align="end">
-          <MenuItem
-            disabled={!defaultProjectRef}
-            onClick={() => {
-              if (getClientSettings().centralWorkspaceTabsEnabled && defaultProjectRef)
-                void handleNewThread(defaultProjectRef, {
-                  onDraftReady: (draftId) =>
-                    useWorkspaceTabsStore
-                      .getState()
-                      .requestNewTab(workspaceTabId({ kind: "draft", draftId })),
-                });
-            }}
-          >
+          <MenuItem onClick={startNewChatTab}>
             <T>New chat</T>
           </MenuItem>
           <MenuItem

@@ -23,13 +23,15 @@ describe("reduceCommandPaletteUiState", () => {
     };
     state = reduceCommandPaletteUiState(state, { _tag: "OpenNewThreadIn" });
     expect(state).toMatchObject({ open: true, openIntent: { kind: "new-thread-in" }, session: 1 });
+    state = reduceCommandPaletteUiState(state, { _tag: "OpenNewThreadIn", openAsTab: true });
+    expect(state.openIntent).toEqual({ kind: "new-thread-in", openAsTab: true });
     state = reduceCommandPaletteUiState(state, { _tag: "ToggleMode", mode: "files" });
-    expect(state).toMatchObject({ mode: "files", openIntent: null, session: 2 });
+    expect(state).toMatchObject({ mode: "files", openIntent: null, session: 3 });
     state = reduceCommandPaletteUiState(state, { _tag: "OpenAddProject" });
     expect(state).toMatchObject({
       mode: "command",
       openIntent: { kind: "add-project" },
-      session: 3,
+      session: 4,
     });
   });
 });
