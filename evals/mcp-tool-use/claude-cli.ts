@@ -2,7 +2,7 @@
 /**
  * Runs Claude models through the official `claude` CLI, which signs in by itself: this file reads
  * no token or credential file and builds no request to Anthropic. The CLI has its own tools off
- * and sees the case's tools as MCP servers on loopback that call back into the simulated world. (#221)
+ * and sees the case's tools as MCP servers on loopback that call back into the simulated world.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -23,7 +23,7 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 /**
  * Variables the CLI child never gets: Anthropic's own (the API key, an auth token, a base URL) and
  * anything that looks like a credential. The CLI signs in with its own stored login, so the eval
- * forwards no secret. CLAUDE_CONFIG_DIR is a path, not a secret, and stays. (#221)
+ * forwards no secret. CLAUDE_CONFIG_DIR is a path, not a secret, and stays.
  */
 const WITHHELD_ENV =
   /^(ANTHROPIC_|CLAUDE_CODE_OAUTH)|(TOKEN|SECRET|PASSWORD|API_?KEY|CREDENTIALS?)/i;
@@ -38,14 +38,14 @@ export const claudeEnv = (
 
 export type CliOptions = {
   readonly model: string;
-  /** A file that holds the system prompt, which replaces the CLI's own. (#221) */
+  /** A file that holds the system prompt, which replaces the CLI's own. */
   readonly systemPromptFile: string;
   readonly effort?: string;
-  /** MCP server names the CLI may call. Its tools are the only ones it has. (#221) */
+  /** MCP server names the CLI may call. Its tools are the only ones it has. */
   readonly servers?: ReadonlyArray<string>;
-  /** The `--mcp-config` JSON for those servers. (#221) */
+  /** The `--mcp-config` JSON for those servers. */
   readonly mcpConfig?: string;
-  /** A JSON schema for a structured final answer. (#221) */
+  /** A JSON schema for a structured final answer. */
   readonly schema?: string;
 };
 
@@ -91,9 +91,9 @@ type McpTool = {
 };
 export type CliCatalog = {
   readonly servers: ReadonlyMap<string, ReadonlyArray<McpTool>>;
-  /** The name the CLI shows the model, by the API name. Equal to it for every prefixed tool. (#221) */
+  /** The name the CLI shows the model, by the API name. Equal to it for every prefixed tool. */
   readonly cliName: ReadonlyMap<string, string>;
-  /** The API name a tool call is answered and graded as, by the name the CLI shows. (#221) */
+  /** The API name a tool call is answered and graded as, by the name the CLI shows. */
   readonly apiName: ReadonlyMap<string, string>;
 };
 
@@ -197,7 +197,7 @@ const readBody = (request: NodeHttp.IncomingMessage) =>
   });
 
 export type McpServe = {
-  /** The `--mcp-config` JSON that points the CLI at this process. (#221) */
+  /** The `--mcp-config` JSON that points the CLI at this process. */
   readonly config: string;
   readonly close: () => Promise<void>;
 };
@@ -282,15 +282,17 @@ export const renderPrompt = (
   const shown = (name: string) => cliName.get(name) ?? name;
   const render = (message: CliMessage, withText: boolean) => {
     const entries: Array<string> = [];
-    // Blocks of one message that are text read as one entry: the captured reminders are many. (#221)
+    // Blocks of one message that are text read as one entry: the captured reminders are many.
     let run: Array<string> = [];
+    // The harness follows a ToolSearch result with its own "Tool loaded." text; it goes with the call.
+    let dropText = false;
     const flush = () => {
       if (run.length > 0) entries.push(`[${message.role}]\n${run.join("\n\n")}`);
       run = [];
     };
     for (const block of message.content) {
       if (block.type === "text") {
-        if (withText) run.push(textOf(block));
+        if (withText && !dropText) run.push(textOf(block));
         continue;
       }
       flush();
@@ -299,6 +301,7 @@ export const renderPrompt = (
         if (skip(name)) skipped.add(id);
         else entries.push(`[assistant called ${shown(name)}]\n${JSON.stringify(input)}`);
       }
+      if (block.type === "tool_result" && skipped.has(String(block.tool_use_id))) dropText = true;
       if (block.type === "tool_result" && !skipped.has(String(block.tool_use_id))) {
         const failed = block.is_error === true ? " (error)" : "";
         entries.push(`[tool result${failed}]\n${resultText(block.content)}`);

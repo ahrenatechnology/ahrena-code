@@ -61,7 +61,7 @@ it("keeps the CLI to the eval's own tools, with nothing saved and no inherited c
   ]) {
     assert.isFalse(args.includes(flag), flag);
   }
-  // A run without servers, like the shell simulator, gets no MCP config and no allowlist. (#221)
+  // A run without servers, like the shell simulator, gets no MCP config and no allowlist.
   const shell = claudeArgs({ model: "claude-haiku-5-5", systemPromptFile: "/scratch/system.txt" });
   assert.isFalse(shell.includes("--mcp-config"));
   assert.isFalse(shell.includes("--allowedTools"));
@@ -200,5 +200,25 @@ it("renders earlier turns as a transcript and drops ToolSearch calls", () => {
   assert.include(prompt, "<session_history>");
   assert.include(prompt, "first\n\nsecond");
   assert.notInclude(prompt, "ToolSearch");
+  const loaded = renderPrompt(
+    [
+      {
+        role: "assistant",
+        content: [{ type: "tool_use", id: "t1", name: "ToolSearch", input: {} }],
+      },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "t1", content: "refs" },
+          { type: "text", text: "Tool loaded." },
+        ],
+      },
+      { role: "user", content: [{ type: "text", text: "now" }] },
+    ],
+    new Map(),
+    (name) => name === "ToolSearch",
+  );
+  assert.notInclude(loaded, "Tool loaded.");
+  assert.notInclude(loaded, "refs");
   assert.include(prompt, "now");
 });
