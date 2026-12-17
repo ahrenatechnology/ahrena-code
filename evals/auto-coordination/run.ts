@@ -210,6 +210,12 @@ const cases: ReadonlyArray<{
     action: "answer",
   },
   {
+    id: "answer-lookup-backlog-pending-pt",
+    text: "Analisa o backlog e me diga o que temos pendente",
+    tasks: [],
+    action: "answer",
+  },
+  {
     id: "answer-lookup-calendar-notes",
     text: "Check my calendar for the Acme kickoff and read me the meeting notes from it.",
     tasks: [],
