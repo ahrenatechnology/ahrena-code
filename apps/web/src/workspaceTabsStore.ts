@@ -3,6 +3,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import type { DraftId } from "./composerDraftStore";
 import type { ThreadRouteTarget } from "./threadRoutes";
 import { getClientSettings } from "./hooks/useSettings";
 import { resolveStorage } from "./lib/storage";
@@ -262,3 +263,8 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
     },
   ),
 );
+
+/** Opens a fresh draft as its own workspace tab; the `onDraftReady` of a tab bar New chat. */
+export function openDraftAsWorkspaceTab(draftId: DraftId): void {
+  useWorkspaceTabsStore.getState().requestNewTab(workspaceTabId({ kind: "draft", draftId }));
+}

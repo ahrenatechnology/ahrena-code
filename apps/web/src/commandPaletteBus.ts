@@ -14,6 +14,8 @@ export interface CommandPaletteLinkedThreads {
 
 export interface CommandPaletteOpenDetail {
   readonly open?: "add-project" | "new-thread-in";
+  /** With new-thread-in: the draft started from the pick opens as a workspace tab. */
+  readonly openAsTab?: boolean;
   /** With add-project: the draft the new project is picked for. */
   readonly draftId?: DraftId | null;
   readonly query?: string;
@@ -25,7 +27,10 @@ export function openCommandPalette(detail: CommandPaletteOpenDetail = {}): void 
   // store, it would pop a stale palette once the app shell mounts.
   if (!isCommandPaletteMounted()) return;
   if (detail.open === "new-thread-in") {
-    dispatchCommandPalette({ _tag: "OpenNewThreadIn" });
+    dispatchCommandPalette({
+      _tag: "OpenNewThreadIn",
+      ...(detail.openAsTab ? { openAsTab: true } : {}),
+    });
   } else if (detail.open === "add-project") {
     dispatchCommandPalette({
       _tag: "OpenAddProject",
