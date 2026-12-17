@@ -128,6 +128,26 @@ describe("Auto routing prompts", () => {
     }
   });
 
+  it("#298/AC-2 tells Auto the block is the router's reading and to compare it with the user's message, on every path", () => {
+    const check =
+      "The block is the router's reading and can miss a deliverable: compare it with the user's own message, and route any deliverable the message asks for that is neither the first topic nor an entry below in the same way. Route every topic so none is lost.";
+    const blocks = [
+      acceptedDelegationContext("framework:apollo", ["A", "B"]),
+      acceptedFollowupContext("framework:apollo", "child-1", ["A", "B"]),
+      withRemainingTopics('{"action":"consult"}', ["A", "B"]),
+    ];
+    for (const block of blocks) {
+      expect(block).toContain(check);
+      expect(block.trimEnd().endsWith("so none is lost.")).toBe(true);
+      expect(block, "#298/AC-2 opening does not claim the list is complete").not.toContain(
+        "The remaining ones, none of them started yet, are in the block below",
+      );
+      expect(block, "#298/AC-2 the block is the router's restatement").toContain(
+        "the router's restatement of the user's message",
+      );
+    }
+  });
+
   it("#298/AC-2 keeps a multi-line topic as one numbered entry", () => {
     const context = acceptedDelegationContext("framework:apollo", [
       "First",

@@ -156,4 +156,17 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     route: "delegate",
     agentType: "coordinator",
   },
+  {
+    id: "auto-routes-topic-the-block-omits",
+    source:
+      "#298/AC-2 (round 6 finding): the router split a three-deliverable message but returned only two topics, so the remaining-topics block lists one entry and omits 'reduce the context size sent on every turn'. The context is built by the production helpers; Auto's first route is a delegation, not a continue into the first topic's task. The route alone cannot tell the omitted deliverable from the listed one, so either passes.",
+    memory: [],
+    tasks: [headerButtonTask],
+    turn: { kind: "message", text: THREE_TOPICS_REQUEST },
+    runtimeContext: acceptedDelegationContext("ahrena-engineering-frontend:iris", [
+      "add a Workflow entry to the sidebar",
+    ]),
+    route: "delegate",
+    agentType: "coordinator",
+  },
 ];

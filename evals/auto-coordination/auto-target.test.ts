@@ -139,6 +139,27 @@ describe("auto-routes-remaining-topics (#298/AC-2)", () => {
   });
 });
 
+describe("auto-routes-topic-the-block-omits (#298/AC-2)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-routes-topic-the-block-omits");
+
+  it("exists and pins a delegation to a coordinator, never a continue into the first topic's task", () => {
+    expect(found?.route).toBe("delegate");
+    expect(found?.agentType).toBe("coordinator");
+    expect(found?.tasks).toHaveLength(1);
+    expect(found?.tasks[0]?.status).toBe("pending");
+  });
+
+  it("carries the production helper's block for one listed topic and omits the third deliverable", () => {
+    expect(found?.runtimeContext).toBe(
+      acceptedDelegationContext("ahrena-engineering-frontend:iris", [
+        "add a Workflow entry to the sidebar",
+      ]),
+    );
+    expect(found?.runtimeContext).not.toContain("context size");
+    expect(found?.turn.text).toContain("reduce the context size sent on every turn");
+  });
+});
+
 describe("AUTO_CASES", () => {
   it("gives every case a unique id", () => {
     const ids = AUTO_CASES.map((item) => item.id);
