@@ -6936,7 +6936,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         >();
         const lastContextBreakdowns = new Map<
           string,
-          NonNullable<NonNullable<OrchestrationV2ProviderTurn["tokenUsage"]>["contextBreakdown"]>
+          {
+            readonly breakdown: NonNullable<
+              NonNullable<OrchestrationV2ProviderTurn["tokenUsage"]>["contextBreakdown"]
+            >;
+            readonly maxTokens: number | null;
+          }
         >();
         const queryPolicyForTurn = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
@@ -7690,13 +7695,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             context.compactionTokens = undefined;
           }
           const reported = reportedAutoCompactThresholds.get(context.input.providerThread.id);
-          const contextBreakdown = lastContextBreakdowns.get(context.input.providerThread.id);
+          const kept = lastContextBreakdowns.get(context.input.providerThread.id);
           yield* emitTurnTokenUsage(context, {
             ...tokenUsage,
             ...(reported === undefined || reported.maxTokens !== maxTokens
               ? {}
               : { autoCompactThreshold: reported.threshold }),
-            ...(contextBreakdown === undefined ? {} : { contextBreakdown }),
+            ...(kept === undefined || kept.maxTokens !== maxTokens
+              ? {}
+              : { contextBreakdown: kept.breakdown }),
           });
         });
 
@@ -7759,7 +7766,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             });
           }
           if (breakdown === undefined) return;
-          lastContextBreakdowns.set(context.input.providerThread.id, breakdown);
+          lastContextBreakdowns.set(context.input.providerThread.id, {
+            breakdown,
+            maxTokens: current.maxTokens ?? null,
+          });
           const { autoCompactThreshold: _streamedThreshold, ...streamed } = current;
           yield* emitTurnTokenUsage(context, {
             ...streamed,

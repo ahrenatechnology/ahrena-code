@@ -9530,6 +9530,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     harness: Effect.Success<ReturnType<typeof makeWakeHarnessWithOptions>>,
     frames: ReadonlyArray<SDKMessage>,
     ordinal = 1,
+    modelSelection?: ModelSelection,
   ) {
     yield* harness.runtime.startTurn(
       makeClaudeTestTurnInput({
@@ -9540,6 +9541,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         providerTurnOrdinal: ordinal,
         text: "Continue.",
         attachments: [],
+        ...(modelSelection === undefined ? {} : { modelSelection }),
       }),
     );
     for (const frame of frames) yield* Queue.offer(harness.sdkMessages, frame);
@@ -9692,6 +9694,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
   const startStreamingTurn = Effect.fnUntraced(function* (
     harness: Effect.Success<ReturnType<typeof makeWakeHarnessWithOptions>>,
     ordinal: number,
+    modelSelection?: ModelSelection,
   ) {
     const attemptId = RunAttemptId.make(`attempt-context-breakdown-${ordinal}`);
     const input = makeClaudeTestTurnInput({
@@ -9702,6 +9705,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       providerTurnOrdinal: ordinal,
       text: "Again.",
       attachments: [],
+      ...(modelSelection === undefined ? {} : { modelSelection }),
     });
     yield* harness.runtime.startTurn(input);
     yield* harness.offerAndWait(
@@ -9725,6 +9729,56 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       yield* harness.until(() => usagesOfOrdinal(harness.events, 2).length > 0);
       for (const usage of usagesOfOrdinal(harness.events, 2)) {
         assert.deepEqual(usage.contextBreakdown, reported?.contextBreakdown);
+      }
+    }).pipe(Effect.provide(contextBreakdownLayer)),
+  );
+
+  it.effect("#328/AC-1 drops the kept breakdown when the context window size changes", () =>
+    Effect.gen(function* () {
+      let summary: ClaudeContextUsage = CONTEXT_SUMMARY;
+      const harness = yield* makeWakeHarnessWithOptions({
+        getContextUsage: () => Effect.sync(() => summary),
+      });
+      const modelSelection = {
+        instanceId: ProviderInstanceId.make(ClaudeAdapterV2.CLAUDE_PROVIDER),
+        model: "gateway-model",
+      } satisfies ModelSelection;
+      yield* contextBreakdownTurn(
+        harness,
+        turnUsageFrames("00000000-0000-4000-8000-000000000809"),
+        1,
+        modelSelection,
+      );
+      const [reported] = breakdownUsages(harness.events);
+      assert.equal(reported?.contextBreakdown?.coverage, "full");
+      assert.isNull(reported?.maxTokens);
+      summary = { ...CONTEXT_SUMMARY, categories: [] };
+      yield* startStreamingTurn(harness, 2, modelSelection);
+      yield* Queue.offer(
+        harness.sdkMessages,
+        makeResultFrame({
+          uuid: "00000000-0000-4000-8000-000000000810",
+          result: "Done.",
+          modelUsage: {
+            "gateway-model": {
+              inputTokens: 30,
+              outputTokens: 1,
+              cacheReadInputTokens: 0,
+              cacheCreationInputTokens: 0,
+              webSearchRequests: 0,
+              costUSD: 0,
+              contextWindow: 1_048_576,
+              maxOutputTokens: 32_000,
+            },
+          },
+        }),
+      );
+      yield* Queue.take(harness.terminalReceipts);
+      yield* startStreamingTurn(harness, 3, modelSelection);
+      yield* harness.until(() => usagesOfOrdinal(harness.events, 3).length > 0);
+      for (const usage of usagesOfOrdinal(harness.events, 3)) {
+        assert.equal(usage.maxTokens, 1_048_576);
+        assert.isUndefined(usage.contextBreakdown);
       }
     }).pipe(Effect.provide(contextBreakdownLayer)),
   );
