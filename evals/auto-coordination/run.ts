@@ -17,7 +17,7 @@ import {
 import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGenerationUtils";
 import { autoCoordinationPrompt } from "../../apps/server/src/ahrena/autoCoordination.ts";
 import { AUTO_CASES, autoSystemPrompt, autoTurnPrompt } from "./auto-target.ts";
-import { AutoRouteSchema, DEFAULT_TASK_ID, autoRoutePassed, casePassed } from "./grade.ts";
+import { AutoTurnSchema, DEFAULT_TASK_ID, autoTurnPassed, casePassed } from "./grade.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -37,7 +37,7 @@ if (!values.out || !Number.isInteger(samples) || samples < 1)
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeDecision = Schema.decodeUnknownEffect(AutoCoordinationRouterOutput);
-const decodeRoute = Schema.decodeUnknownEffect(AutoRouteSchema);
+const decodeTurn = Schema.decodeUnknownEffect(AutoTurnSchema);
 const decodeEnvelope = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -476,7 +476,7 @@ const program = Effect.gen(function* () {
   yield* fs.makeDirectory(out, { recursive: true });
   const scratch = yield* fs.makeTempDirectoryScoped({ directory: out, prefix: "scratch-" });
   const routerSchema = yield* encodeJson(toJsonSchemaObject(AutoCoordinationRouterOutput));
-  const autoSchema = yield* encodeJson(toJsonSchemaObject(AutoRouteSchema));
+  const autoSchema = yield* encodeJson(toJsonSchemaObject(AutoTurnSchema));
   const systemPrompt = target === "auto" ? autoSystemPrompt() : undefined;
   const runs =
     target === "auto"
@@ -485,9 +485,8 @@ const program = Effect.gen(function* () {
           schema: autoSchema,
           input: autoTurnPrompt(test),
           grade: Effect.fn("gradeAutoRoute")(function* (output: unknown) {
-            const route = yield* decodeRoute(output);
-            const chosen = FRAMEWORK_AGENTS.find((agent) => agent.id === route.agentId);
-            return { passed: autoRoutePassed(test, route, chosen), decision: route };
+            const turn = yield* decodeTurn(output);
+            return { passed: autoTurnPassed(test, turn), decision: turn };
           }),
         }))
       : selected.map((test) => ({

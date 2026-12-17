@@ -193,10 +193,16 @@ describe("auto-holds-blocked-topic-routes-the-rest (#298/AC-2)", () => {
     blocker: "The specialist has a pending or refused runtime request. No follow-up was sent.",
   });
 
-  it("exists and pins a delegation of the remaining topic, never a continue into the blocked task", () => {
-    expect(found?.route).toBe("delegate");
-    expect(found?.agentType).toBe("coordinator");
-    expect(found?.deliverableExcludes).toEqual(expect.arrayContaining(["header", "linked issue"]));
+  it("exists and pins the delegation of the remaining topic and no continue into the blocked task, whatever the step before it", () => {
+    expect(found?.route).toBeUndefined();
+    expect(found?.routes).toEqual([
+      expect.objectContaining({
+        route: "delegate",
+        agentType: "coordinator",
+        deliverableExcludes: expect.arrayContaining(["header", "linked issue"]),
+      }),
+    ]);
+    expect(found?.noRoutes).toEqual(["continue"]);
   });
 
   it("carries the blocked coordination JSON and the held block the production helper builds", () => {
@@ -231,6 +237,14 @@ describe("the turn contract", () => {
     expect(rendered).toContain("deliverable:");
     expect(rendered).toContain("or null when the route acts on none");
   });
+
+  it("asks the model to report every route of the turn, in the order it takes them", () => {
+    const rendered = autoTurnPrompt(AUTO_CASES[0]!);
+    expect(rendered).toContain("routes");
+    expect(rendered).toContain("every route");
+    expect(rendered).toContain("in the order");
+    expect(rendered).not.toContain("Report only the first step");
+  });
 });
 
 describe("AUTO_CASES", () => {
@@ -245,10 +259,16 @@ describe("auto-routes-remaining-topics-after-empty-consult (#298/AC-2)", () => {
     (item) => item.id === "auto-routes-remaining-topics-after-empty-consult",
   );
 
-  it("exists and pins a delegation of the remaining topic that never reports the answered one", () => {
-    expect(found?.route).toBe("delegate");
-    expect(found?.agentType).toBe("coordinator");
-    expect(found?.deliverableExcludes).toEqual(expect.arrayContaining(["roles"]));
+  it("exists and pins no first route: the turn must hold the delegation and the answer, in either order", () => {
+    expect(found?.route).toBeUndefined();
+    expect(found?.routes).toEqual([
+      expect.objectContaining({
+        route: "delegate",
+        agentType: "coordinator",
+        deliverableExcludes: ["roles"],
+      }),
+      expect.objectContaining({ route: "answer", deliverableIncludes: ["roles"] }),
+    ]);
   });
 
   it("carries the administrative topics context and the resolved block the production helpers build", () => {

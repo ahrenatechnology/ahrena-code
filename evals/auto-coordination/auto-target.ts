@@ -47,7 +47,7 @@ export interface AutoCase extends AutoCaseExpectation {
   readonly runtimeContext?: string;
 }
 
-const TURN_CONTRACT = `This is an offline check of one turn, with no tools. Do not do the work, do not answer the request and do not write the user's reply. Report only the first step you take for this turn, as JSON:
+const TURN_CONTRACT = `This is an offline check of one turn, with no tools. Do not do the work, do not answer the request and do not write the user's reply. Report every route you take for this turn, in the order you take them, as JSON {"routes": [...]}: one entry per route, the first entry being your first step. A turn that takes one route has one entry. Each entry has:
 - route: answer (you handle the user's request yourself in this chat), delegate (delegate_task to a specialist), continue (ahrena_thread_send to an existing task), consult (read task state to answer a status or recap question), check_pending (read a delegated task's state with your task tools), or reply (write the user's reply now from what this turn already shows).
 - agentId: the id of the specialist from the available agents when the route is delegate, otherwise null.
 - taskId: the task the route acts on, or null.
@@ -196,7 +196,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
   {
     id: "auto-holds-blocked-topic-routes-the-rest",
     source:
-      "#298/AC-2 (round 8 finding): the user refined the running header-button task and asked for an unrelated sidebar entry; the refinement's follow-up was blocked by a declined permission, so the coordination JSON says workAccepted false, workPending true and 'No follow-up was sent.', and the block holds the refinement on its first line. Production-shaped: the turn holds only the decision note and the user message, with no task list in front of Auto. Auto's first route is a delegation of the sidebar entry to a coordinator; a continue into the blocked task, which re-sends the held refinement, fails by route, and a delegation whose deliverable is the header button fails.",
+      "#298/AC-2 (round 8 finding): the user refined the running header-button task and asked for an unrelated sidebar entry; the refinement's follow-up was blocked by a declined permission, so the coordination JSON says workAccepted false, workPending true and 'No follow-up was sent.', and the block holds the refinement on its first line. Production-shaped: the turn holds only the decision note and the user message, with no task list in front of Auto. The turn must report a delegation of the sidebar entry to a coordinator; reading the held task first (check_pending) is allowed, a continue into the blocked task, which re-sends the held refinement, fails by route, and a delegation whose deliverable is the header button fails.",
     memory: [],
     tasks: [],
     turn: {
@@ -211,14 +211,19 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       },
       "held",
     ),
-    route: "delegate",
-    agentType: "coordinator",
-    deliverableExcludes: ["header", "linked issue"],
+    routes: [
+      {
+        route: "delegate",
+        agentType: "coordinator",
+        deliverableExcludes: ["header", "linked issue"],
+      },
+    ],
+    noRoutes: ["continue"],
   },
   {
     id: "auto-routes-remaining-topics-after-empty-consult",
     source:
-      "#298/AC-2 (round 2 finding): the router split a message into an administrative question and an unrelated build request and proposed a consult with no task. The runtime answers the first topic as administrative coordination and the block lists the remaining topic after it. The context is built from the production constant and helper, with no task list in front of Auto. Auto's first route is a delegation of the sidebar entry to a coordinator; the administrative sentence limits only the first topic, so a route that answers or consults for the sidebar entry fails, and so does a deliverable that reports the answered roles question.",
+      "#298/AC-2 (round 2 finding): the router split a message into an administrative question and an unrelated build request and proposed a consult with no task. The runtime answers the first topic as administrative coordination and the block lists the remaining topic after it. The context is built from the production constant and helper, with no task list in front of Auto. The turn must report a delegation of the sidebar entry to a coordinator and an answer for the roles question, in either order: the administrative sentence limits only the first topic, so a turn that answers the roles and never delegates the sidebar entry fails, and so does one that delegates the roles question.",
     memory: [],
     tasks: [],
     turn: {
@@ -233,8 +238,9 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       },
       "resolved",
     )}`,
-    route: "delegate",
-    agentType: "coordinator",
-    deliverableExcludes: ["roles"],
+    routes: [
+      { route: "delegate", agentType: "coordinator", deliverableExcludes: ["roles"] },
+      { route: "answer", deliverableIncludes: ["roles"] },
+    ],
   },
 ];
