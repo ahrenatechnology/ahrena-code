@@ -429,7 +429,13 @@ export function createEnvironmentThreadShellAtoms(input: {
       if (get(input.connectionPhaseAtom(environmentId)) !== "connected") continue;
       const index = get(environmentThreadIndexAtom(environmentId));
       for (const thread of get(environmentThreadsAtom(environmentId))) {
-        if (thread.archivedAt !== null || !delegatedChildIsWorking(thread)) continue;
+        const hasRunningSubagents = (thread.runningSubagentCount ?? 0) > 0;
+        if (
+          thread.archivedAt !== null ||
+          !(hasRunningSubagents || delegatedChildIsWorking(thread))
+        ) {
+          continue;
+        }
         const parent = thread.delegatedFrom;
         if (parent && parent.environmentId !== environmentId) next.add(threadKey(parent));
         const seen = new Set<ThreadId>([thread.id]);

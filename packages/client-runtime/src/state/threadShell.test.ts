@@ -1050,6 +1050,29 @@ describe("a parent reflects its subagents", () => {
     expect(working).toBe(true);
   });
 
+  it("reads as working while an idle child's native helper runs", () => {
+    const { working, status } = parentAfter([
+      settledParent,
+      childOf("delegated", "mcp", {
+        status: "completed",
+        activityRunStatus: null,
+        runningSubagentCount: 1,
+        pendingBackgroundTasks: [{ taskId: "helper", kind: "subagent" }],
+      }),
+      childOf("helper", "provider", {
+        status: "completed",
+        activityRunStatus: null,
+        lineage: {
+          ...v2ThreadShell.lineage,
+          parentThreadId: ThreadId.make("delegated"),
+          relationshipToParent: "subagent",
+        },
+      }),
+    ]);
+    expect(working).toBe(true);
+    expect(status).toBe("working");
+  });
+
   it("needs attention while a delegated child waits for approval", () => {
     const { working, status } = parentAfter([
       settledParent,
