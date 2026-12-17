@@ -222,3 +222,28 @@ it("renders earlier turns as a transcript and drops ToolSearch calls", () => {
   assert.notInclude(loaded, "refs");
   assert.include(prompt, "now");
 });
+
+it("#346/AC-1 #346/AC-2 drops only the text right after a skipped ToolSearch result", () => {
+  const prompt = renderPrompt(
+    [
+      {
+        role: "assistant",
+        content: [{ type: "tool_use", id: "t1", name: "ToolSearch", input: {} }],
+      },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "t1", content: "refs" },
+          { type: "text", text: "Tool loaded." },
+          { type: "text", text: "kept after the result" },
+        ],
+      },
+      { role: "user", content: [{ type: "text", text: "now" }] },
+    ],
+    new Map(),
+    (name) => name === "ToolSearch",
+  );
+  assert.notInclude(prompt, "Tool loaded.");
+  assert.notInclude(prompt, "refs");
+  assert.include(prompt, "kept after the result");
+});
