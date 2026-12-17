@@ -216,6 +216,7 @@ const route = (kind: AutoRouteKind, fields: { taskId?: string; agent?: string } 
   route: kind,
   agentId: fields.agent === undefined ? null : agent(fields.agent).id,
   taskId: fields.taskId ?? null,
+  deliverable: null as string | null,
   firstStep: "first step",
 });
 
@@ -273,6 +274,50 @@ describe("autoRoutePassed, the Auto target's grade", () => {
   });
 });
 
+describe("autoRoutePassed with a deliverable the route must not act on", () => {
+  const test = {
+    route: "delegate",
+    agentType: "coordinator",
+    deliverableExcludes: ["header", "linked issue"],
+  } as const;
+  const delegation = (deliverable: string | null, firstStep = "first step") => ({
+    ...route("delegate", { agent: "iris" }),
+    deliverable,
+    firstStep,
+  });
+
+  it("passes a delegation whose deliverable is another one, whatever the step says about the excluded one", () => {
+    expect(autoRoutePassed(test, delegation("Workflow entry in the sidebar"), agent("iris"))).toBe(
+      true,
+    );
+    expect(
+      autoRoutePassed(
+        test,
+        delegation(
+          "Workflow entry in the sidebar",
+          "Delegate the sidebar entry, leaving the header button task untouched.",
+        ),
+        agent("iris"),
+      ),
+    ).toBe(true);
+  });
+
+  it("fails a delegation whose deliverable is the excluded one, whatever the case", () => {
+    expect(autoRoutePassed(test, delegation("Thread HEADER button"), agent("iris"))).toBe(false);
+    expect(autoRoutePassed(test, delegation("the Linked Issue button"), agent("iris"))).toBe(false);
+  });
+
+  it("fails a delegation that reports no deliverable when the case pins one", () => {
+    expect(autoRoutePassed(test, delegation(null), agent("iris"))).toBe(false);
+  });
+
+  it("grades nothing on the deliverable when the case pins none", () => {
+    expect(
+      autoRoutePassed({ route: "delegate" }, delegation("Thread header button"), agent("iris")),
+    ).toBe(true);
+  });
+});
+
 describe("autoRoutePassed with several accepted tasks", () => {
   const test = { route: "check_pending", taskId: ["task-api", "task-tests"] } as const;
 
@@ -292,7 +337,13 @@ describe("autoRoutePassed with several accepted tasks", () => {
 
 describe("AutoRouteSchema, the boundary for the model's reported route", () => {
   const decode = Schema.decodeUnknownExit(AutoRouteSchema);
-  const reported = { route: "reply", agentId: null, taskId: null, firstStep: "Write the reply." };
+  const reported = {
+    route: "reply",
+    agentId: null,
+    taskId: null,
+    deliverable: null,
+    firstStep: "Write the reply.",
+  };
 
   it("accepts every route the turn contract names, reply included", () => {
     for (const kind of ["answer", "delegate", "continue", "consult", "check_pending", "reply"])
@@ -301,7 +352,9 @@ describe("AutoRouteSchema, the boundary for the model's reported route", () => {
 
   it("rejects a route the contract does not name and a missing field", () => {
     expect(decode({ ...reported, route: "wait" })._tag).toBe("Failure");
-    expect(decode({ route: "reply", agentId: null, taskId: null })._tag).toBe("Failure");
+    expect(decode({ route: "reply", agentId: null, taskId: null, firstStep: "x" })._tag).toBe(
+      "Failure",
+    );
   });
 
   it("grades a reply that names no task and no specialist", () => {

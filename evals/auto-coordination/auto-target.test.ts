@@ -116,10 +116,13 @@ describe("autoTurnPrompt runtime context", () => {
 
 describe("auto-routes-remaining-topics (#298/AC-2)", () => {
   const found = AUTO_CASES.find((item) => item.id === "auto-routes-remaining-topics");
-  const remaining = [
-    "add a Workflow entry to the sidebar",
-    "reduce the context size sent on every turn",
-  ];
+  const topics = {
+    first: "add a button that opens the linked issue from the thread header",
+    remaining: [
+      "add a Workflow entry to the sidebar",
+      "reduce the context size sent on every turn",
+    ],
+  };
 
   it("exists and pins a delegation to a coordinator, never an executor and never a reply", () => {
     expect(found?.route).toBe("delegate");
@@ -128,7 +131,7 @@ describe("auto-routes-remaining-topics (#298/AC-2)", () => {
 
   it("carries the context the production helper builds for two remaining topics", () => {
     expect(found?.runtimeContext).toBe(
-      acceptedDelegationContext("ahrena-engineering-frontend:iris", remaining),
+      acceptedDelegationContext("ahrena-engineering-frontend:iris", topics),
     );
     expect(found?.runtimeContext).toContain("<remaining_topics>");
   });
@@ -142,21 +145,39 @@ describe("auto-routes-remaining-topics (#298/AC-2)", () => {
 describe("auto-routes-topic-the-block-omits (#298/AC-2)", () => {
   const found = AUTO_CASES.find((item) => item.id === "auto-routes-topic-the-block-omits");
 
-  it("exists and pins a delegation to a coordinator, never a continue into the first topic's task", () => {
+  it("exists and pins a delegation to a coordinator that never names the already-routed deliverable", () => {
     expect(found?.route).toBe("delegate");
     expect(found?.agentType).toBe("coordinator");
-    expect(found?.tasks).toHaveLength(1);
-    expect(found?.tasks[0]?.status).toBe("pending");
+    expect(found?.deliverableExcludes).toEqual(expect.arrayContaining(["header", "linked issue"]));
+  });
+
+  it("is production-shaped: Auto has no task list in front of it", () => {
+    expect(found?.tasks).toHaveLength(0);
+    const rendered = autoTurnPrompt(found!);
+    expect(rendered).toContain("Delegated tasks (oldest first): []");
+    expect(rendered).not.toContain("task-header-button");
   });
 
   it("carries the production helper's block for one listed topic and omits the third deliverable", () => {
     expect(found?.runtimeContext).toBe(
-      acceptedDelegationContext("ahrena-engineering-frontend:iris", [
-        "add a Workflow entry to the sidebar",
-      ]),
+      acceptedDelegationContext("ahrena-engineering-frontend:iris", {
+        first: "add a button that opens the linked issue from the thread header",
+        remaining: ["add a Workflow entry to the sidebar"],
+      }),
+    );
+    expect(found?.runtimeContext).toContain(
+      "Already routed by the runtime, not to be routed again: add a button that opens the linked issue from the thread header",
     );
     expect(found?.runtimeContext).not.toContain("context size");
     expect(found?.turn.text).toContain("reduce the context size sent on every turn");
+  });
+});
+
+describe("the turn contract", () => {
+  it("asks the model to report the deliverable the route acts on", () => {
+    const rendered = autoTurnPrompt(AUTO_CASES[0]!);
+    expect(rendered).toContain("deliverable:");
+    expect(rendered).toContain("or null when the route acts on none");
   });
 });
 

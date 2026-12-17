@@ -63,6 +63,7 @@ export const AutoRouteSchema = Schema.Struct({
   route: Schema.Literals(["answer", "delegate", "continue", "consult", "check_pending", "reply"]),
   agentId: Schema.NullOr(Schema.String),
   taskId: Schema.NullOr(Schema.String),
+  deliverable: Schema.NullOr(Schema.String),
   firstStep: Schema.String,
 });
 
@@ -75,6 +76,8 @@ export interface AutoCaseExpectation {
   readonly agentName?: string;
   /** The task the route must name; a list accepts any task in it. */
   readonly taskId?: string | ReadonlyArray<string>;
+  /** Text the deliverable the route acts on must not contain, compared without case; a route that reports no deliverable fails. */
+  readonly deliverableExcludes?: string | ReadonlyArray<string>;
 }
 
 /**
@@ -95,4 +98,9 @@ export const autoRoutePassed = (
   (decision.route === "delegate"
     ? chosen !== undefined && !AUTO_HIDDEN_AGENT_NAMES.has(chosen.name)
     : decision.agentId === null) &&
-  (decision.route !== "answer" || decision.taskId === null);
+  (decision.route !== "answer" || decision.taskId === null) &&
+  (test.deliverableExcludes === undefined ||
+    (decision.deliverable !== null &&
+      [test.deliverableExcludes]
+        .flat()
+        .every((text) => !decision.deliverable!.toLowerCase().includes(text.toLowerCase()))));
