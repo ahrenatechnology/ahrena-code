@@ -125,7 +125,7 @@ describe("#249 context window block, component states", () => {
     });
     await using screen = await mount(<ThreadDetailsContext usage={codex} />);
     await expand(screen, /118k \/ 272k/);
-    await expect.element(screen.getByText(/do qual em cache/)).toBeVisible();
+    await expect.element(screen.getByText(/da qual em cache/)).toBeVisible();
     await expect.element(screen.getByText(/da qual raciocínio/)).toBeVisible();
     expect(screen.container.querySelectorAll("[data-context-segment]")).toHaveLength(3);
   });
