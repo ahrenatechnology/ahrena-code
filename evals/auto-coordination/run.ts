@@ -16,7 +16,8 @@ import {
 } from "@t3tools/contracts";
 import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGenerationUtils";
 import { autoCoordinationPrompt } from "../../apps/server/src/ahrena/autoCoordination.ts";
-import { AUTO_HIDDEN_AGENT_NAMES } from "../../apps/server/src/ahrena/autoRouting.ts";
+import { AUTO_CASES, AutoRouteSchema, autoSystemPrompt, autoTurnPrompt } from "./auto-target.ts";
+import { DEFAULT_TASK_ID, autoRoutePassed, casePassed } from "./grade.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -24,14 +25,19 @@ const { values } = NodeUtil.parseArgs({
     model: { type: "string", default: "haiku" },
     samples: { type: "string", default: "3" },
     case: { type: "string" },
+    target: { type: "string", default: "router" },
   },
 });
+if (values.target !== "router" && values.target !== "auto")
+  throw new Error("--target is router or auto.");
+const target = values.target;
 const samples = Number(values.samples);
 if (!values.out || !Number.isInteger(samples) || samples < 1)
   throw new Error("Pass --out <directory> and positive --samples.");
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeDecision = Schema.decodeUnknownEffect(AutoCoordinationProposal);
+const decodeRoute = Schema.decodeUnknownEffect(AutoRouteSchema);
 const decodeEnvelope = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -42,7 +48,7 @@ const decodeEnvelope = Schema.decodeEffect(
   ),
 );
 const task = {
-  id: NodeId.make("task-api"),
+  id: DEFAULT_TASK_ID,
   status: "completed" as const,
   title: "API diagnosis",
   prompt: "Diagnose the API failure without changing code.",
@@ -426,9 +432,11 @@ const cases: ReadonlyArray<{
     action: "continue",
   },
 ];
-const selected =
-  values.case === undefined ? cases : cases.filter((c) => values.case!.split(",").includes(c.id));
-if (selected.length === 0) throw new Error("--case matched no case ids.");
+const ids = values.case?.split(",");
+const selected = ids === undefined ? cases : cases.filter((c) => ids.includes(c.id));
+const selectedAuto = ids === undefined ? AUTO_CASES : AUTO_CASES.filter((c) => ids.includes(c.id));
+if ((target === "auto" ? selectedAuto : selected).length === 0)
+  throw new Error("--case matched no case ids.");
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -437,13 +445,38 @@ const program = Effect.gen(function* () {
   const out = path.resolve(values.out!);
   yield* fs.makeDirectory(out, { recursive: true });
   const scratch = yield* fs.makeTempDirectoryScoped({ directory: out, prefix: "scratch-" });
-  const schema = yield* encodeJson(toJsonSchemaObject(AutoCoordinationProposal));
+  const routerSchema = yield* encodeJson(toJsonSchemaObject(AutoCoordinationProposal));
+  const autoSchema = yield* encodeJson(toJsonSchemaObject(AutoRouteSchema));
+  const systemPrompt = target === "auto" ? autoSystemPrompt() : undefined;
+  const runs =
+    target === "auto"
+      ? selectedAuto.map((test) => ({
+          id: test.id,
+          schema: autoSchema,
+          input: autoTurnPrompt(test),
+          grade: Effect.fn("gradeAutoRoute")(function* (output: unknown) {
+            const route = yield* decodeRoute(output);
+            const chosen = FRAMEWORK_AGENTS.find((agent) => agent.id === route.agentId);
+            return { passed: autoRoutePassed(test, route, chosen), decision: route };
+          }),
+        }))
+      : selected.map((test) => ({
+          id: test.id,
+          schema: routerSchema,
+          input: autoCoordinationPrompt({ text: test.text, attachments: [] }, test.tasks),
+          grade: Effect.fn("gradeRouterDecision")(function* (output: unknown) {
+            const decision = yield* decodeDecision(output);
+            const chosen = FRAMEWORK_AGENTS.find(
+              (agent) => agent.id === decision.agentSelection?.id,
+            );
+            return { passed: casePassed(test, decision, chosen), decision };
+          }),
+        }));
   let passedCount = 0;
   let total = 0;
   let costUsd = 0;
-  for (const test of selected) {
+  for (const test of runs) {
     for (let sample = 0; sample < samples; sample += 1) {
-      const prompt = autoCoordinationPrompt({ text: test.text, attachments: [] }, test.tasks);
       const response = yield* Effect.gen(function* () {
         const child = yield* spawner.spawn(
           ChildProcess.make(
@@ -452,10 +485,11 @@ const program = Effect.gen(function* () {
               "-p",
               "--model",
               values.model,
+              ...(systemPrompt === undefined ? [] : ["--system-prompt", systemPrompt]),
               "--output-format",
               "json",
               "--json-schema",
-              schema,
+              test.schema,
               "--tools",
               "",
               "--strict-mcp-config",
@@ -468,7 +502,7 @@ const program = Effect.gen(function* () {
             ],
             {
               cwd: scratch,
-              stdin: { stream: Stream.encodeText(Stream.make(prompt)) },
+              stdin: { stream: Stream.encodeText(Stream.make(test.input)) },
               forceKillAfter: "1 second",
             },
           ),
@@ -489,31 +523,15 @@ const program = Effect.gen(function* () {
         return stdout;
       }).pipe(Effect.timeout("120 seconds"), Effect.scoped);
       const envelope = yield* decodeEnvelope(response);
-      const decision = yield* decodeDecision(
+      const { passed, decision } = yield* test.grade(
         envelope.structured_output ?? (yield* decodeJson(envelope.result ?? "null")),
       );
-      const chosen = FRAMEWORK_AGENTS.find((agent) => agent.id === decision.agentSelection?.id);
-      const expectedTaskId = test.taskId ?? (test.tasks.length === 0 ? null : task.id);
-      const accepted = typeof test.action === "string" ? [test.action] : test.action;
-      const consultTaskIds = [null, ...test.tasks.map((item) => item.id)];
-      const passed =
-        accepted.includes(decision.action) &&
-        (test.agentType === undefined || chosen?.type.id === test.agentType) &&
-        (test.agentName === undefined || chosen?.name === test.agentName) &&
-        (test.handoffIncludes === undefined || decision.handoff.includes(test.handoffIncludes)) &&
-        (test.handoffExcludes === undefined || !decision.handoff.includes(test.handoffExcludes)) &&
-        (decision.action === "delegate"
-          ? chosen !== undefined && !AUTO_HIDDEN_AGENT_NAMES.has(chosen.name)
-          : decision.action === "answer"
-            ? decision.taskId === null && decision.agentSelection === null
-            : accepted.length > 1
-              ? consultTaskIds.includes(decision.taskId)
-              : decision.taskId === expectedTaskId);
       total += 1;
       if (passed) passedCount += 1;
       costUsd += envelope.total_cost_usd ?? 0;
       const row = {
         case: test.id,
+        target,
         sample,
         model: values.model,
         passed,
@@ -526,7 +544,7 @@ const program = Effect.gen(function* () {
       yield* Console.log(`${test.id} ${sample + 1}: ${passed ? "PASS" : "FAIL"}`);
     }
   }
-  const summary = { model: values.model, samples, passed: passedCount, total, costUsd };
+  const summary = { target, model: values.model, samples, passed: passedCount, total, costUsd };
   yield* fs.writeFileString(path.join(out, "summary.json"), (yield* encodeJson(summary)) + "\n");
   yield* Console.log(yield* encodeJson(summary));
   if (passedCount !== total)

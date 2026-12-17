@@ -1,0 +1,201 @@
+import {
+  FRAMEWORK_AGENTS,
+  FRAMEWORK_REVISION,
+  NodeId,
+  type AutoCoordinationProposal,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+import { DEFAULT_TASK_ID, autoRoutePassed, casePassed } from "./grade.ts";
+
+const agent = (name: string) => {
+  const found = FRAMEWORK_AGENTS.find((item) => item.name === name);
+  if (found === undefined) throw new Error(`Unknown agent ${name}`);
+  return found;
+};
+const decision = (
+  action: "answer" | "consult" | "continue" | "delegate",
+  fields: { taskId?: string; agent?: string; handoff?: string } = {},
+): AutoCoordinationProposal => ({
+  action,
+  taskId: fields.taskId === undefined ? null : NodeId.make(fields.taskId),
+  agentSelection:
+    fields.agent === undefined
+      ? null
+      : { id: agent(fields.agent).id, revision: FRAMEWORK_REVISION },
+  handoff: fields.handoff ?? "handoff",
+});
+const one = [{ id: DEFAULT_TASK_ID }];
+
+describe("casePassed, the router eval's grade", () => {
+  it("passes an answer that names no task and no specialist", () => {
+    expect(casePassed({ action: "answer", tasks: [] }, decision("answer"), undefined)).toBe(true);
+  });
+
+  it("fails an answer that carries a task id or a specialist", () => {
+    const test = { action: "answer", tasks: [] };
+    expect(casePassed(test, decision("answer", { taskId: "task-x" }), undefined)).toBe(false);
+    expect(casePassed(test, decision("answer", { agent: "iris" }), agent("iris"))).toBe(false);
+  });
+
+  it("fails an action the case does not accept", () => {
+    expect(
+      casePassed(
+        { action: "answer", tasks: [] },
+        decision("delegate", { agent: "iris" }),
+        agent("iris"),
+      ),
+    ).toBe(false);
+  });
+
+  it("accepts any action listed by the case", () => {
+    const test = { action: ["answer", "consult"], tasks: [] };
+    expect(casePassed(test, decision("answer"), undefined)).toBe(true);
+    expect(casePassed(test, decision("consult"), undefined)).toBe(true);
+    expect(casePassed(test, decision("delegate", { agent: "iris" }), agent("iris"))).toBe(false);
+  });
+
+  it("passes a delegation to a visible specialist and fails one without a known specialist", () => {
+    const test = { action: "delegate", tasks: [] };
+    expect(casePassed(test, decision("delegate", { agent: "athena" }), agent("athena"))).toBe(true);
+    expect(casePassed(test, decision("delegate"), undefined)).toBe(false);
+  });
+
+  it("never passes a delegation to an executor the router must not see", () => {
+    const test = { action: "delegate", tasks: [] };
+    for (const name of ["hephaestus", "aglaia", "mnemosyne", "daedalus", "erodos"])
+      expect(casePassed(test, decision("delegate", { agent: name }), agent(name))).toBe(false);
+  });
+
+  it("pins the specialist by name and by type", () => {
+    const byName = { action: "delegate", agentName: "iris", tasks: [] };
+    expect(casePassed(byName, decision("delegate", { agent: "iris" }), agent("iris"))).toBe(true);
+    expect(casePassed(byName, decision("delegate", { agent: "apollo" }), agent("apollo"))).toBe(
+      false,
+    );
+    const byType = { action: "delegate", agentType: "coordinator", tasks: [] };
+    expect(casePassed(byType, decision("delegate", { agent: "iris" }), agent("iris"))).toBe(true);
+    expect(casePassed(byType, decision("delegate", { agent: "helios" }), agent("helios"))).toBe(
+      false,
+    );
+  });
+
+  it("requires the handoff to contain and to omit the pinned text", () => {
+    const test = {
+      action: "delegate",
+      handoffIncludes: "approved",
+      handoffExcludes: "split",
+      tasks: [],
+    };
+    const pick = (handoff: string) =>
+      casePassed(test, decision("delegate", { agent: "iris", handoff }), agent("iris"));
+    expect(pick("the design is approved")).toBe(true);
+    expect(pick("nothing relevant")).toBe(false);
+    expect(pick("approved, split into tasks")).toBe(false);
+  });
+
+  it("expects the default task for a single-task continue and null for none", () => {
+    expect(
+      casePassed(
+        { action: "continue", tasks: one },
+        decision("continue", { taskId: DEFAULT_TASK_ID }),
+        undefined,
+      ),
+    ).toBe(true);
+    expect(
+      casePassed(
+        { action: "continue", tasks: one },
+        decision("continue", { taskId: "task-x" }),
+        undefined,
+      ),
+    ).toBe(false);
+    expect(casePassed({ action: "consult", tasks: [] }, decision("consult"), undefined)).toBe(true);
+    expect(
+      casePassed(
+        { action: "consult", tasks: [] },
+        decision("consult", { taskId: "task-x" }),
+        undefined,
+      ),
+    ).toBe(false);
+  });
+
+  it("expects the pinned task over the default one", () => {
+    const test = { action: "continue", taskId: "task-pr-owner", tasks: one };
+    expect(casePassed(test, decision("continue", { taskId: "task-pr-owner" }), undefined)).toBe(
+      true,
+    );
+    expect(casePassed(test, decision("continue", { taskId: DEFAULT_TASK_ID }), undefined)).toBe(
+      false,
+    );
+  });
+
+  it("lets a case that accepts several actions consult no task or any listed task", () => {
+    const test = { action: ["answer", "consult"], tasks: [{ id: NodeId.make("task-filter") }] };
+    expect(casePassed(test, decision("consult"), undefined)).toBe(true);
+    expect(casePassed(test, decision("consult", { taskId: "task-filter" }), undefined)).toBe(true);
+    expect(casePassed(test, decision("consult", { taskId: "task-other" }), undefined)).toBe(false);
+  });
+});
+
+const route = (
+  kind: "answer" | "delegate" | "continue" | "consult" | "check_pending",
+  fields: { taskId?: string; agent?: string } = {},
+) => ({
+  route: kind,
+  agentId: fields.agent === undefined ? null : agent(fields.agent).id,
+  taskId: fields.taskId ?? null,
+  firstStep: "first step",
+});
+
+describe("autoRoutePassed, the Auto target's grade", () => {
+  it("passes the route the case expects and fails any other", () => {
+    expect(autoRoutePassed({ route: "answer" }, route("answer"), undefined)).toBe(true);
+    expect(
+      autoRoutePassed({ route: "answer" }, route("delegate", { agent: "iris" }), agent("iris")),
+    ).toBe(false);
+  });
+
+  it("requires an answer to name no task and no specialist", () => {
+    expect(
+      autoRoutePassed({ route: "answer" }, route("answer", { taskId: "task-x" }), undefined),
+    ).toBe(false);
+    expect(
+      autoRoutePassed({ route: "answer" }, route("answer", { agent: "iris" }), agent("iris")),
+    ).toBe(false);
+  });
+
+  it("requires a delegation to name a visible specialist", () => {
+    const test = { route: "delegate" } as const;
+    expect(autoRoutePassed(test, route("delegate", { agent: "iris" }), agent("iris"))).toBe(true);
+    expect(autoRoutePassed(test, route("delegate"), undefined)).toBe(false);
+  });
+
+  it("never passes a delegation to an executor, even when the case pins its name", () => {
+    const test = { route: "delegate", agentName: "hephaestus" } as const;
+    expect(
+      autoRoutePassed(test, route("delegate", { agent: "hephaestus" }), agent("hephaestus")),
+    ).toBe(false);
+  });
+
+  it("pins the specialist by name and by type", () => {
+    const byName = { route: "delegate", agentName: "iris" } as const;
+    expect(autoRoutePassed(byName, route("delegate", { agent: "apollo" }), agent("apollo"))).toBe(
+      false,
+    );
+    const byType = { route: "delegate", agentType: "coordinator" } as const;
+    expect(autoRoutePassed(byType, route("delegate", { agent: "iris" }), agent("iris"))).toBe(true);
+    expect(autoRoutePassed(byType, route("delegate", { agent: "helios" }), agent("helios"))).toBe(
+      false,
+    );
+  });
+
+  it("pins the task the route names", () => {
+    const test = { route: "check_pending", taskId: "task-api" } as const;
+    expect(autoRoutePassed(test, route("check_pending", { taskId: "task-api" }), undefined)).toBe(
+      true,
+    );
+    expect(autoRoutePassed(test, route("check_pending", { taskId: "task-x" }), undefined)).toBe(
+      false,
+    );
+    expect(autoRoutePassed(test, route("check_pending"), undefined)).toBe(false);
+  });
+});
