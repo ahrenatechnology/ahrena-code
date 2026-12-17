@@ -14,6 +14,7 @@ import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts"
 import { repeatsAttachmentPrompt } from "./promptSuggestion.ts";
 import {
   claudeContextBreakdown,
+  claudeContextDetails,
   claudeContextDetail,
   isClaudeDetailCategory,
   type ClaudeContextUsage,
@@ -7789,6 +7790,30 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           });
         });
 
+        // One full read where a turn ends, off the turn's path in its own fiber: what it lists is kept
+        // per provider thread outside this session, so the items outlive the idle release. A failure only logs.
+        const keepContextWindowDetails = Effect.fn("ClaudeAdapterV2.keepContextWindowDetails")(
+          function* (context: ActiveClaudeTurnContext, query: ClaudeAgentSdkQuerySession) {
+            if (input.contextWindowDetails === undefined || query.getContextUsage === undefined)
+              return;
+            const usage = yield* query.getContextUsage("full").pipe(
+              Effect.timeout("10 seconds"),
+              Effect.catch((error) =>
+                Effect.logWarning("orchestration-v2.claude-context-detail-unkept", {
+                  operation: "getContextUsage",
+                  reason: claudeContextReadFailure(error),
+                  threadId: context.input.threadId,
+                }).pipe(Effect.as(null)),
+              ),
+            );
+            if (usage === null) return;
+            yield* input.contextWindowDetails.keep({
+              providerThreadId: context.input.providerThread.id,
+              details: claudeContextDetails(usage),
+            });
+          },
+        );
+
         // Claude has no recovered frame; the next assistant message proves recovery.
         // Runs on every model output frame and is almost always a no-op; only a pending retry gets a span.
         const completeProviderRetry = Effect.fnUntraced(function* (
@@ -13994,6 +14019,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               status === "failed" && message.num_turns === 0 && claudeQueryLeftNoSession(liveQuery);
             if (!preInitFailure && !interrupted) {
               yield* emitContextBreakdown(context, liveQuery.query);
+              yield* keepContextWindowDetails(context, liveQuery.query).pipe(
+                Effect.forkIn(sessionScope),
+              );
             }
             if (preInitFailure) {
               liveQuery.stopping = true;

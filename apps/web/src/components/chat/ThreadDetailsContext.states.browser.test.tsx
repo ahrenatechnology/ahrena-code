@@ -3,8 +3,9 @@ import "~/index.css";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { render, type Screen } from "../../../test/render";
+import { fakeTimers, render, type Screen } from "../../../test/render";
 import { ThreadDetailsContext } from "./ThreadDetailsContext";
+import { ContextItemsLoadError } from "./ThreadDetailsContext.logic";
 import type {
   ContextBreakdownEntry,
   ContextItem,
@@ -247,6 +248,76 @@ describe("#249 context window block, component states", () => {
     expect(text).not.toContain("Unauthorized");
     expect(text).not.toContain("/home/ana");
   });
+  it("#329/AC-2: a closed session says why in Portuguese and offers no retry", async () => {
+    const loadItems = vi.fn(() =>
+      Promise.reject(new ContextItemsLoadError({ reason: "session_closed" })),
+    );
+    await using screen = await mount(<ThreadDetailsContext usage={CLAUDE} loadItems={loadItems} />);
+    await expand(screen, /78k \/ 200k/);
+    await screen.getByRole("button", { name: /Ferramentas MCP/ }).click();
+
+    await expect
+      .element(
+        screen.getByText("A sessão foi encerrada. Envie uma mensagem para atualizar os itens."),
+      )
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Tentar novamente" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("#329/AC-2: a row the provider cannot list gives the plain message and offers no retry", async () => {
+    const loadItems = vi.fn(() =>
+      Promise.reject(new ContextItemsLoadError({ reason: "unsupported" })),
+    );
+    await using screen = await mount(<ThreadDetailsContext usage={CLAUDE} loadItems={loadItems} />);
+    await expand(screen, /78k \/ 200k/);
+    await screen.getByRole("button", { name: /Ferramentas MCP/ }).click();
+
+    await expect.element(screen.getByText("Não foi possível carregar os itens.")).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Tentar novamente" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("#329/AC-2: a failed read can be retried", async () => {
+    const loadItems = vi.fn(() => Promise.reject(new ContextItemsLoadError({ reason: "failed" })));
+    await using screen = await mount(<ThreadDetailsContext usage={CLAUDE} loadItems={loadItems} />);
+    await expand(screen, /78k \/ 200k/);
+    await screen.getByRole("button", { name: /Ferramentas MCP/ }).click();
+
+    await expect.element(screen.getByRole("button", { name: "Tentar novamente" })).toBeVisible();
+  });
+
+  it("#329/AC-3: a retry that fails at once still shows the loading state before the error returns", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const loadItems = vi.fn(() =>
+        Promise.reject(new ContextItemsLoadError({ reason: "failed" })),
+      );
+      await using screen = await mount(
+        <ThreadDetailsContext usage={CLAUDE} loadItems={loadItems} />,
+      );
+      await expand(screen, /78k \/ 200k/);
+      await screen.getByRole("button", { name: /Ferramentas MCP/ }).click();
+      await expect.element(screen.getByRole("button", { name: "Tentar novamente" })).toBeVisible();
+
+      using _timers = fakeTimers();
+      await screen.getByRole("button", { name: "Tentar novamente" }).click();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(loadItems).toHaveBeenCalledTimes(2);
+      expect(screen.container.querySelector('[role="status"]')).not.toBeNull();
+      expect(screen.container.textContent).not.toContain("Não foi possível carregar os itens.");
+
+      await vi.advanceTimersByTimeAsync(600);
+      await vi.waitFor(() =>
+        expect(screen.container.textContent).toContain("Não foi possível carregar os itens."),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("#249/AC-1: a new report object with the same figures does not load again, a newer report loads the open category once", async () => {
     const loadItems = vi.fn(() =>
       Promise.resolve<readonly ContextItem[]>([{ label: "github", tokens: 5_200 }]),

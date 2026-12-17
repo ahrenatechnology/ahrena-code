@@ -233,6 +233,7 @@ import * as EventStore from "./orchestration-v2/EventStore.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
+import * as ContextWindowDetailCache from "./orchestration-v2/ContextWindowDetailCache.ts";
 import * as ContextWindowDetailService from "./orchestration-v2/ContextWindowDetailService.ts";
 import * as EventSink from "./orchestration-v2/EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -7336,6 +7337,7 @@ const makeContextDetailClient = Effect.fn("test.makeContextDetailClient")(functi
     ContextWindowDetailService.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
+          ContextWindowDetailCache.layer,
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
             getThreadRecords: (threadId) =>
               Effect.sync(() => calls.threadReads++).pipe(
@@ -7484,12 +7486,12 @@ it.effect.each([
   {
     name: "a thread that never opened a session",
     options: { thread: "no-session" },
-    reason: "unavailable",
+    reason: "session_closed",
   },
   {
     name: "a thread whose session has ended",
     options: { session: "ended" },
-    reason: "unavailable",
+    reason: "session_closed",
   },
   {
     name: "a provider that fails with its own text",
