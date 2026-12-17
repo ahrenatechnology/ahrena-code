@@ -318,19 +318,16 @@ export function cancelledBeforeStart(
   return run.status === "cancelled" && neverStarted(run);
 }
 
-/** A follow-up task's runs: those tagged with it, and the untagged wakes for subagents they started. */
-export function delegatedTaskRuns(
-  projection: {
-    readonly runs: ReadonlyArray<OrchestrationV2Run>;
-    readonly messages: ReadonlyArray<
-      Pick<OrchestrationV2ConversationMessage, "runId" | "delegatedCompletion">
-    >;
-  },
-  taskId: NodeId,
-): ReadonlyArray<OrchestrationV2Run> {
-  const owned = new Set(
-    projection.runs.filter((run) => run.delegatedTaskId === taskId).map((run) => run.id),
-  );
+type DelegatedRunsProjection = {
+  readonly runs: ReadonlyArray<OrchestrationV2Run>;
+  readonly messages: ReadonlyArray<
+    Pick<OrchestrationV2ConversationMessage, "runId" | "delegatedCompletion">
+  >;
+};
+
+/** The tagged runs with the untagged wakes for subagents they started. */
+function withTheirWakes(projection: DelegatedRunsProjection, tagged: ReadonlySet<string>) {
+  const owned = new Set(tagged);
   const untagged = new Set(
     projection.runs.filter((run) => run.delegatedTaskId === undefined).map((run) => run.id),
   );
@@ -349,7 +346,33 @@ export function delegatedTaskRuns(
       grew = true;
     }
   }
+  return owned;
+}
+
+/** A follow-up task's runs: those tagged with it, and the untagged wakes for subagents they started. */
+export function delegatedTaskRuns(
+  projection: DelegatedRunsProjection,
+  taskId: NodeId,
+): ReadonlyArray<OrchestrationV2Run> {
+  const owned = withTheirWakes(
+    projection,
+    new Set(projection.runs.filter((run) => run.delegatedTaskId === taskId).map((run) => run.id)),
+  );
   return projection.runs.filter((run) => owned.has(run.id));
+}
+
+/** The original task's runs: every run but the follow-up tasks' runs. */
+export function originalTaskRuns<R extends OrchestrationV2Run>(projection: {
+  readonly runs: ReadonlyArray<R>;
+  readonly messages: DelegatedRunsProjection["messages"];
+}): ReadonlyArray<R> {
+  const followups = withTheirWakes(
+    projection,
+    new Set(
+      projection.runs.filter((run) => run.delegatedTaskId !== undefined).map((run) => run.id),
+    ),
+  );
+  return projection.runs.filter((run) => !followups.has(run.id));
 }
 
 /**
