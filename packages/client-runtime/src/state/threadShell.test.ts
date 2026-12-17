@@ -978,3 +978,85 @@ describe("runningSubagentCount", () => {
     registry.dispose();
   });
 });
+
+describe("a parent reflects its subagents", () => {
+  const settledParent = {
+    ...v2ThreadShell,
+    latestRunId: RunId.make("parent-run"),
+    status: "completed" as const,
+  };
+  const childOf = (
+    id: string,
+    creationSource: "mcp" | "provider",
+    overrides: Partial<OrchestrationV2ThreadShell> = {},
+    parentId: string = v2ThreadShell.id,
+  ): OrchestrationV2ThreadShell => ({
+    ...v2ThreadShell,
+    id: ThreadId.make(id),
+    creationSource,
+    latestRunId: RunId.make(`${id}-run`),
+    status: "running",
+    activityRunStatus: "running",
+    lineage: {
+      ...v2ThreadShell.lineage,
+      parentThreadId: ThreadId.make(parentId),
+      relationshipToParent: "subagent",
+    },
+    ...overrides,
+  });
+  const ended = { status: "completed", activityRunStatus: null } as const;
+
+  it.each([
+    {
+      name: "a delegated child runs",
+      threads: [settledParent, childOf("delegated", "mcp")],
+      expected: { working: true, status: "working" },
+    },
+    {
+      name: "a native child runs and the server counts it",
+      threads: [
+        { ...settledParent, runningSubagentCount: 1 },
+        childOf("native", "provider", ended),
+      ],
+      expected: { working: true, status: "working" },
+    },
+    {
+      name: "a child waits on its own helper",
+      threads: [
+        settledParent,
+        childOf("review", "mcp", { blockedOnThreadWait: true }),
+        childOf("review-helper", "mcp", {}, "review"),
+      ],
+      expected: { working: true, status: "working" },
+    },
+    {
+      name: "an idle child's native helper runs",
+      threads: [
+        settledParent,
+        childOf("delegated", "mcp", {
+          ...ended,
+          runningSubagentCount: 1,
+          pendingBackgroundTasks: [{ taskId: "helper", kind: "subagent" }],
+        }),
+        childOf("helper", "provider", ended, "delegated"),
+      ],
+      expected: { working: true, status: "working" },
+    },
+    {
+      name: "its own failure outranks a running child",
+      threads: [{ ...settledParent, status: "failed" as const }, childOf("delegated", "mcp")],
+      expected: { working: false, status: "failed" },
+    },
+  ])("$name", ({ threads: snapshotThreads, expected }) => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const parent = threads.threadShellAtom({ environmentId, threadId: v2ThreadShell.id });
+    const dispose = registry.mount(parent);
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: snapshotThreads });
+    const shell = registry.get(parent)!;
+    expect({ working: isThreadWorking(shell), status: resolveThreadListStatus(shell) }).toEqual(
+      expected,
+    );
+    dispose();
+    registry.dispose();
+  });
+});
