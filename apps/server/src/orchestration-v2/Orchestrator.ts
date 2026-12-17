@@ -19960,7 +19960,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const activeContext =
       activeTasks.length === 0
         ? ""
-        : `The runtime has existing active tasks: ${activeTasks.map((task) => `${task.id} (child ${task.childThreadId}, ${task.status})`).join(", ")}. Read task_status first. For coordination or a blocker, call task_status with completeCoordination:true and report only its verified coordinationOutcome; do not start another delegation. For related work, send the request to that child. Route unrelated work by the routing criteria; it does not wait for the active task. Do not claim that it was delegated or completed.\n\n`;
+        : `The runtime has existing active tasks: ${activeTasks.map((task) => `${task.id} (child ${task.childThreadId}, ${task.status})`).join(", ")}. Read task_status first. For coordination or a blocker, call task_status with completeCoordination:true and report only its verified coordinationOutcome; do not start another delegation. For related work, send the request to that child. Route unrelated work by the routing criteria; it does not wait for the active task. Do not claim that any work was delegated or completed before a successful tool result says so.\n\n`;
     const recoveryText = autoRecoveryText(activeContext, message.text);
     // A durable message and command ID bound recovery to one attempt, including after replay.
     yield* dispatchWithReceiptEffect({

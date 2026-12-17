@@ -3961,6 +3961,16 @@ it.effect.each([
             "Route unrelated work by the routing criteria; it does not wait for the active task.",
             "#298/AC-4 the recovery prefix routes unrelated work by the criteria",
           );
+          assert.include(
+            recovered[0]!.text,
+            "Do not claim that any work was delegated or completed before a successful tool result says so.",
+            "#298/AC-4 the recovery prefix lets routed delegation be reported after a successful tool result",
+          );
+          assert.notInclude(
+            recovered[0]!.text,
+            "Do not claim that it was delegated or completed.",
+            "#298/AC-4 the recovery prefix does not forbid reporting a successful delegation",
+          );
           assert.notInclude(
             recovered[0]!.text,
             "Unrelated work remains unstarted",
