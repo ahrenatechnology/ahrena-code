@@ -107,6 +107,7 @@ import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
+import { openDraftAsWorkspaceTab } from "../workspaceTabsStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
@@ -555,6 +556,9 @@ function OpenCommandPaletteDialog(props: {
   const settingsSearchItems = useCommandPaletteSettingsItems(deferredQuery.trim().length > 0);
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
+  const openAsTab =
+    props.openIntent?.kind === "new-thread-in" && props.openIntent.openAsTab === true;
+  const newThreadOptions = openAsTab ? { onDraftReady: openDraftAsWorkspaceTab } : undefined;
   const paletteRouteTarget = useThreadRouteTarget();
   const projects = useProjects();
   const referenceThreadRef =
@@ -682,7 +686,7 @@ function OpenCommandPaletteDialog(props: {
     if (!projectOpen.isCurrent()) return;
     if (project !== null && (await moveDraftToAddedProject(project, projectOpen.pathname))) return;
     if (router.latestLocation.pathname === projectOpen.pathname) {
-      await handleNewThread(projectRef);
+      await handleNewThread(projectRef, ...(newThreadOptions ? [newThreadOptions] : []));
     }
   };
   const openAddedProject = async (
@@ -1065,11 +1069,12 @@ function OpenCommandPaletteDialog(props: {
                 member.id === contextualProjectRef.projectId &&
                 isPickableProjectMember(member),
             );
-          await handleNewThread(
-            contextualProjectIsEligible
-              ? contextualProjectRef
-              : scopeProjectRef(project.environmentId, project.id),
-          );
+          const projectRef = contextualProjectIsEligible
+            ? contextualProjectRef
+            : scopeProjectRef(project.environmentId, project.id);
+          await (openAsTab
+            ? handleNewThread(projectRef, { onDraftReady: openDraftAsWorkspaceTab })
+            : handleNewThread(projectRef));
         },
       });
       if (scratchTargetEnvironmentId === null) return projectItems;
@@ -1093,7 +1098,11 @@ function OpenCommandPaletteDialog(props: {
           title: gt`No project`,
           icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
           shortcutCommand: "chat.newWithoutProject" as const,
-          run: () => startScratchThread(scratchTargetEnvironmentId),
+          run: () =>
+            startScratchThread(
+              scratchTargetEnvironmentId,
+              openAsTab ? { onDraftReady: openDraftAsWorkspaceTab } : undefined,
+            ),
         },
         ...projectItems.slice(noProjectIndex),
       ];
@@ -2293,7 +2302,10 @@ function OpenCommandPaletteDialog(props: {
         });
       } else {
         const navigationResult = await settlePromise(() =>
-          handleNewThread(scopeProjectRef(existing.environmentId, existing.id)),
+          handleNewThread(
+            scopeProjectRef(existing.environmentId, existing.id),
+            ...(newThreadOptions ? [newThreadOptions] : []),
+          ),
         );
         if (navigationResult._tag === "Failure") {
           const error = squashAtomCommandFailure(navigationResult);

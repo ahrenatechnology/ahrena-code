@@ -240,3 +240,19 @@ it.each([
     expect.objectContaining({ environmentId, projectId: opened?.input.projectId }),
   );
 });
+
+it("#332/AC-3 hands onDraftReady to a project added from the tab bar's new chat picker", async () => {
+  setup();
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "new-thread-in", openAsTab: true }));
+  await page.getByRole("option", { name: /Add project/ }).click();
+  await page.getByText("Local folder", { exact: true }).click();
+  await page.getByRole("combobox").fill("/workspace/tabbed");
+  await userEvent.keyboard("{Enter}");
+
+  await vi.waitFor(() =>
+    expect(scopes.openDraft).toHaveBeenCalledWith(expect.objectContaining({ environmentId }), {
+      onDraftReady: expect.any(Function),
+    }),
+  );
+});
