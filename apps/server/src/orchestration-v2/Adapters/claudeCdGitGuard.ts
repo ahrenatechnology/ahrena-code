@@ -1,6 +1,6 @@
 // Claude Code asks a person, even under bypass permissions, before a command that cds and then
 // runs git, which stalls an unattended session. The scan splits on unquoted separators and
-// never reads inside quotes, so a commit message that mentions cd and git does not match.
+// never reads inside quotes, so a commit message that mentions cd and git does not match. See #333.
 
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
