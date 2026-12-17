@@ -19826,9 +19826,9 @@
   ],
   "f21837892a7c1322": "Voyez vos agents, importez des projets et configurez votre téléphone.",
   "4caaafb5bd6e5556": "Mentions légales",
-  "9cfc6a4fa6646c47": "Politiques des services du projet T3 d’origine. Il ne s’agit pas d’une politique de confidentialité d’Ahrena.",
-  "78f8b5eaa78ef718": [
-    "Politiques des services du projet T3 d’origine. Il ne s’agit pas d’une politique de confidentialité d’Ahrena. ",
+  "9a6b8f6e4b2fb1d3": "How Ahrena Code handles your data, connected services, and privacy choices.",
+  "9fd1452684b2c875": [
+    "How Ahrena Code handles your data, connected services, and privacy choices. ",
     ["telemetryOff"]
   ],
   "8da941868c6e9e44": "Mentions relatives aux dépendances, ressources et outils facultatifs utilisés par Ahrena Code.",
@@ -20833,6 +20833,7 @@
   "87fb0a5eaba4f3c3": ["En cours : ", ["url"]],
   "e5de18ea241cee1e": "Exécution : désactivée",
   "6d0831556a517821": "Envoie les traces, métriques et journaux à un récepteur OTLP HTTP. Redémarrez le serveur pour appliquer. Les variables d’environnement remplacent ces paramètres.",
+  "f5a745935a5be7a4": "A custom logs endpoint also receives enabled product telemetry instead of the Ahrena destination. Clearing it disables diagnostic logs only. Set AHRENA_CODE_TELEMETRY_ENABLED=false on this server to disable product telemetry. Set OTEL_EXPORTER_OTLP_LOGS_HEADERS in its environment when your collector needs authentication.",
   "f7c3ae7a79ede728": "Tester",
   "32714b603fb8d007": [
     "En cours : ",

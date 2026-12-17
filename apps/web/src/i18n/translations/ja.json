@@ -18833,9 +18833,9 @@
   ],
   "f21837892a7c1322": "エージェントの確認、プロジェクトのインポート、スマートフォンのセットアップができます。",
   "4caaafb5bd6e5556": "法的情報",
-  "9cfc6a4fa6646c47": "上流プロジェクトの T3 サービスのポリシーです。Ahrena のプライバシーポリシーではありません。",
-  "78f8b5eaa78ef718": [
-    "上流プロジェクトの T3 サービスのポリシーです。Ahrena のプライバシーポリシーではありません。 ",
+  "9a6b8f6e4b2fb1d3": "How Ahrena Code handles your data, connected services, and privacy choices.",
+  "9fd1452684b2c875": [
+    "How Ahrena Code handles your data, connected services, and privacy choices. ",
     ["telemetryOff"]
   ],
   "8da941868c6e9e44": "Ahrena Code が使用する依存関係、アセット、オプションのツールに関する通知。",
@@ -19819,6 +19819,7 @@
   "87fb0a5eaba4f3c3": ["実行中: ", ["url"]],
   "e5de18ea241cee1e": "実行: 無効",
   "6d0831556a517821": "トレース、メトリクス、ログを OTLP HTTP レシーバーに送信します。適用するにはサーバーを再起動してください。環境変数はこれらの設定より優先されます。",
+  "f5a745935a5be7a4": "A custom logs endpoint also receives enabled product telemetry instead of the Ahrena destination. Clearing it disables diagnostic logs only. Set AHRENA_CODE_TELEMETRY_ENABLED=false on this server to disable product telemetry. Set OTEL_EXPORTER_OTLP_LOGS_HEADERS in its environment when your collector needs authentication.",
   "f7c3ae7a79ede728": "テスト",
   "32714b603fb8d007": [
     "実行中: ",

@@ -4,6 +4,22 @@ The server owns analytics delivery, opt-out, and identity for every connected cl
 load an analytics browser SDK, and visiting hosted web without an authenticated connection does not
 count as product use.
 
+## OpenTelemetry destination
+
+Product events are exported as OTLP log records, using the existing Effect serializer (HTTP JSON or
+protobuf). They appear in PostHog Logs, not automatically in its product-event funnels. No PostHog
+browser SDK is loaded. A user-configured logs collector (Settings → Telemetry export, or the existing
+OTLP environment variables) takes precedence over the bundled Ahrena destination. Its own headers
+are used exclusively: the Ahrena project token is never forwarded to a custom collector, and events
+are not copied to both destinations. Settings are scoped to each server, including remote servers.
+
+Official builds inject `AHRENA_ANALYTICS_OTLP_URL` and `AHRENA_ANALYTICS_PROJECT_TOKEN` from repository
+variables. The token is a public ingestion token (`phc_`), never a personal API key. Without a complete
+build destination or a user collector, analytics stays local. Forks can leave both variables unset.
+The bundled destination applies only to product events; it does not enable diagnostic log/trace/metric
+exporters. Existing telemetry opt-out, managed policy, `DO_NOT_TRACK`, and `OTEL_SDK_DISABLED` win over
+any destination. Stable event IDs survive retries; collector-side deduplication is not guaranteed by OTLP.
+
 ## Identity
 
 - **`distinct_id` is the install id.** Both are the hash of a random id persisted in the state

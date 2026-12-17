@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Política de privacidade | Ahrena Code</title>
+    <meta
+      name="description"
+      content="Como o Ahrena Code trata dados locais, provedores conectados, telemetria e solicitações de privacidade."
+    />
+    <link rel="canonical" href="https://ahrenatechnology.github.io/ahrena-code/privacy-policy/" />
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#17171b" />
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: Inter, Arial, sans-serif;
+        background: #202022;
+        color: #eee;
+      }
+      body {
+        margin: 0;
+      }
+      header,
+      main,
+      footer {
+        max-width: 850px;
+        margin: auto;
+        padding: 28px 24px;
+      }
+      header {
+        border-bottom: 1px solid #414145;
+        display: flex;
+        justify-content: space-between;
+        gap: 24px;
+        align-items: center;
+      }
+      header a {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      a {
+        color: #ff871f;
+        text-underline-offset: 4px;
+      }
+      h1 {
+        font-size: clamp(2rem, 5vw, 3rem);
+        line-height: 1.15;
+      }
+      h2 {
+        font-size: 1.3rem;
+        margin-top: 36px;
+      }
+      p,
+      li {
+        line-height: 1.75;
+        color: #d0d0d5;
+      }
+      footer {
+        border-top: 1px solid #414145;
+      }
+      code {
+        overflow-wrap: anywhere;
+      }
+      a:focus-visible {
+        outline: 2px solid #ff871f;
+        outline-offset: 5px;
+      }
+      :root {
+        background: #17171b;
+        color: #fdfdfd;
+      }
+      body {
+        position: relative;
+        isolation: isolate;
+      }
+      body:before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: 0;
+        background-image: radial-gradient(circle, #35353f 1px, transparent 1px);
+        background-size: 24px 24px;
+        mask-image: linear-gradient(to right, transparent, #000 35%, #000);
+        opacity: 0.6;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <a href="../"><img src="../logo.svg?v=2" width="40" height="40" alt="" />Ahrena Code</a
+      ><a href="../downloads.html">Downloads</a>
+    </header>
+    <main>
+      <h1>Política de privacidade</h1>
+      <p>Atualizada em 13 de dezembro de 2026.</p>
+      <p>
+        Esta política descreve o tratamento de dados no Ahrena Code e nesta página de downloads. O
+        responsável é <strong>Fernando Seguim</strong>. Para solicitações de privacidade, escreva
+        para <a href="mailto:privacy@ahrena.ia.br">privacy@ahrena.ia.br</a>.
+      </p>
+      <h2>Conversas e projetos</h2>
+      <p>
+        O aplicativo mantém conversas, configurações e informações de projetos no computador ou
+        ambiente remoto em que o servidor do Ahrena Code está instalado. Conectar um ambiente remoto
+        permite que os clientes autorizados acessem os dados desse ambiente. Arquivos de projeto,
+        histórico, registros e backups podem conter informações pessoais e confidenciais.
+      </p>
+      <h2>Provedores e ferramentas que você conecta</h2>
+      <p>
+        Ao usar um modelo de IA, o provedor escolhido recebe o pedido e o contexto necessário à
+        execução, que pode incluir mensagens, trechos de arquivos e resultados de ferramentas.
+        Integrações MCP, navegação, serviços de nuvem e outros recursos podem transmitir dados aos
+        serviços conectados conforme sua configuração e suas permissões.
+      </p>
+      <p>
+        Esses serviços têm políticas próprias de retenção, uso e localização dos dados. Uma
+        assinatura ou conta conectada não torna o processamento exclusivamente local. Verifique as
+        condições do provedor antes de enviar dados sensíveis.
+      </p>
+      <h2>Credenciais e proteção</h2>
+      <p>
+        O aplicativo utiliza os mecanismos de armazenamento seguro disponíveis no sistema
+        operacional para proteger determinados segredos de conexão. Isso não significa que todo o
+        histórico, arquivos de projeto ou backups estejam criptografados pelo aplicativo. Proteja o
+        acesso ao dispositivo e aos ambientes remotos e conceda acesso somente a pessoas e
+        ferramentas de sua confiança.
+      </p>
+      <h2>Telemetria e feedback</h2>
+      <p>
+        A integração de telemetria do Ahrena usa OpenTelemetry (OTLP). Nas versões que incluem essa
+        integração, o destino padrão é o projeto Ahrena Code no PostHog. Quem administra a
+        instalação pode configurar seu próprio collector, que substitui esse destino sem enviar uma
+        segunda cópia ao Ahrena. A configuração e suas credenciais se aplicam ao ambiente escolhido,
+        inclusive servidores remotos. Versões anteriores à migração ainda podem usar o serviço de
+        telemetria herdado do T3; confira a versão e desative a coleta se necessário.
+      </p>
+      <p>
+        Quando habilitada, a telemetria envia metadados de uso, versões, categorias de eventos e
+        medidas técnicas associados a identificadores de instalação. Os eventos comuns não incluem
+        prompts, conteúdo de arquivos, credenciais ou nomes de dispositivos. O destino padrão não
+        habilita automaticamente a exportação de logs gerais, traces ou métricas de diagnóstico.
+      </p>
+      <p>
+        O administrador pode desabilitar essa telemetria definindo
+        <code>AHRENA_CODE_TELEMETRY_ENABLED=false</code> no ambiente do servidor. Uma política
+        administrada também pode proibir a coleta. A configuração é por servidor, incluindo
+        ambientes remotos. Desabilitar essa telemetria não interrompe os dados necessários às
+        chamadas dos provedores que você escolheu.
+      </p>
+      <p>
+        Relatos de falhas podem conter categorias e códigos técnicos. O envio de trechos de conversa
+        em feedback exige uma ação explícita de visualizar e enviar; confira o conteúdo antes de
+        enviá-lo. A remoção automática de informações sensíveis não substitui essa conferência.
+      </p>
+      <h2>Site e downloads</h2>
+      <p>
+        Esta página é hospedada no GitHub Pages e os instaladores são distribuídos pelo GitHub. O
+        GitHub registra endereços IP de visitantes para segurança, conforme sua
+        <a
+          href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement"
+          >política de privacidade</a
+        >. Ao abrir links externos, aplicam-se também as políticas dos respectivos serviços.
+      </p>
+      <h2>Retenção, exclusão e suas escolhas</h2>
+      <p>
+        A retenção de dados locais depende do uso do aplicativo, das opções de exclusão e dos
+        backups do dispositivo. Dados em um ambiente remoto dependem também de seu administrador.
+        Excluir dados em um local não exclui automaticamente cópias em backups ou nos provedores
+        externos.
+      </p>
+      <p>
+        Você pode solicitar informações, acesso, correção ou exclusão de dados pessoais sob
+        responsabilidade do Ahrena pelo e-mail abaixo. Identificaremos quais dados e operações estão
+        envolvidos e poderemos pedir as informações necessárias para confirmar sua identidade. Para
+        dados mantidos por um provedor independente ou administrador de ambiente, poderá ser
+        necessário contatá-lo diretamente.
+      </p>
+      <h2>Contato e alterações</h2>
+      <p>
+        <strong>Fernando Seguim</strong><br /><a href="mailto:privacy@ahrena.ia.br"
+          >privacy@ahrena.ia.br</a
+        >
+      </p>
+      <p>
+        Alterações desta política serão publicadas nesta página com a data de atualização. O Ahrena
+        Code é uma distribuição independente baseada no T3 Code. Os créditos ao projeto original não
+        significam afiliação nem tornam a política do T3 a política do Ahrena.
+      </p>
+    </main>
+    <footer><a href="../">Voltar ao Ahrena Code</a></footer>
+  </body>
+</html>

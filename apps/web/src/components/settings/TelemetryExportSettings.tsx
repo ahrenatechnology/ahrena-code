@@ -205,6 +205,15 @@ function TelemetryExportForm() {
             Environment variables override these settings.
           </T>
         </p>
+        <p className="text-xs text-muted-foreground">
+          <T>
+            A custom logs endpoint also receives enabled product telemetry instead of the Ahrena
+            destination. Clearing it disables diagnostic logs only. Set
+            AHRENA_CODE_TELEMETRY_ENABLED=false on this server to disable product telemetry. Set
+            OTEL_EXPORTER_OTLP_LOGS_HEADERS in its environment when your collector needs
+            authentication.
+          </T>
+        </p>
         {!canEdit && (
           <p className="text-xs text-muted-foreground">
             {environment

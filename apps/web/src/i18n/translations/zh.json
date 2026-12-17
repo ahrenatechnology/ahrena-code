@@ -18406,8 +18406,11 @@
   "515276a96c03e6f4": ["此环境由 ", ["organization"], " 管理，部分设置和功能遵循其策略。"],
   "f21837892a7c1322": "查看你的智能体、导入项目并设置手机。",
   "4caaafb5bd6e5556": "法律信息",
-  "9cfc6a4fa6646c47": "上游 T3 服务的政策。这不是 Ahrena 的隐私政策。",
-  "78f8b5eaa78ef718": ["上游 T3 服务的政策。这不是 Ahrena 的隐私政策。 ", ["telemetryOff"]],
+  "9a6b8f6e4b2fb1d3": "How Ahrena Code handles your data, connected services, and privacy choices.",
+  "9fd1452684b2c875": [
+    "How Ahrena Code handles your data, connected services, and privacy choices. ",
+    ["telemetryOff"]
+  ],
   "8da941868c6e9e44": "Ahrena Code 使用的依赖项、素材和可选工具的声明。",
   "e39a57514be028e9": "查看",
   "7c0512387c3a42ea": "稳定版",
@@ -19397,6 +19400,7 @@
   "87fb0a5eaba4f3c3": ["运行中：", ["url"]],
   "e5de18ea241cee1e": "运行：已停用",
   "6d0831556a517821": "将追踪、指标和日志发送到 OTLP HTTP 接收端。重启服务器后生效。环境变量会覆盖这些设置。",
+  "f5a745935a5be7a4": "A custom logs endpoint also receives enabled product telemetry instead of the Ahrena destination. Clearing it disables diagnostic logs only. Set AHRENA_CODE_TELEMETRY_ENABLED=false on this server to disable product telemetry. Set OTEL_EXPORTER_OTLP_LOGS_HEADERS in its environment when your collector needs authentication.",
   "f7c3ae7a79ede728": "测试",
   "32714b603fb8d007": [
     "运行中：",

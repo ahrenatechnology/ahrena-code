@@ -38,7 +38,7 @@ interface RecordedBatchRequest {
         readonly serverArch?: string;
         readonly serverAppVersion?: string;
         readonly serverMode?: string;
-        readonly t3CodeVersion?: string;
+        readonly ahrenaCodeVersion?: string;
         readonly wsl?: string;
         readonly serverWslDistro?: string;
       };
@@ -56,7 +56,7 @@ interface RecordedBatchBody {
       readonly serverArch?: string;
       readonly serverAppVersion?: string;
       readonly serverMode?: string;
-      readonly t3CodeVersion?: string;
+      readonly ahrenaCodeVersion?: string;
       readonly wsl?: string;
       readonly serverWslDistro?: string;
     };
@@ -81,7 +81,77 @@ const SentBatch = Schema.fromJsonString(
     ),
   }),
 );
-const decodeSentBatch = Schema.decodeEffect(SentBatch);
+const decodeOtlp = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    resourceLogs: Schema.Array(
+      Schema.Struct({
+        scopeLogs: Schema.Array(
+          Schema.Struct({
+            logRecords: Schema.Array(
+              Schema.Struct({
+                body: Schema.Struct({ stringValue: Schema.String }),
+                attributes: Schema.Array(
+                  Schema.Struct({
+                    key: Schema.String,
+                    value: Schema.Record(Schema.String, Schema.Unknown),
+                  }),
+                ),
+              }),
+            ),
+          }),
+        ),
+      }),
+    ),
+  }),
+);
+const normalizeOtlp = Effect.fn(function* (input: unknown) {
+  const payload = yield* decodeOtlp(input);
+  return {
+    batch: payload.resourceLogs.flatMap((resource) =>
+      resource.scopeLogs.flatMap((scope) =>
+        scope.logRecords.map((record) => {
+          const properties = Object.fromEntries(
+            record.attributes.map(({ key, value }) => [key, Object.values(value)[0]]),
+          );
+          return {
+            uuid: properties["event.id"],
+            event: record.body.stringValue,
+            distinct_id: properties.distinct_id,
+            properties,
+          };
+        }),
+      ),
+    ),
+  };
+});
+const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
+const decodeNormalizedBatch = Schema.decodeEffect(SentBatch);
+const decodeSentBatch = (input: string) =>
+  Effect.gen(function* () {
+    const value = yield* decodeJson(input);
+    const normalized = yield* normalizeOtlp(value);
+    return yield* decodeNormalizedBatch(JSON.stringify(normalized));
+  });
+const layerOtlpConfig = (
+  prefix: string,
+  endpoint: string | undefined = "http://localhost/v1/logs",
+  disabled = false,
+) =>
+  Layer.effect(
+    ServerConfig.ServerConfig,
+    ServerConfig.ServerConfig.pipe(
+      Effect.map((config) => ({
+        ...config,
+        otlpLogsUrl: endpoint,
+        otelEnvironment: { ...config.otelEnvironment, disabled },
+        otlpLogsExport: {
+          ...config.otlpLogsExport,
+          protocol: "http/json" as const,
+          headers: { authorization: "Bearer synthetic-project-token" },
+        },
+      })),
+    ),
+  ).pipe(Layer.provide(ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix })));
 type SentEvent = (typeof SentBatch.Type)["batch"][number];
 type Respond = (
   request: HttpClientRequest.HttpClientRequest,
@@ -105,17 +175,16 @@ const analyticsLayerWith = (
   telemetryEnv: { readonly T3CODE_TELEMETRY_ENABLED?: boolean } = {
     T3CODE_TELEMETRY_ENABLED: true,
   },
+  collector: { endpoint?: string; disabled?: boolean } = {},
 ) =>
   AnalyticsService.layer.pipe(
     Layer.provideMerge(
-      ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-telemetry-retry-" }),
+      layerOtlpConfig("ahrena-telemetry-retry-", collector.endpoint, collector.disabled),
     ),
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({
           ...telemetryEnv,
-          T3CODE_TELEMETRY_KEY: "phc_test_key",
-          T3CODE_TELEMETRY_HOST: "http://localhost",
         }),
       ),
     ),
@@ -170,6 +239,30 @@ const sendFor = (
   });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService test", (it) => {
+  it.effect.each([{ endpoint: "" }, { disabled: true }])(
+    "does not send when collector is unavailable or OTel is disabled: %j",
+    (collector) =>
+      Effect.gen(function* () {
+        let requests = 0;
+        const client = HttpClient.make((request) => {
+          requests += 1;
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(request, new Response(null, { status: 204 })),
+          );
+        });
+        yield* Effect.gen(function* () {
+          const analytics = yield* AnalyticsService.AnalyticsService;
+          assert.isFalse(yield* analytics.record("test.disabled-collector"));
+          yield* analytics.flush;
+        }).pipe(
+          Effect.provide(
+            analyticsLayerWith(client, undefined, { T3CODE_TELEMETRY_ENABLED: true }, collector),
+          ),
+        );
+        assert.equal(requests, 0);
+      }),
+  );
+
   it.effect("waits for desktop shell consent and honors a late telemetry opt-out", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = { T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1" };
@@ -278,16 +371,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
   it.effect("flush drains all buffered events across multiple batches", () =>
     Effect.gen(function* () {
       const capturedRequests: Array<RecordedBatchRequest> = [];
-      const layerServerConfig = ServerConfig.ServerConfig.layerTest(process.cwd(), {
-        prefix: "t3-telemetry-base-",
-      });
+      const layerServerConfig = layerOtlpConfig("ahrena-telemetry-base-", "/v1/logs");
 
       const layerTelemetry = AnalyticsService.layer.pipe(Layer.provideMerge(layerServerConfig));
       const layerConfig = ConfigProvider.layer(
         ConfigProvider.fromUnknown({
           T3CODE_TELEMETRY_ENABLED: true,
-          T3CODE_TELEMETRY_KEY: "phc_test_key",
-          T3CODE_TELEMETRY_HOST: "http://localhost",
           T3CODE_TELEMETRY_FLUSH_BATCH_SIZE: 20,
           // A name its user chose; only the family may leave the machine.
           WSL_DISTRO_NAME: "Acme-Client-Secret-Ubuntu",
@@ -301,6 +390,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           }
 
           const payload = yield* request.json.pipe(
+            Effect.flatMap(normalizeOtlp),
             Effect.map((body) => body as RecordedBatchRequest["body"]),
             Effect.orElseSucceed(() => null),
           );
@@ -340,11 +430,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           Array.isArray(request.body?.batch),
       );
       assert.equal(batchRequests.length, 3);
-      assert.equal(
-        batchRequests.every(
-          (request) => request.path.endsWith("/batch/") || request.path.endsWith("/batch"),
-        ),
-        true,
+      assert.deepEqual(
+        batchRequests.map((request) => request.path),
+        ["/v1/logs", "/v1/logs", "/v1/logs"],
       );
       const deliveredIndexes = batchRequests.flatMap((request) =>
         request.body.batch
@@ -371,7 +459,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
             (event) =>
               event.properties?.serverOs === "Linux" &&
               event.properties.serverArch === "arm64" &&
-              event.properties.serverAppVersion === event.properties.t3CodeVersion &&
+              event.properties.serverAppVersion === event.properties.ahrenaCodeVersion &&
               event.properties.serverMode === "web" &&
               event.properties.wsl === "other" &&
               event.properties.serverWslDistro === "other",
@@ -386,15 +474,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
   it.effect("does not send batch requests when telemetry is disabled", () =>
     Effect.gen(function* () {
       const capturedPaths: Array<string> = [];
-      const layerServerConfig = ServerConfig.ServerConfig.layerTest(process.cwd(), {
-        prefix: "t3-telemetry-disabled-",
-      });
+      const layerServerConfig = layerOtlpConfig("ahrena-telemetry-disabled-");
       const layerTelemetry = AnalyticsService.layer.pipe(Layer.provideMerge(layerServerConfig));
       const layerConfig = ConfigProvider.layer(
         ConfigProvider.fromUnknown({
           T3CODE_TELEMETRY_ENABLED: false,
-          T3CODE_TELEMETRY_KEY: "phc_test_key",
-          T3CODE_TELEMETRY_HOST: "http://localhost",
         }),
       );
       const layerBatchServer = HttpServer.serve(
