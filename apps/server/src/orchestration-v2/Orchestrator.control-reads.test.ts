@@ -5133,6 +5133,18 @@ it.effect.each([
       assert.equal(recorded.taskId, task.id);
       assert.include(recorded.instruction, "must not run commands");
       assert.include(recorded.instruction, "delegate_task");
+      if (blockedByPermission && scenario !== "permission-declined-topics") {
+        assert.notInclude(
+          recorded.instruction,
+          "ahrena_thread_send",
+          "#298/AC-2 a held request is not sent to the specialist, so the blocked instruction does not tell Auto to send it",
+        );
+        assert.include(
+          recorded.instruction,
+          "must not send this request to this task's specialist",
+          "#298/AC-2 the blocked instruction agrees with the blocker",
+        );
+      }
       if (scenario === "permission-declined-topics") {
         assert.include(
           recorded.instruction,

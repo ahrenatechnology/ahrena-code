@@ -79,6 +79,9 @@ export const AUTO_SPECIALIST_WORK_FAILURE_MESSAGE =
 export const AUTO_COORDINATION_NO_ACTION_INSTRUCTION =
   "You may only report this task's status from what you already have. You must not run commands, change files, or send messages or comments yourself. If the request asks for any action, send it to this task's specialist with ahrena_thread_send; use delegate_task only for new work that no existing specialist task covers.";
 
+export const AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION =
+  "You may only report this task's status and its blocker from what you already have. You must not run commands, change files, or send messages or comments yourself, and you must not send this request to this task's specialist while its runtime request is pending or refused. Use delegate_task only for new work that no existing specialist task covers.";
+
 export const AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION =
   "For the topic on the block's first line you may only report this task's status from what you already have; you must not run commands, change files, or send messages or comments yourself. If that topic asks for any action, send it to this task's specialist with ahrena_thread_send; this is the only routing that topic gets, and delegate_task is only for new work that no existing specialist task covers. This limit does not apply to the remaining topics: route each of them as the block says.";
 

@@ -9,6 +9,7 @@ import {
 import {
   autoInteractionAllowsCompletion,
   AUTO_COORDINATION_ACTION_TYPES,
+  AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
@@ -19044,7 +19045,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               workAccepted: false,
               workPending: action === "blocked",
               instruction: !topics
-                ? AUTO_COORDINATION_NO_ACTION_INSTRUCTION
+                ? action === "blocked"
+                  ? AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION
+                  : AUTO_COORDINATION_NO_ACTION_INSTRUCTION
                 : action === "blocked"
                   ? AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION
                   : AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
