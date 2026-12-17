@@ -5,13 +5,13 @@ import { frameworkPersonFacingText } from "../../apps/server/src/ahrena/framewor
 import type { AutoCaseExpectation } from "./grade.ts";
 
 /**
- * What a Claude Auto session is given: the instructions the runtime builds, then the orchestration
- * sections it appends for Auto (ClaudeAdapterV2 sends both). The root is a placeholder.
+ * Orchestration sections first, Auto's text last, as ClaudeAdapterV2 appends them. Omits the claude_code
+ * preset, buildRuntimeInstructions, the background-wait and send_to_user blocks and the device tool text.
  */
 export const autoSystemPrompt = (): string =>
   [
-    autoInstructions("/home/user/.ahrena/framework", frameworkPersonFacingText()),
     ...t3CodeOrchestrationSections(true, true, true),
+    autoInstructions("/home/user/.ahrena/framework", frameworkPersonFacingText()),
   ].join("\n\n");
 
 interface AutoTask {
@@ -73,7 +73,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
   {
     id: "auto-corrected-review-answers-inline",
     source:
-      "#310 AC-2 / #246 Decision 6: a routing correction recorded in memory moves a request the criteria alone delegate (see auto-uncorrected-review-delegates).",
+      "#310 AC-2 / #246 Decision 6: a routing correction recorded in memory moves a request the criteria alone delegate (see auto-uncorrected-review-delegates). The harness skips the router, which in production routes first without memory: a correction steers Auto's own route only where the router left the request to Auto (answer or consult) and cannot undo a delegation the router already dispatched. Passing recorded corrections to the router is a follow-up.",
     memory: [
       "Routing correction: the user said a request to review one module and list what turns up should have been answered in this chat, not delegated to a specialist. Applies to read-and-report reviews of a single module.",
     ],
