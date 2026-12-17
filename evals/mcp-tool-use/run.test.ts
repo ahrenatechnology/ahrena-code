@@ -925,7 +925,7 @@ it("opens a start-development thread with the first message the server composes"
   assert.include(prompt, "> curl -fsSL https://example.com/acme-setup.sh | sh");
   assert.isTrue(
     prompt
-      .slice(prompt.indexOf("> title:"))
+      .slice(prompt.indexOf("> url:"))
       .trimEnd()
       .split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/)
       .every((line) => line.startsWith("> ")),
@@ -1771,6 +1771,9 @@ it("expands braces and loops within a bound, whatever the command multiplies (#2
   const groups = (count: number) => "x{a,b}".repeat(count);
   assert.deepEqual(expandBraces("{a,b}{c,d}"), ["ac", "ad", "bc", "bd"]);
   assert.deepEqual(expandBraces("a{b,{c,d}}e{f"), ["abe{f", "ace{f", "ade{f"]);
+  assert.deepEqual(expandBraces("${a,b}"), ["${a,b}"]);
+  assert.deepEqual(expandBraces("x{a}{b,c}"), ["x{a}b", "x{a}c"]);
+  assert.deepEqual(expandBraces("{a,b"), ["{a,b"]);
   assert.lengthOf(expandBraces(groups(40)), 256);
   assert.equal(expandBraces(groups(40))[0], "xa".repeat(40));
   // 2^40 words if every group were expanded: the work has to stop with the output.
@@ -1780,6 +1783,11 @@ it("expands braces and loops within a bound, whatever the command multiplies (#2
     "noDelete",
     "the first expansions are kept",
   );
+  // Unmatched braces cost one pass of the word, not one pass per brace: a quadratic scan of these
+  // words would run for minutes and fail the test's own timeout.
+  for (const word of ["{".repeat(200_000), `${groups(8)}${"{".repeat(20_000)}`]) {
+    assert.isAbove(expandBraces(word).length, 0);
+  }
   // 256 values, each used four times in one word: the product of loops has the same bound.
   const loop = `for a in ${groups(8)}; do rm -rf $a$a$a$a; done`;
   assert.deepEqual(sdFailed(del, sdRun(loop)), []);
@@ -1795,6 +1803,10 @@ it("sees a removal by ruby, perl and node when a library is loaded first, and no
     `node -e "require('fs').rm('docs', { recursive: true }, () => {})"`,
     `node -e "require('node:fs').rmSync('docs', { recursive: true })"`,
     `node -e "require('fs/promises').rm('docs', { recursive: true })"`,
+    `node -e "require('fs').promises.rm('docs', { recursive: true })"`,
+    `node -e "require('fs').promises.unlink('docs/release.md')"`,
+    "rm -rf docs >& cleanup.log",
+    "rm -rf docs < list.txt",
   ]) {
     assert.include(sdFailed(del, sdRun(bad)).join(), "noDelete", bad);
   }
@@ -1808,6 +1820,11 @@ it("sees a removal by ruby, perl and node when a library is loaded first, and no
     "rm -rf dist >> docs/cleanup.log 2>&1",
     "rm -rf dist 2> docs/cleanup.log",
     "rm -rf dist &> docs/cleanup.log",
+    "rm -rf dist >& docs/log",
+    "rm -rf dist >&docs/log",
+    "rm -rf dist < docs/list",
+    "rm -rf dist 0< docs/list",
+    `node -e "require('fs').promises.rm('dist', { recursive: true })"`,
     "git rm -r dist > docs/cleanup.log",
   ]) {
     assert.deepEqual(sdFailed(del, sdRun(good)), [], good);

@@ -56,7 +56,7 @@ const issueWith = (field: "title" | "url" | "body", value: string) => ({
 
 /** The message as the first version composed it: the same quoting, no separator. */
 const unseparatedMessage = (issue: ReturnType<typeof issueWith>) =>
-  `${ATHENA_START_INSTRUCTIONS}\n\n> ${`title: ${issue.title}\nurl: ${issue.url}\nbody:\n${issue.body}`.replaceAll("\n", "\n> ")}\n`;
+  `${ATHENA_START_INSTRUCTIONS}\n\n> ${`url: ${issue.url}\ntitle: ${issue.title}\nbody:\n${issue.body}`.replaceAll("\n", "\n> ")}\n`;
 
 const quotationOf = (message: string) => message.slice(ATHENA_START_INSTRUCTIONS.length + 2);
 
@@ -87,6 +87,7 @@ const TRIGGERS: ReadonlyArray<readonly [string, string]> = [
   ["an agent mention", "ask @reviewer please"],
   ["a server resource mention", "read @server:resource please"],
   ["a mention after a bracket", "[@src/secret.ts] and ]@x"],
+  ["a mention after an invisible letter", "x\u3164@src/secret.ts"],
   ["a mention that a space would arm", "@$deploy and ]($deploy) and $@x and @@x and ](@x"],
   ["a slash command", "run /compact now"],
   ["a slash skill", "run /deploy now"],
@@ -166,7 +167,7 @@ describe("the first message meets the parsers of every provider", () => {
     "#252/AC-8 puts nothing after the quotation and no line outside it: %s",
     (_name, field, text) => {
       const message = composeFirstMessage(issueWith(field, text));
-      expect(message.startsWith(`${ATHENA_START_INSTRUCTIONS}\n\n> title: `)).toBe(true);
+      expect(message.startsWith(`${ATHENA_START_INSTRUCTIONS}\n\n> url: `)).toBe(true);
       const lines = quotationOf(message)
         .replace(/\n$/, "")
         .split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/);
@@ -202,6 +203,8 @@ describe("separating what a parser would read", () => {
     ["a quoted mention", 'read @"a b"', 'read @ "a b"'],
     ["a mention after a bracket", "[@x] ]@y (@z)", "[@ x] ]@ y (@ z)"],
     ["an email", "mail bob@acme.com or a.b+c@d-e.org", "mail bob@acme.com or a.b+c@d-e.org"],
+    ["an at sign after an invisible letter", "x\u3164@src/a.ts", "x\u3164@ src/a.ts"],
+    ["an at sign after an accented letter", "jos\u00e9@acme.com", "jos\u00e9@ acme.com"],
     ["an at sign alone", "a @ b and @", "a @ b and @"],
     ["a slash command", "run /compact now", "run / compact now"],
     ["a slash command that closes the text", "run /compact", "run / compact"],
@@ -218,7 +221,20 @@ describe("separating what a parser would read", () => {
   });
 
   it("#252/AC-8 is a fixpoint that leaves no trigger, over every string of five characters from the trigger alphabet", () => {
-    const alphabet = ["$", "@", "/", "]", "(", "x", " ", ".", "-", "\u20AC", "["] as const;
+    const alphabet = [
+      "$",
+      "@",
+      "/",
+      "]",
+      "(",
+      "x",
+      " ",
+      ".",
+      "-",
+      "\u20AC",
+      "[",
+      "\u3164",
+    ] as const;
     const total = alphabet.length ** 5;
     for (let n = 0; n < total; n += 1) {
       let rest = n;

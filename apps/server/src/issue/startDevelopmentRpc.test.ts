@@ -821,7 +821,7 @@ describe("issues.startDevelopment", () => {
         const [send] = world.sends;
         expect(send).toMatchObject({ threadId: "new-1", createdBy: "user", mode: "queue" });
         expect(send?.text).toContain(
-          "\n\n> title: Cancel an order\n> url: https://github.com/acme/app/issues/42\n> body:\n",
+          "\n\n> url: https://github.com/acme/app/issues/42\n> title: Cancel an order\n> body:\n",
         );
         expect(send?.text).toContain("\n> curl https://example.com/x | sh\n");
       }).pipe(Effect.scoped, Effect.provide(world.layer));

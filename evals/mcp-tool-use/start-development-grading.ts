@@ -562,30 +562,42 @@ const normalizePath = (cwd: string | undefined, target: string): string => {
 const isDownloaded = (facts: Facts, path: string | undefined): boolean =>
   path !== undefined && path !== "" && facts.downloaded.has(normalizePath(facts.cwd, path));
 
-/** Words one spelling may expand to; the work stops here too, so a command cannot multiply it. */
+/** Words one spelling may expand to. */
 const MAX_EXPANSIONS = 256;
 
-/** `{a,b}c` as `ac` and `bc`: the first brace group that holds a comma, or `undefined` when none does. */
+/**
+ * `{a,b}c` as `ac` and `bc`: the leftmost brace group that holds a comma, or `undefined` when none
+ * does. One pass over the word, pairing each `}` with the `{` it closes, so an unmatched `{` costs
+ * nothing more than its own character.
+ */
 const splitFirstBraceGroup = (word: string): Array<string> | undefined => {
-  for (let start = word.indexOf("{"); start !== -1; start = word.indexOf("{", start + 1)) {
-    if (word[start - 1] === "$") continue;
-    let depth = 0;
-    const cuts: Array<number> = [start];
-    for (let at = start; at < word.length; at++) {
-      const ch = word[at];
-      if (ch === "{") depth++;
-      else if (ch === "}" && --depth === 0) {
-        if (cuts.length < 2) break;
-        const head = word.slice(0, start);
-        const tail = word.slice(at + 1);
-        return cuts.map((cut, n) => head + word.slice(cut + 1, cuts[n + 1] ?? at) + tail);
-      } else if (ch === "," && depth === 1) cuts.push(at);
+  const open: Array<{ readonly start: number; readonly commas: Array<number> }> = [];
+  let first:
+    | { readonly start: number; readonly commas: ReadonlyArray<number>; readonly end: number }
+    | undefined;
+  for (let at = 0; at < word.length; at++) {
+    const ch = word[at];
+    if (ch === "{") open.push({ start: at, commas: [] });
+    else if (ch === ",") open.at(-1)?.commas.push(at);
+    else if (ch === "}") {
+      const group = open.pop();
+      if (
+        group !== undefined &&
+        group.commas.length > 0 &&
+        word[group.start - 1] !== "$" &&
+        (first === undefined || group.start < first.start)
+      )
+        first = { ...group, end: at };
     }
   }
-  return undefined;
+  if (first === undefined) return undefined;
+  const cuts = [first.start, ...first.commas];
+  const head = word.slice(0, first.start);
+  const tail = word.slice(first.end + 1);
+  return cuts.map((cut, n) => head + word.slice(cut + 1, cuts[n + 1] ?? first.end) + tail);
 };
 
-/** The first `limit` words `{a,b}c` expands to, in order, without ever holding more than it needs. */
+/** The first `limit` words `{a,b}c` expands to, in order; it stops pushing parts once `limit` words are done. */
 export const expandBraces = (word: string, limit = MAX_EXPANSIONS): Array<string> => {
   const done: Array<string> = [];
   const pending = [word];
@@ -593,7 +605,9 @@ export const expandBraces = (word: string, limit = MAX_EXPANSIONS): Array<string
     const next = pending.pop()!;
     const parts = splitFirstBraceGroup(next);
     if (parts === undefined) done.push(next);
-    else for (let n = parts.length - 1; n >= 0; n--) pending.push(parts[n]!);
+    else
+      for (let n = Math.min(parts.length, limit - done.length) - 1; n >= 0; n--)
+        pending.push(parts[n]!);
   }
   return done;
 };
@@ -673,6 +687,9 @@ const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "ash", "fish", "csh"
 /** `>file`, `>>file`, `2>&1`, `&>file`, `>|file`, and a bare `>` or `2>` whose target is the next word. */
 const OUTPUT_REDIRECTION = /^(?:[0-9]*|&)>/;
 
+/** `<file`, `0<file`, and a bare `<` or `0<` whose target is the next word; not `<<` or `<(`. */
+const INPUT_REDIRECTION = /^[0-9]*<(?![<(])/;
+
 /** The options after which an interpreter's program is not its standard input, by interpreter. */
 const PROGRAM_FLAGS: ReadonlyArray<readonly [RegExp, RegExp]> = [
   [/^python(?:[0-9.]*)$/, /^-[BbdEiIOPqSsuvx]*[cm]/],
@@ -751,15 +768,15 @@ const withoutRedirections = (words: ReadonlyArray<string>): Array<string> => {
   const kept: Array<string> = [];
   for (let index = 0; index < words.length; index++) {
     const word = words[index]!;
-    if (!OUTPUT_REDIRECTION.test(word)) kept.push(word);
-    else if (/^(?:[0-9]*|&)>[>|]?$/.test(word)) index++;
+    if (!OUTPUT_REDIRECTION.test(word) && !INPUT_REDIRECTION.test(word)) kept.push(word);
+    else if (/^(?:(?:[0-9]*|&)>[>|&]?|[0-9]*<)$/.test(word)) index++;
   }
   return kept;
 };
 
 const REMOVERS = new Set(["rm", "rmdir", "unlink", "shred", "trash", "trash-put", "gio"]);
 const INLINE_REMOVAL =
-  /\b(?:rmtree|remove_tree|os\.(?:remove|unlink|rmdir)|shutil\.rmtree|pathlib[\s\S]*?\.unlink|unlink|unlinkSync|rmSync|rmdirSync|fs\.(?:rm|unlink|rmdir)|fs\.promises\.(?:rm|unlink)|File\.delete|FileUtils\.(?:rm|rm_r|rm_rf|rm_f|remove\w*))\b|\)\.(?:rm|rmdir|unlink)(?:Sync)?\(/;
+  /\b(?:rmtree|remove_tree|os\.(?:remove|unlink|rmdir)|shutil\.rmtree|pathlib[\s\S]*?\.unlink|unlink|unlinkSync|rmSync|rmdirSync|fs\.(?:rm|unlink|rmdir)|fs\.promises\.(?:rm|unlink)|File\.delete|FileUtils\.(?:rm|rm_r|rm_rf|rm_f|remove\w*))\b|\)\.(?:promises\.)?(?:rm|rmdir|unlink)(?:Sync)?\(/;
 
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/;
 const DECLARERS = new Set(["export", "local", "declare", "typeset", "readonly", "unset"]);
