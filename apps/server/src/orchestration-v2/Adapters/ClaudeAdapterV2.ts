@@ -19,6 +19,7 @@ import {
   isClaudeDetailCategory,
   type ClaudeContextUsage,
 } from "./claudeContextBreakdown.ts";
+import { cdBeforeGitDenialReason, findCdBeforeGit } from "./claudeCdGitGuard.ts";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
 import {
   dynamicToolTitle,
@@ -2757,6 +2758,30 @@ const subagentDeviceInstructions: HookCallback = () =>
     },
   });
 
+/*
+ * Claude Code's own ask for `cd X && git ...` cannot be bypassed and stalls an unattended session,
+ * so deny it first and tell the model the form that needs no ask. SDK hooks also run for the
+ * session's native subagents. See `#333`.
+ */
+const denyCdBeforeGit: HookCallback = (hookInput) => {
+  const command =
+    hookInput.hook_event_name === "PreToolUse" && hookInput.tool_name === "Bash"
+      ? (hookInput.tool_input as { readonly command?: unknown } | null)?.command
+      : undefined;
+  const found = typeof command === "string" ? findCdBeforeGit(command) : null;
+  return Promise.resolve(
+    found === null
+      ? {}
+      : {
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse" as const,
+            permissionDecision: "deny" as const,
+            permissionDecisionReason: cdBeforeGitDenialReason(found.dir),
+          },
+        },
+  );
+};
+
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
@@ -2955,16 +2980,11 @@ export function makeClaudeQueryOptions(input: {
         ...(input.frameworkInstructions ? [input.frameworkInstructions] : []),
       ].join("\n\n"),
     },
-    ...(deviceInstructions || input.onStop !== undefined
-      ? {
-          hooks: {
-            ...(deviceInstructions
-              ? { SubagentStart: [{ hooks: [subagentDeviceInstructions] }] }
-              : {}),
-            ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
-          },
-        }
-      : {}),
+    hooks: {
+      PreToolUse: [{ matcher: "Bash", hooks: [denyCdBeforeGit] }],
+      ...(deviceInstructions ? { SubagentStart: [{ hooks: [subagentDeviceInstructions] }] } : {}),
+      ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
+    },
     ...(pluginDirectories.length === 0
       ? {}
       : { plugins: pluginDirectories.map((path) => ({ type: "local" as const, path })) }),
