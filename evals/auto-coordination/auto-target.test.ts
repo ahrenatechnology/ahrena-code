@@ -2,8 +2,15 @@ import { NodeId } from "@t3tools/contracts";
 import { t3CodeOrchestrationSections } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { describe, expect, it } from "vite-plus/test";
 import { autoInstructions } from "../../apps/server/src/ahrena/autoInstructions.ts";
-import { acceptedDelegationContext } from "../../apps/server/src/ahrena/autoCoordination.ts";
-import { frameworkPersonFacingText } from "../../apps/server/src/ahrena/frameworkRuntime.ts";
+import {
+  acceptedDelegationContext,
+  autoDecisionNote,
+} from "../../apps/server/src/ahrena/autoCoordination.ts";
+import {
+  frameworkPersonFacingText,
+  frameworkTurnText,
+  PER_PROCESS_INSTRUCTION_DRIVER,
+} from "../../apps/server/src/ahrena/frameworkRuntime.ts";
 import { AUTO_CASES, autoSystemPrompt, autoTurnPrompt, type AutoCase } from "./auto-target.ts";
 
 const baseCase: AutoCase = {
@@ -77,16 +84,33 @@ describe("autoTurnPrompt", () => {
 });
 
 describe("autoTurnPrompt runtime context", () => {
-  it("renders the runtime's accepted-delegation context after the turn when the case carries one", () => {
-    const rendered = autoTurnPrompt({ ...baseCase, runtimeContext: "Delegation accepted." });
-    expect(rendered).toContain("Runtime decision for this request:");
-    expect(rendered.indexOf("Delegation accepted.")).toBeGreaterThan(
-      rendered.indexOf('a message from the user: "Hello."'),
+  const withContext = { ...baseCase, runtimeContext: "Delegation accepted." };
+
+  it("renders the production decision note in the turn's instruction position, before the session state", () => {
+    const rendered = autoTurnPrompt(withContext);
+    const production = frameworkTurnText(
+      PER_PROCESS_INSTRUCTION_DRIVER,
+      undefined,
+      "Hello.",
+      autoDecisionNote("Delegation accepted."),
     );
+    expect(rendered).toContain(production);
+    expect(rendered.indexOf(production)).toBeLessThan(rendered.indexOf("\n\nSession state\n"));
+    expect(rendered.indexOf(production)).toBeGreaterThan(rendered.indexOf("Everything after"));
   });
 
-  it("renders no runtime decision when the case carries no context", () => {
-    expect(autoTurnPrompt(baseCase)).not.toContain("Runtime decision");
+  it("keeps the runtime context out of the data section", () => {
+    const rendered = autoTurnPrompt(withContext);
+    expect(rendered.slice(rendered.indexOf("\n\nSession state\n"))).not.toContain(
+      "Delegation accepted.",
+    );
+    expect(rendered).not.toContain("Runtime decision for this request");
+  });
+
+  it("renders no decision note when the case carries no context", () => {
+    const rendered = autoTurnPrompt(baseCase);
+    expect(rendered).not.toContain("The runtime has already resolved routing");
+    expect(rendered).not.toContain("User request:");
   });
 });
 
