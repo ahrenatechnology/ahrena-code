@@ -1,4 +1,5 @@
 import { ChatGroupSyncState } from "./chatGroups.ts";
+import { WsContextWindowDetailRpc } from "./contextWindowBreakdown.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -3001,4 +3002,5 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
+  WsContextWindowDetailRpc,
 ).middleware(RpcScopeAuthorization);

@@ -381,6 +381,60 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
+  // a native Claude subagent's approval is recorded on the delegated child that runs
+  // it, and that child can wait for hours; the root must keep publishing as needing approval.
+  it.effect(
+    "#333/AC-2 publishes the root as needing approval while a delegated child waits on its native subagent's approval",
+    () =>
+      Effect.gen(function* () {
+        const nativeSubagentId = ThreadId.make("relay-child-native-subagent");
+        const waitingSince = DateTime.makeUnsafe("2026-09-04T03:07:00.000Z");
+        const nativeSubagent = waitingChild({
+          id: nativeSubagentId,
+          title: "Native subagent",
+          creationSource: "provider",
+          lineage: {
+            rootThreadId: THREAD_ID,
+            parentThreadId: CHILD_THREAD_ID,
+            relationshipToParent: "subagent",
+          },
+          pendingRuntimeRequest: null,
+        });
+        const shells = yield* Ref.make(
+          new Map<ThreadId, OrchestrationV2ThreadShell>([
+            [THREAD_ID, shell({ status: "running", runtimeMode: "auto" })],
+            [CHILD_THREAD_ID, waitingChild({ pendingRuntimeRequest: null })],
+            [nativeSubagentId, nativeSubagent],
+          ]),
+        );
+        const setShell = (next: OrchestrationV2ThreadShell) =>
+          Ref.update(shells, (current) => new Map(current).set(next.id, next));
+        const { relay, publications } = yield* makeTestRelay({
+          readShell: (threadId) =>
+            Ref.get(shells).pipe(Effect.map((current) => current.get(threadId) ?? null)),
+        });
+        yield* relay.publishThread(THREAD_ID);
+        yield* setShell(shell({ status: "completed", runtimeMode: "auto" }));
+        yield* setShell(waitingChild({ updatedAt: waitingSince }));
+        yield* relay.publishThread(CHILD_THREAD_ID);
+        const waiting = publications.at(-1);
+        assert.isTrue(waiting?.url.includes(`/threads/${THREAD_ID}/`) ?? false);
+        assert.equal(waiting?.state?.phase, "waiting_for_approval");
+        const published = publications.length;
+
+        // The helper's own thread never publishes a wait: its approval lives on the child.
+        yield* relay.publishThread(nativeSubagentId);
+        assert.equal(publications.length, published);
+
+        // Hours later the root still reads as waiting, then clears when the child resolves it.
+        yield* setShell(waitingChild({ updatedAt: waitingSince, pendingRuntimeRequest: null }));
+        yield* relay.publishThread(CHILD_THREAD_ID);
+        yield* TestClock.adjust("5 seconds");
+        yield* relay.drain;
+        assert.equal(publications.at(-1)?.state?.phase, "completed");
+      }),
+  );
+
   it.effect("alerts once while a finished subagent waits on the user to act", () =>
     Effect.gen(function* () {
       const login = { taskId: "login", kind: "command" as const, awaited: true as const };
@@ -451,6 +505,51 @@ describe("AgentAwarenessRelay", () => {
       yield* relay.publishThread(CHILD_THREAD_ID);
       assert.equal(publications.length, 4);
       assert.equal(publications[3]?.state?.phase, "running");
+    }),
+  );
+
+  it.effect("alerts once while a finished subagent waits on a plan decision", () =>
+    Effect.gen(function* () {
+      const planning = (overrides: Partial<OrchestrationV2ThreadShell> = {}) =>
+        waitingChild({
+          activityRunStatus: null,
+          pendingRuntimeRequest: null,
+          interactionMode: "plan",
+          hasActionableProposedPlan: true,
+          latestRunId: RunId.make("plan-run"),
+          ...overrides,
+        });
+      const shells = yield* Ref.make(
+        new Map<ThreadId, OrchestrationV2ThreadShell>([
+          [
+            THREAD_ID,
+            shell({
+              status: "completed",
+              pendingBackgroundTasks: [
+                { taskId: "child", kind: "subagent", childThreadId: CHILD_THREAD_ID },
+              ],
+            }),
+          ],
+          [CHILD_THREAD_ID, planning({ hasActionableProposedPlan: false })],
+        ]),
+      );
+      const setChild = (child: OrchestrationV2ThreadShell) =>
+        Ref.update(shells, (current) => new Map(current).set(CHILD_THREAD_ID, child));
+      const { relay, publications } = yield* makeTestRelay({
+        readShell: (threadId) =>
+          Ref.get(shells).pipe(Effect.map((current) => current.get(threadId) ?? null)),
+      });
+      yield* relay.publishThread(THREAD_ID);
+      yield* setChild(planning());
+      yield* relay.publishThread(CHILD_THREAD_ID);
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase),
+        ["running", "waiting_for_input"],
+      );
+
+      yield* setChild(planning({ updatedAt: DateTime.makeUnsafe("2026-09-04T12:01:00.000Z") }));
+      yield* relay.publishThread(CHILD_THREAD_ID);
+      assert.equal(publications.length, 2);
     }),
   );
 

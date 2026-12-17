@@ -4089,7 +4089,9 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         assert.equal(contextReport.providerTurn.providerThreadId, harness.providerThread.id);
         assert.equal(contextReport.providerTurn.tokenUsage?.usedTokens, 15);
         assert.equal(contextReport.providerTurn.tokenUsage?.maxTokens, 200_000);
+        assert.isUndefined(contextReport.providerTurn.tokenUsage?.contextBreakdown);
       }
+      assert.isUndefined(harness.runtime.readContextWindowDetail);
       const completed = harness.events.find(
         (event) =>
           event.type === "provider_turn.updated" && event.providerTurn.status === "completed",

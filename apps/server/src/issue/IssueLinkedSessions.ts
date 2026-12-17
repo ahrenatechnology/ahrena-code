@@ -1,11 +1,15 @@
-import type {
+import {
   IssueOperationError,
-  OrchestrationV2RunStatus,
   ProjectId,
-  ThreadIssueKey,
+  type OrchestrationV2RunStatus,
+  type ThreadIssueKey,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { readLinkedIssueThreads } from "./linkedThreads.ts";
 
 /** One thread linked to an issue, with the status of its latest run, as the read model holds it. */
 export interface LinkedSessionRecord {
@@ -26,3 +30,34 @@ export class IssueLinkedSessions extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<LinkedSessionRecord>, IssueOperationError>;
   }
 >()("ahrena-code/issue/IssueLinkedSessions") {}
+
+export const layerSql = Layer.effect(
+  IssueLinkedSessions,
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const list: IssueLinkedSessions["Service"]["list"] = Effect.fn("IssueLinkedSessions.list")(
+      function* (key) {
+        const threads = yield* readLinkedIssueThreads(key);
+        return threads.map(
+          ({ id, projectId, archivedAt, latestRunStatus, updatedAt }): LinkedSessionRecord => ({
+            threadId: id,
+            projectId: ProjectId.make(projectId),
+            archivedAt,
+            latestRunStatus,
+            updatedAt,
+          }),
+        );
+      },
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(
+        (cause) =>
+          new IssueOperationError({
+            operation: "linkedSessions",
+            detail: "Could not load linked sessions.",
+            cause,
+          }),
+      ),
+    );
+    return IssueLinkedSessions.of({ list });
+  }),
+);

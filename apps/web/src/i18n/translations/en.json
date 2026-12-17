@@ -10462,6 +10462,7 @@
   "e284d76bb8a2f715": [["used"], " of ", ["max"], " tokens"],
   "861d821b6f30ad27": [["used"], " tokens used"],
   "9c85e22efa3b196e": "Loading items",
+  "859c0f505b318854": "The session is closed. Send a message to refresh the items.",
   "053103262f2ddcd7": "Could not load the items.",
   "54aa046892677e0e": "Try again",
   "fbb8a786af34cb56": [

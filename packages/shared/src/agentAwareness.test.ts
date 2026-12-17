@@ -6,7 +6,7 @@ import type {
   Project,
   ThreadId,
 } from "@t3tools/contracts";
-import { ProviderInstanceId, RuntimeRequestId } from "@t3tools/contracts";
+import { ProviderInstanceId, RunId, RuntimeRequestId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { projectThreadAwarenessV2, subagentUserWait } from "./agentAwareness.ts";
@@ -24,6 +24,9 @@ describe("projectThreadAwarenessV2", () => {
       Pick<
         OrchestrationV2ThreadShell,
         | "activityRunStatus"
+        | "hasActionableProposedPlan"
+        | "interactionMode"
+        | "latestRunId"
         | "latestRunBackgroundWake"
         | "latestRunStopRequested"
         | "status"
@@ -43,6 +46,9 @@ describe("projectThreadAwarenessV2", () => {
     title: "Integrate orchestration",
     modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
     status: "running" as const,
+    hasActionableProposedPlan: false,
+    interactionMode: "default" as const,
+    latestRunId: null,
     pendingRuntimeRequest: null,
     settledOverride: null,
     updatedAt,
@@ -126,6 +132,56 @@ describe("projectThreadAwarenessV2", () => {
         },
       }),
     ).toBeNull();
+  });
+
+  it.each([
+    ["a plain question", {}, "running", { id: "child-question", waitsForInput: true }],
+    ["a question once its run has ended", {}, null, null],
+  ] as const)("reports a subagent's %s as waiting on the user", (_, flags, run, wait) => {
+    expect(
+      subagentUserWait({
+        creationSource: "mcp",
+        ...v2Thread({
+          activityRunStatus: run,
+          lineage: {
+            rootThreadId: "parent" as ThreadId,
+            parentThreadId: "parent" as ThreadId,
+            relationshipToParent: "subagent",
+          },
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("child-question"),
+            kind: "user_input",
+            createdAt: updatedAt,
+            ...flags,
+          },
+        }),
+      }),
+    ).toEqual(wait);
+  });
+
+  it.each([
+    ["a settled plan proposal", {}, { id: "plan:plan-run", waitsForInput: true }],
+    ["a plan whose run is live", { activityRunStatus: "running" }, null],
+    ["a plan already acted on", { hasActionableProposedPlan: false }, null],
+    ["a proposal outside plan mode", { interactionMode: "default" }, null],
+  ] as const)("reports a subagent with %s as waiting on the user or not", (_, overrides, wait) => {
+    expect(
+      subagentUserWait({
+        creationSource: "mcp",
+        ...v2Thread({
+          lineage: {
+            rootThreadId: "parent" as ThreadId,
+            parentThreadId: "parent" as ThreadId,
+            relationshipToParent: "subagent",
+          },
+          activityRunStatus: null,
+          interactionMode: "plan",
+          hasActionableProposedPlan: true,
+          latestRunId: RunId.make("plan-run"),
+          ...overrides,
+        }),
+      }),
+    ).toEqual(wait);
   });
 
   it("still reports outcomes for threads stored with a null delegatedFrom", () => {

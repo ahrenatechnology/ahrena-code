@@ -23,6 +23,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderSessionId,
+  ProviderThreadId,
   ThreadId,
   TurnItemId,
   ServerSettingsError,
@@ -64,6 +65,7 @@ import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ContextWindowDetailCache from "./ContextWindowDetailCache.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
@@ -723,6 +725,7 @@ function layerTest(input: {
   readonly beforeOpen?: (input: {
     readonly providerSessionId: ProviderSessionId;
     readonly initialProviderItemIdentityVersion?: 2;
+    readonly contextWindowDetails?: ProviderAdapter.ProviderAdapterV2ContextWindowDetailSink;
   }) => Effect.Effect<void>;
   readonly failReleaseEventWrites?: boolean;
   readonly flakyReleaseWrites?: FlakyReleaseWrites;
@@ -755,6 +758,7 @@ function layerTest(input: {
     readonly resume: Deferred.Deferred<void>;
   };
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
+  readonly contextWindowDetailCacheLayer?: typeof ContextWindowDetailCache.layer;
   readonly projectServiceLayer?: Layer.Layer<ProjectService.ProjectService>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
@@ -879,6 +883,9 @@ function layerTest(input: {
   return Layer.mergeAll(
     layerTestStores,
     layerConfiguredEventSink,
+    ...(input.contextWindowDetailCacheLayer === undefined
+      ? []
+      : [input.contextWindowDetailCacheLayer]),
     EffectOutbox.layer.pipe(Layer.provide(layerTestDatabase)),
     IdAllocator.layer,
     layerConfiguredMcpRegistry,
@@ -902,6 +909,9 @@ function layerTest(input: {
           input.installationGateLayer ?? ProviderInstallationGate.layer,
           ThreadCommandExecutor.layer,
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
+          ...(input.contextWindowDetailCacheLayer === undefined
+            ? []
+            : [input.contextWindowDetailCacheLayer]),
           ...(input.projectServiceLayer === undefined ? [] : [input.projectServiceLayer]),
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
         ),
@@ -1437,6 +1447,58 @@ it.effect("ProviderSessionManagerV2 opens a duplicate session only once", () =>
       ),
     );
   }),
+);
+
+it.effect(
+  "#329/AC-1: hands the adapter a sink whose details outlive the session that kept them",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const sinks: Array<ProviderAdapter.ProviderAdapterV2ContextWindowDetailSink | undefined> = [];
+      const detail = {
+        category: "memory_files" as const,
+        items: [{ label: "CLAUDE.md", tokens: 1200 }],
+      };
+      const providerThreadId = ProviderThreadId.make("provider-thread:kept-after-close");
+
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const cache = yield* ContextWindowDetailCache.ContextWindowDetailCache;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-provider-session-manager-kept-detail");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+
+        const sink = sinks[0];
+        assert.isDefined(sink);
+        yield* sink?.keep({ providerThreadId, details: [detail] }) ?? Effect.void;
+        yield* manager.release({ providerSessionId, reason: "idle_timeout" });
+
+        assert.deepEqual(
+          yield* cache.get({ providerThreadId, category: "memory_files" }),
+          Option.some(detail),
+        );
+      });
+
+      yield* effect.pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            beforeOpen: (input) => Effect.sync(() => void sinks.push(input.contextWindowDetails)),
+            contextWindowDetailCacheLayer: ContextWindowDetailCache.layer,
+          }),
+        ),
+      );
+    }),
 );
 
 it.effect("ProviderSessionManagerV2 cleans up an open interrupted mid-handshake", () =>

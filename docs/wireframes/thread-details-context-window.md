@@ -350,7 +350,7 @@ Expanded: the split the provider reports; no category list. Cached is part of in
 │ ▾ ████████░░░░░░░░░░ 118k / 272k [Compactar] │
 ├┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┤
 │   ◐ Entrada                    103,4k        │
-│     ● do qual em cache          62,9k        │
+│     ● da qual em cache          62,9k        │
 │   ● Saída                       15,0k        │
 │       da qual raciocínio         5,9k        │
 ├┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┤

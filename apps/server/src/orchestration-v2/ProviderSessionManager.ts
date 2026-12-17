@@ -100,6 +100,7 @@ import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ContextWindowDetailCache from "./ContextWindowDetailCache.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import {
   endOrphanedNativeSubagent,
@@ -735,6 +736,11 @@ export const layerWithOptions = (
       const isMcpCredentialReserved = (threadId: ThreadId, mcpCredentialId: string) =>
         (mcpCredentialReservations.get(mcpReservationKey(threadId, mcpCredentialId)) ?? 0) > 0;
       const mcpGateway = yield* Effect.serviceOption(McpGateway.McpGateway);
+      // Kept outside the session runtime, so what a turn read survives the idle release.
+      const contextWindowDetails = Option.map(
+        yield* Effect.serviceOption(ContextWindowDetailCache.ContextWindowDetailCache),
+        (cache): ProviderAdapter.ProviderAdapterV2ContextWindowDetailSink => ({ keep: cache.keep }),
+      );
       const mcpGatewayEnabled = Option.isNone(serverSettings)
         ? Effect.succeed(false)
         : serverSettings.value.getSettings.pipe(
@@ -4025,6 +4031,9 @@ export const layerWithOptions = (
                     modelSelection: input.modelSelection,
                     runtimePolicy: input.runtimePolicy,
                     promptSuggestions: promptSuggestionsEnabled,
+                    ...(Option.isNone(contextWindowDetails)
+                      ? {}
+                      : { contextWindowDetails: contextWindowDetails.value }),
                     ...(input.resumeFromSession === undefined
                       ? {}
                       : { resumeFromSession: input.resumeFromSession }),

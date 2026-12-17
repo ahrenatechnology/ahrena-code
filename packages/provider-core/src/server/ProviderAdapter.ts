@@ -1,4 +1,9 @@
-import type { OrchestrationV2HistoricalMessage } from "@t3tools/contracts";
+import type {
+  ContextItemCategoryId,
+  ContextWindowDetailError,
+  ContextWindowDetailResult,
+  OrchestrationV2HistoricalMessage,
+} from "@t3tools/contracts";
 import {
   type AgentFeedbackMode,
   ChatAttachment,
@@ -591,6 +596,14 @@ export const ProviderAdapterV2Error = Schema.Union([
 ]);
 export type ProviderAdapterV2Error = typeof ProviderAdapterV2Error.Type;
 
+/** Where an adapter leaves the context window details it read at a turn's end, outside the session. */
+export interface ProviderAdapterV2ContextWindowDetailSink {
+  readonly keep: (input: {
+    readonly providerThreadId: ProviderThreadId;
+    readonly details: ReadonlyArray<ContextWindowDetailResult>;
+  }) => Effect.Effect<void>;
+}
+
 export interface ProviderAdapterV2OpenSessionInput {
   readonly threadId: ThreadId;
   readonly providerSessionId: ProviderSessionId;
@@ -598,6 +611,8 @@ export interface ProviderAdapterV2OpenSessionInput {
   readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
   /** Labs flag, read live: emit `prompt_suggestion.updated` after completed turns, where the provider can. */
   readonly promptSuggestions?: Effect.Effect<boolean>;
+  /** Absent keeps nothing: the detail is then read only while the session is live. */
+  readonly contextWindowDetails?: ProviderAdapterV2ContextWindowDetailSink;
   readonly resumeFromSession?: OrchestrationV2ProviderSession;
   readonly initialNativeThreadId?: string;
   readonly initialProviderItemIdentityVersion?: 2;
@@ -942,6 +957,15 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly mcpApps?: ProviderAdapterV2McpApps;
   /** Absent when the agent has no way to sign an MCP server in. */
   readonly mcpSignIn?: ProviderAdapterV2McpSignIn;
+  /**
+   * The items behind one row of the context window, read from the live provider thread.
+   * It fails `unavailable` when no session is live or the provider cannot answer, and
+   * `unsupported` for a row the provider has no items for. Absent means unsupported.
+   */
+  readonly readContextWindowDetail?: (input: {
+    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly category: ContextItemCategoryId;
+  }) => Effect.Effect<ContextWindowDetailResult, ContextWindowDetailError>;
   readonly rollbackThread: (
     input: ProviderAdapterV2RollbackThreadInput,
   ) => Effect.Effect<ProviderAdapterV2ThreadSnapshot, ProviderAdapterV2Error>;

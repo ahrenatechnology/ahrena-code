@@ -1,4 +1,10 @@
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import {
+  ContextItemCategoryId,
+  type ContextBreakdownCategoryId,
+  type ContextBreakdownItem,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 
 export type ContextActivity =
   | "idle"
@@ -23,9 +29,69 @@ export interface ContextItem {
   readonly omittedTokens?: number;
 }
 
-export type ContextWindowUsage = ContextWindowSnapshot & {
+export function contextItemOf(item: ContextBreakdownItem): ContextItem {
+  return {
+    label: item.label,
+    tokens: item.tokens,
+    ...(item.children === undefined ? {} : { children: item.children.map(contextItemOf) }),
+    ...(item.omittedCount === undefined ? {} : { omittedCount: item.omittedCount }),
+    ...(item.omittedTokens === undefined ? {} : { omittedTokens: item.omittedTokens }),
+  };
+}
+
+export type ContextWindowUsage = Omit<ContextWindowSnapshot, "contextBreakdown"> & {
   readonly breakdown?: readonly ContextBreakdownEntry[];
 };
+
+const CATEGORY_NAMES: Readonly<Partial<Record<ContextBreakdownCategoryId, string>>> = {
+  system_prompt: "System prompt",
+  system_tools: "System tools",
+  mcp_tools: "MCP tools",
+  mcp_instructions: "MCP instructions",
+  custom_agents: "Custom agents",
+  memory_files: "Memory files",
+  skills: "Skills",
+  messages: "Messages",
+  system_tools_deferred: "System tools",
+  mcp_tools_deferred: "MCP tools",
+  context_files: "Context files",
+  tools: "Tools",
+  memory: "Memory",
+  responses: "Kiro responses",
+  prompts: "Your prompts",
+  session_files: "Session files",
+};
+
+export function contextWindowUsageOf(
+  snapshot: ContextWindowSnapshot | null,
+): ContextWindowUsage | null {
+  if (snapshot === null) return null;
+  const { contextBreakdown, ...usage } = snapshot;
+  if (contextBreakdown == null) return usage;
+  const breakdown = contextBreakdown.categories.flatMap((category) => {
+    const name = CATEGORY_NAMES[category.id];
+    if (name === undefined || (category.kind !== "used" && category.kind !== "deferred")) return [];
+    return [
+      {
+        name,
+        tokens: category.tokens,
+        ...(category.percent === undefined ? {} : { percentage: category.percent }),
+        ...(category.hasItems === true ? { hasItems: true } : {}),
+        ...(category.kind === "deferred" ? { deferred: true } : {}),
+      },
+    ];
+  });
+  return { ...usage, breakdown };
+}
+
+const isItemCategoryId = Schema.is(ContextItemCategoryId);
+
+export function contextItemCategoryId(name: string): ContextItemCategoryId | null {
+  const id = Object.entries(CATEGORY_NAMES).find(
+    ([candidate, label]) => label === name && !candidate.endsWith("_deferred"),
+  )?.[0];
+  return isItemCategoryId(id) ? id : null;
+}
 
 export type ContextTone = "error" | "warning" | null;
 
@@ -252,4 +318,19 @@ export function completedRunCount(
     if (item.runId !== null && item.runId !== activeRunId) runs.add(item.runId);
   }
   return runs.size;
+}
+
+const ContextItemsFailure = Schema.Literals(["session_closed", "unsupported", "failed"]);
+
+/** Why one category's items did not load: only `failed` can come right on a retry. */
+export type ContextItemsFailure = typeof ContextItemsFailure.Type;
+
+/** What a loader throws for a failed request, with the reason and nothing of the provider's text. */
+export class ContextItemsLoadError extends Schema.TaggedError<ContextItemsLoadError>()(
+  "ContextItemsLoadError",
+  { reason: ContextItemsFailure },
+) {
+  override get message(): string {
+    return "The context window detail request failed";
+  }
 }

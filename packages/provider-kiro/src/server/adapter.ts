@@ -50,6 +50,7 @@ import {
   kiroPermissionDisposition,
   makeKiroAcpRuntime,
 } from "./acpSupport.ts";
+import { kiroContextUsage } from "./contextBreakdown.ts";
 
 export const KIRO_PROVIDER = ProviderDriverKind.make("kiro");
 /** Ahrena's slug for "Kiro default", and Kiro's documented default model id. */
@@ -561,6 +562,10 @@ function makeKiroAcpAdapterFlavor(options: KiroAdapterV2Options): AcpAdapterV2Fl
     normalizeSessionUpdate: (notification) =>
       stripSteeringNote(normalizeKiroSessionUpdate(notification)),
     extractSubagentUpdate: extractKiroSubagentUpdate,
+    extractContextUsage: (notification) =>
+      notification.update.sessionUpdate === "session_info_update"
+        ? kiroContextUsage(notification.update._meta)
+        : undefined,
     // See applyKiroModelSelection: `model` arrives after session/new.
     modelOptionArrivesLate: true,
     applyModelSelection: applyKiroModelSelection(

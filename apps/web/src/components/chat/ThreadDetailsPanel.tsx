@@ -27,6 +27,8 @@ import { ThreadRepositorySections } from "./ThreadRepositorySections";
 import { ThreadServersPanel } from "./ThreadServersPanel";
 import { ThreadDetailsUsage, type ThreadDetailsUsageInput } from "./ThreadDetailsUsage";
 import { ThreadDetailsContext, type ThreadDetailsContextControls } from "./ThreadDetailsContext";
+import { contextWindowUsageOf } from "./ThreadDetailsContext.logic";
+import { useLoadContextItems } from "./useLoadContextItems";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
@@ -107,6 +109,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     props.activeProjectScripts && visible.scripts ? props.gitCwd : null,
   );
   const activeThreadRef = { environmentId: props.environmentId, threadId: props.threadId };
+  const loadContextItems = useLoadContextItems(props.environmentId, props.threadId);
   const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
   const serverConfig = useServerConfigs().get(props.environmentId);
   const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
@@ -314,7 +317,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           ) : null,
           context: visible.context ? (
             <ThreadDetailsContext
-              usage={props.usage.contextWindow ?? null}
+              usage={contextWindowUsageOf(props.usage.contextWindow ?? null)}
+              {...(props.isServerThread ? { loadItems: loadContextItems } : {})}
               {...props.contextControls}
             />
           ) : null,

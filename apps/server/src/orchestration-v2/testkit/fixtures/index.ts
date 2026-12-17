@@ -48,6 +48,7 @@ import { kiroMessageSteeringInput } from "./kiro_message_steering/input.ts";
 import { assertKiroMessageSteeringOutput } from "./kiro_message_steering/output.ts";
 import { assertKiroCompactionOutput } from "./kiro_compaction/output.ts";
 import { KIRO_EFFORT_LEVEL, KIRO_EFFORT_MODEL, kiroEffortInput } from "./kiro_effort/input.ts";
+import { assertKiroContextBreakdownOutput } from "./kiro_cloud_config/output.ts";
 import { assertKiroEffortOutput } from "./kiro_effort/output.ts";
 import { kiroModelSwitchInput } from "./kiro_model_switch/input.ts";
 import { assertKiroModelSwitchOutput } from "./kiro_model_switch/output.ts";
@@ -646,7 +647,7 @@ export const ORCHESTRATOR_REPLAY_FIXTURES: ReadonlyArray<OrchestratorReplayFixtu
         transcriptFile: new URL("./kiro_cloud_config/kiro_transcript.ndjson", import.meta.url),
         modelSelection: KIRO_MODEL_SELECTION,
         runtimePolicyOverride: WORKSPACE_NEVER_POLICY,
-        assertOutput: assertTurnInterruptOutput,
+        assertOutput: assertKiroContextBreakdownOutput,
       },
     ],
   },

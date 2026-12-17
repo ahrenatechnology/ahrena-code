@@ -28,7 +28,7 @@ export interface SubagentRequestAwareness {
   readonly requestId: string;
   /** The child's own update time, which moves whenever its request changes. */
   readonly updatedAt: DateTime.Utc;
-  /** A card only the user can answer, rather than an approval. */
+  /** A question or card waiting on the user, rather than an approval. */
   readonly waitsForInput?: boolean;
 }
 
@@ -41,15 +41,18 @@ export const turnItemCanChangeUserWait = (item: { readonly type: string }) =>
   item.type === "secret_request" || item.type === "link_request" || item.type === "user_message";
 
 /**
- * What a Ahrena subagent or side chat waits on the user for, keyed so each wait alerts once. The
- * coordinator answers child questions, but not user-only cards. A wait only the user can end
- * has no card and outlives the run, so it skips the live-run gate; it is all a side chat sends.
+ * What a Ahrena subagent or side chat waits on the user for, keyed so each wait alerts once: an
+ * approval, a question, a card or a plan decision. A wait only the user can end has no card and outlives the
+ * run, so it skips the live-run gate; it is all a side chat sends.
  */
 export function subagentUserWait(
   thread: Pick<
     OrchestrationV2ThreadShell,
     | "activityRunStatus"
     | "creationSource"
+    | "hasActionableProposedPlan"
+    | "interactionMode"
+    | "latestRunId"
     | "lineage"
     | "pendingBackgroundTasks"
     | "pendingRuntimeRequest"
@@ -63,11 +66,19 @@ export function subagentUserWait(
     subagent &&
     request !== null &&
     request.kind !== "auth_refresh" &&
-    (request.kind !== "user_input" || request.userOnly === true) &&
     // The activity run stays set when a follow-up is queued behind a blocked run.
     thread.activityRunStatus != null
   ) {
     return { id: request.id, waitsForInput: request.kind === "user_input" };
+  }
+  // A settled run that left a plan open waits on the person; a revision comes from a new run.
+  if (
+    subagent &&
+    thread.interactionMode === "plan" &&
+    thread.hasActionableProposedPlan &&
+    thread.activityRunStatus == null
+  ) {
+    return { id: `plan:${thread.latestRunId ?? ""}`, waitsForInput: true };
   }
   // The newest mark wins, ties by task id, so roster order never changes the wait. The mark time
   // is in the id so a re-mark alerts again; undated marks keep their older id.

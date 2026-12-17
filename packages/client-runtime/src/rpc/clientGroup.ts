@@ -62,7 +62,9 @@ const ShellStreamItem = withCompactShellStreamItemWire(
   ),
 );
 
-/** `WsRpcGroup` as the client decodes it: shell stream thread updates reuse unchanged decodes. */
+/**
+ * `WsRpcGroup` as the client decodes it: shell stream thread updates reuse unchanged decodes.
+ */
 export const WsRpcClientGroup = WsRpcGroup.omit(ORCHESTRATION_V2_WS_METHODS.subscribeShell)
   .add(
     WsOrchestrationV2SubscribeShellRpc.setSuccess(
