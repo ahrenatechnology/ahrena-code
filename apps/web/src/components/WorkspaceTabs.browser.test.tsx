@@ -39,7 +39,7 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 
 import { useWorkspaceTabsStore, workspaceTabId } from "~/workspaceTabsStore";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { useComposerDraftStore } from "~/composerDraftStore";
+import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 
 it("switches and closes tabs without deleting drafts or starting tasks, including Labs round trips", async () => {
   const first = threadWithHistory("workspace-first", 2);
@@ -261,4 +261,123 @@ it("#239/AC-4 middle-click and New chat open a new tab", async () => {
   await userEvent.click(page.getByRole("button", { name: "New workspace tab" }));
   await userEvent.click(page.getByRole("menuitem", { name: "New chat", exact: true }));
   await vi.waitFor(() => expect(stripTabTitles()).toHaveLength(3));
+});
+
+it("#339/AC-2 a vertical wheel scrolls an overflowing strip sideways and leaves zoom alone", async () => {
+  const first = threadWithHistory("wheel-first", 2);
+  using _environment = installFakeEnvironment([first], {
+    acceptCommands: true,
+    providers: [CODEX_PROVIDER],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    centralWorkspaceTabsEnabled: true,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  useWorkspaceTabsStore.setState({ tabs: [], closed: [], activeId: null });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${first.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByRole("tab", { name: /Thread wheel-first/ })).toBeVisible();
+  for (let index = 0; index < 30; index += 1) {
+    useWorkspaceTabsStore.getState().open({
+      id: `wheel-draft-${index}`,
+      target: { kind: "draft", draftId: DraftId.make(`wheel-draft-${index}`) },
+      title: `Wheel draft number ${index}`,
+    });
+  }
+  const strip = document.querySelector<HTMLElement>(
+    '[role="tablist"][aria-label="Workspace tabs"]',
+  );
+  if (!strip) throw new Error("workspace tab strip missing");
+  await vi.waitFor(() => expect(strip.scrollWidth).toBeGreaterThan(strip.clientWidth));
+  strip.scrollLeft = 0;
+  const wheel = (init: WheelEventInit) => {
+    const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, ...init });
+    strip.dispatchEvent(event);
+    return event;
+  };
+  const vertical = wheel({ deltaY: 120 });
+  expect(vertical.defaultPrevented).toBe(true);
+  expect(strip.scrollLeft).toBeGreaterThan(0);
+  const before = strip.scrollLeft;
+  expect(wheel({ deltaY: 120, ctrlKey: true }).defaultPrevented).toBe(false);
+  expect(wheel({ deltaY: 120, metaKey: true }).defaultPrevented).toBe(false);
+  expect(wheel({ deltaX: 120 }).defaultPrevented).toBe(false);
+  expect(strip.scrollLeft).toBe(before);
+});
+
+it.each([
+  { mode: "default 52px topbar", topbar: null },
+  { mode: "window-controls-overlay 40px topbar", topbar: "40px" },
+])("#339/AC-1 the scrollbar does not clip the tabs with the $mode", async ({ topbar }) => {
+  const first = threadWithHistory("clip-first", 2);
+  using _environment = installFakeEnvironment([first], {
+    acceptCommands: true,
+    providers: [CODEX_PROVIDER],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    centralWorkspaceTabsEnabled: true,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  useWorkspaceTabsStore.setState({ tabs: [], closed: [], activeId: null });
+  const root = document.documentElement;
+  if (topbar) {
+    root.classList.add("wco");
+    root.style.setProperty("--workspace-topbar-height", topbar);
+  }
+  try {
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${first.id}`] }),
+    );
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    await expect.element(page.getByRole("tab", { name: /Thread clip-first/ })).toBeVisible();
+    for (let index = 0; index < 30; index += 1) {
+      useWorkspaceTabsStore.getState().open({
+        id: `clip-draft-${index}`,
+        target: { kind: "draft", draftId: DraftId.make(`clip-draft-${index}`) },
+        title: `Clip draft number ${index}`,
+      });
+    }
+    const strip = document.querySelector<HTMLElement>(
+      '[role="tablist"][aria-label="Workspace tabs"]',
+    );
+    if (!strip) throw new Error("workspace tab strip missing");
+    await vi.waitFor(() => expect(strip.scrollWidth).toBeGreaterThan(strip.clientWidth));
+    const tab = strip.querySelector<HTMLElement>('[role="tab"]');
+    if (!tab) throw new Error("workspace tab missing");
+
+    // Geometry: the first tab's bottom edge sits inside the strip's visible height.
+    const stripRect = strip.getBoundingClientRect();
+    const tabRect = tab.getBoundingClientRect();
+    expect(tabRect.bottom - stripRect.top - strip.clientTop).toBeLessThanOrEqual(
+      strip.clientHeight + 0.01,
+    );
+
+    // The same guarantee through the custom properties, which holds even where
+    // headless Chromium hides the scrollbar (offsetHeight - clientHeight === 0):
+    // padding-top + tab + scrollbar fits the strip, which is 1px short of the
+    // topbar because of the row's bottom border.
+    const style = getComputedStyle(strip);
+    // A custom property is unresolved text, so a probe child resolves it to pixels.
+    const probe = document.createElement("div");
+    probe.style.height = "var(--tab-strip-scrollbar)";
+    probe.style.position = "absolute";
+    strip.append(probe);
+    const scrollbar = probe.getBoundingClientRect().height;
+    probe.remove();
+    expect(scrollbar).toBeGreaterThanOrEqual(4);
+    expect(scrollbar).toBeLessThanOrEqual(10);
+    const topbarHeight = Number.parseFloat(style.getPropertyValue("--workspace-topbar-height"));
+    expect(Number.parseFloat(style.paddingTop) + tabRect.height + scrollbar).toBeLessThanOrEqual(
+      topbarHeight - 1 + 0.01,
+    );
+  } finally {
+    root.classList.remove("wco");
+    root.style.removeProperty("--workspace-topbar-height");
+  }
 });
