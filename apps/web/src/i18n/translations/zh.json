@@ -9786,7 +9786,7 @@
   "e284d76bb8a2f715": [["used"], " / ", ["max"], " token"],
   "861d821b6f30ad27": ["已使用 ", ["used"], " 个 token"],
   "9c85e22efa3b196e": "正在加载条目",
-  "859c0f505b318854": "The session is closed. Send a message to refresh the items.",
+  "859c0f505b318854": "会话已关闭。发送一条消息即可刷新条目。",
   "053103262f2ddcd7": "无法加载条目。",
   "54aa046892677e0e": "重试",
   "fbb8a786af34cb56": [
