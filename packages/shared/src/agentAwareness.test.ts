@@ -128,6 +128,31 @@ describe("projectThreadAwarenessV2", () => {
     ).toBeNull();
   });
 
+  it.each([
+    ["a plain question", {}, "running", { id: "child-question", waitsForInput: true }],
+    ["a question once its run has ended", {}, null, null],
+  ] as const)("reports a subagent's %s as waiting on the user", (_, flags, run, wait) => {
+    expect(
+      subagentUserWait({
+        creationSource: "mcp",
+        ...v2Thread({
+          activityRunStatus: run,
+          lineage: {
+            rootThreadId: "parent" as ThreadId,
+            parentThreadId: "parent" as ThreadId,
+            relationshipToParent: "subagent",
+          },
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("child-question"),
+            kind: "user_input",
+            createdAt: updatedAt,
+            ...flags,
+          },
+        }),
+      }),
+    ).toEqual(wait);
+  });
+
   it("still reports outcomes for threads stored with a null delegatedFrom", () => {
     expect(
       projectThreadAwarenessV2({

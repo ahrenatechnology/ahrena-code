@@ -172,7 +172,7 @@ describe("v2 thread shell lists", () => {
     registry.dispose();
   });
 
-  it("keeps a live subagent question inside the parent without flagging its thread", () => {
+  it("flags the parent while a live subagent waits on a question until it is answered", () => {
     const { registry, threads, snapshotAtom } = makeHarness();
     const root = v2ThreadShell;
     const child = {
@@ -196,10 +196,8 @@ describe("v2 thread shell lists", () => {
     const dispose = registry.mount(inputs);
     registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [root, child] });
     expect(registry.get(inputs).map((thread) => thread.id)).toEqual([child.id]);
-    expect(
-      registry.get(threads.threadShellAtom({ environmentId, threadId: root.id }))
-        ?.pendingSubagentRequest,
-    ).toBeNull();
+    const parent = threads.threadShellAtom({ environmentId, threadId: root.id });
+    expect(registry.get(parent)?.pendingSubagentRequest).toBe("user_input");
     registry.set(snapshotAtom(environmentId), {
       ...v2ShellSnapshot,
       threads: [root, { ...child, status: "queued" as const }],
@@ -210,6 +208,7 @@ describe("v2 thread shell lists", () => {
       threads: [root, { ...child, status: "completed" as const, activityRunStatus: null }],
     });
     expect(registry.get(inputs)).toEqual([]);
+    expect(registry.get(parent)?.pendingSubagentRequest).toBeNull();
     const { activityRunStatus: _omitted, ...legacyChild } = child;
     registry.set(snapshotAtom(environmentId), {
       ...v2ShellSnapshot,
@@ -512,6 +511,75 @@ describe("v2 thread shell lists", () => {
     registry.dispose();
   });
 
+  it.each(["direct", "nested"] as const)(
+    "brings a parent into attention while a %s subagent waits on a plan decision",
+    (depth) => {
+      const { registry, threads, snapshotAtom } = makeHarness();
+      const child = {
+        ...v2ThreadShell,
+        id: ThreadId.make("planner"),
+        creationSource: "mcp" as const,
+        status: "running" as const,
+        activityRunStatus: "running" as const,
+        lineage: {
+          ...v2ThreadShell.lineage,
+          parentThreadId: v2ThreadShell.id,
+          relationshipToParent: "subagent" as const,
+        },
+      };
+      const grandchild = {
+        ...child,
+        id: ThreadId.make("planner-helper"),
+        lineage: { ...child.lineage, parentThreadId: child.id },
+      };
+      const root = {
+        ...v2ThreadShell,
+        latestRunId: RunId.make("root-run"),
+        status: "completed" as const,
+        pendingBackgroundTasks: [
+          { taskId: "planner", kind: "subagent" as const, childThreadId: child.id },
+        ],
+      };
+      const planning = (overrides: Partial<OrchestrationV2ThreadShell> = {}) => ({
+        interactionMode: "plan" as const,
+        hasActionableProposedPlan: true,
+        status: "completed" as const,
+        activityRunStatus: null,
+        ...overrides,
+      });
+      const familyWith = (overrides: Partial<OrchestrationV2ThreadShell>) =>
+        depth === "direct"
+          ? [root, { ...child, ...overrides }]
+          : [root, child, { ...grandchild, ...overrides }];
+      const parent = threads.threadShellAtom({ environmentId, threadId: root.id });
+      const dispose = registry.mount(parent);
+      const parentWith = (overrides: Partial<OrchestrationV2ThreadShell>) => {
+        registry.set(snapshotAtom(environmentId), {
+          ...v2ShellSnapshot,
+          threads: familyWith(overrides),
+        });
+        return registry.get(parent)!;
+      };
+
+      const waiting = parentWith(planning());
+      expect(waiting.pendingSubagentRequest).toBe("user_input");
+      expect(resolveThreadListStatus(waiting)).toBe("input");
+      expect(isThreadWorking(waiting)).toBe(false);
+
+      // The plan is still being written while its run is live.
+      expect(
+        parentWith(planning({ status: "running", activityRunStatus: "running" }))
+          .pendingSubagentRequest,
+      ).toBeNull();
+      // Accepted, revised or dismissed: the proposal is no longer actionable.
+      const decided = parentWith(planning({ hasActionableProposedPlan: false }));
+      expect(decided.pendingSubagentRequest).toBeNull();
+      expect(resolveThreadListStatus(decided)).not.toBe("input");
+      dispose();
+      registry.dispose();
+    },
+  );
+
   it("lists a task a linked environment runs for a listed thread under that thread", () => {
     const { registry, threads, snapshotAtom, catalogValueAtom } = makeHarness([
       environmentId,
@@ -576,10 +644,12 @@ describe("v2 thread shell lists", () => {
         { ...helper, pendingRuntimeRequest: { ...approval, kind: "user_input" as const } },
       ],
     });
-    expect(registry.get(threads.threadShellAtom(parentRef))?.pendingSubagentRequest).toBeNull();
+    expect(registry.get(threads.threadShellAtom(parentRef))?.pendingSubagentRequest).toBe(
+      "user_input",
+    );
     expect(registry.get(inputs).map((thread) => thread.id)).toEqual([helper.id]);
 
-    // A secret card needs the user, so it still reaches the parent here.
+    // A secret card reaches the parent the same way.
     registry.set(snapshotAtom(remoteEnvironmentId), {
       ...v2ShellSnapshot,
       threads: [
@@ -1003,6 +1073,88 @@ describe("runningSubagentCount", () => {
 
     disposeQuiet();
     disposeLive();
+    registry.dispose();
+  });
+});
+
+describe("a parent reflects its subagents", () => {
+  const settledParent = {
+    ...v2ThreadShell,
+    latestRunId: RunId.make("parent-run"),
+    status: "completed" as const,
+  };
+  const childOf = (
+    id: string,
+    creationSource: "mcp" | "provider",
+    overrides: Partial<OrchestrationV2ThreadShell> = {},
+    parentId: string = v2ThreadShell.id,
+  ): OrchestrationV2ThreadShell => ({
+    ...v2ThreadShell,
+    id: ThreadId.make(id),
+    creationSource,
+    latestRunId: RunId.make(`${id}-run`),
+    status: "running",
+    activityRunStatus: "running",
+    lineage: {
+      ...v2ThreadShell.lineage,
+      parentThreadId: ThreadId.make(parentId),
+      relationshipToParent: "subagent",
+    },
+    ...overrides,
+  });
+  const ended = { status: "completed", activityRunStatus: null } as const;
+
+  it.each([
+    {
+      name: "a delegated child runs",
+      threads: [settledParent, childOf("delegated", "mcp")],
+      expected: { working: true, status: "working" },
+    },
+    {
+      name: "a native child runs and the server counts it",
+      threads: [
+        { ...settledParent, runningSubagentCount: 1 },
+        childOf("native", "provider", ended),
+      ],
+      expected: { working: true, status: "working" },
+    },
+    {
+      name: "a child waits on its own helper",
+      threads: [
+        settledParent,
+        childOf("review", "mcp", { blockedOnThreadWait: true }),
+        childOf("review-helper", "mcp", {}, "review"),
+      ],
+      expected: { working: true, status: "working" },
+    },
+    {
+      name: "an idle child's native helper runs",
+      threads: [
+        settledParent,
+        childOf("delegated", "mcp", {
+          ...ended,
+          runningSubagentCount: 1,
+          pendingBackgroundTasks: [{ taskId: "helper", kind: "subagent" }],
+        }),
+        childOf("helper", "provider", ended, "delegated"),
+      ],
+      expected: { working: true, status: "working" },
+    },
+    {
+      name: "its own failure outranks a running child",
+      threads: [{ ...settledParent, status: "failed" as const }, childOf("delegated", "mcp")],
+      expected: { working: false, status: "failed" },
+    },
+  ])("$name", ({ threads: snapshotThreads, expected }) => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const parent = threads.threadShellAtom({ environmentId, threadId: v2ThreadShell.id });
+    const dispose = registry.mount(parent);
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: snapshotThreads });
+    const shell = registry.get(parent)!;
+    expect({ working: isThreadWorking(shell), status: resolveThreadListStatus(shell) }).toEqual(
+      expected,
+    );
+    dispose();
     registry.dispose();
   });
 });

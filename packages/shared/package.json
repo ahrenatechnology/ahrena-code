@@ -517,6 +517,10 @@
       "types": "./src/orchestrationV2Timeline.ts",
       "import": "./src/orchestrationV2Timeline.ts"
     },
+    "./orchestrationV2TokenUsage": {
+      "types": "./src/orchestrationV2TokenUsage.ts",
+      "import": "./src/orchestrationV2TokenUsage.ts"
+    },
     "./t3McpToolPresentation": {
       "types": "./src/t3McpToolPresentation.ts",
       "import": "./src/t3McpToolPresentation.ts"

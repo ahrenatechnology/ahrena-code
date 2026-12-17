@@ -19,6 +19,7 @@ import {
   restoreTurnItemBodies,
   type DedupedBodySource,
 } from "@t3tools/shared/orchestrationV2DedupedBodies";
+import { mergeProviderTurnTokenUsage } from "@t3tools/shared/orchestrationV2TokenUsage";
 import {
   createOrchestrationV2TurnItemVisibility,
   isOrchestrationV2TurnItemVisible,
@@ -480,22 +481,19 @@ export function applyOrchestrationV2ProjectionEvent(
             : base.thread,
         providerThreads: upsertEntity(base.providerThreads, event.payload),
       };
-    case "provider-turn.updated":
+    case "provider-turn.updated": {
+      const tokenUsage = mergeProviderTurnTokenUsage(
+        base.providerTurns.find((turn) => turn.id === event.payload.id)?.tokenUsage,
+        event.payload.tokenUsage,
+      );
       return {
         ...base,
         providerTurns: upsertEntity(base.providerTurns, {
           ...event.payload,
-          ...((event.payload.tokenUsage ??
-            base.providerTurns.find((turn) => turn.id === event.payload.id)?.tokenUsage) ===
-          undefined
-            ? {}
-            : {
-                tokenUsage:
-                  event.payload.tokenUsage ??
-                  base.providerTurns.find((turn) => turn.id === event.payload.id)?.tokenUsage,
-              }),
+          ...(tokenUsage === undefined ? {} : { tokenUsage }),
         }),
       };
+    }
     case "runtime-request.updated":
       return { ...base, runtimeRequests: upsertEntity(base.runtimeRequests, event.payload) };
     case "message.updated":

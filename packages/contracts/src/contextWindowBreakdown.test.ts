@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  ContextWindowDetailError,
   ContextWindowDetailInput,
   ContextWindowDetailResult,
   WsContextWindowDetailRpc,
@@ -125,6 +126,16 @@ describe("context window breakdown contract", () => {
     });
     expect(result.items[0]?.omittedCount).toBe(12);
     expect(result.items[1]).toEqual({ label: "CLAUDE.md", tokens: 2_400 });
+  });
+
+  it("#329/AC-2: tells a closed session apart from a failed read, so a client knows whether a retry can succeed", () => {
+    const decodeError = Schema.decodeUnknownExit(ContextWindowDetailError);
+    for (const reason of ["unavailable", "unsupported", "session_closed"]) {
+      expect(Exit.isSuccess(decodeError({ _tag: "ContextWindowDetailError", reason }))).toBe(true);
+    }
+    expect(Exit.isFailure(decodeError({ _tag: "ContextWindowDetailError", reason: "other" }))).toBe(
+      true,
+    );
   });
 
   it("declares the detail request as a method of its own, outside the shared group", () => {

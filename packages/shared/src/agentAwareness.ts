@@ -28,7 +28,7 @@ export interface SubagentRequestAwareness {
   readonly requestId: string;
   /** The child's own update time, which moves whenever its request changes. */
   readonly updatedAt: DateTime.Utc;
-  /** A card only the user can answer, rather than an approval. */
+  /** A question or card waiting on the user, rather than an approval. */
   readonly waitsForInput?: boolean;
 }
 
@@ -41,9 +41,9 @@ export const turnItemCanChangeUserWait = (item: { readonly type: string }) =>
   item.type === "secret_request" || item.type === "link_request" || item.type === "user_message";
 
 /**
- * What a Ahrena subagent or side chat waits on the user for, keyed so each wait alerts once. The
- * coordinator answers child questions, but not user-only cards. A wait only the user can end
- * has no card and outlives the run, so it skips the live-run gate; it is all a side chat sends.
+ * What a Ahrena subagent or side chat waits on the user for, keyed so each wait alerts once: an
+ * approval, a question or a card. A wait only the user can end has no card and outlives the
+ * run, so it skips the live-run gate; it is all a side chat sends.
  */
 export function subagentUserWait(
   thread: Pick<
@@ -63,7 +63,6 @@ export function subagentUserWait(
     subagent &&
     request !== null &&
     request.kind !== "auth_refresh" &&
-    (request.kind !== "user_input" || request.userOnly === true) &&
     // The activity run stays set when a follow-up is queued behind a blocked run.
     thread.activityRunStatus != null
   ) {

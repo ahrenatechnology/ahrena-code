@@ -10655,6 +10655,7 @@
   "e284d76bb8a2f715": [["used"], " de ", ["max"], " tokens"],
   "861d821b6f30ad27": [["used"], " tokens usados"],
   "9c85e22efa3b196e": "Carregando itens",
+  "859c0f505b318854": "A sessão foi encerrada. Envie uma mensagem para atualizar os itens.",
   "053103262f2ddcd7": "Não foi possível carregar os itens.",
   "54aa046892677e0e": "Tentar novamente",
   "fbb8a786af34cb56": [
@@ -10668,7 +10669,7 @@
     ]
   ],
   "84f46bbfb6d142e3": "Entrada",
-  "d2371355b19187e6": "do qual em cache",
+  "d2371355b19187e6": "da qual em cache",
   "0d0ebe731397aaf5": "Saída",
   "dfd56fb8effc18fe": "da qual raciocínio",
   "ba45bccafb9f3abc": "Adiados (não contam como usados)",

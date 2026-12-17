@@ -112,10 +112,15 @@ export const ContextWindowDetailResult = Schema.Struct({
 });
 export type ContextWindowDetailResult = typeof ContextWindowDetailResult.Type;
 
-/** Carries a reason and nothing from the provider: its error text stays on the server. */
+/**
+ * Carries a reason and nothing from the provider: its error text stays on the server.
+ * `unavailable` is a read that failed and may succeed again; `session_closed` is a thread whose
+ * session was released with nothing kept from its last turn, so only a new message refreshes it;
+ * `unsupported` is a row the provider has no items for.
+ */
 export class ContextWindowDetailError extends Schema.TaggedError<ContextWindowDetailError>()(
   "ContextWindowDetailError",
-  { reason: Schema.Literals(["unavailable", "unsupported"]) },
+  { reason: Schema.Literals(["unavailable", "session_closed", "unsupported"]) },
 ) {
   override get message(): string {
     return "Could not read the context window detail.";
@@ -126,7 +131,6 @@ export const CONTEXT_WINDOW_WS_METHODS = {
   detail: "threads.contextWindowDetail",
 } as const;
 
-/** Not in `WsRpcGroup` until a server handler exists; the client group adds it. */
 export const WsContextWindowDetailRpc = Rpc.make(CONTEXT_WINDOW_WS_METHODS.detail, {
   payload: ContextWindowDetailInput,
   success: ContextWindowDetailResult,

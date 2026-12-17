@@ -17,6 +17,11 @@ import {
   PullRequestReactionContent,
   PullRequestState,
 } from "./pullRequest.ts";
+import {
+  ThreadPullRequestKey,
+  ThreadPullRequestLink,
+  ThreadPullRequestSnapshot,
+} from "./threadPullRequest.ts";
 
 /**
  * Which tracker an issue lives in. Git hosts reuse their `SourceControlProviderKind` spelling
@@ -592,7 +597,35 @@ export function threadIssueKeysEqual(left: ThreadIssueKey, right: ThreadIssueKey
   return threadIssueKeyOf(left) === threadIssueKeyOf(right);
 }
 
-/** The threads an issue is linked to, most recently active first. */
+export const IssueLinkedSessionState = Schema.Literals([
+  "running",
+  "waiting",
+  "completed",
+  "failed",
+]);
+export type IssueLinkedSessionState = typeof IssueLinkedSessionState.Type;
+
+/**
+ * What an issue view lists of a session's pull request. The thread keeps the whole link (watch,
+ * stack, snapshot); this answer is refreshed while a linked thread runs, so it carries no more
+ * than the list needs.
+ */
+export const IssueLinkedSessionPullRequest = Schema.Struct({
+  ...ThreadPullRequestKey.fields,
+  url: ThreadPullRequestLink.fields.url,
+  snapshot: Schema.NullOr(
+    Schema.Struct({
+      state: ThreadPullRequestSnapshot.fields.state,
+      title: ThreadPullRequestSnapshot.fields.title,
+    }),
+  ),
+});
+export type IssueLinkedSessionPullRequest = typeof IssueLinkedSessionPullRequest.Type;
+
+/**
+ * The threads an issue is linked to, those with an active session first, then most recently
+ * active. `state` and `pullRequests` are absent when an older server answers.
+ */
 export const IssueLinkedThreadsResult = Schema.Struct({
   threads: Schema.Array(
     Schema.Struct({
@@ -601,6 +634,8 @@ export const IssueLinkedThreadsResult = Schema.Struct({
       title: Schema.String,
       archivedAt: Schema.NullOr(IsoDateTime),
       settled: Schema.Boolean,
+      state: Schema.optional(IssueLinkedSessionState),
+      pullRequests: Schema.optional(Schema.Array(IssueLinkedSessionPullRequest)),
     }),
   ),
 });

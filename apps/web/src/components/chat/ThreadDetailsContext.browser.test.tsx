@@ -145,8 +145,7 @@ function blockProps(input: BlockInput): ComponentProps<typeof ThreadDetailsConte
     loadItems: () => Promise.resolve([]),
     compacting: false,
     ...input,
-    // TODO(#249): ThreadDetailsContext takes these props once the components layer lands.
-  } as unknown as ComponentProps<typeof ThreadDetailsContext>;
+  };
 }
 
 async function mount(input: BlockInput) {
