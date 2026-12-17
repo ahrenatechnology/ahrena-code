@@ -96,7 +96,7 @@ ${remainingTopicsContext(remainingTopics)}`;
 
 export function autoRecoveryText(activeContext: string, originalRequest: string): string {
   return `${activeContext}The previous Auto turn did not record an accepted specialist handoff for the request below. Recover this request once, preserving its scope and permissions. Check existing delegated tasks first. If its specialist is still working, send the clarification to that child with ahrena_thread_send instead of creating a duplicate. If a completed specialist result answers the request, read it with task_status or ahrena_thread_read. Otherwise apply the routing criteria: ${AUTO_START_INLINE}
-A request that was already answered inline, a follow-up included, stays answered here: do not delegate it just to recover. Delegate with delegate_task and handoff only when a delegation trigger applies and no specialist remains active. Do not answer the specialist question yourself or claim acceptance before a successful tool result. Respect Stop, denied permissions and blockers; do not retry a refused action. This is the only automatic recovery attempt.
+A request that was already answered inline, a follow-up included, stays answered here: do not delegate it just to recover. Delegate with delegate_task and handoff only when a delegation trigger applies and no active specialist already owns this request; an unrelated request is routed by the criteria even while another specialist runs. Do not answer the specialist question yourself or claim acceptance before a successful tool result. Respect Stop, denied permissions and blockers; do not retry a refused action. This is the only automatic recovery attempt.
 
 Original request:
 ${originalRequest}`;

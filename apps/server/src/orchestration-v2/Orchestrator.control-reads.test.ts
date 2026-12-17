@@ -3956,8 +3956,26 @@ it.effect.each([
           const { subagents } = yield* projections.getThreadRecords(threadId, ["subagents"]);
           assert.lengthOf(subagents, 1);
           assert.include(recovered[0]!.text, subagents[0]!.id);
-          assert.include(recovered[0]!.text, "Unrelated work remains unstarted");
-          assert.include(recovered[0]!.text, "and no specialist remains active");
+          assert.include(
+            recovered[0]!.text,
+            "Route unrelated work by the routing criteria; it does not wait for the active task.",
+            "#298/AC-4 the recovery prefix routes unrelated work by the criteria",
+          );
+          assert.notInclude(
+            recovered[0]!.text,
+            "Unrelated work remains unstarted",
+            "#298/AC-4 the recovery prefix does not hold unrelated work back",
+          );
+          assert.include(
+            recovered[0]!.text,
+            "no active specialist already owns this request; an unrelated request is routed by the criteria even while another specialist runs.",
+            "#298/AC-4 the recovery text states parallel routing",
+          );
+          assert.notInclude(
+            recovered[0]!.text,
+            "and no specialist remains active",
+            "#298/AC-4 the recovery text does not block on an active specialist",
+          );
         }
       }
     }).pipe(Effect.provide(layer));
