@@ -9530,6 +9530,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     harness: Effect.Success<ReturnType<typeof makeWakeHarnessWithOptions>>,
     frames: ReadonlyArray<SDKMessage>,
     ordinal = 1,
+    modelSelection?: ModelSelection,
   ) {
     yield* harness.runtime.startTurn(
       makeClaudeTestTurnInput({
@@ -9540,6 +9541,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         providerTurnOrdinal: ordinal,
         text: "Continue.",
         attachments: [],
+        ...(modelSelection === undefined ? {} : { modelSelection }),
       }),
     );
     for (const frame of frames) yield* Queue.offer(harness.sdkMessages, frame);
@@ -9677,6 +9679,226 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     }).pipe(Effect.provide(contextBreakdownLayer)),
   );
 
+  const usagesOfOrdinal = (
+    events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>,
+    ordinal: number,
+  ) =>
+    events.flatMap((event) =>
+      event.type === "provider_turn.updated" &&
+      event.providerTurn.ordinal === ordinal &&
+      event.providerTurn.tokenUsage !== undefined
+        ? [event.providerTurn.tokenUsage]
+        : [],
+    );
+
+  const startStreamingTurn = Effect.fnUntraced(function* (
+    harness: Effect.Success<ReturnType<typeof makeWakeHarnessWithOptions>>,
+    ordinal: number,
+    modelSelection?: ModelSelection,
+  ) {
+    const attemptId = RunAttemptId.make(`attempt-context-breakdown-${ordinal}`);
+    const input = makeClaudeTestTurnInput({
+      threadId: harness.threadId,
+      providerThread: harness.providerThread,
+      now: yield* DateTime.now,
+      attemptId,
+      providerTurnOrdinal: ordinal,
+      text: "Again.",
+      attachments: [],
+      ...(modelSelection === undefined ? {} : { modelSelection }),
+    });
+    yield* harness.runtime.startTurn(input);
+    yield* harness.offerAndWait(
+      usageStreamFrame({
+        type: "message_start",
+        message: { id: `msg_native_${ordinal}`, usage: { input_tokens: 30, output_tokens: 1 } },
+      }),
+    );
+    return { input, attemptId };
+  });
+
+  it.effect("#328/AC-1 keeps the last breakdown on every usage report of the next turn", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarnessWithOptions({
+        getContextUsage: () => Effect.succeed(CONTEXT_SUMMARY),
+      });
+      yield* contextBreakdownTurn(harness, turnUsageFrames("00000000-0000-4000-8000-000000000801"));
+      const [reported] = breakdownUsages(harness.events);
+      assert.equal(reported?.contextBreakdown?.coverage, "full");
+      yield* startStreamingTurn(harness, 2);
+      yield* harness.until(() => usagesOfOrdinal(harness.events, 2).length > 0);
+      for (const usage of usagesOfOrdinal(harness.events, 2)) {
+        assert.deepEqual(usage.contextBreakdown, reported?.contextBreakdown);
+      }
+    }).pipe(Effect.provide(contextBreakdownLayer)),
+  );
+
+  it.effect("#328/AC-1 drops the kept breakdown when the context window size changes", () =>
+    Effect.gen(function* () {
+      let summary: ClaudeContextUsage = CONTEXT_SUMMARY;
+      const harness = yield* makeWakeHarnessWithOptions({
+        getContextUsage: () => Effect.sync(() => summary),
+      });
+      const modelSelection = {
+        instanceId: ProviderInstanceId.make(ClaudeAdapterV2.CLAUDE_PROVIDER),
+        model: "gateway-model",
+      } satisfies ModelSelection;
+      yield* contextBreakdownTurn(
+        harness,
+        turnUsageFrames("00000000-0000-4000-8000-000000000809"),
+        1,
+        modelSelection,
+      );
+      const [reported] = breakdownUsages(harness.events);
+      assert.equal(reported?.contextBreakdown?.coverage, "full");
+      assert.isNull(reported?.maxTokens);
+      summary = { ...CONTEXT_SUMMARY, categories: [] };
+      yield* startStreamingTurn(harness, 2, modelSelection);
+      yield* Queue.offer(
+        harness.sdkMessages,
+        makeResultFrame({
+          uuid: "00000000-0000-4000-8000-000000000810",
+          result: "Done.",
+          modelUsage: {
+            "gateway-model": {
+              inputTokens: 30,
+              outputTokens: 1,
+              cacheReadInputTokens: 0,
+              cacheCreationInputTokens: 0,
+              webSearchRequests: 0,
+              costUSD: 0,
+              contextWindow: 1_048_576,
+              maxOutputTokens: 32_000,
+            },
+          },
+        }),
+      );
+      yield* Queue.take(harness.terminalReceipts);
+      yield* startStreamingTurn(harness, 3, modelSelection);
+      yield* harness.until(() => usagesOfOrdinal(harness.events, 3).length > 0);
+      for (const usage of usagesOfOrdinal(harness.events, 3)) {
+        assert.equal(usage.maxTokens, 1_048_576);
+        assert.isUndefined(usage.contextBreakdown);
+      }
+    }).pipe(Effect.provide(contextBreakdownLayer)),
+  );
+
+  it.effect("#328/AC-1 replaces the kept breakdown when a newer one is read", () =>
+    Effect.gen(function* () {
+      let summary: ClaudeContextUsage = CONTEXT_SUMMARY;
+      const harness = yield* makeWakeHarnessWithOptions({
+        getContextUsage: () => Effect.sync(() => summary),
+      });
+      yield* contextBreakdownTurn(harness, turnUsageFrames("00000000-0000-4000-8000-000000000802"));
+      const [first] = breakdownUsages(harness.events);
+      summary = {
+        ...CONTEXT_SUMMARY,
+        categories: [
+          { name: "Messages", color: "x", id: "messages", kind: "used", tokens: 40_000 },
+          { name: "Free space", color: "x", id: "free_space", kind: "free", tokens: 130_000 },
+        ],
+      };
+      yield* startStreamingTurn(harness, 2);
+      yield* Queue.offer(
+        harness.sdkMessages,
+        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000803", result: "Done." }),
+      );
+      yield* Queue.take(harness.terminalReceipts);
+      const turnEnd = breakdownUsages(harness.events).filter((usage) => usage !== first);
+      const newest = turnEnd.at(-1);
+      assert.notDeepEqual(newest?.contextBreakdown, first?.contextBreakdown);
+      yield* startStreamingTurn(harness, 3);
+      yield* harness.until(() => usagesOfOrdinal(harness.events, 3).length > 0);
+      for (const usage of usagesOfOrdinal(harness.events, 3)) {
+        assert.deepEqual(usage.contextBreakdown, newest?.contextBreakdown);
+      }
+    }).pipe(Effect.provide(contextBreakdownLayer)),
+  );
+
+  it.effect("#328/AC-2 keeps the last breakdown on a turn that ends interrupted", () =>
+    Effect.gen(function* () {
+      const stopRequested = yield* Deferred.make<void>();
+      const harness = yield* makeWakeHarnessWithOptions({
+        interrupt: Deferred.succeed(stopRequested, undefined),
+        getContextUsage: () => Effect.succeed(CONTEXT_SUMMARY),
+      });
+      yield* contextBreakdownTurn(harness, turnUsageFrames("00000000-0000-4000-8000-000000000804"));
+      const [reported] = breakdownUsages(harness.events);
+      const { attemptId } = yield* startStreamingTurn(harness, 2);
+      yield* harness.until(() => usagesOfOrdinal(harness.events, 2).length > 0);
+      yield* Effect.forkScoped(
+        harness.runtime.interruptTurn({
+          providerThread: harness.providerThread,
+          providerTurnId: (yield* IdAllocator.IdAllocatorV2).derive.providerTurn({
+            driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+            nativeTurnId: `turn:${attemptId}`,
+          }),
+        }),
+      );
+      yield* Deferred.await(stopRequested);
+      yield* harness.offerAndWait(
+        makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000805", result: "Stopped." }),
+      );
+      const terminal = yield* Queue.take(harness.terminalReceipts);
+      assert.equal(terminal.status, "interrupted");
+      const usages = usagesOfOrdinal(harness.events, 2);
+      assert.isAbove(usages.length, 0);
+      assert.deepEqual(usages.at(-1)?.contextBreakdown, reported?.contextBreakdown);
+    }).pipe(Effect.provide(contextBreakdownLayer)),
+  );
+
+  it.effect("#328/AC-2 keeps the last breakdown while a steer result is held", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarnessWithOptions({
+        getContextUsage: () => Effect.succeed(CONTEXT_SUMMARY),
+      });
+      yield* contextBreakdownTurn(harness, turnUsageFrames("00000000-0000-4000-8000-000000000806"));
+      const [reported] = breakdownUsages(harness.events);
+      const { input, attemptId } = yield* startStreamingTurn(harness, 2);
+      yield* harness.until(() => usagesOfOrdinal(harness.events, 2).length > 0);
+      yield* harness.runtime.steerTurn({
+        threadId: harness.threadId,
+        runId: input.runId,
+        providerThread: harness.providerThread,
+        providerTurnId: (yield* IdAllocator.IdAllocatorV2).derive.providerTurn({
+          driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+          nativeTurnId: `turn:${attemptId}`,
+        }),
+        message: {
+          createdBy: "user",
+          creationSource: "web",
+          messageId: MessageId.make("message-steer-breakdown"),
+          text: "Steer it.",
+          attachments: [],
+        },
+      });
+      const terminalsBefore = harness.terminalEvents().length;
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          ...makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000807", result: "Built." }),
+          user_message_uuid: harness.promptUuid(0),
+        }),
+      );
+      assert.equal(harness.terminalEvents().length, terminalsBefore);
+      const usages = usagesOfOrdinal(harness.events, 2);
+      assert.isAbove(usages.length, 0);
+      assert.deepEqual(usages.at(-1)?.contextBreakdown, reported?.contextBreakdown);
+    }).pipe(Effect.provide(contextBreakdownLayer)),
+  );
+
+  it.effect("#328/AC-3 invents no breakdown for a thread that never reported one", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarnessWithOptions({});
+      yield* contextBreakdownTurn(harness, turnUsageFrames("00000000-0000-4000-8000-000000000808"));
+      yield* startStreamingTurn(harness, 2);
+      yield* harness.until(() => usagesOfOrdinal(harness.events, 2).length > 0);
+      assert.lengthOf(breakdownUsages(harness.events), 0);
+      for (const usage of usagesOfOrdinal(harness.events, 2)) {
+        assert.isUndefined(usage.contextBreakdown);
+      }
+    }).pipe(Effect.provide(contextBreakdownLayer)),
+  );
+
   it.effect("#291/AC-1 keeps Claude's compaction point only while Claude reports it", () =>
     Effect.gen(function* () {
       let summary: ClaudeContextUsage = CONTEXT_SUMMARY;
@@ -9724,7 +9946,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       yield* harness.until(() => usagesOf(2).length > 0);
       for (const usage of usagesOf(2)) {
         assert.equal(usage.autoCompactThreshold, 167_000);
-        assert.isUndefined(usage.contextBreakdown);
+        assert.equal(usage.contextBreakdown?.coverage, "full");
       }
       // Claude then reports auto-compact off: the turn-end usage drops the point it kept.
       summary = { ...CONTEXT_SUMMARY, isAutoCompactEnabled: false };
@@ -9733,9 +9955,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000702", result: "Done." }),
       );
       yield* Queue.take(harness.terminalReceipts);
-      const turnEnd = usagesOf(2).filter((usage) => usage.contextBreakdown !== undefined);
-      assert.lengthOf(turnEnd, 1);
-      assert.isUndefined(turnEnd[0]?.autoCompactThreshold);
+      assert.isUndefined(usagesOf(2).at(-1)?.autoCompactThreshold);
       // and the next turn streams without it.
       yield* startFollowUpTurn(3, "00000000-0000-4000-8000-000000000703");
       yield* harness.until(() => usagesOf(3).length > 0);
