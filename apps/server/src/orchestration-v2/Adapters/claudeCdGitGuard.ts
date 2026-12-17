@@ -91,8 +91,13 @@ function scanComment(state: ScanState, command: string, index: number): number {
   return end - 1;
 }
 
-/** The index of the bracket that closes the one at `from`, or the last index when it never closes. */
-function findClosingBracket(command: string, from: number, open: string, close: string): number {
+/** The index of the bracket that closes the one at `from`, or null when it never closes. */
+function findClosingBracket(
+  command: string,
+  from: number,
+  open: string,
+  close: string,
+): number | null {
   let depth = 0;
   for (let index = from; index < command.length; index += 1) {
     const char = command.charAt(index);
@@ -100,18 +105,45 @@ function findClosingBracket(command: string, from: number, open: string, close: 
     else if (char === close) depth -= 1;
     if (depth === 0) return index;
   }
-  return command.length - 1;
+  return null;
+}
+
+/** Words after which a command still starts, so a `((` there opens arithmetic, not a subshell. */
+const COMMAND_PREFIXES = new Set([
+  "do",
+  "then",
+  "else",
+  "elif",
+  "if",
+  "while",
+  "until",
+  "!",
+  "{",
+  "time",
+]);
+
+function startsCommand(state: ScanState): boolean {
+  return state.word === null && state.words.every((word) => COMMAND_PREFIXES.has(word));
+}
+
+/** The last index of a `(( ))` command at `index`: its inner `(` closes right before its outer one. */
+function commandArithmeticEnd(command: string, index: number): number | null {
+  if (!command.startsWith("((", index)) return null;
+  const outer = findClosingBracket(command, index, "(", ")");
+  const inner = findClosingBracket(command, index + 1, "(", ")");
+  return outer !== null && inner === outer - 1 ? outer : null;
 }
 
 /** The last index of an arithmetic expansion or `(( ))` command starting at `index`, or null. */
 function arithmeticEnd(state: ScanState, command: string, index: number): number | null {
-  if (command.startsWith("$((", index)) return findClosingBracket(command, index + 1, "(", ")");
-  if (command.startsWith("$[", index)) return findClosingBracket(command, index + 1, "[", "]");
-  const startsCommand = state.word === null && state.words.length === 0;
-  if (startsCommand && command.startsWith("((", index)) {
-    return findClosingBracket(command, index, "(", ")");
+  const last = command.length - 1;
+  if (command.startsWith("$((", index)) {
+    return findClosingBracket(command, index + 1, "(", ")") ?? last;
   }
-  return null;
+  if (command.startsWith("$[", index)) {
+    return findClosingBracket(command, index + 1, "[", "]") ?? last;
+  }
+  return startsCommand(state) ? commandArithmeticEnd(command, index) : null;
 }
 
 /** Keeps an arithmetic expression whole, so a `<<` inside it is not a heredoc. */

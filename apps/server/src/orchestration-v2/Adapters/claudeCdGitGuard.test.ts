@@ -91,6 +91,14 @@ describe("findCdBeforeGit", () => {
     ["((x = 1<<2)); cd /r && git status", "/r"],
     ["echo $((1<<2))\ncd /r && git status", "/r"],
     ["cd /r # note\ngit status", "/r"],
+    ["((cd /r && git status) )", "/r"],
+    ["((cd /r; git status); ls)", "/r"],
+    ["for i in 1 2; do ((n = n<<1)); done\ncd /r && git status", "/r"],
+    ["if true; then ((n = n<<1)); else ((n = n<<2)); fi\ncd /r && git status", "/r"],
+    ["while ((n<<1)); do ls; done\ncd /r && git status", "/r"],
+    ["! ((n = n<<1))\ncd /r && git status", "/r"],
+    ["{ ((n = n<<1)); }\ncd /r && git status", "/r"],
+    ["time ((n = n<<1))\ncd /r && git status", "/r"],
   ])("does not read << in arithmetic or a comment as a heredoc in %j", (command, dir) => {
     expect(findCdBeforeGit(command)).toEqual({ dir });
   });
