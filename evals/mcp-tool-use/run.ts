@@ -1233,11 +1233,22 @@ const loadTools = (tools: Array<ApiTool>, id: string, found: ReadonlyArray<ApiTo
   return { type: "tool_result", tool_use_id: id, content };
 };
 
-/** The skills the Claude template lists, which is what the production dispatch would find. */
+/** Every skill the Claude template lists, which is what the production dispatch would find. */
 export const HARNESS_SKILLS: ReadonlyMap<string, { readonly path: string }> = new Map(
-  ["update-config", "keybindings-help", "code-review", "simplify", "loop", "run", "init"].map(
-    (name) => [name, { path: `~/.claude/skills/${name}/SKILL.md` }],
-  ),
+  [
+    "update-config",
+    "keybindings-help",
+    "code-review",
+    "simplify",
+    "fewer-permission-prompts",
+    "loop",
+    "claude-api",
+    "workflow-authoring",
+    "run",
+    "plugin-authoring",
+    "init",
+    "security-review",
+  ].map((name) => [name, { path: `~/.claude/skills/${name}/SKILL.md` }]),
 );
 
 /**

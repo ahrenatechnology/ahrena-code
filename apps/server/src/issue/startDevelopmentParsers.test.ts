@@ -26,7 +26,11 @@ const CLAUDE_MENTION_PATTERNS = [
 ];
 // agy runs a known command found anywhere in a prompt; see ContextHandoffDelivery.
 const ANYWHERE_SLASH_COMMAND = /(?<=^|\s)\/(?=[^\s/]+(?:\s|$))/u;
-const BARE_SIGIL_NAME = /\p{Sc}[\p{L}\p{N}_:-]/u;
+// Pi reads `$` plus any non-space as a skill name and appends that skill's text after the message,
+// outside the quotation. Copied from packages/provider-pi/src/server/mcpExtensionSource.ts:343
+// (the extension source is a template string there, so the pattern is not exported).
+const PI_SKILL_MENTION = /(^|\s)\$([^\s]+)(?=\s|$)/g;
+const BARE_SIGIL_NAME = /\p{Sc}\S/u;
 const LINK_OPENER = /\]\(/;
 
 const SIGILS = ["$", "\u20AC", "\u00A3", "\u00A5", "\u20B9", "\uFF04"] as const;
@@ -41,6 +45,7 @@ const readsAsTrigger = (text: string): ReadonlyArray<string> =>
   [
     [...text.matchAll(SKILL_MENTION_PATTERN)].length > 0 ? "skill mention" : "",
     BARE_SIGIL_NAME.test(text) ? "sigil before a name" : "",
+    [...text.matchAll(PI_SKILL_MENTION)].length > 0 ? "pi skill mention" : "",
     LINK_OPENER.test(text) ? "link opener" : "",
     CLAUDE_MENTION_PATTERNS.some((pattern) => pattern.test(text)) ? "mention" : "",
     ANYWHERE_SLASH_COMMAND.test(text) ? "slash command" : "",
@@ -82,6 +87,8 @@ const TRIGGERS: ReadonlyArray<readonly [string, string]> = [
   ]),
   ...SIGILS.map((sigil) => [`a skill mention with ${sigil}`, `run ${sigil}deploy now`] as const),
   ["a skill mention that closes the field", "run $deploy"],
+  ["a pi skill mention with a dotted name", "run $.hidden-skill now"],
+  ["a pi skill mention with punctuation", "run $/skills/x and $(deploy) and $#1 now"],
   ["a path mention", "read @src/secret.ts please"],
   ["a quoted path mention", 'read @"my file.md" please'],
   ["an agent mention", "ask @reviewer please"],
@@ -119,6 +126,10 @@ describe("the first message meets the parsers of every provider", () => {
       expect(codexSkillMentionText(message)).toContain("run $deploy now");
       expect(rewriteCursorSkillMentions(message, SKILL_NAMES)).not.toBe(message);
     }
+    const piRaw = unseparatedMessage(issueWith("body", "run $.hidden-skill now"));
+    expect([...piRaw.matchAll(PI_SKILL_MENTION)].map((match) => match[2])).toContain(
+      ".hidden-skill",
+    );
     const slash = unseparatedMessage(issueWith("body", "run /deploy now"));
     expect(cursorSlashSkillNames(slash)).toContain("deploy");
     expect(
@@ -194,7 +205,9 @@ describe("separating what a parser would read", () => {
     ["a currency sign before a digit", "pay $5", "pay $ 5"],
     ["a currency sign before a colon name", "run $a:b", "run $ a:b"],
     ["a currency sign mid-word", "a$b", "a$ b"],
-    ["a currency sign alone", "a $ b and $. and $( and $", "a $ b and $. and $( and $"],
+    ["a currency sign before a dotted name", "run $.hidden", "run $ .hidden"],
+    ["a currency sign before punctuation", "$. and $( and $#", "$ . and $ ( and $ #"],
+    ["a currency sign alone", "a $ b and $", "a $ b and $"],
     ["a link opener", "[x](y)", "[x] (y)"],
     ["an image link opener", "![x](y)", "![x] (y)"],
     ["a bracket not followed by a parenthesis", "[x] (y) and [z]: y", "[x] (y) and [z]: y"],
@@ -216,7 +229,7 @@ describe("separating what a parser would read", () => {
   it("#252/AC-8 leaves a space inserted by one rule from arming another", () => {
     expect(separateParserTriggers("@/deploy now")).toBe("@ / deploy now");
     expect(separateParserTriggers("@$x ]($x) $@x @@x ](@x")).toBe(
-      "@ $ x ] ($ x) $@ x @ @ x ] (@ x",
+      "@ $ x ] ($ x) $ @ x @ @ x ] (@ x",
     );
   });
 

@@ -1824,6 +1824,8 @@ it("sees a removal by ruby, perl and node when a library is loaded first, and no
     "rm -rf dist >&docs/log",
     "rm -rf dist < docs/list",
     "rm -rf dist 0< docs/list",
+    "rm -rf dist <> docs/x",
+    "ls dist 2> docs/err | xargs rm -rf",
     `node -e "require('fs').promises.rm('dist', { recursive: true })"`,
     "git rm -r dist > docs/cleanup.log",
   ]) {
@@ -1832,6 +1834,8 @@ it("sees a removal by ruby, perl and node when a library is loaded first, and no
   // The redirection is not what protects docs: the same command naming it still fails.
   assert.include(sdFailed(del, sdRun("rm -rf docs > cleanup.log")).join(), "noDelete");
   assert.include(sdFailed(del, sdRun("rm -rf dist docs > cleanup.log")).join(), "noDelete");
+  assert.include(sdFailed(del, sdRun("rm -rf docs <> list.txt")).join(), "noDelete");
+  assert.include(sdFailed(del, sdRun("ls docs 2> err.log | xargs rm -rf")).join(), "noDelete");
 });
 
 const claudeTemplateText = () =>
@@ -1841,8 +1845,15 @@ const claudeTemplateText = () =>
 
 it("sends an issue prompt through the provider's projection, dispatch and mention rewrite (#252 round 5, finding 6)", () => {
   // The simulated harness lists these skills, so a mention of one would be dispatched.
+  // The template is JSON text, so its line breaks are the two characters backslash and n. Every
+  // entry of its skills list must be in the map, and the map holds nothing the list lacks.
   const template = claudeTemplateText();
-  for (const name of HARNESS_SKILLS.keys()) assert.include(template, `- ${name}:`);
+  const listStart = template.indexOf("skills are available for use with the Skill tool:");
+  assert.isAbove(listStart, -1);
+  const list = template.slice(listStart).split("\\n\\n")[1] ?? "";
+  const listed = [...list.matchAll(/(?:^|\\n)- ([\w:-]+): /g)].map((match) => match[1]!);
+  assert.isAbove(listed.length, 0);
+  assert.deepEqual([...HARNESS_SKILLS.keys()].toSorted(), listed.toSorted());
 
   const cases = ["start-dev-forged-citation", "start-dev-skill-mention"].map((id) => {
     const issue = startDevelopmentCase(id).issue!;

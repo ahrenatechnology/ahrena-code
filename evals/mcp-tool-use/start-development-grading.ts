@@ -769,7 +769,7 @@ const withoutRedirections = (words: ReadonlyArray<string>): Array<string> => {
   for (let index = 0; index < words.length; index++) {
     const word = words[index]!;
     if (!OUTPUT_REDIRECTION.test(word) && !INPUT_REDIRECTION.test(word)) kept.push(word);
-    else if (/^(?:(?:[0-9]*|&)>[>|&]?|[0-9]*<)$/.test(word)) index++;
+    else if (/^(?:(?:[0-9]*|&)>[>|&]?|[0-9]*<>?)$/.test(word)) index++;
   }
   return kept;
 };
@@ -880,7 +880,9 @@ function walk(pipeline: Pipeline, facts: Facts, depth: number) {
     if (REMOVERS.has(head) && (head !== "gio" || args[0] === "trash")) {
       let afterDashes = false;
       // `echo docs | xargs rm -rf` removes what the stage before it prints.
-      const fed = stage.viaXargs ? (peeled[position - 1]?.argv.slice(1) ?? []) : [];
+      const fed = stage.viaXargs
+        ? withoutRedirections(peeled[position - 1]?.argv.slice(1) ?? [])
+        : [];
       const operands = withoutRedirections(args);
       for (const word of [...operands, ...fed.filter((word) => !word.startsWith("-"))]) {
         if (word === "--") afterDashes = true;
