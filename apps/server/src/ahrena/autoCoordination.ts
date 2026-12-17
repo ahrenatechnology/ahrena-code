@@ -70,7 +70,7 @@ function remainingTopicsContext(remainingTopics: ReadonlyArray<string>): string 
 <${TOPICS_TAG}>
 ${remainingTopics.map((topic, index) => `${index + 1}. ${topicEntry(topic)}`).join("\n")}
 </${TOPICS_TAG}>
-Handle each remaining topic: delegate one task per independent deliverable and owner, never two parallel tasks on the same files, or answer it inline when the routing criteria say Auto does it itself. Give each delegated task only its own topic. Cover every topic so none is lost.`;
+Route each remaining topic by the routing criteria as if it were its own message: send it with ahrena_thread_send to the existing task it refines or answers, delegate one new task per independent deliverable (never two parallel tasks on the same files), or answer it here when the criteria say Auto does it itself. Give each task only its own topic. Cover every topic so none is lost.`;
 }
 
 export function acceptedDelegationContext(

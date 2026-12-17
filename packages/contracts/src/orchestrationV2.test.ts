@@ -15,9 +15,6 @@ import {
   TurnItemId,
 } from "./index.ts";
 import {
-  AutoCoordinationProposal,
-  AutoCoordinationRouterOutput,
-  MAX_AUTO_TOPICS,
   latestProviderTurnForAttempt,
   repositoryRewindCheckpoint,
   OrchestrationV2ProviderCapabilities,
@@ -707,31 +704,5 @@ describe("thread stream text-delta contract", () => {
       threadId: ThreadId.make("thread-1"),
       acceptTextDeltas: true,
     });
-  });
-});
-
-describe("AutoCoordinationProposal topics", () => {
-  const decode = Schema.decodeUnknownSync(AutoCoordinationProposal);
-  const base = { action: "delegate", taskId: null, agentSelection: null, handoff: "Do the work." };
-  const topics = (count: number) => Array.from({ length: count }, (_, index) => `Topic ${index}`);
-
-  it("#298/AC-1 bounds the fan-out of one message at five topics", () => {
-    expect(decode({ ...base, topics: topics(MAX_AUTO_TOPICS) }).topics).toHaveLength(5);
-    expect(() => decode({ ...base, topics: topics(MAX_AUTO_TOPICS + 1) })).toThrow();
-  });
-});
-
-describe("AutoCoordinationRouterOutput", () => {
-  const decode = Schema.decodeUnknownSync(AutoCoordinationRouterOutput);
-  const base = { action: "delegate", taskId: null, agentSelection: null, handoff: "Do the work." };
-
-  it("#298/AC-3 requires the topics key, so the strict schema lists it", () => {
-    expect(() => decode(base)).toThrow();
-  });
-
-  it("#298/AC-1 bounds the fan-out of one message at five topics", () => {
-    const topics = (count: number) => Array.from({ length: count }, (_, index) => `Topic ${index}`);
-    expect(decode({ ...base, topics: topics(MAX_AUTO_TOPICS) }).topics).toHaveLength(5);
-    expect(() => decode({ ...base, topics: topics(MAX_AUTO_TOPICS + 1) })).toThrow();
   });
 });

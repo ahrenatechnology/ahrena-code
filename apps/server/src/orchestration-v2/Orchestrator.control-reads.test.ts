@@ -1,5 +1,4 @@
 import { acceptedDelegationContext } from "../ahrena/autoCoordination.ts";
-import { AUTO_START_INLINE } from "../ahrena/autoRouting.ts";
 import { autoInteractionAllowsCompletion } from "../ahrena/autoOutcome.ts";
 import * as NodeSqlite from "node:sqlite";
 
@@ -3855,7 +3854,11 @@ it.effect.each([
         scenario === "completed-specialist"
       ) {
         assert.include(recovered[0]!.text, "Explain the existing findings");
-        assert.include(recovered[0]!.text, AUTO_START_INLINE, "#298/AC-4 starts inline");
+        assert.include(
+          recovered[0]!.text,
+          "When in doubt, start the work in this chat and delegate only when a delegation trigger in the routing criteria applies.",
+          "#298/AC-4 starts inline",
+        );
         assert.notMatch(
           recovered[0]!.text,
           /delegate the request to a canonical specialist/i,
