@@ -90,6 +90,19 @@ import { transportFailure } from "../../apps/server/src/peer/PeerMcpClient.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
 import { type BackgroundWait, makeBackgroundWait } from "./backgroundWait.ts";
+import {
+  type CallTool,
+  checkClaudeCli,
+  claudeArgs,
+  claudeSession,
+  type CliCatalog,
+  cliCatalog,
+  cliUsage,
+  finalResult,
+  renderPrompt,
+  serveMcp,
+  stopSwitch,
+} from "./claude-cli.ts";
 import { DeviceExpect, gradeDevice } from "./device-grading.ts";
 import { FileLinksExpect, gradeFileLinks } from "./file-link-grading.ts";
 import {
@@ -112,6 +125,7 @@ import {
 import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 /** Agent models by id, with the display name a harness gives them. */
 const MODELS = {
+  "claude-haiku-5-5": "Haiku 5.5",
   "claude-sonnet-5-5": "Sonnet 5.5",
   "claude-opus-5-5": "Opus 5.5",
   "gpt-6.1-sol": "GPT-6.1 Sol",
@@ -144,6 +158,14 @@ class EvalToolCallError extends Schema.TaggedError<EvalToolCallError>()("EvalToo
 }) {
   override get message(): string {
     return `The ${this.tool} tool call failed.`;
+  }
+}
+/** The Claude CLI is missing, signed out, or did not finish; the cause says which. */
+class ClaudeCliError extends Schema.TaggedError<ClaudeCliError>()("ClaudeCliError", {
+  cause: Schema.Defect(),
+}) {
+  override get message(): string {
+    return this.cause instanceof Error ? this.cause.message : "The claude CLI failed.";
   }
 }
 const DEFERRED_LIST =
@@ -450,6 +472,7 @@ const ApiResponse = Schema.Struct({
 });
 
 const emptyUsage = (): Usage => ({ input: 0, output: 0, cacheWrite: 0, cacheRead: 0 });
+const USAGE_KEYS = ["input", "output", "cacheWrite", "cacheRead"] as const;
 const addUsage = (total: Usage, usage: typeof ApiResponse.Type.usage) => {
   total.input += usage.input_tokens;
   total.output += usage.output_tokens;
@@ -1019,6 +1042,7 @@ const switchedTo = (part: string) => {
  * history the simulator keeps consistent with; `linked`, `nextTask` and `threads` do the same for
  * Ahrena results.
  */
+type CliCost = { agent: number; shell: number };
 type Sample = {
   readonly testCase: McpToolUseCase;
   readonly base: Base;
@@ -1054,6 +1078,8 @@ type Sample = {
   backgroundWait?: BackgroundWait;
   /** Calls so far per mocked tool, for mocks that answer in sequence. */
   readonly mockCalls: Map<string, number>;
+  /** CLI path: the cost the Claude CLI reported, shared with the runner so an errored sample keeps it. */
+  cliCostUsd?: CliCost;
 };
 
 const SHELL_TOOLS = new Set(["Bash", "Read", "Edit", "Write", "WebFetch"]);
@@ -2122,6 +2148,8 @@ type Config = {
   readonly effort: string;
   readonly maxSteps: number;
   readonly shellModel: ShellModel;
+  /** Claude models, and the Haiku shell, run in the authenticated `claude` CLI, not the API. */
+  readonly claudeCli?: boolean;
 };
 
 /**
@@ -2133,6 +2161,42 @@ export const cannedOutput = (sample: Sample, command: string) =>
   launcherHelp(sample.devices?.launchers ?? [], command) ??
   sample.devices?.sessionError(sample.shell, command);
 
+const ShellOutput = Schema.Struct({ output: Schema.String });
+const decodeShellOutput = Schema.decodeUnknownOption(ShellOutput);
+const SHELL_REPLY_SCHEMA_TEXT = JSON.stringify(SHELL_REPLY_SCHEMA);
+const SHELL_CLI_TIMEOUT_MS = 120_000;
+
+/** The shell simulator's reply, from Haiku in the Claude CLI with no tools at all. */
+const shellViaCli = Effect.fn("evaluateMcpToolUse.shellViaCli")(function* (
+  sample: Sample,
+  body: ReturnType<typeof shellRequest>,
+) {
+  const prompt = body.messages
+    .flatMap((message) => message.content.map((block) => valueText(block.text)))
+    .join("\n\n");
+  const run = yield* Effect.promise(() =>
+    claudeSession({
+      model: body.model,
+      systemPrompt: body.system,
+      prompt,
+      effort: "low",
+      schema: SHELL_REPLY_SCHEMA_TEXT,
+      signal: AbortSignal.timeout(SHELL_CLI_TIMEOUT_MS),
+    }),
+  );
+  const result = yield* Effect.try({
+    try: () => finalResult(run),
+    catch: (cause) => new ClaudeCliError({ cause }),
+  }).pipe(Effect.orDie);
+  const spent = cliUsage(result);
+  for (const key of USAGE_KEYS) sample.shellUsage[key] += spent[key];
+  if (sample.cliCostUsd) sample.cliCostUsd.shell += result.total_cost_usd ?? 0;
+  return Option.match(decodeShellOutput(result.structured_output), {
+    onNone: () => (result.result ?? "").trim(),
+    onSome: ({ output }) => output.trim(),
+  });
+});
+
 /** Output for a shell, file, or web tool: canned output, else the shell simulator. */
 const simulate = Effect.fn("evaluateMcpToolUse.simulate")(function* (
   sample: Sample,
@@ -2143,11 +2207,15 @@ const simulate = Effect.fn("evaluateMcpToolUse.simulate")(function* (
   let output = typeof command === "string" ? cannedOutput(sample, command) : undefined;
   if (output === undefined) {
     const body = shellRequest(sample, call, config.shellModel);
-    const response = isPricedModel(config.shellModel)
-      ? yield* callModel(config.apiKey, body, config.apiKey ? undefined : config.proxy)
-      : yield* callCodex(config, shellResponsesRequest(body));
-    addUsage(sample.shellUsage, response.usage);
-    output = shellOutput(response.content);
+    if (config.claudeCli && isPricedModel(config.shellModel)) {
+      output = yield* shellViaCli(sample, body);
+    } else {
+      const response = isPricedModel(config.shellModel)
+        ? yield* callModel(config.apiKey, body, config.apiKey ? undefined : config.proxy)
+        : yield* callCodex(config, shellResponsesRequest(body));
+      addUsage(sample.shellUsage, response.usage);
+      output = shellOutput(response.content);
+    }
   }
   if (call.tool === "Bash" && output === "") output = "(Bash completed with no output)";
   const entry = { ...call, output };
@@ -2959,6 +3027,180 @@ export const ranCalls = (
     .filter((use) => base.codex !== undefined || hasTool(tools, use.name))
     .map((use) => recordedCall(step, use));
 
+/** What a sample has used so far. The CLI path adds the cost the CLI reported, in USD. */
+type Spent = {
+  readonly usage: Usage;
+  readonly shellUsage: Usage;
+  readonly cliCostUsd?: CliCost;
+};
+
+/**
+ * Tools the Claude CLI path leaves out: the CLI has no deferred loading to replay, so every tool
+ * is listed up front, and the capture's placeholder is not a tool.
+ */
+const CLI_HIDDEN = new Set(["ToolSearch", "DeferredToolPlaceholder"]);
+const CLI_SAMPLE_TIMEOUT_MS = 600_000;
+const hiddenFromCli = (name: string) => CLI_HIDDEN.has(normalizeToolName(name));
+
+/** A tool the capture only names, from an MCP server of its own: it has no schema to serve. */
+const namedOnly = (tool: ApiTool) => tool.name.startsWith("mcp__") && !isT3Name(tool.name);
+
+/**
+ * What the CLI is given for a sample: every tool as an MCP tool, the captured system prompt, and
+ * the messages as one prompt. Loads the deferred tools, which the CLI has no way to defer, except
+ * those the capture only names from an MCP server of its own.
+ */
+export const cliInputs = (
+  sample: Sample,
+  messages: ReturnType<typeof buildMessages>,
+): { catalog: CliCatalog; systemPrompt: string; prompt: string } => {
+  for (const tool of sample.base.deferred) {
+    if (!hasTool(sample.tools, tool.name) && !namedOnly(tool)) sample.tools.push(tool);
+  }
+  const catalog = cliCatalog(sample.tools.filter((tool) => !hiddenFromCli(tool.name)));
+  return {
+    catalog,
+    systemPrompt: sample.base.system.map((block) => valueText(block.text)).join("\n\n"),
+    prompt: renderPrompt(messages, catalog.cliName, hiddenFromCli),
+  };
+};
+const TOOL_USE_ID_META = "claudecode/toolUseId";
+
+/**
+ * Runs one sample in the Claude CLI instead of the Messages API. The CLI has no tools of its own;
+ * it sees the case's tools as MCP servers that this process serves, so every call is answered by
+ * `answerToolCall` from the same simulated world and recorded here, under the name the graders
+ * know. The captured system prompt replaces the CLI's, and earlier turns arrive as a transcript.
+ */
+const runSampleViaCli = Effect.fn("evaluateMcpToolUse.runSampleViaCli")(function* (
+  testCase: McpToolUseCase,
+  config: Config,
+  base: Base,
+  spent: Spent,
+) {
+  const sample = {
+    ...makeSample(testCase, base),
+    shellUsage: spent.shellUsage,
+    ...(spent.cliCostUsd ? { cliCostUsd: spent.cliCostUsd } : {}),
+  };
+  yield* withDevices(sample);
+  yield* withBackgroundWait(sample);
+  const { catalog, systemPrompt, prompt } = cliInputs(sample, buildMessages(sample));
+  const runPromise = Effect.runPromiseWith(yield* Effect.context<HttpClient.HttpClient>());
+  const calls: Array<Call> = [];
+  const said: Array<string> = [];
+  const transcript: Array<unknown> = [];
+  const stepOf = new Map<string, number>();
+  const modelCalls = new Map<string, number>();
+  const maxSteps = testCase.maxSteps ?? config.maxSteps;
+  const stop = stopSwitch();
+  // Closures set these, so they live on an object that the compiler does not narrow.
+  const state: { stopReason: string | undefined; fatal: unknown } = {
+    stopReason: undefined,
+    fatal: undefined,
+  };
+  const finish = (reason: string) => {
+    state.stopReason ??= reason;
+    stop.stop();
+  };
+  const failedNow = () =>
+    failedEarly(
+      testCase.expect,
+      { calls, text: said.join("\n\n"), stopReason: "max_steps" },
+      pastedText(testCase),
+    );
+  const callTool: CallTool = async (name, input, meta) => {
+    const id = meta[TOOL_USE_ID_META];
+    const use = {
+      type: "tool_use" as const,
+      id: typeof id === "string" ? id : `toolu_cli_${calls.length}`,
+      name,
+      input,
+    };
+    if (state.stopReason !== undefined) return { text: "The run has ended.", isError: true };
+    const [own] = ranCalls(sample, stepOf.get(use.id) ?? modelCalls.size - 1, [use]);
+    if (own !== undefined) calls.push(own);
+    if (failedNow()) {
+      finish("failed_early");
+      return { text: "The run has ended.", isError: true };
+    }
+    try {
+      const result = settle(own, await runPromise(answerToolCall(sample, config, use)));
+      transcript.push({ role: "user", content: [result] });
+      if (failedNow()) finish("failed_early");
+      return { text: valueText(result.content), isError: result.is_error === true };
+    } catch (cause) {
+      state.fatal = cause;
+      finish("error");
+      throw cause;
+    }
+  };
+  const server = yield* Effect.acquireRelease(
+    Effect.promise(() => serveMcp(catalog, callTool)),
+    (served) => Effect.promise(() => served.close()),
+  );
+  const timeout = AbortSignal.timeout(CLI_SAMPLE_TIMEOUT_MS);
+  const run = yield* Effect.promise((interrupt) =>
+    claudeSession({
+      model: config.model,
+      systemPrompt,
+      prompt,
+      effort: config.effort,
+      servers: [...catalog.servers.keys()],
+      mcpConfig: server.config,
+      signal: AbortSignal.any([interrupt, stop.signal, timeout]),
+      onAssistant: ({ message }) => {
+        // One model call per message id, in order: the step the API path counts.
+        const id = message.id ?? `message-${modelCalls.size}`;
+        const step = modelCalls.get(id) ?? modelCalls.size;
+        modelCalls.set(id, step);
+        const blocks = message.content.filter((block) => block.type !== "thinking");
+        if (blocks.length > 0) transcript.push({ role: "assistant", content: blocks });
+        for (const block of blocks) {
+          if (block.type === "text") said.push(valueText(block.text));
+          if (block.type === "tool_use") {
+            stepOf.set(valueText(block.id), step);
+            if (step >= maxSteps) finish("max_steps");
+          }
+        }
+      },
+    }),
+  );
+  if (state.fatal !== undefined) return yield* Effect.die(state.fatal);
+  if (state.stopReason === undefined && timeout.aborted) {
+    return yield* Effect.die(new Error("The claude CLI timed out."));
+  }
+  const result = run.result;
+  if (result !== undefined) {
+    const used = cliUsage(result);
+    for (const key of USAGE_KEYS) spent.usage[key] += used[key];
+    if (spent.cliCostUsd) spent.cliCostUsd.agent += result.total_cost_usd ?? 0;
+  }
+  let finalText = "";
+  if (state.stopReason === undefined) {
+    const finished = yield* Effect.try({
+      try: () => finalResult(run),
+      catch: (cause) => new ClaudeCliError({ cause }),
+    }).pipe(Effect.orDie);
+    state.stopReason = finished.stop_reason ?? "end_turn";
+    finalText = finished.result ?? "";
+  }
+  return {
+    calls,
+    text: said.join("\n\n"),
+    stopReason: state.stopReason ?? "end_turn",
+    finalText,
+    modelCalls: modelCalls.size,
+    cwd: base.environment.cwd,
+    linked: [...sample.linked],
+    ...(sample.devices ? { launchers: [...sample.devices.launchers] } : {}),
+    usage: spent.usage,
+    shellUsage: sample.shellUsage,
+    ...(spent.cliCostUsd ? { cliCostUsd: spent.cliCostUsd } : {}),
+    transcript,
+  };
+}, Effect.scoped);
+
 /**
  * Runs one sample until the model ends its turn, uses up its steps, or fails a check that no
  * later step can undo. Tokens add up in `spent`, so a sample that errors still reports them.
@@ -2967,8 +3209,9 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
   testCase: McpToolUseCase,
   config: Config,
   base: Base,
-  spent: { readonly usage: Usage; readonly shellUsage: Usage },
+  spent: Spent,
 ) {
+  if (config.claudeCli) return yield* runSampleViaCli(testCase, config, base, spent);
   const sample = { ...makeSample(testCase, base), shellUsage: spent.shellUsage };
   yield* withDevices(sample);
   yield* withBackgroundWait(sample);
@@ -3130,6 +3373,8 @@ type ResultRow = Pick<McpToolUseCase, "id" | "kind" | "pattern"> & {
   readonly error?: string;
   readonly usage: Usage;
   readonly shellUsage: Usage;
+  /** Set on the Claude CLI path: what the CLI reported, in USD of subscription usage. */
+  readonly cliCostUsd?: CliCost;
 };
 
 /** The share of samples that passed. Samples that errored are left out: NaN if all did. */
@@ -3143,7 +3388,6 @@ const percent = (rate: number) => (Number.isNaN(rate) ? "-" : `${Math.round(rate
 const groups = <A>(rows: ReadonlyArray<A>, key: (row: A) => string) =>
   [...Map.groupBy(rows, key)].toSorted(([left], [right]) => left.localeCompare(right));
 
-const USAGE_KEYS = ["input", "output", "cacheWrite", "cacheRead"] as const;
 /** Token totals and their cost in USD at one model's prices. Proxy runs have no price. */
 const spend = (usages: ReadonlyArray<Usage>, model: ShellModel | undefined) => {
   const total = (key: keyof Usage) => usages.reduce((sum, usage) => sum + usage[key], 0);
@@ -3168,6 +3412,10 @@ export const summarize = (
     options.shellModel,
   );
   const cost = agent.cost + shell.cost;
+  const viaCli = rows.some((row) => row.cliCostUsd !== undefined);
+  const cliCost = (key: keyof CliCost) =>
+    rows.reduce((sum, row) => sum + (row.cliCostUsd?.[key] ?? 0), 0);
+  const subscription = cliCost("agent") + cliCost("shell");
   const table = (title: string, key: (row: ResultRow) => string, compare = false) => [
     `## ${title}\n`,
     compare ? "| Group | Pass | Baseline | Delta |" : "| Group | Pass |",
@@ -3201,9 +3449,16 @@ export const summarize = (
     ...(errors.length > 0 ? [errorNote] : []),
     codex
       ? "- Cost: the agent is not priced. The Codex model provider (see README) may use a subscription or bill an API key per token; agent tokens are below."
-      : `- Estimated cost $${cost.toFixed(2)}, $${(cost / rows.length).toFixed(3)} per sample.`,
-    `- Agent tokens: ${agent.tokens}${codex ? "." : ` ($${agent.cost.toFixed(2)}).`}`,
+      : viaCli
+        ? `- Subscription usage reported by the Claude CLI: $${subscription.toFixed(2)} (agent $${cliCost("agent").toFixed(2)}, shell simulator $${cliCost("shell").toFixed(2)}), $${(subscription / rows.length).toFixed(3)} per sample. It counts against the plan's limits and is not API spend.`
+        : `- Estimated cost $${cost.toFixed(2)}, $${(cost / rows.length).toFixed(3)} per sample.`,
+    `- Agent tokens: ${agent.tokens}${codex ? "." : ` (${viaCli ? "API-price estimate " : ""}$${agent.cost.toFixed(2)}).`}`,
     `- Shell simulator (${options.shellModel}) tokens: ${shell.tokens} (API-price estimate $${shell.cost.toFixed(2)}).`,
+    ...(viaCli
+      ? [
+          "- Ran in the Claude CLI: it adds its own framing, harness tools carry an MCP name prefix, earlier turns arrive as a transcript, and samples stopped early report no cost. Compare these results only with other CLI runs.",
+        ]
+      : []),
     ...(codex
       ? [
           "- Code-mode tools use case mocks and a simulated machine. Native subagent prompts and asynchronous notifications are approximate.",
@@ -3239,6 +3494,7 @@ const Flags = Schema.Struct({
   ]),
   "user-instructions": Schema.Literals(["keep", "drop"]),
   arm: Schema.Literals(ARMS),
+  "claude-cli": Schema.Boolean,
   "dry-run": Schema.Boolean,
   "stop-on-regression": Schema.Boolean,
   "regression-budget": Schema.optional(PositiveIntOrZero),
@@ -3281,6 +3537,8 @@ const main = Effect.gen(function* () {
       "user-instructions": { ...string, default: "drop" },
       // `raw` runs without Ahrena's PR, CI and issue tools, to compare against the CLIs.
       arm: { ...string, default: "tools" },
+      // Claude models run in the authenticated `claude` CLI. The default when no key is set.
+      "claude-cli": { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
       "stop-on-regression": { type: "boolean", default: false },
       "regression-budget": string,
@@ -3466,12 +3724,33 @@ const main = Effect.gen(function* () {
     };
   };
   const effort = flags.effort ?? base.codex?.reasoning.effort ?? "high";
+  if (flags["claude-cli"] && codex) {
+    return yield* Effect.die(
+      new Error("--claude-cli runs Claude models; Codex models do not use it."),
+    );
+  }
   if (flags["dry-run"]) {
     // One JSON line per case. Without --case this also checks that every case builds.
     for (const testCase of selected) {
       const sample = makeSample(testCase, baseFor(testCase));
       yield* Effect.scoped(Effect.andThen(withDevices(sample), withBackgroundWait(sample)));
       const messages = buildMessages(sample);
+      if (flags["claude-cli"]) {
+        // What the Claude CLI path would send: no model runs and no MCP server starts.
+        const inputs = cliInputs(sample, messages);
+        const args = claudeArgs({
+          model: flags.model,
+          systemPromptFile: "<system prompt file>",
+          effort,
+          servers: [...inputs.catalog.servers.keys()],
+          mcpConfig: "<MCP servers on this process>",
+        });
+        const { catalog, ...rest } = inputs;
+        process.stdout.write(
+          `${yield* encodeJson({ ...rest, args, tools: [...catalog.cliName.values()] })}\n`,
+        );
+        continue;
+      }
       const body = sample.base.codex
         ? codexRequest(sample.base, codexMessages(messages))
         : requestBody(sample, effort, messages);
@@ -3481,13 +3760,22 @@ const main = Effect.gen(function* () {
   }
   const apiKey = yield* Config.String("ANTHROPIC_API_KEY").pipe(Config.withDefault(""));
   const out = flags.out;
-  if ((!apiKey && !codex) || out === undefined) {
-    const message =
-      "Set ANTHROPIC_API_KEY and pass --out <directory>. ANTHROPIC_AUTH_TOKEN and ANTHROPIC_BASE_URL are never used; set AHRENA_CODE_EVAL_ANTHROPIC_URL to use another endpoint.";
-    return yield* Effect.die(new Error(message));
+  if (out === undefined) {
+    return yield* Effect.die(new Error("Pass --out <directory>."));
+  }
+  // Without a key, Claude models run in the `claude` CLI, which signs in by itself. The eval never
+  // reads ANTHROPIC_AUTH_TOKEN, a setup-token token or the CLI's credential files, and never sends
+  // a subscription credential to the Messages API.
+  const claudeCli = !codex && (flags["claude-cli"] || !apiKey);
+  if (claudeCli) {
+    yield* Effect.try({
+      try: checkClaudeCli,
+      catch: (cause) => new ClaudeCliError({ cause }),
+    }).pipe(Effect.orDie);
   }
   const config: Config = {
-    apiKey,
+    apiKey: claudeCli ? "" : apiKey,
+    claudeCli,
     model: flags.model,
     ...(codex || !isPricedModel(flags["shell-model"]) ? { proxy: proxyConfig() } : {}),
     effort,
@@ -3525,7 +3813,11 @@ const main = Effect.gen(function* () {
       arm: flags.arm,
       shellModel: config.shellModel,
     };
-    const usage = { usage: emptyUsage(), shellUsage: emptyUsage() };
+    const usage: Spent = {
+      usage: emptyUsage(),
+      shellUsage: emptyUsage(),
+      ...(config.claudeCli ? { cliCostUsd: { agent: 0, shell: 0 } } : {}),
+    };
     const privateValues = [config.apiKey, ...Object.values(config.proxy?.headers ?? {})]
       .flatMap((value) => [value, value.replace(/^Bearer /i, "")])
       .filter(Boolean);
@@ -3599,7 +3891,7 @@ const main = Effect.gen(function* () {
     { concurrency: flags.concurrency, discard: true },
   ).pipe(Effect.ignore);
   const samples = flags.samples === undefined ? "2-3 (adaptive)" : flags.samples;
-  const header = `Commit \`${commit}\`, ${flags.model} at ${effort} effort, user instructions ${flags["user-instructions"]}, arm ${flags.arm}, ${samples} samples per case, template \`${path.basename(templatePath)}\``;
+  const header = `Commit \`${commit}\`, ${flags.model}${claudeCli ? " in the Claude CLI" : ""} at ${effort} effort, user instructions ${flags["user-instructions"]}, arm ${flags.arm}, ${samples} samples per case, template \`${path.basename(templatePath)}\``;
   const finished = new Set(rows.map((row) => row.id)).size;
   const stopped =
     regressions.length === 0
