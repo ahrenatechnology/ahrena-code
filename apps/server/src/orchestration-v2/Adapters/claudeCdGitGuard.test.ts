@@ -53,6 +53,12 @@ describe("findCdBeforeGit", () => {
     ['cd /a && cd "$X" && git status', null],
     ["cd - && git status", null],
     ["cd /a && git status && cd /b && git log", "/a"],
+    ["cd /a && cd && git status", null],
+    ["cd /a && cd -- && git status", null],
+    ["cd /a && cd ~ && git status", null],
+    ["cd /a && cd ~/work && git status", null],
+    ["cd /a && cd -P && git status", null],
+    ["cd && git status", "~"],
   ])("names the directory git runs in for %j", (command, dir) => {
     expect(findCdBeforeGit(command)).toEqual({ dir });
   });
@@ -64,6 +70,11 @@ describe("findCdBeforeGit", () => {
     "cat > s.sh <<-EOF\n\tcd /repo\n\tgit pull\n\tEOF",
     "cat <<A > a.sh <<B\ncd /r\nA\ngit pull\nB",
     "cat <<'EOF' | sh\ncd /repo\ngit pull\nEOF\nls",
+    "cd /r && cat <<EOF # note\ngit pull\nEOF",
+    "cd /r && cat <<'EOF' | sh # note\ngit pull\nEOF",
+    "cat <<EOF # note\ncd /repo\ngit pull\nEOF",
+    "cat <<'EOF' # note\ncd /repo\ngit pull\nEOF\nls",
+    "cat <<-EOF  # note\n\tcd /repo\n\tgit pull\n\tEOF",
   ])("does not read a heredoc body as commands in %j", (command) => {
     expect(findCdBeforeGit(command)).toBeNull();
   });
@@ -71,6 +82,17 @@ describe("findCdBeforeGit", () => {
   it("still reads commands around a heredoc", () => {
     expect(findCdBeforeGit("cd /r && cat <<EOF\nx\nEOF\ngit status")).toEqual({ dir: "/r" });
     expect(findCdBeforeGit("cat <<EOF\nx\nEOF\ncd /r && git status")).toEqual({ dir: "/r" });
+  });
+
+  it.each([
+    ["echo $((1<<2)) && cd /r && git status", "/r"],
+    ["echo $(( (1<<2) + 1 )) && cd /r && git status", "/r"],
+    ["x=$[1<<2]; cd /r && git status", "/r"],
+    ["((x = 1<<2)); cd /r && git status", "/r"],
+    ["echo $((1<<2))\ncd /r && git status", "/r"],
+    ["cd /r # note\ngit status", "/r"],
+  ])("does not read << in arithmetic or a comment as a heredoc in %j", (command, dir) => {
+    expect(findCdBeforeGit(command)).toEqual({ dir });
   });
 
   it("falls back to a generic git -C <dir> when the directory is unknown", () => {

@@ -83,11 +83,42 @@ function scanQuoted(state: ScanState, command: string, index: number): number {
   return index;
 }
 
-/** Skips a comment to its newline, which is left for the main loop. */
+/** Skips a comment up to its newline, which the main loop reads next. */
 function scanComment(state: ScanState, command: string, index: number): number {
   let end = index;
   while (end < command.length && command.charAt(end) !== "\n") end += 1;
   endCommand(state);
+  return end - 1;
+}
+
+/** The index of the bracket that closes the one at `from`, or the last index when it never closes. */
+function findClosingBracket(command: string, from: number, open: string, close: string): number {
+  let depth = 0;
+  for (let index = from; index < command.length; index += 1) {
+    const char = command.charAt(index);
+    if (char === open) depth += 1;
+    else if (char === close) depth -= 1;
+    if (depth === 0) return index;
+  }
+  return command.length - 1;
+}
+
+/** The last index of an arithmetic expansion or `(( ))` command starting at `index`, or null. */
+function arithmeticEnd(state: ScanState, command: string, index: number): number | null {
+  if (command.startsWith("$((", index)) return findClosingBracket(command, index + 1, "(", ")");
+  if (command.startsWith("$[", index)) return findClosingBracket(command, index + 1, "[", "]");
+  const startsCommand = state.word === null && state.words.length === 0;
+  if (startsCommand && command.startsWith("((", index)) {
+    return findClosingBracket(command, index, "(", ")");
+  }
+  return null;
+}
+
+/** Keeps an arithmetic expression whole, so a `<<` inside it is not a heredoc. */
+function scanArithmetic(state: ScanState, command: string, index: number): number | null {
+  const end = arithmeticEnd(state, command, index);
+  if (end === null) return null;
+  state.word = (state.word ?? "") + command.slice(index, end + 1);
   return end;
 }
 
@@ -130,7 +161,9 @@ function splitSimpleCommands(command: string): ReadonlyArray<SimpleCommand> {
   const state: ScanState = { commands: [], words: [], word: null, quote: null, pending: [] };
   for (let index = 0; index < command.length; index += 1) {
     const char = command.charAt(index);
-    if (state.quote !== null) index = scanQuoted(state, command, index);
+    const arithmetic = state.quote === null ? scanArithmetic(state, command, index) : null;
+    if (arithmetic !== null) index = arithmetic;
+    else if (state.quote !== null) index = scanQuoted(state, command, index);
     else if (char === "#" && state.word === null) index = scanComment(state, command, index);
     else if (char === "<" && command.startsWith("<<", index) && command[index + 2] !== "<") {
       index = scanHeredocStart(state, command, index);
@@ -151,13 +184,16 @@ function commandWords(simple: SimpleCommand): SimpleCommand {
   return simple.slice(start);
 }
 
+const HOME = "~";
+
+/** Where a cd goes: its operand, or home for a bare `cd` or `cd --`; null when it is not a cd. */
 function cdTarget(words: SimpleCommand): string | null {
   if (words[0] !== "cd") return null;
   const args = words.slice(1);
   const dash = args.indexOf("--");
   const operands =
     dash === -1 ? args.filter((arg) => arg === "-" || !arg.startsWith("-")) : args.slice(dash + 1);
-  return operands[0] ?? null;
+  return operands[0] ?? HOME;
 }
 
 function isGit(words: SimpleCommand): boolean {
