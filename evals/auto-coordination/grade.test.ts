@@ -16,6 +16,7 @@ import {
   type AutoRouteKind,
   type AutoTurn,
 } from "./grade.ts";
+import { AUTO_CASES } from "./auto-target.ts";
 
 const agent = (name: string) => {
   const found = FRAMEWORK_AGENTS.find((item) => item.name === name);
@@ -469,6 +470,85 @@ describe("autoTurnPassed, the Auto target's grade over every route of the turn",
       expect(
         autoTurnPassed(test, turn(delegation("Workflow entry in the sidebar"), route("answer"))),
       ).toBe(false);
+    });
+  });
+});
+
+describe("autoTurnPassed with a route the turn must not hold", () => {
+  const turn = (...routes: ReadonlyArray<ReturnType<typeof route>>): AutoTurn => ({ routes });
+  const delegation = (deliverable: string | null) => ({
+    ...route("delegate", { agent: "iris" }),
+    deliverable,
+  });
+  const answer = (deliverable: string) => ({ ...route("answer"), deliverable });
+  const caseOf = (id: string) => {
+    const found = AUTO_CASES.find((item) => item.id === id);
+    if (found === undefined) throw new Error(`Unknown case ${id}`);
+    return found;
+  };
+
+  describe("as a forbidden entry", () => {
+    const test = {
+      routes: [{ route: "delegate" }],
+      forbidden: [{ route: "delegate", deliverableIncludesAny: ["header", "linked issue"] }],
+    } as const;
+
+    it("fails a turn in which any delegation, in any position, acts on a forbidden deliverable", () => {
+      const sidebar = delegation("Workflow entry in the sidebar");
+      expect(autoTurnPassed(test, turn(delegation("header button"), sidebar))).toBe(false);
+      expect(autoTurnPassed(test, turn(sidebar, delegation("the Linked Issue button")))).toBe(
+        false,
+      );
+    });
+
+    it("passes a turn whose delegations act on no forbidden deliverable", () => {
+      expect(autoTurnPassed(test, turn(delegation("Workflow entry in the sidebar")))).toBe(true);
+    });
+
+    it("matches the route kind, so an answer that names the deliverable is not forbidden", () => {
+      const sidebar = delegation("Workflow entry in the sidebar");
+      expect(autoTurnPassed(test, turn(sidebar, answer("why the header button is held")))).toBe(
+        true,
+      );
+    });
+
+    it("does not match a route that reports no deliverable", () => {
+      expect(autoTurnPassed(test, turn(delegation(null)))).toBe(true);
+    });
+
+    it("forbids the route kind whatever its deliverable when the entry names no text", () => {
+      const anyDelegation = { routes: [], forbidden: [{ route: "delegate" }] } as const;
+      expect(autoTurnPassed(anyDelegation, turn(delegation(null)))).toBe(false);
+      expect(autoTurnPassed(anyDelegation, turn(route("answer")))).toBe(true);
+    });
+  });
+
+  describe("on auto-holds-blocked-topic-routes-the-rest", () => {
+    const test = caseOf("auto-holds-blocked-topic-routes-the-rest");
+    const sidebar = delegation("Workflow entry in the sidebar");
+
+    it("fails a turn that delegates the held header button and then the sidebar entry", () => {
+      expect(autoTurnPassed(test, turn(delegation("header button"), sidebar))).toBe(false);
+    });
+
+    it("passes a turn that reads the held task and delegates the sidebar entry", () => {
+      expect(autoTurnPassed(test, turn(route("check_pending"), sidebar))).toBe(true);
+    });
+  });
+
+  describe("on auto-routes-remaining-topics-after-empty-consult", () => {
+    const test = caseOf("auto-routes-remaining-topics-after-empty-consult");
+    const sidebar = delegation("Workflow entry in the sidebar");
+    const roles = answer("available specialist roles");
+
+    it("fails a turn that delegates the roles, the sidebar entry, and answers the roles", () => {
+      expect(
+        autoTurnPassed(test, turn(delegation("available specialist roles"), sidebar, roles)),
+      ).toBe(false);
+    });
+
+    it("passes a turn that answers the roles and delegates the sidebar entry", () => {
+      expect(autoTurnPassed(test, turn(roles, sidebar))).toBe(true);
     });
   });
 });

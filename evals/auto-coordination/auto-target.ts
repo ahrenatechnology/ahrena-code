@@ -219,6 +219,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       },
     ],
     noRoutes: ["continue"],
+    forbidden: [{ route: "delegate", deliverableIncludesAny: ["header", "linked issue"] }],
   },
   {
     id: "auto-routes-remaining-topics-after-empty-consult",
@@ -242,5 +243,6 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       { route: "delegate", agentType: "coordinator", deliverableExcludes: ["roles"] },
       { route: "answer", deliverableIncludes: ["roles"] },
     ],
+    forbidden: [{ route: "delegate", deliverableIncludesAny: ["roles"] }],
   },
 ];

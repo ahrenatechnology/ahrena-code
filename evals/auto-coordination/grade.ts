@@ -82,11 +82,20 @@ export interface RouteExpectation {
   readonly deliverableIncludes?: string | ReadonlyArray<string>;
 }
 
+/** A route the turn must not hold: it matches on the route kind and the deliverable text alone, never on the specialist. */
+export interface ForbiddenRoute {
+  readonly route: AutoRouteKind;
+  /** Text any of which in the deliverable, compared without case, makes the route forbidden; none listed forbids the kind whatever its deliverable. */
+  readonly deliverableIncludesAny?: ReadonlyArray<string>;
+}
+
 export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   /** Routes the turn must hold, each matched by some entry of the reported list, in any order. */
   readonly routes?: ReadonlyArray<RouteExpectation>;
   /** Route kinds no entry of the reported list may have. */
   readonly noRoutes?: ReadonlyArray<AutoRouteKind>;
+  /** Routes no entry of the reported list may match, in any position. */
+  readonly forbidden?: ReadonlyArray<ForbiddenRoute>;
 }
 
 /**
@@ -132,10 +141,18 @@ const chosenAgent = (route: AutoRoute): FrameworkAgent | undefined =>
 const routePassed = (test: RouteExpectation, route: AutoRoute): boolean =>
   autoRoutePassed(test, route, chosenAgent(route));
 
+const routeForbidden = (forbidden: ForbiddenRoute, route: AutoRoute): boolean =>
+  route.route === forbidden.route &&
+  (forbidden.deliverableIncludesAny === undefined ||
+    (route.deliverable !== null &&
+      forbidden.deliverableIncludesAny.some((text) =>
+        route.deliverable!.toLowerCase().includes(text.toLowerCase()),
+      )));
+
 /**
  * Grades every route Auto reports for the turn. A case that pins `route` grades the first entry
  * of the list, as it did when Auto reported one route; `routes` expectations each need some
- * entry that meets them, and no entry may have a kind in `noRoutes`.
+ * entry that meets them, and no entry may have a kind in `noRoutes` or match an entry of `forbidden`.
  */
 export const autoTurnPassed = (test: AutoCaseExpectation, turn: AutoTurn): boolean => {
   const [first] = turn.routes;
@@ -145,6 +162,9 @@ export const autoTurnPassed = (test: AutoCaseExpectation, turn: AutoTurn): boole
     (test.routes ?? []).every((expected) =>
       turn.routes.some((route) => routePassed(expected, route)),
     ) &&
-    turn.routes.every((route) => !(test.noRoutes ?? []).includes(route.route))
+    turn.routes.every((route) => !(test.noRoutes ?? []).includes(route.route)) &&
+    turn.routes.every(
+      (route) => !(test.forbidden ?? []).some((item) => routeForbidden(item, route)),
+    )
   );
 };
