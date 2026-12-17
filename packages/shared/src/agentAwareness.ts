@@ -42,7 +42,7 @@ export const turnItemCanChangeUserWait = (item: { readonly type: string }) =>
 
 /**
  * What a Ahrena subagent or side chat waits on the user for, keyed so each wait alerts once: an
- * approval, a question or a card. A wait only the user can end has no card and outlives the
+ * approval, a question, a card or a plan decision. A wait only the user can end has no card and outlives the
  * run, so it skips the live-run gate; it is all a side chat sends.
  */
 export function subagentUserWait(
@@ -50,6 +50,9 @@ export function subagentUserWait(
     OrchestrationV2ThreadShell,
     | "activityRunStatus"
     | "creationSource"
+    | "hasActionableProposedPlan"
+    | "interactionMode"
+    | "latestRunId"
     | "lineage"
     | "pendingBackgroundTasks"
     | "pendingRuntimeRequest"
@@ -67,6 +70,15 @@ export function subagentUserWait(
     thread.activityRunStatus != null
   ) {
     return { id: request.id, waitsForInput: request.kind === "user_input" };
+  }
+  // A settled run that left a plan open waits on the person; a revision comes from a new run.
+  if (
+    subagent &&
+    thread.interactionMode === "plan" &&
+    thread.hasActionableProposedPlan &&
+    thread.activityRunStatus == null
+  ) {
+    return { id: `plan:${thread.latestRunId ?? ""}`, waitsForInput: true };
   }
   // The newest mark wins, ties by task id, so roster order never changes the wait. The mark time
   // is in the id so a re-mark alerts again; undated marks keep their older id.

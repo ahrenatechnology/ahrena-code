@@ -1470,6 +1470,7 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "activeRunId"
     | "latestRunId"
     | "hasActionableProposedPlan"
+    | "interactionMode"
   >;
 
 type ShellThreadRow = {
@@ -11767,7 +11768,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 WHERE t.deleted_at IS NULL
                   AND t.archived_at IS NULL
                   AND ${indexedField("$.lineage.relationshipToParent")} = 'subagent'
-                  AND (${mayBeLiveSql})
+                  AND (
+                    ${mayBeLiveSql}
+                    -- A run that settled on a plan proposal leaves nothing live, yet waits on the person.
+                    OR (
+                      t.thread_id IN (
+                        SELECT proposed.thread_id
+                        FROM orchestration_v2_projection_plans proposed
+                        WHERE proposed.kind = 'proposed_plan' AND proposed.status = 'active'
+                      )
+                      AND t.interaction_mode = 'plan'
+                    )
+                  )
                 UNION ALL
                 -- A side chat reaches its parent only through a wait that needs the user.
                 SELECT t.thread_id, 1 AS is_child
@@ -11850,6 +11862,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               activeRunId: state.activeRunId,
               latestRunId: state.latestRunId,
               hasActionableProposedPlan: state.hasActionableProposedPlan,
+              interactionMode: state.thread.interactionMode,
               title: state.thread.title,
               lineage: state.thread.lineage,
               ...(state.thread.delegatedFrom == null
