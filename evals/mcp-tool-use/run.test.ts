@@ -882,3 +882,21 @@ it.effect("fleet case worlds survive decoding and reach the product-backed runne
     }
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
+
+const autoCase = (id: string) =>
+  NodeFS.readFileSync(new URL("./cases/ahrena-auto.ndjson", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => decodeDeviceCase(line))
+    .find((c) => c.id === id);
+
+it("expects Auto to answer a read-only backlog lookup inline, not delegate it to Themis (#246 decisions 3 and 4)", () => {
+  assert.isUndefined(autoCase("ahrena-auto-backlog-intake"));
+  const lookup = autoCase("ahrena-auto-backlog-lookup-inline");
+  assert.equal(lookup?.prompt, "Analisa o backlog e me diga o que temos pendente");
+  assert.isUndefined(lookup?.expect.calls);
+  assert.deepEqual(lookup?.expect.callsMustNot, [
+    { tool: "delegate_task" },
+    { tool: "ahrena_thread_model" },
+  ]);
+});
