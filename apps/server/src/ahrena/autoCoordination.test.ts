@@ -4,9 +4,14 @@ import {
   acceptedDelegationContext,
   acceptedFollowupContext,
   autoCoordinationPrompt,
+  autoRecoveryText,
 } from "./autoCoordination.ts";
 import { autoExportText, autoInstructions } from "./autoInstructions.ts";
-import { AUTO_HIDDEN_AGENT_NAMES, AUTO_ROUTING_CRITERIA } from "./autoRouting.ts";
+import {
+  AUTO_HIDDEN_AGENT_NAMES,
+  AUTO_ROUTING_CRITERIA,
+  AUTO_START_INLINE,
+} from "./autoRouting.ts";
 
 const task = (id: string, status: "running" | "completed", result: string | null) => ({
   id: NodeId.make(id),
@@ -157,3 +162,31 @@ describe("Auto routing prompts", () => {
 function prefixLength(prompt: string) {
   return prompt.indexOf("## This request");
 }
+
+describe("Auto recovery prompt", () => {
+  const recovery = autoRecoveryText("", "Also translate the release note.");
+
+  it("#298/AC-4 states the start-inline criterion of the routing criteria", () => {
+    expect(recovery).toContain(AUTO_START_INLINE);
+    expect(AUTO_ROUTING_CRITERIA).toContain(AUTO_START_INLINE);
+  });
+
+  it("#298/AC-4 keeps a follow-up that was answered inline answered instead of forcing a delegation", () => {
+    expect(recovery).toContain("already answered inline, a follow-up included, stays answered");
+    expect(recovery).not.toContain("Only when no specialist remains active, delegate");
+    expect(recovery).toContain("only when a delegation trigger applies");
+  });
+
+  it("#298/AC-4 routes unrelated work by the criteria while a specialist runs", () => {
+    expect(recovery).toContain("routed by the criteria even while another specialist runs");
+  });
+
+  it("#298/AC-4 clarifies ambiguity in chat and hands an executor only an execution brief", () => {
+    expect(recovery).toContain("clarified in this chat, never through a Themis task");
+    expect(recovery).toContain("only receives work when its execution brief exists");
+  });
+
+  it("#298/AC-4 keeps the original request last, after the recovery rules", () => {
+    expect(recovery.endsWith("Original request:\nAlso translate the release note.")).toBe(true);
+  });
+});
