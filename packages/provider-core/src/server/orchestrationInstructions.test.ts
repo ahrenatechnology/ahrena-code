@@ -84,10 +84,14 @@ describe("Ahrena device instructions", () => {
   });
 });
 
-it("requires canonical delegation in Auto without changing compatibility instructions", () => {
+it("leaves Auto's routing to its own criteria without changing compatibility instructions", () => {
   const auto = t3CodeOrchestrationSections(true, true, true).join("\n");
-  assert.include(auto, "Every work request requires a canonical specialist");
-  assert.include(auto, "Use Themis for unclear scope");
+  assert.include(
+    auto,
+    "Ahrena Auto routes each request by its own routing criteria; it does not do a specialist's work with native tools or native subagents",
+  );
+  assert.notInclude(auto, "Every work request requires a canonical specialist");
+  assert.notInclude(auto, "Use Themis for unclear scope");
   assert.notInclude(auto, "Ordinary coding tasks need no Ahrena tools");
   assert.notInclude(auto, "use your native tool when the child");
   assert.include(

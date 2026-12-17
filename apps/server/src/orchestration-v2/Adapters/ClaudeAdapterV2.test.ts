@@ -20604,6 +20604,10 @@ it("binds an Ahrena role on resumed Claude queries without changing permissions 
   });
   assert.include(
     (auto.systemPrompt as { append: string }).append,
+    "Ahrena Auto routes each request by its own routing criteria; it does not do a specialist's work with native tools or native subagents",
+  );
+  assert.notInclude(
+    (auto.systemPrompt as { append: string }).append,
     "Every work request requires a canonical specialist",
   );
   assert.notInclude(

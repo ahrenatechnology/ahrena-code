@@ -37,7 +37,12 @@ it("routes Auto work through canonical delegates within the Codex context cap", 
     ),
   );
   const text = entries.map((entry) => entry.value).join("\n");
-  NodeAssert.ok(text.includes("Every work request requires a canonical specialist"));
+  NodeAssert.ok(
+    text.includes(
+      "Ahrena Auto routes each request by its own routing criteria; it does not do a specialist's work with native tools or native subagents",
+    ),
+  );
+  NodeAssert.ok(!text.includes("Every work request requires a canonical specialist"));
   NodeAssert.ok(!text.includes("Ordinary coding tasks need no T3 tools"));
   for (const entry of entries)
     NodeAssert.ok(Buffer.byteLength(entry.value) <= CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES);
