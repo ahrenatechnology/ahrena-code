@@ -61,7 +61,7 @@ it("keeps the CLI to the eval's own tools, with nothing saved and no inherited c
   ]) {
     assert.isFalse(args.includes(flag), flag);
   }
-  // A run without servers, like the shell simulator, gets no MCP config and no allowlist.
+  // A run without servers, like the shell simulator, gets no MCP config and no allowlist. (#221)
   const shell = claudeArgs({ model: "claude-haiku-5-5", systemPromptFile: "/scratch/system.txt" });
   assert.isFalse(shell.includes("--mcp-config"));
   assert.isFalse(shell.includes("--allowedTools"));

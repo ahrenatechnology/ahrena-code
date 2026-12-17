@@ -2,7 +2,7 @@
 /**
  * Runs Claude models through the official `claude` CLI, which signs in by itself: this file reads
  * no token or credential file and builds no request to Anthropic. The CLI has its own tools off
- * and sees the case's tools as MCP servers on loopback that call back into the simulated world.
+ * and sees the case's tools as MCP servers on loopback that call back into the simulated world. (#221)
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -23,7 +23,7 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 /**
  * Variables the CLI child never gets: Anthropic's own (the API key, an auth token, a base URL) and
  * anything that looks like a credential. The CLI signs in with its own stored login, so the eval
- * forwards no secret. CLAUDE_CONFIG_DIR is a path, not a secret, and stays.
+ * forwards no secret. CLAUDE_CONFIG_DIR is a path, not a secret, and stays. (#221)
  */
 const WITHHELD_ENV =
   /^(ANTHROPIC_|CLAUDE_CODE_OAUTH)|(TOKEN|SECRET|PASSWORD|API_?KEY|CREDENTIALS?)/i;
@@ -38,14 +38,14 @@ export const claudeEnv = (
 
 export type CliOptions = {
   readonly model: string;
-  /** A file that holds the system prompt, which replaces the CLI's own. */
+  /** A file that holds the system prompt, which replaces the CLI's own. (#221) */
   readonly systemPromptFile: string;
   readonly effort?: string;
-  /** MCP server names the CLI may call. Its tools are the only ones it has. */
+  /** MCP server names the CLI may call. Its tools are the only ones it has. (#221) */
   readonly servers?: ReadonlyArray<string>;
-  /** The `--mcp-config` JSON for those servers. */
+  /** The `--mcp-config` JSON for those servers. (#221) */
   readonly mcpConfig?: string;
-  /** A JSON schema for a structured final answer. */
+  /** A JSON schema for a structured final answer. (#221) */
   readonly schema?: string;
 };
 
@@ -91,9 +91,9 @@ type McpTool = {
 };
 export type CliCatalog = {
   readonly servers: ReadonlyMap<string, ReadonlyArray<McpTool>>;
-  /** The name the CLI shows the model, by the API name. Equal to it for every prefixed tool. */
+  /** The name the CLI shows the model, by the API name. Equal to it for every prefixed tool. (#221) */
   readonly cliName: ReadonlyMap<string, string>;
-  /** The API name a tool call is answered and graded as, by the name the CLI shows. */
+  /** The API name a tool call is answered and graded as, by the name the CLI shows. (#221) */
   readonly apiName: ReadonlyMap<string, string>;
 };
 
@@ -197,7 +197,7 @@ const readBody = (request: NodeHttp.IncomingMessage) =>
   });
 
 export type McpServe = {
-  /** The `--mcp-config` JSON that points the CLI at this process. */
+  /** The `--mcp-config` JSON that points the CLI at this process. (#221) */
   readonly config: string;
   readonly close: () => Promise<void>;
 };
@@ -282,7 +282,7 @@ export const renderPrompt = (
   const shown = (name: string) => cliName.get(name) ?? name;
   const render = (message: CliMessage, withText: boolean) => {
     const entries: Array<string> = [];
-    // Blocks of one message that are text read as one entry: the captured reminders are many.
+    // Blocks of one message that are text read as one entry: the captured reminders are many. (#221)
     let run: Array<string> = [];
     const flush = () => {
       if (run.length > 0) entries.push(`[${message.role}]\n${run.join("\n\n")}`);

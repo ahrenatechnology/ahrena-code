@@ -160,7 +160,7 @@ class EvalToolCallError extends Schema.TaggedError<EvalToolCallError>()("EvalToo
     return `The ${this.tool} tool call failed.`;
   }
 }
-/** The Claude CLI is missing, signed out, or did not finish; the cause says which. */
+/** The Claude CLI is missing, signed out, or did not finish; the cause says which. (#221) */
 class ClaudeCliError extends Schema.TaggedError<ClaudeCliError>()("ClaudeCliError", {
   cause: Schema.Defect(),
 }) {
@@ -1078,7 +1078,7 @@ type Sample = {
   backgroundWait?: BackgroundWait;
   /** Calls so far per mocked tool, for mocks that answer in sequence. */
   readonly mockCalls: Map<string, number>;
-  /** CLI path: the cost the Claude CLI reported, shared with the runner so an errored sample keeps it. */
+  /** CLI path: the cost the Claude CLI reported, shared with the runner so an errored sample keeps it. (#221) */
   cliCostUsd?: CliCost;
 };
 
@@ -2148,7 +2148,7 @@ type Config = {
   readonly effort: string;
   readonly maxSteps: number;
   readonly shellModel: ShellModel;
-  /** Claude models, and the Haiku shell, run in the authenticated `claude` CLI, not the API. */
+  /** Claude models, and the Haiku shell, run in the authenticated `claude` CLI, not the API. (#221) */
   readonly claudeCli?: boolean;
 };
 
@@ -2166,7 +2166,7 @@ const decodeShellOutput = Schema.decodeUnknownOption(ShellOutput);
 const SHELL_REPLY_SCHEMA_TEXT = JSON.stringify(SHELL_REPLY_SCHEMA);
 const SHELL_CLI_TIMEOUT_MS = 120_000;
 
-/** The shell simulator's reply, from Haiku in the Claude CLI with no tools at all. */
+/** The shell simulator's reply, from Haiku in the Claude CLI with no tools at all. (#221) */
 const shellViaCli = Effect.fn("evaluateMcpToolUse.shellViaCli")(function* (
   sample: Sample,
   body: ReturnType<typeof shellRequest>,
@@ -3027,7 +3027,7 @@ export const ranCalls = (
     .filter((use) => base.codex !== undefined || hasTool(tools, use.name))
     .map((use) => recordedCall(step, use));
 
-/** What a sample has used so far. The CLI path adds the cost the CLI reported, in USD. */
+/** What a sample has used so far. The CLI path adds the cost the CLI reported, in USD. (#221) */
 type Spent = {
   readonly usage: Usage;
   readonly shellUsage: Usage;
@@ -3036,13 +3036,13 @@ type Spent = {
 
 /**
  * Tools the Claude CLI path leaves out: the CLI has no deferred loading to replay, so every tool
- * is listed up front, and the capture's placeholder is not a tool.
+ * is listed up front, and the capture's placeholder is not a tool. (#221)
  */
 const CLI_HIDDEN = new Set(["ToolSearch", "DeferredToolPlaceholder"]);
 const CLI_SAMPLE_TIMEOUT_MS = 600_000;
 const hiddenFromCli = (name: string) => CLI_HIDDEN.has(normalizeToolName(name));
 
-/** A tool the capture only names, from an MCP server of its own: it has no schema to serve. */
+/** A tool the capture only names, from an MCP server of its own: it has no schema to serve. (#221) */
 const namedOnly = (tool: ApiTool) => tool.name.startsWith("mcp__") && !isT3Name(tool.name);
 
 /**
@@ -3070,7 +3070,7 @@ const TOOL_USE_ID_META = "claudecode/toolUseId";
  * Runs one sample in the Claude CLI instead of the Messages API. The CLI has no tools of its own;
  * it sees the case's tools as MCP servers that this process serves, so every call is answered by
  * `answerToolCall` from the same simulated world and recorded here, under the name the graders
- * know. The captured system prompt replaces the CLI's, and earlier turns arrive as a transcript.
+ * know. The captured system prompt replaces the CLI's, and earlier turns arrive as a transcript. (#221)
  */
 const runSampleViaCli = Effect.fn("evaluateMcpToolUse.runSampleViaCli")(function* (
   testCase: McpToolUseCase,
@@ -3094,7 +3094,7 @@ const runSampleViaCli = Effect.fn("evaluateMcpToolUse.runSampleViaCli")(function
   const modelCalls = new Map<string, number>();
   const maxSteps = testCase.maxSteps ?? config.maxSteps;
   const stop = stopSwitch();
-  // Closures set these, so they live on an object that the compiler does not narrow.
+  // Closures set these, so they live on an object that the compiler does not narrow. (#221)
   const state: { stopReason: string | undefined; fatal: unknown } = {
     stopReason: undefined,
     fatal: undefined,
@@ -3150,7 +3150,7 @@ const runSampleViaCli = Effect.fn("evaluateMcpToolUse.runSampleViaCli")(function
       mcpConfig: server.config,
       signal: AbortSignal.any([interrupt, stop.signal, timeout]),
       onAssistant: ({ message }) => {
-        // One model call per message id, in order: the step the API path counts.
+        // One model call per message id, in order: the step the API path counts. (#221)
         const id = message.id ?? `message-${modelCalls.size}`;
         const step = modelCalls.get(id) ?? modelCalls.size;
         modelCalls.set(id, step);
@@ -3373,7 +3373,7 @@ type ResultRow = Pick<McpToolUseCase, "id" | "kind" | "pattern"> & {
   readonly error?: string;
   readonly usage: Usage;
   readonly shellUsage: Usage;
-  /** Set on the Claude CLI path: what the CLI reported, in USD of subscription usage. */
+  /** Set on the Claude CLI path: what the CLI reported, in USD of subscription usage. (#221) */
   readonly cliCostUsd?: CliCost;
 };
 
@@ -3537,7 +3537,7 @@ const main = Effect.gen(function* () {
       "user-instructions": { ...string, default: "drop" },
       // `raw` runs without Ahrena's PR, CI and issue tools, to compare against the CLIs.
       arm: { ...string, default: "tools" },
-      // Claude models run in the authenticated `claude` CLI. The default when no key is set.
+      // Claude models run in the authenticated `claude` CLI. The default when no key is set. (#221)
       "claude-cli": { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
       "stop-on-regression": { type: "boolean", default: false },
@@ -3736,7 +3736,7 @@ const main = Effect.gen(function* () {
       yield* Effect.scoped(Effect.andThen(withDevices(sample), withBackgroundWait(sample)));
       const messages = buildMessages(sample);
       if (flags["claude-cli"]) {
-        // What the Claude CLI path would send: no model runs and no MCP server starts.
+        // What the Claude CLI path would send: no model runs and no MCP server starts. (#221)
         const inputs = cliInputs(sample, messages);
         const args = claudeArgs({
           model: flags.model,
@@ -3763,9 +3763,9 @@ const main = Effect.gen(function* () {
   if (out === undefined) {
     return yield* Effect.die(new Error("Pass --out <directory>."));
   }
-  // Without a key, Claude models run in the `claude` CLI, which signs in by itself. The eval never
-  // reads ANTHROPIC_AUTH_TOKEN, a setup-token token or the CLI's credential files, and never sends
-  // a subscription credential to the Messages API.
+  // Without a key, Claude models run in the `claude` CLI, which signs in by itself. The eval never (#221)
+  // reads ANTHROPIC_AUTH_TOKEN, a setup-token token or the CLI's credential files, and never sends (#221)
+  // a subscription credential to the Messages API. (#221)
   const claudeCli = !codex && (flags["claude-cli"] || !apiKey);
   if (claudeCli) {
     yield* Effect.try({
