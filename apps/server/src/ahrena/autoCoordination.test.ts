@@ -105,8 +105,9 @@ describe("Auto routing prompts", () => {
   it("#298/AC-2 tells Auto each remaining topic is an independent deliverable and never the first topic's task", () => {
     const context = acceptedDelegationContext("framework:apollo", ["A", "B"]);
     expect(context).toContain("independent deliverable the router already split");
-    expect(context).toContain("Never send one to the task that received the first topic.");
+    expect(context).toContain("Never send one to a task that belongs to a different topic.");
     expect(context).not.toContain("just delegated");
+    expect(context).not.toContain("received the first topic");
     expect(context).toContain("only when the topic refines that task's own deliverable");
     expect(context).toContain("delegate it as a new task");
     expect(context).toContain("answer it here when the criteria say Auto does it itself");
@@ -122,7 +123,7 @@ describe("Auto routing prompts", () => {
     ];
     for (const block of blocks) {
       expect(block).toContain("The request held several independent topics");
-      expect(block).toContain("Never send one to the task that received the first topic.");
+      expect(block).toContain("Never send one to a task that belongs to a different topic.");
       expect(block).not.toContain("just delegated");
     }
   });

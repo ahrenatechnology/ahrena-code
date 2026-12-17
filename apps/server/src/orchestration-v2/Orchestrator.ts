@@ -18917,7 +18917,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         } else if (action === "consult" && command.proposal.taskId === null && !active) {
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context = withRemainingTopics(
-            "The runtime recorded administrative coordination. There is no selected specialist task and no specialist work was accepted. Answer only the administrative request; ask for clarification if substantive work is needed. You must not run commands, change files, or send messages or comments yourself.",
+            topics
+              ? "The runtime recorded administrative coordination for the request's first topic. There is no selected specialist task and no specialist work was accepted. Answer only that administrative topic here; ask for clarification only if that topic itself needs substantive work. For that topic, you must not run commands, change files, or send messages or comments yourself."
+              : "The runtime recorded administrative coordination. There is no selected specialist task and no specialist work was accepted. Answer only the administrative request; ask for clarification if substantive work is needed. You must not run commands, change files, or send messages or comments yourself.",
             topics?.remaining,
           );
         } else if (action === "delegate") {

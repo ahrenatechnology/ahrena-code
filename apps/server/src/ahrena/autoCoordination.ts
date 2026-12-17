@@ -73,7 +73,7 @@ function remainingTopicsContext(remainingTopics: ReadonlyArray<string>): string 
 <${TOPICS_TAG}>
 ${remainingTopics.map((topic, index) => `${index + 1}. ${topicEntry(topic)}`).join("\n")}
 </${TOPICS_TAG}>
-Each remaining topic is an independent deliverable the router already split. Route each one by the routing criteria as if it were its own message. Never send one to the task that received the first topic. Continue an existing task with ahrena_thread_send only when the topic refines that task's own deliverable; otherwise delegate it as a new task, or answer it here when the criteria say Auto does it itself. Give each task only its own topic. Route every topic so none is lost.`;
+Each remaining topic is an independent deliverable the router already split. Route each one by the routing criteria as if it were its own message. Never send one to a task that belongs to a different topic. Continue an existing task with ahrena_thread_send only when the topic refines that task's own deliverable; otherwise delegate it as a new task, or answer it here when the criteria say Auto does it itself. Give each task only its own topic. Route every topic so none is lost.`;
 }
 
 export function autoDecisionNote(decisionContext: string): string {
