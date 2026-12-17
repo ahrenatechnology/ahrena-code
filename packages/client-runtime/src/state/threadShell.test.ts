@@ -512,6 +512,75 @@ describe("v2 thread shell lists", () => {
     registry.dispose();
   });
 
+  it.each(["direct", "nested"] as const)(
+    "brings a parent into attention while a %s subagent waits on a plan decision",
+    (depth) => {
+      const { registry, threads, snapshotAtom } = makeHarness();
+      const child = {
+        ...v2ThreadShell,
+        id: ThreadId.make("planner"),
+        creationSource: "mcp" as const,
+        status: "running" as const,
+        activityRunStatus: "running" as const,
+        lineage: {
+          ...v2ThreadShell.lineage,
+          parentThreadId: v2ThreadShell.id,
+          relationshipToParent: "subagent" as const,
+        },
+      };
+      const grandchild = {
+        ...child,
+        id: ThreadId.make("planner-helper"),
+        lineage: { ...child.lineage, parentThreadId: child.id },
+      };
+      const root = {
+        ...v2ThreadShell,
+        latestRunId: RunId.make("root-run"),
+        status: "completed" as const,
+        pendingBackgroundTasks: [
+          { taskId: "planner", kind: "subagent" as const, childThreadId: child.id },
+        ],
+      };
+      const planning = (overrides: Partial<OrchestrationV2ThreadShell> = {}) => ({
+        interactionMode: "plan" as const,
+        hasActionableProposedPlan: true,
+        status: "completed" as const,
+        activityRunStatus: null,
+        ...overrides,
+      });
+      const familyWith = (overrides: Partial<OrchestrationV2ThreadShell>) =>
+        depth === "direct"
+          ? [root, { ...child, ...overrides }]
+          : [root, child, { ...grandchild, ...overrides }];
+      const parent = threads.threadShellAtom({ environmentId, threadId: root.id });
+      const dispose = registry.mount(parent);
+      const parentWith = (overrides: Partial<OrchestrationV2ThreadShell>) => {
+        registry.set(snapshotAtom(environmentId), {
+          ...v2ShellSnapshot,
+          threads: familyWith(overrides),
+        });
+        return registry.get(parent)!;
+      };
+
+      const waiting = parentWith(planning());
+      expect(waiting.pendingSubagentRequest).toBe("user_input");
+      expect(resolveThreadListStatus(waiting)).toBe("input");
+      expect(isThreadWorking(waiting)).toBe(false);
+
+      // The plan is still being written while its run is live.
+      expect(
+        parentWith(planning({ status: "running", activityRunStatus: "running" }))
+          .pendingSubagentRequest,
+      ).toBeNull();
+      // Accepted, revised or dismissed: the proposal is no longer actionable.
+      const decided = parentWith(planning({ hasActionableProposedPlan: false }));
+      expect(decided.pendingSubagentRequest).toBeNull();
+      expect(resolveThreadListStatus(decided)).not.toBe("input");
+      dispose();
+      registry.dispose();
+    },
+  );
+
   it("lists a task a linked environment runs for a listed thread under that thread", () => {
     const { registry, threads, snapshotAtom, catalogValueAtom } = makeHarness([
       environmentId,

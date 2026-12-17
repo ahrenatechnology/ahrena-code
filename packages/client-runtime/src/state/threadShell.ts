@@ -158,6 +158,10 @@ const requestOf = (thread: OrchestrationV2ThreadShell): PendingSubagentRequest |
 const waitsOnUser = (thread: OrchestrationV2ThreadShell) =>
   backgroundWorkNeedsUserAction(thread.pendingBackgroundTasks ?? []);
 
+// A settled run that left a plan proposal open waits on the person's decision, not on the coordinator.
+const waitsOnPlan = (thread: OrchestrationV2ThreadShell) =>
+  thread.interactionMode === "plan" && thread.hasActionableProposedPlan && !isChildRunLive(thread);
+
 /** Provider-native
     subagents ask on their parent, so they are skipped. */
 function subagentRequest(thread: OrchestrationV2ThreadShell): PendingSubagentRequest | null {
@@ -169,11 +173,11 @@ function subagentRequest(thread: OrchestrationV2ThreadShell): PendingSubagentReq
   }
   return (
     (isChildRunLive(thread) ? requestOf(thread) : null) ??
-    (waitsOnUser(thread) ? "user_input" : null)
+    (waitsOnUser(thread) || waitsOnPlan(thread) ? "user_input" : null)
   );
 }
 
-/** A user-only card or wait keeps its mark through roll-ups; clients see it as user_input. */
+/** A user-only card, wait or plan decision keeps its mark through roll-ups; clients see it as user_input. */
 type RolledUpRequest = PendingSubagentRequest | "user_only_input";
 
 const rolledUpRequest = (
@@ -181,7 +185,7 @@ const rolledUpRequest = (
   request: PendingSubagentRequest | null,
 ): RolledUpRequest | null =>
   request === "user_input" &&
-  (thread.pendingRuntimeRequest?.userOnly === true || waitsOnUser(thread))
+  (thread.pendingRuntimeRequest?.userOnly === true || waitsOnUser(thread) || waitsOnPlan(thread))
     ? "user_only_input"
     : request;
 
