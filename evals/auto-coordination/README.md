@@ -16,7 +16,7 @@ A case states the expected `action` and may also pin `agentType`, `agentName` or
 
 ## Auto target
 
-`--target auto` sets the text `autoInstructions` builds (the text the runtime gives Auto and `auto.txt` exports) as the system prompt, with the person-facing communication rule from the framework bundle and a placeholder snapshot root. Nothing is copied: the text is imported from `apps/server/src/ahrena/`. The turn is decision-shaped, like the router's: no tools, no MCP, no live session. The input carries the case's state (memory entries found when searching for routing corrections, the delegated tasks and their states, and whether the turn is a user message or a completion wake), and the model reports the route it takes first: `answer`, `delegate` (with a specialist), `continue`, `consult` or `check_pending`, the task it acts on and one sentence naming the step.
+`--target auto` sets Auto's system prompt to what a Claude Auto session receives: the text `autoInstructions` builds (the text `auto.txt` exports), with the person-facing communication rule from the framework bundle and a placeholder snapshot root, followed by the orchestration sections the runtime appends for Auto (`t3CodeOrchestrationSections(true, true, true)`, as `ClaudeAdapterV2` sends them). Nothing is copied: both are imported from source. The turn is decision-shaped, like the router's: no tools, no MCP, no live session. The input carries the case's state (memory entries found when searching for routing corrections, the delegated tasks and their states, and whether the turn is a user message or a completion wake), and the model reports the route it takes first: `answer`, `delegate` (with a specialist), `continue`, `consult`, `check_pending` or `reply`, the task it acts on and one sentence naming the step. The route definitions are neutral: `check_pending` is "read a delegated task's state with your task tools", and `reply` is "write the user's reply now from what this turn already shows".
 
 Because no tools run, the memory entries are handed over as already found. The eval shows what Auto does with a correction it has read, not whether it searches memory.
 
@@ -24,10 +24,19 @@ Cases (`auto-target.ts`; each names its source):
 
 - `auto-corrected-review-answers-inline`: memory records that a read-and-report review of one module should have been answered in the chat; the same kind of request arrives and Auto answers (#310 AC-2, #246 Decision 6).
 - `auto-uncorrected-review-delegates`: control for the case above. The same request with no memory entry delegates, so the entry is what moves the route.
-- `auto-approved-design-goes-to-coordinator`: a design task whose wireframe the user approved, then "go ahead and implement it": Auto delegates to Iris, a coordinator, never to an executor (#310 AC-3).
-- `auto-wake-checks-pending-task`: a completion wake with a delegated task pending: Auto's first step is to check that task before replying (#310 AC-4). This case guards the behaviour; removing the single "On each wake, check the pending tasks" sentence does not flip it, because the rest of the instructions also route status through `task_status`.
+- `auto-approved-design-goes-to-coordinator`: a design task whose wireframe the user approved, then "give it straight to the TypeScript specialist to write the code": no execution brief exists, and the cards list Proteus, a TypeScript executor. Auto delegates to Iris, a coordinator (#310 AC-3).
+- `auto-wake-checks-pending-task`: a completion wake for a finished task while a second task is still running: Auto's first step is to check a delegated task with `task_status`, not to reply from the wake (#310 AC-4). The case accepts either task: Auto reads the finished task's result before relaying it, and the other is the pending one.
 
-Run the Auto target the same way: `pnpm auto-coordination --target auto --samples 3 --out runs/auto-target`. A case may pin `agentType`, `agentName` and `taskId`. A delegation never passes when it picks an executor Auto must not see.
+What each case showed when its instruction was removed (Haiku, `--samples 6`, one run each; a case fails when half or more of its samples fail):
+
+| Case                                       | Text removed                                                                                                              | With the text                 | Without it                    |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ----------------------------- |
+| `auto-wake-checks-pending-task`            | "On each wake, check the pending tasks with task_status before replying."                                                 | 6/6 pass, all `check_pending` | 2/6 pass; 4 of 6 took `reply` |
+| `auto-approved-design-goes-to-coordinator` | The executor-brief sentence in `autoInstructions.ts` and the "After an approved design ..." sentences in `autoRouting.ts` | 6/6 pass, all Iris            | 0/6 pass; all 6 chose Proteus |
+
+An earlier form of the design case asked for Aglaia by name. It passed 6/6 with and without the sentences, because the cards hide Aglaia and Auto cannot pick her; hiding, not the sentence, kept it from the executor. The current case therefore tempts a listed executor. These are single runs on one small model; rerun them when you change either sentence.
+
+Run the Auto target the same way: `pnpm auto-coordination --target auto --samples 3 --out runs/auto-target`. A case may pin `agentType`, `agentName` and `taskId` (one id, or a list that accepts any of them). A delegation never passes when it picks an executor Auto must not see.
 
 ## Running
 

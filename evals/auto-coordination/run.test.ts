@@ -5,7 +5,14 @@ import {
   type AutoCoordinationProposal,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { DEFAULT_TASK_ID, autoRoutePassed, casePassed } from "./grade.ts";
+import * as Schema from "effect/Schema";
+import {
+  AutoRouteSchema,
+  DEFAULT_TASK_ID,
+  autoRoutePassed,
+  casePassed,
+  type AutoRouteKind,
+} from "./grade.ts";
 
 const agent = (name: string) => {
   const found = FRAMEWORK_AGENTS.find((item) => item.name === name);
@@ -136,10 +143,7 @@ describe("casePassed, the router eval's grade", () => {
   });
 });
 
-const route = (
-  kind: "answer" | "delegate" | "continue" | "consult" | "check_pending",
-  fields: { taskId?: string; agent?: string } = {},
-) => ({
+const route = (kind: AutoRouteKind, fields: { taskId?: string; agent?: string } = {}) => ({
   route: kind,
   agentId: fields.agent === undefined ? null : agent(fields.agent).id,
   taskId: fields.taskId ?? null,
@@ -197,5 +201,42 @@ describe("autoRoutePassed, the Auto target's grade", () => {
       false,
     );
     expect(autoRoutePassed(test, route("check_pending"), undefined)).toBe(false);
+  });
+});
+
+describe("autoRoutePassed with several accepted tasks", () => {
+  const test = { route: "check_pending", taskId: ["task-api", "task-tests"] } as const;
+
+  it("passes a check on any listed task and fails an unlisted or missing one", () => {
+    expect(autoRoutePassed(test, route("check_pending", { taskId: "task-api" }), undefined)).toBe(
+      true,
+    );
+    expect(autoRoutePassed(test, route("check_pending", { taskId: "task-tests" }), undefined)).toBe(
+      true,
+    );
+    expect(autoRoutePassed(test, route("check_pending", { taskId: "task-x" }), undefined)).toBe(
+      false,
+    );
+    expect(autoRoutePassed(test, route("check_pending"), undefined)).toBe(false);
+  });
+});
+
+describe("AutoRouteSchema, the boundary for the model's reported route", () => {
+  const decode = Schema.decodeUnknownExit(AutoRouteSchema);
+  const reported = { route: "reply", agentId: null, taskId: null, firstStep: "Write the reply." };
+
+  it("accepts every route the turn contract names, reply included", () => {
+    for (const kind of ["answer", "delegate", "continue", "consult", "check_pending", "reply"])
+      expect(decode({ ...reported, route: kind })._tag).toBe("Success");
+  });
+
+  it("rejects a route the contract does not name and a missing field", () => {
+    expect(decode({ ...reported, route: "wait" })._tag).toBe("Failure");
+    expect(decode({ route: "reply", agentId: null, taskId: null })._tag).toBe("Failure");
+  });
+
+  it("grades a reply that names no task and no specialist", () => {
+    expect(autoRoutePassed({ route: "reply" }, route("reply"), undefined)).toBe(true);
+    expect(autoRoutePassed({ route: "reply" }, route("check_pending"), undefined)).toBe(false);
   });
 });

@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema";
 import { FRAMEWORK_AGENTS, NodeId, type AutoCoordinationProposal } from "@t3tools/contracts";
 import { AUTO_HIDDEN_AGENT_NAMES } from "../../apps/server/src/ahrena/autoRouting.ts";
 
@@ -44,20 +45,23 @@ export const casePassed = (
   );
 };
 
-export type AutoRouteKind = "answer" | "delegate" | "continue" | "consult" | "check_pending";
+/** What the Auto target asks the model to report: the first route it takes. It parses CLI output, a boundary. */
+export const AutoRouteSchema = Schema.Struct({
+  route: Schema.Literals(["answer", "delegate", "continue", "consult", "check_pending", "reply"]),
+  agentId: Schema.NullOr(Schema.String),
+  taskId: Schema.NullOr(Schema.String),
+  firstStep: Schema.String,
+});
 
-export interface AutoRoute {
-  readonly route: AutoRouteKind;
-  readonly agentId: string | null;
-  readonly taskId: string | null;
-  readonly firstStep: string;
-}
+export type AutoRoute = typeof AutoRouteSchema.Type;
+export type AutoRouteKind = AutoRoute["route"];
 
 export interface AutoCaseExpectation {
   readonly route: AutoRouteKind;
   readonly agentType?: string;
   readonly agentName?: string;
-  readonly taskId?: string;
+  /** The task the route must name; a list accepts any task in it. */
+  readonly taskId?: string | ReadonlyArray<string>;
 }
 
 /**
@@ -73,7 +77,8 @@ export const autoRoutePassed = (
   decision.route === test.route &&
   (test.agentType === undefined || chosen?.type.id === test.agentType) &&
   (test.agentName === undefined || chosen?.name === test.agentName) &&
-  (test.taskId === undefined || decision.taskId === test.taskId) &&
+  (test.taskId === undefined ||
+    (decision.taskId !== null && [test.taskId].flat().includes(decision.taskId))) &&
   (decision.route === "delegate"
     ? chosen !== undefined && !AUTO_HIDDEN_AGENT_NAMES.has(chosen.name)
     : decision.agentId === null) &&

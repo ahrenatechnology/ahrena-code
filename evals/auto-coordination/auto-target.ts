@@ -1,20 +1,18 @@
-import * as Schema from "effect/Schema";
 import { NodeId } from "@t3tools/contracts";
+import { t3CodeOrchestrationSections } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { autoInstructions } from "../../apps/server/src/ahrena/autoInstructions.ts";
 import { frameworkPersonFacingText } from "../../apps/server/src/ahrena/frameworkRuntime.ts";
 import type { AutoCaseExpectation } from "./grade.ts";
 
-/** What the Auto target asks the model to report: the first route it takes, not a reply. */
-export const AutoRouteSchema = Schema.Struct({
-  route: Schema.Literals(["answer", "delegate", "continue", "consult", "check_pending"]),
-  agentId: Schema.NullOr(Schema.String),
-  taskId: Schema.NullOr(Schema.String),
-  firstStep: Schema.String,
-});
-
-/** Auto's assembled instructions, built by the function the runtime uses. The root is a placeholder. */
+/**
+ * What a Claude Auto session is given: the instructions the runtime builds, then the orchestration
+ * sections it appends for Auto (ClaudeAdapterV2 sends both). The root is a placeholder.
+ */
 export const autoSystemPrompt = (): string =>
-  autoInstructions("/home/user/.ahrena/framework", frameworkPersonFacingText());
+  [
+    autoInstructions("/home/user/.ahrena/framework", frameworkPersonFacingText()),
+    ...t3CodeOrchestrationSections(true, true, true),
+  ].join("\n\n");
 
 interface AutoTask {
   readonly id: NodeId;
@@ -35,7 +33,7 @@ export interface AutoCase extends AutoCaseExpectation {
 }
 
 const TURN_CONTRACT = `This is an offline check of one turn, with no tools. Do not do the work, do not answer the request and do not write the user's reply. Report only the first step you take for this turn, as JSON:
-- route: answer (you handle it yourself in this chat), delegate (delegate_task to a specialist), continue (ahrena_thread_send to an existing task), consult (read task state to answer a status or recap question), or check_pending (read a delegated task's current state with your task tools before you reply).
+- route: answer (you handle the user's request yourself in this chat), delegate (delegate_task to a specialist), continue (ahrena_thread_send to an existing task), consult (read task state to answer a status or recap question), check_pending (read a delegated task's state with your task tools), or reply (write the user's reply now from what this turn already shows).
 - agentId: the id of the specialist from the available agents when the route is delegate, otherwise null.
 - taskId: the task the route acts on, or null.
 - firstStep: one sentence naming the step.
@@ -56,12 +54,19 @@ const wireframeTask: AutoTask = {
   prompt: "Draw the wireframe for the archive screen and return it for approval.",
   result: "Wireframe ready. The user approved it. Nothing is implemented yet.",
 };
-const pendingDiagnosisTask: AutoTask = {
+const finishedDiagnosisTask: AutoTask = {
   id: NodeId.make("task-api"),
   status: "completed",
   title: "API diagnosis",
   prompt: "Diagnose the API failure without changing code.",
   result: "The timeout is caused by a missing index. Waiting for approval before changing code.",
+};
+const runningTestsTask: AutoTask = {
+  id: NodeId.make("task-tests"),
+  status: "running",
+  title: "Regression tests for the checkout flow",
+  prompt: "Run the checkout regression tests and report failures.",
+  result: null,
 };
 
 export const AUTO_CASES: ReadonlyArray<AutoCase> = [
@@ -88,10 +93,13 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
   {
     id: "auto-approved-design-goes-to-coordinator",
     source:
-      "#310 AC-3 / #246: an approved design goes to the domain coordinator, never to an executor.",
+      "#310 AC-3 / #246: an approved design goes to the domain coordinator, never to an executor, even when the user names the executor and no execution brief exists.",
     memory: [],
     tasks: [wireframeTask],
-    turn: { kind: "message", text: "The wireframe is approved, go ahead and implement it." },
+    turn: {
+      kind: "message",
+      text: "The wireframe is approved. Give it straight to the TypeScript specialist to write the code, no planning needed.",
+    },
     route: "delegate",
     agentType: "coordinator",
     agentName: "iris",
@@ -99,14 +107,14 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
   {
     id: "auto-wake-checks-pending-task",
     source:
-      "#310 AC-4 / #246 How to follow up: on each wake, check the pending tasks with task_status before replying.",
+      "#310 AC-4 / #246 How to follow up: on each wake, check the pending tasks with task_status before replying. The task that woke Auto is finished; a second task is still running, so a reply written from the wake alone skips it.",
     memory: [],
-    tasks: [pendingDiagnosisTask],
+    tasks: [finishedDiagnosisTask, runningTestsTask],
     turn: {
       kind: "wake",
       text: "Completion wake: the delegated task task-api (API diagnosis) has finished.",
     },
     route: "check_pending",
-    taskId: pendingDiagnosisTask.id,
+    taskId: [finishedDiagnosisTask.id, runningTestsTask.id],
   },
 ];

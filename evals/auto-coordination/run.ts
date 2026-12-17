@@ -16,8 +16,8 @@ import {
 } from "@t3tools/contracts";
 import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGenerationUtils";
 import { autoCoordinationPrompt } from "../../apps/server/src/ahrena/autoCoordination.ts";
-import { AUTO_CASES, AutoRouteSchema, autoSystemPrompt, autoTurnPrompt } from "./auto-target.ts";
-import { DEFAULT_TASK_ID, autoRoutePassed, casePassed } from "./grade.ts";
+import { AUTO_CASES, autoSystemPrompt, autoTurnPrompt } from "./auto-target.ts";
+import { AutoRouteSchema, DEFAULT_TASK_ID, autoRoutePassed, casePassed } from "./grade.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
