@@ -101,6 +101,17 @@ describe("Auto routing prompts", () => {
     );
   });
 
+  it("#298/AC-2 tells Auto each remaining topic is an independent deliverable and never the first topic's task", () => {
+    const context = acceptedDelegationContext("framework:apollo", ["A", "B"]);
+    expect(context).toContain("independent deliverable the router already split");
+    expect(context).toContain("Never send one to the task just delegated for the first topic");
+    expect(context).toContain("only when the topic refines that task's own deliverable");
+    expect(context).toContain("delegate it as a new task");
+    expect(context).toContain("answer it here when the criteria say Auto does it itself");
+    expect(context).toContain("Route every topic so none is lost");
+    expect(context).not.toContain("never two parallel tasks on the same files");
+  });
+
   it("#298/AC-2 keeps a multi-line topic as one numbered entry", () => {
     const context = acceptedDelegationContext("framework:apollo", [
       "First",

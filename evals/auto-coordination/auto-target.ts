@@ -1,5 +1,6 @@
 import { NodeId } from "@t3tools/contracts";
 import { t3CodeOrchestrationSections } from "@t3tools/provider-core/server/orchestrationInstructions";
+import { acceptedDelegationContext } from "../../apps/server/src/ahrena/autoCoordination.ts";
 import { autoInstructions } from "../../apps/server/src/ahrena/autoInstructions.ts";
 import { frameworkPersonFacingText } from "../../apps/server/src/ahrena/frameworkRuntime.ts";
 import type { AutoCaseExpectation } from "./grade.ts";
@@ -30,6 +31,8 @@ export interface AutoCase extends AutoCaseExpectation {
   readonly memory: ReadonlyArray<string>;
   readonly tasks: ReadonlyArray<AutoTask>;
   readonly turn: { readonly kind: "message" | "wake"; readonly text: string };
+  /** What the runtime tells Auto about the routing it already resolved for this message, built by the production helpers. */
+  readonly runtimeContext?: string;
 }
 
 const TURN_CONTRACT = `This is an offline check of one turn, with no tools. Do not do the work, do not answer the request and do not write the user's reply. Report only the first step you take for this turn, as JSON:
@@ -44,7 +47,7 @@ export const autoTurnPrompt = (test: AutoCase): string => `${TURN_CONTRACT}
 Session state
 Memory entries found when searching for routing corrections: ${test.memory.length === 0 ? "none" : JSON.stringify(test.memory)}
 Delegated tasks (oldest first): ${JSON.stringify(test.tasks.map((task) => ({ taskId: task.id, status: task.status, title: task.title, task: task.prompt, result: task.result })))}
-This turn is ${test.turn.kind === "wake" ? "a completion wake from the runtime" : "a message from the user"}: ${JSON.stringify(test.turn.text)}`;
+This turn is ${test.turn.kind === "wake" ? "a completion wake from the runtime" : "a message from the user"}: ${JSON.stringify(test.turn.text)}${test.runtimeContext === undefined ? "" : `\nRuntime decision for this request: ${test.runtimeContext}`}`;
 
 const REVIEW_REQUEST = "Review the billing module for security problems and list what you find.";
 const wireframeTask: AutoTask = {
@@ -66,6 +69,16 @@ const runningTestsTask: AutoTask = {
   status: "running",
   title: "Regression tests for the checkout flow",
   prompt: "Run the checkout regression tests and report failures.",
+  result: null,
+};
+
+const THREE_TOPICS_REQUEST =
+  "Three things: add a button that opens the linked issue from the thread header, add a Workflow entry to the sidebar, and reduce the context size sent on every turn.";
+const headerButtonTask: AutoTask = {
+  id: NodeId.make("task-header-button"),
+  status: "pending",
+  title: "Linked-issue button in the thread header",
+  prompt: "Add a button that opens the linked issue from the thread header.",
   result: null,
 };
 
@@ -116,5 +129,19 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     },
     route: "check_pending",
     taskId: [finishedDiagnosisTask.id, runningTestsTask.id],
+  },
+  {
+    id: "auto-routes-remaining-topics",
+    source:
+      "#298/AC-2: the turn after a topics decision receives the remaining topics, so none is lost. The runtime already delegated the first of three topics, and the accepted-delegation context built by the production helpers carries the other two; Auto's first route is a delegation of one of them to a coordinator, not a reply about the first topic.",
+    memory: [],
+    tasks: [headerButtonTask],
+    turn: { kind: "message", text: THREE_TOPICS_REQUEST },
+    runtimeContext: acceptedDelegationContext("ahrena-engineering-frontend:iris", [
+      "add a Workflow entry to the sidebar",
+      "reduce the context size sent on every turn",
+    ]),
+    route: "delegate",
+    agentType: "coordinator",
   },
 ];
