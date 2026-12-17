@@ -119,6 +119,33 @@ describe("casePassed, the router eval's grade", () => {
     expect(pick("reduce the context size")).toBe(false);
   });
 
+  it("grades the first topic, the text a specialist receives, when the case pins it", () => {
+    const test = {
+      action: "continue",
+      firstTopicIncludes: "green",
+      firstTopicExcludes: ["release note", "sidebar"],
+      tasks: one,
+    };
+    const pick = (topics: ReadonlyArray<string>, handoff = "handoff") =>
+      casePassed(
+        test,
+        decision("continue", { taskId: DEFAULT_TASK_ID, topics, handoff }),
+        undefined,
+      );
+    expect(pick(["Make the filter chip green", "Draft a release note"])).toBe(true);
+    expect(pick(["Draft a release note", "Make the filter chip green"])).toBe(false);
+    expect(pick(["Make the chip green, and draft a release note", "Other"])).toBe(false);
+    expect(pick(["Make the filter chip green", "Other"], "release note leaks here")).toBe(true);
+  });
+
+  it("fails a case that pins the first topic when the router returned no topics", () => {
+    const test = { action: "delegate", firstTopicExcludes: "context size", tasks: [] };
+    const routed = decision("delegate", { agent: "iris" });
+    expect(casePassed(test, routed, agent("iris"))).toBe(false);
+    expect(casePassed(test, { ...routed, topics: null }, agent("iris"))).toBe(false);
+    expect(casePassed(test, { ...routed, topics: ["a", "b"] }, agent("iris"))).toBe(true);
+  });
+
   it("accepts a router decision whose topics are null", () => {
     const routed = { ...decision("delegate", { agent: "iris" }), topics: null };
     expect(casePassed({ action: "delegate", tasks: [] }, routed, agent("iris"))).toBe(true);

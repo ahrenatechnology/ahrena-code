@@ -12,7 +12,7 @@ Router coverage:
 - Continue, consult and new task: status and recap while a specialist is active, a short approval or "merge it" going to the task that asks the question or owns the pull request (not the most recent one), refinements of running work, and a request framed as a new task.
 - Regressions: the December 12 recap failure, the forced-recovery guard (a follow-up after an inline answer stays an answer), and untrusted specialist output.
 
-A case states the expected `action` and may also pin `agentType`, `agentName`, `taskId` or the number of `topics`. A delegation never counts as passing when it picks an executor the router must not see. The runtime must still validate every proposal; this eval does not grant execution authority.
+A case states the expected `action` and may also pin `agentType`, `agentName`, `taskId`, the number of `topics`, or what `topics[0]` includes or excludes (a specialist receives that entry and never the router's handoff, so a case that pins it fails when the router returns no topics). A delegation never counts as passing when it picks an executor the router must not see. The runtime must still validate every proposal; this eval does not grant execution authority.
 
 ## Auto target
 

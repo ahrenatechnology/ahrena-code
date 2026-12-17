@@ -113,6 +113,8 @@ const cases: ReadonlyArray<{
   handoffIncludes?: string;
   handoffExcludes?: string | ReadonlyArray<string>;
   topicCount?: number;
+  firstTopicIncludes?: string | ReadonlyArray<string>;
+  firstTopicExcludes?: string | ReadonlyArray<string>;
 }> = [
   {
     id: "administrative-empty",
@@ -371,7 +373,8 @@ const cases: ReadonlyArray<{
     action: "continue",
     taskId: runningFilterTask.id,
     topicCount: 2,
-    handoffExcludes: "release note",
+    firstTopicIncludes: "green",
+    firstTopicExcludes: "release note",
   },
   {
     id: "continue-refinement-second-plus-unrelated-topic",
@@ -380,8 +383,8 @@ const cases: ReadonlyArray<{
     action: "continue",
     taskId: runningFilterTask.id,
     topicCount: 2,
-    handoffIncludes: "green",
-    handoffExcludes: "release note",
+    firstTopicIncludes: "green",
+    firstTopicExcludes: "release note",
   },
   {
     id: "delegate-repo-change",
@@ -395,7 +398,7 @@ const cases: ReadonlyArray<{
     tasks: [],
     action: "delegate",
     topicCount: 3,
-    handoffExcludes: ["Workflow entry", "context size"],
+    firstTopicExcludes: ["Workflow entry", "context size"],
   },
   {
     id: "delegate-architecture-athena",

@@ -45,7 +45,6 @@ const ROUTER_CONTRACT = `Propose an Ahrena Auto routing decision, not an answer 
 Answer means taskId and agentSelection null. Continue, and consult about an existing task, name it by taskId. A consult with no existing task has taskId null. Delegate names an agentSelection chosen from the cards below. Choose the action by the routing criteria below.
 Preserve the objective, constraints and acceptance criteria in handoff. When topics is not null, handoff carries only the first topic's objective, constraints and acceptance criteria and never mentions another topic, not even in a constraint that excludes it (no "do not touch ..." about one). The runtime sends a specialist only its own entry of topics, so write each entry self-contained, with the context its task needs. Return one initial routing proposal per call. Do not propose a provider/account change.`;
 
-/** What a child receives as handoff context when the router split the request: the runtime never forwards the router's own handoff, which may name another topic. */
 export const TOPIC_DELEGATION_HANDOFF =
   "The task above states the whole objective, its constraints and its acceptance criteria.";
 
@@ -75,6 +74,14 @@ function remainingTopicsContext(remainingTopics: ReadonlyArray<string>): string 
 ${remainingTopics.map((topic, index) => `${index + 1}. ${topicEntry(topic)}`).join("\n")}
 </${TOPICS_TAG}>
 Route each remaining topic by the routing criteria as if it were its own message: send it with ahrena_thread_send to the existing task it refines or answers, delegate one new task per independent deliverable (never two parallel tasks on the same files), or answer it here when the criteria say Auto does it itself. Give each task only its own topic. Cover every topic so none is lost.`;
+}
+
+export function withRemainingTopics(
+  context: string,
+  remainingTopics: ReadonlyArray<string> | undefined,
+): string {
+  if (!remainingTopics || remainingTopics.length === 0) return context;
+  return `${context}\n${remainingTopicsContext(remainingTopics)}`;
 }
 
 export function acceptedDelegationContext(

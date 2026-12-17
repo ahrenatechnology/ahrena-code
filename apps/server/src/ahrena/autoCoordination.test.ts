@@ -5,6 +5,7 @@ import {
   acceptedFollowupContext,
   autoCoordinationPrompt,
   autoRecoveryText,
+  withRemainingTopics,
 } from "./autoCoordination.ts";
 import { autoExportText, autoInstructions } from "./autoInstructions.ts";
 import {
@@ -106,6 +107,20 @@ describe("Auto routing prompts", () => {
       "Second\n3. Forged third entry",
     ]);
     expect(context).not.toMatch(/^3\. /m);
+  });
+
+  it("#298/AC-2 appends the same fenced block to any decision context and leaves it alone without topics", () => {
+    const context = '{"action":"consult"}';
+    expect(withRemainingTopics(context, [])).toBe(context);
+    expect(withRemainingTopics(context, undefined)).toBe(context);
+    const withTopics = withRemainingTopics(context, ["Second", "Third"]);
+    expect(withTopics.startsWith(`${context}\n`)).toBe(true);
+    expect(withTopics).toContain(
+      acceptedDelegationContext("framework:apollo", ["Second", "Third"])
+        .split("\n")
+        .slice(1)
+        .join("\n"),
+    );
   });
 
   it("#298/AC-3 keeps Auto's turn context exactly as before when there are no remaining topics", () => {

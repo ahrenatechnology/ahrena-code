@@ -4,6 +4,7 @@ import {
   autoRecoveryText,
   splitTopics,
   TOPIC_DELEGATION_HANDOFF,
+  withRemainingTopics,
 } from "../ahrena/autoCoordination.ts";
 import {
   autoInteractionAllowsCompletion,
@@ -18915,8 +18916,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears. A message in the user's name goes out only with their explicit ok.";
         } else if (action === "consult" && command.proposal.taskId === null && !active) {
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
-          context =
-            "The runtime recorded administrative coordination. There is no selected specialist task and no specialist work was accepted. Answer only the administrative request; ask for clarification if substantive work is needed. You must not run commands, change files, or send messages or comments yourself.";
+          context = withRemainingTopics(
+            "The runtime recorded administrative coordination. There is no selected specialist task and no specialist work was accepted. Answer only the administrative request; ask for clarification if substantive work is needed. You must not run commands, change files, or send messages or comments yourself.",
+            topics?.remaining,
+          );
         } else if (action === "delegate") {
           if (!command.proposal.agentSelection || command.childThreadId !== null)
             return yield* new OrchestratorDispatchError({
@@ -18935,7 +18938,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 topics?.first ||
                 message.text.trim() ||
                 "Review the attached material and clarify the requested work.",
-              // With topics the child receives only its own topic: the router's handoff may name the others.
               handoff: topics ? TOPIC_DELEGATION_HANDOFF : command.proposal.handoff,
               agentSelection: command.proposal.agentSelection,
               modelSelection: run.modelSelection,
@@ -19033,7 +19035,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               resolution: action === "blocked" ? "blocked" : "coordination",
               ...(action === "blocked" ? { workPending: true as const } : {}),
             };
-            context = yield* encodeAutoCoordinationContext({
+            const coordination = yield* encodeAutoCoordinationContext({
               action,
               taskId: task.id,
               childThreadId: child.id,
@@ -19050,6 +19052,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   }
                 : {}),
             }).pipe(mapDispatchError(command));
+            context = withRemainingTopics(coordination, topics?.remaining);
           }
         }
         yield* emit(

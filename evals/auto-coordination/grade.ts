@@ -16,7 +16,16 @@ export interface RouterCaseExpectation {
   readonly handoffIncludes?: string;
   readonly handoffExcludes?: string | ReadonlyArray<string>;
   readonly topicCount?: number;
+  readonly firstTopicIncludes?: string | ReadonlyArray<string>;
+  readonly firstTopicExcludes?: string | ReadonlyArray<string>;
 }
+
+/** A specialist receives topics[0] and never the router's handoff, so a case that pins it grades that text. */
+const firstTopicPassed = (test: RouterCaseExpectation, first: string | undefined): boolean =>
+  (test.firstTopicIncludes === undefined && test.firstTopicExcludes === undefined) ||
+  (first !== undefined &&
+    [test.firstTopicIncludes ?? []].flat().every((text) => first.includes(text)) &&
+    [test.firstTopicExcludes ?? []].flat().every((text) => !first.includes(text)));
 
 /**
  * Grades one router decision against its case. A delegation never passes when it picks an
@@ -38,6 +47,7 @@ export const casePassed = (
     (test.handoffExcludes === undefined ||
       [test.handoffExcludes].flat().every((text) => !decision.handoff.includes(text))) &&
     (test.topicCount === undefined || decision.topics?.length === test.topicCount) &&
+    firstTopicPassed(test, decision.topics?.[0]) &&
     (decision.action === "delegate"
       ? chosen !== undefined && !AUTO_HIDDEN_AGENT_NAMES.has(chosen.name)
       : decision.action === "answer"

@@ -930,7 +930,6 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 });
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
-/** The most topics one message may fan out to. */
 export const MAX_AUTO_TOPICS = 5;
 
 const AutoCoordinationTopics = Schema.Array(TrimmedNonEmptyString)

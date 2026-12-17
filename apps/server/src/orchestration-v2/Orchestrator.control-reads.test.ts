@@ -1,4 +1,8 @@
-import { acceptedDelegationContext, TOPIC_DELEGATION_HANDOFF } from "../ahrena/autoCoordination.ts";
+import {
+  acceptedDelegationContext,
+  TOPIC_DELEGATION_HANDOFF,
+  withRemainingTopics,
+} from "../ahrena/autoCoordination.ts";
 import { autoInteractionAllowsCompletion } from "../ahrena/autoOutcome.ts";
 import * as NodeSqlite from "node:sqlite";
 
@@ -4501,6 +4505,9 @@ it.effect.each([
   "permission-declined",
   "permission-pending",
   "consult-empty",
+  "consult-empty-topics",
+  "consult-topics",
+  "permission-declined-topics",
   "answer-direct",
 ] as const)("Auto runtime persists $0 decisions before a provider can reply", (scenario) =>
   Effect.gen(function* () {
@@ -4544,13 +4551,15 @@ it.effect.each([
       threadId,
       messageId: MessageId.make("runtime:first"),
       text:
-        scenario === "consult-empty"
-          ? "Which agents are available?"
-          : scenario === "answer-direct"
-            ? "What does useMemo do?"
-            : scenario === "delegate-topics"
-              ? AUTO_TOPICS_MESSAGE
-              : "Investigate an API failure",
+        scenario === "consult-empty-topics"
+          ? CONTINUE_TOPICS_MESSAGE
+          : scenario === "consult-empty"
+            ? "Which agents are available?"
+            : scenario === "answer-direct"
+              ? "What does useMemo do?"
+              : scenario === "delegate-topics"
+                ? AUTO_TOPICS_MESSAGE
+                : "Investigate an API failure",
       attachments,
       createdBy: "user",
       creationSource: "web",
@@ -4575,7 +4584,7 @@ it.effect.each([
         ...(scenario === "delegate-topics" ? { topics: AUTO_TOPICS } : {}),
       },
     };
-    if (scenario === "consult-empty") {
+    if (scenario === "consult-empty" || scenario === "consult-empty-topics") {
       yield* orchestrator.dispatch({
         ...initial,
         proposal: {
@@ -4583,12 +4592,19 @@ it.effect.each([
           taskId: null,
           agentSelection: null,
           handoff: "Explain available roles.",
+          ...(scenario === "consult-empty-topics" ? { topics: CONTINUE_TOPICS } : {}),
         },
       });
       const saved = (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction!;
       assert.equal(saved.resolution, "coordination");
       assert.equal(saved.runtimeDecision?.action, "consult");
       assert.include(saved.runtimeDecision?.context, "must not run commands");
+      if (scenario === "consult-empty-topics")
+        assert.include(
+          saved.runtimeDecision?.context ?? "",
+          withRemainingTopics("", [CONTINUE_TOPICS[1]]),
+          "#298/AC-2 the remaining topic reaches Auto on an administrative consult",
+        );
       assert.lengthOf((yield* projections.getThreadRecords(threadId, ["subagents"])).subagents, 0);
       return;
     }
@@ -4988,7 +5004,9 @@ it.effect.each([
           ? "Where did we stop?"
           : scenario === "parallel"
             ? "Design an independent onboarding flow"
-            : scenario === "continue-topics"
+            : scenario === "continue-topics" ||
+                scenario === "consult-topics" ||
+                scenario === "permission-declined-topics"
               ? CONTINUE_TOPICS_MESSAGE
               : "Include the API history",
       attachments: [],
@@ -5007,7 +5025,9 @@ it.effect.each([
         threadId,
         stopDelegatedTasks: false,
       });
-    if (scenario === "permission-declined" || scenario === "permission-pending") {
+    const declined =
+      scenario === "permission-declined" || scenario === "permission-declined-topics";
+    if (declined || scenario === "permission-pending") {
       const childRun = (yield* projections.getThreadRecords(task.childThreadId!, ["runs"]))
         .runs[0]!;
       yield* projections.apply({
@@ -5025,12 +5045,11 @@ it.effect.each([
           responseCapability: { type: "message" },
           createdAt: now,
           resolvedAt: null,
-          ...(scenario === "permission-declined" ? { decision: "decline" as const } : {}),
+          ...(declined ? { decision: "decline" as const } : {}),
         },
       });
     }
-    const blockedByPermission =
-      scenario === "permission-declined" || scenario === "permission-pending";
+    const blockedByPermission = declined || scenario === "permission-pending";
     const continuesTask = scenario === "continue" || scenario === "continue-topics";
     const decision = {
       ...initial,
@@ -5048,7 +5067,11 @@ it.effect.each([
         taskId: scenario === "parallel" ? null : task.id,
         agentSelection: scenario === "parallel" ? ATHENA_FRAMEWORK_AGENT : null,
         handoff: "Preserve the existing request and permissions.",
-        ...(scenario === "continue-topics" ? { topics: CONTINUE_TOPICS } : {}),
+        ...(scenario === "continue-topics" ||
+        scenario === "consult-topics" ||
+        scenario === "permission-declined-topics"
+          ? { topics: CONTINUE_TOPICS }
+          : {}),
       },
     };
     if (scenario === "stopped" || scenario === "late-attempt") {
@@ -5067,7 +5090,9 @@ it.effect.each([
           ? "delegate"
           : continuesTask
             ? "continue"
-            : scenario,
+            : scenario === "consult-topics"
+              ? "consult"
+              : scenario,
     );
     if (scenario === "parallel") assert.notEqual(saved.taskId, task.id);
     else assert.equal(saved.taskId, task.id);
@@ -5113,6 +5138,23 @@ it.effect.each([
       assert.include(context, CONTINUE_TOPICS[1]!, "#298/AC-2 the unrelated topic reaches Auto");
       assert.notInclude(context, CONTINUE_TOPICS[0]!, "#298/AC-2 the first topic is not repeated");
     }
+    if (scenario === "consult-topics" || scenario === "permission-declined-topics") {
+      const context = saved.runtimeDecision?.context ?? "";
+      assert.include(
+        context,
+        withRemainingTopics("", [CONTINUE_TOPICS[1]]),
+        "#298/AC-2 the remaining topic reaches Auto in the same block",
+      );
+      assert.include(context, "<remaining_topics>", "#298/AC-2 fenced block");
+      assert.notInclude(context, CONTINUE_TOPICS[0]!, "#298/AC-2 the first topic is not repeated");
+      assert.include(context, `"workPending":${blockedByPermission}`, "#298/AC-3 context kept");
+    }
+    if (scenario === "consult" || scenario === "permission-declined")
+      assert.notInclude(
+        saved.runtimeDecision?.context ?? "",
+        "remaining_topics",
+        "#298/AC-3 no topics, no block",
+      );
     if (scenario === "continue") {
       const followupText = childAfter.messages.find((item) =>
         item.id.startsWith("auto-followup:"),
