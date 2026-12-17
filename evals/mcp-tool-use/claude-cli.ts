@@ -284,7 +284,7 @@ export const renderPrompt = (
     const entries: Array<string> = [];
     // Blocks of one message that are text read as one entry: the captured reminders are many.
     let run: Array<string> = [];
-    // The harness follows a ToolSearch result with its own "Tool loaded." text; it goes with the call.
+    // The harness follows a ToolSearch result with its own "Tool loaded." text; only that one block goes with the call.
     let dropText = false;
     const flush = () => {
       if (run.length > 0) entries.push(`[${message.role}]\n${run.join("\n\n")}`);
@@ -293,8 +293,10 @@ export const renderPrompt = (
     for (const block of message.content) {
       if (block.type === "text") {
         if (withText && !dropText) run.push(textOf(block));
+        dropText = false;
         continue;
       }
+      dropText = false;
       flush();
       if (block.type === "tool_use") {
         const { id, name, input } = block as CliBlock & { id: string; name: string };
