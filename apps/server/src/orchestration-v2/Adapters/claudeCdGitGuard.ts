@@ -50,58 +50,95 @@ function skipHeredocBody(command: string, from: number, heredoc: Heredoc): numbe
   return command.length;
 }
 
+type ScanState = {
+  readonly commands: Array<Array<string>>;
+  words: Array<string>;
+  word: string | null;
+  quote: "'" | '"' | null;
+  pending: Array<Heredoc>;
+};
+
+function endWord(state: ScanState): void {
+  if (state.word !== null) state.words.push(state.word);
+  state.word = null;
+}
+
+function endCommand(state: ScanState): void {
+  endWord(state);
+  if (state.words.length > 0) state.commands.push(state.words);
+  state.words = [];
+}
+
+/** Reads one character inside quotes and returns the index of the last character it used. */
+function scanQuoted(state: ScanState, command: string, index: number): number {
+  const char = command.charAt(index);
+  if (char === state.quote) {
+    state.quote = null;
+  } else if (char === "\\" && state.quote === '"') {
+    state.word = (state.word ?? "") + command.charAt(index + 1);
+    return index + 1;
+  } else {
+    state.word = (state.word ?? "") + char;
+  }
+  return index;
+}
+
+/** Skips a comment to its newline, which is left for the main loop. */
+function scanComment(state: ScanState, command: string, index: number): number {
+  let end = index;
+  while (end < command.length && command.charAt(end) !== "\n") end += 1;
+  endCommand(state);
+  return end;
+}
+
+function scanHeredocStart(state: ScanState, command: string, index: number): number {
+  endWord(state);
+  const read = readHeredoc(command, index);
+  state.pending.push(read.heredoc);
+  return read.end;
+}
+
+function scanNewline(state: ScanState, command: string, index: number): number {
+  endCommand(state);
+  let end = index;
+  for (const heredoc of state.pending) end = skipHeredocBody(command, end, heredoc);
+  state.pending = [];
+  return end;
+}
+
+function scanUnquoted(state: ScanState, command: string, index: number): number {
+  const char = command.charAt(index);
+  if (char === "'" || char === '"') {
+    state.quote = char;
+    state.word = state.word ?? "";
+  } else if (char === "\\") {
+    state.word = (state.word ?? "") + command.charAt(index + 1);
+    return index + 1;
+  } else if (char === ";" || char === "|" || char === "(" || char === ")") {
+    endCommand(state);
+  } else if (char === "&" && !isRedirectAmpersand(command, index)) {
+    endCommand(state);
+  } else if (char === " " || char === "\t") {
+    endWord(state);
+  } else {
+    state.word = (state.word ?? "") + char;
+  }
+  return index;
+}
+
 function splitSimpleCommands(command: string): ReadonlyArray<SimpleCommand> {
-  const commands: Array<Array<string>> = [];
-  let words: Array<string> = [];
-  let word: string | null = null;
-  let quote: "'" | '"' | null = null;
-  let pending: Array<Heredoc> = [];
-
-  const endWord = () => {
-    if (word !== null) words.push(word);
-    word = null;
-  };
-  const endCommand = () => {
-    endWord();
-    if (words.length > 0) commands.push(words);
-    words = [];
-  };
-
+  const state: ScanState = { commands: [], words: [], word: null, quote: null, pending: [] };
   for (let index = 0; index < command.length; index += 1) {
     const char = command.charAt(index);
-    if (quote !== null) {
-      if (char === quote) quote = null;
-      else if (char === "\\" && quote === '"') word = (word ?? "") + command.charAt(++index);
-      else word = (word ?? "") + char;
-    } else if (char === "'" || char === '"') {
-      quote = char;
-      word = word ?? "";
-    } else if (char === "\\") {
-      word = (word ?? "") + command.charAt(++index);
-    } else if (char === "#" && word === null) {
-      while (index < command.length && command.charAt(index) !== "\n") index += 1;
-      endCommand();
-    } else if (char === "<" && command.startsWith("<<", index) && command[index + 2] !== "<") {
-      endWord();
-      const read = readHeredoc(command, index);
-      pending.push(read.heredoc);
-      index = read.end;
-    } else if (char === "\n") {
-      endCommand();
-      for (const heredoc of pending) index = skipHeredocBody(command, index, heredoc);
-      pending = [];
-    } else if (char === ";" || char === "|" || char === "(" || char === ")") {
-      endCommand();
-    } else if (char === "&" && !isRedirectAmpersand(command, index)) {
-      endCommand();
-    } else if (char === " " || char === "\t") {
-      endWord();
-    } else {
-      word = (word ?? "") + char;
-    }
+    if (state.quote !== null) index = scanQuoted(state, command, index);
+    else if (char === "#" && state.word === null) index = scanComment(state, command, index);
+    else if (char === "<" && command.startsWith("<<", index) && command[index + 2] !== "<") {
+      index = scanHeredocStart(state, command, index);
+    } else if (char === "\n") index = scanNewline(state, command, index);
+    else index = scanUnquoted(state, command, index);
   }
-  endCommand();
-  return commands;
+  endCommand(state);
+  return state.commands;
 }
 
 function commandWords(simple: SimpleCommand): SimpleCommand {
