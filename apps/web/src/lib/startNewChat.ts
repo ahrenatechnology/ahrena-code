@@ -59,3 +59,33 @@ export async function startNewChat(input: StartNewChatInput): Promise<void> {
   }
   input.openPicker();
 }
+
+/**
+ * The project groups a surface without its own route reveal scopes New chat to. The folder
+ * sidebar never scopes. The sidebar widens its scope when the open thread is outside it; this
+ * mirrors that, so a viewed project outside the filter keeps New chat in the viewed project.
+ */
+export function scopedGroupsForNewChat<
+  TGroup extends { readonly memberProjectRefs: readonly ScopedProjectRef[] },
+>(input: {
+  readonly boringSidebarEnabled: boolean;
+  readonly chosenProjectGroups: readonly TGroup[];
+  readonly viewed:
+    | { readonly environmentId: string; readonly projectId: string }
+    | null
+    | undefined;
+}): readonly TGroup[] {
+  const { viewed } = input;
+  if (input.boringSidebarEnabled) return [];
+  if (
+    viewed &&
+    !input.chosenProjectGroups.some((group) =>
+      group.memberProjectRefs.some(
+        (ref) => ref.environmentId === viewed.environmentId && ref.projectId === viewed.projectId,
+      ),
+    )
+  ) {
+    return [];
+  }
+  return input.chosenProjectGroups;
+}

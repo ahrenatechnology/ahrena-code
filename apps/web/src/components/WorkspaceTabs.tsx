@@ -25,11 +25,11 @@ import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 
 import { useClientSettings, getClientSettings } from "~/hooks/useSettings";
 import { contextMenuSourceOf } from "~/contextMenuSource";
-import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { openCommandPalette } from "~/commandPaletteBus";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
+import { useChosenProjectScope } from "~/hooks/useChosenProjectScope";
 import { useSidebarProjectGroups } from "~/hooks/useSidebarProjectGroups";
-import { startNewChat } from "~/lib/startNewChat";
+import { scopedGroupsForNewChat, startNewChat } from "~/lib/startNewChat";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
@@ -107,6 +107,8 @@ export function WorkspaceTabs({
   const title = shell?.title ?? gt`New chat`;
   const newThreadContext = useHandleNewThread();
   const projectGroups = useSidebarProjectGroups();
+  const { scopeGroups, chosenProjectGroups } = useChosenProjectScope(projectGroups);
+  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const browserAvailable = usePreviewAvailable(ref?.environmentId ?? null);
   const canBrowse = useEnvironmentScope(ref?.environmentId ?? null, AuthPreviewOperateScope);
   const openPreview = useAtomCommand(previewEnvironment.open);
@@ -122,8 +124,12 @@ export function WorkspaceTabs({
     if (!getClientSettings().centralWorkspaceTabsEnabled) return;
     void startNewChat({
       shiftKey: false,
-      scopedProjectGroups: [],
-      scopeGroupCount: pickableProjectGroups(projectGroups).length,
+      scopedProjectGroups: scopedGroupsForNewChat({
+        boringSidebarEnabled,
+        chosenProjectGroups,
+        viewed: newThreadContext.activeThread ?? newThreadContext.activeDraftThread,
+      }),
+      scopeGroupCount: scopeGroups.length,
       projectGroupCount: projectGroups.length,
       context: {
         activeDraftThread: newThreadContext.activeDraftThread,

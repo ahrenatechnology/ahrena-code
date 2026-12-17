@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { DraftId } from "../composerDraftStore";
 import type { ChatThreadActionContext } from "./chatThreadActions";
-import { startNewChat, type StartNewChatInput } from "./startNewChat";
+import { scopedGroupsForNewChat, startNewChat, type StartNewChatInput } from "./startNewChat";
 
 const environmentId = EnvironmentId.make("local");
 const refA: ScopedProjectRef = { environmentId, projectId: ProjectId.make("project-a") };
@@ -81,5 +81,46 @@ describe("startNewChat from the workspace tab bar", () => {
     });
     await started;
     expect(opened).toEqual([draftId]);
+  });
+});
+
+describe("scopedGroupsForNewChat", () => {
+  const groupA = { memberProjectRefs: [refA] };
+
+  it("#332/AC-2 keeps the sidebar project filter for the tab bar", () => {
+    expect(
+      scopedGroupsForNewChat({
+        boringSidebarEnabled: false,
+        chosenProjectGroups: [groupA],
+        viewed: refA,
+      }),
+    ).toEqual([groupA]);
+    expect(
+      scopedGroupsForNewChat({
+        boringSidebarEnabled: false,
+        chosenProjectGroups: [groupA],
+        viewed: null,
+      }),
+    ).toEqual([groupA]);
+  });
+
+  it("#332/AC-2 ignores the filter in the folder sidebar", () => {
+    expect(
+      scopedGroupsForNewChat({
+        boringSidebarEnabled: true,
+        chosenProjectGroups: [groupA],
+        viewed: refA,
+      }),
+    ).toEqual([]);
+  });
+
+  it("#332/AC-2 widens the filter when the viewed project is outside it", () => {
+    expect(
+      scopedGroupsForNewChat({
+        boringSidebarEnabled: false,
+        chosenProjectGroups: [groupA],
+        viewed: refB,
+      }),
+    ).toEqual([]);
   });
 });
