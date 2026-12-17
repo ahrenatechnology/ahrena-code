@@ -1,8 +1,10 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { ContextWindowDetailError, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 import type { LoadContextItems } from "./ThreadDetailsContext";
+import { ContextItemsLoadError } from "./ThreadDetailsContext.logic";
 import { useLoadContextItems } from "./useLoadContextItems";
 
 const request = vi.fn();
@@ -91,5 +93,45 @@ describe("useLoadContextItems", () => {
       environmentId: ENVIRONMENT_ID,
       input: { threadId: THREAD_ID, category: "mcp_tools" },
     });
+  });
+
+  it.each([
+    ["session_closed", "session_closed"],
+    ["unsupported", "unsupported"],
+    ["unavailable", "failed"],
+  ] as const)(
+    "#329/AC-2: a %s answer of the server reaches the block as the %s failure",
+    async (reason, failure) => {
+      request.mockReset();
+      request.mockResolvedValue({
+        _tag: "Failure",
+        cause: Cause.fail(new ContextWindowDetailError({ reason })),
+      });
+      const { element, load } = loaderRef();
+      await using _screen = await render(element);
+
+      const thrown = await load("Memory files").then(
+        () => null,
+        (error: unknown) => error,
+      );
+
+      expect(thrown).toBeInstanceOf(ContextItemsLoadError);
+      expect(thrown).toMatchObject({ reason: failure });
+    },
+  );
+
+  it("#329/AC-2: a failure that is not a server answer is a retryable failure", async () => {
+    request.mockReset();
+    request.mockResolvedValue({ _tag: "Failure", cause: Cause.fail(new Error(PROVIDER_TEXT)) });
+    const { element, load } = loaderRef();
+    await using _screen = await render(element);
+
+    const thrown = await load("Memory files").then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    expect(thrown).toMatchObject({ reason: "failed" });
+    expect(String((thrown as Error).message)).not.toContain(PROVIDER_TEXT);
   });
 });

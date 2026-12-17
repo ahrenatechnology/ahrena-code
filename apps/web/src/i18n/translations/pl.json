@@ -11606,6 +11606,7 @@
   "e284d76bb8a2f715": [["used"], " z ", ["max"], " tokenów"],
   "861d821b6f30ad27": ["Użyto ", ["used"], " tokenów"],
   "9c85e22efa3b196e": "Wczytywanie elementów",
+  "859c0f505b318854": "The session is closed. Send a message to refresh the items.",
   "053103262f2ddcd7": "Nie udało się wczytać elementów.",
   "54aa046892677e0e": "Spróbuj ponownie",
   "fbb8a786af34cb56": [

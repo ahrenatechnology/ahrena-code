@@ -1,5 +1,6 @@
 import { ChevronRightIcon } from "lucide-react";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
+import * as Schema from "effect/Schema";
 import {
   useEffect,
   useEffectEvent,
@@ -20,12 +21,14 @@ import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import {
+  ContextItemsLoadError,
   contextReportKey,
   formatContextShare,
   resolveContextView,
   type ContextActivity,
   type ContextColour,
   type ContextItem,
+  type ContextItemsFailure,
   type ContextRow,
   type ContextSegment,
   type ContextSplit,
@@ -64,12 +67,21 @@ const CATEGORY_LABEL = {
 
 type ItemsState =
   | { readonly status: "loading"; readonly report: string }
-  | { readonly status: "error"; readonly report: string }
+  | {
+      readonly status: "error";
+      readonly report: string;
+      readonly failure: ContextItemsFailure;
+    }
   | {
       readonly status: "loaded";
       readonly report: string;
       readonly items: readonly ContextItem[];
     };
+
+const isLoadError = Schema.is(ContextItemsLoadError);
+
+/** A retry shows its loading state at least this long, so a read that fails again at once is seen. */
+const RETRY_FEEDBACK_MS = 600;
 
 export type LoadContextItems = (category: string) => Promise<readonly ContextItem[]>;
 
@@ -82,7 +94,7 @@ function useCategoryItems(
   const requests = useRef(new Map<string, number>());
   const report = contextReportKey(usage);
 
-  const load = (category: string) => {
+  const load = (category: string, feedbackMs = 0) => {
     if (usage === null || loadItems === undefined) return;
     const request = (requests.current.get(category) ?? 0) + 1;
     requests.current.set(category, request);
@@ -96,16 +108,28 @@ function useCategoryItems(
         ? previous
         : { ...previous, [category]: { status: "loading", report } };
     });
+    const feedback =
+      feedbackMs === 0
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => setTimeout(resolve, feedbackMs));
     loadItems(category).then(
-      (items) => settle({ status: "loaded", report, items }),
-      (error: unknown) => {
+      async (items) => {
+        await feedback;
+        settle({ status: "loaded", report, items });
+      },
+      async (error: unknown) => {
+        await feedback;
         const { stack: _stack, errorName: _errorName, ...safe } = safeErrorLogAttributes(error);
         console.warn("Failed to load context items", {
           operation: "load-context-items",
           category,
           ...safe,
         });
-        settle({ status: "error", report });
+        settle({
+          status: "error",
+          report,
+          failure: isLoadError(error) ? error.reason : "failed",
+        });
       },
     );
   };
@@ -124,7 +148,9 @@ function useCategoryItems(
     if (known === undefined || known.status === "error" || known.report !== report) load(category);
   };
 
-  return { open, states, toggle, retry: load };
+  const retry = (category: string) => load(category, RETRY_FEEDBACK_MS);
+
+  return { open, states, toggle, retry };
 }
 
 export interface ThreadDetailsContextProps {
@@ -649,10 +675,16 @@ function ItemsArea({
   if (state.status === "error") {
     return (
       <div className="flex flex-col items-start gap-1 py-1 pl-7 pr-2.5">
-        <p className="text-muted-foreground">{gt`Could not load the items.`}</p>
-        <Button size="micro" variant="outline" onClick={() => items.retry(id)}>
-          {gt`Try again`}
-        </Button>
+        <p className="text-muted-foreground">
+          {state.failure === "session_closed"
+            ? gt`The session is closed. Send a message to refresh the items.`
+            : gt`Could not load the items.`}
+        </p>
+        {state.failure === "failed" ? (
+          <Button size="micro" variant="outline" onClick={() => items.retry(id)}>
+            {gt`Try again`}
+          </Button>
+        ) : null}
       </div>
     );
   }

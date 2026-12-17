@@ -319,3 +319,18 @@ export function completedRunCount(
   }
   return runs.size;
 }
+
+const ContextItemsFailure = Schema.Literals(["session_closed", "unsupported", "failed"]);
+
+/** Why one category's items did not load: only `failed` can come right on a retry. */
+export type ContextItemsFailure = typeof ContextItemsFailure.Type;
+
+/** What a loader throws for a failed request, with the reason and nothing of the provider's text. */
+export class ContextItemsLoadError extends Schema.TaggedError<ContextItemsLoadError>()(
+  "ContextItemsLoadError",
+  { reason: ContextItemsFailure },
+) {
+  override get message(): string {
+    return "The context window detail request failed";
+  }
+}
