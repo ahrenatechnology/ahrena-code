@@ -11791,6 +11791,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             readonly relationshipToParent: "subagent" | null;
             readonly rootThreadId: ThreadId;
           },
+          interactionMode: "default" | "plan" = "default",
         ) =>
           store.apply({
             id: EventId.make(`event:awareness-catchup:thread:${id}`),
@@ -11806,7 +11807,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
               providerInstanceId,
               modelSelection,
               runtimeMode: "full-access",
-              interactionMode: "default",
+              interactionMode,
               branch: null,
               worktreePath: null,
               activeProviderThreadId: null,
@@ -11897,6 +11898,35 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           rootThreadId: runningParentId,
         });
         yield* createRun(idleChildId, "completed", afterCutoff);
+
+        // A child whose run settled on a plan proposal waits on the person with nothing live.
+        const planChildId = ThreadId.make("thread:awareness-catchup:plan-child");
+        yield* createThread(
+          planChildId,
+          beforeCutoff,
+          {
+            parentThreadId: runningParentId,
+            relationshipToParent: "subagent",
+            rootThreadId: runningParentId,
+          },
+          "plan",
+        );
+        yield* createRun(planChildId, "completed", beforeCutoff);
+        yield* store.apply({
+          id: EventId.make("event:awareness-catchup:plan"),
+          type: "plan.updated",
+          threadId: planChildId,
+          occurredAt: beforeCutoff,
+          payload: {
+            id: PlanId.make("plan:awareness-catchup"),
+            threadId: planChildId,
+            runId: null,
+            nodeId: NodeId.make("node:awareness-catchup:plan"),
+            kind: "proposed_plan",
+            status: "active",
+            markdown: "# Plan",
+          },
+        });
 
         // Older completed parent with a claimed app-owned delegated task delivery still holds running.
         const delegatedRunId = RunId.make(`run:awareness-catchup:${delegatedDeliveryParentId}`);
@@ -12024,7 +12054,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         const matched = filtered.threads.filter((thread) => thread.projectId === projectId);
         assert.deepEqual(
           matched.map((thread) => thread.id),
-          [delegatedDeliveryParentId, recentCompletedId, runningParentId, liveChildId],
+          [delegatedDeliveryParentId, recentCompletedId, runningParentId, planChildId, liveChildId],
         );
         const delegatedParent = matched.find((thread) => thread.id === delegatedDeliveryParentId);
         assert.isNotEmpty(delegatedParent?.pendingBackgroundTasks ?? []);
