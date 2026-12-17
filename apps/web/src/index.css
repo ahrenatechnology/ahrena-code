@@ -2034,6 +2034,37 @@ code {
   background: var(--app-scrollbar-thumb-hover);
 }
 
+/* The strip's scrollbar is 10px tall to be easy to grab, but the thumb is drawn
+   thin at rest through a transparent border and grows on hover. The top padding
+   keeps the tabs where they sit without a bar: the bar takes the strip's spare
+   bottom space instead of pushing them up when the strip starts to overflow. */
+.workspace-tab-strip {
+  padding-top: max(
+    0px,
+    min(
+      calc((var(--workspace-topbar-height) - 2rem) / 2),
+      calc(var(--workspace-topbar-height) - 2rem - 10px)
+    )
+  );
+}
+
+.workspace-tab-strip::-webkit-scrollbar {
+  height: 10px;
+}
+
+.workspace-tab-strip::-webkit-scrollbar-thumb {
+  background: var(--app-scrollbar-thumb);
+  background-clip: padding-box;
+  border-block: 3px solid transparent;
+  border-radius: 5px;
+}
+
+.workspace-tab-strip::-webkit-scrollbar-thumb:hover {
+  background: var(--app-scrollbar-thumb-hover);
+  background-clip: padding-box;
+  border-block-width: 1px;
+}
+
 /* Chat markdown rendering */
 
 .chat-markdown > :first-child {

@@ -68,6 +68,7 @@ import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from "./ui/menu
 import { addBrowserSurface } from "./preview/addBrowserSurface";
 import { toastManager } from "./ui/toast";
 import { flushWorkspaceTimelinePositions } from "./chat/timelineScrollAnchoring";
+import { workspaceTabsWheelScrollDelta } from "./WorkspaceTabs.logic";
 
 function activateTab(tab: WorkspaceTab) {
   const store = useWorkspaceTabsStore.getState();
@@ -379,6 +380,26 @@ export function WorkspaceTabs({
       ?.querySelector<HTMLElement>('[aria-selected="true"]')
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [enabled, activeId, stripTabs.length]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- React registers wheel listeners as passive, and a passive listener cannot cancel the vertical scroll
+  useEffect(() => {
+    const strip = tabListRef.current;
+    if (!enabled || !strip) return;
+    const onWheel = (event: WheelEvent) => {
+      const delta = workspaceTabsWheelScrollDelta({
+        deltaX: event.deltaX,
+        deltaY: event.deltaY,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        scrollWidth: strip.scrollWidth,
+        clientWidth: strip.clientWidth,
+      });
+      if (delta === null) return;
+      event.preventDefault();
+      strip.scrollLeft += delta;
+    };
+    strip.addEventListener("wheel", onWheel, { passive: false });
+    return () => strip.removeEventListener("wheel", onWheel);
+  }, [enabled]);
   if (!enabled) return null;
   return (
     <div
@@ -391,7 +412,7 @@ export function WorkspaceTabs({
     >
       <div
         ref={tabListRef}
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [&::-webkit-scrollbar]:h-1"
+        className="workspace-tab-strip flex min-w-0 flex-1 items-start gap-1 self-stretch overflow-x-auto overflow-y-hidden"
         role="tablist"
         aria-label={gt`Workspace tabs`}
       >
