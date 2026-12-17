@@ -680,6 +680,16 @@ export class IssueModelRequiredError extends Schema.TaggedError<IssueModelRequir
   }
 }
 
+/** The issue does not fit the first message, which carries its text and a prefix on every line. */
+export class IssueTooLongError extends Schema.TaggedError<IssueTooLongError>()(
+  "IssueTooLongError",
+  ThreadIssueKey.fields,
+) {
+  override get message(): string {
+    return "The issue is too long to fit in the first message. Shorten the issue and try again.";
+  }
+}
+
 export class IssueUnmappedRepositoryError extends Schema.TaggedError<IssueUnmappedRepositoryError>()(
   "IssueUnmappedRepositoryError",
   ThreadIssueKey.fields,
@@ -728,6 +738,7 @@ export class StartDevelopmentFailedError extends Schema.TaggedError<StartDevelop
 export type StartDevelopmentRpcError =
   | IssueClosedError
   | IssueModelRequiredError
+  | IssueTooLongError
   | IssueUnmappedRepositoryError
   | StartDevelopmentFailedError
   | IssueError;

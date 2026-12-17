@@ -245,6 +245,7 @@ import {
   IssueStartDevelopmentInput,
   IssueStartDevelopmentResult,
   IssueTemplateList,
+  IssueTooLongError,
   IssueTrackerBindProjectInput,
   IssueTrackerConnectInput,
   IssueTrackerConnection,
@@ -1629,6 +1630,7 @@ const WsIssuesLinkedThreadsRpc = Rpc.make(WS_METHODS.issuesLinkedThreads, {
 const IssueStartDevelopmentRpcError = Schema.Union([
   IssueClosedError,
   IssueModelRequiredError,
+  IssueTooLongError,
   IssueUnmappedRepositoryError,
   StartDevelopmentFailedError,
   IssueRpcError,

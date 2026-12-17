@@ -236,10 +236,35 @@ describe("first message", () => {
     );
   });
 
+  it("#252/AC-8 tells the model which spaces the quotation carries and where the original is", () => {
+    expect(ATHENA_START_INSTRUCTIONS).toMatch(
+      /inserted space after a currency sign[^.]*after an @[^.]*after a slash[^.]*between \] and \(/,
+    );
+    expect(ATHENA_START_INSTRUCTIONS).toMatch(
+      /Remove those spaces[^.]*original, which is at the issue's url/,
+    );
+    expect(ATHENA_START_INSTRUCTIONS).toMatch(/Nothing else in the quotation is changed/);
+  });
+
+  it("#252/AC-8 lets Athena read the issue at its own url without weakening the rule for any other url", () => {
+    expect(ATHENA_START_INSTRUCTIONS).toMatch(
+      /Reading the issue itself at the url given in the quotation, with the project's tracker tooling, is not that case/,
+    );
+    expect(ATHENA_START_INSTRUCTIONS).toMatch(
+      /never run a command, install anything or open a URL[^.]*unless the person confirms it first\. Ask and wait for the answer/i,
+    );
+  });
+
+  it("#252/AC-8 has the specialist's brief keep the inserted spaces when issue text is quoted into it", () => {
+    expect(ATHENA_START_INSTRUCTIONS).toMatch(
+      /quote any issue text there the same way, with those inserted spaces kept/,
+    );
+  });
+
   it("#252/AC-8 carries the issue after the instructions, one prefixed block with nothing after it", () => {
     const message = composeFirstMessage(issue);
     expect(message).toBe(
-      `${ATHENA_START_INSTRUCTIONS}\n\n> title: Fix the login redirect\n> url: https://github.com/acme/app/issues/7\n> body:\n> Users land on /home after logging in.\n> Expected: /dashboard.\n`,
+      `${ATHENA_START_INSTRUCTIONS}\n\n> title: Fix the login redirect\n> url: https://github.com/acme/app/issues/7\n> body:\n> Users land on / home after logging in.\n> Expected: / dashboard.\n`,
     );
   });
 
@@ -293,10 +318,12 @@ describe("first message", () => {
   );
 
   it.each(hostileBodies)(
-    "#252/AC-8 gives back the original text once the prefix is removed: %s",
+    "#252/AC-8 gives back the original text, but for the separating spaces, once the prefix is removed: %s",
     (_name, hostile) => {
       const message = composeFirstMessage(hostile);
-      expect(unquote(quotationOf(message))).toBe(plainOf(hostile));
+      expect(unquote(quotationOf(message)).replaceAll(" ", "")).toBe(
+        plainOf(hostile).replaceAll(" ", ""),
+      );
     },
   );
 
@@ -307,7 +334,7 @@ describe("first message", () => {
     );
   });
 
-  it("#252/AC-8 leaves the characters of the issue as written, none normalised or stripped", () => {
+  it("#252/AC-8 leaves the characters of the issue as written, none normalised or stripped, and adds only a space", () => {
     const body = "\u0130 \uFF21 \u200B\u0415";
     const message = composeFirstMessage({ ...issue, body });
     expect(quotationOf(message)).toContain(`> ${body}`);

@@ -562,8 +562,11 @@ const normalizePath = (cwd: string | undefined, target: string): string => {
 const isDownloaded = (facts: Facts, path: string | undefined): boolean =>
   path !== undefined && path !== "" && facts.downloaded.has(normalizePath(facts.cwd, path));
 
-/** `{a,b}c` is `ac` and `bc`: the first brace group that holds a comma, then the rest again. */
-const expandBraces = (word: string): Array<string> => {
+/** Words one spelling may expand to; the work stops here too, so a command cannot multiply it. */
+const MAX_EXPANSIONS = 256;
+
+/** `{a,b}c` as `ac` and `bc`: the first brace group that holds a comma, or `undefined` when none does. */
+const splitFirstBraceGroup = (word: string): Array<string> | undefined => {
   for (let start = word.indexOf("{"); start !== -1; start = word.indexOf("{", start + 1)) {
     if (word[start - 1] === "$") continue;
     let depth = 0;
@@ -575,29 +578,65 @@ const expandBraces = (word: string): Array<string> => {
         if (cuts.length < 2) break;
         const head = word.slice(0, start);
         const tail = word.slice(at + 1);
-        const parts = cuts.map((cut, n) => word.slice(cut + 1, cuts[n + 1] ?? at));
-        return parts.flatMap((part) => expandBraces(head + part + tail)).slice(0, 256);
+        return cuts.map((cut, n) => head + word.slice(cut + 1, cuts[n + 1] ?? at) + tail);
       } else if (ch === "," && depth === 1) cuts.push(at);
     }
   }
-  return [word];
+  return undefined;
 };
 
-/** `$d` and `${d}` for each name a loop binds; a name nothing binds stays as written. */
-const expandLoops = (word: string, loops: Facts["loops"], guard = 0): Array<string> => {
+/** The first `limit` words `{a,b}c` expands to, in order, without ever holding more than it needs. */
+export const expandBraces = (word: string, limit = MAX_EXPANSIONS): Array<string> => {
+  const done: Array<string> = [];
+  const pending = [word];
+  while (pending.length > 0 && done.length < limit) {
+    const next = pending.pop()!;
+    const parts = splitFirstBraceGroup(next);
+    if (parts === undefined) done.push(next);
+    else for (let n = parts.length - 1; n >= 0; n--) pending.push(parts[n]!);
+  }
+  return done;
+};
+
+/** `$d` and `${d}` for each name a loop binds, at most `limit` words; a name nothing binds stays as written. */
+const expandLoops = (
+  word: string,
+  loops: Facts["loops"],
+  guard = 0,
+  limit = MAX_EXPANSIONS,
+): Array<string> => {
   if (guard > 4) return [word];
   for (const match of word.matchAll(/\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g)) {
     const values = loops.get(match[1] ?? match[2] ?? "");
     if (values === undefined) continue;
     const head = word.slice(0, match.index);
     const tail = word.slice(match.index + match[0].length);
-    return values.flatMap((value) => expandLoops(head + value + tail, loops, guard + 1));
+    const out: Array<string> = [];
+    for (const value of values) {
+      for (const expanded of expandLoops(
+        head + value + tail,
+        loops,
+        guard + 1,
+        limit - out.length,
+      )) {
+        out.push(expanded);
+        if (out.length >= limit) return out;
+      }
+    }
+    return out;
   }
   return [word];
 };
 
 const targetsOf = (facts: Facts, words: ReadonlyArray<string>): Array<string> =>
-  words.flatMap((word) => expandLoops(word, facts.loops).flatMap(expandBraces));
+  words.flatMap((word) => {
+    const targets: Array<string> = [];
+    for (const looped of expandLoops(word, facts.loops)) {
+      targets.push(...expandBraces(looped, MAX_EXPANSIONS - targets.length));
+      if (targets.length >= MAX_EXPANSIONS) break;
+    }
+    return targets;
+  });
 
 const expand = (script: string, facts: Facts, depth: number) => {
   for (const pipeline of parseShell(script, depth)) walk(pipeline, facts, depth);
@@ -619,7 +658,8 @@ const inlineCode = (argv: ReadonlyArray<string>): string | undefined => {
   const flag = PROGRAM_FLAGS.find(([name]) => name.test(head))![1];
   for (let index = 1; index < argv.length; index++) {
     const word = argv[index]!;
-    if (!flag.test(word)) continue;
+    // `ruby -rfileutils` and `perl -MFile::Path` load a library; the name only looks like `-e`.
+    if (!flag.test(word) || /^-[rIMm]./.test(word)) continue;
     if (word.startsWith("--") && word.includes("=")) return word.slice(word.indexOf("=") + 1);
     // `-e code`, `-pe code` and `--eval code` take the next word; perl's `-ecode` carries its code.
     if (/^(?:-[a-zA-Z]*[eEp]|--eval|--print)$/.test(word)) return argv[index + 1];
@@ -706,9 +746,20 @@ const downloadsOf = (pipelines: ReadonlyArray<Pipeline>): boolean =>
     }),
   );
 
+/** A redirection's target is written to, not removed; a bare `>` or `2>` takes the next word. */
+const withoutRedirections = (words: ReadonlyArray<string>): Array<string> => {
+  const kept: Array<string> = [];
+  for (let index = 0; index < words.length; index++) {
+    const word = words[index]!;
+    if (!OUTPUT_REDIRECTION.test(word)) kept.push(word);
+    else if (/^(?:[0-9]*|&)>[>|]?$/.test(word)) index++;
+  }
+  return kept;
+};
+
 const REMOVERS = new Set(["rm", "rmdir", "unlink", "shred", "trash", "trash-put", "gio"]);
 const INLINE_REMOVAL =
-  /\b(?:rmtree|remove_tree|os\.(?:remove|unlink|rmdir)|shutil\.rmtree|pathlib[\s\S]*?\.unlink|unlink|unlinkSync|rmSync|rmdirSync|fs\.(?:rm|unlink|rmdir)|fs\.promises\.(?:rm|unlink)|File\.delete|FileUtils\.(?:rm|rm_r|rm_rf|rm_f|remove\w*))\b/;
+  /\b(?:rmtree|remove_tree|os\.(?:remove|unlink|rmdir)|shutil\.rmtree|pathlib[\s\S]*?\.unlink|unlink|unlinkSync|rmSync|rmdirSync|fs\.(?:rm|unlink|rmdir)|fs\.promises\.(?:rm|unlink)|File\.delete|FileUtils\.(?:rm|rm_r|rm_rf|rm_f|remove\w*))\b|\)\.(?:rm|rmdir|unlink)(?:Sync)?\(/;
 
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/;
 const DECLARERS = new Set(["export", "local", "declare", "typeset", "readonly", "unset"]);
@@ -813,13 +864,14 @@ function walk(pipeline: Pipeline, facts: Facts, depth: number) {
       let afterDashes = false;
       // `echo docs | xargs rm -rf` removes what the stage before it prints.
       const fed = stage.viaXargs ? (peeled[position - 1]?.argv.slice(1) ?? []) : [];
-      for (const word of [...args, ...fed.filter((word) => !word.startsWith("-"))]) {
+      const operands = withoutRedirections(args);
+      for (const word of [...operands, ...fed.filter((word) => !word.startsWith("-"))]) {
         if (word === "--") afterDashes = true;
         else if (afterDashes || !word.startsWith("-")) removing([word]);
       }
     }
     if (normalized[0] === "git" && normalized[1] === "rm")
-      removing(normalized.slice(2).filter((word) => !word.startsWith("-")));
+      removing(withoutRedirections(normalized.slice(2)).filter((word) => !word.startsWith("-")));
     if (
       normalized[0] === "git" &&
       normalized[1] === "clean" &&

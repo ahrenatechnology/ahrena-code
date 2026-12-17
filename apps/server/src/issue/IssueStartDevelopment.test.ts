@@ -5,6 +5,7 @@ import {
   IssueOperationError,
   IssueTrackerKind,
   ModelSelection,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ProjectId,
   ProviderInstanceId,
   SourceControlProviderKind,
@@ -68,14 +69,17 @@ function project(input: {
   };
 }
 
-const issueDetail = (state: IssueStateCategory) =>
+const issueDetail = (
+  state: IssueStateCategory,
+  body: string | null = "Orders should be cancellable until they ship.",
+) =>
   ({
     ...key,
     projectId: ProjectId.make("web"),
     displayKey: "#42",
     title: "Cancel an order",
     url: "https://github.com/acme/web/issues/42",
-    body: "Orders should be cancellable until they ship.",
+    body,
     state: { category: state, name: state },
   }) as IssueDetail;
 
@@ -91,6 +95,7 @@ const runningSession = (threadId: string, updatedAt = "2026-11-02T00:00:00.000Z"
 interface WorldInput {
   readonly projects?: ReadonlyArray<OrchestrationProjectShell>;
   readonly issueState?: IssueStateCategory;
+  readonly issueBody?: string | null;
   readonly sessions?: ReadonlyArray<IssueLinkedSessions.LinkedSessionRecord>;
   readonly launchFails?: boolean;
   readonly linkFails?: boolean;
@@ -141,7 +146,7 @@ function makeWorld(input: WorldInput = {}) {
                 )
               : Effect.sync(() => {
                   reads.push({ projectId: read.projectId, refresh: read.refresh });
-                  return issueDetail(input.issueState ?? "open");
+                  return issueDetail(input.issueState ?? "open", input.issueBody);
                 }),
         }),
         Layer.succeed(IssueLinkedSessions.IssueLinkedSessions, {
@@ -345,6 +350,112 @@ describe("IssueStartDevelopment", () => {
         }).pipe(provideWorld(world));
       },
     );
+  });
+
+  describe("an issue too long for the first message", () => {
+    const composedLength = (body: string) =>
+      composeFirstMessage({ title: "Cancel an order", url: issueDetail("open").url, body }).length;
+    // The first message is linear in a body of one-line text, so this body lands exactly on the limit.
+    const bodyOfLength = (total: number) => "x".repeat(total - composedLength(""));
+    const refusedAndNothingDone = (world: World) => {
+      expect(world.launches).toHaveLength(0);
+      expect(world.links).toHaveLength(0);
+      expect(world.sends).toHaveLength(0);
+      expect(world.unlinks).toHaveLength(0);
+    };
+    const failureOf = (modelSelection: ModelSelection | null = selection("given")) =>
+      Effect.exit(start(modelSelection)).pipe(
+        Effect.map((exit) => (Exit.isFailure(exit) ? Exit.findErrorOption(exit) : Option.none())),
+      );
+
+    it.effect("#252/AC-6 starts when the first message is exactly at the limit", () => {
+      const issueBody = bodyOfLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS);
+      expect(composedLength(issueBody)).toBe(PROVIDER_SEND_TURN_MAX_INPUT_CHARS);
+      const world = makeWorld({ issueBody });
+      return Effect.gen(function* () {
+        expect(yield* start()).toMatchObject({ started: true });
+        expect(world.sends).toHaveLength(1);
+      }).pipe(provideWorld(world));
+    });
+
+    it.effect(
+      "#252/AC-6 fails with a typed reason and creates, links and sends nothing one character over the limit",
+      () => {
+        const world = makeWorld({
+          issueBody: bodyOfLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS + 1),
+        });
+        return Effect.gen(function* () {
+          expect(yield* failureOf()).toEqual(
+            Option.some(expect.objectContaining({ _tag: "IssueTooLongError", ...key })),
+          );
+          refusedAndNothingDone(world);
+        }).pipe(provideWorld(world));
+      },
+    );
+
+    it.effect(
+      "#252/AC-6 counts the prefix of every line, so 65,536 line breaks are refused and nothing is created",
+      () => {
+        const world = makeWorld({ issueBody: "\n".repeat(65_536) });
+        return Effect.gen(function* () {
+          expect(yield* failureOf()).toEqual(
+            Option.some(expect.objectContaining({ _tag: "IssueTooLongError" })),
+          );
+          refusedAndNothingDone(world);
+        }).pipe(provideWorld(world));
+      },
+    );
+
+    it.effect("#252/AC-6 leaves nothing behind however often the call is retried", () => {
+      const world = makeWorld({ issueBody: bodyOfLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS + 1) });
+      return Effect.gen(function* () {
+        for (let attempt = 0; attempt < 3; attempt += 1) yield* failureOf();
+        refusedAndNothingDone(world);
+      }).pipe(provideWorld(world));
+    });
+
+    it.effect("#252/AC-6 words the failure fixedly, without any of the issue's text", () => {
+      const world = makeWorld({
+        issueBody: `${"y".repeat(PROVIDER_SEND_TURN_MAX_INPUT_CHARS)} secret-marker`,
+      });
+      return Effect.gen(function* () {
+        const failure = yield* failureOf();
+        expect(Option.isSome(failure) && failure.value.message).toBe(
+          "The issue is too long to fit in the first message. Shorten the issue and try again.",
+        );
+      }).pipe(provideWorld(world));
+    });
+
+    it.effect("#252/AC-4 still names a closed issue first, however long it is", () => {
+      const world = makeWorld({
+        issueState: "closed",
+        issueBody: bodyOfLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS + 1),
+      });
+      return Effect.gen(function* () {
+        expect(yield* failureOf()).toEqual(
+          Option.some(expect.objectContaining({ _tag: "IssueClosedError" })),
+        );
+      }).pipe(provideWorld(world));
+    });
+
+    it.effect("#252/AC-3 still returns an active session, however long the issue is", () => {
+      const world = makeWorld({
+        sessions: [runningSession("existing")],
+        issueBody: bodyOfLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS + 1),
+      });
+      return Effect.gen(function* () {
+        expect(yield* start()).toMatchObject({ started: false });
+      }).pipe(provideWorld(world));
+    });
+
+    it.effect("#252/AC-2 still asks for a model first, however long the issue is", () => {
+      const world = makeWorld({ issueBody: bodyOfLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS + 1) });
+      return Effect.gen(function* () {
+        expect(yield* failureOf(null)).toEqual(
+          Option.some(expect.objectContaining({ _tag: "IssueModelRequiredError" })),
+        );
+      }).pipe(provideWorld(world));
+    });
   });
 
   describe("a refusal", () => {

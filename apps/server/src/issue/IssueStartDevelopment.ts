@@ -5,9 +5,11 @@ import {
   IssueClosedError,
   IssueModelRequiredError,
   IssueOperationError,
+  IssueTooLongError,
   IssueTrackerKind,
   IssueUnmappedRepositoryError,
   MessageId,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   StartDevelopmentFailedError,
   ThreadId,
   threadIssueKeyOf,
@@ -19,6 +21,7 @@ import {
   type StartDevelopmentStage,
   type ThreadIssueKey,
 } from "@t3tools/contracts";
+import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -66,7 +69,8 @@ export class IssueStartDevelopment extends Context.Service<
 const lower = (value: string) => value.trim().toLowerCase();
 
 // Asks before acting, which the user's default mode may not. It is not a guarantee: the adapters
-// decide what a session is asked, and the project's own agent settings can pre-allow commands.
+// decide what a session is asked, the project's own agent settings can pre-allow commands, and on
+// Claude the app pre-approves its own MCP tools, pull request tools included (claudeMcpQueryOverrides).
 const STARTED_THREAD_MODE = {
   runtimeMode: "approval-required",
   interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
@@ -181,6 +185,20 @@ const make = Effect.gen(function* () {
         });
         if (model._tag === "Refused") return yield* new IssueModelRequiredError(issueKey);
 
+        // Measured as the orchestrator measures a message, before anything exists: a send it would
+        // refuse must not leave a thread behind.
+        const firstMessage = composeFirstMessage({
+          title: issue.title,
+          body: issue.body,
+          url: issue.url,
+        });
+        if (
+          expandAssistantCitationsForProvider(firstMessage).length >
+          PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+        ) {
+          return yield* new IssueTooLongError(issueKey);
+        }
+
         const commandId = CommandId.make(`server:start-development:${yield* randomUuidV4}`);
         // The log holds the cause's tag and the launch operation beside the id the caller is given; the
         // cause itself stays in the failing service's trace span. The caller gets neither it nor its text.
@@ -263,7 +281,7 @@ const make = Effect.gen(function* () {
             commandId: CommandId.make(`server:start-development:${yield* randomUuidV4}`),
             threadId: launched.threadId,
             messageId,
-            text: composeFirstMessage({ title: issue.title, body: issue.body, url: issue.url }),
+            text: firstMessage,
             attachments: [],
             mode: "queue",
             createdBy: "user",
