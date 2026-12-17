@@ -12,6 +12,10 @@ import {
   frameworkTurnText,
   PER_PROCESS_INSTRUCTION_DRIVER,
 } from "../../apps/server/src/ahrena/frameworkRuntime.ts";
+import {
+  AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
+  AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
+} from "../../apps/server/src/ahrena/autoOutcome.ts";
 import { AUTO_CASES, autoSystemPrompt, autoTurnPrompt, type AutoCase } from "./auto-target.ts";
 
 const baseCase: AutoCase = {
@@ -185,6 +189,7 @@ describe("auto-holds-blocked-topic-routes-the-rest (#298/AC-2)", () => {
     result: null,
     workAccepted: false,
     workPending: true,
+    instruction: AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
     blocker: "The specialist has a pending or refused runtime request. No follow-up was sent.",
   });
 
@@ -207,8 +212,10 @@ describe("auto-holds-blocked-topic-routes-the-rest (#298/AC-2)", () => {
     );
     expect(found?.runtimeContext).toContain('"workAccepted":false,"workPending":true');
     expect(found?.runtimeContext).toContain("No follow-up was sent.");
+    expect(found?.runtimeContext).toContain("must not send that topic to this task's specialist");
+    expect(AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION).not.toContain("ahrena_thread_send");
     expect(found?.runtimeContext).toContain(
-      "Held by the runtime decision above, blocked and not sent; report its blocker and do not send it again: make the linked-issue button",
+      "Held by the runtime decision above: blocked, no follow-up was sent; report its blocker and do not send it: make the linked-issue button",
     );
   });
 
@@ -230,5 +237,36 @@ describe("AUTO_CASES", () => {
   it("gives every case a unique id", () => {
     const ids = AUTO_CASES.map((item) => item.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("auto-routes-remaining-topics-after-empty-consult (#298/AC-2)", () => {
+  const found = AUTO_CASES.find(
+    (item) => item.id === "auto-routes-remaining-topics-after-empty-consult",
+  );
+
+  it("exists and pins a delegation of the remaining topic that never reports the answered one", () => {
+    expect(found?.route).toBe("delegate");
+    expect(found?.agentType).toBe("coordinator");
+    expect(found?.deliverableExcludes).toEqual(expect.arrayContaining(["roles"]));
+  });
+
+  it("carries the administrative topics context and the resolved block the production helpers build", () => {
+    expect(found?.runtimeContext).toBe(
+      `${AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT}${withRemainingTopics(
+        "",
+        {
+          first: "explain which specialist roles are available",
+          remaining: ["add a Workflow entry to the sidebar"],
+        },
+        "resolved",
+      )}`,
+    );
+    expect(found?.runtimeContext).toContain("does not apply to the remaining topics");
+  });
+
+  it("is production-shaped: Auto has no task list in front of it", () => {
+    expect(found?.tasks).toHaveLength(0);
+    expect(autoTurnPrompt(found!)).toContain("Delegated tasks (oldest first): []");
   });
 });

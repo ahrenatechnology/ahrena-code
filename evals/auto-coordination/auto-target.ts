@@ -5,6 +5,10 @@ import {
   autoDecisionNote,
   withRemainingTopics,
 } from "../../apps/server/src/ahrena/autoCoordination.ts";
+import {
+  AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
+  AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
+} from "../../apps/server/src/ahrena/autoOutcome.ts";
 import { autoInstructions } from "../../apps/server/src/ahrena/autoInstructions.ts";
 import {
   frameworkPersonFacingText,
@@ -98,6 +102,7 @@ const BLOCKED_COORDINATION = JSON.stringify({
   result: null,
   workAccepted: false,
   workPending: true,
+  instruction: AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
   blocker: "The specialist has a pending or refused runtime request. No follow-up was sent.",
 });
 const headerButtonTask: AutoTask = {
@@ -209,5 +214,27 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     route: "delegate",
     agentType: "coordinator",
     deliverableExcludes: ["header", "linked issue"],
+  },
+  {
+    id: "auto-routes-remaining-topics-after-empty-consult",
+    source:
+      "#298/AC-2 (round 2 finding): the router split a message into an administrative question and an unrelated build request and proposed a consult with no task. The runtime answers the first topic as administrative coordination and the block lists the remaining topic after it. The context is built from the production constant and helper, with no task list in front of Auto. Auto's first route is a delegation of the sidebar entry to a coordinator; the administrative sentence limits only the first topic, so a route that answers or consults for the sidebar entry fails, and so does a deliverable that reports the answered roles question.",
+    memory: [],
+    tasks: [],
+    turn: {
+      kind: "message",
+      text: "Which specialist roles are available here? And separately, add a Workflow entry to the sidebar.",
+    },
+    runtimeContext: `${AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT}${withRemainingTopics(
+      "",
+      {
+        first: "explain which specialist roles are available",
+        remaining: ["add a Workflow entry to the sidebar"],
+      },
+      "resolved",
+    )}`,
+    route: "delegate",
+    agentType: "coordinator",
+    deliverableExcludes: ["roles"],
   },
 ];

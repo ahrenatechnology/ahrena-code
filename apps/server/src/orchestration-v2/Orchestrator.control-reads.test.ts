@@ -4480,7 +4480,7 @@ it.effect("blocks reserved recovery after the builder changes its agent", () =>
 const ADMINISTRATIVE_CONTEXT =
   "The runtime recorded administrative coordination. There is no selected specialist task and no specialist work was accepted. Answer only the administrative request; ask for clarification if substantive work is needed. You must not run commands, change files, or send messages or comments yourself.";
 const ADMINISTRATIVE_TOPICS_CONTEXT =
-  "The runtime recorded administrative coordination for the topic on the block's first line. There is no selected specialist task and no specialist work was accepted. Answer only the topic on the block's first line here; ask for clarification only if that topic itself needs substantive work. For that topic, you must not run commands, change files, or send messages or comments yourself.";
+  "The runtime recorded administrative coordination for the topic on the block's first line. There is no selected specialist task and no specialist work was accepted. Answer that topic here as an administrative request only; ask for clarification only if that topic itself needs substantive work. For that topic, you must not run commands, change files, or send messages or comments yourself. This limit does not apply to the remaining topics: route each of them as the block says.";
 const DIRECT_ANSWER_CONTEXT =
   "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears. A message in the user's name goes out only with their explicit ok.";
 
@@ -5126,19 +5126,38 @@ it.effect.each([
     if (scenario === "parallel") assert.notEqual(saved.taskId, task.id);
     else assert.equal(saved.taskId, task.id);
     assert.equal(saved.workPending === true, blockedByPermission);
-    if (scenario === "consult" || blockedByPermission) {
+    if (scenario === "consult" || scenario === "consult-topics" || blockedByPermission) {
       const recorded = yield* decodeRecordedCoordinationContext(
         (saved.runtimeDecision?.context ?? "").split("\n")[0],
       );
       assert.equal(recorded.taskId, task.id);
       assert.include(recorded.instruction, "must not run commands");
       assert.include(recorded.instruction, "delegate_task");
-      if (scenario === "permission-declined-topics")
+      if (scenario === "permission-declined-topics") {
         assert.include(
           recorded.instruction,
           "does not apply to the remaining topics",
           "#298/AC-2 the no-action limit does not forbid routing the remaining topics",
         );
+        assert.notInclude(
+          recorded.instruction,
+          "ahrena_thread_send",
+          "#298/AC-2 a held topic is not sent to the specialist, so the instruction does not tell Auto to send it",
+        );
+        assert.include(
+          recorded.instruction,
+          "must not send that topic to this task's specialist",
+          "#298/AC-2 the held instruction agrees with the block's first line",
+        );
+      }
+      if (scenario === "consult-topics") {
+        assert.include(
+          recorded.instruction,
+          "this is the only routing that topic gets",
+          "#298/AC-2 the follow-up is the sole routing of a resolved first topic",
+        );
+        assert.include(recorded.instruction, "does not apply to the remaining topics");
+      }
     }
     assert.lengthOf(
       (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents,
@@ -5198,8 +5217,8 @@ it.effect.each([
       assert.include(
         context,
         blockedByPermission
-          ? `Held by the runtime decision above, blocked and not sent; report its blocker and do not send it again: ${CONTINUE_TOPICS[0]}`
-          : `Resolved by the runtime decision above, not to be routed again: ${CONTINUE_TOPICS[0]}`,
+          ? `Held by the runtime decision above: blocked, no follow-up was sent; report its blocker and do not send it: ${CONTINUE_TOPICS[0]}`
+          : `Resolved by the runtime decision above, not to be delegated as a new task: ${CONTINUE_TOPICS[0]}`,
         "#298/AC-2 the first-line label of the path",
       );
       assert.notInclude(context, "Already routed", "#298/AC-2 nothing was routed on this path");

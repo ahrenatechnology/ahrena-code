@@ -25,8 +25,8 @@ const task = (id: string, status: "running" | "completed", result: string | null
 
 const LABELS = {
   routed: "Already routed by the runtime, not to be routed again: ",
-  resolved: "Resolved by the runtime decision above, not to be routed again: ",
-  held: "Held by the runtime decision above, blocked and not sent; report its blocker and do not send it again: ",
+  resolved: "Resolved by the runtime decision above, not to be delegated as a new task: ",
+  held: "Held by the runtime decision above: blocked, no follow-up was sent; report its blocker and do not send it: ",
 };
 
 const labelledBlocks = (topics: { first: string; remaining: ReadonlyArray<string> }) =>
@@ -287,7 +287,7 @@ describe("Auto routing prompts", () => {
       expect(context).not.toContain("the runtime already routed");
     }
     expect(held.context).toContain(
-      "blocked and not sent; report its blocker and do not send it again",
+      "blocked, no follow-up was sent; report its blocker and do not send it: ",
     );
   });
 

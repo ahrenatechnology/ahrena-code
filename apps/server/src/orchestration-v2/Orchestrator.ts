@@ -10,6 +10,8 @@ import {
   autoInteractionAllowsCompletion,
   AUTO_COORDINATION_ACTION_TYPES,
   AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
+  AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
+  AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
   isAutoSpecialistAction,
 } from "../ahrena/autoOutcome.ts";
@@ -18919,7 +18921,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context = withRemainingTopics(
             topics
-              ? "The runtime recorded administrative coordination for the topic on the block's first line. There is no selected specialist task and no specialist work was accepted. Answer only the topic on the block's first line here; ask for clarification only if that topic itself needs substantive work. For that topic, you must not run commands, change files, or send messages or comments yourself."
+              ? AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT
               : "The runtime recorded administrative coordination. There is no selected specialist task and no specialist work was accepted. Answer only the administrative request; ask for clarification if substantive work is needed. You must not run commands, change files, or send messages or comments yourself.",
             topics,
             "resolved",
@@ -19041,9 +19043,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               result: task.result?.slice(0, 4000) ?? null,
               workAccepted: false,
               workPending: action === "blocked",
-              instruction: topics
-                ? AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION
-                : AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
+              instruction: !topics
+                ? AUTO_COORDINATION_NO_ACTION_INSTRUCTION
+                : action === "blocked"
+                  ? AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION
+                  : AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
               ...(permissionBlocked
                 ? {
                     blocker:

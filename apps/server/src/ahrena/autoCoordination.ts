@@ -75,8 +75,8 @@ export type TopicsBlockPath = "routed" | "resolved" | "held";
 
 const FIRST_LINE_LABEL: Readonly<Record<TopicsBlockPath, string>> = {
   routed: "Already routed by the runtime, not to be routed again: ",
-  resolved: "Resolved by the runtime decision above, not to be routed again: ",
-  held: "Held by the runtime decision above, blocked and not sent; report its blocker and do not send it again: ",
+  resolved: "Resolved by the runtime decision above, not to be delegated as a new task: ",
+  held: "Held by the runtime decision above: blocked, no follow-up was sent; report its blocker and do not send it: ",
 };
 
 function remainingTopicsContext(topics: SplitTopics, path: TopicsBlockPath): string {
