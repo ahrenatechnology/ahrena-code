@@ -557,6 +557,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
+    ...(settings.sidebarSubagentTreeEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarSubagentTreeEnabled
+      ? [gt`Subagents under sessions`]
+      : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
       ? [gt`Auto-settle inactive threads`]
       : []),
@@ -754,6 +757,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
+      sidebarSubagentTreeEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarSubagentTreeEnabled,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
@@ -1006,6 +1010,32 @@ export function GeneralSettingsPanel() {
                 updateSettings({ sidebarWorkingShelfEnabled: Boolean(checked) })
               }
               aria-label={gt`Working section`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("subagent-tree")}
+          description={<T>List a session's subagents under its card in the sidebar.</T>}
+          resetAction={
+            settings.sidebarSubagentTreeEnabled !==
+            DEFAULT_UNIFIED_SETTINGS.sidebarSubagentTreeEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset subagents under sessions to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarSubagentTreeEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarSubagentTreeEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarSubagentTreeEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ sidebarSubagentTreeEnabled: Boolean(checked) })
+              }
+              aria-label={gt`Subagents under sessions`}
             />
           }
         />
