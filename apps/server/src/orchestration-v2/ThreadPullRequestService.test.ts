@@ -7,6 +7,7 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ServerCommand,
+  type ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -168,12 +169,15 @@ describe("ThreadPullRequestServiceV2 reads", () => {
 
   it.effect("refreshes linked-thread readers at most every 10s while activity reorders them", () =>
     Effect.gen(function* () {
-      const link = {
+      const link: ThreadPullRequestLink = {
         host: "github.com",
         repository: "acme/web",
         number: 7,
         url: "https://github.com/acme/web/pull/7",
         source: "agent",
+        linkedAt: "2026-09-20T00:00:00.000Z",
+        snapshot: null,
+        stack: null,
       };
       const linked = (id: string) =>
         ({

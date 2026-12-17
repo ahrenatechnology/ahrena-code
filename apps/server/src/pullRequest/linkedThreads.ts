@@ -1,11 +1,13 @@
+import { linkedSessionPullRequestOf } from "../issue/linkedThreads.ts";
 import {
   normalizeThreadPullRequestKey,
   threadPullRequestKeyOf,
   threadPullRequestKeysEqual,
-  visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
 import {
   PullRequestLinkedThreadsResult,
+  type IssueLinkedSessionPullRequest,
+  type ThreadPullRequestLink,
   PullRequestOperationError,
   threadIssueKeyOf,
   type OrchestrationV2AppThread,
@@ -80,28 +82,55 @@ export const listLinkedPullRequestThreads = Effect.fn("listLinkedPullRequestThre
   ),
 );
 
-// Mirrors the rows and filters of `listLinkedPullRequestThreads` and `listLinkedIssueThreads`.
-function linkedKeys(thread: OrchestrationV2AppThread): ReadonlyArray<string> {
-  if (thread.deletedAt !== null || thread.lineage.sideChat === true) return [];
-  return [
-    ...visibleThreadPullRequests(thread.pullRequests ?? []).map(threadPullRequestKeyOf),
-    ...(thread.issues ?? []).map(threadIssueKeyOf),
-  ].toSorted();
+/** What the linked-threads answers show of a thread, kept to tell whether an event changes them. */
+interface TrackedThread {
+  readonly issueKeys: ReadonlyArray<string>;
+  /** Every link, dismissed ones too, so an update that revives one is seen. */
+  readonly pullRequests: ReadonlyArray<{
+    readonly source: ThreadPullRequestLink["source"];
+    readonly listed: IssueLinkedSessionPullRequest;
+  }>;
+  readonly rest: string;
 }
 
-function linkedThreadsView(
-  thread: OrchestrationV2AppThread,
-  keys: ReadonlyArray<string>,
-): string | null {
-  if (keys.length === 0) return null;
+// Mirrors the rows and filters of `listLinkedPullRequestThreads` and `listLinkedIssueThreads`.
+function trackedThreadOf(thread: OrchestrationV2AppThread): TrackedThread | null {
+  if (thread.deletedAt !== null || thread.lineage.sideChat === true) return null;
   const settled = thread.settledAt !== null || thread.settledOverride === "settled";
-  return JSON.stringify([
-    keys,
-    thread.title,
-    thread.projectId,
-    thread.archivedAt !== null,
-    settled,
-  ]);
+  return {
+    issueKeys: (thread.issues ?? []).map(threadIssueKeyOf),
+    pullRequests: (thread.pullRequests ?? []).map((link) => ({
+      source: link.source,
+      listed: linkedSessionPullRequestOf(link),
+    })),
+    rest: JSON.stringify([thread.title, thread.projectId, thread.archivedAt !== null, settled]),
+  };
+}
+
+/** `null` when no answer lists the thread. */
+function linkedThreadsView(tracked: TrackedThread | null): string | null {
+  if (tracked === null) return null;
+  const visible = tracked.pullRequests.filter(({ source }) => source !== "stack-dismissed");
+  const keys = [
+    ...visible.map(({ listed }) => threadPullRequestKeyOf(listed)),
+    ...tracked.issueKeys,
+  ].toSorted();
+  if (keys.length === 0) return null;
+  return JSON.stringify([keys, tracked.rest, visible.map(({ listed }) => listed)]);
+}
+
+function withLinkUpdate(tracked: TrackedThread, updated: ThreadPullRequestLink): TrackedThread {
+  // Mirrors applyThreadPullRequestLinkUpdate: one link per key, replaced in place.
+  let replaced = false;
+  return {
+    ...tracked,
+    pullRequests: tracked.pullRequests.flatMap((entry) => {
+      if (!threadPullRequestKeysEqual(entry.listed, updated)) return [entry];
+      if (replaced) return [];
+      replaced = true;
+      return [{ source: updated.source, listed: linkedSessionPullRequestOf(updated) }];
+    }),
+  };
 }
 
 /**
@@ -111,7 +140,8 @@ function linkedThreadsView(
  * restart counts as a change, since its earlier links are unknown.
  */
 export function makeLinkedThreadsChangeDetector() {
-  const views = new Map<ThreadId, string | null>();
+  // A thread no answer lists is kept as `null`.
+  const tracked = new Map<ThreadId, TrackedThread | null>();
   // Last activity of each thread with visible links.
   const activeAt = new Map<ThreadId, number>();
   const active = (threadId: ThreadId, at: DateTime.Utc): boolean => {
@@ -126,16 +156,30 @@ export function makeLinkedThreadsChangeDetector() {
     // The projection stamps every non-thread event as the thread's activity. A thread not seen
     // since startup may be linked already, since history is not replayed.
     if (!event.type.startsWith("thread.")) {
-      if (!views.has(event.threadId)) return "reordered";
+      if (!tracked.has(event.threadId)) return "reordered";
       return active(event.threadId, event.occurredAt) ? "reordered" : null;
+    }
+    if (event.type === "thread.pull-request-link-updated") {
+      // The event carries the link alone, so the thread's other fields come from what was kept.
+      const updated = event.payload;
+      if (!tracked.has(event.threadId)) return "reordered";
+      const before = tracked.get(event.threadId) ?? null;
+      // A thread nothing lists keeps no links, so a visible update may revive a dismissed one.
+      if (before === null) return updated.source === "stack-dismissed" ? null : "changed";
+      const after = withLinkUpdate(before, updated);
+      const view = linkedThreadsView(after);
+      if (view === linkedThreadsView(before)) return null;
+      tracked.set(event.threadId, view === null ? null : after);
+      return "changed";
     }
     if (!("lineage" in event.payload)) return null;
     const thread = event.payload;
-    const view = linkedThreadsView(thread, linkedKeys(thread));
-    const known = views.has(event.threadId) || event.type === "thread.created";
-    const previous = views.get(event.threadId) ?? null;
-    if (event.type === "thread.deleted") views.delete(event.threadId);
-    else views.set(event.threadId, view);
+    const next = trackedThreadOf(thread);
+    const view = linkedThreadsView(next);
+    const known = tracked.has(event.threadId) || event.type === "thread.created";
+    const previous = linkedThreadsView(tracked.get(event.threadId) ?? null);
+    if (event.type === "thread.deleted") tracked.delete(event.threadId);
+    else tracked.set(event.threadId, view === null ? null : next);
     if (view === null) activeAt.delete(event.threadId);
     if (!known || view !== previous) {
       if (view !== null) activeAt.set(event.threadId, DateTime.toEpochMillis(thread.updatedAt));
