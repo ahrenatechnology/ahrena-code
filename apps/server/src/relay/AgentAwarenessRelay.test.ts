@@ -454,6 +454,51 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
+  it.effect("alerts once while a finished subagent waits on a plan decision", () =>
+    Effect.gen(function* () {
+      const planning = (overrides: Partial<OrchestrationV2ThreadShell> = {}) =>
+        waitingChild({
+          activityRunStatus: null,
+          pendingRuntimeRequest: null,
+          interactionMode: "plan",
+          hasActionableProposedPlan: true,
+          latestRunId: RunId.make("plan-run"),
+          ...overrides,
+        });
+      const shells = yield* Ref.make(
+        new Map<ThreadId, OrchestrationV2ThreadShell>([
+          [
+            THREAD_ID,
+            shell({
+              status: "completed",
+              pendingBackgroundTasks: [
+                { taskId: "child", kind: "subagent", childThreadId: CHILD_THREAD_ID },
+              ],
+            }),
+          ],
+          [CHILD_THREAD_ID, planning({ hasActionableProposedPlan: false })],
+        ]),
+      );
+      const setChild = (child: OrchestrationV2ThreadShell) =>
+        Ref.update(shells, (current) => new Map(current).set(CHILD_THREAD_ID, child));
+      const { relay, publications } = yield* makeTestRelay({
+        readShell: (threadId) =>
+          Ref.get(shells).pipe(Effect.map((current) => current.get(threadId) ?? null)),
+      });
+      yield* relay.publishThread(THREAD_ID);
+      yield* setChild(planning());
+      yield* relay.publishThread(CHILD_THREAD_ID);
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase),
+        ["running", "waiting_for_input"],
+      );
+
+      yield* setChild(planning({ updatedAt: DateTime.makeUnsafe("2026-09-04T12:01:00.000Z") }));
+      yield* relay.publishThread(CHILD_THREAD_ID);
+      assert.equal(publications.length, 2);
+    }),
+  );
+
   it.effect("publishes the parent as needing input when its subagent raises a secret card", () =>
     Effect.gen(function* () {
       const now = DateTime.makeUnsafe(NOW);
