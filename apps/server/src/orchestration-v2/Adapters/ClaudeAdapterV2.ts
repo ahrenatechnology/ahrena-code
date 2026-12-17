@@ -2758,9 +2758,11 @@ const subagentDeviceInstructions: HookCallback = () =>
     },
   });
 
-// Claude Code's own ask for `cd X && git ...` cannot be bypassed and stalls an unattended session,
-// so deny it first and tell the model the form that needs no ask. SDK hooks also run for the
-// session's native subagents. See #333.
+/*
+ * Claude Code's own ask for `cd X && git ...` cannot be bypassed and stalls an unattended session,
+ * so deny it first and tell the model the form that needs no ask. SDK hooks also run for the
+ * session's native subagents. See #333.
+ */
 const denyCdBeforeGit: HookCallback = (hookInput) => {
   const command =
     hookInput.hook_event_name === "PreToolUse" && hookInput.tool_name === "Bash"
