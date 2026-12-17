@@ -49,6 +49,7 @@ import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
 import * as ProviderSwitchService from "./ProviderSwitchService.ts";
+import * as ContextWindowDetailService from "./ContextWindowDetailService.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
 import * as AutoCoordinationService from "./AutoCoordinationService.ts";
 import * as ProviderTurnStartService from "./ProviderTurnStartService.ts";
@@ -457,11 +458,16 @@ const layerMcpSignInProvided = McpSignIn.layer.pipe(
   ),
 );
 
+const layerContextWindowDetailProvided = ContextWindowDetailService.layer.pipe(
+  Layer.provide(Layer.merge(ProjectionStore.layer, layerProviderSessionManagerProvided)),
+);
+
 export const layer = Layer.mergeAll(
   layerCommandOutputHubProvided,
   layerOrchestratorProvided,
   layerMcpAppRequestsProvided,
   layerMcpSignInProvided,
+  layerContextWindowDetailProvided,
   layerThreadManagementProvided,
   layerEffectWorkerProvided,
   layerProviderSessionManagerProvided,
