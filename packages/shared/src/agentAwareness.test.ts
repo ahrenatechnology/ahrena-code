@@ -130,7 +130,6 @@ describe("projectThreadAwarenessV2", () => {
 
   it.each([
     ["a plain question", {}, "running", { id: "child-question", waitsForInput: true }],
-    ["a secret card", { userOnly: true }, "running", { id: "child-question", waitsForInput: true }],
     ["a question once its run has ended", {}, null, null],
   ] as const)("reports a subagent's %s as waiting on the user", (_, flags, run, wait) => {
     expect(

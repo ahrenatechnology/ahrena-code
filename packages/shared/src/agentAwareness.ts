@@ -28,7 +28,7 @@ export interface SubagentRequestAwareness {
   readonly requestId: string;
   /** The child's own update time, which moves whenever its request changes. */
   readonly updatedAt: DateTime.Utc;
-  /** A card only the user can answer, rather than an approval. */
+  /** A question or card waiting on the user, rather than an approval. */
   readonly waitsForInput?: boolean;
 }
 
