@@ -14,6 +14,7 @@ import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts"
 import { repeatsAttachmentPrompt } from "./promptSuggestion.ts";
 import {
   claudeContextBreakdown,
+  claudeContextDetails,
   claudeContextDetail,
   isClaudeDetailCategory,
   type ClaudeContextUsage,
@@ -6934,6 +6935,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           string,
           { readonly threshold: number; readonly maxTokens: number | null }
         >();
+        const lastContextBreakdowns = new Map<
+          string,
+          {
+            readonly breakdown: NonNullable<
+              NonNullable<OrchestrationV2ProviderTurn["tokenUsage"]>["contextBreakdown"]
+            >;
+            readonly maxTokens: number | null;
+          }
+        >();
         const queryPolicyForTurn = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
         ) {
@@ -7686,12 +7696,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             context.compactionTokens = undefined;
           }
           const reported = reportedAutoCompactThresholds.get(context.input.providerThread.id);
-          yield* emitTurnTokenUsage(
-            context,
-            reported === undefined || reported.maxTokens !== maxTokens
-              ? tokenUsage
-              : { ...tokenUsage, autoCompactThreshold: reported.threshold },
-          );
+          const kept = lastContextBreakdowns.get(context.input.providerThread.id);
+          yield* emitTurnTokenUsage(context, {
+            ...tokenUsage,
+            ...(reported === undefined || reported.maxTokens !== maxTokens
+              ? {}
+              : { autoCompactThreshold: reported.threshold }),
+            ...(kept === undefined || kept.maxTokens !== maxTokens
+              ? {}
+              : { contextBreakdown: kept.breakdown }),
+          });
         });
 
         const emitTurnTokenUsage = Effect.fnUntraced(function* (
@@ -7753,6 +7767,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             });
           }
           if (breakdown === undefined) return;
+          lastContextBreakdowns.set(context.input.providerThread.id, {
+            breakdown,
+            maxTokens: current.maxTokens ?? null,
+          });
           const { autoCompactThreshold: _streamedThreshold, ...streamed } = current;
           yield* emitTurnTokenUsage(context, {
             ...streamed,
@@ -7771,6 +7789,30 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             updatedAt: DateTime.formatIso(yield* DateTime.now),
           });
         });
+
+        // One full read where a turn ends, off the turn's path in its own fiber: what it lists is kept
+        // per provider thread outside this session, so the items outlive the idle release. A failure only logs.
+        const keepContextWindowDetails = Effect.fn("ClaudeAdapterV2.keepContextWindowDetails")(
+          function* (context: ActiveClaudeTurnContext, query: ClaudeAgentSdkQuerySession) {
+            if (input.contextWindowDetails === undefined || query.getContextUsage === undefined)
+              return;
+            const usage = yield* query.getContextUsage("full").pipe(
+              Effect.timeout("10 seconds"),
+              Effect.catch((error) =>
+                Effect.logWarning("orchestration-v2.claude-context-detail-unkept", {
+                  operation: "getContextUsage",
+                  reason: claudeContextReadFailure(error),
+                  threadId: context.input.threadId,
+                }).pipe(Effect.as(null)),
+              ),
+            );
+            if (usage === null) return;
+            yield* input.contextWindowDetails.keep({
+              providerThreadId: context.input.providerThread.id,
+              details: claudeContextDetails(usage),
+            });
+          },
+        );
 
         // Claude has no recovered frame; the next assistant message proves recovery.
         // Runs on every model output frame and is almost always a no-op; only a pending retry gets a span.
@@ -13977,6 +14019,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               status === "failed" && message.num_turns === 0 && claudeQueryLeftNoSession(liveQuery);
             if (!preInitFailure && !interrupted) {
               yield* emitContextBreakdown(context, liveQuery.query);
+              yield* keepContextWindowDetails(context, liveQuery.query).pipe(
+                Effect.forkIn(sessionScope),
+              );
             }
             if (preInitFailure) {
               liveQuery.stopping = true;

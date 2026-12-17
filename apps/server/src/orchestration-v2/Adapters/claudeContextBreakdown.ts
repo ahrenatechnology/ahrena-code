@@ -249,3 +249,10 @@ export function claudeContextDetail(
       };
   }
 }
+
+/** Every category Claude's full read lists, for a caller that keeps them past the session. */
+export function claudeContextDetails(
+  usage: ClaudeContextUsage,
+): ReadonlyArray<ContextWindowDetailResult> {
+  return CLAUDE_DETAIL_CATEGORIES.map((category) => claudeContextDetail(usage, category));
+}
