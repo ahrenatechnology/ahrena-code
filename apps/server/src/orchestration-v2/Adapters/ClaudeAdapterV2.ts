@@ -6934,6 +6934,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           string,
           { readonly threshold: number; readonly maxTokens: number | null }
         >();
+        // The last category breakdown Claude reported per thread. Streamed reports carry it until a
+        // newer read replaces it, so the categories stay while the next turn answers, is interrupted
+        // or holds a steer result, none of which reads a summary.
+        const lastContextBreakdowns = new Map<
+          string,
+          NonNullable<NonNullable<OrchestrationV2ProviderTurn["tokenUsage"]>["contextBreakdown"]>
+        >();
         const queryPolicyForTurn = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
         ) {
@@ -7686,12 +7693,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             context.compactionTokens = undefined;
           }
           const reported = reportedAutoCompactThresholds.get(context.input.providerThread.id);
-          yield* emitTurnTokenUsage(
-            context,
-            reported === undefined || reported.maxTokens !== maxTokens
-              ? tokenUsage
-              : { ...tokenUsage, autoCompactThreshold: reported.threshold },
-          );
+          const contextBreakdown = lastContextBreakdowns.get(context.input.providerThread.id);
+          yield* emitTurnTokenUsage(context, {
+            ...tokenUsage,
+            ...(reported === undefined || reported.maxTokens !== maxTokens
+              ? {}
+              : { autoCompactThreshold: reported.threshold }),
+            ...(contextBreakdown === undefined ? {} : { contextBreakdown }),
+          });
         });
 
         const emitTurnTokenUsage = Effect.fnUntraced(function* (
@@ -7753,6 +7762,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             });
           }
           if (breakdown === undefined) return;
+          lastContextBreakdowns.set(context.input.providerThread.id, breakdown);
           const { autoCompactThreshold: _streamedThreshold, ...streamed } = current;
           yield* emitTurnTokenUsage(context, {
             ...streamed,
