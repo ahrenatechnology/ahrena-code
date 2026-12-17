@@ -930,31 +930,28 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 });
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
+/** The most topics one message may fan out to. */
+export const MAX_AUTO_TOPICS = 5;
+
+const AutoCoordinationTopics = Schema.Array(TrimmedNonEmptyString)
+  .check(Schema.isMaxLength(MAX_AUTO_TOPICS))
+  .annotate({
+    description: `Null unless the request holds two or more independent deliverables; always null for an approval, an answer or a single request. Otherwise at most ${MAX_AUTO_TOPICS} entries, one per independent deliverable even when the same owner would take several of them, each stating its own objective, constraints and acceptance criteria in full; deliverables that touch the same files are not independent. The first entry is the topic the action applies to, whatever its position in the message: the action, taskId and agentSelection apply to it alone, so with continue it is the one that belongs to the named task. The handoff carries only the first entry and never mentions another, not even in a constraint that excludes it. Put deliverables beyond the fifth, in full, into the last entry.`,
+  });
+
 export const AutoCoordinationProposal = Schema.Struct({
   action: Schema.Literals(["answer", "consult", "continue", "delegate"]),
   taskId: Schema.NullOr(NodeId),
   agentSelection: Schema.NullOr(FrameworkSpecialistSelection),
   handoff: TrimmedNonEmptyString,
-  topics: Schema.optional(
-    Schema.NullOr(
-      Schema.Array(TrimmedNonEmptyString).annotate({
-        description:
-          "The independent deliverables of one message, one per owner, first topic first. Null unless the message holds two or more.",
-      }),
-    ),
-  ),
+  topics: Schema.optional(Schema.NullOr(AutoCoordinationTopics)),
 });
 export type AutoCoordinationProposal = typeof AutoCoordinationProposal.Type;
 
 /** The router's output schema: strict structured output lists every key as required, so `topics` is nullable instead of optional. */
 export const AutoCoordinationRouterOutput = Schema.Struct({
   ...AutoCoordinationProposal.fields,
-  topics: Schema.NullOr(
-    Schema.Array(TrimmedNonEmptyString).annotate({
-      description:
-        "The independent deliverables of one message, one per owner, first topic first. Null unless the message holds two or more.",
-    }),
-  ),
+  topics: Schema.NullOr(AutoCoordinationTopics),
 });
 export type AutoCoordinationRouterOutput = typeof AutoCoordinationRouterOutput.Type;
 

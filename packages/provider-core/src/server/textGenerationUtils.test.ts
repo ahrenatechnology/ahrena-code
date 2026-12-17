@@ -1,4 +1,4 @@
-import { AutoCoordinationRouterOutput } from "@t3tools/contracts";
+import { AutoCoordinationRouterOutput, MAX_AUTO_TOPICS } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { sanitizeThreadTitle, toJsonSchemaObject } from "./textGenerationUtils.ts";
@@ -23,6 +23,15 @@ describe("the Auto router output schema", () => {
     expect(Object.keys(schema.properties), "#298/AC-3 topics is offered").toContain("topics");
     expect([...schema.required].toSorted(), "#298/AC-3 required covers properties").toEqual(
       Object.keys(schema.properties).toSorted(),
+    );
+  });
+
+  it("#298/AC-1 bounds topics in the schema the provider enforces", () => {
+    const schema = toJsonSchemaObject(AutoCoordinationRouterOutput) as {
+      readonly properties: { readonly topics: unknown };
+    };
+    expect(JSON.stringify(schema.properties.topics), "#298/AC-1 maxItems").toContain(
+      `"maxItems":${MAX_AUTO_TOPICS}`,
     );
   });
 });

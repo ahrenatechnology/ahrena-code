@@ -374,6 +374,16 @@ const cases: ReadonlyArray<{
     handoffExcludes: "release note",
   },
   {
+    id: "continue-refinement-second-plus-unrelated-topic",
+    text: "Draft a release note for the sidebar change, and also make the new filter chip green.",
+    tasks: [runningFilterTask],
+    action: "continue",
+    taskId: runningFilterTask.id,
+    topicCount: 2,
+    handoffIncludes: "green",
+    handoffExcludes: "release note",
+  },
+  {
     id: "delegate-repo-change",
     text: "Rename the `foo` option to `bar` across the server package, update every caller and the tests, and open a pull request.",
     tasks: [],
