@@ -1097,7 +1097,11 @@ function OpenCommandPaletteDialog(props: {
           title: gt`No project`,
           icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
           shortcutCommand: "chat.newWithoutProject" as const,
-          run: () => startScratchThread(scratchTargetEnvironmentId),
+          run: () =>
+            startScratchThread(
+              scratchTargetEnvironmentId,
+              openAsTab ? { onDraftReady: openDraftAsWorkspaceTab } : undefined,
+            ),
         },
         ...projectItems.slice(noProjectIndex),
       ];
