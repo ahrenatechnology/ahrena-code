@@ -29,6 +29,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
 import {
+  type ContextWindowDetailResult,
   ChatAttachmentId,
   type ChatAttachment,
   ChatFileAttachment,
@@ -3597,6 +3598,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     > &
       Partial<Pick<ClaudeAdapterV2.ClaudeAgentSdkQuerySession, "listPermissionRules">>;
     readonly getContextUsage?: ClaudeAdapterV2.ClaudeAgentSdkQuerySession["getContextUsage"];
+    readonly contextWindowDetails?: ProviderAdapter.ProviderAdapterV2ContextWindowDetailSink;
     readonly environment?: NodeJS.ProcessEnv;
     readonly onSessionInit?: (cwd: string) => Effect.Effect<void>;
     readonly subagentLaunchToolUseId?: string;
@@ -3807,6 +3809,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         modelSelection: CLAUDE_TEST_MODEL_SELECTION,
         runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
         promptSuggestions: Effect.succeed(options?.promptSuggestions === true),
+        ...(options?.contextWindowDetails === undefined
+          ? {}
+          : { contextWindowDetails: options.contextWindowDetails }),
       });
       const providerThread = yield* runtime.ensureThread({
         threadId,
@@ -10071,6 +10076,107 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       assert.equal(unsupported.reason, "unsupported");
       assert.deepEqual(reads, []);
     }).pipe(Effect.provide(contextBreakdownLayer)),
+  );
+
+  it.effect(
+    "#329/AC-1 keeps every item category per provider thread from one full read when the turn ends",
+    () =>
+      Effect.gen(function* () {
+        const reads: Array<"summary" | "full"> = [];
+        const kept = yield* Deferred.make<{
+          readonly providerThreadId: string;
+          readonly details: ReadonlyArray<ContextWindowDetailResult>;
+        }>();
+        const harness = yield* makeWakeHarnessWithOptions({
+          getContextUsage: (detail) =>
+            Effect.sync(() => {
+              reads.push(detail);
+              return CONTEXT_SUMMARY;
+            }),
+          contextWindowDetails: {
+            keep: (input) => Deferred.succeed(kept, input).pipe(Effect.asVoid),
+          },
+        });
+        yield* contextBreakdownTurn(
+          harness,
+          turnUsageFrames("00000000-0000-4000-8000-000000000801"),
+        );
+        const { providerThreadId, details } = yield* Deferred.await(kept);
+        assert.equal(providerThreadId, harness.providerThread.id);
+        assert.deepEqual(reads, ["summary", "full"]);
+        assert.deepEqual(details.map((detail) => detail.category).toSorted(), [
+          "custom_agents",
+          "mcp_tools",
+          "memory_files",
+          "skills",
+        ]);
+        assert.deepEqual(details.find((detail) => detail.category === "memory_files")?.items, [
+          { label: "CLAUDE.md (Project)", tokens: 2_500 },
+        ]);
+      }).pipe(Effect.provide(contextBreakdownLayer)),
+  );
+
+  it.effect("#329/AC-4 completes a turn whose full read never answers and keeps nothing", () =>
+    withWarnings((warnings) =>
+      Effect.gen(function* () {
+        const entered = yield* Deferred.make<void>();
+        const keeps: Array<unknown> = [];
+        const harness = yield* makeWakeHarnessWithOptions({
+          getContextUsage: (detail) =>
+            detail === "summary"
+              ? Effect.succeed(CONTEXT_SUMMARY)
+              : Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
+          contextWindowDetails: { keep: (input) => Effect.sync(() => void keeps.push(input)) },
+        });
+        const terminal = yield* contextBreakdownTurn(
+          harness,
+          turnUsageFrames("00000000-0000-4000-8000-000000000802"),
+        );
+        assert.equal(terminal.status, "completed");
+        yield* Deferred.await(entered);
+        yield* TestClock.adjust("10 seconds");
+        yield* Effect.yieldNow;
+        assert.lengthOf(keeps, 0);
+        assert.lengthOf(warnings, 1);
+        assert.include(warnings[0], '"reason":"timeout"');
+      }),
+    ).pipe(Effect.provide(contextBreakdownLayer)),
+  );
+
+  it.effect("#329/AC-4 only logs when the full read fails, with nothing from the provider", () =>
+    withWarnings((warnings) =>
+      Effect.gen(function* () {
+        const attempted = yield* Deferred.make<void>();
+        const keeps: Array<unknown> = [];
+        const harness = yield* makeWakeHarnessWithOptions({
+          getContextUsage: (detail) =>
+            detail === "summary"
+              ? Effect.succeed(CONTEXT_SUMMARY)
+              : Deferred.succeed(attempted, undefined).pipe(
+                  Effect.andThen(
+                    Effect.fail(
+                      new ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError({
+                        method: "getContextUsage",
+                        cause: new Error("upstream said: token sk-provider-secret rejected"),
+                      }),
+                    ),
+                  ),
+                ),
+          contextWindowDetails: { keep: (input) => Effect.sync(() => void keeps.push(input)) },
+        });
+        const terminal = yield* contextBreakdownTurn(
+          harness,
+          turnUsageFrames("00000000-0000-4000-8000-000000000803"),
+        );
+        yield* Deferred.await(attempted);
+        yield* Effect.yieldNow;
+        assert.equal(terminal.status, "completed");
+        assert.lengthOf(keeps, 0);
+        assert.lengthOf(warnings, 1);
+        assert.include(warnings[0], '"reason":"rejected"');
+        assert.notInclude(warnings[0], "sk-provider-secret");
+      }),
+    ).pipe(Effect.provide(contextBreakdownLayer)),
   );
 
   it.effect("#291/AC-4 answers unavailable when no session is live", () =>

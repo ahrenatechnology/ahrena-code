@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   ContextWindowDetailError,
+  type ContextWindowDetailResult,
   ProviderSessionId,
   ProviderThreadId,
   ThreadId,
@@ -10,6 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as ContextWindowDetailCache from "./ContextWindowDetailCache.ts";
 import * as ContextWindowDetail from "./ContextWindowDetailService.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
@@ -39,8 +41,9 @@ function layerTest(options: {
   readonly thread?: "live" | "deleted" | "no-session" | "unknown";
   readonly session?: "live" | "ended";
   readonly runtime?: Runtime;
+  readonly cached?: ReadonlyArray<ContextWindowDetailResult>;
 }) {
-  const calls = { sessionReads: 0, detailReads: [] as Array<string> };
+  const calls = { sessionReads: 0, cacheReads: 0, detailReads: [] as Array<string> };
   const thread = options.thread ?? "live";
   const projections = Layer.mock(ProjectionStore.ProjectionStoreV2)({
     getThreadRecords: (id) =>
@@ -80,9 +83,18 @@ function layerTest(options: {
         ),
       ),
   });
+  const cache = Layer.mock(ContextWindowDetailCache.ContextWindowDetailCache)({
+    get: ({ category }) =>
+      Effect.sync(() => {
+        calls.cacheReads++;
+        return Option.fromNullishOr(options.cached?.find((detail) => detail.category === category));
+      }),
+  });
   return {
     calls,
-    layer: ContextWindowDetail.layer.pipe(Layer.provide(Layer.mergeAll(projections, sessions))),
+    layer: ContextWindowDetail.layer.pipe(
+      Layer.provide(Layer.mergeAll(projections, sessions, cache)),
+    ),
   };
 }
 
@@ -129,8 +141,57 @@ it.effect(
 it.effect.each([
   { name: "a provider thread with no session", options: { thread: "no-session" as const } },
   { name: "a session that has ended", options: { session: "ended" as const } },
-])("answers unavailable for $name", ({ options }) => {
+])("#329/AC-2: answers session_closed for $name with nothing kept", ({ options }) => {
   const { calls, layer } = layerTest({ ...options, runtime: { detail: () => Effect.void } });
+  return Effect.gen(function* () {
+    const error = yield* read.pipe(Effect.flip);
+
+    assert.deepEqual(encodeError(error), {
+      _tag: "ContextWindowDetailError",
+      reason: "session_closed",
+    });
+    assert.deepEqual(calls.detailReads, []);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("#329/AC-1: answers from what the last turn kept once the session has ended", () => {
+  const cached = { category: "memory_files" as const, items };
+  const { calls, layer } = layerTest({ session: "ended", cached: [cached] });
+  return Effect.gen(function* () {
+    const result = yield* read;
+
+    assert.deepEqual(result, cached);
+    assert.deepEqual(calls.detailReads, []);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("#329/AC-1: prefers the live session to what a turn kept", () => {
+  const stale = { category: "memory_files" as const, items: [{ label: "old.md", tokens: 1 }] };
+  const live = { category: "memory_files" as const, items };
+  const { layer } = layerTest({
+    cached: [stale],
+    runtime: { detail: () => Effect.succeed(live) },
+  });
+  return Effect.gen(function* () {
+    assert.deepEqual(yield* read, live);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("#329/AC-1: falls back to what a turn kept when the live read fails", () => {
+  const cached = { category: "memory_files" as const, items };
+  const { layer } = layerTest({
+    cached: [cached],
+    runtime: { detail: () => Effect.fail(new ContextWindowDetailError({ reason: "unavailable" })) },
+  });
+  return Effect.gen(function* () {
+    assert.deepEqual(yield* read, cached);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("#329/AC-2: answers unavailable, which a retry can fix, when a live read fails", () => {
+  const { layer } = layerTest({
+    runtime: { detail: () => Effect.fail(new ContextWindowDetailError({ reason: "unavailable" })) },
+  });
   return Effect.gen(function* () {
     const error = yield* read.pipe(Effect.flip);
 
@@ -138,7 +199,21 @@ it.effect.each([
       _tag: "ContextWindowDetailError",
       reason: "unavailable",
     });
-    assert.deepEqual(calls.detailReads, []);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("#329/AC-2: a row the provider has no items for stays unsupported, kept or not", () => {
+  const { layer } = layerTest({
+    cached: [{ category: "memory_files", items }],
+    runtime: { detail: () => Effect.fail(new ContextWindowDetailError({ reason: "unsupported" })) },
+  });
+  return Effect.gen(function* () {
+    const error = yield* read.pipe(Effect.flip);
+
+    assert.deepEqual(encodeError(error), {
+      _tag: "ContextWindowDetailError",
+      reason: "unsupported",
+    });
   }).pipe(Effect.provide(layer));
 });
 

@@ -596,6 +596,14 @@ export const ProviderAdapterV2Error = Schema.Union([
 ]);
 export type ProviderAdapterV2Error = typeof ProviderAdapterV2Error.Type;
 
+/** Where an adapter leaves the context window details it read at a turn's end, outside the session. */
+export interface ProviderAdapterV2ContextWindowDetailSink {
+  readonly keep: (input: {
+    readonly providerThreadId: ProviderThreadId;
+    readonly details: ReadonlyArray<ContextWindowDetailResult>;
+  }) => Effect.Effect<void>;
+}
+
 export interface ProviderAdapterV2OpenSessionInput {
   readonly threadId: ThreadId;
   readonly providerSessionId: ProviderSessionId;
@@ -603,6 +611,8 @@ export interface ProviderAdapterV2OpenSessionInput {
   readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
   /** Labs flag, read live: emit `prompt_suggestion.updated` after completed turns, where the provider can. */
   readonly promptSuggestions?: Effect.Effect<boolean>;
+  /** Absent keeps nothing: the detail is then read only while the session is live. */
+  readonly contextWindowDetails?: ProviderAdapterV2ContextWindowDetailSink;
   readonly resumeFromSession?: OrchestrationV2ProviderSession;
   readonly initialNativeThreadId?: string;
   readonly initialProviderItemIdentityVersion?: 2;
