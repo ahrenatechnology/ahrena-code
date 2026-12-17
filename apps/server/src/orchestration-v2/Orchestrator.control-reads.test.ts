@@ -1,4 +1,4 @@
-import { acceptedDelegationContext } from "../ahrena/autoCoordination.ts";
+import { acceptedDelegationContext, TOPIC_DELEGATION_HANDOFF } from "../ahrena/autoCoordination.ts";
 import { autoInteractionAllowsCompletion } from "../ahrena/autoOutcome.ts";
 import * as NodeSqlite from "node:sqlite";
 
@@ -87,6 +87,7 @@ const CONTINUE_TOPICS = [
 ] as const;
 const CONTINUE_TOPICS_MESSAGE =
   "Include the API history in the investigation, and draft a release note for the sidebar change.";
+const TOPICS_LEAKING_HANDOFF = `Scope note: this is the first of three deliverables; the other two (${AUTO_TOPICS[1]}, and ${AUTO_TOPICS[2]}) are handled elsewhere.`;
 const AUTO_TOPICS_MESSAGE =
   "Three things: the issue button, the Workflow entry and the context size.";
 const adapter = {
@@ -4567,7 +4568,10 @@ it.effect.each([
         action: "delegate" as const,
         taskId: null,
         agentSelection: ATHENA_FRAMEWORK_AGENT,
-        handoff: "Read only; diagnose the failure.",
+        handoff:
+          scenario === "delegate-topics"
+            ? TOPICS_LEAKING_HANDOFF
+            : "Read only; diagnose the failure.",
         ...(scenario === "delegate-topics" ? { topics: AUTO_TOPICS } : {}),
       },
     };
@@ -4852,6 +4856,12 @@ it.effect.each([
       assert.notInclude(delegated.prompt, AUTO_TOPICS_MESSAGE, "#298/AC-1 not the whole message");
       assert.notInclude(delegated.prompt, AUTO_TOPICS[1]!, "#298/AC-1 not the second topic");
       assert.notInclude(delegated.prompt, AUTO_TOPICS[2]!, "#298/AC-1 not the third topic");
+      assert.notInclude(
+        delegated.prompt,
+        "Scope note",
+        "#298/AC-1 the router's handoff is not forwarded with topics",
+      );
+      assert.include(delegated.prompt, TOPIC_DELEGATION_HANDOFF, "#298/AC-1 neutral handoff");
       const context = firstReceipt.runtimeDecision?.context ?? "";
       assert.include(context, AUTO_TOPICS[1]!, "#298/AC-2 second topic reaches Auto");
       assert.include(context, AUTO_TOPICS[2]!, "#298/AC-2 third topic reaches Auto");
@@ -4860,6 +4870,11 @@ it.effect.each([
     }
     if (scenario === "delegate" || scenario === "persistence-failure") {
       assert.include(delegated.prompt, "Investigate an API failure", "#298/AC-3 whole message");
+      assert.include(
+        delegated.prompt,
+        "Read only; diagnose the failure.",
+        "#298/AC-3 the handoff is forwarded as before",
+      );
       assert.equal(
         firstReceipt.runtimeDecision?.context,
         acceptedDelegationContext(ATHENA_FRAMEWORK_AGENT.id),

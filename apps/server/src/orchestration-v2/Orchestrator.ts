@@ -3,6 +3,7 @@ import {
   acceptedFollowupContext,
   autoRecoveryText,
   splitTopics,
+  TOPIC_DELEGATION_HANDOFF,
 } from "../ahrena/autoCoordination.ts";
 import {
   autoInteractionAllowsCompletion,
@@ -18934,7 +18935,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 topics?.first ||
                 message.text.trim() ||
                 "Review the attached material and clarify the requested work.",
-              handoff: command.proposal.handoff,
+              // With topics the child receives only its own topic: the router's handoff may name the others.
+              handoff: topics ? TOPIC_DELEGATION_HANDOFF : command.proposal.handoff,
               agentSelection: command.proposal.agentSelection,
               modelSelection: run.modelSelection,
               runtimeMode: projection.thread.runtimeMode,
