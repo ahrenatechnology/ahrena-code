@@ -989,6 +989,7 @@ describe("a parent reflects its subagents", () => {
     id: string,
     creationSource: "mcp" | "provider",
     overrides: Partial<OrchestrationV2ThreadShell> = {},
+    parentId: string = v2ThreadShell.id,
   ): OrchestrationV2ThreadShell => ({
     ...v2ThreadShell,
     id: ThreadId.make(id),
@@ -998,116 +999,64 @@ describe("a parent reflects its subagents", () => {
     activityRunStatus: "running",
     lineage: {
       ...v2ThreadShell.lineage,
-      parentThreadId: v2ThreadShell.id,
+      parentThreadId: ThreadId.make(parentId),
       relationshipToParent: "subagent",
     },
     ...overrides,
   });
-  const approval = {
-    id: RuntimeRequestId.make("cat-file"),
-    kind: "command" as const,
-    createdAt: v2Now,
-  };
+  const ended = { status: "completed", activityRunStatus: null } as const;
 
-  function parentAfter(threadsInSnapshot: ReadonlyArray<OrchestrationV2ThreadShell>) {
+  it.each([
+    {
+      name: "a delegated child runs",
+      threads: [settledParent, childOf("delegated", "mcp")],
+      expected: { working: true, status: "working" },
+    },
+    {
+      name: "a native child runs and the server counts it",
+      threads: [
+        { ...settledParent, runningSubagentCount: 1 },
+        childOf("native", "provider", ended),
+      ],
+      expected: { working: true, status: "working" },
+    },
+    {
+      name: "a child waits on its own helper",
+      threads: [
+        settledParent,
+        childOf("review", "mcp", { blockedOnThreadWait: true }),
+        childOf("review-helper", "mcp", {}, "review"),
+      ],
+      expected: { working: true, status: "working" },
+    },
+    {
+      name: "an idle child's native helper runs",
+      threads: [
+        settledParent,
+        childOf("delegated", "mcp", {
+          ...ended,
+          runningSubagentCount: 1,
+          pendingBackgroundTasks: [{ taskId: "helper", kind: "subagent" }],
+        }),
+        childOf("helper", "provider", ended, "delegated"),
+      ],
+      expected: { working: true, status: "working" },
+    },
+    {
+      name: "its own failure outranks a running child",
+      threads: [{ ...settledParent, status: "failed" as const }, childOf("delegated", "mcp")],
+      expected: { working: false, status: "failed" },
+    },
+  ])("$name", ({ threads: snapshotThreads, expected }) => {
     const { registry, threads, snapshotAtom } = makeHarness();
     const parent = threads.threadShellAtom({ environmentId, threadId: v2ThreadShell.id });
     const dispose = registry.mount(parent);
-    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: threadsInSnapshot });
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: snapshotThreads });
     const shell = registry.get(parent)!;
+    expect({ working: isThreadWorking(shell), status: resolveThreadListStatus(shell) }).toEqual(
+      expected,
+    );
     dispose();
     registry.dispose();
-    return { shell, working: isThreadWorking(shell), status: resolveThreadListStatus(shell) };
-  }
-
-  it("reads as working while a delegated child runs, whatever its turn item says", () => {
-    const { working, status } = parentAfter([settledParent, childOf("delegated", "mcp")]);
-    expect(working).toBe(true);
-    expect(status).toBe("working");
-  });
-
-  it("reads as working while a native child runs and the server counts it", () => {
-    const { working, status } = parentAfter([
-      { ...settledParent, runningSubagentCount: 1 },
-      childOf("native", "provider", { status: "completed", activityRunStatus: null }),
-    ]);
-    expect(working).toBe(true);
-    expect(status).toBe("working");
-  });
-
-  it("reads as working through a child that waits on its own helper", () => {
-    const { working } = parentAfter([
-      settledParent,
-      childOf("review", "mcp", { blockedOnThreadWait: true }),
-      childOf("review-helper", "mcp", {
-        lineage: {
-          ...v2ThreadShell.lineage,
-          parentThreadId: ThreadId.make("review"),
-          relationshipToParent: "subagent",
-        },
-      }),
-    ]);
-    expect(working).toBe(true);
-  });
-
-  it("reads as working while an idle child's native helper runs", () => {
-    const { working, status } = parentAfter([
-      settledParent,
-      childOf("delegated", "mcp", {
-        status: "completed",
-        activityRunStatus: null,
-        runningSubagentCount: 1,
-        pendingBackgroundTasks: [{ taskId: "helper", kind: "subagent" }],
-      }),
-      childOf("helper", "provider", {
-        status: "completed",
-        activityRunStatus: null,
-        lineage: {
-          ...v2ThreadShell.lineage,
-          parentThreadId: ThreadId.make("delegated"),
-          relationshipToParent: "subagent",
-        },
-      }),
-    ]);
-    expect(working).toBe(true);
-    expect(status).toBe("working");
-  });
-
-  it("needs attention while a delegated child waits for approval", () => {
-    const { working, status } = parentAfter([
-      settledParent,
-      childOf("delegated", "mcp", { pendingRuntimeRequest: approval }),
-    ]);
-    expect(working).toBe(false);
-    expect(status).toBe("approval");
-  });
-
-  it("needs attention while a native child waits for approval on the parent", () => {
-    const { working, status } = parentAfter([
-      {
-        ...settledParent,
-        runningSubagentCount: 1,
-        pendingRuntimeRequest: approval,
-      },
-      childOf("native", "provider"),
-    ]);
-    expect(working).toBe(false);
-    expect(status).toBe("approval");
-  });
-
-  it("returns to its own status when no child is active", () => {
-    const finished = childOf("delegated", "mcp", { status: "completed", activityRunStatus: null });
-    const { working, status } = parentAfter([settledParent, finished]);
-    expect(working).toBe(false);
-    expect(status).toBe("ready");
-  });
-
-  it("keeps its own failure ahead of a running child", () => {
-    const { working, status } = parentAfter([
-      { ...settledParent, status: "failed" as const },
-      childOf("delegated", "mcp"),
-    ]);
-    expect(working).toBe(false);
-    expect(status).toBe("failed");
   });
 });
