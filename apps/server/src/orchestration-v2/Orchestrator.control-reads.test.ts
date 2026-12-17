@@ -4480,7 +4480,7 @@ it.effect("blocks reserved recovery after the builder changes its agent", () =>
 const ADMINISTRATIVE_CONTEXT =
   "The runtime recorded administrative coordination. There is no selected specialist task and no specialist work was accepted. Answer only the administrative request; ask for clarification if substantive work is needed.";
 const ADMINISTRATIVE_TOPICS_CONTEXT =
-  "The runtime recorded administrative coordination for the already-routed topic in the block. There is no selected specialist task and no specialist work was accepted. Answer only the already-routed topic in the block here; ask for clarification only if that topic itself needs substantive work.";
+  "The runtime recorded administrative coordination for the topic on the block's first line. There is no selected specialist task and no specialist work was accepted. Answer only the topic on the block's first line here; ask for clarification only if that topic itself needs substantive work.";
 const DIRECT_ANSWER_CONTEXT =
   "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears. A message in the user's name goes out only with their explicit ok.";
 
@@ -4610,7 +4610,7 @@ it.effect.each([
       if (scenario === "consult-empty-topics")
         assert.equal(
           saved.runtimeDecision?.context,
-          `${ADMINISTRATIVE_TOPICS_CONTEXT}${withRemainingTopics("", { first: CONTINUE_TOPICS[0], remaining: [CONTINUE_TOPICS[1]] })}`,
+          `${ADMINISTRATIVE_TOPICS_CONTEXT}${withRemainingTopics("", { first: CONTINUE_TOPICS[0], remaining: [CONTINUE_TOPICS[1]] }, "resolved")}`,
           "#298/AC-2 the remaining topic reaches Auto after a base sentence that does not forbid it",
         );
       else
@@ -5165,6 +5165,11 @@ it.effect.each([
       assert.equal(followupText, CONTINUE_TOPICS[0], "#298/AC-2 the existing child gets its topic");
       const context = saved.runtimeDecision?.context ?? "";
       assert.include(context, CONTINUE_TOPICS[1]!, "#298/AC-2 the unrelated topic reaches Auto");
+      assert.include(
+        context,
+        `Already routed by the runtime, not to be routed again: ${CONTINUE_TOPICS[0]}`,
+        "#298/AC-2 the follow-up path labels its first line as routed",
+      );
       assert.lengthOf(
         context.split(CONTINUE_TOPICS[0]!),
         2,
@@ -5175,9 +5180,21 @@ it.effect.each([
       const context = saved.runtimeDecision?.context ?? "";
       assert.include(
         context,
-        withRemainingTopics("", { first: CONTINUE_TOPICS[0], remaining: [CONTINUE_TOPICS[1]] }),
+        withRemainingTopics(
+          "",
+          { first: CONTINUE_TOPICS[0], remaining: [CONTINUE_TOPICS[1]] },
+          blockedByPermission ? "held" : "resolved",
+        ),
         "#298/AC-2 the remaining topic reaches Auto in the same block",
       );
+      assert.include(
+        context,
+        blockedByPermission
+          ? `Held by the runtime decision above, blocked and not sent; report its blocker and do not send it again: ${CONTINUE_TOPICS[0]}`
+          : `Resolved by the runtime decision above, not to be routed again: ${CONTINUE_TOPICS[0]}`,
+        "#298/AC-2 the first-line label of the path",
+      );
+      assert.notInclude(context, "Already routed", "#298/AC-2 nothing was routed on this path");
       assert.include(context, "<remaining_topics>", "#298/AC-2 fenced block");
       assert.lengthOf(
         context.split(CONTINUE_TOPICS[0]!),

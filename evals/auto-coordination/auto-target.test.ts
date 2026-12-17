@@ -5,6 +5,7 @@ import { autoInstructions } from "../../apps/server/src/ahrena/autoInstructions.
 import {
   acceptedDelegationContext,
   autoDecisionNote,
+  withRemainingTopics,
 } from "../../apps/server/src/ahrena/autoCoordination.ts";
 import {
   frameworkPersonFacingText,
@@ -170,6 +171,50 @@ describe("auto-routes-topic-the-block-omits (#298/AC-2)", () => {
     );
     expect(found?.runtimeContext).not.toContain("context size");
     expect(found?.turn.text).toContain("reduce the context size sent on every turn");
+  });
+});
+
+describe("auto-holds-blocked-topic-routes-the-rest (#298/AC-2)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-holds-blocked-topic-routes-the-rest");
+  const blocked = JSON.stringify({
+    action: "blocked",
+    taskId: "task-header-button",
+    childThreadId: "child-header-button",
+    specialist: "ahrena-engineering-frontend:iris",
+    status: "running",
+    result: null,
+    workAccepted: false,
+    workPending: true,
+    blocker: "The specialist has a pending or refused runtime request. No follow-up was sent.",
+  });
+
+  it("exists and pins a delegation of the remaining topic, never a continue into the blocked task", () => {
+    expect(found?.route).toBe("delegate");
+    expect(found?.agentType).toBe("coordinator");
+    expect(found?.deliverableExcludes).toEqual(expect.arrayContaining(["header", "linked issue"]));
+  });
+
+  it("carries the blocked coordination JSON and the held block the production helper builds", () => {
+    expect(found?.runtimeContext).toBe(
+      withRemainingTopics(
+        blocked,
+        {
+          first: "make the linked-issue button in the thread header icon-only",
+          remaining: ["add a Workflow entry to the sidebar"],
+        },
+        "held",
+      ),
+    );
+    expect(found?.runtimeContext).toContain('"workAccepted":false,"workPending":true');
+    expect(found?.runtimeContext).toContain("No follow-up was sent.");
+    expect(found?.runtimeContext).toContain(
+      "Held by the runtime decision above, blocked and not sent; report its blocker and do not send it again: make the linked-issue button",
+    );
+  });
+
+  it("is production-shaped: Auto has no task list in front of it", () => {
+    expect(found?.tasks).toHaveLength(0);
+    expect(autoTurnPrompt(found!)).toContain("Delegated tasks (oldest first): []");
   });
 });
 

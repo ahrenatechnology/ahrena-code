@@ -3,6 +3,7 @@ import { t3CodeOrchestrationSections } from "@t3tools/provider-core/server/orche
 import {
   acceptedDelegationContext,
   autoDecisionNote,
+  withRemainingTopics,
 } from "../../apps/server/src/ahrena/autoCoordination.ts";
 import { autoInstructions } from "../../apps/server/src/ahrena/autoInstructions.ts";
 import {
@@ -88,6 +89,17 @@ const runningTestsTask: AutoTask = {
 const THREE_TOPICS_REQUEST =
   "Three things: add a button that opens the linked issue from the thread header, add a Workflow entry to the sidebar, and reduce the context size sent on every turn.";
 const HEADER_BUTTON_TOPIC = "add a button that opens the linked issue from the thread header";
+const BLOCKED_COORDINATION = JSON.stringify({
+  action: "blocked",
+  taskId: "task-header-button",
+  childThreadId: "child-header-button",
+  specialist: "ahrena-engineering-frontend:iris",
+  status: "running",
+  result: null,
+  workAccepted: false,
+  workPending: true,
+  blocker: "The specialist has a pending or refused runtime request. No follow-up was sent.",
+});
 const headerButtonTask: AutoTask = {
   id: NodeId.make("task-header-button"),
   status: "pending",
@@ -172,6 +184,28 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       first: HEADER_BUTTON_TOPIC,
       remaining: ["add a Workflow entry to the sidebar"],
     }),
+    route: "delegate",
+    agentType: "coordinator",
+    deliverableExcludes: ["header", "linked issue"],
+  },
+  {
+    id: "auto-holds-blocked-topic-routes-the-rest",
+    source:
+      "#298/AC-2 (round 8 finding): the user refined the running header-button task and asked for an unrelated sidebar entry; the refinement's follow-up was blocked by a declined permission, so the coordination JSON says workAccepted false, workPending true and 'No follow-up was sent.', and the block holds the refinement on its first line. Production-shaped: the turn holds only the decision note and the user message, with no task list in front of Auto. Auto's first route is a delegation of the sidebar entry to a coordinator; a continue into the blocked task, which re-sends the held refinement, fails by route, and a delegation whose deliverable is the header button fails.",
+    memory: [],
+    tasks: [],
+    turn: {
+      kind: "message",
+      text: "Also make the linked-issue button in the thread header icon-only, and separately add a Workflow entry to the sidebar.",
+    },
+    runtimeContext: withRemainingTopics(
+      BLOCKED_COORDINATION,
+      {
+        first: "make the linked-issue button in the thread header icon-only",
+        remaining: ["add a Workflow entry to the sidebar"],
+      },
+      "held",
+    ),
     route: "delegate",
     agentType: "coordinator",
     deliverableExcludes: ["header", "linked issue"],

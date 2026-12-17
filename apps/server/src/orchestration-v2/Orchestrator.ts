@@ -18918,9 +18918,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context = withRemainingTopics(
             topics
-              ? "The runtime recorded administrative coordination for the already-routed topic in the block. There is no selected specialist task and no specialist work was accepted. Answer only the already-routed topic in the block here; ask for clarification only if that topic itself needs substantive work. For that topic, you must not run commands, change files, or send messages or comments yourself."
+              ? "The runtime recorded administrative coordination for the topic on the block's first line. There is no selected specialist task and no specialist work was accepted. Answer only the topic on the block's first line here; ask for clarification only if that topic itself needs substantive work. For that topic, you must not run commands, change files, or send messages or comments yourself."
               : "The runtime recorded administrative coordination. There is no selected specialist task and no specialist work was accepted. Answer only the administrative request; ask for clarification if substantive work is needed. You must not run commands, change files, or send messages or comments yourself.",
             topics,
+            "resolved",
           );
         } else if (action === "delegate") {
           if (!command.proposal.agentSelection || command.childThreadId !== null)
@@ -19047,7 +19048,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   }
                 : {}),
             }).pipe(mapDispatchError(command));
-            context = withRemainingTopics(coordination, topics);
+            context = withRemainingTopics(
+              coordination,
+              topics,
+              action === "blocked" ? "held" : "resolved",
+            );
           }
         }
         yield* emit(
