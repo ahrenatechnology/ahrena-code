@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 import {
   type DefaultAppearancePreference,
   EnvironmentTheme,
-  type ServerSettingsError,
+  type ServerSettingsFailure,
   EnvironmentThemeFile,
   EnvironmentThemeId,
   environmentThemeFileHasColors,
@@ -162,7 +162,7 @@ export class EnvironmentThemeService extends Context.Service<
         readonly themes: ReadonlyArray<EnvironmentTheme>;
         readonly theme?: EnvironmentTheme;
       },
-      EnvironmentThemeRefusedError | ServerSettingsError
+      EnvironmentThemeRefusedError | ServerSettingsFailure
     >;
 
     /**

@@ -5,7 +5,7 @@ import {
   type ProviderEffectiveSettings,
   type ProviderInstanceId,
   type ProviderSettingsFileFailure,
-  type ServerSettingsError,
+  type ServerSettingsFailure,
 } from "@t3tools/contracts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -36,7 +36,7 @@ export class ProviderEffectiveSettingsService extends Context.Service<
       readonly canEdit: boolean;
     }) => Effect.Effect<
       ProviderEffectiveSettings,
-      ProviderSettingsInstanceNotFoundError | ServerSettingsError
+      ProviderSettingsInstanceNotFoundError | ServerSettingsFailure
     >;
   }
 >()("ahrena-code/provider/ProviderEffectiveSettingsService") {}

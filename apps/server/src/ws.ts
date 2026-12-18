@@ -84,6 +84,7 @@ import {
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   CLIENT_CAPABILITIES_QUERY_PARAM,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
+  SETTINGS_ERROR_CORRELATION_CAPABILITY,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   ORCHESTRATION_PROTOCOL_VERSION,
   OrchestrationV2DispatchCommandError,
@@ -245,6 +246,7 @@ import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as ManagedProviders from "./policy/managedProviders.ts";
 import * as ServerSettings from "./serverSettings.ts";
+import { makeServerSettingsWire } from "./serverSettingsWire.ts";
 import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
@@ -1274,6 +1276,7 @@ function readSettingsClient(url: URL) {
   return {
     secretReferences: capabilities.includes(SETTINGS_SECRET_REFERENCES_CAPABILITY),
     httpUsageLimitSources: capabilities.includes(HTTP_USAGE_LIMIT_SOURCES_CAPABILITY),
+    settingsErrorCorrelation: capabilities.includes(SETTINGS_ERROR_CORRELATION_CAPABILITY),
   };
 }
 
@@ -2002,6 +2005,8 @@ export const layerWsRpc = (
   Layer.effectContext(
     Effect.gen(function* () {
       const currentSessionId = currentSession.sessionId;
+      const { withServerSettingsWireError, withServerSettingsWireErrorStream } =
+        makeServerSettingsWire(settingsClient);
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const intakeContext = yield* Effect.context<
@@ -3223,7 +3228,7 @@ export const layerWsRpc = (
             usageLimitsCommand: false,
             workspaceSnapshotsOnDemand: false,
             deferOpenDiscovery: false,
-          }),
+          }).pipe(withServerSettingsWireError),
         [WS_METHODS.serverSearchAcpRegistry]: (input) =>
           acpRegistryCatalog
             .search(input)
@@ -3453,14 +3458,16 @@ export const layerWsRpc = (
           };
         }),
         [WS_METHODS.serverGetProviderEffectiveSettings]: ({ instanceId }) =>
-          providerEffectiveSettings.read({
-            instanceId,
-            // Saving an instance row goes through serverUpdateSettings with providerInstanceMutation,
-            // which needs both scopes.
-            canEdit:
-              currentSession.scopes.includes(AuthSettingsWriteScope) &&
-              currentSession.scopes.includes(AuthProvidersManageScope),
-          }),
+          providerEffectiveSettings
+            .read({
+              instanceId,
+              // Saving an instance row goes through serverUpdateSettings with providerInstanceMutation,
+              // which needs both scopes.
+              canEdit:
+                currentSession.scopes.includes(AuthSettingsWriteScope) &&
+                currentSession.scopes.includes(AuthProvidersManageScope),
+            })
+            .pipe(withServerSettingsWireError),
         [WS_METHODS.mcpAppsCallTool]: (input) => mcpAppRequests.callTool(input),
         [WS_METHODS.mcpAppsToolInfo]: (input) => mcpAppRequests.toolInfo(input),
         [WS_METHODS.mcpAppsUpdateModelContext]: (input) => mcpAppRequests.updateModelContext(input),
@@ -3471,8 +3478,9 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.providerMcpSignInStart]: (input) => mcpSignIn.start(input),
         [WS_METHODS.providerMcpSignInComplete]: (input) => mcpSignIn.complete(input),
-        [WS_METHODS.mcpGatewayServers]: () => mcpSignIn.gatewayServers,
-        [WS_METHODS.mcpServerIcons]: () => mcpSignIn.serverIcons,
+        [WS_METHODS.mcpGatewayServers]: () =>
+          mcpSignIn.gatewayServers.pipe(withServerSettingsWireError),
+        [WS_METHODS.mcpServerIcons]: () => mcpSignIn.serverIcons.pipe(withServerSettingsWireError),
         [WS_METHODS.mcpGatewaySignInStart]: (input) => mcpSignIn.gatewaySignInStart(input),
         [WS_METHODS.mcpGatewaySignInComplete]: (input) => mcpSignIn.gatewaySignInComplete(input),
         [WS_METHODS.mcpGatewaySignOut]: (input) => mcpSignIn.gatewaySignOut(input),
@@ -3594,7 +3602,8 @@ export const layerWsRpc = (
           Effect.fnUntraced(function* (rule) {
             return compactKeybindingsResult(yield* keybindings.removeKeybindingRule(rule), rule);
           }),
-        [WS_METHODS.serverRunStorageCleanup]: () => storageCleanup.runNow,
+        [WS_METHODS.serverRunStorageCleanup]: () =>
+          storageCleanup.runNow.pipe(withServerSettingsWireError),
         [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
         [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,
         [WS_METHODS.serverReclaimDatabaseSpace]: () => databaseStorage.requestReclaim,
@@ -3622,54 +3631,57 @@ export const layerWsRpc = (
             Effect.andThen(peerLinkRequests.answer(input)),
           ),
         [WS_METHODS.toolsAgentMcpServers]: () => agentMcpServers.list,
-        [WS_METHODS.toolsList]: Effect.fnUntraced(function* (input) {
-          const thread =
-            input.threadId === undefined
-              ? undefined
-              : (yield* threadManagement.getThreadRecords(input.threadId, []).pipe(
-                  Effect.mapError(
-                    (cause) =>
-                      new AgentToolsListError({
-                        message: `Couldn't read thread ${input.threadId}.`,
-                        cause,
-                      }),
-                  ),
-                )).thread;
-          const projectId = thread?.projectId ?? input.projectId ?? null;
-          // Some providers (Claude) scan skills per folder: the thread's worktree or project root.
-          const cwd =
-            thread?.worktreePath ??
-            (projectId === null
-              ? undefined
-              : Option.getOrUndefined(
-                  Option.map(
-                    yield* projectService
-                      .getById(projectId)
-                      .pipe(Effect.orElseSucceed(() => Option.none())),
-                    (project) => project.workspaceRoot,
-                  ),
-                ));
-          if (cwd !== undefined) {
-            const scanCwd = yield* projectService.workspaceScanDirectory(cwd);
-            yield* Effect.forEach(
-              (yield* providerRegistry.getProviders).filter((provider) => provider.enabled),
-              (provider) =>
-                providerRegistry.refreshWorkspaceSnapshot({
-                  instanceId: provider.instanceId,
-                  cwd,
-                  scanCwd,
-                }),
-              { concurrency: "unbounded", discard: true },
-            );
-          }
-          return listAgentTools({
-            settings: yield* serverSettings.getSettings,
-            projectId,
-            overrides: thread?.toolOverrides,
-            providers: yield* providerRegistry.getProviders,
-            cwd,
-          });
-        }),
+        [WS_METHODS.toolsList]: Effect.fnUntraced(
+          function* (input) {
+            const thread =
+              input.threadId === undefined
+                ? undefined
+                : (yield* threadManagement.getThreadRecords(input.threadId, []).pipe(
+                    Effect.mapError(
+                      (cause) =>
+                        new AgentToolsListError({
+                          message: `Couldn't read thread ${input.threadId}.`,
+                          cause,
+                        }),
+                    ),
+                  )).thread;
+            const projectId = thread?.projectId ?? input.projectId ?? null;
+            // Some providers (Claude) scan skills per folder: the thread's worktree or project root.
+            const cwd =
+              thread?.worktreePath ??
+              (projectId === null
+                ? undefined
+                : Option.getOrUndefined(
+                    Option.map(
+                      yield* projectService
+                        .getById(projectId)
+                        .pipe(Effect.orElseSucceed(() => Option.none())),
+                      (project) => project.workspaceRoot,
+                    ),
+                  ));
+            if (cwd !== undefined) {
+              const scanCwd = yield* projectService.workspaceScanDirectory(cwd);
+              yield* Effect.forEach(
+                (yield* providerRegistry.getProviders).filter((provider) => provider.enabled),
+                (provider) =>
+                  providerRegistry.refreshWorkspaceSnapshot({
+                    instanceId: provider.instanceId,
+                    cwd,
+                    scanCwd,
+                  }),
+                { concurrency: "unbounded", discard: true },
+              );
+            }
+            return listAgentTools({
+              settings: yield* serverSettings.getSettings,
+              projectId,
+              overrides: thread?.toolOverrides,
+              providers: yield* providerRegistry.getProviders,
+              cwd,
+            });
+          },
+          (effect) => withServerSettingsWireError(effect),
+        ),
         [WS_METHODS.threadHandoffOptions]: ({ threadId }) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": threadId }).pipe(
             Effect.andThen(threadHandoff.options(threadId)),
@@ -3692,32 +3704,35 @@ export const layerWsRpc = (
         [WS_METHODS.serverGetSettings]: (_input) =>
           Effect.map(serverSettings.getSettings, (settings) =>
             ServerSettings.redactServerSettingsForClient(settings, settingsClient),
-          ),
+          ).pipe(withServerSettingsWireError),
         [WS_METHODS.chatGroupsSync]: ({ state }) =>
-          serverSettings.updateChatGroups({ action: "merge", state }),
+          serverSettings
+            .updateChatGroups({ action: "merge", state })
+            .pipe(withServerSettingsWireError),
         [WS_METHODS.serverUpdateSettings]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
-          Effect.fnUntraced(function* ({
-            patch,
-            providerInstanceMutation,
-            sparseResult,
-            settingsDefaultsDigest,
-          }) {
-            const deviceHosts = patch.deviceHosts
-              ? yield* remoteSshDeviceHosts(patch.deviceHosts).pipe(
-                  Effect.provide(deviceHostContext),
-                )
-              : undefined;
-            const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
-            const settings = yield* providerInstanceMutation === undefined
-              ? serverSettings.updateSettings(nextPatch)
-              : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
-            const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
-            return sparseResult === true &&
-              settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST
-              ? { ...redacted, sparseWire: true as const }
-              : redacted;
-          }),
+          Effect.fnUntraced(
+            function* ({ patch, providerInstanceMutation, sparseResult, settingsDefaultsDigest }) {
+              const deviceHosts = patch.deviceHosts
+                ? yield* remoteSshDeviceHosts(patch.deviceHosts).pipe(
+                    Effect.provide(deviceHostContext),
+                  )
+                : undefined;
+              const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
+              const settings = yield* providerInstanceMutation === undefined
+                ? serverSettings.updateSettings(nextPatch)
+                : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+              const redacted = ServerSettings.redactServerSettingsForClient(
+                settings,
+                settingsClient,
+              );
+              return sparseResult === true &&
+                settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST
+                ? { ...redacted, sparseWire: true as const }
+                : redacted;
+            },
+            (effect) => withServerSettingsWireError(effect),
+          ),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>
@@ -4631,7 +4646,7 @@ export const layerWsRpc = (
                   )
                 : events;
             }),
-          ),
+          ).pipe(withServerSettingsWireErrorStream),
         [WS_METHODS.subscribeServerLifecycle]: (_input) =>
           Stream.unwrap(
             Effect.gen(function* () {

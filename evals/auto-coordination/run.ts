@@ -459,6 +459,20 @@ const cases: ReadonlyArray<{
     agentName: "helios",
   },
   {
+    id: "delegate-aws-design-atlas",
+    text: "Design the AWS deployment for the billing service: the IAM roles it needs and how it reaches its database. No code, just the design.",
+    tasks: [],
+    action: "delegate",
+    agentName: "atlas",
+  },
+  {
+    id: "delegate-deploy-workflow-helios",
+    text: "Write the GitHub Actions workflow that deploys the server to staging on every merge to main.",
+    tasks: [],
+    action: "delegate",
+    agentName: "helios",
+  },
+  {
     id: "delegate-new-task-framing",
     text: "As a new task, add the same status filter to the archive list.",
     tasks: [filterTask],
@@ -509,7 +523,16 @@ const program = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const out = path.resolve(values.out!);
   yield* fs.makeDirectory(out, { recursive: true });
-  const scratch = yield* fs.makeTempDirectoryScoped({ directory: out, prefix: "scratch-" });
+  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: "auto-coordination-scratch-" });
+  const childEnv: Record<string, string> = {
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(
+        (entry): entry is [string, string] =>
+          entry[1] !== undefined && !entry[0].toUpperCase().startsWith("GIT_"),
+      ),
+    ),
+    GIT_CEILING_DIRECTORIES: path.dirname(scratch),
+  };
   const routerSchema = yield* encodeJson(toJsonSchemaObject(AutoCoordinationRouterOutput));
   const autoSchema = yield* encodeJson(toJsonSchemaObject(AutoTurnSchema));
   const runsFor = (persona: AutoPersona): ReadonlyArray<EvalRun> =>
@@ -577,6 +600,7 @@ const program = Effect.gen(function* () {
             ],
             {
               cwd: scratch,
+              env: childEnv,
               stdin: { stream: Stream.encodeText(Stream.make(test.input)) },
               forceKillAfter: "1 second",
             },

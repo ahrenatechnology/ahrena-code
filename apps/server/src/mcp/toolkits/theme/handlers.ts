@@ -25,7 +25,7 @@ export const layer = McpToolAccess.toLayer(ThemeToolkit, {
             Effect.fail(
               new OrchestratorMcpFailure({ code: "invalid_request", message: error.message }),
             ),
-          ServerSettingsError: () => Effect.fail(unavailable()),
+          ServerSettingsFailure: () => Effect.fail(unavailable()),
         }),
       );
       return {

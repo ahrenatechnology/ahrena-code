@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import {
   type AgentSessionSource,
-  type ServerSettingsError,
+  type ServerSettingsFailure,
   EventId,
   ProjectId,
   ProviderDriverKind,
@@ -188,7 +188,7 @@ const makeImporter = Effect.fn(function* (
   threadCommands?: ThreadCommandExecutor.ThreadCommandExecutor["Service"],
   settings: Layer.Layer<
     ServerSettings.ServerSettingsService,
-    ServerSettingsError
+    ServerSettingsFailure
   > = ServerSettings.layerTest(),
   realScan?: {
     readonly workspaceRoot: string;

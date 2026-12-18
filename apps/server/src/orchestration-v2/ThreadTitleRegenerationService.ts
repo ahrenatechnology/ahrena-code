@@ -7,7 +7,7 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type RunId,
-  type ServerSettingsError,
+  type ServerSettingsFailure,
   TextGenerationError,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -43,7 +43,7 @@ export class ThreadTitleRegenerationService extends Context.Service<
       void,
       | OrchestratorV2Error
       | ProjectStore.ProjectStoreV2Error
-      | ServerSettingsError
+      | ServerSettingsFailure
       | ThreadManagementService.ThreadManagementProviderInstanceDisabledError
     >;
   }

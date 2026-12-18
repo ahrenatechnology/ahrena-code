@@ -2,7 +2,7 @@
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-export const FRAMEWORK_REVISION = "7d8d7645efbd32931b1f51352ba35e8aa573853b";
+export const FRAMEWORK_REVISION = "116a84a87e22d50f5a482dbf5645dfa360f75edb";
 export const FRAMEWORK_AGENTS = [
   {
     id: "ahrena-engineering-aws:atlas",
@@ -135,7 +135,7 @@ export const FRAMEWORK_AGENTS = [
     ],
     role: "tech-lead",
     description:
-      "Orchestrates a whole agency's delivery, sized to the request. Triages each request first - trivial (one file, handed to the language specialist with no issue, branch or PR), small (one issue, one PR, one clade) or large (the full flow) - and on the large path takes a received issue, or opens one via opening-issues when work arrives without, then plans it, routes each concern to the build clade that owns it — deterministic route table first, the Clef gate when inconclusive, a human when Clef is not confident — delegates each layer to the frontend, backend or data builder or to the Python, TypeScript, Go or Rust specialist, runs the develop→review loop before each layer opens, stacks the layers, and escalates when the loop is exhausted. Use when a person or a round brings work to build, from one function to a change across clades; a person opens it as the session's role with /issue-tl. In round mode, opened with /round-tl from the Round issue the round's PM approved, it is the round's tech lead: one child session per approved issue, each running Athena in issue mode, unblocking them, watching trunk and infrastructure, and landing what Argos approved on green checks after the PM's acceptance. It orchestrates; it does not implement, review, fix, or decide the gate's internals.",
+      "Orchestrates a whole agency's delivery, sized to the request. Triages each request first - trivial (one file, handed to the language specialist with no issue, branch or PR), small (one issue, one PR, one clade) or large (the full flow) - and on the large path takes a received issue, or opens one via opening-issues when work arrives without, then plans it, routes each concern to the build clade that owns it — deterministic route table first, a person when the table is inconclusive — delegates each layer to the frontend, backend or data builder or to the Python, TypeScript, Go or Rust specialist, runs the develop→review loop before each layer opens, stacks the layers, and escalates when the loop is exhausted. Use when a person or a round brings work to build, from one function to a change across clades; a person opens it as the session's role with /issue-tl. In round mode, opened with /round-tl from the Round issue the round's PM approved, it is the round's tech lead: one child session per approved issue, each running Athena in issue mode, unblocking them, watching trunk and infrastructure, and landing what Argos approved on green checks after the PM's acceptance. It orchestrates; it does not implement, review, fix, or set the route table's rules.",
     modelHint: "opus",
     tools:
       "Read, Write, Bash, Skill, Agent, mcp__ccd_session__start_session, mcp__ccd_session_mgmt__send_message, mcp__ccd_session_mgmt__archive_session",
@@ -322,6 +322,7 @@ export const FRAMEWORK_AGENTS = [
 ] as const;
 const CompatibleFrameworkRevision = Schema.Literals([
   FRAMEWORK_REVISION,
+  "7d8d7645efbd32931b1f51352ba35e8aa573853b",
   "b68b90f292a491f504ab79354c8d2924ff753ad4",
   "192b3158aab44496155c73a9818dfdbf363b6eb4",
 ]).pipe(
@@ -330,6 +331,7 @@ const CompatibleFrameworkRevision = Schema.Literals([
     SchemaTransformation.transform<
       typeof FRAMEWORK_REVISION,
       | typeof FRAMEWORK_REVISION
+      | "7d8d7645efbd32931b1f51352ba35e8aa573853b"
       | "b68b90f292a491f504ab79354c8d2924ff753ad4"
       | "192b3158aab44496155c73a9818dfdbf363b6eb4"
     >({
