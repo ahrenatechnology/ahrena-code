@@ -11,11 +11,9 @@ export type LocalModelFailureReason = "unreachable" | "verification" | "other";
 export type LocalModelGroupState =
   | { readonly kind: "loading" }
   | { readonly kind: "unsupported" }
-  /** `downloading`: a download runs, and the controls allow one at a time. */
   | { readonly kind: "ready"; readonly downloading: boolean };
 
 export interface LocalModelOption {
-  /** The `Select` item value, which the state layer maps back to a destination and a model. */
   readonly value: string;
   readonly name: string;
   readonly size: number;

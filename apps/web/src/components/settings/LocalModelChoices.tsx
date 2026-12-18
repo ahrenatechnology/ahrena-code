@@ -133,7 +133,6 @@ export type LocalModelMessageProps =
       readonly canCancel: boolean;
       readonly onCancel: () => void;
     }
-  /** `previousChoice` is `null` when the Builder never chose anything (`Not set`). */
   | { readonly kind: "cancelled"; readonly previousChoice: string | null }
   | {
       readonly kind: "failed";
@@ -227,9 +226,7 @@ export function LocalModelTriggerValue({ name }: { readonly name: string }): Rea
 
 export type TranscribeWithHelper =
   | { readonly kind: "default" }
-  /** Several environments: the trigger names the model, the helper names where it runs. */
   | { readonly kind: "runs-on"; readonly modelName: string; readonly environmentLabel: string }
-  /** `reason` is the status's `reason` field, written by the server for the Builder to read. */
   | { readonly kind: "unsupported"; readonly environmentLabel: string; readonly reason: string };
 
 /** @public The state layer words the helper under the list with it. */
