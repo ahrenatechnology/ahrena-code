@@ -1,4 +1,6 @@
 import { useGT } from "gt-react";
+import { Fragment } from "react";
+import { ScopedAutoPersonaRow } from "./ScopedAutoPersonaRow";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -30,20 +32,22 @@ export function AhrenaLabsSettings() {
     },
   ];
   return rows.map(({ key, id, label, description }) => (
-    <SettingsRow
-      key={key}
-      {...searchable(id)}
-      serverScoped
-      settingKeys={[key]}
-      description={description}
-      control={
-        <ScopedSwitch
-          settingKeys={[key]}
-          checked={settings[key]}
-          aria-label={label}
-          onCheckedChange={(checked) => update({ [key]: Boolean(checked) })}
-        />
-      }
-    />
+    <Fragment key={key}>
+      <SettingsRow
+        {...searchable(id)}
+        serverScoped
+        settingKeys={[key]}
+        description={description}
+        control={
+          <ScopedSwitch
+            settingKeys={[key]}
+            checked={settings[key]}
+            aria-label={label}
+            onCheckedChange={(checked) => update({ [key]: Boolean(checked) })}
+          />
+        }
+      />
+      {key === "frameworkAutoEnabled" ? <ScopedAutoPersonaRow /> : null}
+    </Fragment>
   ));
 }
