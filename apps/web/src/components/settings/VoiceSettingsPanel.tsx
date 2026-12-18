@@ -1,5 +1,5 @@
 import { ReadAloudSettingsSection } from "./ReadAloudSettingsSection";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { safeErrorLogAttributes, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import {
   cancelEnvironmentSpeechModelDownload,
@@ -133,6 +133,7 @@ import {
 } from "./LocalModelChoices";
 import {
   activeFeaturedModel,
+  downloadFailureReason,
   formatSize,
   localModelOptions,
   localModelValue,
@@ -710,13 +711,19 @@ function useVoiceModels(
         if (mode === "progress") return;
         if (current !== epoch.current || revision !== refreshRevision.current) return;
         setLoadFailed(true);
+        console.warn("Failed to read speech models.", {
+          operation: "read-speech-models",
+          environmentId: connection.environmentId,
+          ...safeErrorLogAttributes(error),
+        });
+        const environment = connection.label;
         toastManager.add({
           type: "error",
-          title: gt`Could not load transcription models`,
+          title: gt`Could not load transcription models on ${{ environment }}`,
           description:
-            error instanceof Error
-              ? (thrownErrorMessage(error, m) ?? error.message)
-              : String(error),
+            downloadFailureReason(error) === "unreachable"
+              ? gt`The environment could not be reached.`
+              : gt`Something went wrong.`,
         });
       }
     },

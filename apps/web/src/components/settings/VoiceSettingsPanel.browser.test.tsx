@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
+import { auditAccessibility } from "../../../test/axe";
 import { render } from "../../../test/render";
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { readBrowserClientSettings } from "../../clientPersistenceStorage";
@@ -84,6 +85,9 @@ vi.mock("../../connection/runtime", async () => {
     ),
   };
 });
+
+/** The Models search field was already on the page before the selector, and fails the target-size rule. */
+const MODEL_SEARCH_TARGET_SIZE = { rule: "target-size", selector: '[role="searchbox"]' };
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -518,8 +522,56 @@ it.each([{ tier: "cpu", legacy: false }] as const)(
       );
       expect(region.element().textContent).toContain("Speed: 1 s / 30 s");
     }
+    expect(await auditAccessibility(document.body, [MODEL_SEARCH_TARGET_SIZE])).toEqual([]);
   },
 );
+
+it("names the environment and a closed reason when its model catalog fails, never the response", async () => {
+  const target = new PrimaryConnectionTarget({
+    environmentId: EnvironmentId.make("voice-studio"),
+    label: "Studio Mac",
+    httpBaseUrl: window.location.origin,
+    wsBaseUrl: "ws://localhost",
+  });
+  const prepared: PreparedConnection = {
+    ...target,
+    target,
+    socketUrl: target.wsBaseUrl,
+    httpAuthorization: null,
+  };
+  const detail = "internal path /srv/models/secret.gguf";
+  const fetch = globalThis.fetch;
+  using _network = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input, window.location.href);
+    if (url.pathname.startsWith("/api/voice/"))
+      return Promise.resolve(Response.json({ message: detail }, { status: 500 }));
+    return fetch(input, init);
+  });
+  using notify = vi.spyOn(toastManager, "add").mockReturnValue("test");
+  using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  using _destination = vi.mocked(useVoiceTranscriptionDestination).mockImplementation(() => ({
+    environmentId: target.environmentId,
+    label: target.label,
+    grantId: "test",
+    prepared,
+  }));
+  await using _screen = await render(
+    <SettingsScopeProvider search={{}} onChange={() => {}}>
+      <VoiceSettingsPanel />
+    </SettingsScopeProvider>,
+  );
+  await vi.waitFor(() =>
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Could not load transcription models on Studio Mac" }),
+    ),
+  );
+  expect(JSON.stringify(notify.mock.calls)).not.toContain(detail);
+  expect(warn).toHaveBeenCalledWith(
+    "Failed to read speech models.",
+    expect.objectContaining({ operation: "read-speech-models", environmentId: "voice-studio" }),
+  );
+  expect(JSON.stringify(warn.mock.calls)).not.toContain(detail);
+});
 
 it("keeps punctuation in a saved dictionary term and its alias", async () => {
   const previous = getClientSettings();
