@@ -6,7 +6,7 @@ export interface AxeAllowance {
   readonly selector: string;
 }
 
-// WCAG A and AA only (#295): the rules a colour-contrast failure or a missing accessible name falls under.
+// WCAG A and AA only: the rules a colour-contrast failure or a missing accessible name falls under.
 // Best-practice rules such as `region` judge a whole page, not the component a test mounts.
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 

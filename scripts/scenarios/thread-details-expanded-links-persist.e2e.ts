@@ -103,8 +103,8 @@ test(
     await detailsCard.getByText("First linked issue", { exact: true }).waitFor();
     await showMoreButtons.nth(1).waitFor();
 
-    // a11y-followup (#295 AC-2, issue to be filed): label-content-name-mismatch, the pull request
-    // row button names itself "Pull request #102, ...: title" while its visible text is "#102: title"
+    // label-content-name-mismatch (follow-up issue not yet filed): the pull request
+    // row button names itself `Pull request #102, ...: title` while its visible text is `#102: title`
     // (ThreadDetailsPrRow.tsx openAriaLabel).
     expect(
       await auditAccessibility(browser, "[data-thread-details-card]", [

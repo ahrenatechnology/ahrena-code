@@ -274,7 +274,7 @@ describe("EnvironmentProviderSettings routing", () => {
     };
     await using screen = await render(panel());
     await expect.element(page.getByRole("switch", { name: "Enable Work" }).first()).toBeVisible();
-    // a11y-followup (#367): target-size, the provider enable switches are smaller than 24px (ui/switch.tsx)
+    // TODO(#367): target-size, the provider enable switches are smaller than 24px (ui/switch.tsx)
     expect(
       await auditAccessibility(screen.container, [
         { rule: "target-size", selector: '[role="switch"][data-slot="switch"]' },

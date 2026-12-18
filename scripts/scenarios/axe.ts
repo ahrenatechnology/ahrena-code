@@ -14,7 +14,7 @@ declare global {
   }
 }
 
-// WCAG A and AA only (#295): the rules a colour-contrast failure or a missing accessible name falls under.
+// WCAG A and AA only: the rules a colour-contrast failure or a missing accessible name falls under.
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 /**
