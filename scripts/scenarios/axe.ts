@@ -14,12 +14,12 @@ declare global {
   }
 }
 
-// WCAG A and AA only: the rules a colour-contrast failure or a missing accessible name falls under.
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 /**
  * Injects axe into the page and runs it over the elements `context` matches. Returns one line
  * per failing element: rule id, impact and selector, never its markup or text.
+ * Runs only WCAG 2.x A and AA rules; best-practice rules such as region judge a whole page, not the mounted component.
  */
 export async function auditAccessibility(
   browser: Browser,

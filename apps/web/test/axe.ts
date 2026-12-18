@@ -6,13 +6,12 @@ export interface AxeAllowance {
   readonly selector: string;
 }
 
-// WCAG A and AA only: the rules a colour-contrast failure or a missing accessible name falls under.
-// Best-practice rules such as `region` judge a whole page, not the component a test mounts.
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 /**
  * Runs axe over `root` and returns one line per failing element: rule id, impact and selector.
  * Never the element's markup or text. Assert it equals `[]`.
+ * Runs only WCAG 2.x A and AA rules; best-practice rules such as region judge a whole page, not the mounted component.
  */
 export async function auditAccessibility(
   root: Element,
