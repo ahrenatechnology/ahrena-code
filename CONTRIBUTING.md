@@ -15,7 +15,7 @@ All changes to `main`, including maintainer changes, require a pull request, res
 
 Two rulesets enforce this. `Protect main` blocks direct pushes, force pushes, and branch deletion, and requires `Check` on an up-to-date branch; no bypass actors are configured. `Main approval for non-admins` requires `argos/verdict` and resolved review threads; repository admins can bypass it, only when merging a pull request.
 
-Argos's approval is a required status check, not a required approving review. Argos publishes its verdict as the `argos/verdict` commit status on the commit it reviewed, `success` only for an approval, and not as a GitHub review, so a required review could only be met by bypassing the ruleset. A status belongs to one commit: any new push, including an update from `main`, leaves the new head without a verdict until Argos reviews it again. The status is posted with a maintainer's token rather than by the Argos GitHub App, so the check cannot be pinned to the app, and anyone who can write commit statuses could set it; today that is only the repository admin, who can already bypass the ruleset. Pin the check to the app once Argos publishes through it (#205).
+Argos's approval is a required status check, not a required approving review. Argos publishes its verdict as the `argos/verdict` commit status on the commit it reviewed, `success` only for an approval, and not as a GitHub review, so a required review could only be met by bypassing the ruleset. A status belongs to one commit: any new push, including an update from `main`, leaves the new head without a verdict until Argos reviews it again. The status is posted with a maintainer's token rather than by the Argos GitHub App, so the check cannot be pinned to the app, and anyone who can write commit statuses could set it; today that is only the repository admin, who can already bypass the ruleset. Pinning the check to the app, once Argos publishes through it, is tracked in #386.
 
 ## Verification
 
@@ -25,7 +25,7 @@ Ahrena Code is an independent fork of T3 Code. See the README, LICENSE, and upst
 
 ## Automated review and merge
 
-Argos must publish an approving review for the exact current commit. A comment, an incomplete review, provider failure, or a stale approval does not qualify. Maintainer feature PRs can use automatic merge. External bug fixes additionally need the `triage:bugfix` label applied by a maintainer.
+Argos must approve the exact current commit, through the `argos/verdict` status described under Merge requirements. A comment, an incomplete review, provider failure, or a stale approval does not qualify. Maintainer feature PRs can use automatic merge once Argos publishes its verdict through the GitHub App (#386): until then the automatic merge workflow, which waits for the app's approving review, holds every pull request, and approved pull requests are merged by hand. External bug fixes additionally need the `triage:bugfix` label applied by a maintainer.
 
 Sensitive paths, including authentication, permissions, credentials, migrations, release/signing, dependencies and workflows, require a human maintainer approval for the current commit. Automatic merge also requires the GitHub Actions `Check` gate and all branch rules to pass. The merge request is pinned to the reviewed commit.
 
