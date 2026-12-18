@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import { expect } from "e2e";
 
 import { T3_HOME } from "../e2e.config.ts";
+import { auditAccessibility } from "./axe.ts";
 import { test, WEB } from "./t3.ts";
 
 const settingsPath = NodePath.join(T3_HOME, "userdata/settings.json");
@@ -17,10 +18,12 @@ const storedPersona = async (): Promise<unknown> => {
   return isRecord(settings) ? settings["autoPersona"] : undefined;
 };
 
-// Page-level accessibility check over the assembled Beta section, run in the page so it sees the
-// real composition: the section is named, every control and the listbox options have a name, the
-// ids are unique, and the persona trigger comes right after the "Ahrena Auto" row in focus
-// order. It returns the violations it found.
+const BETA_SECTION = "section#beta";
+const PERSONA_LISTBOX = '[role="listbox"]';
+
+// Page-level check over the assembled Beta section, run in the page: names, unique ids, focus
+// order after the "Ahrena Auto" row. The options render through a portal, outside the section,
+// so they are read from the listbox on the document.
 function auditBeta(): ReadonlyArray<string> {
   const found: Array<string> = [];
   const trigger = document.querySelector('[aria-label="Personalidade do Auto"]');
@@ -32,11 +35,12 @@ function auditBeta(): ReadonlyArray<string> {
   const reachable = (node: Element): boolean =>
     node.getAttribute("aria-hidden") !== "true" && node.getAttribute("tabindex") !== "-1";
   for (const control of Array.from(
-    section.querySelectorAll(
-      "button, input, textarea, select, [role=switch], [role=combobox], [role=option]",
-    ),
+    section.querySelectorAll("button, input, textarea, select, [role=switch], [role=combobox]"),
   ).filter(reachable)) {
     if (nameOf(control) === "") found.push(`a ${control.tagName.toLowerCase()} has no name`);
+  }
+  for (const option of document.querySelectorAll('[role="listbox"] [role="option"]')) {
+    if (nameOf(option) === "") found.push("a listbox option has no name");
   }
   const ids = Array.from(document.querySelectorAll("[id]"), (node) => node.id);
   for (const id of new Set(ids.filter((id, at) => ids.indexOf(id) !== at))) {
@@ -72,6 +76,7 @@ test(
     await expect(trigger).toHaveText("Neutro");
     await app.screenshot("default-neutral");
     expect(await browser.evaluate(auditBeta)).toEqual([]);
+    expect(await auditAccessibility(browser, BETA_SECTION)).toEqual([]);
     await screen.getByLabel("Ahrena Auto", { exact: true }).focus();
     await browser.keyboard.press("Tab");
     await browser.keyboard.press("Tab");
@@ -86,6 +91,8 @@ test(
     await app.screenshot("open-list");
 
     expect(await browser.evaluate(auditBeta)).toEqual([]);
+    expect(await auditAccessibility(browser, BETA_SECTION)).toEqual([]);
+    expect(await auditAccessibility(browser, PERSONA_LISTBOX)).toEqual([]);
     await options.nth(2).tap();
     await expect(trigger).toHaveText("Tech Lead");
     await app.screenshot("tech-lead-picked");
