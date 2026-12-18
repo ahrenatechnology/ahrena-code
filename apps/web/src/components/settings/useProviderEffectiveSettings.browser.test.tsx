@@ -6,7 +6,6 @@ import {
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-// The popup sits above the sheet's backdrop only with the app's styles.
 import "~/index.css";
 
 import { render } from "../../../test/render";
