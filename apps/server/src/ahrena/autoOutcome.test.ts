@@ -1,5 +1,9 @@
+// @effect-diagnostics nodeBuiltinImport:off -- A real temp directory with a symlink, which the guard reads synchronously.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import { derive } from "@t3tools/provider-core/server/IdAllocator";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   OrchestrationV2TurnItem,
   NodeId,
@@ -12,7 +16,10 @@ import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 
 import {
+  AUTO_ANSWER_REFUSAL,
+  autoAnswerGuardFor,
   isAutoSpecialistAction,
+  makeAutoAnswerGuard,
   autoInteractionAllowsCompletion,
   autoInteractionPermitsCoordinatorWork,
 } from "./autoOutcome.ts";
@@ -185,3 +192,229 @@ it.each(["answer", "consult", "continue", "delegate", "blocked"] as const)(
     expect(autoInteractionPermitsCoordinatorWork(interaction, "another-request")).toBe(false);
   },
 );
+
+const CWD = "/w";
+const noChildren = async () => false;
+
+describe("Auto answer turn guard", () => {
+  // A lookup under `answer` must not become a send, reply or write, however the tool is named.
+  it.each([
+    ["snake case", "mcp__claude_ai_Slack__slack_send_message", {}],
+    ["camel case", "mcp__github__updateIssue", {}],
+    ["an Ahrena forge write", "mcp__ahrena-code__comment_on_issue", {}],
+    ["a relayed forge write", "mcp__ahrena-code__tool_call", { name: "pull_request_merge" }],
+  ])("#232/AC-1 refuses %s and points at delegate_task", async (_shape, name, input) => {
+    const reason = await makeAutoAnswerGuard(CWD, noChildren)(name, input);
+    expect(reason).toBe(AUTO_ANSWER_REFUSAL);
+    expect(reason).toContain("delegate_task");
+  });
+
+  it.each([
+    ["Ahrena coordination", "mcp__ahrena-code__delegate_task", {}],
+    ["a relayed coordination tool", "mcp__ahrena-code__tool_call", { name: "task_status" }],
+    ["ToolSearch", "ToolSearch", { query: "x" }],
+  ])("allows %s", async (_shape, name, input) => {
+    expect(await makeAutoAnswerGuard(CWD, noChildren)(name, input)).toBeNull();
+  });
+
+  it("#232/AC-1 allows one file and refuses a second distinct file, however often it returns", async () => {
+    const guard = makeAutoAnswerGuard(CWD, noChildren);
+    expect(await guard("Write", { file_path: "/w/a.md" })).toBeNull();
+    expect(await guard("Write", { file_path: "/w/b.md" })).toBe(AUTO_ANSWER_REFUSAL);
+    expect(await guard("Edit", { file_path: "/w/a.md" })).toBeNull();
+    expect(await guard("NotebookEdit", { notebook_path: "/w/n.ipynb" })).toBe(AUTO_ANSWER_REFUSAL);
+    // A new turn gets a new guard, so its first write is allowed again.
+    expect(
+      await makeAutoAnswerGuard(CWD, noChildren)("Write", { file_path: "/w/b.md" }),
+    ).toBeNull();
+  });
+});
+
+describe("Auto answer turn guard, built-in tools", () => {
+  // Bash is refused outright, even for a read; so is any built-in the guard does not list.
+  it.each([
+    ["Bash, even a plain read", "Bash", { command: "ls" }],
+    ["a tool nobody listed", "SomethingNew", {}],
+  ])("#232/AC-1 refuses %s", async (_shape, name, input) => {
+    const reason = await makeAutoAnswerGuard(CWD, noChildren)(name, input);
+    expect(reason).toBe(AUTO_ANSWER_REFUSAL);
+    expect(reason).toContain("delegate_task");
+  });
+
+  it("#232/AC-1 lets a read built-in run", async () => {
+    expect(await makeAutoAnswerGuard(CWD, noChildren)("Read", { file_path: "/w/a.ts" })).toBeNull();
+  });
+
+  it("#232/AC-1 keeps delegate_task allowed", async () => {
+    expect(
+      await makeAutoAnswerGuard(CWD, noChildren)("mcp__ahrena-code__delegate_task", {}),
+    ).toBeNull();
+  });
+});
+
+describe("Auto answer turn guard, ahrena_thread_send", () => {
+  const SEND = "mcp__ahrena-code__ahrena_thread_send";
+  const RELAY = "mcp__ahrena-code__tool_call";
+  const childrenOf =
+    (...ids: ReadonlyArray<string>) =>
+    async (threadId: string) =>
+      ids.includes(threadId);
+
+  it("#232/AC-1 allows a send to a child task of the turn's thread", async () => {
+    const isChildTask = vi.fn(childrenOf("child-1"));
+    expect(await makeAutoAnswerGuard(CWD, isChildTask)(SEND, { threadId: "child-1" })).toBeNull();
+    expect(isChildTask).toHaveBeenCalledWith("child-1");
+  });
+
+  it("#232/AC-1 refuses a send to a thread that is not a child task", async () => {
+    const reason = await makeAutoAnswerGuard(CWD, childrenOf("child-1"))(SEND, {
+      threadId: "other-top-level",
+    });
+    expect(reason).toBe(AUTO_ANSWER_REFUSAL);
+    expect(reason).toContain("delegate_task");
+  });
+
+  it("#232/AC-1 refuses a send when the child tasks cannot be read", async () => {
+    const unreadable = async () => {
+      throw new Error("store unavailable");
+    };
+    expect(await makeAutoAnswerGuard(CWD, unreadable)(SEND, { threadId: "child-1" })).toBe(
+      AUTO_ANSWER_REFUSAL,
+    );
+  });
+
+  it.each([
+    ["no thread id", {}],
+    ["a thread id of another environment", { threadId: "child-1", environmentId: "remote" }],
+  ])("#232/AC-1 refuses a send with %s", async (_shape, input) => {
+    expect(await makeAutoAnswerGuard(CWD, childrenOf("child-1"))(SEND, input)).toBe(
+      AUTO_ANSWER_REFUSAL,
+    );
+  });
+
+  it("#232/AC-1 judges the target of a relayed send by its own thread id", async () => {
+    const guard = makeAutoAnswerGuard(CWD, childrenOf("child-1"));
+    const relay = (threadId: string) => ({
+      name: "ahrena_thread_send",
+      arguments: { threadId, message: "x" },
+    });
+    expect(await guard(RELAY, relay("child-1"))).toBeNull();
+    expect(await guard(RELAY, relay("other-top-level"))).toBe(AUTO_ANSWER_REFUSAL);
+  });
+});
+
+describe("Auto answer turn guard, tool names", () => {
+  // A write verb after the first word still makes the tool a write.
+  it.each(["mcp__x__find_and_replace", "mcp__db__query", "mcp__web__fetch"])(
+    "#232/AC-1 refuses %s",
+    async (name) => {
+      expect(await makeAutoAnswerGuard(CWD, noChildren)(name, {})).toBe(AUTO_ANSWER_REFUSAL);
+    },
+  );
+
+  // A server word inside the tool name is still judged, and a write verb in any inflection counts.
+  it.each([
+    "mcp__notion_update__get_or_update_page",
+    "mcp__mail_send__get_and_send",
+    "mcp__Smart_Post__list_then_post",
+    "mcp__x__get_or_upsert_row",
+    "mcp__x__sends_message",
+    "mcp__x__get_and_updates",
+    "mcp__x__list_creating",
+    "mcp__x__find_upserted",
+    "mcp__x__get_submitted",
+    "mcp__x__list_setting",
+    "mcp__x__find_and_replies",
+    "mcp__x__get_and_posts",
+    "mcp__x__list_then_pushes",
+    "mcp__x__find_or_sets",
+    "mcp__x__list_merges",
+  ])("#232/AC-1 refuses %s", async (name) => {
+    expect(await makeAutoAnswerGuard(CWD, noChildren)(name, {})).toBe(AUTO_ANSWER_REFUSAL);
+  });
+
+  it.each([
+    "mcp__x__list_comments",
+    "mcp__x__get_merge_request",
+    "mcp__github__list_commits",
+    "mcp__x__list_posts",
+    "mcp__slack__get_thread_replies",
+    "mcp__github__list_workflow_runs",
+  ])("#232/AC-1 lets the read %s run", async (name) => {
+    expect(await makeAutoAnswerGuard(CWD, noChildren)(name, {})).toBeNull();
+  });
+});
+
+describe("Auto answer turn guard, the one file", () => {
+  // The single file stays inside the working directory and off agent configuration.
+  it.each([
+    "/etc/hosts",
+    "../outside.md",
+    "/w/.claude/settings.json",
+    "/w/.mcp.json",
+    "/w/pkg/AGENTS.md",
+    "/w/.github/workflows/ci.yml",
+    "/w/sub/../.claude/x",
+    "/wx/a.md",
+  ])("#232/AC-1 refuses a write to %s", async (path) => {
+    expect(await makeAutoAnswerGuard(CWD, noChildren)("Write", { file_path: path })).toBe(
+      AUTO_ANSWER_REFUSAL,
+    );
+  });
+
+  it("#232/AC-1 allows a file inside the working directory, absolute or relative", async () => {
+    expect(
+      await makeAutoAnswerGuard(CWD, noChildren)("Write", { file_path: "/w/notes/a.md" }),
+    ).toBeNull();
+    expect(
+      await makeAutoAnswerGuard(CWD, noChildren)("Edit", { file_path: "notes/a.md" }),
+    ).toBeNull();
+  });
+
+  it("#232/AC-1 refuses a write that a symlink inside the working directory sends outside it", async () => {
+    const base = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "answer-guard-"));
+    try {
+      const root = NodePath.join(base, "work");
+      const outside = NodePath.join(base, "outside");
+      NodeFS.mkdirSync(root);
+      NodeFS.mkdirSync(outside);
+      NodeFS.symlinkSync(outside, NodePath.join(root, "link"));
+      NodeFS.symlinkSync(NodePath.join(outside, "missing"), NodePath.join(root, "dangling"));
+      const guard = makeAutoAnswerGuard(root, noChildren);
+      expect(await guard("Write", { file_path: "link/new.md" })).toBe(AUTO_ANSWER_REFUSAL);
+      expect(await guard("Write", { file_path: "dangling" })).toBe(AUTO_ANSWER_REFUSAL);
+      expect(await guard("Write", { file_path: "notes/new.md" })).toBeNull();
+    } finally {
+      NodeFS.rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it("#232/AC-1 refuses every file write when the working directory is unknown", async () => {
+    expect(await makeAutoAnswerGuard(null, noChildren)("Write", { file_path: "/w/a.md" })).toBe(
+      AUTO_ANSWER_REFUSAL,
+    );
+  });
+});
+
+describe("Auto answer turn guard selection", () => {
+  const interaction = (action: "answer" | "delegate") => ({
+    taskId: NodeId.make("task"),
+    kind: "result" as const,
+    runtimeDecision: {
+      requestId: MessageId.make("message-1"),
+      action,
+      context: "Runtime decision.",
+    },
+  });
+
+  it("guards only the turn whose own request the runtime recorded as an answer", async () => {
+    expect(autoAnswerGuardFor(interaction("answer"), "message-1", CWD, noChildren)).toBeTypeOf(
+      "function",
+    );
+    expect(autoAnswerGuardFor(interaction("answer"), "message-2", CWD, noChildren)).toBeUndefined();
+    expect(autoAnswerGuardFor(undefined, "message-1", CWD, noChildren)).toBeUndefined();
+    expect(
+      autoAnswerGuardFor(interaction("delegate"), "message-1", CWD, noChildren),
+    ).toBeUndefined();
+  });
+});

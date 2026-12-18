@@ -4970,6 +4970,33 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
+  // Codex can run a connector or app tool without a per-turn approval, so it cannot hold a turn to
+  // an Auto `answer` decision; the session manager refuses such a turn before the prompt.
+  it.effect("#232/AC-1 does not claim to enforce the Auto answer guard", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: "answer-guard-unenforced",
+          entries: codexReplayPreamble({
+            nativeThreadId: "answer-guard-thread",
+            nativeTurnId: "answer-guard-turn",
+            prompt: "unused",
+          }).slice(0, 5),
+        }),
+      );
+      assert.isUndefined(harness.runtime.enforcesAutoAnswerGuard);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect.each([
     { itemType: "contextCompaction", outcome: "failed" },
     { itemType: "webSearch", outcome: "completed" },

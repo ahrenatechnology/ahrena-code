@@ -636,6 +636,11 @@ export interface ProviderAdapterV2TurnInput {
     readonly deadlineAtMs: number;
     readonly revalidate: () => Effect.Effect<boolean>;
   };
+  /**
+   * Internal. Set for an Auto turn the runtime recorded as `answer`: returns why a tool call must be
+   * refused before it runs, or null. Adapters with a pre-execution hook that names the tool call it.
+   */
+  readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => Promise<string | null>;
   readonly agentFeedback?: AgentFeedbackMode;
   readonly appThread: OrchestrationV2AppThread;
   /** Canonical application-owned role, resolved by the shared session manager. */
@@ -852,6 +857,11 @@ export interface ProviderAdapterV2SessionRuntime {
    * must keep Waiting.
    */
   readonly backgroundTasksEndWithProcess?: true;
+  /**
+   * Set only by adapters that refuse a tool call before it runs when a turn carries
+   * `autoAnswerGuard`. An adapter without it ignores the guard.
+   */
+  readonly enforcesAutoAnswerGuard?: true;
   readonly getModelContextWindow?: (
     modelSelection: ModelSelection,
     cwd?: string | null,

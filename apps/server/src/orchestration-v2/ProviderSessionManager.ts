@@ -1,6 +1,8 @@
 import {
+  autoAnswerGuardFor,
   autoInteractionAllowsCompletion,
   autoInteractionPermitsCoordinatorWork,
+  AUTO_ANSWER_GUARD_UNENFORCED,
   AUTO_COORDINATION_ACTION_TYPES,
   AUTO_SPECIALIST_WORK_FAILURE_MESSAGE,
   isAutoSpecialistAction,
@@ -567,6 +569,28 @@ export const layerWithOptions = (
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
       const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+      // Read per call: a task delegated earlier in the same turn is a child by then.
+      const isChildTaskOf = (parentThreadId: ThreadId) => (threadId: string) =>
+        runPromise(
+          projectionStore.getThreadShell(ThreadId.make(threadId)).pipe(
+            Effect.map(
+              (shell) =>
+                shell !== null &&
+                shell.deletedAt === null &&
+                shell.lineage.parentThreadId === parentThreadId &&
+                shell.lineage.relationshipToParent === "subagent",
+            ),
+            Effect.tapError((error) =>
+              Effect.logWarning("orchestration-v2.child-task-check-failed", {
+                operation: "isChildTaskOf",
+                parentThreadId,
+                threadId,
+                errorTag: error._tag,
+              }),
+            ),
+          ),
+        );
       const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const agentScope = yield* AgentScope;
       const portDiscovery = yield* Effect.serviceOption(PortScanner.PortDiscovery);
@@ -3188,6 +3212,7 @@ export const layerWithOptions = (
                         }),
                     });
                     let decisionNote: string | undefined;
+                    let autoAnswerGuard: ProviderAdapter.ProviderAdapterV2TurnInput["autoAnswerGuard"];
                     if (selection?.id === AHRENA_AUTO_ID) {
                       const coordinated = yield* projectionStore
                         .getRun(input.threadId, input.runId)
@@ -3207,6 +3232,24 @@ export const layerWithOptions = (
                       const decision = coordinated?.autoSpecialistInteraction?.runtimeDecision;
                       if (decision?.requestId === input.message.messageId) {
                         decisionNote = autoDecisionNote(decision.context);
+                        autoAnswerGuard = autoAnswerGuardFor(
+                          coordinated?.autoSpecialistInteraction,
+                          input.message.messageId,
+                          input.runtimePolicy.cwd,
+                          isChildTaskOf(input.threadId),
+                        );
+                        if (
+                          autoAnswerGuard !== undefined &&
+                          runtime.enforcesAutoAnswerGuard !== true
+                        )
+                          return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
+                            driver: runtime.driver,
+                            threadId: input.threadId,
+                            providerThreadId: input.providerThread.id,
+                            runId: input.runId,
+                            refusedBeforePrompt: true,
+                            cause: AUTO_ANSWER_GUARD_UNENFORCED,
+                          });
                         if (runtime.driver !== PER_PROCESS_INSTRUCTION_DRIVER)
                           instructions = `${instructions ?? ""}\n${decisionNote}`;
                       }
@@ -3246,6 +3289,7 @@ export const layerWithOptions = (
                       .startTurn({
                         ...input,
                         agentFeedback,
+                        ...(autoAnswerGuard === undefined ? {} : { autoAnswerGuard }),
                         ...(instructions === undefined
                           ? {}
                           : { frameworkInstructions: instructions }),
@@ -3278,9 +3322,43 @@ export const layerWithOptions = (
             : {
                 resumeTurn: (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
                   busyTurn(input, () =>
-                    Effect.suspend(() => {
+                    Effect.gen(function* () {
                       const key = `${input.providerThread.id}:${input.runOrdinal}`;
-                      if (input.appThread.agentSelection?.id === AHRENA_AUTO_ID)
+                      let autoAnswerGuard: ProviderAdapter.ProviderAdapterV2TurnInput["autoAnswerGuard"];
+                      if (input.appThread.agentSelection?.id === AHRENA_AUTO_ID) {
+                        const resumed = yield* projectionStore
+                          .getRun(input.threadId, input.runId)
+                          .pipe(
+                            Effect.mapError(
+                              (cause) =>
+                                new ProviderAdapter.ProviderAdapterTurnStartError({
+                                  driver: runtime.driver,
+                                  threadId: input.threadId,
+                                  providerThreadId: input.providerThread.id,
+                                  runId: input.runId,
+                                  refusedBeforePrompt: true,
+                                  cause,
+                                }),
+                            ),
+                          );
+                        autoAnswerGuard = autoAnswerGuardFor(
+                          resumed?.autoSpecialistInteraction,
+                          input.messageId,
+                          input.runtimePolicy.cwd,
+                          isChildTaskOf(input.threadId),
+                        );
+                        if (
+                          autoAnswerGuard !== undefined &&
+                          runtime.enforcesAutoAnswerGuard !== true
+                        )
+                          return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
+                            driver: runtime.driver,
+                            threadId: input.threadId,
+                            providerThreadId: input.providerThread.id,
+                            runId: input.runId,
+                            refusedBeforePrompt: true,
+                            cause: AUTO_ANSWER_GUARD_UNENFORCED,
+                          });
                         autoRuns.set(key, {
                           threadId: input.threadId,
                           runId: input.runId,
@@ -3289,7 +3367,11 @@ export const layerWithOptions = (
                             ? { restartContinuationOfRunId: input.restartContinuationOfRunId }
                             : {}),
                         });
-                      return runtime.resumeTurn!(input).pipe(
+                      }
+                      return yield* runtime.resumeTurn!({
+                        ...input,
+                        ...(autoAnswerGuard === undefined ? {} : { autoAnswerGuard }),
+                      }).pipe(
                         Effect.onExit((exit) =>
                           Exit.isFailure(exit)
                             ? Effect.sync(() => {

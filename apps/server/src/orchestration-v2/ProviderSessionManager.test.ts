@@ -3,7 +3,10 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { AUTO_SPECIALIST_WORK_FAILURE_MESSAGE } from "../ahrena/autoOutcome.ts";
+import {
+  AUTO_ANSWER_GUARD_UNENFORCED,
+  AUTO_SPECIALIST_WORK_FAILURE_MESSAGE,
+} from "../ahrena/autoOutcome.ts";
 import {
   EnvironmentId,
   DEFAULT_FRAMEWORK_AGENT,
@@ -48,6 +51,7 @@ import { TestClock } from "effect/testing";
 import { HttpServer } from "effect/http";
 
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
+import { ServerConfig } from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
@@ -527,10 +531,13 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
     readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
     readonly backgroundTasksEndWithProcess?: boolean;
+    /** Defaults to true; false stands for an adapter, such as Antigravity or Codex, that cannot enforce the answer guard. */
+    readonly enforcesAutoAnswerGuard?: boolean;
     readonly canResumeAfterRestart?: boolean;
     readonly runtimeIdleTimeoutMs?: number;
     readonly hangSessionScopeClose?: boolean;
     readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
+    readonly resumed?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterV2ResumeTurnInput>>;
     readonly interruptTurn?: Effect.Effect<void>;
     readonly beforeUnload?: Effect.Effect<void>;
     readonly unloads?: Queue.Queue<string>;
@@ -650,6 +657,9 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           ...(options.backgroundTasksEndWithProcess === false
             ? {}
             : { backgroundTasksEndWithProcess: true as const }),
+          ...(options.enforcesAutoAnswerGuard === false
+            ? {}
+            : { enforcesAutoAnswerGuard: true as const }),
           ...(options.canResumeAfterRestart === undefined
             ? {}
             : { canResumeAfterRestart: options.canResumeAfterRestart }),
@@ -671,7 +681,11 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
               resumeCount: current.resumeCount + 1,
             })).pipe(Effect.as(threadInput.providerThread)),
           startTurn: () => options.startTurn ?? Effect.void,
-          resumeTurn: () => options.startTurn ?? Effect.void,
+          resumeTurn: (resumeInput) =>
+            (options.resumed === undefined
+              ? Effect.void
+              : Ref.update(options.resumed, (inputs) => [...inputs, resumeInput])
+            ).pipe(Effect.andThen(options.startTurn ?? Effect.void)),
           compactThread: () => options.startTurn ?? Effect.void,
           steerTurn: () => Effect.void,
           interruptTurn: () =>
@@ -739,10 +753,12 @@ function layerTest(input: {
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
   readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
   readonly backgroundTasksEndWithProcess?: boolean;
+  readonly enforcesAutoAnswerGuard?: boolean;
   readonly canResumeAfterRestart?: boolean;
   readonly runtimeIdleTimeoutMs?: number;
   readonly hangSessionScopeClose?: boolean;
   readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
+  readonly resumed?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterV2ResumeTurnInput>>;
   readonly interruptTurn?: Effect.Effect<void>;
   readonly beforeUnload?: Effect.Effect<void>;
   readonly unloads?: Queue.Queue<string>;
@@ -802,6 +818,9 @@ function layerTest(input: {
       ...(input.backgroundTasksEndWithProcess === undefined
         ? {}
         : { backgroundTasksEndWithProcess: input.backgroundTasksEndWithProcess }),
+      ...(input.enforcesAutoAnswerGuard === undefined
+        ? {}
+        : { enforcesAutoAnswerGuard: input.enforcesAutoAnswerGuard }),
       ...(input.canResumeAfterRestart === undefined
         ? {}
         : { canResumeAfterRestart: input.canResumeAfterRestart }),
@@ -812,6 +831,7 @@ function layerTest(input: {
         ? {}
         : { hangSessionScopeClose: input.hangSessionScopeClose }),
       ...(input.startTurn === undefined ? {} : { startTurn: input.startTurn }),
+      ...(input.resumed === undefined ? {} : { resumed: input.resumed }),
       ...(input.interruptTurn === undefined ? {} : { interruptTurn: input.interruptTurn }),
       ...(input.beforeUnload === undefined ? {} : { beforeUnload: input.beforeUnload }),
       ...(input.unloads === undefined ? {} : { unloads: input.unloads }),
@@ -5723,6 +5743,20 @@ it.effect.each([
     activity: true,
   },
   {
+    name: "resumed turn under an answer decision carries the answer guard",
+    accepted: true,
+    interaction: "status",
+    decision: "answer",
+    guarded: true,
+  },
+  {
+    name: "resumed turn under an answer decision on a provider that cannot enforce the guard",
+    accepted: true,
+    interaction: "status",
+    decision: "answer",
+    unenforced: true,
+  },
+  {
     name: "coordinator file change under a consult decision",
     accepted: false,
     workMessage: true,
@@ -5790,6 +5824,9 @@ it.effect.each([
     const historical = "historical" in scenario || interaction !== undefined;
     const state = yield* Ref.make(emptyState);
     const autoEvidenceReadFailure = yield* Ref.make(false);
+    const resumed = yield* Ref.make<
+      ReadonlyArray<ProviderAdapter.ProviderAdapterV2ResumeTurnInput>
+    >([]);
     yield* Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -6006,20 +6043,41 @@ it.effect.each([
           });
         }
       }
-      yield* runtime.resumeTurn!({
-        appThread: yield* projections.getThread(threadId),
-        threadId,
-        runId,
-        runOrdinal: 1,
-        providerTurnOrdinal: 1,
-        attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
-        rootNodeId: idAllocator.derive.rootNode({ runId }),
-        providerThread,
-        modelSelection,
-        runtimePolicy,
-        messageId,
-        ...(restart ? { restartContinuationOfRunId: sourceRunId } : {}),
-      });
+      const resumeExit = yield* Effect.exit(
+        runtime.resumeTurn!({
+          appThread: yield* projections.getThread(threadId),
+          threadId,
+          runId,
+          runOrdinal: 1,
+          providerTurnOrdinal: 1,
+          attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+          rootNodeId: idAllocator.derive.rootNode({ runId }),
+          providerThread,
+          modelSelection,
+          runtimePolicy,
+          messageId,
+          ...(restart ? { restartContinuationOfRunId: sourceRunId } : {}),
+        }),
+      );
+      if ("unenforced" in scenario) {
+        // Fail closed: the turn is refused before the adapter sees it, and the caller learns no more.
+        assert.isTrue(Exit.isFailure(resumeExit));
+        assert.deepEqual(yield* Ref.get(resumed), []);
+        assert.include(JSON.stringify(resumeExit), AUTO_ANSWER_GUARD_UNENFORCED);
+        return;
+      }
+      assert.isTrue(Exit.isSuccess(resumeExit));
+      if ("guarded" in scenario) {
+        const guard = (yield* Ref.get(resumed))[0]?.autoAnswerGuard;
+        assert.isFunction(guard);
+        // The thread is not a child task of itself, so the guard reads the store and refuses.
+        assert.include(
+          (yield* Effect.promise(() =>
+            guard!("mcp__ahrena-code__ahrena_thread_send", { threadId: String(threadId) }),
+          )) ?? "",
+          "delegate_task",
+        );
+      }
       if ("readFailure" in scenario) yield* Ref.set(autoEvidenceReadFailure, true);
       const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
       assert.isDefined(queue);
@@ -6058,6 +6116,134 @@ it.effect.each([
           }
         }
       }
-    }).pipe(Effect.provide(layerTest({ state, autoEvidenceReadFailure })));
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          autoEvidenceReadFailure,
+          resumed,
+          ...("unenforced" in scenario ? { enforcesAutoAnswerGuard: false } : {}),
+        }),
+      ),
+    );
   }),
+);
+
+it.effect(
+  "#232/AC-1 refuses to start an answer-guarded Auto turn on a provider that cannot enforce the guard",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const started = yield* Ref.make(0);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("auto-answer-unenforced-start");
+        const messageId = MessageId.make("auto-answer-unenforced-start-message");
+        const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+        yield* eventSink.write({
+          events: [
+            {
+              ...created,
+              payload: { ...created.payload, agentSelection: DEFAULT_FRAMEWORK_AGENT },
+            },
+          ],
+        });
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const runtime = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId,
+          now,
+          nativeThreadId: `native-${threadId}`,
+        });
+        const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              type: "run.created",
+              threadId,
+              occurredAt: now,
+              payload: {
+                id: runId,
+                threadId,
+                ordinal: 1,
+                providerInstanceId: modelSelection.instanceId,
+                modelSelection,
+                providerThreadId: providerThread.id,
+                userMessageId: messageId,
+                rootNodeId: null,
+                activeAttemptId: null,
+                status: "running",
+                requestedAt: now,
+                startedAt: now,
+                completedAt: null,
+                checkpointId: null,
+                contextHandoffId: null,
+                autoSpecialistInteraction: {
+                  taskId: NodeId.make("accepted-task"),
+                  kind: "status",
+                  runtimeDecision: {
+                    requestId: messageId,
+                    action: "answer" as const,
+                    context: "Runtime consulted the task state.",
+                  },
+                },
+              },
+            },
+          ],
+        });
+        const exit = yield* Effect.exit(
+          runtime.startTurn({
+            appThread: yield* projections.getThread(threadId),
+            threadId,
+            runId,
+            runOrdinal: 1,
+            providerTurnOrdinal: 1,
+            attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+            rootNodeId: idAllocator.derive.rootNode({ runId }),
+            providerThread,
+            message: {
+              createdBy: "user",
+              creationSource: "server",
+              messageId,
+              text: "What is the status?",
+              attachments: [],
+            },
+            modelSelection,
+            runtimePolicy,
+          }),
+        );
+        assert.isTrue(Exit.isFailure(exit));
+        assert.include(JSON.stringify(exit), AUTO_ANSWER_GUARD_UNENFORCED);
+        assert.equal(yield* Ref.get(started), 0);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            startTurn: Ref.update(started, (count) => count + 1),
+            enforcesAutoAnswerGuard: false,
+          }).pipe(
+            Layer.provideMerge(
+              ServerConfig.layerTest("/workspace", { prefix: "auto-answer-unenforced-" }).pipe(
+                Layer.provide(NodeServices.layer),
+              ),
+            ),
+          ),
+        ),
+      );
+    }).pipe(Effect.scoped),
 );
