@@ -161,6 +161,12 @@ export default mergeConfig(
       define: {
         __T3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __T3CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
+        __AHRENA_CODE_TELEMETRY_KEY__: JSON.stringify(
+          brandEnvironmentValue(repoEnv, "AHRENA_CODE_TELEMETRY_KEY")?.trim() ?? "",
+        ),
+        __AHRENA_CODE_TELEMETRY_HOST__: JSON.stringify(
+          brandEnvironmentValue(repoEnv, "AHRENA_CODE_TELEMETRY_HOST")?.trim() ?? "",
+        ),
         __T3CODE_BUILD_RELAY_URL__: JSON.stringify(
           brandEnvironmentValue(repoEnv, "AHRENA_CODE_RELAY_URL")?.trim() ?? "",
         ),
