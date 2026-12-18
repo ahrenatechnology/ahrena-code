@@ -197,14 +197,24 @@ interface SubagentFixture {
   readonly nativeSubagent?: string;
   /** A provider thread's pending background task of kind subagent. */
   readonly providerTask?: boolean;
-  /** A pending runtime request on the thread. */
+  /** A pending runtime request on the thread, of this kind (default `approval`). */
   readonly pendingRequest?: boolean;
+  readonly requestKind?: string;
+  /** A secret or link request card the agent left waiting on the person. */
+  readonly card?: "secret_request" | "link_request";
+  /** A later user-authored message in the thread, after the card. */
+  readonly userMessageAfterCard?: boolean;
+  /** A provider thread's pending background task, with whether only the person can end it. */
+  readonly backgroundTask?: { readonly needsUserAction: boolean };
+  /** An active proposed plan, on a thread in plan mode. */
+  readonly proposedPlan?: boolean;
 }
 
 const seedSubagentFixtures = (fixtures: ReadonlyArray<SubagentFixture>) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const at = "2026-11-01T00:00:00.000Z";
+    const later = "2026-11-02T00:00:00.000Z";
     for (const fixture of fixtures) {
       const payload = yield* encodePayload(
         fixture.parent === undefined
@@ -222,7 +232,8 @@ const seedSubagentFixtures = (fixtures: ReadonlyArray<SubagentFixture>) =>
           thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
           created_at, updated_at, archived_at, deleted_at, payload_json
         ) VALUES (
-          ${fixture.id}, 'project-1', ${fixture.id}, 'codex', 'full-access', 'default',
+          ${fixture.id}, 'project-1', ${fixture.id}, 'codex', 'full-access',
+          ${fixture.proposedPlan === true ? "plan" : "default"},
           ${at}, ${at}, ${fixture.archived ? at : null}, NULL, ${payload}
         )
       `;
@@ -256,8 +267,51 @@ const seedSubagentFixtures = (fixtures: ReadonlyArray<SubagentFixture>) =>
         yield* sql`
           INSERT INTO orchestration_v2_projection_runtime_requests
             (runtime_request_id, thread_id, node_id, kind, status, created_at, payload_json)
-          VALUES (${`${fixture.id}-request`}, ${fixture.id}, 'node-1', 'approval', 'pending',
-            ${at}, '{}')
+          VALUES (${`${fixture.id}-request`}, ${fixture.id}, 'node-1',
+            ${fixture.requestKind ?? "approval"}, 'pending', ${at}, '{}')
+        `;
+      }
+      if (fixture.card !== undefined) {
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_turn_items
+            (turn_item_id, thread_id, run_id, node_id, ordinal, type, status, updated_at,
+              payload_json)
+          VALUES (${`${fixture.id}-card`}, ${fixture.id}, ${`${fixture.id}-0`}, 'node-1', 2,
+            ${fixture.card}, 'waiting', ${at}, '{}')
+        `;
+      }
+      if (fixture.userMessageAfterCard === true) {
+        const message = yield* encodePayload({ createdBy: "user", text: "Here you go" });
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_messages
+            (message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at,
+              payload_json)
+          VALUES (${`${fixture.id}-message`}, ${fixture.id}, NULL, NULL, 'user', 0,
+            ${later}, ${later}, ${message})
+        `;
+      }
+      if (fixture.backgroundTask !== undefined) {
+        const task = yield* encodePayload({
+          pendingBackgroundTasks: [
+            {
+              taskId: "task-2",
+              kind: "background_task",
+              ...(fixture.backgroundTask.needsUserAction ? { needsUserAction: true } : {}),
+            },
+          ],
+        });
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_provider_threads
+            (provider_thread_id, thread_id, provider, status, updated_at, payload_json)
+          VALUES (${`${fixture.id}-background`}, ${fixture.id}, 'codex', 'ready', ${at}, ${task})
+        `;
+      }
+      if (fixture.proposedPlan === true) {
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_plans
+            (plan_id, thread_id, run_id, node_id, kind, status, payload_json)
+          VALUES (${`${fixture.id}-plan`}, ${fixture.id}, NULL, 'node-1', 'proposed_plan',
+            'active', '{}')
         `;
       }
     }
@@ -295,6 +349,51 @@ it.effect(
         { id: "ac-child", runs: ["running"], parent: "archived-child", archived: true },
         { id: "forked-child", runs: ["completed"] },
         { id: "fc-child", runs: ["running"], parent: "forked-child", relationship: "fork" },
+        // A request no person answers does not make the child ask.
+        { id: "auth-refresh", runs: ["completed"] },
+        {
+          id: "ar-child",
+          runs: ["running"],
+          parent: "auth-refresh",
+          pendingRequest: true,
+          requestKind: "auth_refresh",
+        },
+        // A question the child left behind after its run ended is no longer waited on.
+        { id: "asked-then-ended", runs: ["completed"] },
+        { id: "ate-child", runs: ["completed"], parent: "asked-then-ended", pendingRequest: true },
+        // A secret card waits while its child's run does; a link card until the person writes.
+        { id: "secret-card", runs: ["completed"] },
+        { id: "sc-child", runs: ["running"], parent: "secret-card", card: "secret_request" },
+        { id: "link-card", runs: ["completed"] },
+        { id: "lc-child", runs: ["running"], parent: "link-card", card: "link_request" },
+        { id: "link-answered", runs: ["completed"] },
+        {
+          id: "la-child",
+          runs: ["running"],
+          parent: "link-answered",
+          card: "link_request",
+          userMessageAfterCard: true,
+        },
+        // A wait only the person can end outlives the child's run; one the agent ends does not.
+        { id: "user-wait", runs: ["completed"] },
+        {
+          id: "uw-child",
+          runs: ["completed"],
+          parent: "user-wait",
+          backgroundTask: { needsUserAction: true },
+        },
+        { id: "agent-wait", runs: ["completed"] },
+        {
+          id: "aw2-child",
+          runs: ["completed"],
+          parent: "agent-wait",
+          backgroundTask: { needsUserAction: false },
+        },
+        // An open plan proposal waits on the person once the child's run has settled.
+        { id: "plan-open", runs: ["completed"] },
+        { id: "po-child", runs: ["completed"], parent: "plan-open", proposedPlan: true },
+        { id: "plan-running", runs: ["completed"] },
+        { id: "pr-child", runs: ["running"], parent: "plan-running", proposedPlan: true },
       ]);
 
       const result = yield* listLinkedIssueThreads(linearKey);
@@ -311,6 +410,15 @@ it.effect(
           ["failed", "failed"],
           ["archived-child", "completed"],
           ["forked-child", "completed"],
+          ["auth-refresh", "running"],
+          ["asked-then-ended", "completed"],
+          ["secret-card", "waiting"],
+          ["link-card", "waiting"],
+          ["link-answered", "running"],
+          ["user-wait", "waiting"],
+          ["agent-wait", "completed"],
+          ["plan-open", "waiting"],
+          ["plan-running", "running"],
         ].toSorted(),
       );
 
@@ -332,6 +440,15 @@ it.effect(
           ["failed", "running"],
           ["archived-child", "none"],
           ["forked-child", "none"],
+          ["auth-refresh", "running"],
+          ["asked-then-ended", "none"],
+          ["secret-card", "waiting"],
+          ["link-card", "waiting"],
+          ["link-answered", "running"],
+          ["user-wait", "waiting"],
+          ["agent-wait", "none"],
+          ["plan-open", "waiting"],
+          ["plan-running", "running"],
         ].toSorted(),
       );
     }).pipe(

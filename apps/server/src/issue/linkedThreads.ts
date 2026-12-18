@@ -40,16 +40,15 @@ const runStatusOf = (status: string | null): OrchestrationV2RunStatus | null =>
   status === null ? null : isRunStatus(status) ? status : "failed";
 
 /**
- * What the subagents of each thread are doing, at any depth, as the thread list reads it: a
- * subagent thread whose run is live, or any thread with a native subagent running, marks every
- * ancestor working; a live one with a request open for the person marks them waiting, once nothing
- * else runs. Archived and deleted subagents do not count.
+ * What the subagents of each thread do, at any depth, as the thread list reads it: a live run or a
+ * native subagent marks every ancestor working; one asking the person (a request, secret or link
+ * card, a wait only they end, an open plan) marks it waiting once nothing runs.
  */
 const readSubagentWork = Effect.fn("readSubagentWork")(function* (
   threadIds: ReadonlyArray<string>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const { presentedShellRunId } = makeShellRunSql(sql);
+  const { isIdleCompactionMessage, isSilentShellRun, presentedShellRunId } = makeShellRunSql(sql);
   // The expressions match the active shell index, so the relationship is read without parsing payloads.
   const subagents = yield* sql<{ id: string; parentId: string | null }>`
     SELECT t.thread_id AS id,
@@ -85,14 +84,81 @@ const readSubagentWork = Effect.fn("readSubagentWork")(function* (
     id: string;
     latestRunStatus: string | null;
     asking: number;
+    waitsOnPerson: number;
     nativeSubagent: number;
   }>`
     SELECT t.thread_id AS id,
       presented.status AS "latestRunStatus",
-      EXISTS (
-        SELECT 1 FROM orchestration_v2_projection_runtime_requests AS request
-        WHERE request.thread_id = t.thread_id AND request.status = 'pending'
+      -- What the thread shell shows as a pending request while the run lives: a runtime request
+      -- a person answers (not auth_refresh), a secret card, or a link card the person has not moved past.
+      (
+        EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_runtime_requests AS request
+          WHERE request.thread_id = t.thread_id AND request.status = 'pending'
+            AND request.kind <> 'auth_refresh'
+        ) OR EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_turn_items AS card
+          WHERE card.thread_id = t.thread_id AND card.status = 'waiting'
+            AND card.node_id IS NOT NULL
+            AND CASE card.type
+              WHEN 'secret_request' THEN card.run_id IN (
+                SELECT live.run_id FROM orchestration_v2_projection_runs AS live
+                WHERE live.thread_id = t.thread_id
+                  AND live.status IN ('preparing', 'starting', 'running', 'waiting')
+                  AND NOT ${isSilentShellRun("live")}
+              )
+              WHEN 'link_request' THEN NOT EXISTS (
+                -- linkCardStillAsks: a later completed run or a message from the person moves past it.
+                SELECT 1 FROM orchestration_v2_projection_runs AS later
+                WHERE later.thread_id = t.thread_id AND later.status = 'completed'
+                  AND later.requested_at > COALESCE(json_extract(card.payload_json, '$.startedAt'), card.updated_at)
+                  AND NOT ${isSilentShellRun("later")}
+              ) AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_messages AS message
+                WHERE message.thread_id = t.thread_id AND message.role = 'user'
+                  AND json_extract(message.payload_json, '$.createdBy') = 'user'
+                  AND json_extract(message.payload_json, '$.scheduledTaskId') IS NULL
+                  AND NOT ${isIdleCompactionMessage("message")}
+                  AND message.updated_at > COALESCE(json_extract(card.payload_json, '$.startedAt'), card.updated_at)
+              )
+              ELSE 0
+            END
+        )
       ) AS asking,
+      -- What outlives the run: a wait only the person can end, or an open plan proposal.
+      (
+        (
+          presented.status IN ('cancelled', 'completed', 'failed', 'interrupted', 'waiting')
+          AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_runs AS active
+            WHERE active.thread_id = t.thread_id
+              AND active.status IN ('preparing', 'starting', 'running')
+              AND NOT ${isSilentShellRun("active")}
+          )
+          AND EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_provider_threads AS provider,
+              json_each(provider.payload_json, '$.pendingBackgroundTasks') AS task
+            WHERE provider.thread_id = t.thread_id
+              AND (t.active_provider_thread_id IS NULL
+                OR provider.provider_thread_id = t.active_provider_thread_id)
+              AND json_extract(task.value, '$.needsUserAction') = 1
+              AND length(coalesce(json_extract(task.value, '$.taskId'), '')) > 0
+          )
+        ) OR (
+          t.interaction_mode = 'plan'
+          AND EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_plans AS proposal
+            WHERE proposal.thread_id = t.thread_id
+              AND proposal.kind = 'proposed_plan' AND proposal.status = 'active'
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_runs AS live
+            WHERE live.thread_id = t.thread_id
+              AND live.status IN ('preparing', 'starting', 'running', 'waiting')
+              AND NOT ${isSilentShellRun("live")}
+          )
+        )
+      ) AS "waitsOnPerson",
       (presented.status IS NOT 'rolled_back' AND (
         EXISTS (
           SELECT 1 FROM orchestration_v2_projection_turn_items AS item
@@ -116,23 +182,28 @@ const readSubagentWork = Effect.fn("readSubagentWork")(function* (
     WHERE ${sql.in("t.thread_id", read)}
   `.pipe(NodeSqliteClient.readOnly);
   const byId = new Map(rows.map((row) => [row.id, row] as const));
-  const workOf = (threadId: string, ancestor: boolean): SubagentWork => {
+  /** The linked thread itself: only its native subagents count, its own run is its own state. */
+  const nativeWorkOf = (threadId: string): SubagentWork =>
+    byId.get(threadId)?.nativeSubagent === 1 ? "running" : "none";
+  /** A subagent below the linked thread: its native subagents, its own run, and what it asks. */
+  const descendantWorkOf = (threadId: string): SubagentWork => {
     const row = byId.get(threadId);
     if (row === undefined) return "none";
-    if (row.nativeSubagent === 1) return "running";
-    if (!ancestor) return "none";
+    if (nativeWorkOf(threadId) === "running") return "running";
     const own = linkedSessionState({
       latestRunStatus: runStatusOf(row.latestRunStatus),
       subagentWork: "none",
     });
-    if (own === "waiting" || (own === "running" && row.asking === 1)) return "waiting";
+    if (own === "waiting" || (own === "running" && row.asking === 1) || row.waitsOnPerson === 1) {
+      return "waiting";
+    }
     return own === "running" ? "running" : "none";
   };
   return new Map(
     threadIds.map((threadId) => {
       const works = [
-        workOf(threadId, false),
-        ...(descendants.get(threadId) ?? []).map((id) => workOf(id, true)),
+        nativeWorkOf(threadId),
+        ...(descendants.get(threadId) ?? []).map(descendantWorkOf),
       ];
       const work: SubagentWork = works.includes("running")
         ? "running"
