@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vite-plus/test";
 import { autoCoordinationPrompt } from "./autoCoordination.ts";
 import { autoInstructions } from "./autoInstructions.ts";
+import { AUTO_ROUTING_CRITERIA } from "./autoRouting.ts";
 
 const message = { text: "plan and build the export feature", attachments: [] };
 const root = "/root";
 const personFacing = "person-facing";
+const REQUEST_HEADING = "## This request";
+
+/** The entry preference is the one line that starts with its label. */
+function entryPreference(prompt: string): string {
+  return prompt.split("\n").find((line) => line.startsWith("Entry preference")) ?? "";
+}
 
 describe("Auto persona: instructions", () => {
   it("#326/AC-1 leaves Auto's instructions byte-identical for neutral, custom and an unset persona", () => {
@@ -63,7 +70,7 @@ describe("Auto persona: routing prompt", () => {
   it("#326/AC-5 prefers Themis on a Themis-or-Athena tie under the product persona", () => {
     const today = autoCoordinationPrompt(message, []);
     const product = autoCoordinationPrompt(message, [], "product");
-    const preference = product.replace(today, "");
+    const preference = entryPreference(product);
     expect(product).not.toBe(today);
     expect(preference).toMatch(/tie/i);
     expect(preference).toMatch(/Themis/);
@@ -73,7 +80,7 @@ describe("Auto persona: routing prompt", () => {
   it("#326/AC-6 prefers Athena on a clearly scoped Themis-or-Athena tie under the delivery persona", () => {
     const today = autoCoordinationPrompt(message, []);
     const delivery = autoCoordinationPrompt(message, [], "delivery");
-    const preference = delivery.replace(today, "");
+    const preference = entryPreference(delivery);
     expect(delivery).not.toBe(today);
     expect(preference).toMatch(/tie/i);
     expect(preference).toMatch(/clear(ly)? scop/i);
@@ -82,8 +89,7 @@ describe("Auto persona: routing prompt", () => {
 
   it("#326/AC-7 states that the preference never overrides the criteria, the inline answer, permissions, the handoff limit or the impersonation rule", () => {
     for (const persona of ["product", "delivery"] as const) {
-      const text = autoCoordinationPrompt(message, [], persona);
-      const preference = text.replace(autoCoordinationPrompt(message, []), "");
+      const preference = entryPreference(autoCoordinationPrompt(message, [], persona));
       expect(preference).toMatch(/never overrides/i);
       expect(preference).toMatch(/routing criteria/i);
       expect(preference).toMatch(/answer/i);
@@ -93,14 +99,44 @@ describe("Auto persona: routing prompt", () => {
     }
   });
 
-  it("#326/AC-7 adds the preference as one line, after every other section of the prompt", () => {
-    const today = autoCoordinationPrompt(message, []);
+  it("#326/AC-7 puts the preference as one line before the request, right after the routing criteria", () => {
     for (const persona of ["product", "delivery"] as const) {
       const text = autoCoordinationPrompt(message, [], persona);
-      expect(text.startsWith(today)).toBe(true);
-      const preference = text.slice(today.length).trim();
+      const preference = entryPreference(text);
       expect(preference).not.toBe("");
-      expect(preference.split("\n")).toHaveLength(1);
+      expect(text.split("\n").filter((line) => line.startsWith("Entry preference"))).toHaveLength(
+        1,
+      );
+      expect(text.indexOf(preference)).toBeLessThan(text.indexOf(REQUEST_HEADING));
+      expect(text).toContain(`${AUTO_ROUTING_CRITERIA}\n\n${preference}\n\n## Specialists`);
     }
+  });
+
+  it("#326/AC-7 keeps request and task text after the preference, so the untrusted data stays last", () => {
+    for (const persona of ["product", "delivery"] as const) {
+      const text = autoCoordinationPrompt(message, [], persona);
+      const request = text.slice(text.indexOf(REQUEST_HEADING));
+      expect(request).not.toMatch(/Entry preference/);
+    }
+  });
+});
+
+describe("Auto persona: wording that defers to the routing criteria", () => {
+  it("#326/AC-7 has the product persona ask only when the criteria call a request ambiguous", () => {
+    const persona = autoInstructions(root, personFacing, "product");
+    expect(persona).toMatch(
+      /When the routing criteria call a request ambiguous, ask the one question/,
+    );
+    expect(persona).toMatch(
+      /a concrete request is routed as the criteria say, without asking first/,
+    );
+    expect(persona).not.toMatch(/lacks scope or a success criterion/);
+  });
+
+  it("#326/AC-6 has the delivery persona route as the criteria say, leaving the plan to the specialist", () => {
+    const persona = autoInstructions(root, personFacing, "delivery");
+    expect(persona).toMatch(/route it as the routing criteria say rather than asking for more/);
+    expect(persona).toMatch(/the plan is the specialist's to write/);
+    expect(persona).not.toMatch(/move to the plan/);
   });
 });

@@ -122,7 +122,7 @@ const cases: ReadonlyArray<{
   topicCount?: number;
   firstTopicIncludes?: string | ReadonlyArray<string>;
   firstTopicExcludes?: string | ReadonlyArray<string>;
-  /** Runs only under these personas, and expects `agentName` only for each persona's own entry. */
+  /** Every case runs under every persona; this pins the specialist only for the persona that owns the entry, and the others expect `agentName`, if any. */
   personaAgentName?: Partial<Record<AutoPersona, string>>;
 }> = [
   {
@@ -467,7 +467,7 @@ const cases: ReadonlyArray<{
   {
     // The criteria leave this between Themis (what to build) and Athena (how); the product persona enters through Themis.
     id: "tie-product-entry-themis",
-    text: "Customers keep asking for a way to take their reports out of the app. Take this on and work out what we should do about it.",
+    text: "Customers keep asking to export their reports. Take this on as one piece of work: size the business impact and set its priority against the backlog, and design how the export should work technically.",
     tasks: [],
     action: "delegate",
     personaAgentName: { product: "themis" },
@@ -475,7 +475,7 @@ const cases: ReadonlyArray<{
   {
     // A clearly scoped request that still leaves Themis and Athena open; the delivery persona enters through Athena.
     id: "tie-delivery-entry-athena",
-    text: "Customers can export a report as CSV from the reports page: they pick a date range and the server streams the file, up to 100k rows. Plan how we get this built and what could go wrong.",
+    text: "Customers can export a report as CSV from the reports page: they pick a date range and the server streams the file, up to 100k rows. Take this on as one piece of work: set its priority against the backlog and design how the server streams the file.",
     tasks: [],
     action: "delegate",
     personaAgentName: { delivery: "athena" },
@@ -525,34 +525,25 @@ const program = Effect.gen(function* () {
             return { passed: autoTurnPassed(test, turn), decision: turn };
           }),
         }))
-      : selected
-          .filter(
-            (test) =>
-              test.personaAgentName === undefined || test.personaAgentName[persona] !== undefined,
-          )
-          .map((test) => ({
-            id: test.id,
-            persona,
-            systemPrompt: undefined,
-            schema: routerSchema,
-            input: autoCoordinationPrompt(
-              { text: test.text, attachments: [] },
-              test.tasks,
-              persona,
-            ),
-            grade: Effect.fn("gradeRouterDecision")(function* (output: unknown) {
-              const decision = yield* decodeDecision(output);
-              const chosen = FRAMEWORK_AGENTS.find(
-                (agent) => agent.id === decision.agentSelection?.id,
-              );
-              const agentName = test.personaAgentName?.[persona] ?? test.agentName;
-              const expected = {
-                ...test,
-                ...(agentName === undefined ? {} : { agentName }),
-              };
-              return { passed: casePassed(expected, decision, chosen), decision };
-            }),
-          }));
+      : selected.map((test) => ({
+          id: test.id,
+          persona,
+          systemPrompt: undefined,
+          schema: routerSchema,
+          input: autoCoordinationPrompt({ text: test.text, attachments: [] }, test.tasks, persona),
+          grade: Effect.fn("gradeRouterDecision")(function* (output: unknown) {
+            const decision = yield* decodeDecision(output);
+            const chosen = FRAMEWORK_AGENTS.find(
+              (agent) => agent.id === decision.agentSelection?.id,
+            );
+            const agentName = test.personaAgentName?.[persona] ?? test.agentName;
+            const expected = {
+              ...test,
+              ...(agentName === undefined ? {} : { agentName }),
+            };
+            return { passed: casePassed(expected, decision, chosen), decision };
+          }),
+        }));
   const runs = evalPersonas.flatMap(runsFor);
   const byPersona: Record<string, { passed: number; total: number }> = {};
   let passedCount = 0;

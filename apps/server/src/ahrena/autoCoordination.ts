@@ -140,7 +140,7 @@ export function autoCoordinationPrompt(
   const entryPreference = autoPersonaEntryPreference(persona);
   return `${ROUTER_CONTRACT}
 
-${AUTO_ROUTING_CRITERIA}
+${AUTO_ROUTING_CRITERIA}${entryPreference === "" ? "" : `\n\n${entryPreference}`}
 
 ## Specialists
 Revision for agentSelection: ${FRAMEWORK_REVISION}
@@ -148,5 +148,5 @@ ${autoAgentCards()}
 
 ## This request
 Request: ${JSON.stringify({ text: message.text, attachments: message.attachments.map((item) => item.name) })}
-Existing tasks (oldest first, active and recent): ${JSON.stringify(routingTasks(tasks).map((task) => ({ taskId: task.id, status: task.status, title: task.title, task: task.prompt.slice(0, PROMPT_CHARS), result: resultSlice(task.result) })))}${entryPreference === "" ? "" : `\n${entryPreference}`}`;
+Existing tasks (oldest first, active and recent): ${JSON.stringify(routingTasks(tasks).map((task) => ({ taskId: task.id, status: task.status, title: task.title, task: task.prompt.slice(0, PROMPT_CHARS), result: resultSlice(task.result) })))}`;
 }
