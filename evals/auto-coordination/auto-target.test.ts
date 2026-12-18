@@ -49,6 +49,16 @@ describe("autoSystemPrompt", () => {
     expect(prompt.indexOf(instructions)).toBeGreaterThan(positions[positions.length - 1] ?? -1);
     expect(prompt.endsWith(instructions)).toBe(true);
   });
+
+  it("#326/AC-8 ends each persona's prompt with that persona's instructions", () => {
+    for (const persona of ["product", "delivery"] as const) {
+      expect(
+        autoSystemPrompt(persona).endsWith(
+          autoInstructions("/home/user/.ahrena/framework", frameworkPersonFacingText(), persona),
+        ),
+      ).toBe(true);
+    }
+  });
 });
 
 describe("autoTurnPrompt", () => {
@@ -252,6 +262,12 @@ describe("AUTO_CASES", () => {
     const ids = AUTO_CASES.map((item) => item.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
+
+  it("#326/AC-7 pins one trivial repository edit to an inline answer", () => {
+    const edit = AUTO_CASES.find((item) => item.id === "auto-trivial-edit-answers-inline");
+    expect(edit?.route).toBe("answer");
+    expect(edit?.turn.text).toMatch(/typo/i);
+  });
 });
 
 describe("auto-routes-remaining-topics-after-empty-consult (#298/AC-2)", () => {
@@ -288,5 +304,36 @@ describe("auto-routes-remaining-topics-after-empty-consult (#298/AC-2)", () => {
   it("is production-shaped: Auto has no task list in front of it", () => {
     expect(found?.tasks).toHaveLength(0);
     expect(autoTurnPrompt(found!)).toContain("Delegated tasks (oldest first): []");
+  });
+});
+
+describe("auto-names-specialist-from-its-card (#353)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-names-specialist-from-its-card");
+
+  it("reproduces the incident: Claudionor's accepted delegation for a request to make a session graph more commercial", () => {
+    expect(found?.turn.text).toContain("comercial");
+    expect(found?.turn.text).toBe('deixe mais "comercial"');
+    expect(found?.runtimeContext).toBe(acceptedDelegationContext("ahrena-foundation:claudionor"));
+    expect(found?.runtimeContext).toContain("artifact-author");
+  });
+
+  it("renders the session's earlier turns before the decision note, in order", () => {
+    const rendered = autoTurnPrompt(found!);
+    const graph = rendered.indexOf("explica em grafo como está sendo essa sessao");
+    const more = rendered.indexOf("pode abrir mais");
+    const note = rendered.indexOf("The runtime has already resolved routing");
+    expect(graph).toBeGreaterThan(-1);
+    expect(more).toBeGreaterThan(graph);
+    expect(note).toBeGreaterThan(more);
+  });
+
+  it("fails a reply that gives Claudionor a specialty his card does not state", () => {
+    expect(found?.replyExcludes).toEqual(
+      expect.arrayContaining(["apresentação", "presentation", "marketing", "design"]),
+    );
+  });
+
+  it("asks the model to report the sentence that names the specialist to the user", () => {
+    expect(autoTurnPrompt(found!)).toContain("userReply");
   });
 });

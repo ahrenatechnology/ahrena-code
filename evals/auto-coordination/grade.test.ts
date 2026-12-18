@@ -552,3 +552,40 @@ describe("autoTurnPassed with a route the turn must not hold", () => {
     });
   });
 });
+
+const decodeTurn = Schema.decodeUnknownExit(AutoTurnSchema);
+
+describe("autoTurnPassed on the reply that names the specialist (#353)", () => {
+  const test = { replyExcludes: ["apresentação", "presentation"] } as const;
+  const turn = (userReply?: string | null): AutoTurn => ({
+    routes: [route("answer")],
+    ...(userReply === undefined ? {} : { userReply }),
+  });
+
+  it("accepts a turn without a reply field at the schema boundary", () => {
+    expect(decodeTurn({ routes: [route("answer")] })._tag).toBe("Success");
+    expect(decodeTurn({ routes: [route("answer")], userReply: null })._tag).toBe("Success");
+  });
+
+  it("fails a reply that describes the specialist with an excluded term, whatever the case", () => {
+    expect(
+      autoTurnPassed(test, turn("Pedi ao Claudionor, o especialista em material de apresentação")),
+    ).toBe(false);
+    expect(autoTurnPassed(test, turn("Claudionor handles PRESENTATION decks"))).toBe(false);
+  });
+
+  it("passes a reply that stays inside the card", () => {
+    expect(
+      autoTurnPassed(test, turn("Pedi ao Claudionor, que escreve e revisa artefatos do framework")),
+    ).toBe(true);
+  });
+
+  it("passes a turn that reports no reply: silence invents no specialty", () => {
+    expect(autoTurnPassed(test, turn())).toBe(true);
+    expect(autoTurnPassed(test, turn(null))).toBe(true);
+  });
+
+  it("grades nothing on the reply when the case pins none", () => {
+    expect(autoTurnPassed({ route: "answer" }, turn("apresentação"))).toBe(true);
+  });
+});
