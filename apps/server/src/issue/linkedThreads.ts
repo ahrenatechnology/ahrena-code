@@ -15,7 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { makeShellRunSql } from "../orchestration-v2/shellRunSql.ts";
 import { visibleThreadPullRequests } from "../sourceControl/threadPullRequests.ts";
-import { linkedSessionState, orderLinkedSessions } from "./startDevelopment.ts";
+import { linkedSessionState, orderLinkedSessions, type SubagentWork } from "./startDevelopment.ts";
 
 const decodeLinkedThreads = Schema.decodeUnknownEffect(IssueLinkedThreadsResult);
 const decodePullRequests = Schema.decodeUnknownEffect(
@@ -38,6 +38,111 @@ export const linkedSessionPullRequestOf = (
 /** A status the read model does not know reads as a failure, as the thread shell does. */
 const runStatusOf = (status: string | null): OrchestrationV2RunStatus | null =>
   status === null ? null : isRunStatus(status) ? status : "failed";
+
+/**
+ * What the subagents of each thread are doing, at any depth, as the thread list reads it: a
+ * subagent thread whose run is live, or any thread with a native subagent running, marks every
+ * ancestor working; a live one with a request open for the person marks them waiting, once nothing
+ * else runs. Archived and deleted subagents do not count.
+ */
+const readSubagentWork = Effect.fn("readSubagentWork")(function* (
+  threadIds: ReadonlyArray<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { presentedShellRunId } = makeShellRunSql(sql);
+  // The expressions match the active shell index, so the relationship is read without parsing payloads.
+  const subagents = yield* sql<{ id: string; parentId: string | null }>`
+    SELECT t.thread_id AS id,
+      CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.lineage.parentThreadId') END AS "parentId"
+    FROM orchestration_v2_projection_threads AS t
+    WHERE t.deleted_at IS NULL
+      AND t.archived_at IS NULL
+      AND CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.lineage.relationshipToParent') END = 'subagent'
+    ORDER BY t.updated_at
+  `.pipe(NodeSqliteClient.readOnly);
+  const childrenOf = new Map<string, Array<string>>();
+  for (const { id, parentId } of subagents) {
+    if (parentId !== null) childrenOf.set(parentId, [...(childrenOf.get(parentId) ?? []), id]);
+  }
+  const descendantsOf = (threadId: string) => {
+    const seen = new Set<string>([threadId]);
+    const queue = [threadId];
+    for (const next of queue) {
+      for (const child of childrenOf.get(next) ?? []) {
+        if (seen.has(child)) continue;
+        seen.add(child);
+        queue.push(child);
+      }
+    }
+    seen.delete(threadId);
+    return [...seen];
+  };
+  const descendants = new Map(threadIds.map((id) => [id, descendantsOf(id)] as const));
+  const read = [...new Set([...threadIds, ...[...descendants.values()].flat()])];
+  // Mirrors deriveRunningSubagentCount: an open subagent item or a provider thread's pending
+  // subagent task, unless the run was rolled back.
+  const rows = yield* sql<{
+    id: string;
+    latestRunStatus: string | null;
+    asking: number;
+    nativeSubagent: number;
+  }>`
+    SELECT t.thread_id AS id,
+      presented.status AS "latestRunStatus",
+      EXISTS (
+        SELECT 1 FROM orchestration_v2_projection_runtime_requests AS request
+        WHERE request.thread_id = t.thread_id AND request.status = 'pending'
+      ) AS asking,
+      (presented.status IS NOT 'rolled_back' AND (
+        EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_turn_items AS item
+          LEFT JOIN orchestration_v2_projection_runs AS item_run ON item_run.run_id = item.run_id
+          WHERE item.thread_id = t.thread_id AND item.type = 'subagent'
+            AND item.status NOT IN ('completed', 'interrupted', 'failed', 'cancelled')
+            AND (item.run_id IS NULL OR item_run.status <> 'rolled_back')
+        ) OR EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_provider_threads AS provider,
+            json_each(provider.payload_json, '$.pendingBackgroundTasks') AS task
+          WHERE provider.thread_id = t.thread_id
+            AND (t.active_provider_thread_id IS NULL
+              OR provider.provider_thread_id = t.active_provider_thread_id)
+            AND json_extract(task.value, '$.kind') = 'subagent'
+            AND length(coalesce(json_extract(task.value, '$.taskId'), '')) > 0
+        )
+      )) AS "nativeSubagent"
+    FROM orchestration_v2_projection_threads AS t
+    LEFT JOIN orchestration_v2_projection_runs AS presented
+      ON presented.run_id = ${presentedShellRunId(sql.literal("t.thread_id"))}
+    WHERE ${sql.in("t.thread_id", read)}
+  `.pipe(NodeSqliteClient.readOnly);
+  const byId = new Map(rows.map((row) => [row.id, row] as const));
+  const workOf = (threadId: string, ancestor: boolean): SubagentWork => {
+    const row = byId.get(threadId);
+    if (row === undefined) return "none";
+    if (row.nativeSubagent === 1) return "running";
+    if (!ancestor) return "none";
+    const own = linkedSessionState({
+      latestRunStatus: runStatusOf(row.latestRunStatus),
+      subagentWork: "none",
+    });
+    if (own === "waiting" || (own === "running" && row.asking === 1)) return "waiting";
+    return own === "running" ? "running" : "none";
+  };
+  return new Map(
+    threadIds.map((threadId) => {
+      const works = [
+        workOf(threadId, false),
+        ...(descendants.get(threadId) ?? []).map((id) => workOf(id, true)),
+      ];
+      const work: SubagentWork = works.includes("running")
+        ? "running"
+        : works.includes("waiting")
+          ? "waiting"
+          : "none";
+      return [threadId, work] as const;
+    }),
+  );
+});
 
 /**
  * The threads an issue is linked to, with the run the thread's shell presents and the pull
@@ -89,23 +194,24 @@ export const readLinkedIssueThreads = Effect.fn("readLinkedIssueThreads")(functi
         END
       ORDER BY "updatedAt" DESC, id ASC
     `.pipe(NodeSqliteClient.readOnly);
-  return yield* Effect.forEach(
-    rows.filter((row) => threadIssueKeysEqual(row, key)),
-    (row) =>
-      Effect.gen(function* () {
-        const pullRequests =
-          row.pullRequestsJson === null ? [] : yield* decodePullRequests(row.pullRequestsJson);
-        return {
-          id: row.id,
-          projectId: row.projectId,
-          title: row.title,
-          archivedAt: row.archivedAt,
-          settled: row.settled === 1,
-          updatedAt: row.updatedAt,
-          latestRunStatus: runStatusOf(row.latestRunStatus),
-          pullRequests: visibleThreadPullRequests(pullRequests).map(linkedSessionPullRequestOf),
-        };
-      }),
+  const linkedRows = rows.filter((row) => threadIssueKeysEqual(row, key));
+  const subagentWork = yield* readSubagentWork(linkedRows.map((row) => row.id));
+  return yield* Effect.forEach(linkedRows, (row) =>
+    Effect.gen(function* () {
+      const pullRequests =
+        row.pullRequestsJson === null ? [] : yield* decodePullRequests(row.pullRequestsJson);
+      return {
+        id: row.id,
+        projectId: row.projectId,
+        title: row.title,
+        archivedAt: row.archivedAt,
+        settled: row.settled === 1,
+        updatedAt: row.updatedAt,
+        latestRunStatus: runStatusOf(row.latestRunStatus),
+        subagentWork: subagentWork.get(row.id) ?? "none",
+        pullRequests: visibleThreadPullRequests(pullRequests).map(linkedSessionPullRequestOf),
+      };
+    }),
   );
 });
 

@@ -185,3 +185,158 @@ it.effect(
       ),
     ),
 );
+
+interface SubagentFixture {
+  readonly id: string;
+  readonly runs: ReadonlyArray<string>;
+  /** Makes the thread a child of this one. */
+  readonly parent?: string;
+  readonly relationship?: string;
+  readonly archived?: boolean;
+  /** A native subagent turn item, with its status. */
+  readonly nativeSubagent?: string;
+  /** A provider thread's pending background task of kind subagent. */
+  readonly providerTask?: boolean;
+  /** A pending runtime request on the thread. */
+  readonly pendingRequest?: boolean;
+}
+
+const seedSubagentFixtures = (fixtures: ReadonlyArray<SubagentFixture>) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const at = "2026-11-01T00:00:00.000Z";
+    for (const fixture of fixtures) {
+      const payload = yield* encodePayload(
+        fixture.parent === undefined
+          ? { issues: [linearKey] }
+          : {
+              lineage: {
+                parentThreadId: fixture.parent,
+                relationshipToParent: fixture.relationship ?? "subagent",
+                rootThreadId: "root",
+              },
+            },
+      );
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_threads (
+          thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+          created_at, updated_at, archived_at, deleted_at, payload_json
+        ) VALUES (
+          ${fixture.id}, 'project-1', ${fixture.id}, 'codex', 'full-access', 'default',
+          ${at}, ${at}, ${fixture.archived ? at : null}, NULL, ${payload}
+        )
+      `;
+      for (const [ordinal, status] of fixture.runs.entries()) {
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_runs
+            (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+          VALUES (${`${fixture.id}-${ordinal}`}, ${fixture.id}, ${ordinal}, 'codex', ${status},
+            ${at}, '{}')
+        `;
+      }
+      if (fixture.nativeSubagent !== undefined) {
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_turn_items
+            (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+          VALUES (${`${fixture.id}-subagent`}, ${fixture.id}, ${`${fixture.id}-0`}, 1, 'subagent',
+            ${fixture.nativeSubagent}, ${at}, '{}')
+        `;
+      }
+      if (fixture.providerTask === true) {
+        const task = yield* encodePayload({
+          pendingBackgroundTasks: [{ taskId: "task-1", kind: "subagent" }],
+        });
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_provider_threads
+            (provider_thread_id, thread_id, provider, status, updated_at, payload_json)
+          VALUES (${`${fixture.id}-provider`}, ${fixture.id}, 'codex', 'ready', ${at}, ${task})
+        `;
+      }
+      if (fixture.pendingRequest === true) {
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_runtime_requests
+            (runtime_request_id, thread_id, node_id, kind, status, created_at, payload_json)
+          VALUES (${`${fixture.id}-request`}, ${fixture.id}, 'node-1', 'approval', 'pending',
+            ${at}, '{}')
+        `;
+      }
+    }
+  });
+
+it.effect(
+  "#316/AC-1 #316/AC-3 #316/AC-4 reads a linked session as running, waiting or failed by its subagents, as the thread list does",
+  () =>
+    Effect.gen(function* () {
+      yield* seedSubagentFixtures([
+        { id: "native", runs: ["completed"], nativeSubagent: "running" },
+        { id: "native-done", runs: ["completed"], nativeSubagent: "completed" },
+        { id: "provider-task", runs: ["completed"], providerTask: true },
+        { id: "delegated", runs: ["completed"] },
+        { id: "delegated-child", runs: ["completed"], parent: "delegated" },
+        { id: "delegated-grandchild", runs: ["running"], parent: "delegated-child" },
+        { id: "child-grandchild-native", runs: ["completed"] },
+        { id: "cgn-child", runs: ["completed"], parent: "child-grandchild-native" },
+        {
+          id: "cgn-grandchild",
+          runs: ["completed"],
+          parent: "cgn-child",
+          nativeSubagent: "running",
+        },
+        { id: "ended", runs: ["completed"] },
+        { id: "ended-child", runs: ["completed"], parent: "ended" },
+        { id: "asking", runs: ["completed"] },
+        { id: "asking-child", runs: ["running"], parent: "asking", pendingRequest: true },
+        { id: "asking-and-working", runs: ["completed"] },
+        { id: "aw-asking", runs: ["running"], parent: "asking-and-working", pendingRequest: true },
+        { id: "aw-working", runs: ["running"], parent: "asking-and-working" },
+        { id: "failed", runs: ["failed"], nativeSubagent: "running" },
+        { id: "failed-child", runs: ["running"], parent: "failed" },
+        { id: "archived-child", runs: ["completed"] },
+        { id: "ac-child", runs: ["running"], parent: "archived-child", archived: true },
+        { id: "forked-child", runs: ["completed"] },
+        { id: "fc-child", runs: ["running"], parent: "forked-child", relationship: "fork" },
+      ]);
+
+      const result = yield* listLinkedIssueThreads(linearKey);
+      expect(result.threads.map((thread) => [thread.id, thread.state]).toSorted()).toEqual(
+        [
+          ["native", "running"],
+          ["native-done", "completed"],
+          ["provider-task", "running"],
+          ["delegated", "running"],
+          ["child-grandchild-native", "running"],
+          ["ended", "completed"],
+          ["asking", "waiting"],
+          ["asking-and-working", "running"],
+          ["failed", "failed"],
+          ["archived-child", "completed"],
+          ["forked-child", "completed"],
+        ].toSorted(),
+      );
+
+      const sessions = yield* IssueLinkedSessions.IssueLinkedSessions.use((port) =>
+        port.list(linearKey),
+      );
+      expect(
+        sessions.map(({ threadId, subagentWork }) => [threadId, subagentWork]).toSorted(),
+      ).toEqual(
+        [
+          ["native", "running"],
+          ["native-done", "none"],
+          ["provider-task", "running"],
+          ["delegated", "running"],
+          ["child-grandchild-native", "running"],
+          ["ended", "none"],
+          ["asking", "waiting"],
+          ["asking-and-working", "running"],
+          ["failed", "running"],
+          ["archived-child", "none"],
+          ["forked-child", "none"],
+        ].toSorted(),
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.provideMerge(IssueLinkedSessions.layerSql, SqlitePersistence.layerMemory),
+      ),
+    ),
+);
