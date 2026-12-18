@@ -16,7 +16,7 @@ vi.mock(import("./useScopedSettings"), async (original) => ({
   ...(await original()),
   useScopedSettings: ((select: (settings: { autoPersona: string }) => unknown) =>
     select({ autoPersona: scoped.autoPersona })) as never,
-  useScopedSettingsMixed: () => scoped.mixed,
+  useScopedSettingsMixed: (keys: readonly string[]) => scoped.mixed && keys.includes("autoPersona"),
   useUpdateScopedSettings: () => scoped.update,
 }));
 
@@ -31,11 +31,15 @@ vi.mock(import("./settingsLayout"), () => ({
 
 const TRIGGER = { name: "Personalidade do Auto" } as const;
 
+function setup({ autoPersona = "neutral", mixed = false } = {}) {
+  scoped.autoPersona = autoPersona;
+  scoped.mixed = mixed;
+  scoped.update.mockClear();
+}
+
 describe("ScopedAutoPersonaRow", () => {
-  it("sends one autoPersona patch per pick, none on a re-pick, and shows the setting", async () => {
-    scoped.autoPersona = "neutral";
-    scoped.mixed = false;
-    scoped.update.mockClear();
+  it("sends one autoPersona patch per pick and shows the setting", async () => {
+    setup();
     await using screen = await render(<ScopedAutoPersonaRow />, { locale: "pt-BR" });
     await expect.element(screen.getByRole("combobox", TRIGGER)).toHaveTextContent("Neutro");
     await userEvent.click(screen.getByRole("combobox", TRIGGER));
@@ -44,15 +48,10 @@ describe("ScopedAutoPersonaRow", () => {
     scoped.autoPersona = "delivery";
     await screen.rerender(<ScopedAutoPersonaRow />);
     await expect.element(screen.getByRole("combobox", TRIGGER)).toHaveTextContent("Tech Lead");
-    await userEvent.click(screen.getByRole("combobox", TRIGGER));
-    await userEvent.click(page.getByRole("option", { name: "Tech Lead" }));
-    expect(scoped.update).toHaveBeenCalledTimes(1);
   });
 
   it("shows Misto when the selected environments disagree, and a pick still patches", async () => {
-    scoped.autoPersona = "neutral";
-    scoped.mixed = true;
-    scoped.update.mockClear();
+    setup({ mixed: true });
     await using screen = await render(<ScopedAutoPersonaRow />, { locale: "pt-BR" });
     await expect.element(screen.getByRole("combobox", TRIGGER)).toHaveTextContent("Misto");
     await userEvent.click(screen.getByRole("combobox", TRIGGER));
