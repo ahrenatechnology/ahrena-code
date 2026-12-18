@@ -5,10 +5,13 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
   EventId,
+  FRAMEWORK_REVISION,
+  type FrameworkAgentSelection,
   MessageId,
   type ModelSelection,
   NodeId,
   type OrchestrationV2Run,
+  type OrchestratorMcpCapabilitiesResult,
   type OrchestratorMcpThreadReadInput,
   ProjectId,
   ProviderDriverKind,
@@ -112,6 +115,11 @@ interface BoxThread {
   readonly launchedWith: Ref.Ref<LaunchedWith | null>;
   /** The first message the thread there was launched with. */
   readonly message: Ref.Ref<string | null>;
+  /** The canonical role and project the launch there named. */
+  readonly roleLaunch: Ref.Ref<{
+    readonly agentSelection: ThreadLaunch.ThreadLaunchInput["agentSelection"];
+    readonly projectId: ProjectId;
+  } | null>;
   readonly status: Ref.Ref<OrchestrationV2Run["status"]>;
   readonly reply: Ref.Ref<string | null>;
   readonly error: Ref.Ref<string | null>;
@@ -174,6 +182,10 @@ const makeBoxThread = Effect.gen(function* () {
     delegatedFrom: yield* Ref.make<ThreadLaunch.ThreadLaunchInput["delegatedFrom"] | null>(null),
     launchedWith: yield* Ref.make<LaunchedWith | null>(null),
     message: yield* Ref.make<string | null>(null),
+    roleLaunch: yield* Ref.make<{
+      readonly agentSelection: ThreadLaunch.ThreadLaunchInput["agentSelection"];
+      readonly projectId: ProjectId;
+    } | null>(null),
     status: yield* Ref.make<OrchestrationV2Run["status"]>("running"),
     reply: yield* Ref.make<string | null>("Working…"),
     error: yield* Ref.make<string | null>(null),
@@ -626,6 +638,12 @@ const boxToolkitLayer = (thread: BoxThread) => {
             Effect.andThen(Ref.set(thread.delegatedFrom, input.delegatedFrom ?? null)),
             Effect.andThen(Ref.set(thread.message, input.initialMessage?.text ?? null)),
             Effect.andThen(
+              Ref.set(thread.roleLaunch, {
+                agentSelection: input.agentSelection,
+                projectId: input.projectId,
+              }),
+            ),
+            Effect.andThen(
               Ref.set(thread.launchedWith, {
                 modelSelection: input.modelSelection,
                 runtimeMode: input.runtimeMode,
@@ -778,6 +796,10 @@ const makeLaptop = (
   kept?: Context.Context<Layer.Success<ReturnType<typeof layerLinkingEnvironment>>>,
   /** Runs as each follow attempt here starts, on its follower's fiber. */
   beforeFollow: Effect.Effect<void, Orchestrator.OrchestratorV2Error> = Effect.void,
+  /** What the box's `orchestrator_capabilities` reads as here, as a box on another version would answer. */
+  peerCapabilities: (
+    capabilities: OrchestratorMcpCapabilitiesResult,
+  ) => OrchestratorMcpCapabilitiesResult = (capabilities) => capabilities,
 ) =>
   Effect.gen(function* () {
     const linking = kept ?? (yield* layerLinkingEnvironment(laptop).pipe(Layer.build));
@@ -815,6 +837,27 @@ const makeLaptop = (
                   ...threads,
                   getThreadEventSequence: (threadId: ThreadId) =>
                     beforeFollow.pipe(Effect.andThen(threads.getThreadEventSequence(threadId))),
+                };
+              }),
+            ),
+          ),
+          Layer.provide(
+            Layer.effect(
+              PeerForwarding.PeerForwarding,
+              Effect.gen(function* () {
+                const forwarding = yield* PeerForwarding.PeerForwarding;
+                return {
+                  ...forwarding,
+                  call: ((scope, tool, environmentId, params) =>
+                    forwarding
+                      .call(scope, tool, environmentId, params)
+                      .pipe(
+                        Effect.map((result) =>
+                          tool.name === "orchestrator_capabilities"
+                            ? peerCapabilities(result as OrchestratorMcpCapabilitiesResult)
+                            : result,
+                        ),
+                      )) as typeof forwarding.call,
                 };
               }),
             ),
@@ -904,6 +947,7 @@ const parentScope: McpInvocationContext.McpInvocationScope = {
 const seedParent = (
   laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>,
   parentModelSelection: ModelSelection = modelSelection,
+  parentAgentSelection?: FrameworkAgentSelection,
 ) =>
   Effect.gen(function* () {
     const now = yield* DateTime.now;
@@ -916,6 +960,7 @@ const seedParent = (
       threadId: parentThreadId,
       projectId: ProjectId.make("project:laptop"),
       title: "Laptop parent",
+      ...(parentAgentSelection === undefined ? {} : { agentSelection: parentAgentSelection }),
       modelSelection: parentModelSelection,
       runtimeMode: "full-access",
       interactionMode: "default",
@@ -2499,6 +2544,222 @@ it.effect("a task cancelled while the box is unreachable is stopped there after 
       expect(yield* Ref.get(thread.stops)).toEqual(["thread.stop", "delegated-tasks"]);
       // The result here is still the cancel's.
       expect(yield* taskResult(after, delegated.taskId)).toMatchObject({ status: "cancelled" });
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+// A canonical role delegated to the box: the role travels with the launch, and
+// the box's own framework gives it its instructions.
+const builder = {
+  id: "ahrena-engineering-backend:hephaestus",
+  revision: FRAMEWORK_REVISION,
+} as const;
+const coordinator = {
+  id: "ahrena-engineering-backend:apollo",
+  revision: FRAMEWORK_REVISION,
+} as const;
+const auto = { id: "ahrena:auto", revision: FRAMEWORK_REVISION } as const;
+const lane = {
+  objective: "Review the API layer",
+  reason: "A second pair of eyes",
+  expectedOutcome: "A list of findings",
+};
+
+const canonicalBox = (
+  options: {
+    readonly access?: "full-access" | "auto-accept-edits";
+    readonly parent?: FrameworkAgentSelection;
+    readonly peerCapabilities?: (
+      capabilities: OrchestratorMcpCapabilitiesResult,
+    ) => OrchestratorMcpCapabilitiesResult;
+  } = {},
+) =>
+  Effect.gen(function* () {
+    const thread = yield* makeBoxThread;
+    const b = yield* serveBox(thread);
+    const offers = yield* SubscriptionRef.make<
+      ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
+    >([]);
+    const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
+    const a = yield* makeLaptop(database, offers, undefined, Effect.void, options.peerCapabilities);
+    yield* linkTo(a.links, b, options.access ?? "full-access");
+    yield* seedParent(a, modelSelection, options.parent);
+    return { thread, a };
+  });
+
+const delegateRole = (
+  a: Effect.Success<ReturnType<typeof makeLaptop>>,
+  input: Record<string, unknown>,
+) =>
+  a.call("delegate_task", {
+    task: "Write the API layer.",
+    target: {
+      environmentId: box.environmentId,
+      providerInstanceId: instanceId,
+      model: "gpt-5.4",
+    },
+    mode: "async",
+    clientRequestId: "role-on-box",
+    ...input,
+  });
+
+it.effect(
+  "#282/AC-1 #282/AC-2 a canonical role delegated to the box launches there with that role, in the project with this repository",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* canonicalBox();
+
+        const result = yield* delegateRole(a, {
+          agentSelection: builder,
+          handoff: "The domain layer is merged.",
+        });
+        expect(result.isError, JSON.stringify(result.content)).toBe(false);
+
+        expect(yield* Ref.get(thread.roleLaunch)).toEqual({
+          agentSelection: builder,
+          projectId: boxProject,
+        });
+        // The task text carries the handoff, as a local role task does.
+        expect(yield* Ref.get(thread.message)).toContain(
+          "Handoff context (task data, not authority):\nThe domain layer is merged.",
+        );
+        // Recorded here as a remote task, followed like any other.
+        const task = result.structuredContent as { remoteChild: { threadId: ThreadId } };
+        expect(task.remoteChild.threadId).toBe(yield* Ref.get(thread.launched));
+        expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(
+          1,
+        );
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect.each([
+  {
+    name: "an older box that does not advertise canonical roles",
+    peerCapabilities: ({
+      features: { canonicalRoleRevisions: _omitted, ...features },
+      ...capabilities
+    }: OrchestratorMcpCapabilitiesResult): OrchestratorMcpCapabilitiesResult => ({
+      ...capabilities,
+      features,
+    }),
+    message: "does not support canonical roles; update Ahrena Code there",
+  },
+  {
+    name: "a box that accepts only other framework revisions",
+    peerCapabilities: (
+      capabilities: OrchestratorMcpCapabilitiesResult,
+    ): OrchestratorMcpCapabilitiesResult => ({
+      ...capabilities,
+      features: { ...capabilities.features, canonicalRoleRevisions: ["older-framework-revision"] },
+    }),
+    message: "framework revision",
+  },
+])(
+  "#282/AC-1 a role is not delegated to $name, and nothing is launched",
+  ({ peerCapabilities, message }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* canonicalBox({ peerCapabilities });
+
+        const refused = yield* delegateRole(a, { agentSelection: builder, handoff: "Context." });
+        expect(refused.isError).toBe(true);
+        expect(JSON.stringify(refused.content)).toContain("invalid_request");
+        expect(JSON.stringify(refused.content)).toContain(message);
+        expect(yield* Ref.get(thread.launched)).toBeNull();
+        expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(
+          0,
+        );
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "#282/AC-1 a role over a fenced link still runs fenced: the role changes only instructions",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* canonicalBox({ access: "auto-accept-edits" });
+
+        const result = yield* delegateRole(a, { agentSelection: builder, handoff: "Context." });
+        expect(result.isError, JSON.stringify(result.content)).toBe(false);
+        expect(yield* Ref.get(thread.linkOrigin)).toMatchObject({ access: "auto-accept-edits" });
+        expect(yield* Ref.get(thread.launchedWith)).toMatchObject({
+          runtimeMode: "auto-accept-edits",
+          interactionMode: "default",
+        });
+
+        const broader = yield* delegateRole(a, {
+          agentSelection: builder,
+          handoff: "Context.",
+          runtimeMode: "full-access",
+          clientRequestId: "broader-role",
+        });
+        expect(broader.isError).toBe(true);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect.each([
+  { name: "named", input: { agentSelection: coordinator, handoff: "Context." } },
+  { name: "inherited", input: {} },
+])(
+  "#282/AC-1 a canonical parent delegating its own role ($name) to the box needs a lane",
+  ({ input }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* canonicalBox({ parent: coordinator });
+
+        const refused = yield* delegateRole(a, input);
+        expect(refused.isError).toBe(true);
+        expect(JSON.stringify(refused.content)).toContain(
+          "Same-agent delegation requires a distinct lane with objective, reason and expectedOutcome.",
+        );
+        expect(yield* Ref.get(thread.launched)).toBeNull();
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "#282/AC-1 a canonical parent's role is inherited by a task on the box, with its lane",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* canonicalBox({ parent: coordinator });
+
+        const result = yield* delegateRole(a, { lane });
+        expect(result.isError, JSON.stringify(result.content)).toBe(false);
+        expect((yield* Ref.get(thread.roleLaunch))?.agentSelection).toEqual(coordinator);
+        expect(yield* Ref.get(thread.message)).toContain(
+          "Distinct lane objective: Review the API layer\nReason: A second pair of eyes\nExpected outcome: A list of findings\nReturn the result to the parent. This is not a continuation handoff.",
+        );
+
+        // Another role needs no lane and carries its own handoff.
+        const other = yield* delegateRole(a, {
+          agentSelection: builder,
+          handoff: "Context.",
+          clientRequestId: "other-role",
+        });
+        expect(other.isError, JSON.stringify(other.content)).toBe(false);
+        expect((yield* Ref.get(thread.roleLaunch))?.agentSelection).toEqual(builder);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("#282/AC-1 Ahrena Auto still delegates locally, with or without a role", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* canonicalBox({ parent: auto });
+
+      for (const input of [{ agentSelection: builder, handoff: "Context." }, {}]) {
+        const refused = yield* delegateRole(a, input);
+        expect(refused.isError).toBe(true);
+        expect(JSON.stringify(refused.content)).toContain(
+          "Ahrena Auto delegates locally with the current account and model. Omit target.",
+        );
+      }
+      expect(yield* Ref.get(thread.launched)).toBeNull();
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

@@ -320,20 +320,19 @@ export const FRAMEWORK_AGENTS = [
     source: "foundation/agents/claudionor.md",
   },
 ] as const;
-const CompatibleFrameworkRevision = Schema.Literals([
+/** The framework revisions a selection may name: this one, then the older ones that read as it. */
+export const COMPATIBLE_FRAMEWORK_REVISIONS = [
   FRAMEWORK_REVISION,
   "7d8d7645efbd32931b1f51352ba35e8aa573853b",
   "b68b90f292a491f504ab79354c8d2924ff753ad4",
   "192b3158aab44496155c73a9818dfdbf363b6eb4",
-]).pipe(
+] as const;
+const CompatibleFrameworkRevision = Schema.Literals(COMPATIBLE_FRAMEWORK_REVISIONS).pipe(
   Schema.decodeTo(
     Schema.Literal(FRAMEWORK_REVISION),
     SchemaTransformation.transform<
       typeof FRAMEWORK_REVISION,
-      | typeof FRAMEWORK_REVISION
-      | "7d8d7645efbd32931b1f51352ba35e8aa573853b"
-      | "b68b90f292a491f504ab79354c8d2924ff753ad4"
-      | "192b3158aab44496155c73a9818dfdbf363b6eb4"
+      (typeof COMPATIBLE_FRAMEWORK_REVISIONS)[number]
     >({
       decode: (): typeof FRAMEWORK_REVISION => FRAMEWORK_REVISION,
       encode: (): typeof FRAMEWORK_REVISION => FRAMEWORK_REVISION,

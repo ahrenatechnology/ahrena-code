@@ -831,6 +831,11 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
     incrementalThreadRead: Schema.Boolean,
     scheduledTasks: Schema.Boolean,
     maxBatchThreads: Schema.Number,
+    /**
+     * The framework revisions `ahrena_thread_launch` accepts for a canonical role. Absent on a
+     * server that predates it, which would drop an `agentSelection` and start a role-less thread.
+     */
+    canonicalRoleRevisions: Schema.optional(Schema.Array(Schema.String)),
   }),
 });
 export type OrchestratorMcpCapabilitiesResult = typeof OrchestratorMcpCapabilitiesResult.Type;

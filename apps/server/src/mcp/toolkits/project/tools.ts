@@ -11,6 +11,7 @@ import {
   OrchestrationV2RunStatus,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   RuntimeMode,
+  FrameworkSpecialistSelection,
   ProviderInteractionMode,
   Project,
   ProjectCreatePayload,
@@ -148,6 +149,12 @@ const ThreadLaunchTool = Tool.make("ahrena_thread_launch", {
     title: TrimmedNonEmptyString,
     generateTitle: Schema.optional(Schema.Boolean),
     modelSelection: Schema.optional(ModelSelection),
+    agentSelection: Schema.optional(
+      FrameworkSpecialistSelection.annotate({
+        description:
+          "Canonical Ahrena role the thread runs as. Changes its instructions only, not its modes or tools.",
+      }),
+    ),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
     workspaceStrategy: Schema.optional(

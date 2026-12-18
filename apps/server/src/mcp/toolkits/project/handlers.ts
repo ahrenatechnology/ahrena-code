@@ -11,6 +11,7 @@ import {
   type TaskFolderError,
   type Project as ProjectRecord,
   type ServerProvider,
+  supportsFrameworkAgents,
 } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -477,6 +478,20 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             : runtimeMode;
         if (!replaying) {
           const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+          // The role would otherwise fail at the thread's first turn, after a thread exists.
+          const driver = providers.find(
+            (provider) => provider.instanceId === modelSelection.instanceId,
+          )?.driver;
+          if (
+            input.agentSelection !== undefined &&
+            driver !== undefined &&
+            !supportsFrameworkAgents(driver, true)
+          )
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message:
+                "This provider does not support canonical Ahrena roles. No thread was created.",
+            });
           startedRuntimeMode = yield* resolveRuntimeMode(startedRuntimeMode, input.runtimeMode, {
             modelSelection,
             supportedRuntimeModes: providers.find(
@@ -492,6 +507,9 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           ...(input.generateTitle === undefined ? {} : { generateTitle: input.generateTitle }),
           ...(input.generateTitle === true ? {} : { titleRenamed: true }),
           modelSelection,
+          // The role changes the thread's instructions only: modes, tools and the link's fence
+          // are resolved above and below without it, for every caller.
+          ...(input.agentSelection === undefined ? {} : { agentSelection: input.agentSelection }),
           runtimeMode: startedRuntimeMode,
           interactionMode,
           // A worker gets its caller's tools as they are now; later changes stay with the caller.

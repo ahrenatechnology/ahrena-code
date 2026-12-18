@@ -3,7 +3,9 @@ import * as NodeFSP from "node:fs/promises";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
 import {
+  AHRENA_AUTO_ID,
   EnvironmentId,
+  FRAMEWORK_REVISION,
   ProjectId,
   ProviderInstanceId,
   ProviderDriverKind,
@@ -1075,4 +1077,94 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
       message: expect.stringMatching(/scratch|no project/i),
     });
   }),
+);
+
+it.effect(
+  "#282/AC-2 a launch keeps the canonical role it names, and a fenced link stays fenced",
+  () =>
+    Effect.gen(function* () {
+      const role = {
+        id: "ahrena-engineering-backend:hephaestus" as const,
+        revision: FRAMEWORK_REVISION,
+      };
+      const launchRole = Effect.fn("test.launchRole")(function* (
+        params: {
+          readonly agentSelection?: unknown;
+          readonly runtimeMode?: RuntimeMode;
+          readonly instanceId?: ProviderInstanceId;
+        },
+        providers: readonly ServerProvider[] = [],
+      ) {
+        const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+        const { projectId, modelSelection, dependencies } = clientLaunchHarness({
+          runtimeModeCeiling: "auto-accept-edits",
+          linked: true,
+          launched,
+          providers,
+        });
+        const toolkit = yield* ProjectToolkit.pipe(
+          Effect.provide(
+            McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+              Layer.provide(dependencies),
+            ),
+          ),
+        );
+        const result = yield* toolkit
+          .handle("ahrena_thread_launch", {
+            projectId,
+            title: "Build the API layer",
+            modelSelection:
+              params.instanceId === undefined
+                ? modelSelection
+                : { instanceId: params.instanceId, model: "any" },
+            ...(params.agentSelection === undefined
+              ? {}
+              : { agentSelection: params.agentSelection }),
+            ...(params.runtimeMode === undefined ? {} : { runtimeMode: params.runtimeMode }),
+          } as never)
+          .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+        return { result: result.at(-1)?.result, launched };
+      });
+
+      // The role reaches the thread, and the link's fence and ceiling are untouched by it.
+      const withRole = yield* launchRole({ agentSelection: role });
+      expect(withRole.launched).toHaveLength(1);
+      expect(withRole.launched[0]).toMatchObject({
+        agentSelection: role,
+        runtimeMode: "auto-accept-edits",
+        linkOrigin: { sessionId: "session-1" },
+      });
+      expect(withRole.launched[0]?.toolOverrides).toBeUndefined();
+      const broader = yield* launchRole({ agentSelection: role, runtimeMode: "full-access" });
+      expect(broader.result).toMatchObject({ code: "runtime_mode_escalation_denied" });
+      expect(broader.launched).toHaveLength(0);
+
+      // Ahrena Auto is never launched remotely: only a framework specialist.
+      const autoLaunch = yield* launchRole({
+        agentSelection: { id: AHRENA_AUTO_ID, revision: FRAMEWORK_REVISION },
+      });
+      // The schema refuses it before the handler runs.
+      expect(autoLaunch.result).not.toHaveProperty("threadId");
+      expect(autoLaunch.launched).toHaveLength(0);
+
+      // A provider without canonical roles refuses before any thread exists.
+      const replay = ProviderInstanceId.make("dev-replay");
+      const unsupported = yield* launchRole({ agentSelection: role, instanceId: replay }, [
+        {
+          instanceId: replay,
+          driver: ProviderDriverKind.make("devReplay"),
+          enabled: true,
+          installed: true,
+          status: "ready",
+          version: null,
+          auth: { status: "authenticated" },
+          checkedAt: "2026-01-01T00:00:00Z",
+          models: [{ slug: "any", name: "any", isCustom: false, capabilities: null }],
+          slashCommands: [],
+          skills: [],
+        },
+      ]);
+      expect(unsupported.result).toMatchObject({ code: "invalid_request" });
+      expect(unsupported.launched).toHaveLength(0);
+    }),
 );
