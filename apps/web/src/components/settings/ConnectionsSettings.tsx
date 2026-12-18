@@ -1,3 +1,4 @@
+import { AwsCloudSettings } from "./AwsCloudSettings";
 import { LocalVpnSettings } from "./LocalVpnSettings";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
@@ -1983,6 +1984,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           ))
         : null}
       <LocalVpnSettings />
+      <AwsCloudSettings />
       <LoadBalancingSettings environments={loadBalancingEnvironments} />
       <PullRequestRoutingSettings environments={loadBalancingEnvironments} />
     </SettingsPageContainer>

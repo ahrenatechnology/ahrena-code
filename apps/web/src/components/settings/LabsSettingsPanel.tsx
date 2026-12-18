@@ -44,6 +44,7 @@ export function LabsSettingsPanel() {
       <SettingsSection id="beta" title={gt`Beta`}>
         <WorkspaceTabsRow />
         <LocalVpnRow />
+        <CloudConnectionsRow />
         <AhrenaLabsSettings />
         <ChatGroupsRow />
         <AgentFiltersRow />
@@ -564,6 +565,28 @@ function LocalVpnRow() {
           aria-label={gt`Local VPN integration`}
           onCheckedChange={(checked) => {
             void updateClientSettings({ localVpnIntegrationEnabled: checked });
+          }}
+        />
+      }
+    />
+  );
+}
+
+function CloudConnectionsRow() {
+  const gt = useGT();
+  const enabled = useClientSettings((settings) => settings.cloudConnectionsEnabled);
+  if (!window.desktopBridge?.getAwsState) return null;
+  return (
+    <SettingsRow
+      title={gt`Cloud connections`}
+      devicePreference
+      description={gt`Sign in to AWS from Environments. Turning this off cancels pending sign-in without signing out existing AWS sessions.`}
+      control={
+        <Switch
+          checked={enabled}
+          aria-label={gt`Cloud connections`}
+          onCheckedChange={(checked) => {
+            void updateClientSettings({ cloudConnectionsEnabled: checked });
           }}
         />
       }

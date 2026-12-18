@@ -442,6 +442,7 @@ export const VoiceTranscriptionDestination = Schema.Union([
 export type VoiceTranscriptionDestination = typeof VoiceTranscriptionDestination.Type;
 
 export const ClientSettingsSchema = Schema.Struct({
+  cloudConnectionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   localVpnEnvironmentBindings: DesktopVpnBindings.pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
@@ -2687,6 +2688,7 @@ export const ClientSettingsPatch = Schema.Struct({
   language: Schema.optionalKey(Schema.String),
   localVpnEnvironmentBindings: Schema.optionalKey(DesktopVpnBindings),
   localVpnIntegrationEnabled: Schema.optionalKey(Schema.Boolean),
+  cloudConnectionsEnabled: Schema.optionalKey(Schema.Boolean),
   snapShotEnabled: Schema.optionalKey(Schema.Boolean),
   snapShotIncludeAccessibility: Schema.optionalKey(Schema.Boolean),
   snapShotShortcut: Schema.optionalKey(SnapShotShortcut),

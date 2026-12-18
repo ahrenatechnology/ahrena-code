@@ -1,3 +1,4 @@
+import { getAwsState, refreshAwsState, controlAws, installCloudEvents } from "./methods/cloud.ts";
 import { getVpnState, refreshVpnState, openVpnClient, controlVpn } from "./methods/vpn.ts";
 import * as DesktopConnectionsTray from "../connections/DesktopConnectionsTray.ts";
 import { startFileDrag } from "./methods/fileDrag.ts";
@@ -102,6 +103,10 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* installNotificationBadge();
   yield* (yield* DesktopConnectionsTray.DesktopConnectionsTray).configure;
+  yield* ipc.handle(getAwsState);
+  yield* ipc.handle(refreshAwsState);
+  yield* ipc.handle(controlAws);
+  yield* installCloudEvents();
   yield* ipc.handle(getVpnState);
   yield* ipc.handle(controlVpn);
   yield* ipc.handle(refreshVpnState);
