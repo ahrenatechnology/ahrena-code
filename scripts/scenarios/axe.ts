@@ -14,7 +14,7 @@ declare global {
   }
 }
 
-// WCAG A and AA only: the rules a colour-contrast failure or a missing accessible name falls under.
+// WCAG A and AA only (#295): the rules a colour-contrast failure or a missing accessible name falls under.
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 /**
@@ -26,7 +26,7 @@ export async function auditAccessibility(
   context: string,
   allowances: ReadonlyArray<AxeAllowance> = [],
 ): Promise<ReadonlyArray<string>> {
-  await browser.evaluate(axe.source);
+  await browser.evaluate(`(() => { ${axe.source} })()`);
   return await browser.evaluate(
     async ({ context, allowances, tags }) => {
       const results = await window.axe.run(context, {
