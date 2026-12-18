@@ -142,6 +142,10 @@ export const preparedConnectionsAtom = environmentAtomList(
   environmentSession.preparedConnectionValueAtom,
 );
 
+export function usePreparedConnections(environmentIds: ReadonlyArray<EnvironmentId>) {
+  return useAtomValue(preparedConnectionsAtom(environmentIdsKey(environmentIds)));
+}
+
 export function readPreparedConnection(environmentId: EnvironmentId) {
   return Option.getOrNull(
     appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),

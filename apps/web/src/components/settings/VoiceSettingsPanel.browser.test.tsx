@@ -5,10 +5,12 @@ import {
   type PreparedConnection,
 } from "@t3tools/client-runtime/connection";
 import type * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import {
   EnvironmentId,
   type EnvironmentSpeechModel,
   type EnvironmentSpeechStatus,
+  DEFAULT_SERVER_SETTINGS,
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -20,13 +22,20 @@ import {
   useEnvironmentSpeechInput,
   useVoiceTranscriptionDestination,
 } from "../../speech/useEnvironmentSpeechInput";
-import { useEnvironmentScope } from "../../state/session";
+import { useEnvironment, useEnvironments } from "../../state/environments";
+import {
+  readPreparedConnection,
+  useEnvironmentScope,
+  usePreparedConnection,
+  usePreparedConnections,
+} from "../../state/session";
 import { toastManager } from "../ui/toast";
 import { SettingsScopeProvider } from "./SettingsScopeContext";
 import { VoiceSettingsPanel } from "./VoiceSettingsPanel";
 
 vi.mock(import("../../speech/useEnvironmentSpeechInput"), { spy: true });
 vi.mock(import("../../state/session"), { spy: true });
+vi.mock(import("../../state/environments"), { spy: true });
 
 // The real connection runtime authorizes relay requests with a signed-in cloud session.
 vi.mock("../../connection/runtime", async () => {
@@ -582,4 +591,216 @@ it("records from the first connected microphone in the saved order", async () =>
   await expect
     .element(screen.getByRole("button", { name: "Forget System default" }))
     .not.toBeInTheDocument();
+});
+
+const WHISPER_ID = "handy-computer/whisper-large-v3-turbo-gguf";
+const NEMOTRON_ID = "handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf";
+
+async function withLocalModelEnvironment(
+  run: (input: {
+    screen: Awaited<ReturnType<typeof render>>;
+    catalog: EnvironmentSpeechModel[];
+    requests: string[];
+    failNextDownload: () => void;
+    finishDownload: (id: string) => void;
+  }) => Promise<void>,
+) {
+  const target = new PrimaryConnectionTarget({
+    environmentId: EnvironmentId.make("voice-models"),
+    label: "Build machine",
+    httpBaseUrl: window.location.origin,
+    wsBaseUrl: "ws://localhost",
+  });
+  const prepared: PreparedConnection = {
+    ...target,
+    target,
+    socketUrl: target.wsBaseUrl,
+    httpAuthorization: null,
+  };
+  const environment = {
+    environmentId: target.environmentId,
+    label: target.label,
+    connection: { phase: "connected" },
+    pinned: false,
+    serverConfig: {
+      settings: DEFAULT_SERVER_SETTINGS,
+      environment: { capabilities: { voiceTranscription: true }, platform: { machine: "server" } },
+    },
+  };
+  const base = {
+    description: "",
+    languages: ["pt", "en"],
+    accuracy: 1,
+    speed: 1,
+    recommended: false,
+    supportsStreaming: false,
+    supportsTranslation: false,
+    supportsLanguageDetection: true,
+    active: false,
+  } satisfies Partial<EnvironmentSpeechModel>;
+  const catalog: EnvironmentSpeechModel[] = [
+    {
+      ...base,
+      id: WHISPER_ID,
+      name: "Whisper Large v3 Turbo",
+      size: 886_000_000,
+      state: "downloadable",
+    },
+    {
+      ...base,
+      id: NEMOTRON_ID,
+      name: "Nemotron Streaming 3.5",
+      size: 751_000_000,
+      state: "installed",
+    },
+  ];
+  const requests: string[] = [];
+  let failDownload = false;
+  const activate = (id: string) => {
+    for (const model of catalog) Object.assign(model, { active: model.id === id });
+  };
+  const fetch = globalThis.fetch;
+  using _network = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input, window.location.href);
+    const body =
+      input instanceof Request
+        ? input.clone()
+        : new Request(url, { method: "POST", body: init?.body ?? null });
+    const text = init?.body === undefined && !(input instanceof Request) ? "" : await body.text();
+    const requestedId = String(JSON.parse(text || "{}").modelId);
+    if (!url.pathname.startsWith("/api/voice/")) return fetch(input, init);
+    requests.push(url.pathname);
+    if (url.pathname === "/api/voice/status") {
+      const active = catalog.find((model) => model.active);
+      return Response.json({
+        supported: true,
+        state: active ? "ready" : "missing-model",
+        modelId: (active ?? catalog[1]!).id,
+        model: (active ?? catalog[1]!).name,
+        size: (active ?? catalog[1]!).size,
+        supportsStreaming: false,
+        supportsTranslation: false,
+        acceleration: "cpu",
+        benchmarkTier: "cpu",
+        modelUnloadTimeout: "never",
+        gpuDevices: [],
+      } satisfies EnvironmentSpeechStatus);
+    }
+    if (url.pathname === "/api/voice/models/select") {
+      activate(requestedId);
+    } else if (url.pathname === "/api/voice/models/download") {
+      if (failDownload) {
+        failDownload = false;
+        return Response.json(
+          { message: "secret-host.internal refused the transfer" },
+          { status: 500 },
+        );
+      }
+      const model = catalog.find((entry) => entry.id === requestedId);
+      if (model) Object.assign(model, { state: "downloading", downloaded: model.size / 4 });
+    } else if (url.pathname === "/api/voice/models/cancel") {
+      const model = catalog.find((entry) => entry.id === requestedId);
+      if (model) Object.assign(model, { state: "downloadable", downloaded: undefined });
+      return Response.json({ models: catalog, cancelled: true });
+    }
+    return Response.json({ models: catalog });
+  });
+  using _scope = vi.mocked(useEnvironmentScope).mockReturnValue(true);
+  using _prepared = vi.mocked(usePreparedConnection).mockReturnValue(Option.some(prepared));
+  using _preparedAll = vi.mocked(usePreparedConnections).mockReturnValue([Option.some(prepared)]);
+  using _read = vi.mocked(readPreparedConnection).mockReturnValue(prepared);
+  using _environment = vi
+    .mocked(useEnvironment)
+    .mockReturnValue(environment as unknown as ReturnType<typeof useEnvironment>);
+  using _environments = vi.mocked(useEnvironments).mockReturnValue({
+    isReady: true,
+    networkStatus: "online",
+    environments: [environment],
+    presentationById: new Map(),
+  } as unknown as ReturnType<typeof useEnvironments>);
+  window.localStorage.clear();
+  await using screen = await render(
+    <SettingsScopeProvider search={{}} onChange={() => {}}>
+      <VoiceSettingsPanel />
+    </SettingsScopeProvider>,
+  );
+  await run({
+    screen,
+    catalog,
+    requests,
+    failNextDownload: () => {
+      failDownload = true;
+    },
+    finishDownload: (id) => {
+      const model = catalog.find((entry) => entry.id === id);
+      if (model) Object.assign(model, { state: "installed", downloaded: undefined });
+      activate(id);
+    },
+  });
+}
+
+it("makes a downloaded local model the choice at once, and leaves a Builder who never chooses on Not set", async () => {
+  await withLocalModelEnvironment(async ({ screen, requests }) => {
+    const trigger = screen.getByRole("combobox", { name: "Transcribe with" });
+    await expect
+      .element(screen.getByRole("region", { name: "Transcription models" }))
+      .toBeVisible();
+    await expect.element(trigger).toHaveTextContent("Not set");
+    expect(requests.filter((path) => /models\/(select|download)$/.test(path))).toEqual([]);
+
+    await userEvent.click(trigger);
+    await userEvent.click(screen.getByRole("option", { name: "Nemotron Streaming 3.5" }));
+    await expect.element(trigger).toHaveTextContent("Nemotron Streaming 3.5");
+    expect(requests.filter((path) => path.endsWith("/models/select"))).toHaveLength(1);
+  });
+});
+
+it("downloads a local model that is not on disk, keeps the previous choice when it is cancelled or fails, and switches when it finishes", async () => {
+  await withLocalModelEnvironment(
+    async ({ screen, requests, failNextDownload, finishDownload }) => {
+      const trigger = screen.getByRole("combobox", { name: "Transcribe with" });
+      const pickWhisper = async () => {
+        await userEvent.click(trigger);
+        await userEvent.click(screen.getByRole("option", { name: "Whisper Large v3 Turbo" }));
+      };
+
+      await pickWhisper();
+      await expect
+        .element(
+          screen
+            .getByRole("progressbar", { name: "Whisper Large v3 Turbo download progress" })
+            .first(),
+        )
+        .toBeInTheDocument();
+      await expect.element(trigger).toHaveTextContent("Not set");
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Cancel Whisper Large v3 Turbo download" }),
+      );
+      await expect
+        .element(screen.getByText("Download cancelled. Nothing was changed."))
+        .toBeVisible();
+      await expect.element(trigger).toHaveTextContent("Not set");
+
+      failNextDownload();
+      await pickWhisper();
+      await expect
+        .element(screen.getByText(/^Could not download Whisper Large v3 Turbo: /))
+        .toBeVisible();
+      await expect.element(trigger).toHaveTextContent("Not set");
+      expect(document.body.textContent).not.toContain("secret-host.internal");
+
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await expect
+        .element(
+          screen
+            .getByRole("progressbar", { name: "Whisper Large v3 Turbo download progress" })
+            .first(),
+        )
+        .toBeInTheDocument();
+      finishDownload(WHISPER_ID);
+      await expect.element(trigger).toHaveTextContent("Whisper Large v3 Turbo");
+      expect(requests.filter((path) => path.endsWith("/models/download"))).toHaveLength(3);
+    },
+  );
 });
