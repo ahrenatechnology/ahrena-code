@@ -1,6 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  FRAMEWORK_REVISION,
+  FrameworkSpecialistSelection,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   ProviderInstanceId,
@@ -351,6 +353,7 @@ const linkedProbe = {
     threadId: Schema.optional(ThreadId),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
+    agentSelection: Schema.optional(FrameworkSpecialistSelection),
   }),
 };
 const LinkedProbeToolkit = Toolkit.make(
@@ -382,11 +385,22 @@ const linkedProbeServer = McpHttpServer.toolkitRegistration(
       getThreadShell: (threadId) => Effect.succeed(shells.get(threadId) ?? null),
     }),
   ),
-  // Stands in for the linked environment, answering with where the call went.
+  // Stands in for the linked environment, answering with where the call went. It is an
+  // older server: its capabilities do not advertise canonical roles.
   Layer.provide(
     Layer.mock(PeerForwarding.PeerForwarding)({
       call: (_scope, tool, environmentId) =>
-        Effect.succeed({ ran: `${tool.name} in ${environmentId}` } as never),
+        Effect.succeed(
+          tool.name === "orchestrator_capabilities"
+            ? { features: {} }
+            : { ran: `${tool.name} in ${environmentId}` },
+        ) as never,
+      links: () =>
+        Effect.succeed({
+          environmentId: here,
+          links: [{ environmentId: box, label: "Box" }],
+          notListed: "",
+        } as never),
     }),
   ),
 );
@@ -407,6 +421,16 @@ it.effect.each([
     "interaction_mode_escalation_denied",
   ],
   ["starts_threads", plan, { environmentId: box }, "starts_threads in environment-box"],
+  // A role the linked server would drop is refused before the launch goes.
+  [
+    "starts_threads",
+    supervised,
+    {
+      environmentId: box,
+      agentSelection: { id: "ahrena-engineering-backend:hephaestus", revision: FRAMEWORK_REVISION },
+    },
+    "invalid_request",
+  ],
   ["writes_environment", supervised, { environmentId: box }, "capability_denied"],
   [
     "writes_environment",

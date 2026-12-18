@@ -2,9 +2,7 @@ import {
   AHRENA_AUTO_ID,
   CommandId,
   type EnvironmentId,
-  FRAMEWORK_REVISION,
   NodeId,
-  OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpFailure,
   type OrchestratorMcpDelegateTaskInput,
@@ -57,6 +55,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../serverActivation.ts";
+import { RemoteCapabilitiesTool, requireCanonicalRoles } from "./canonicalRoles.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
@@ -81,14 +80,6 @@ export const FollowRetrySchedule = Context.Reference<Schedule.Schedule<unknown>>
 );
 
 type ThreadScope = McpInvocationContext.McpThreadInvocationScope;
-
-/** `orchestrator_capabilities` there. Its toolkit imports this module, so it is described here. */
-const RemoteCapabilitiesTool = Tool.make("orchestrator_capabilities", {
-  parameters: OrchestratorMcpCapabilitiesInput,
-  success: OrchestratorMcpCapabilitiesResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-});
 
 /**
  * `delegate_task` to a linked environment. The task's child is an ordinary
@@ -271,34 +262,6 @@ const make = Effect.gen(function* () {
     }
     return chosen.providerInstanceId;
   });
-
-  /**
-   * A server that predates canonical roles drops `agentSelection` when it decodes the launch
-   * and starts a thread without the role, so only one that advertises this framework revision
-   * is sent one.
-   */
-  const requireCanonicalRoles = (
-    features: OrchestratorMcpCapabilitiesResult["features"],
-    label: string,
-  ) => {
-    const accepted = features.canonicalRoleRevisions;
-    if (accepted === undefined) {
-      return Effect.fail(
-        new OrchestratorMcpFailure({
-          code: "invalid_request",
-          message: `Environment ${label} does not support canonical roles; update Ahrena Code there, or delegate without a canonical role (from a thread that has none). Nothing was launched.`,
-        }),
-      );
-    }
-    return accepted.includes(FRAMEWORK_REVISION)
-      ? Effect.void
-      : Effect.fail(
-          new OrchestratorMcpFailure({
-            code: "invalid_request",
-            message: `Environment ${label} does not accept framework revision ${FRAMEWORK_REVISION.slice(0, 7)} for canonical roles (it accepts ${accepted.map((revision) => revision.slice(0, 7)).join(", ")}). Update Ahrena Code on whichever side is older, or delegate without a canonical role (from a thread that has none). Nothing was launched.`,
-          }),
-        );
-  };
 
   const delegate: RemoteDelegation["Service"]["delegate"] = Effect.fn("RemoteDelegation.delegate")(
     function* (scope, input) {

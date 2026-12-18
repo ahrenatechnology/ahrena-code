@@ -23,6 +23,7 @@ import {
   DispatchModeLimit,
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
+import { requireRemoteCanonicalRoles } from "../peer/canonicalRoles.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
@@ -492,6 +493,9 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
+        // A server that predates canonical roles would drop the role and start the thread without it.
+        if (Predicate.hasProperty(params, "agentSelection") && params.agentSelection !== undefined)
+          yield* requireRemoteCanonicalRoles(forwarding.value, scope, target);
         const result = yield* forwarding.value.call(scope, tool, target, {
           ...params,
           environmentId,
