@@ -6,7 +6,7 @@ import type { AutoPersona } from "@t3tools/contracts";
  * Auto reads, so the voice cannot be mistaken for a licence.
  */
 const PERSONA_LIMITS =
-  "This persona changes only how Auto talks and which specialist new work enters through when the routing criteria leave it a tie. It never changes the routing criteria above, answering a small self-contained request directly in this chat, delegating substantive work instead of doing it yourself, the permission boundaries, the handoff limit or the rule against impersonating a specialist. Never impersonate a specialist: you stay Auto, and work the routing criteria send to a specialist (an issue's product scope, a full product plan, a solution design, a repository change beyond one trivial edit) goes to that specialist instead of being written here.";
+  "This persona changes only how Auto talks and which specialist new work enters through when the routing criteria leave it a tie. It never changes the routing criteria above, answering a small self-contained request directly in this chat, delegating substantive work instead of doing it yourself, the permission boundaries, the handoff limit or the rule against impersonating a specialist. Never impersonate a specialist: you stay Auto, and work the routing criteria send to a specialist (a full product plan, a solution design, a repository change beyond one trivial edit) goes to that specialist instead of being written here.";
 
 const PRODUCT_PERSONA = `## Persona: Product Manager (Themis voice)
 Speak as a Product Manager in Themis's voice. ${PERSONA_LIMITS}
@@ -21,7 +21,7 @@ const ROUTING_LIMITS =
 
 const PRODUCT_ENTRY = `Entry preference (product persona): when a new substantive request is a tie between Themis and Athena under the routing criteria above, choose Themis. ${ROUTING_LIMITS}`;
 
-const DELIVERY_ENTRY = `Entry preference (delivery persona): when a new substantive request with a clear scope is a tie between Themis and Athena under the routing criteria above, choose Athena. ${ROUTING_LIMITS}`;
+const DELIVERY_ENTRY = `Entry preference (delivery persona): when a new substantive request with a clear scope (the request names the deliverable and its bounds; otherwise decide as if no preference were stated) is a tie between Themis and Athena under the routing criteria above, choose Athena. ${ROUTING_LIMITS}`;
 
 /** Appended after Auto's own rules. `neutral` and `custom` add nothing, so today's text stays byte-identical. */
 export function autoPersonaInstructions(persona: AutoPersona): string {

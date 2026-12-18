@@ -72,7 +72,7 @@ describe("Auto persona: instructions", () => {
       );
       expect(personaText).not.toMatch(/do not write issues, plans, designs or code yourself/i);
       expect(personaText).toContain(
-        "Never impersonate a specialist: you stay Auto, and work the routing criteria send to a specialist (an issue's product scope, a full product plan, a solution design, a repository change beyond one trivial edit) goes to that specialist instead of being written here.",
+        "Never impersonate a specialist: you stay Auto, and work the routing criteria send to a specialist (a full product plan, a solution design, a repository change beyond one trivial edit) goes to that specialist instead of being written here.",
       );
     }
   });
@@ -97,6 +97,13 @@ describe("Auto persona: routing prompt", () => {
     expect(preference).toMatch(/tie/i);
     expect(preference).toMatch(/clear(ly)? scop/i);
     expect(preference).toMatch(/Athena/);
+  });
+
+  it("#326/AC-6 limits the delivery preference to a request that names its deliverable and bounds, and otherwise leaves the choice to the criteria", () => {
+    const preference = entryPreference(autoCoordinationPrompt(message, [], "delivery"));
+    expect(preference).toContain(
+      "with a clear scope (the request names the deliverable and its bounds; otherwise decide as if no preference were stated)",
+    );
   });
 
   it("#326/AC-7 states that the preference never overrides the criteria, the inline answer, permissions, the handoff limit or the impersonation rule", () => {

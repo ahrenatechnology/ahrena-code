@@ -27,6 +27,6 @@ The server setting `autoPersona` chooses how Auto talks and which specialist new
 - `delivery` makes Auto speak as a Tech Lead in Athena's voice: it frames questions and results in plan, risks, pull requests and merge, and new substantive work with a clear scope that could go to Themis or Athena goes to Athena.
 - `custom` is accepted and behaves as `neutral` for now.
 
-A persona never changes what Auto may do. Small requests are still answered in the chat, substantive work is still delegated, permissions and the handoff limit stay as they are, and Auto never impersonates a specialist: in `product` mode it still delegates issue writing to Themis.
+A persona never changes what Auto may do. Small requests are still answered in the chat, substantive work is still delegated, permissions and the handoff limit stay as they are, and Auto never impersonates a specialist: in `product` mode it still delegates a full product plan to Themis.
 
 The persona applies to the whole server, not to a single chat or project. With Claude, Auto's voice changes in a new or reopened thread, because the instructions are fixed when the thread's session starts; routing follows the setting from the next request.
