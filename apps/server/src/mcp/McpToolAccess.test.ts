@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
+import { requireRemoteCanonicalRolesFor } from "../peer/canonicalRoles.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
@@ -375,7 +376,10 @@ const linkedProbeServer = McpHttpServer.toolkitRegistration(
     writes: McpToolAccess.writes(ranHere),
     writes_with_capability: McpToolAccess.writesWithCapability(ranHere),
     writes_threads: McpToolAccess.writesThreads((input) => [input.threadId], ranHere),
-    starts_threads: McpToolAccess.startsThreads((input) => input, ranHere, "stamped"),
+    starts_threads: McpToolAccess.beforeForwarding(
+      McpToolAccess.startsThreads((input) => input, ranHere, "stamped"),
+      requireRemoteCanonicalRolesFor,
+    ),
     writes_environment: McpToolAccess.writesEnvironment(ranHere),
   }),
 ).pipe(
@@ -430,6 +434,17 @@ it.effect.each([
       agentSelection: { id: "ahrena-engineering-backend:hephaestus", revision: FRAMEWORK_REVISION },
     },
     "invalid_request",
+  ],
+  // Only a launch carries its role to be started; a role set on a thread already there goes as before.
+  [
+    "writes_threads",
+    supervised,
+    {
+      environmentId: box,
+      threadId: fullAccessThreadId,
+      agentSelection: { id: "ahrena-engineering-backend:hephaestus", revision: FRAMEWORK_REVISION },
+    },
+    "writes_threads in environment-box",
   ],
   ["writes_environment", supervised, { environmentId: box }, "capability_denied"],
   [

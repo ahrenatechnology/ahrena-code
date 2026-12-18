@@ -27,7 +27,7 @@ export const RemoteCapabilitiesTool = Tool.make("orchestrator_capabilities", {
 export const requireCanonicalRoles = (
   features: OrchestratorMcpCapabilitiesResult["features"],
   label: string,
-) => {
+): Effect.Effect<void, OrchestratorMcpFailure> => {
   const accepted = features.canonicalRoleRevisions;
   if (accepted === undefined) {
     return Effect.fail(
@@ -48,11 +48,11 @@ export const requireCanonicalRoles = (
 };
 
 /** The check for a call that carries a role straight to a linked environment, which reads its capabilities first. */
-export const requireRemoteCanonicalRoles = Effect.fn("canonicalRoles.requireRemote")(function* (
+const requireRemoteCanonicalRoles = Effect.fn("canonicalRoles.requireRemote")(function* (
   forwarding: PeerForwarding.PeerForwarding["Service"],
   scope: McpInvocationContext.McpInvocationScope,
   environmentId: EnvironmentId,
-) {
+): Effect.fn.Return<void, OrchestratorMcpFailure> {
   const capabilities = yield* forwarding.call(scope, RemoteCapabilitiesTool, environmentId, {});
   const label = yield* forwarding.links(scope).pipe(
     Effect.map(
@@ -62,3 +62,14 @@ export const requireRemoteCanonicalRoles = Effect.fn("canonicalRoles.requireRemo
   );
   yield* requireCanonicalRoles(capabilities.features, label ?? environmentId);
 });
+
+/** What a launch bound for a linked environment checks first: a call that names a role needs the other side to know roles. */
+export const requireRemoteCanonicalRolesFor = (
+  params: { readonly agentSelection?: unknown },
+  forwarding: PeerForwarding.PeerForwarding["Service"],
+  scope: McpInvocationContext.McpInvocationScope,
+  environmentId: EnvironmentId,
+): Effect.Effect<void, OrchestratorMcpFailure> =>
+  params.agentSelection === undefined
+    ? Effect.void
+    : requireRemoteCanonicalRoles(forwarding, scope, environmentId);
