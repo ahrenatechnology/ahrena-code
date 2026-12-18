@@ -159,7 +159,9 @@ const make = Effect.gen(function* () {
       },
       catch: (cause) => new ConnectionsTrayError({ cause }),
     }).pipe(
-      Effect.catch((error) => Effect.logWarning("Could not update connections tray.", error)),
+      Effect.catch(() =>
+        Effect.logWarning("Could not update connections tray.", { operation: "build-tray-menu" }),
+      ),
     );
   });
   yield* vpn.changes.pipe(

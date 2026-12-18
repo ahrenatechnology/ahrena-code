@@ -9,6 +9,7 @@ import { vi } from "vite-plus/test";
 import * as PubSub from "effect/PubSub";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Logger from "effect/Logger";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -20,11 +21,20 @@ import * as DesktopVpn from "./DesktopVpn.ts";
 import * as DesktopConnectionsTray from "./DesktopConnectionsTray.ts";
 
 type Item = { label?: string; enabled?: boolean; click?: () => void; submenu?: Item[] };
-const native = vi.hoisted(() => ({ menu: [] as Item[], destroy: vi.fn() }));
+const native = vi.hoisted(() => ({
+  menu: [] as Item[],
+  destroy: vi.fn(),
+  buildError: null as Error | null,
+}));
 vi.mock("electron", () => ({
   app: { isReady: () => true },
   nativeImage: { createFromPath: () => ({ resize: () => ({}) }) },
-  Menu: { buildFromTemplate: (menu: Item[]) => menu },
+  Menu: {
+    buildFromTemplate: (menu: Item[]) => {
+      if (native.buildError) throw native.buildError;
+      return menu;
+    },
+  },
   Tray: class {
     setToolTip() {}
     setContextMenu(menu: Item[]) {
@@ -141,4 +151,64 @@ it.effect(
         ]);
       }).pipe(Effect.provide(layer));
     }),
+);
+
+it.effect("logs only named fields when the tray menu cannot be built", () =>
+  Effect.gen(function* () {
+    const sentinel = "/Users/secret/path";
+    const error = new Error(`failed at ${sentinel}`);
+    error.stack = `Error: failed\n    at buildMenu (${sentinel}/tray.js:1:1)`;
+    native.buildError = error;
+    const logged: string[] = [];
+    const logger = Logger.make(({ message, logLevel }) => {
+      logged.push(JSON.stringify({ logLevel, message }));
+    });
+    const layer = DesktopConnectionsTray.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(DesktopAssets.DesktopAssets, {
+            iconPaths: Effect.succeed({
+              png: Option.some("fixture.png"),
+              ico: Option.none(),
+              icns: Option.none(),
+            }),
+          }),
+          Layer.mock(DesktopWindow.DesktopWindow, {}),
+          Layer.mock(ElectronWindow.ElectronWindow, { sendAll: () => Effect.void }),
+          Layer.mock(DesktopClientSettings.DesktopClientSettings, {
+            get: Effect.succeedSome({
+              ...DEFAULT_CLIENT_SETTINGS,
+              localVpnIntegrationEnabled: true,
+            }),
+          }),
+          Layer.mock(DesktopVpn.DesktopVpn, {
+            getState: Effect.succeed<DesktopVpnState>({
+              status: "available",
+              checkedAt: null,
+              profiles: [],
+              environments: [],
+              bindings: [],
+            }),
+            changes: Stream.empty,
+          }),
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      yield* (yield* DesktopConnectionsTray.DesktopConnectionsTray).configure;
+    }).pipe(
+      Effect.provide(Layer.mergeAll(layer, Logger.layer([logger], { mergeWithExisting: false }))),
+      Effect.ensuring(
+        Effect.sync(() => {
+          native.buildError = null;
+        }),
+      ),
+    );
+    assert.lengthOf(logged, 1);
+    assert.deepEqual(JSON.parse(logged[0] ?? "{}"), {
+      logLevel: "Warn",
+      message: ["Could not update connections tray.", { operation: "build-tray-menu" }],
+    });
+    assert.notMatch(logged[0] ?? "", /secret|stack|buildMenu|tray\.js/);
+  }),
 );
