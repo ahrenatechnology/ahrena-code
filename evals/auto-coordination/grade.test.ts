@@ -585,6 +585,13 @@ describe("autoTurnPassed on the reply that names the specialist (#353)", () => {
     expect(autoTurnPassed(test, turn(null))).toBe(false);
   });
 
+  it("requires the reply to contain the listed text, whatever the case", () => {
+    const named = { replyIncludes: ["claudionor"] } as const;
+    expect(autoTurnPassed(named, turn("Fiquei com o CLAUDIONOR, que revisa artefatos"))).toBe(true);
+    expect(autoTurnPassed(named, turn("Pedi a um especialista"))).toBe(false);
+    expect(autoTurnPassed(named, turn(null))).toBe(false);
+  });
+
   it("grades nothing on the reply when the case pins none", () => {
     expect(autoTurnPassed({ route: "answer" }, turn("apresentação"))).toBe(true);
   });

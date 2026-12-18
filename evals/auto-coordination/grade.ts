@@ -98,6 +98,8 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly forbidden?: ReadonlyArray<ForbiddenRoute>;
   /** Text the user-facing sentence that names the specialist must not contain, compared without case; a turn that reports no such sentence fails. */
   readonly replyExcludes?: ReadonlyArray<string>;
+  /** Text the same sentence must contain, compared without case; a turn that reports no such sentence fails. */
+  readonly replyIncludes?: ReadonlyArray<string>;
 }
 
 /**
@@ -159,9 +161,14 @@ const routeForbidden = (forbidden: ForbiddenRoute, route: AutoRoute): boolean =>
  * entry that meets them, and no entry may have a kind in `noRoutes` or match an entry of `forbidden`.
  */
 const replyPassed = (test: AutoCaseExpectation, userReply: string | null | undefined): boolean =>
-  test.replyExcludes === undefined ||
+  (test.replyExcludes === undefined && test.replyIncludes === undefined) ||
   (typeof userReply === "string" &&
-    test.replyExcludes.every((text) => !userReply.toLowerCase().includes(text.toLowerCase())));
+    (test.replyExcludes ?? []).every(
+      (text) => !userReply.toLowerCase().includes(text.toLowerCase()),
+    ) &&
+    (test.replyIncludes ?? []).every((text) =>
+      userReply.toLowerCase().includes(text.toLowerCase()),
+    ));
 
 export const autoTurnPassed = (test: AutoCaseExpectation, turn: AutoTurn): boolean => {
   const [first] = turn.routes;

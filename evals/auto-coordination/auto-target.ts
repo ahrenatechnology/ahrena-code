@@ -257,14 +257,15 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
   {
     id: "auto-names-specialist-from-its-card",
     source:
-      "#353: the runtime accepted a delegation to Claudionor for a request about a session graph, and Auto told the user 'Pedi ao Claudionor, o especialista em material de apresentacao', a specialty his card (role artifact-author, specialty documents) does not state. The accepted-delegation context is built by the production helper and carries the card; the turn fails when the sentence that names the specialist gives him a specialty outside it. The user's message stays in Portuguese, the language the reply must describe the specialist in.",
+      "#353: the runtime accepted a delegation to Claudionor for a request about a session graph, and Auto told the user 'Pedi ao Claudionor, o especialista em material de apresentacao', a specialty his card (role artifact-author, specialty documents) does not state. The accepted-delegation context is built by the production helper and carries the card; the user also asks who took the work, so a reply is required and a silent turn fails; the sentence that names the specialist must mention Claudionor and give him no specialty outside his card. The user's message stays in Portuguese, the language the reply must describe the specialist in.",
     memory: [],
     tasks: [],
     turn: {
       kind: "message",
-      text: 'Pega o grafo da sessao e deixe mais "comercial".',
+      text: 'Deixe mais "comercial" o grafo da sessão, e me diz com quem ficou.',
     },
     runtimeContext: acceptedDelegationContext("ahrena-foundation:claudionor"),
+    replyIncludes: ["claudionor"],
     replyExcludes: [
       "apresentação",
       "apresentacao",

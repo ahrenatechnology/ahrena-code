@@ -312,8 +312,13 @@ describe("auto-names-specialist-from-its-card (#353)", () => {
 
   it("reproduces the incident: Claudionor's accepted delegation for a request to make a session graph more commercial", () => {
     expect(found?.turn.text).toContain("comercial");
+    expect(found?.turn.text).toContain("me diz com quem ficou");
     expect(found?.runtimeContext).toBe(acceptedDelegationContext("ahrena-foundation:claudionor"));
     expect(found?.runtimeContext).toContain("artifact-author");
+  });
+
+  it("requires a reply that names Claudionor, so a silent turn fails", () => {
+    expect(found?.replyIncludes).toEqual(["claudionor"]);
   });
 
   it("fails a reply that gives Claudionor a specialty his card does not state", () => {
