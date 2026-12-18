@@ -7,11 +7,30 @@ const message = { text: "plan and build the export feature", attachments: [] };
 const root = "/root";
 const personFacing = "person-facing";
 const REQUEST_HEADING = "## This request";
+const SPLIT_ORDER_SENTENCE =
+  "The preference also decides the order when you split such a request into topics: the topic the preferred specialist owns is topics[0], and agentSelection names that specialist.";
+const SNAPSHOT_DIR = "./__snapshots__";
 
 /** The entry preference is the one line that starts with its label. */
 function entryPreference(prompt: string): string {
   return prompt.split("\n").find((line) => line.startsWith("Entry preference")) ?? "";
 }
+
+describe("Auto persona: default text pinned to origin/main", () => {
+  it("#326/AC-1 matches the text origin/main builds for Auto's instructions, for neutral, custom and an unset persona", async () => {
+    const pinned = `${SNAPSHOT_DIR}/auto-instructions.main.txt`;
+    await expect(autoInstructions(root, personFacing)).toMatchFileSnapshot(pinned);
+    await expect(autoInstructions(root, personFacing, "neutral")).toMatchFileSnapshot(pinned);
+    await expect(autoInstructions(root, personFacing, "custom")).toMatchFileSnapshot(pinned);
+  });
+
+  it("#326/AC-1 matches the text origin/main builds for the routing prompt, for neutral, custom and an unset persona", async () => {
+    const pinned = `${SNAPSHOT_DIR}/auto-coordination-prompt.main.txt`;
+    await expect(autoCoordinationPrompt(message, [])).toMatchFileSnapshot(pinned);
+    await expect(autoCoordinationPrompt(message, [], "neutral")).toMatchFileSnapshot(pinned);
+    await expect(autoCoordinationPrompt(message, [], "custom")).toMatchFileSnapshot(pinned);
+  });
+});
 
 describe("Auto persona: instructions", () => {
   it("#326/AC-1 leaves Auto's instructions byte-identical for neutral, custom and an unset persona", () => {
@@ -114,6 +133,19 @@ describe("Auto persona: routing prompt", () => {
       "states the deliverable and at least one explicit bound on it (a size, a format, a limit, a deadline, or a named endpoint or screen)",
     );
     expect(personaText).toMatch(/names only a topic or a goal enters through Themis/);
+  });
+
+  it("#348 tells the product and delivery preference to put the preferred specialist's topic first when a tie is split into topics", () => {
+    for (const persona of ["product", "delivery"] as const) {
+      const preference = entryPreference(autoCoordinationPrompt(message, [], persona));
+      expect(preference).toContain(`${SPLIT_ORDER_SENTENCE} This preference never overrides`);
+    }
+  });
+
+  it("#348 adds no split-order sentence under neutral, custom or an unset persona", () => {
+    for (const persona of [undefined, "neutral", "custom"] as const) {
+      expect(autoCoordinationPrompt(message, [], persona)).not.toContain("topics[0]");
+    }
   });
 
   it("#326/AC-7 states that the preference never overrides the criteria, the inline answer, permissions, the handoff limit or the impersonation rule", () => {

@@ -19,9 +19,12 @@ Frame what you ask, summarise and report in four terms: the plan (the next steps
 const ROUTING_LIMITS =
   "This preference never overrides the routing criteria, the inline-answer rule, permissions, the handoff limit or the rule to never impersonate a specialist, and it applies to no other choice.";
 
-const PRODUCT_ENTRY = `Entry preference (product persona): when a new substantive request is a tie between Themis and Athena under the routing criteria above, choose Themis. ${ROUTING_LIMITS}`;
+const SPLIT_ORDER =
+  "The preference also decides the order when you split such a request into topics: the topic the preferred specialist owns is topics[0], and agentSelection names that specialist.";
 
-const DELIVERY_ENTRY = `Entry preference (delivery persona): when a new substantive request is a tie between Themis and Athena under the routing criteria above, choose Athena only if the request states both the deliverable and at least one explicit bound on it (a size, a format, a limit, a deadline, or a named endpoint or screen); a request that names only a topic or a goal has no clear scope: choose Themis. ${ROUTING_LIMITS}`;
+const PRODUCT_ENTRY = `Entry preference (product persona): when a new substantive request is a tie between Themis and Athena under the routing criteria above, choose Themis. ${SPLIT_ORDER} ${ROUTING_LIMITS}`;
+
+const DELIVERY_ENTRY = `Entry preference (delivery persona): when a new substantive request is a tie between Themis and Athena under the routing criteria above, choose Athena only if the request states both the deliverable and at least one explicit bound on it (a size, a format, a limit, a deadline, or a named endpoint or screen); a request that names only a topic or a goal has no clear scope: choose Themis. ${SPLIT_ORDER} ${ROUTING_LIMITS}`;
 
 /** Appended after Auto's own rules. `neutral` and `custom` add nothing, so today's text stays byte-identical. */
 export function autoPersonaInstructions(persona: AutoPersona): string {
