@@ -286,7 +286,7 @@ const make = Effect.gen(function* () {
       return Effect.fail(
         new OrchestratorMcpFailure({
           code: "invalid_request",
-          message: `Environment ${label} does not support canonical roles; update Ahrena Code there, or omit agentSelection. Nothing was launched.`,
+          message: `Environment ${label} does not support canonical roles; update Ahrena Code there, or delegate without a canonical role (from a thread that has none). Nothing was launched.`,
         }),
       );
     }
@@ -295,7 +295,7 @@ const make = Effect.gen(function* () {
       : Effect.fail(
           new OrchestratorMcpFailure({
             code: "invalid_request",
-            message: `Environment ${label} does not accept framework revision ${FRAMEWORK_REVISION.slice(0, 7)} for canonical roles (it accepts ${accepted.map((revision) => revision.slice(0, 7)).join(", ")}). Update Ahrena Code on whichever side is older, or omit agentSelection. Nothing was launched.`,
+            message: `Environment ${label} does not accept framework revision ${FRAMEWORK_REVISION.slice(0, 7)} for canonical roles (it accepts ${accepted.map((revision) => revision.slice(0, 7)).join(", ")}). Update Ahrena Code on whichever side is older, or delegate without a canonical role (from a thread that has none). Nothing was launched.`,
           }),
         );
   };
@@ -423,7 +423,7 @@ const make = Effect.gen(function* () {
       const task = delegatedTaskText({
         task: taskPrompt(input),
         parentThreadId: parent.thread.id,
-        agentSelection: input.agentSelection,
+        agentSelection,
         handoff: input.handoff,
         lane: input.lane,
         parentInOtherEnvironment: true,

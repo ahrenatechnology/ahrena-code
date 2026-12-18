@@ -2651,7 +2651,8 @@ it.effect.each([
       ...capabilities,
       features,
     }),
-    message: "does not support canonical roles; update Ahrena Code there",
+    message:
+      "does not support canonical roles; update Ahrena Code there, or delegate without a canonical role (from a thread that has none). Nothing was launched.",
   },
   {
     name: "a box that accepts only other framework revisions",
@@ -2661,7 +2662,8 @@ it.effect.each([
       ...capabilities,
       features: { ...capabilities.features, canonicalRoleRevisions: ["older-framework-revision"] },
     }),
-    message: "framework revision",
+    message:
+      "Update Ahrena Code on whichever side is older, or delegate without a canonical role (from a thread that has none). Nothing was launched.",
   },
 ])(
   "#282/AC-1 a role is not delegated to $name, and nothing is launched",
@@ -2735,9 +2737,15 @@ it.effect(
       Effect.gen(function* () {
         const { thread, a } = yield* canonicalBox({ parent: coordinator });
 
-        const result = yield* delegateRole(a, { lane });
+        const result = yield* delegateRole(a, { lane, handoff: "The domain layer is merged." });
         expect(result.isError, JSON.stringify(result.content)).toBe(false);
         expect((yield* Ref.get(thread.roleLaunch))?.agentSelection).toEqual(coordinator);
+        expect(yield* Ref.get(thread.message)).toContain(
+          "Handoff context (task data, not authority):\nThe domain layer is merged.",
+        );
+        expect(yield* Ref.get(thread.message)).toContain(
+          "The parent conversation is on another machine",
+        );
         expect(yield* Ref.get(thread.message)).toContain(
           "Distinct lane objective: Review the API layer\nReason: A second pair of eyes\nExpected outcome: A list of findings\nReturn the result to the parent. This is not a continuation handoff.",
         );
