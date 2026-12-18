@@ -67,7 +67,7 @@ export function useThreadRunControls(ref: ThreadRef): ThreadRunControls {
     interruptibleRunId: threadRuntimeHasInterruptibleRun(runtime)
       ? (runtime?.activeRunId ?? null)
       : null,
-    canSteer: workflow?.canPromoteToSteer === true && !runStopRequested(projection, activeRunId),
+    canSteer: workflow?.canSteerFromComposer === true && !runStopRequested(projection, activeRunId),
     canResume: canResumeThread(
       projection,
       deriveResumableRunId(projection, runtime),

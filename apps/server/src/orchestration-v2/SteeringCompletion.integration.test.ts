@@ -6,6 +6,7 @@ import {
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
   ComposerContextId,
   CommandId,
+  DEFAULT_FRAMEWORK_AGENT,
   EnvironmentId,
   MessageId,
   EventId,
@@ -3069,6 +3070,78 @@ it.effect.each([
           started.map((turn) => turn.message.text),
           ["first", "restart"],
         );
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+// regression: #429 a steer on an Auto thread restarts the run instead of queueing behind it
+it.effect.each(["steer_active", "queue_after_active"] as const)(
+  "#429/AC-1 #429/AC-2 an Auto thread handles a user's $0 send",
+  (mode) =>
+    Effect.gen(function* () {
+      const { started, steered, interrupted, layer, startFirstTurn } =
+        yield* nextTurnSelectionHarness(`auto-${mode}-429`, true);
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threadId = yield* startFirstTurn;
+        const { thread } = yield* orchestrator.getThreadProjection(threadId);
+        yield* (yield* EventSink.EventSinkV2).write({
+          events: [
+            {
+              id: EventId.make("event:auto-selection"),
+              type: "thread.model-selection-updated",
+              threadId,
+              providerInstanceId: instanceId,
+              occurredAt: yield* DateTime.now,
+              payload: { ...thread, agentSelection: DEFAULT_FRAMEWORK_AGENT },
+            },
+          ],
+        });
+        const first = started[0]!;
+        const firstRunId = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!.id;
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("auto-send"),
+          threadId,
+          messageId: MessageId.make("message:auto-send"),
+          text: "a new request",
+          attachments: [],
+          modelSelection: runSelection,
+          dispatchMode:
+            mode === "steer_active"
+              ? { type: "steer_active", targetRunId: firstRunId }
+              : { type: "queue_after_active" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const sent = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (run) => run.userMessageId === MessageId.make("message:auto-send"),
+        )!;
+        if (mode === "queue_after_active") {
+          assert.equal(sent.status, "queued", "#429/AC-2 a queued send waits as before");
+          assert.deepEqual(interrupted, []);
+          assert.deepEqual(
+            started.map((turn) => turn.message.text),
+            ["first"],
+          );
+          return;
+        }
+        yield* worker.drain();
+
+        assert.deepEqual(steered, [], "#429/AC-4 the message is not steered into another request");
+        assert.deepEqual(
+          interrupted,
+          [ProviderTurnId.make(`provider-turn:${first.attemptId}`)],
+          "#429/AC-1 the active run is stopped",
+        );
+        // This harness has no Auto planner, so the run's own coordination ends its start in a
+        // failure; the message got that far only by leaving the queue as its own run.
+        const runs = (yield* orchestrator.getThreadProjection(threadId)).runs;
+        assert.equal(runs.find((run) => run.id === firstRunId)!.status, "interrupted");
+        const own = runs.find((run) => run.userMessageId === MessageId.make("message:auto-send"))!;
+        assert.notEqual(own.id, firstRunId, "#429/AC-4 the message is not the stopped run");
+        assert.notEqual(own.status, "queued", "#429/AC-1 the message is not left in the queue");
       }).pipe(Effect.provide(layer));
     }),
 );

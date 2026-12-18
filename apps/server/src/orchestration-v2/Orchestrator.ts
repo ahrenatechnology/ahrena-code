@@ -8889,6 +8889,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
 
     let steerWhenReadyRunId: RunId | undefined;
+    // Each Auto request needs its own durable decision; steering would borrow another request's receipt.
+    const needsOwnAutoDecision =
+      projection.thread.agentSelection?.id === AHRENA_AUTO_ID &&
+      !command.text.trimStart().startsWith("/") &&
+      delegatedCompletion === undefined &&
+      notification === undefined;
+    // A user's steer there stops the run and starts the message as its own run, first in line.
+    // Restarting the run in place would keep it and its receipt; an agent's message queues below.
+    if (
+      needsOwnAutoDecision &&
+      command.createdBy === "user" &&
+      dispatchMode.type === "steer_active"
+    ) {
+      const targetRunId = dispatchMode.targetRunId;
+      const target = projection.runs.find((run) => run.id === targetRunId);
+      if (target !== undefined && (yield* stopReachedRun(command, command.threadId, target.id))) {
+        dispatchMode = { type: "start_immediately" };
+      } else if (target !== undefined) {
+        queuedRunStop = {
+          runId: target.id,
+          reason: "Stopped to send a new message",
+          skipsHeldQueue: true,
+        };
+        dispatchMode = { type: "queue_after_active" };
+      }
+    }
     if (dispatchMode.type === "steer_active") {
       const targetRunId = dispatchMode.targetRunId;
       const target = projection.runs.find((run) => run.id === targetRunId);
@@ -8923,13 +8949,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
       }
     }
-    // Each Auto request needs its own durable decision; steering would borrow another request's receipt.
-    if (
-      projection.thread.agentSelection?.id === AHRENA_AUTO_ID &&
-      !command.text.trimStart().startsWith("/") &&
-      delegatedCompletion === undefined &&
-      notification === undefined
-    ) {
+    if (needsOwnAutoDecision) {
       if (dispatchMode.type === "steer_active") dispatchMode = { type: "queue_after_active" };
       steerWhenReadyRunId = undefined;
     }

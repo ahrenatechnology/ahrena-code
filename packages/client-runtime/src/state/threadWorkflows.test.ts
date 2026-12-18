@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 
+import { resolveComposerDispatchMode } from "./composerDispatch.ts";
 import {
   canForkProjectedAssistantItem,
   deriveThreadQueueWorkflowState,
@@ -211,6 +212,59 @@ describe("thread workflows", () => {
       } as never);
 
       expect(state.canPromoteToSteer).toBe(expected);
+    },
+  );
+
+  it.each([
+    ["Steer", "steer", "steer", "queue"],
+    ["Queue", "queue", "queue", "steer"],
+  ] as const)(
+    "#429/AC-1 #429/AC-2 an Auto composer follows the %s setting while queued messages stay unpromotable",
+    (_, activeTurnDefault, plain, alternate) => {
+      const state = deriveThreadQueueWorkflowState({
+        thread: {
+          id: "thread",
+          activeProviderThreadId: "provider-thread",
+          agentSelection: { id: "ahrena:auto" },
+        },
+        turnItems: [],
+        runs: [
+          {
+            id: "active",
+            ordinal: 1,
+            status: "running",
+            userMessageId: "first",
+            activeAttemptId: "attempt",
+          },
+        ],
+        messages: [{ id: "first", role: "user", text: "First", attachments: [] }],
+        providerTurns: [{ id: "turn", runAttemptId: "attempt", status: "running" }],
+        providerThreads: [
+          { id: "provider-thread", appThreadId: "thread", providerSessionId: "session" },
+        ],
+        providerSessions: [
+          { id: "session", status: "running", capabilities: capabilities({ steer: true }) },
+        ],
+      } as never);
+
+      expect(state.canPromoteToSteer).toBe(false);
+      expect(state.canSteerFromComposer).toBe(true);
+      expect(
+        resolveComposerDispatchMode({
+          running: true,
+          alternateModifier: false,
+          activeTurnDefault,
+          canSteer: state.canSteerFromComposer,
+        }),
+      ).toBe(plain);
+      expect(
+        resolveComposerDispatchMode({
+          running: true,
+          alternateModifier: true,
+          activeTurnDefault,
+          canSteer: state.canSteerFromComposer,
+        }),
+      ).toBe(alternate);
     },
   );
 
