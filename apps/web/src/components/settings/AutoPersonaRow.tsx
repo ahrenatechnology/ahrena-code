@@ -1,28 +1,17 @@
 import type { AutoPersona } from "@t3tools/contracts";
 import { msg, useGT, useMessages } from "gt-react";
+import type { ReactElement } from "react";
 
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { OFFERED_PERSONAS, type OfferedPersona, offeredPersona } from "./AutoPersonaRow.logic";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
-
-/** Phase 1 offers three personas; `custom` waits for its own text and is not a choice yet. */
-const OFFERED_PERSONAS = [
-  "neutral",
-  "product",
-  "delivery",
-] as const satisfies readonly AutoPersona[];
-type OfferedPersona = (typeof OFFERED_PERSONAS)[number];
 
 const PERSONA_LABELS: Record<OfferedPersona, string> = {
   neutral: msg("Neutral"),
   product: msg("Product Manager"),
   delivery: msg("Tech Lead"),
 };
-
-/** A value outside the offered three acts as `neutral`, as the server does for `custom`. */
-function offeredPersona(value: AutoPersona): OfferedPersona {
-  return OFFERED_PERSONAS.find((persona) => persona === value) ?? "neutral";
-}
 
 /** `value` is `null` when the selected environments disagree. */
 export function AutoPersonaRow({
@@ -31,7 +20,7 @@ export function AutoPersonaRow({
 }: {
   readonly value: AutoPersona | null;
   readonly onValueChange: (persona: OfferedPersona) => void;
-}) {
+}): ReactElement {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const m = useMessages();

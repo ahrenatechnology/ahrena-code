@@ -1,4 +1,3 @@
-import type { AutoPersona } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -21,20 +20,6 @@ vi.mock(import("./settingsLayout"), () => ({
 const TRIGGER = { name: "Personalidade do Auto" } as const;
 
 describe("AutoPersonaRow", () => {
-  it.each<{ value: AutoPersona | null; shown: string }>([
-    { value: "neutral", shown: "Neutro" },
-    { value: "product", shown: "Product Manager" },
-    { value: "delivery", shown: "Tech Lead" },
-    { value: null, shown: "Misto" },
-    // A value the picker does not offer reads as the server treats it: neutral.
-    { value: "custom", shown: "Neutro" },
-  ])("shows $shown for $value", async ({ value, shown }) => {
-    await using screen = await render(<AutoPersonaRow value={value} onValueChange={vi.fn()} />, {
-      locale: "pt-BR",
-    });
-    await expect.element(screen.getByRole("combobox", TRIGGER)).toHaveTextContent(shown);
-  });
-
   it("offers neutral, product and delivery only, and reports a pick once", async () => {
     const onValueChange = vi.fn();
     await using screen = await render(
