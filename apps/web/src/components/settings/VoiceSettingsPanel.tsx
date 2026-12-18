@@ -56,6 +56,7 @@ import {
   UnplugIcon,
   XIcon,
 } from "lucide-react";
+import * as Option from "effect/Option";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part, type Msg } from "gt-react";
 
@@ -86,7 +87,7 @@ import {
 } from "../../modelSelection";
 import { useTextGenerationTargets } from "../../textGenerators";
 import { useEnvironmentProviders, useEnvironments } from "../../state/environments";
-import { useEnvironmentScope } from "../../state/session";
+import { useEnvironmentScope, usePreparedConnections } from "../../state/session";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import {
   useEnvironmentSpeechInput,
@@ -121,8 +122,24 @@ import { ModelBenchmarks, orderSpeechLanguages } from "./SpeechModelComparison";
 import { languageLabel, SpeechLanguageSelect } from "./SpeechLanguageSelect";
 import { filterSpeechModels, type SpeechModelSort } from "./speechModelBrowser";
 import { AdvancedSettings } from "./AdvancedSettings";
-import { ModelDownloadProgress } from "./LocalModelChoices";
-import { formatSize } from "./LocalModelChoices.logic";
+import {
+  AllModelsButton,
+  LocalModelGroup,
+  LocalModelMessage,
+  LocalModelTriggerValue,
+  ModelDownloadProgress,
+  useTranscribeWithDescription,
+  type TranscribeWithHelper,
+} from "./LocalModelChoices";
+import {
+  activeFeaturedModel,
+  formatSize,
+  localModelOptions,
+  localModelValue,
+  parseLocalModelValue,
+  type LocalModelGroupState,
+} from "./LocalModelChoices.logic";
+import { useLocalModelSelection, useOtherEnvironmentCatalogs } from "./useLocalModelSelection";
 import { ModelCatalogToolbar } from "./ModelCatalogToolbar";
 import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
@@ -643,7 +660,15 @@ function CleanupModelRow() {
   );
 }
 
-function useVoiceModels(prepared: PreparedConnection | null) {
+/**
+ * `foreignDownload`: a download this catalog's environment did not report, so its controls wait.
+ * `revision` reads the catalog again when it changes.
+ */
+function useVoiceModels(
+  prepared: PreparedConnection | null,
+  foreignDownload: boolean,
+  revision: number,
+) {
   const gt = useGT();
   const canManage = useEnvironmentScope(prepared?.environmentId ?? null, AuthSettingsWriteScope);
   const [models, setModels] = useState<readonly EnvironmentSpeechModel[]>([]);
@@ -703,8 +728,10 @@ function useVoiceModels(prepared: PreparedConnection | null) {
     return () => {
       epoch.current += 1;
     };
-  }, [prepared, refresh]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a new `revision` reads the catalog again after a download settles
+  }, [prepared, refresh, revision]);
   const downloading =
+    foreignDownload ||
     requestedDownload !== null ||
     models.some((model) => model.state === "downloading" || model.state === "verifying");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls progress while a local request or the environment reports an active download
@@ -750,6 +777,7 @@ function useVoiceModels(prepared: PreparedConnection | null) {
   return {
     models,
     status,
+    environmentId: prepared?.environmentId ?? null,
     loading: prepared !== null && status === null && !loadFailed,
     run,
     controlsDisabled: busy || downloading || !canManage,
@@ -1269,7 +1297,38 @@ export function VoiceSettingsPanel() {
   const { environments } = useEnvironments();
   const [microphones, setMicrophones] = useState<BrowserMicrophone[]>([]);
   const prepared = destination.cloudProvider ? null : destination.prepared;
-  const catalog = useVoiceModels(prepared);
+  const selection = useLocalModelSelection();
+  const environmentIds = environments.map((environment) => environment.environmentId);
+  const preparedConnections = usePreparedConnections(environmentIds);
+  const runnableEnvironments = environments.flatMap((environment, index) => {
+    const connection = Option.getOrNull(preparedConnections[index] ?? Option.none());
+    return connection &&
+      environment.serverConfig?.environment.capabilities.voiceTranscription === true
+      ? [{ environment, connection }]
+      : [];
+  });
+  const catalogPrepared =
+    runnableEnvironments.find(
+      ({ environment }) => environment.environmentId === selection.pending?.environmentId,
+    )?.connection ??
+    prepared ??
+    runnableEnvironments[0]?.connection ??
+    null;
+  const catalog = useVoiceModels(catalogPrepared, selection.pending !== null, selection.revision);
+  const catalogIsChosen = catalogPrepared !== null && catalogPrepared === prepared;
+  const chosenCatalog = useVoiceModels(
+    catalogIsChosen ? null : prepared,
+    false,
+    selection.revision,
+  );
+  const chosen = catalogIsChosen ? catalog : chosenCatalog;
+  const [listOpen, setListOpen] = useState(false);
+  const otherCatalogs = useOtherEnvironmentCatalogs(
+    runnableEnvironments
+      .map(({ environment }) => environment.environmentId)
+      .filter((environmentId) => environmentId !== catalog.environmentId),
+    listOpen,
+  );
 
   const microphoneRefreshId = useRef(0);
   const refreshMicrophones = useStableCallback(async () => {
@@ -1293,7 +1352,7 @@ export function VoiceSettingsPanel() {
     mediaDevices.addEventListener("devicechange", onChange);
     return () => mediaDevices.removeEventListener("devicechange", onChange);
   }, [refreshMicrophones]);
-  const modelStatus = catalog.status;
+  const modelStatus = chosen.status;
   const target = settingsScope?.target;
   const members = settingsScope?.scope.members;
   const project =
@@ -1340,7 +1399,88 @@ export function VoiceSettingsPanel() {
     !destination.cloudProvider &&
     chosenEnvironment?.serverConfig != null &&
     chosenEnvironment.serverConfig.environment.capabilities.voiceTranscription !== true;
-  const model = prepared && modelStatus?.supported ? modelStatus : null;
+  const model = modelStatus?.supported ? modelStatus : null;
+  const activeLocalModel = destination.cloudProvider ? null : activeFeaturedModel(chosen.models);
+  const triggerLabel = destination.device
+    ? appleSpeechLabel
+    : destination.cloudProvider
+      ? CLOUD_SPEECH_LABELS[destination.cloudProvider]
+      : destination.environmentId
+        ? (activeLocalModel?.name ??
+          chosenEnvironment?.label ??
+          gt`Chosen environment (unavailable)`)
+        : destination.offerFirstRunSetup
+          ? null
+          : gt`Off`;
+  const { pending: pendingDownload, settleInstalled } = selection;
+  const catalogEnvironmentId = catalog.environmentId;
+  const catalogModels = catalog.models;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a download the environment finished becomes the Builder's choice once its catalog reports it installed
+  useEffect(() => {
+    if (catalogEnvironmentId === pendingDownload?.environmentId) settleInstalled(catalogModels);
+  }, [catalogEnvironmentId, catalogModels, pendingDownload, settleInstalled]);
+  const unsupportedStatus = modelStatus && !modelStatus.supported ? modelStatus : null;
+  const helper: TranscribeWithHelper =
+    unsupportedStatus && chosenEnvironment
+      ? {
+          kind: "unsupported",
+          environmentLabel: chosenEnvironment.label,
+          reason: unsupportedStatus.reason,
+        }
+      : activeLocalModel && chosenEnvironment && runnableEnvironments.length > 1
+        ? {
+            kind: "runs-on",
+            modelName: activeLocalModel.name,
+            environmentLabel: chosenEnvironment.label,
+          }
+        : { kind: "default" };
+  const helperText = useTranscribeWithDescription(helper);
+  const localGroups = runnableEnvironments.map(({ environment }) => {
+    const environmentId = environment.environmentId;
+    const other = otherCatalogs.get(environmentId);
+    const models =
+      environmentId === catalog.environmentId
+        ? catalog.models
+        : other?.kind === "ready"
+          ? other.models
+          : [];
+    const state: LocalModelGroupState =
+      environmentId === catalog.environmentId
+        ? catalog.status === null
+          ? { kind: "loading" }
+          : catalog.status.supported
+            ? {
+                kind: "ready",
+                downloading:
+                  selection.pending !== null ||
+                  models.some(
+                    (entry) => entry.state === "downloading" || entry.state === "verifying",
+                  ),
+              }
+            : { kind: "unsupported" }
+        : other === undefined || other.kind === "loading"
+          ? { kind: "loading" }
+          : other.kind === "unsupported"
+            ? { kind: "unsupported" }
+            : {
+                kind: "ready",
+                downloading:
+                  selection.pending !== null ||
+                  models.some(
+                    (entry) => entry.state === "downloading" || entry.state === "verifying",
+                  ),
+              };
+    return {
+      environment,
+      state,
+      models,
+      options: localModelOptions(environmentId, models),
+    };
+  });
+  const selectValue = activeLocalModel
+    ? localModelValue(destination.environmentId ?? "", activeLocalModel.id)
+    : destinationValue;
+  const message = selection.message(catalog.models);
 
   return (
     <SettingsPageContainer
@@ -1349,7 +1489,7 @@ export function VoiceSettingsPanel() {
           model || destination.cloudProvider || destination.device
             ? undefined
             : "voice-transcription-destination",
-        "speech-models": prepared ? undefined : "voice-transcription-destination",
+        "speech-models": catalogPrepared ? undefined : "voice-transcription-destination",
         "speech-hardware": prepared && model ? undefined : "voice-transcription-destination",
         "speech-streaming": prepared && model ? undefined : "voice-transcription-destination",
         "transcription-test": !prepared
@@ -1436,16 +1576,29 @@ export function VoiceSettingsPanel() {
           {...setting("voice-transcription-destination")}
           title={gt`Transcribe with`}
           description={
-            destination.environmentId && chosenUnsupported
+            destination.environmentId && chosenUnsupported && !unsupportedStatus
               ? gt`${{ label: chosenEnvironment.label }} can’t transcribe audio locally. Choose another destination.`
-              : gt`Where your speech is turned into text.`
+              : helperText
           }
           control={
             <div className="flex w-full min-w-0 items-center gap-1.5 @min-[32rem]/settings-row:w-auto">
               <Select
-                value={destinationValue}
+                value={selectValue}
+                open={listOpen}
+                onOpenChange={setListOpen}
                 onValueChange={(value) => {
                   if (!value) return;
+                  if (parseLocalModelValue(value)) {
+                    selection.pick(
+                      value,
+                      new Map(
+                        localGroups.map((group) => [group.environment.environmentId, group.models]),
+                      ),
+                      triggerLabel,
+                    );
+                    return;
+                  }
+                  selection.supersede();
                   const cloud = cloudChoices.find((choice) => choice.value === value);
                   if (cloud) {
                     setPendingCloud({
@@ -1471,34 +1624,30 @@ export function VoiceSettingsPanel() {
                   className="min-w-0 @min-[32rem]/settings-row:w-auto @min-[32rem]/settings-row:max-w-72"
                 >
                   <SelectValue>
-                    <span className="flex min-w-0 items-center gap-2">
-                      {destination.device ? (
-                        <LaptopIcon aria-hidden className="size-4" />
-                      ) : destination.cloudProvider ? (
-                        <CloudSpeechLogo provider={destination.cloudProvider} />
-                      ) : destination.environmentId ? (
-                        <MonitorIcon aria-hidden className="size-4" />
-                      ) : (
-                        <MicOffIcon aria-hidden className="size-4" />
-                      )}
-                      <span className="truncate">
-                        {destination.device
-                          ? appleSpeechLabel
-                          : destination.cloudProvider
-                            ? CLOUD_SPEECH_LABELS[destination.cloudProvider]
-                            : destination.environmentId
-                              ? (chosenEnvironment?.label ?? gt`Chosen environment (unavailable)`)
-                              : destination.offerFirstRunSetup
-                                ? gt`Not set`
-                                : gt`Off`}
-                        {destination.cloudProvider && (
-                          <span className="text-muted-foreground">
-                            {" via "}
-                            {chosenEnvironment?.label ?? gt`unavailable environment`}
-                          </span>
+                    {activeLocalModel ? (
+                      <LocalModelTriggerValue name={activeLocalModel.name} />
+                    ) : (
+                      <span className="flex min-w-0 items-center gap-2">
+                        {destination.device ? (
+                          <LaptopIcon aria-hidden className="size-4" />
+                        ) : destination.cloudProvider ? (
+                          <CloudSpeechLogo provider={destination.cloudProvider} />
+                        ) : destination.environmentId ? (
+                          <MonitorIcon aria-hidden className="size-4" />
+                        ) : (
+                          <MicOffIcon aria-hidden className="size-4" />
                         )}
+                        <span className="truncate">
+                          {triggerLabel ?? gt`Not set`}
+                          {destination.cloudProvider && (
+                            <span className="text-muted-foreground">
+                              {" via "}
+                              {chosenEnvironment?.label ?? gt`unavailable environment`}
+                            </span>
+                          )}
+                        </span>
                       </span>
-                    </span>
+                    )}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -1521,6 +1670,14 @@ export function VoiceSettingsPanel() {
                       </SelectItem>
                     </SelectGroup>
                   )}
+                  {localGroups.map(({ environment, state, options }) => (
+                    <LocalModelGroup
+                      key={environment.environmentId}
+                      environmentLabel={localGroups.length > 1 ? environment.label : null}
+                      state={state}
+                      models={options}
+                    />
+                  ))}
                   {environmentChoices.length > 0 && (
                     <SelectGroup>
                       <SelectGroupLabel>
@@ -1591,7 +1748,14 @@ export function VoiceSettingsPanel() {
               )}
             </div>
           }
-        />
+        >
+          {message ? <LocalModelMessage {...message} /> : null}
+          {catalogPrepared ? (
+            <div className="pb-2">
+              <AllModelsButton />
+            </div>
+          ) : null}
+        </SettingsRow>
         {pendingCloud && cloudEnvironment && (
           <CloudVoiceConfiguration
             key={JSON.stringify(pendingCloud)}
@@ -1618,7 +1782,7 @@ export function VoiceSettingsPanel() {
             }
           />
         )}
-        {!destination.cloudProvider && !destination.device && catalog.loading ? (
+        {catalogIsChosen && !destination.cloudProvider && !destination.device && catalog.loading ? (
           <SettingsRow
             title={gt`Language`}
             description={gt`Checking which languages the model supports…`}
@@ -1713,19 +1877,21 @@ export function VoiceSettingsPanel() {
             />
           }
         />
-        {prepared ? (
+        {catalogPrepared ? (
           <SpeechModelBrowser
-            key={prepared.environmentId}
-            prepared={prepared}
+            key={catalogPrepared.environmentId}
+            prepared={catalogPrepared}
             catalog={catalog}
             testEnvironmentId={
-              project?.environmentId ?? target?.environmentId ?? prepared.environmentId
+              project?.environmentId ?? target?.environmentId ?? catalogPrepared.environmentId
             }
             projectId={project?.id ?? null}
             projectName={project?.title ?? null}
           />
         ) : null}
-        {prepared && <AdvancedSpeechSettings prepared={prepared} catalog={catalog} />}
+        {prepared && catalogIsChosen && (
+          <AdvancedSpeechSettings prepared={prepared} catalog={catalog} />
+        )}
       </SettingsSection>
 
       <SettingsSection id="voice-dictionary" title={gt`Dictionary`}>

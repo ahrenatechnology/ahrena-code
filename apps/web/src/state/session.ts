@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import {
   createEnvironmentSessionAtoms,
   sessionDeniesScope,
@@ -141,6 +142,12 @@ export const preparedConnectionsAtom = environmentAtomList(
   "web-prepared-connections",
   environmentSession.preparedConnectionValueAtom,
 );
+
+export function usePreparedConnections(
+  environmentIds: ReadonlyArray<EnvironmentId>,
+): ReadonlyArray<Option.Option<PreparedConnection>> {
+  return useAtomValue(preparedConnectionsAtom(environmentIdsKey(environmentIds)));
+}
 
 export function readPreparedConnection(environmentId: EnvironmentId) {
   return Option.getOrNull(

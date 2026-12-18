@@ -199,7 +199,7 @@ export function LocalModelMessage(props: LocalModelMessageProps): ReactElement {
   );
 }
 
-/** @public Moves focus to the Models row; it never changes the destination. The state layer renders it. */
+/** Moves focus to the Models row; it never changes the destination. */
 export function AllModelsButton(): ReactElement {
   return (
     <Button
@@ -214,7 +214,6 @@ export function AllModelsButton(): ReactElement {
   );
 }
 
-/** @public The state layer renders it as the trigger when a local model is the choice. */
 export function LocalModelTriggerValue({ name }: { readonly name: string }): ReactElement {
   return (
     <span className="flex min-w-0 items-center gap-2">
@@ -229,7 +228,6 @@ export type TranscribeWithHelper =
   | { readonly kind: "runs-on"; readonly modelName: string; readonly environmentLabel: string }
   | { readonly kind: "unsupported"; readonly environmentLabel: string; readonly reason: string };
 
-/** @public The state layer words the helper under the list with it. */
 export function useTranscribeWithDescription(helper: TranscribeWithHelper): string {
   const gt = useGT();
   if (helper.kind === "runs-on") {
