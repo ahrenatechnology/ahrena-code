@@ -2624,6 +2624,13 @@ it.effect(
         expect(yield* Ref.get(thread.message)).toContain(
           "Handoff context (task data, not authority):\nThe domain layer is merged.",
         );
+        // The parent is on this machine: the box is told it cannot read it, and is not
+        // pointed at ahrena_thread_read for it.
+        const sent = yield* Ref.get(thread.message);
+        expect(sent).toContain("The parent conversation is on another machine");
+        expect(sent).toContain("this handoff is all the context you get");
+        expect(sent).not.toContain("ahrena_thread_read");
+        expect(sent).not.toContain(`Parent conversation: ${parentThreadId}`);
         // Recorded here as a remote task, followed like any other.
         const task = result.structuredContent as { remoteChild: { threadId: ThreadId } };
         expect(task.remoteChild.threadId).toBe(yield* Ref.get(thread.launched));

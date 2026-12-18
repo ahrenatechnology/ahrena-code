@@ -337,6 +337,7 @@ const make = Effect.gen(function* () {
       }
       // The child runs the role the caller names, else its parent's, as a task here does.
       // A parent's own role needs a lane, which the thread there has no field for.
+      // The ancestry and running-sibling lane checks do not span environments.
       if (isSameRoleDelegation(parent.thread.agentSelection, input.agentSelection) && !input.lane) {
         return yield* new OrchestratorMcpFailure({
           code: "invalid_request",
@@ -425,6 +426,7 @@ const make = Effect.gen(function* () {
         agentSelection: input.agentSelection,
         handoff: input.handoff,
         lane: input.lane,
+        parentInOtherEnvironment: true,
       });
       const title = input.title ?? parent.thread.title;
       const launched = yield* forwarding.call(
