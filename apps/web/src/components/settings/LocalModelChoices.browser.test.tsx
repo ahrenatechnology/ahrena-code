@@ -14,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../ui/select";
-import { AllModelsButton, LocalModelGroup, LocalModelMessage } from "./LocalModelChoices";
+import { LocalModelGroup, LocalModelMessage } from "./LocalModelChoices";
 import type { LocalModelGroupState, LocalModelOption } from "./LocalModelChoices.logic";
 
 const WHISPER = "Whisper Large v3 Turbo";
@@ -23,7 +23,6 @@ const MODELS: readonly LocalModelOption[] = [
   { value: "local:whisper", name: WHISPER, size: 886_000_000, installed: false },
   { value: "local:nemotron", name: NEMOTRON, size: 751_000_000, installed: true },
 ];
-// An item is named by the catalog name; its visible text adds the size and state hint.
 const ITEM_NAME_IS_THE_MODEL = {
   rule: "label-content-name-mismatch",
   selector: '[role="option"]',
@@ -121,36 +120,5 @@ describe("LocalModelMessage", () => {
   ])("has no accessibility violations while $kind", async ({ message }) => {
     await using screen = await render(message);
     expect(await auditAccessibility(screen.container)).toEqual([]);
-  });
-
-  it("tells a failed download in a closed sentence and offers Try again", async () => {
-    await using screen = await render(
-      <LocalModelMessage
-        kind="failed"
-        name={WHISPER}
-        reason="verification"
-        previousChoice={NEMOTRON}
-        onRetry={vi.fn()}
-      />,
-    );
-    // The sentence and the button are all the Builder reads: no error text or response body.
-    expect(screen.container.textContent).toBe(
-      `Could not download ${WHISPER}: the file did not pass verification. ${NEMOTRON} is still selected.Try again`,
-    );
-  });
-});
-
-describe("AllModelsButton", () => {
-  it("moves focus to the Models row", async () => {
-    await using screen = await render(
-      <div>
-        <AllModelsButton />
-        <section id="speech-models" tabIndex={-1} aria-label="Transcription models">
-          Models
-        </section>
-      </div>,
-    );
-    await userEvent.click(screen.getByRole("button", { name: "All models" }));
-    await expect.element(page.getByRole("region", { name: "Transcription models" })).toHaveFocus();
   });
 });

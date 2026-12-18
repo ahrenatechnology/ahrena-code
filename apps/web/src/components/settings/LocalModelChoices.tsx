@@ -200,7 +200,7 @@ export function LocalModelMessage(props: LocalModelMessageProps): ReactElement {
   );
 }
 
-/** Moves focus to the Models row; it never changes the destination. */
+/** @public Moves focus to the Models row; it never changes the destination. The state layer renders it. */
 export function AllModelsButton(): ReactElement {
   return (
     <Button
