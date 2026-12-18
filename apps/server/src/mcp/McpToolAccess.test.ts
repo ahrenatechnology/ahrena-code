@@ -1,6 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  FRAMEWORK_REVISION,
+  FrameworkSpecialistSelection,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   ProviderInstanceId,
@@ -351,6 +353,7 @@ const linkedProbe = {
     threadId: Schema.optional(ThreadId),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
+    agentSelection: Schema.optional(FrameworkSpecialistSelection),
   }),
 };
 const LinkedProbeToolkit = Toolkit.make(
@@ -407,6 +410,17 @@ it.effect.each([
     "interaction_mode_escalation_denied",
   ],
   ["starts_threads", plan, { environmentId: box }, "starts_threads in environment-box"],
+  // Only a launch carries its role to be started; a role set on a thread already there goes as before.
+  [
+    "writes_threads",
+    supervised,
+    {
+      environmentId: box,
+      threadId: fullAccessThreadId,
+      agentSelection: { id: "ahrena-engineering-backend:hephaestus", revision: FRAMEWORK_REVISION },
+    },
+    "writes_threads in environment-box",
+  ],
   ["writes_environment", supervised, { environmentId: box }, "capability_denied"],
   [
     "writes_environment",

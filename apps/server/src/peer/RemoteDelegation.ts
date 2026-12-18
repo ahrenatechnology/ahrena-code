@@ -1,8 +1,8 @@
 import {
+  AHRENA_AUTO_ID,
   CommandId,
   type EnvironmentId,
   NodeId,
-  OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpFailure,
   type OrchestratorMcpDelegateTaskInput,
@@ -43,6 +43,11 @@ import {
   withoutAgentModePicks,
 } from "../mcp/delegatedTaskModes.ts";
 import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
+import {
+  delegatedTaskText,
+  isSameRoleDelegation,
+  SAME_ROLE_NEEDS_LANE,
+} from "../orchestration-v2/delegatedTaskText.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -50,6 +55,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../serverActivation.ts";
+import { RemoteCapabilitiesTool, requireCanonicalRoles } from "./canonicalRoles.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
@@ -74,14 +80,6 @@ export const FollowRetrySchedule = Context.Reference<Schedule.Schedule<unknown>>
 );
 
 type ThreadScope = McpInvocationContext.McpThreadInvocationScope;
-
-/** `orchestrator_capabilities` there. Its toolkit imports this module, so it is described here. */
-const RemoteCapabilitiesTool = Tool.make("orchestrator_capabilities", {
-  parameters: OrchestratorMcpCapabilitiesInput,
-  success: OrchestratorMcpCapabilitiesResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-});
 
 /**
  * `delegate_task` to a linked environment. The task's child is an ordinary
@@ -230,15 +228,13 @@ const make = Effect.gen(function* () {
 
   /** The instance there of the driver the caller named, preferring the one this thread runs on, as a task here does. */
   const resolveRemoteInstance = Effect.fn("RemoteDelegation.resolveRemoteInstance")(function* (
-    scope: ThreadScope,
-    environmentId: EnvironmentId,
+    providers: OrchestratorMcpCapabilitiesResult["providers"],
     requested: {
       readonly driverKind: ProviderDriverKind;
       readonly providerInstanceId: ProviderInstanceId | undefined;
       readonly inheritedInstanceId: ProviderInstanceId;
     },
   ) {
-    const { providers } = yield* forwarding.call(scope, RemoteCapabilitiesTool, environmentId, {});
     if (requested.providerInstanceId !== undefined) {
       const named = providers.find(
         (provider) => provider.providerInstanceId === requested.providerInstanceId,
@@ -302,13 +298,38 @@ const make = Effect.gen(function* () {
             'A task in a linked environment runs in that project\'s checkout; isolation "worktree" is not supported there. Omit isolation, or use ahrena_thread_launch with environmentId and a worktree workspaceStrategy.',
         });
       }
+      // The child runs the role the caller names, else its parent's, as a task here does.
+      // A parent's own role needs a lane, which the thread there has no field for.
+      // The ancestry and running-sibling lane checks do not span environments.
+      if (isSameRoleDelegation(parent.thread.agentSelection, input.agentSelection) && !input.lane) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: SAME_ROLE_NEEDS_LANE,
+        });
+      }
+      const inheritedRole =
+        parent.thread.agentSelection?.id === AHRENA_AUTO_ID
+          ? undefined
+          : (parent.thread.agentSelection ?? undefined);
+      const agentSelection = input.agentSelection ?? inheritedRole;
+      const link = yield* links.get(target.environmentId).pipe(
+        Effect.map(Option.getOrUndefined),
+        Effect.orElseSucceed(() => undefined),
+      );
+      const capabilities =
+        agentSelection === undefined && target.driverKind === undefined
+          ? undefined
+          : yield* forwarding.call(scope, RemoteCapabilitiesTool, target.environmentId, {});
+      if (agentSelection !== undefined && capabilities !== undefined) {
+        yield* requireCanonicalRoles(capabilities.features, link?.label ?? target.environmentId);
+      }
       // The provider and model inherit as they do for a task here. Another
       // provider there has no model to inherit, so the caller names one.
       const inherited = parent.thread.modelSelection;
       const instanceId =
-        target.driverKind === undefined
+        target.driverKind === undefined || capabilities === undefined
           ? (target.providerInstanceId ?? inherited.instanceId)
-          : yield* resolveRemoteInstance(scope, target.environmentId, {
+          : yield* resolveRemoteInstance(capabilities.providers, {
               driverKind: target.driverKind,
               providerInstanceId: target.providerInstanceId,
               inheritedInstanceId: inherited.instanceId,
@@ -330,11 +351,7 @@ const make = Effect.gen(function* () {
       const options =
         target.options ??
         (inheritedOptions === undefined ||
-        (parent.thread.runtimeMode === "full-access" &&
-          (yield* links.get(target.environmentId).pipe(
-            Effect.map((link) => Option.getOrUndefined(link)?.access === "full-access"),
-            Effect.orElseSucceed(() => false),
-          )))
+        (parent.thread.runtimeMode === "full-access" && link?.access === "full-access")
           ? inheritedOptions
           : withoutAgentModePicks(
               inheritedOptions,
@@ -365,7 +382,14 @@ const make = Effect.gen(function* () {
       // Both are scoped to the provider session, as every key a caller passes is:
       // the forwarder scopes the launch's, and the record's names it.
       const key = input.clientRequestId ?? (yield* random.uuidV4());
-      const task = taskPrompt(input);
+      const task = delegatedTaskText({
+        task: taskPrompt(input),
+        parentThreadId: parent.thread.id,
+        agentSelection,
+        handoff: input.handoff,
+        lane: input.lane,
+        parentInOtherEnvironment: true,
+      });
       const title = input.title ?? parent.thread.title;
       const launched = yield* forwarding.call(
         scope,
@@ -375,6 +399,7 @@ const make = Effect.gen(function* () {
           projectId,
           title,
           modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
+          ...(agentSelection === undefined ? {} : { agentSelection }),
           ...(runtimeMode === undefined ? {} : { runtimeMode }),
           ...(interactionMode === undefined ? {} : { interactionMode }),
           message: task,
@@ -386,10 +411,6 @@ const make = Effect.gen(function* () {
             title: parent.thread.title,
           },
         },
-      );
-      const link = yield* links.get(target.environmentId).pipe(
-        Effect.map(Option.getOrUndefined),
-        Effect.orElseSucceed(() => undefined),
       );
       const commandId = CommandId.make(
         `command:mcp:${encodeURIComponent(scope.requestNamespace)}:remote-delegate:${encodeURIComponent(key)}`,

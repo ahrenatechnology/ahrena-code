@@ -1,6 +1,7 @@
 import {
   CommandId,
   AHRENA_AUTO_ID,
+  COMPATIBLE_FRAMEWORK_REVISIONS,
   ProviderDriverKind,
   type RunId,
   idleCompactionOf,
@@ -3133,16 +3134,11 @@ const make = Effect.gen(function* () {
           incrementalThreadRead: true,
           scheduledTasks: true,
           maxBatchThreads: 20,
+          canonicalRoleRevisions: COMPATIBLE_FRAMEWORK_REVISIONS,
         },
       };
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
-      if (input.agentSelection && input.target?.environmentId) {
-        return yield* failure(
-          "invalid_request",
-          "Canonical role delegation currently requires the local environment.",
-        );
-      }
       const title = firstLineTitle(input.title);
       const environmentId =
         input.target === undefined
@@ -3150,12 +3146,6 @@ const make = Effect.gen(function* () {
           : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
       if (input.target !== undefined && environmentId !== undefined) {
         const { parent } = yield* loadThreadCaller(callerScope, "delegate_task");
-        if (parent.thread.agentSelection && parent.thread.agentSelection.id !== AHRENA_AUTO_ID) {
-          return yield* failure(
-            "invalid_request",
-            "Canonical role delegation currently requires the local environment. Omit target.environmentId.",
-          );
-        }
         if (parent.thread.agentSelection?.id === AHRENA_AUTO_ID) {
           return yield* failure(
             "invalid_request",
