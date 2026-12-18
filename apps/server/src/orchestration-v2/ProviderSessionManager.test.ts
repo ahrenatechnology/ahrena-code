@@ -6067,7 +6067,17 @@ it.effect.each([
         return;
       }
       assert.isTrue(Exit.isSuccess(resumeExit));
-      if ("guarded" in scenario) assert.isFunction((yield* Ref.get(resumed))[0]?.autoAnswerGuard);
+      if ("guarded" in scenario) {
+        const guard = (yield* Ref.get(resumed))[0]?.autoAnswerGuard;
+        assert.isFunction(guard);
+        // The thread is not a child task of itself, so the guard reads the store and refuses.
+        assert.include(
+          (yield* Effect.promise(() =>
+            guard!("mcp__ahrena-code__ahrena_thread_send", { threadId: String(threadId) }),
+          )) ?? "",
+          "delegate_task",
+        );
+      }
       if ("readFailure" in scenario) yield* Ref.set(autoEvidenceReadFailure, true);
       const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
       assert.isDefined(queue);

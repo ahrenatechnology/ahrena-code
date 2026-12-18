@@ -640,7 +640,7 @@ export interface ProviderAdapterV2TurnInput {
    * Internal. Set for an Auto turn the runtime recorded as `answer`: returns why a tool call must be
    * refused before it runs, or null. Adapters with a pre-execution hook that names the tool call it.
    */
-  readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => string | null;
+  readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => Promise<string | null>;
   readonly agentFeedback?: AgentFeedbackMode;
   readonly appThread: OrchestrationV2AppThread;
   /** Canonical application-owned role, resolved by the shared session manager. */

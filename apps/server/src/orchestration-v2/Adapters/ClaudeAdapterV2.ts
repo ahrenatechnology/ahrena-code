@@ -2787,23 +2787,21 @@ const denyCdBeforeGit: HookCallback = (hookInput) => {
 // PreToolUse in the session, including a subagent started in an earlier turn: it fails closed, and
 // exempting a call by `agent_id` would open a write path during an answer turn.
 const denyToolCallUnderAnswer =
-  (guard: (toolName: string, toolInput: unknown) => string | null): HookCallback =>
-  (hookInput) => {
+  (guard: (toolName: string, toolInput: unknown) => Promise<string | null>): HookCallback =>
+  async (hookInput) => {
     const reason =
       hookInput.hook_event_name === "PreToolUse"
-        ? guard(hookInput.tool_name, hookInput.tool_input)
+        ? await guard(hookInput.tool_name, hookInput.tool_input)
         : null;
-    return Promise.resolve(
-      reason === null
-        ? {}
-        : {
-            hookSpecificOutput: {
-              hookEventName: "PreToolUse" as const,
-              permissionDecision: "deny" as const,
-              permissionDecisionReason: reason,
-            },
+    return reason === null
+      ? {}
+      : {
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse" as const,
+            permissionDecision: "deny" as const,
+            permissionDecisionReason: reason,
           },
-    );
+        };
   };
 
 export function makeClaudeQueryOptions(input: {
@@ -2836,7 +2834,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onUserDialog?: ClaudeQueryOptions["onUserDialog"];
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
-  readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => string | null;
+  readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => Promise<string | null>;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -15358,8 +15356,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             // Hooks cost a round trip per tool call, so only Auto sessions carry this one.
             ...(turnInput.appThread.agentSelection?.id === AHRENA_AUTO_ID
               ? {
-                  autoAnswerGuard: (toolName: string, toolInput: unknown) =>
-                    autoAnswerGuard?.(toolName, toolInput) ?? null,
+                  autoAnswerGuard: async (toolName: string, toolInput: unknown) =>
+                    (await autoAnswerGuard?.(toolName, toolInput)) ?? null,
                 }
               : {}),
             supportedDialogKinds: ["resume_return"],

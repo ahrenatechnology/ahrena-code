@@ -884,7 +884,7 @@ describe("ClaudeAdapterV2 Auto answer turn guard", () => {
       agentFeedback: "off",
       environment: {},
       permissionMode: "bypassPermissions",
-      ...(guarded ? { autoAnswerGuard: makeAutoAnswerGuard("/workspace") } : {}),
+      ...(guarded ? { autoAnswerGuard: makeAutoAnswerGuard("/workspace", async () => false) } : {}),
     });
     return Promise.all(
       (opened.hooks?.PreToolUse ?? [])

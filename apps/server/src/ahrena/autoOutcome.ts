@@ -325,11 +325,15 @@ function isAllowedWritePath(cwd: string | null, path: string): boolean {
   return !(segments[0] === ".github" && (segments[1] === "workflows" || segments[1] === "actions"));
 }
 
+function relayedTool(toolInput: unknown): unknown {
+  const fields = recordOf(toolInput);
+  return fields.name ?? fields.toolName ?? fields.tool_name ?? fields.tool;
+}
+
 // `tool_call` relays another tool by name, so the target is judged, not the relay.
 function isRefusedCall(toolName: string, toolInput: unknown): boolean {
   if (resolveAhrenaMcpToolName(toolName) === "tool_call") {
-    const fields = recordOf(toolInput);
-    const target = fields.name ?? fields.toolName ?? fields.tool_name ?? fields.tool;
+    const target = relayedTool(toolInput);
     return typeof target !== "string" || isRefusedUnderAnswer(target);
   }
   if (toolName.startsWith("mcp__")) return isRefusedUnderAnswer(toolName);
@@ -340,14 +344,46 @@ function isRefusedCall(toolName: string, toolInput: unknown): boolean {
 export const AUTO_ANSWER_GUARD_UNENFORCED =
   "This provider cannot hold Auto to a lookup, so the turn was not started. Use a provider that can, or delegate the work.";
 
+export type AutoAnswerGuard = (toolName: string, toolInput: unknown) => Promise<string | null>;
+
+// The fields of an `ahrena_thread_send`, direct or relayed through `tool_call`; null for any other call.
+function threadSendFields(toolName: string, toolInput: unknown): Record<string, unknown> | null {
+  const relayed = resolveAhrenaMcpToolName(toolName) === "tool_call";
+  const name = relayed ? relayedTool(toolInput) : toolName;
+  if (typeof name !== "string" || resolveAhrenaMcpToolName(name) !== "ahrena_thread_send")
+    return null;
+  return relayed ? recordOf(recordOf(toolInput).arguments) : recordOf(toolInput);
+}
+
+// A send leaves only for a specialist this thread delegated. A target in another environment, an
+// absent one, or a child list that cannot be read is not one.
+async function sendsToOwnChild(
+  fields: Record<string, unknown>,
+  isChildTask: (threadId: string) => Promise<boolean>,
+): Promise<boolean> {
+  const { threadId, environmentId } = fields;
+  if (typeof threadId !== "string" || threadId === "" || environmentId !== undefined) return false;
+  try {
+    return await isChildTask(threadId);
+  } catch {
+    return false;
+  }
+}
+
 // One guard per turn recorded as `answer`: a lookup may read, and may write one file inside the
-// turn's working directory; it never sends, spawns, or writes more. `cwd` null refuses every write.
+// turn's working directory; it never sends (except to its own child tasks), spawns, or writes
+// more. `cwd` null refuses every write. A file write is judged with no await before it is
+// recorded, so concurrent calls cannot both take the single write.
 export function makeAutoAnswerGuard(
   cwd: string | null,
-): (toolName: string, toolInput: unknown) => string | null {
+  isChildTask: (threadId: string) => Promise<boolean>,
+): AutoAnswerGuard {
   const writtenFiles = new Set<string>();
-  return (toolName, toolInput) => {
+  return async (toolName, toolInput) => {
     if (isRefusedCall(toolName, toolInput)) return AUTO_ANSWER_REFUSAL;
+    const send = threadSendFields(toolName, toolInput);
+    if (send !== null)
+      return (await sendsToOwnChild(send, isChildTask)) ? null : AUTO_ANSWER_REFUSAL;
     if (!FILE_WRITE_TOOLS.has(toolName)) return null;
     const fields = recordOf(toolInput);
     const path = String(fields.file_path ?? fields.notebook_path ?? "");
@@ -363,9 +399,10 @@ export function autoAnswerGuardFor(
   interaction: OrchestrationV2Run["autoSpecialistInteraction"],
   requestId: string,
   cwd: string | null,
-): ReturnType<typeof makeAutoAnswerGuard> | undefined {
+  isChildTask: (threadId: string) => Promise<boolean>,
+): AutoAnswerGuard | undefined {
   const decision = interaction?.runtimeDecision;
   return decision?.requestId === requestId && decision.action === "answer"
-    ? makeAutoAnswerGuard(cwd)
+    ? makeAutoAnswerGuard(cwd, isChildTask)
     : undefined;
 }

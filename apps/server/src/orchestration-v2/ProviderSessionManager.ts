@@ -569,6 +569,22 @@ export const layerWithOptions = (
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
       const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+      // Read per call: a task delegated earlier in the same turn is a child by then.
+      const isChildTaskOf = (parentThreadId: ThreadId) => (threadId: string) =>
+        runPromise(
+          projectionStore
+            .getThreadShell(ThreadId.make(threadId))
+            .pipe(
+              Effect.map(
+                (shell) =>
+                  shell !== null &&
+                  shell.deletedAt === null &&
+                  shell.lineage.parentThreadId === parentThreadId &&
+                  shell.lineage.relationshipToParent === "subagent",
+              ),
+            ),
+        );
       const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const agentScope = yield* AgentScope;
       const portDiscovery = yield* Effect.serviceOption(PortScanner.PortDiscovery);
@@ -3214,6 +3230,7 @@ export const layerWithOptions = (
                           coordinated?.autoSpecialistInteraction,
                           input.message.messageId,
                           input.runtimePolicy.cwd,
+                          isChildTaskOf(input.threadId),
                         );
                         if (
                           autoAnswerGuard !== undefined &&
@@ -3322,6 +3339,7 @@ export const layerWithOptions = (
                           resumed?.autoSpecialistInteraction,
                           input.messageId,
                           input.runtimePolicy.cwd,
+                          isChildTaskOf(input.threadId),
                         );
                         if (
                           autoAnswerGuard !== undefined &&
