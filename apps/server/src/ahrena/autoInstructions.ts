@@ -1,4 +1,5 @@
-import { FRAMEWORK_REVISION } from "@t3tools/contracts";
+import { type AutoPersona, FRAMEWORK_REVISION } from "@t3tools/contracts";
+import { autoPersonaInstructions } from "./autoPersona.ts";
 import { AUTO_ROUTING_CRITERIA, autoAgentCards } from "./autoRouting.ts";
 
 const AHRENA_AUTO_INSTRUCTIONS = `You are Ahrena Auto, the coordinator of this chat. Keep the user's objective, conversation, decisions and files continuous across every handoff.
@@ -38,6 +39,11 @@ export function autoExportText(personFacingText: string): string {
   return `${AHRENA_AUTO_INSTRUCTIONS}\n\n${personFacingText}`;
 }
 
-export function autoInstructions(root: string, personFacingText: string): string {
-  return `${autoExportText(personFacingText)}\nCanonical revision: ${FRAMEWORK_REVISION}. Read-only framework snapshot: ${root}.\nAvailable agents:\n${autoAgentCards((agent) => agent.source)}`;
+export function autoInstructions(
+  root: string,
+  personFacingText: string,
+  persona: AutoPersona = "neutral",
+): string {
+  const personaText = autoPersonaInstructions(persona);
+  return `${autoExportText(personFacingText)}\nCanonical revision: ${FRAMEWORK_REVISION}. Read-only framework snapshot: ${root}.\nAvailable agents:\n${autoAgentCards((agent) => agent.source)}${personaText === "" ? "" : `\n\n${personaText}`}`;
 }

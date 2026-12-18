@@ -15261,12 +15261,19 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
           );
+          const autoPersona = Option.isSome(serverSettings)
+            ? yield* serverSettings.value.getSettings.pipe(
+                Effect.map((settings) => settings.autoPersona),
+                Effect.orElseSucceed(() => "neutral" as const),
+              )
+            : ("neutral" as const);
           const roleInstructions = yield* Effect.promise(
             async () =>
               turnInput.frameworkInstructions ??
               frameworkInstructions(
                 turnInput.appThread.agentSelection,
                 attachmentsDir + "/../ahrena",
+                autoPersona,
               ),
           );
           const queryOptions = makeClaudeQueryOptions({
