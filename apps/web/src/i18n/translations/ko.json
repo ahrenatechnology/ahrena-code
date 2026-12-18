@@ -16960,6 +16960,73 @@
   "9b7ceeb7a4c1fb84": "Ahrena Code Code가 다시 시작되고 이 컴퓨터에서 서버를 다시 실행합니다.",
   "ad4c0dc7cb149010": "다시 시작하고 끄기",
   "6cf55bab5d92fa90": "다시 시작하고 켜기",
+  "382b5d1725db7488": [["name"], " 다운로드 진행률"],
+  "43585b71a2f6edd2": "다운로드 확인 중…",
+  "f3df412f1662e110": [["percent"], "% 다운로드됨"],
+  "89761ede903fb92e": "Not available on this environment",
+  "5441423b23ec41a9": [["size"], " · Wait for the current download"],
+  "cc4234ceb3a7bd9d": [["size"], " · Downloaded"],
+  "d84e093b48bbefeb": [["size"], " · Not downloaded"],
+  "b1b31e592c2b056a": [
+    "Downloading ",
+    ["name"],
+    " (",
+    ["size"],
+    "). It becomes your choice when the download finishes."
+  ],
+  "635dac88b4f0e978": [["name"], " 다운로드 취소"],
+  "eb791da1004fa467": "Download cancelled. Nothing was changed.",
+  "96ac8e158ec4f7cf": ["Download cancelled. ", ["previous"], " is still selected."],
+  "514e28eda7753e76": [
+    "Could not download ",
+    ["name"],
+    ": ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "something went wrong",
+        "unreachable": "the environment could not be reached",
+        "verification": "the file did not pass verification"
+      }
+    ],
+    ". Nothing was changed."
+  ],
+  "e99c9ab3b663a4d5": [
+    "Could not download ",
+    ["name"],
+    ": ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "something went wrong",
+        "unreachable": "the environment could not be reached",
+        "verification": "the file did not pass verification"
+      }
+    ],
+    ". ",
+    ["previous"],
+    " is still selected."
+  ],
+  "de88b7fbc627c596": "Browse all transcription models",
+  "364c81a55f398b91": [["modelName"], " runs on ", ["environmentLabel"], "."],
+  "c37d1b0ed2c3b061": [
+    ["environmentLabel"],
+    " can’t transcribe audio locally: ",
+    ["reason"],
+    ". Apple Speech and cloud providers still work."
+  ],
+  "74f386d545336418": "음성이 텍스트로 변환되는 곳입니다.",
+  "726382b711782173": "Local models",
+  "d0410081fa4a21da": [
+    "Local models on ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "846db57c25342778": "All models",
   "46d479d1b152442f": [["server"], " 저장됨"],
   "d4a54e392cc7b9aa": [["server"], " 추가됨"],
   "f59c4eab59b5c8dd": "MCP 서버 추가",
@@ -17826,10 +17893,6 @@
       }
     ]
   ],
-  "382b5d1725db7488": [["name"], " 다운로드 진행률"],
-  "43585b71a2f6edd2": "다운로드 확인 중…",
-  "f3df412f1662e110": [["percent"], "% 다운로드됨"],
-  "635dac88b4f0e978": [["name"], " 다운로드 취소"],
   "71c234bec79ffadf": "단어 타이밍",
   "3c7e71927fd34fac": "읽고 있는 단어를 정확히 따라가고, 선택한 단어부터 바로 읽기 시작합니다. 모델이 없으면 강조 표시 위치는 추정치입니다. 이 모델은 비상업적 용도로만 사용할 수 있습니다.",
   "6824eba4ad58e35a": "단어 타이밍 다운로드 취소",
@@ -20301,7 +20364,6 @@
     ["label"],
     "에서는 오디오를 로컬로 받아쓸 수 없습니다. 다른 대상을 선택하세요."
   ],
-  "74f386d545336418": "음성이 텍스트로 변환되는 곳입니다.",
   "466fedece1f482ae": "모델",
   "b04d07a7e53f477b": "받아쓰기를 전사하는 OpenRouter 모델입니다.",
   "5e9c9a38a3605adb": "모델이 지원하는 언어를 확인하는 중…",
@@ -20561,7 +20623,7 @@
   "6c09c8eca7fa5da8": "Simlock 기기 호스트(알파)",
   "f64cfb78d6194173": "베타 알파 simlock callstack 시뮬레이터 에뮬레이터 iOS Android 풀 임대 게이트웨이",
   "53893f6abff70b43": "베타 빠른 워크트리 체크아웃 복제 apfs copy-on-write 캐시 macOS 속도",
-  "7980d0b2268783f3": "마이크 오디오 보내기 받아쓰기 대상 음성 stt 받아쓰기 환경 머신 동의 개인정보 클라우드 OpenAI Grok OpenRouter",
+  "2c4d261d64bf73cc": "마이크 오디오 보내기 받아쓰기 대상 음성 stt 받아쓰기 환경 머신 동의 개인정보 클라우드 OpenAI Grok OpenRouter whisper nemotron local model download",
   "e7099a2abf7a2773": "tts 텍스트 음성 변환 소리 내어 읽기 음성 재생 Grok OpenRouter ElevenLabs",
   "3645943f4c91d7ff": "마이크 입력 오디오 장치 순서 우선순위 선호",
   "a2fbf8687257120c": "음성 키보드 단축키 길게 누르기 전환 자동",
