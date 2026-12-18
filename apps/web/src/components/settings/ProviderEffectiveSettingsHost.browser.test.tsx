@@ -9,7 +9,7 @@ import {
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-// The popup sits above the sheet's backdrop only with the app's styles.
+// The popup sits above the sheet's backdrop only with the app's styles. (#286)
 import "~/index.css";
 
 import { render } from "../../../test/render";
@@ -57,12 +57,12 @@ const mocks = vi.hoisted(() => ({
   persist: vi.fn(),
 }));
 
-// Spied, not replaced: the settings and session modules pull in atoms other imports need.
+// Spied, not replaced: the settings and session modules pull in atoms other imports need. (#286)
 vi.mock(import("../../hooks/useSettings"), { spy: true });
 vi.mock(import("../../state/session"), { spy: true });
 vi.mock(import("../../state/use-atom-command"), { spy: true });
 
-/** Resets the state the spied hooks read; every test starts here. */
+/** Resets the state the spied hooks read; every test starts here. (#286) */
 function setup(scopes: ReadonlyArray<string>): void {
   mocks.scopes = new Set(scopes);
   mocks.read.mockReset();

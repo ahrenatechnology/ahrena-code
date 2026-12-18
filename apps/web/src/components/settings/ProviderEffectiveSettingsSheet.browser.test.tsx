@@ -2,7 +2,7 @@ import type { ProviderEffectiveSettings } from "@t3tools/contracts";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-// The popup sits above the sheet's backdrop only with the app's styles.
+// The popup sits above the sheet's backdrop only with the app's styles. (#286)
 import "~/index.css";
 
 import { render } from "../../../test/render";

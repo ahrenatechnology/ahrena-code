@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
-// The stacking levels come from the app's styles.
+// The stacking levels come from the app's styles. (#286)
 import "~/index.css";
 
 import { render } from "../../../test/render";
 import { Sheet, SheetPopup, SheetTitle } from "./sheet";
 
-// A dialog's viewport sits at z-50 (see dialog.tsx); a sheet opened from inside one must match it.
+// A dialog's viewport sits at z-50 (see dialog.tsx); a sheet opened from inside one must match it. (#286)
 const DIALOG_LEVEL = "50";
 
 function zIndexOf(slot: "sheet-backdrop" | "sheet-viewport"): string {
