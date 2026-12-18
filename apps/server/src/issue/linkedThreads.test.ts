@@ -208,6 +208,8 @@ interface SubagentFixture {
   readonly backgroundTask?: { readonly needsUserAction: boolean };
   /** An active proposed plan, on a thread in plan mode. */
   readonly proposedPlan?: boolean;
+  /** An open tool call on the run: a blocking `delegate_task`, or any other tool. */
+  readonly openToolCall?: { readonly toolName: string; readonly input: unknown };
 }
 
 const seedSubagentFixtures = (fixtures: ReadonlyArray<SubagentFixture>) =>
@@ -251,6 +253,15 @@ const seedSubagentFixtures = (fixtures: ReadonlyArray<SubagentFixture>) =>
             (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
           VALUES (${`${fixture.id}-subagent`}, ${fixture.id}, ${`${fixture.id}-0`}, 1, 'subagent',
             ${fixture.nativeSubagent}, ${at}, '{}')
+        `;
+      }
+      if (fixture.openToolCall !== undefined) {
+        const item = yield* encodePayload(fixture.openToolCall);
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_turn_items
+            (turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json)
+          VALUES (${`${fixture.id}-tool`}, ${fixture.id}, ${`${fixture.id}-0`}, 3, 'dynamic_tool',
+            'running', ${at}, ${item})
         `;
       }
       if (fixture.providerTask === true) {
@@ -456,4 +467,53 @@ it.effect(
         Layer.provideMerge(IssueLinkedSessions.layerSql, SqlitePersistence.layerMemory),
       ),
     ),
+);
+
+const blockingWait = { toolName: "delegate_task", input: { mode: "wait" } };
+
+it.effect(
+  "#316/AC-3 skips a delegated subagent blocked on another thread, and counts the ones below it",
+  () =>
+    Effect.gen(function* () {
+      yield* seedSubagentFixtures([
+        // Blocked on its grandchild, which asks the person: the thread list reads waiting.
+        { id: "blocked-asks", runs: ["completed"] },
+        { id: "ba-child", runs: ["running"], parent: "blocked-asks", openToolCall: blockingWait },
+        { id: "ba-grandchild", runs: ["running"], parent: "ba-child", pendingRequest: true },
+        // Blocked on a grandchild that works: still running.
+        { id: "blocked-works", runs: ["completed"] },
+        { id: "bw-child", runs: ["running"], parent: "blocked-works", openToolCall: blockingWait },
+        { id: "bw-grandchild", runs: ["running"], parent: "bw-child" },
+        // Blocked with nothing below it counts as no work.
+        { id: "blocked-alone", runs: ["completed"] },
+        { id: "bal-child", runs: ["running"], parent: "blocked-alone", openToolCall: blockingWait },
+        // A child running another tool, or a non-blocking delegation, is working.
+        { id: "other-tool", runs: ["completed"] },
+        {
+          id: "ot-child",
+          runs: ["running"],
+          parent: "other-tool",
+          openToolCall: { toolName: "shell", input: {} },
+        },
+        { id: "other-tool-asks", runs: ["completed"] },
+        {
+          id: "ota-child",
+          runs: ["running"],
+          parent: "other-tool-asks",
+          openToolCall: { toolName: "delegate_task", input: { mode: "background" } },
+        },
+        { id: "ota-grandchild", runs: ["running"], parent: "ota-child", pendingRequest: true },
+      ]);
+
+      const result = yield* listLinkedIssueThreads(linearKey);
+      expect(result.threads.map((thread) => [thread.id, thread.state]).toSorted()).toEqual(
+        [
+          ["blocked-asks", "waiting"],
+          ["blocked-works", "running"],
+          ["blocked-alone", "completed"],
+          ["other-tool", "running"],
+          ["other-tool-asks", "running"],
+        ].toSorted(),
+      );
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

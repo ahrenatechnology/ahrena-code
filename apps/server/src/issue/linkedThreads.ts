@@ -4,11 +4,16 @@ import {
   type IssueLinkedSessionState,
   IssueOperationError,
   OrchestrationV2RunStatus,
+  RunId,
   threadIssueKeysEqual,
   ThreadPullRequestLink,
   type ThreadIssueKey,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import {
+  deriveBlockedOnThreadWait,
+  type ThreadWaitTurnItem,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -83,12 +88,14 @@ const readSubagentWork = Effect.fn("readSubagentWork")(function* (
   const rows = yield* sql<{
     id: string;
     latestRunStatus: string | null;
+    presentedRunId: string | null;
     asking: number;
     waitsOnPerson: number;
     nativeSubagent: number;
   }>`
     SELECT t.thread_id AS id,
       presented.status AS "latestRunStatus",
+      presented.run_id AS "presentedRunId",
       -- What the thread shell shows as a pending request while the run lives: a runtime request
       -- a person answers (not auth_refresh), a secret card, or a link card the person has not moved past.
       (
@@ -182,6 +189,43 @@ const readSubagentWork = Effect.fn("readSubagentWork")(function* (
     WHERE ${sql.in("t.thread_id", read)}
   `.pipe(NodeSqliteClient.readOnly);
   const byId = new Map(rows.map((row) => [row.id, row] as const));
+  // The open work of each running run, as the shell reads it to tell a run blocked on another thread.
+  const runningRunIds = rows.flatMap((row) =>
+    row.latestRunStatus === "running" && row.presentedRunId !== null ? [row.presentedRunId] : [],
+  );
+  const openItems = yield* sql<{
+    runId: string;
+    type: ThreadWaitTurnItem["type"];
+    status: ThreadWaitTurnItem["status"];
+    origin: string | null;
+    toolName: string | null;
+    mode: string | null;
+  }>`
+    SELECT item.run_id AS "runId", item.type, item.status,
+      json_extract(item.payload_json, '$.origin') AS origin,
+      CASE WHEN item.type = 'dynamic_tool' THEN json_extract(item.payload_json, '$.toolName') END AS "toolName",
+      CASE WHEN item.type = 'dynamic_tool' THEN json_extract(item.payload_json, '$.input.mode') END AS mode
+    FROM orchestration_v2_projection_turn_items AS item
+    WHERE ${sql.in("item.run_id", runningRunIds)}
+      AND item.status IN ('running', 'waiting')
+      AND item.type IN ('command_execution', 'dynamic_tool', 'subagent', 'file_change',
+        'file_search', 'web_search', 'compaction')
+  `.pipe(NodeSqliteClient.readOnly);
+  const blockedOnThreadWait = (row: { readonly presentedRunId: string | null }): boolean =>
+    row.presentedRunId !== null &&
+    deriveBlockedOnThreadWait({
+      activeRun: { id: RunId.make(row.presentedRunId), status: "running" },
+      turnItems: openItems
+        .filter((item) => item.runId === row.presentedRunId)
+        .map((item) => ({
+          runId: RunId.make(item.runId),
+          type: item.type,
+          status: item.status,
+          ...(item.origin === null ? {} : { origin: item.origin }),
+          ...(item.toolName === null ? {} : { toolName: item.toolName }),
+          input: { mode: item.mode },
+        })),
+    });
   /** The linked thread itself: only its native subagents count, its own run is its own state. */
   const nativeWorkOf = (threadId: string): SubagentWork =>
     byId.get(threadId)?.nativeSubagent === 1 ? "running" : "none";
@@ -190,8 +234,9 @@ const readSubagentWork = Effect.fn("readSubagentWork")(function* (
     const row = byId.get(threadId);
     if (row === undefined) return "none";
     if (nativeWorkOf(threadId) === "running") return "running";
+    // A run blocked waiting on another thread does no work of its own; the threads below it count.
     const own = linkedSessionState({
-      latestRunStatus: runStatusOf(row.latestRunStatus),
+      latestRunStatus: blockedOnThreadWait(row) ? null : runStatusOf(row.latestRunStatus),
       subagentWork: "none",
     });
     if (own === "waiting" || (own === "running" && row.asking === 1) || row.waitsOnPerson === 1) {

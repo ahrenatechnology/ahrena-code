@@ -146,8 +146,9 @@ export function makeLinkedThreadsChangeDetector() {
   const activeAt = new Map<ThreadId, number>();
   // The parent of each subagent thread seen, so a subagent's activity reaches the thread it works for.
   const subagentParent = new Map<ThreadId, ThreadId>();
-  // The nearest ancestor along the subagent chain that an answer lists.
-  const listedAncestor = (threadId: ThreadId): ThreadId | null => {
+  // The nearest ancestor along the subagent chain that an answer lists, or `unseen` when the walk
+  // reaches one not seen since startup, which may be listed already.
+  const listedAncestor = (threadId: ThreadId): ThreadId | "unseen" | null => {
     const seen = new Set<ThreadId>([threadId]);
     for (
       let parent = subagentParent.get(threadId);
@@ -155,6 +156,7 @@ export function makeLinkedThreadsChangeDetector() {
       parent = subagentParent.get(parent)
     ) {
       seen.add(parent);
+      if (!tracked.has(parent)) return "unseen";
       if ((tracked.get(parent) ?? null) !== null) return parent;
     }
     return null;
@@ -174,6 +176,7 @@ export function makeLinkedThreadsChangeDetector() {
       // A listed thread reads as running or waiting while a subagent of it, at any depth, does.
       const ancestor =
         (tracked.get(event.threadId) ?? null) === null ? listedAncestor(event.threadId) : null;
+      if (ancestor === "unseen") return "reordered";
       if (ancestor !== null) return active(ancestor, event.occurredAt) ? "reordered" : null;
       if (!tracked.has(event.threadId)) return "reordered";
       return active(event.threadId, event.occurredAt) ? "reordered" : null;
@@ -212,6 +215,7 @@ export function makeLinkedThreadsChangeDetector() {
       if (view !== null) activeAt.set(event.threadId, DateTime.toEpochMillis(thread.updatedAt));
       return "changed";
     }
+    if (ancestor === "unseen") return "reordered";
     return active(ancestor ?? event.threadId, thread.updatedAt) ? "reordered" : null;
   };
 }
