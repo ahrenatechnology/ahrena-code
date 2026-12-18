@@ -6,6 +6,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import { T3_HOME } from "../e2e.config.ts";
+import { auditAccessibility } from "./axe.ts";
 import { rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 const uuid = Effect.flatMap(SecureRandom.SecureRandom, (random) => random.uuidV4());
@@ -101,6 +102,8 @@ test(
     await detailsCard.getByText("#102: Second pull request", { exact: true }).waitFor();
     await detailsCard.getByText("First linked issue", { exact: true }).waitFor();
     await showMoreButtons.nth(1).waitFor();
+
+    expect(await auditAccessibility(browser, "[data-thread-details-card]")).toEqual([]);
 
     // Expand both collapsed lists in Thread Details.
     await showMoreButtons.nth(0).tap();
