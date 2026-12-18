@@ -9,9 +9,7 @@ export const formatSize = (bytes: number): string => `${Math.round(bytes / 1024 
 export type LocalModelFailureReason = "unreachable" | "verification" | "other";
 
 export type LocalModelGroupState =
-  /** The environment's catalog is still loading: the hint is a skeleton. */
   | { readonly kind: "loading" }
-  /** The host cannot run local models. */
   | { readonly kind: "unsupported" }
   /** `downloading`: a download runs, and the controls allow one at a time. */
   | { readonly kind: "ready"; readonly downloading: boolean };

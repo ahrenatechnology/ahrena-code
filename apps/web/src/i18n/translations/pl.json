@@ -19350,70 +19350,69 @@
   "382b5d1725db7488": ["Postęp pobierania ", ["name"]],
   "43585b71a2f6edd2": "Weryfikowanie pobierania…",
   "f3df412f1662e110": ["Pobrano ", ["percent"], "%"],
-  "89761ede903fb92e": "Not available on this environment",
-  "5441423b23ec41a9": [["size"], " · Wait for the current download"],
-  "cc4234ceb3a7bd9d": [["size"], " · Downloaded"],
-  "d84e093b48bbefeb": [["size"], " · Not downloaded"],
+  "89761ede903fb92e": "Niedostępne w tym środowisku",
+  "5441423b23ec41a9": [["size"], " · Poczekaj na zakończenie bieżącego pobierania"],
+  "cc4234ceb3a7bd9d": [["size"], " · Pobrano"],
+  "d84e093b48bbefeb": [["size"], " · Nie pobrano"],
   "b1b31e592c2b056a": [
-    "Downloading ",
+    "Pobieranie ",
     ["name"],
     " (",
     ["size"],
-    "). It becomes your choice when the download finishes."
+    "). Zostanie wybrany po zakończeniu pobierania."
   ],
   "635dac88b4f0e978": ["Anuluj pobieranie ", ["name"]],
-  "eb791da1004fa467": "Download cancelled. Nothing was changed.",
-  "96ac8e158ec4f7cf": ["Download cancelled. ", ["previous"], " is still selected."],
+  "eb791da1004fa467": "Pobieranie anulowane. Nic nie zostało zmienione.",
+  "96ac8e158ec4f7cf": ["Pobieranie anulowane. Nadal wybrano: ", ["previous"], "."],
   "514e28eda7753e76": [
-    "Could not download ",
+    "Nie udało się pobrać ",
     ["name"],
     ": ",
     [
       "reason",
       "select",
       {
-        "other": "something went wrong",
-        "unreachable": "the environment could not be reached",
-        "verification": "the file did not pass verification"
+        "other": "coś poszło nie tak",
+        "unreachable": "nie udało się połączyć ze środowiskiem",
+        "verification": "plik nie przeszedł weryfikacji"
       }
     ],
-    ". Nothing was changed."
+    ". Nic nie zostało zmienione."
   ],
   "e99c9ab3b663a4d5": [
-    "Could not download ",
+    "Nie udało się pobrać ",
     ["name"],
     ": ",
     [
       "reason",
       "select",
       {
-        "other": "something went wrong",
-        "unreachable": "the environment could not be reached",
-        "verification": "the file did not pass verification"
+        "other": "coś poszło nie tak",
+        "unreachable": "nie udało się połączyć ze środowiskiem",
+        "verification": "plik nie przeszedł weryfikacji"
       }
     ],
-    ". ",
+    ". Nadal wybrano: ",
     ["previous"],
-    " is still selected."
+    "."
   ],
-  "de88b7fbc627c596": "Browse all transcription models",
-  "364c81a55f398b91": [["modelName"], " runs on ", ["environmentLabel"], "."],
+  "364c81a55f398b91": [["modelName"], " działa w środowisku ", ["environmentLabel"], "."],
   "c37d1b0ed2c3b061": [
     ["environmentLabel"],
-    " can’t transcribe audio locally: ",
+    " nie może lokalnie transkrybować audio: ",
     ["reason"],
-    ". Apple Speech and cloud providers still work."
+    ". Apple Speech i dostawcy chmurowi nadal działają."
   ],
   "74f386d545336418": "Miejsce, w którym Twoja mowa zamienia się w tekst.",
-  "726382b711782173": "Local models",
+  "726382b711782173": "Modele lokalne",
   "d0410081fa4a21da": [
-    "Local models on ",
+    "Modele lokalne: ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "846db57c25342778": "All models",
+  "846db57c25342778": "Wszystkie modele",
   "46d479d1b152442f": ["Zapisano ", ["server"]],
   "d4a54e392cc7b9aa": ["Dodano ", ["server"]],
   "f59c4eab59b5c8dd": "Dodaj serwer MCP",

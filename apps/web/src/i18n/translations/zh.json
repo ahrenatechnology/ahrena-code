@@ -16659,70 +16659,63 @@
   "382b5d1725db7488": [["name"], " 下载进度"],
   "43585b71a2f6edd2": "正在校验下载内容…",
   "f3df412f1662e110": ["已下载 ", ["percent"], "%"],
-  "89761ede903fb92e": "Not available on this environment",
-  "5441423b23ec41a9": [["size"], " · Wait for the current download"],
-  "cc4234ceb3a7bd9d": [["size"], " · Downloaded"],
-  "d84e093b48bbefeb": [["size"], " · Not downloaded"],
-  "b1b31e592c2b056a": [
-    "Downloading ",
-    ["name"],
-    " (",
-    ["size"],
-    "). It becomes your choice when the download finishes."
-  ],
+  "89761ede903fb92e": "此环境不可用",
+  "5441423b23ec41a9": [["size"], " · 请等待当前下载完成"],
+  "cc4234ceb3a7bd9d": [["size"], " · 已下载"],
+  "d84e093b48bbefeb": [["size"], " · 未下载"],
+  "b1b31e592c2b056a": ["正在下载 ", ["name"], "（", ["size"], "）。下载完成后，它将成为你的选择。"],
   "635dac88b4f0e978": ["取消 ", ["name"], " 下载"],
-  "eb791da1004fa467": "Download cancelled. Nothing was changed.",
-  "96ac8e158ec4f7cf": ["Download cancelled. ", ["previous"], " is still selected."],
+  "eb791da1004fa467": "下载已取消。未做任何更改。",
+  "96ac8e158ec4f7cf": ["下载已取消。", ["previous"], " 仍为当前选择。"],
   "514e28eda7753e76": [
-    "Could not download ",
+    "无法下载 ",
     ["name"],
-    ": ",
+    "：",
     [
       "reason",
       "select",
       {
-        "other": "something went wrong",
-        "unreachable": "the environment could not be reached",
-        "verification": "the file did not pass verification"
+        "other": "出了点问题",
+        "unreachable": "无法连接到该环境",
+        "verification": "文件未通过验证"
       }
     ],
-    ". Nothing was changed."
+    "。未做任何更改。"
   ],
   "e99c9ab3b663a4d5": [
-    "Could not download ",
+    "无法下载 ",
     ["name"],
-    ": ",
+    "：",
     [
       "reason",
       "select",
       {
-        "other": "something went wrong",
-        "unreachable": "the environment could not be reached",
-        "verification": "the file did not pass verification"
+        "other": "出了点问题",
+        "unreachable": "无法连接到该环境",
+        "verification": "文件未通过验证"
       }
     ],
-    ". ",
+    "。",
     ["previous"],
-    " is still selected."
+    " 仍为当前选择。"
   ],
-  "de88b7fbc627c596": "Browse all transcription models",
-  "364c81a55f398b91": [["modelName"], " runs on ", ["environmentLabel"], "."],
+  "364c81a55f398b91": [["modelName"], " 在 ", ["environmentLabel"], " 上运行。"],
   "c37d1b0ed2c3b061": [
     ["environmentLabel"],
-    " can’t transcribe audio locally: ",
+    " 无法在本地转写音频：",
     ["reason"],
-    ". Apple Speech and cloud providers still work."
+    "。Apple Speech 和云服务提供商仍可使用。"
   ],
   "74f386d545336418": "将语音转为文本的位置。",
-  "726382b711782173": "Local models",
+  "726382b711782173": "本地模型",
   "d0410081fa4a21da": [
-    "Local models on ",
+    "本地模型：",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "846db57c25342778": "All models",
+  "846db57c25342778": "所有模型",
   "46d479d1b152442f": ["已保存 ", ["server"]],
   "d4a54e392cc7b9aa": ["已添加 ", ["server"]],
   "f59c4eab59b5c8dd": "添加 MCP 服务器",

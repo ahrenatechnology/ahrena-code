@@ -19146,70 +19146,69 @@
   "382b5d1725db7488": ["Прогресс загрузки ", ["name"]],
   "43585b71a2f6edd2": "Проверка загрузки…",
   "f3df412f1662e110": ["Загружено ", ["percent"], "%"],
-  "89761ede903fb92e": "Not available on this environment",
-  "5441423b23ec41a9": [["size"], " · Wait for the current download"],
-  "cc4234ceb3a7bd9d": [["size"], " · Downloaded"],
-  "d84e093b48bbefeb": [["size"], " · Not downloaded"],
+  "89761ede903fb92e": "Недоступно в этом окружении",
+  "5441423b23ec41a9": [["size"], " · Дождитесь завершения текущего скачивания"],
+  "cc4234ceb3a7bd9d": [["size"], " · Скачано"],
+  "d84e093b48bbefeb": [["size"], " · Не скачано"],
   "b1b31e592c2b056a": [
-    "Downloading ",
+    "Скачивание ",
     ["name"],
     " (",
     ["size"],
-    "). It becomes your choice when the download finishes."
+    "). Модель станет вашим выбором, когда скачивание завершится."
   ],
   "635dac88b4f0e978": ["Отменить загрузку ", ["name"]],
-  "eb791da1004fa467": "Download cancelled. Nothing was changed.",
-  "96ac8e158ec4f7cf": ["Download cancelled. ", ["previous"], " is still selected."],
+  "eb791da1004fa467": "Скачивание отменено. Ничего не изменилось.",
+  "96ac8e158ec4f7cf": ["Скачивание отменено. Выбрано по-прежнему: ", ["previous"], "."],
   "514e28eda7753e76": [
-    "Could not download ",
+    "Не удалось скачать ",
     ["name"],
     ": ",
     [
       "reason",
       "select",
       {
-        "other": "something went wrong",
-        "unreachable": "the environment could not be reached",
-        "verification": "the file did not pass verification"
+        "other": "что-то пошло не так",
+        "unreachable": "не удалось подключиться к окружению",
+        "verification": "файл не прошёл проверку"
       }
     ],
-    ". Nothing was changed."
+    ". Ничего не изменилось."
   ],
   "e99c9ab3b663a4d5": [
-    "Could not download ",
+    "Не удалось скачать ",
     ["name"],
     ": ",
     [
       "reason",
       "select",
       {
-        "other": "something went wrong",
-        "unreachable": "the environment could not be reached",
-        "verification": "the file did not pass verification"
+        "other": "что-то пошло не так",
+        "unreachable": "не удалось подключиться к окружению",
+        "verification": "файл не прошёл проверку"
       }
     ],
-    ". ",
+    ". Выбрано по-прежнему: ",
     ["previous"],
-    " is still selected."
+    "."
   ],
-  "de88b7fbc627c596": "Browse all transcription models",
-  "364c81a55f398b91": [["modelName"], " runs on ", ["environmentLabel"], "."],
+  "364c81a55f398b91": [["modelName"], " работает в окружении ", ["environmentLabel"], "."],
   "c37d1b0ed2c3b061": [
     ["environmentLabel"],
-    " can’t transcribe audio locally: ",
+    " не может расшифровывать аудио локально: ",
     ["reason"],
-    ". Apple Speech and cloud providers still work."
+    ". Apple Speech и облачные провайдеры по-прежнему работают."
   ],
   "74f386d545336418": "Где ваша речь превращается в текст.",
-  "726382b711782173": "Local models",
+  "726382b711782173": "Локальные модели",
   "d0410081fa4a21da": [
-    "Local models on ",
+    "Локальные модели: ",
     {
       "i": 1,
       "v": "v"
     }
   ],
-  "846db57c25342778": "All models",
+  "846db57c25342778": "Все модели",
   "46d479d1b152442f": [["server"], ": сохранено"],
   "d4a54e392cc7b9aa": [["server"], ": добавлено"],
   "f59c4eab59b5c8dd": "Добавить MCP-сервер",

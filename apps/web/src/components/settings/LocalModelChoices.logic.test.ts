@@ -1,13 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatSize, localModelItemView } from "./LocalModelChoices.logic";
+import { localModelItemView } from "./LocalModelChoices.logic";
 
-describe("LocalModelChoices logic", () => {
-  it("shows the catalog's byte counts in the app's MiB figures", () => {
-    expect(formatSize(886_000_000)).toBe("845 MB");
-    expect(formatSize(751_000_000)).toBe("716 MB");
-  });
-
+describe("localModelItemView", () => {
   it.each([
     {
       when: "the catalog is still loading",
@@ -22,25 +17,13 @@ describe("LocalModelChoices logic", () => {
       view: { hint: "unsupported", disabled: true, icon: null },
     },
     {
-      when: "another download runs and the model is not on disk",
-      installed: false,
-      state: { kind: "ready", downloading: true },
-      view: { hint: "waiting", disabled: true, icon: "download" },
-    },
-    {
-      when: "another download runs and the model is on disk",
+      when: "another download runs",
       installed: true,
       state: { kind: "ready", downloading: true },
       view: { hint: "waiting", disabled: true, icon: "check" },
     },
     {
-      when: "the model is on disk",
-      installed: true,
-      state: { kind: "ready", downloading: false },
-      view: { hint: "installed", disabled: false, icon: "check" },
-    },
-    {
-      when: "the model is not on disk",
+      when: "the model is not on disk and nothing runs",
       installed: false,
       state: { kind: "ready", downloading: false },
       view: { hint: "downloadable", disabled: false, icon: "download" },

@@ -15,7 +15,6 @@ import {
 } from "./LocalModelChoices.logic";
 import { scrollToSettingsTarget } from "./settingsLayout";
 
-/** The progress bar and its text, as the Models list shows a download. */
 export function ModelDownloadProgress({
   name,
   percent,
@@ -144,7 +143,6 @@ export type LocalModelMessageProps =
       readonly onRetry: () => void;
     };
 
-/** The message area under the helper: progress, cancelled or failed. */
 export function LocalModelMessage(props: LocalModelMessageProps): ReactElement {
   const gt = useGT();
   if (props.kind === "downloading") {
@@ -202,15 +200,13 @@ export function LocalModelMessage(props: LocalModelMessageProps): ReactElement {
   );
 }
 
-/** Scrolls to the Models row and moves focus there; it never changes the destination. */
+/** Moves focus to the Models row; it never changes the destination. */
 export function AllModelsButton(): ReactElement {
-  const gt = useGT();
   return (
     <Button
       type="button"
       size="xs"
       variant="link"
-      aria-label={gt`Browse all transcription models`}
       onClick={() => scrollToSettingsTarget("speech-models")}
     >
       <ListIcon aria-hidden />
@@ -219,7 +215,7 @@ export function AllModelsButton(): ReactElement {
   );
 }
 
-/** The trigger's content when a local model is the choice. */
+/** @public The state layer renders it as the trigger when a local model is the choice. */
 export function LocalModelTriggerValue({ name }: { readonly name: string }): ReactElement {
   return (
     <span className="flex min-w-0 items-center gap-2">
@@ -236,6 +232,7 @@ export type TranscribeWithHelper =
   /** `reason` is the status's `reason` field, written by the server for the Builder to read. */
   | { readonly kind: "unsupported"; readonly environmentLabel: string; readonly reason: string };
 
+/** @public The state layer words the helper under the list with it. */
 export function useTranscribeWithDescription(helper: TranscribeWithHelper): string {
   const gt = useGT();
   if (helper.kind === "runs-on") {
