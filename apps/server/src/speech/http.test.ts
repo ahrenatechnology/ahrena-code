@@ -196,6 +196,8 @@ effectIt.effect.each([
   { name: "synthesis models", method: "GET", path: "synthesis/xai/models" },
   { name: "start synthesis", method: "POST", path: "synthesis/xai/stream" },
   { name: "transcribe", method: "POST", path: "cloud/openai/transcribe" },
+  { name: "cloud keys", method: "GET", path: "cloud/keys" },
+  { name: "set cloud key", method: "POST", path: "cloud/openai/key" },
 ] as const)(
   "#285/AC-2 $name logs the settings path and the cause's tag as named fields, never the cause's text",
   ({ method, path }) =>
@@ -213,11 +215,19 @@ effectIt.effect.each([
           Layer.provide(Layer.mock(MathSpeech.MathSpeech)({})),
           Layer.provide(Layer.mock(ServerEnvironment.ServerEnvironment)({})),
           Layer.provide(Layer.mock(LocalSpeechSynthesis.LocalSpeechSynthesis)({})),
-          Layer.provide(principal(AuthOrchestrationOperateScope)),
+          Layer.provide(
+            principal(
+              AuthOrchestrationOperateScope,
+              AuthSettingsWriteScope,
+              AuthProvidersManageScope,
+            ),
+          ),
           Layer.provide(
             Layer.mock(CloudSpeech.CloudSpeech)({
               synthesisModels: () => Effect.fail(failure),
               transcribe: () => Effect.fail(failure),
+              configured: Effect.fail(failure),
+              setKey: () => Effect.fail(failure),
             }),
           ),
           Layer.provide(
@@ -245,24 +255,29 @@ effectIt.effect.each([
           new Request(`http://localhost/api/voice/${path}`, {
             method,
             ...(method === "POST"
-              ? path.startsWith("synthesis")
+              ? path.endsWith("/key")
                 ? {
                     headers: { "content-type": "application/json" },
-                    body: JSON.stringify({
-                      text: "Hello.",
-                      model: "speech",
-                      voice: "reader",
-                      speed: 1,
-                      language: "auto",
-                    }),
+                    body: JSON.stringify({ key: null }),
                   }
-                : {
-                    headers: { "content-type": "application/octet-stream" },
-                    body: encodeSpeechPcmRequest(
-                      new Uint8Array(4),
-                      DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-                    ),
-                  }
+                : path.startsWith("synthesis")
+                  ? {
+                      headers: { "content-type": "application/json" },
+                      body: JSON.stringify({
+                        text: "Hello.",
+                        model: "speech",
+                        voice: "reader",
+                        speed: 1,
+                        language: "auto",
+                      }),
+                    }
+                  : {
+                      headers: { "content-type": "application/octet-stream" },
+                      body: encodeSpeechPcmRequest(
+                        new Uint8Array(4),
+                        DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+                      ),
+                    }
               : {}),
           }),
           context,

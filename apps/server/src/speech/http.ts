@@ -298,7 +298,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
         Effect.fn("environment.voice.cloudKeys")(function* (args) {
           yield* guard(args.endpoint.name);
           return yield* cloud.configured.pipe(
-            Effect.catch((error) => failEnvironmentInternal("internal_error", error)),
+            Effect.catchTags({ ServerSettingsFailure: failSettingsFailure }),
           );
         }),
       )
@@ -316,7 +316,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
           }
           yield* cloud
             .setKey(args.params.provider, args.payload.key)
-            .pipe(Effect.catch((error) => failEnvironmentInternal("internal_error", error)));
+            .pipe(Effect.catchTags({ ServerSettingsFailure: failSettingsFailure }));
         }),
       )
       .handle(
