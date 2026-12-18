@@ -374,6 +374,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
     window.addEventListener("keydown", onKeyDown, true);
     const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
       if (action === "sidebar.toggle") toggleSidebar();
+      if (action === "open-environments") void router.navigate({ to: "/settings/connections" });
+      if (action === "open-sharing-access") void router.navigate({ to: "/settings/access" });
     });
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);

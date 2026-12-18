@@ -158,3 +158,10 @@ export const COMPLETE_LEGACY_LOCAL_STORAGE_CHANNEL = "desktop:complete-legacy-lo
 export const RESTART_AUDIO_SERVICE_CHANNEL = "desktop:restart-audio-service";
 
 export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";
+
+export const GET_VPN_STATE_CHANNEL = "desktop:vpn:get-state";
+export const REFRESH_VPN_STATE_CHANNEL = "desktop:vpn:refresh-state";
+export const OPEN_VPN_CLIENT_CHANNEL = "desktop:vpn:open-client";
+
+export const CONTROL_VPN_CHANNEL = "desktop:vpn:control";
+export const VPN_STATE_CHANNEL = "desktop:vpn:state";
