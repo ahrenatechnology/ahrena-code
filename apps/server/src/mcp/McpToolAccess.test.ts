@@ -18,7 +18,6 @@ import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
-import { requireRemoteCanonicalRolesFor } from "../peer/canonicalRoles.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
@@ -376,10 +375,7 @@ const linkedProbeServer = McpHttpServer.toolkitRegistration(
     writes: McpToolAccess.writes(ranHere),
     writes_with_capability: McpToolAccess.writesWithCapability(ranHere),
     writes_threads: McpToolAccess.writesThreads((input) => [input.threadId], ranHere),
-    starts_threads: McpToolAccess.beforeForwarding(
-      McpToolAccess.startsThreads((input) => input, ranHere, "stamped"),
-      requireRemoteCanonicalRolesFor,
-    ),
+    starts_threads: McpToolAccess.startsThreads((input) => input, ranHere, "stamped"),
     writes_environment: McpToolAccess.writesEnvironment(ranHere),
   }),
 ).pipe(
@@ -389,22 +385,11 @@ const linkedProbeServer = McpHttpServer.toolkitRegistration(
       getThreadShell: (threadId) => Effect.succeed(shells.get(threadId) ?? null),
     }),
   ),
-  // Stands in for the linked environment, answering with where the call went. It is an
-  // older server: its capabilities do not advertise canonical roles.
+  // Stands in for the linked environment, answering with where the call went.
   Layer.provide(
     Layer.mock(PeerForwarding.PeerForwarding)({
       call: (_scope, tool, environmentId) =>
-        Effect.succeed(
-          tool.name === "orchestrator_capabilities"
-            ? { features: {} }
-            : { ran: `${tool.name} in ${environmentId}` },
-        ) as never,
-      links: () =>
-        Effect.succeed({
-          environmentId: here,
-          links: [{ environmentId: box, label: "Box" }],
-          notListed: "",
-        } as never),
+        Effect.succeed({ ran: `${tool.name} in ${environmentId}` } as never),
     }),
   ),
 );
@@ -425,16 +410,6 @@ it.effect.each([
     "interaction_mode_escalation_denied",
   ],
   ["starts_threads", plan, { environmentId: box }, "starts_threads in environment-box"],
-  // A role the linked server would drop is refused before the launch goes.
-  [
-    "starts_threads",
-    supervised,
-    {
-      environmentId: box,
-      agentSelection: { id: "ahrena-engineering-backend:hephaestus", revision: FRAMEWORK_REVISION },
-    },
-    "invalid_request",
-  ],
   // Only a launch carries its role to be started; a role set on a thread already there goes as before.
   [
     "writes_threads",

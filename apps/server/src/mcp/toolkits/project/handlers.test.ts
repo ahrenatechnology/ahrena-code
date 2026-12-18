@@ -64,6 +64,8 @@ const clientLaunchHarness = (input: {
   readonly refusedByCeiling?: true;
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
+  /** What the linked environments answer, as the peer forwarding relays it. */
+  readonly peerForwarding?: Partial<PeerForwarding.PeerForwarding["Service"]>;
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -194,7 +196,7 @@ const clientLaunchHarness = (input: {
         ),
       workspaceScanDirectory: Effect.succeed,
     }),
-    Layer.mock(PeerForwarding.PeerForwarding)({}),
+    Layer.mock(PeerForwarding.PeerForwarding)(input.peerForwarding ?? {}),
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
       namedProjectsRoot: "/projects",
       isScratchProject: () => Effect.succeed(false),
@@ -1092,15 +1094,18 @@ it.effect(
           readonly agentSelection?: unknown;
           readonly runtimeMode?: RuntimeMode;
           readonly instanceId?: ProviderInstanceId;
+          readonly environmentId?: EnvironmentId;
         },
         providers: readonly ServerProvider[] = [],
+        peerForwarding?: Partial<PeerForwarding.PeerForwarding["Service"]>,
       ) {
         const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
         const { projectId, modelSelection, dependencies } = clientLaunchHarness({
           runtimeModeCeiling: "auto-accept-edits",
-          linked: true,
+          linked: params.environmentId === undefined,
           launched,
           providers,
+          ...(peerForwarding === undefined ? {} : { peerForwarding }),
         });
         const toolkit = yield* ProjectToolkit.pipe(
           Effect.provide(
@@ -1121,6 +1126,7 @@ it.effect(
               ? {}
               : { agentSelection: params.agentSelection }),
             ...(params.runtimeMode === undefined ? {} : { runtimeMode: params.runtimeMode }),
+            ...(params.environmentId === undefined ? {} : { environmentId: params.environmentId }),
           } as never)
           .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
         return { result: result.at(-1)?.result, launched };
@@ -1166,5 +1172,52 @@ it.effect(
       ]);
       expect(unsupported.result).toMatchObject({ code: "invalid_request" });
       expect(unsupported.launched).toHaveLength(0);
+
+      // A launch for a linked environment that predates canonical roles is refused here, and
+      // never forwarded: that server would drop the role and start the thread without it.
+      const box = EnvironmentId.make("environment-box");
+      const peerAdvertising = (features: Record<string, unknown>) => {
+        const forwarded: Array<string> = [];
+        return {
+          forwarded,
+          peerForwarding: {
+            call: (_scope: unknown, tool: { readonly name: string }) => {
+              forwarded.push(tool.name);
+              return Effect.succeed(
+                tool.name === "orchestrator_capabilities"
+                  ? { features }
+                  : {
+                      threadId: "thread:remote",
+                      link: "",
+                      projectId: "project:remote",
+                      modelSelection: { instanceId: "claudeAgent", model: "claude-opus" },
+                      runId: null,
+                      status: null,
+                    },
+              ) as never;
+            },
+            links: () =>
+              Effect.succeed({
+                environmentId: EnvironmentId.make("environment"),
+                links: [{ environmentId: box, label: "Box" }],
+                notListed: "",
+              } as never),
+          },
+        };
+      };
+      const older = peerAdvertising({});
+      const toOlder = yield* launchRole(
+        { agentSelection: role, environmentId: box },
+        [],
+        older.peerForwarding,
+      );
+      expect(toOlder.result).toMatchObject({ code: "invalid_request" });
+      expect(older.forwarded).not.toContain("ahrena_thread_launch");
+      expect(toOlder.launched).toHaveLength(0);
+
+      // One that advertises the framework revision gets the launch as before.
+      const current = peerAdvertising({ canonicalRoleRevisions: [FRAMEWORK_REVISION] });
+      yield* launchRole({ agentSelection: role, environmentId: box }, [], current.peerForwarding);
+      expect(current.forwarded).toContain("ahrena_thread_launch");
     }),
 );

@@ -381,7 +381,7 @@ export const afterForwarding = <P, A, E, R, E2, R2>(
 export const beforeForwarding = <P, A, E, R>(
   declaration: Declaration<(params: P) => Effect.Effect<A, E, R>>,
   before: BeforeForwarding<P>,
-) =>
+): Declaration<(params: P) => Effect.Effect<A, E, R>> =>
   declare(
     checkedHandler(declaration),
     remoteCheckOf(declaration) as RemoteCheck<P> | undefined,
