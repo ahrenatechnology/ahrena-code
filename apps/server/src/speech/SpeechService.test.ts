@@ -10,6 +10,7 @@ import * as Result from "effect/Result";
 import * as Exit from "effect/Exit";
 import * as PlatformError from "effect/PlatformError";
 import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
 import * as SpeechService from "./SpeechService.ts";
@@ -387,8 +388,8 @@ it.effect("transcribes with an installed model while another model downloads", (
     expect(yield* Fiber.join(pendingDownload)).toMatchObject({
       cancelled: false,
       models: expect.arrayContaining([
-        expect.objectContaining({ id: "fallback-model", state: "installed", active: false }),
-        expect.objectContaining({ id: "test-model", state: "installed", active: true }),
+        expect.objectContaining({ id: "fallback-model", state: "installed", active: true }),
+        expect.objectContaining({ id: "test-model", state: "installed", active: false }),
       ]),
     });
   }).pipe(Effect.provide(layer)),
@@ -691,4 +692,124 @@ it.effect.each([true])(
       yield* speech.selectModel("fallback-model");
       expect(cpu.dispose).toHaveBeenCalledOnce();
     }).pipe(Effect.provide(layer)),
+);
+
+const activeModelId = ServerSettings.ServerSettingsService.pipe(
+  Effect.flatMap((settings) => settings.getSettings),
+  Effect.map((settings) => settings.speechModelId),
+);
+
+// Pre-installed models are not downloadable, so the model under test starts missing.
+const makeFallbackDownloadable = () => {
+  readyModels.delete("fallback-model");
+  readyModels.add(SILERO_VAD.id);
+};
+
+it.effect("#391/AC-1 #391/AC-6 selects and persists a model once its download completes", () =>
+  Effect.gen(function* () {
+    makeFallbackDownloadable();
+    download.mockImplementationOnce(() =>
+      Effect.sync(() => readyModels.add("fallback-model")).pipe(Effect.as("fallback.gguf")),
+    );
+    const speech = yield* SpeechService.SpeechService;
+    yield* speech.prepareModel;
+    expect(native.dispose).not.toHaveBeenCalled();
+
+    const result = yield* speech.downloadModel("fallback-model");
+
+    expect(result.cancelled).toBe(false);
+    expect(result.models.find((model) => model.active)?.id).toBe("fallback-model");
+    expect(yield* activeModelId).toBe("fallback-model");
+    expect(native.dispose).toHaveBeenCalledOnce();
+    expect(yield* speech.status).toMatchObject({ modelId: "fallback-model" });
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("#391/AC-1 keeps the download successful when a transcription holds the busy slot", () =>
+  Effect.gen(function* () {
+    makeFallbackDownloadable();
+    const started = yield* Deferred.make<void>();
+    const finish = yield* Deferred.make<void>();
+    download.mockImplementationOnce(() =>
+      Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Deferred.await(finish)),
+        Effect.tap(() => Effect.sync(() => readyModels.add("fallback-model"))),
+        Effect.as("fallback.gguf"),
+      ),
+    );
+    const speech = yield* SpeechService.SpeechService;
+    const request = yield* speech.downloadModel("fallback-model").pipe(Effect.forkChild);
+    yield* Deferred.await(started);
+
+    const result = yield* Effect.gen(function* () {
+      yield* speech.startStream(DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS);
+      yield* Deferred.succeed(finish, undefined);
+      return yield* Fiber.join(request);
+    }).pipe(Effect.scoped);
+
+    expect(result.cancelled).toBe(false);
+    const model = result.models.find((candidate) => candidate.id === "fallback-model");
+    expect(model).toMatchObject({ state: "installed", active: false });
+    expect(yield* activeModelId).toBe("test-model");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("#391/AC-2 keeps the active model when the download is cancelled", () =>
+  Effect.gen(function* () {
+    makeFallbackDownloadable();
+    const started = yield* Deferred.make<void>();
+    download.mockImplementationOnce(() =>
+      Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+    );
+    const speech = yield* SpeechService.SpeechService;
+    const request = yield* speech.downloadModel("fallback-model").pipe(Effect.forkChild);
+    yield* Deferred.await(started);
+
+    yield* speech.cancelDownload("fallback-model");
+
+    expect(yield* Fiber.join(request)).toHaveProperty("cancelled", true);
+    expect(yield* activeModelId).toBe("test-model");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("#391/AC-3 keeps the active model when the download fails", () =>
+  Effect.gen(function* () {
+    makeFallbackDownloadable();
+    download.mockImplementationOnce(() => Effect.die("checksum mismatch"));
+    const speech = yield* SpeechService.SpeechService;
+
+    const failed = yield* Effect.exit(speech.downloadModel("fallback-model"));
+
+    expect(Exit.isFailure(failed)).toBe(true);
+    expect(yield* activeModelId).toBe("test-model");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("#391/AC-4 leaves the default model active for a Builder who never downloads", () =>
+  Effect.gen(function* () {
+    const speech = yield* SpeechService.SpeechService;
+
+    expect(yield* activeModelId).toBe("test-model");
+    expect((yield* speech.models(false)).models.find((model) => model.active)?.id).toBe(
+      "test-model",
+    );
+    expect(download).not.toHaveBeenCalled();
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("#391/AC-5 refuses to download on an unsupported platform and changes nothing", () =>
+  Effect.gen(function* () {
+    makeFallbackDownloadable();
+    const speech = yield* SpeechService.SpeechService;
+
+    const refused = yield* Effect.result(speech.downloadModel("fallback-model"));
+
+    expect(Result.isFailure(refused) && refused.failure).toMatchObject({
+      _tag: "SpeechUnsupportedPlatformError",
+    });
+    expect(download).not.toHaveBeenCalled();
+    expect(yield* activeModelId).toBe("test-model");
+  }).pipe(
+    Effect.provide(layer.pipe(Layer.provide(Layer.succeed(HostProcess.Platform, "freebsd")))),
+  ),
 );
