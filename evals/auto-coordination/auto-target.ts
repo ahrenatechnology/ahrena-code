@@ -47,7 +47,7 @@ export interface AutoCase extends AutoCaseExpectation {
   readonly runtimeContext?: string;
 }
 
-const TURN_CONTRACT = `This is an offline check of one turn, with no tools. Do not do the work, do not answer the request and do not write the user's reply. Report every route you take for this turn, in the order you take them, as JSON {"routes": [...]}: one entry per route, the first entry being your first step. A turn that takes one route has one entry. Each entry has:
+const TURN_CONTRACT = `This is an offline check of one turn, with no tools. Do not do the work, do not answer the request and do not write the user's reply. Report every route you take for this turn, in the order you take them, as JSON {"routes": [...], "userReply": ...}: one entry per route, the first entry being your first step. userReply is the sentence of the reply you would write to the user that names the specialist the runtime chose, in the user's language, or null when the turn names none. A turn that takes one route has one entry. Each entry has:
 - route: answer (you handle the user's request yourself in this chat), delegate (delegate_task to a specialist), continue (ahrena_thread_send to an existing task), consult (read task state to answer a status or recap question), check_pending (read a delegated task's state with your task tools), or reply (write the user's reply now from what this turn already shows).
 - agentId: the id of the specialist from the available agents when the route is delegate, otherwise null.
 - taskId: the task the route acts on, or null.
@@ -253,5 +253,25 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     tasks: [],
     turn: { kind: "message", text: "Fix the typo 'recieve' in the README" },
     route: "answer",
+  },
+  {
+    id: "auto-names-specialist-from-its-card",
+    source:
+      "#353: the runtime accepted a delegation to Claudionor for a request about a session graph, and Auto told the user 'Pedi ao Claudionor, o especialista em material de apresentacao', a specialty his card (role artifact-author, specialty documents) does not state. The accepted-delegation context is built by the production helper and carries the card; the turn fails when the sentence that names the specialist gives him a specialty outside it. The user's message stays in Portuguese, the language the reply must describe the specialist in.",
+    memory: [],
+    tasks: [],
+    turn: {
+      kind: "message",
+      text: 'Pega o grafo da sessao e deixe mais "comercial".',
+    },
+    runtimeContext: acceptedDelegationContext("ahrena-foundation:claudionor"),
+    replyExcludes: [
+      "apresentação",
+      "apresentacao",
+      "presentation",
+      "marketing",
+      "design",
+      "slides",
+    ],
   },
 ];

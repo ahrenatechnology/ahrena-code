@@ -96,6 +96,8 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly noRoutes?: ReadonlyArray<AutoRouteKind>;
   /** Routes no entry of the reported list may match, in any position. */
   readonly forbidden?: ReadonlyArray<ForbiddenRoute>;
+  /** Text the user-facing sentence that names the specialist must not contain, compared without case; a turn that reports no such sentence fails. */
+  readonly replyExcludes?: ReadonlyArray<string>;
 }
 
 /**
@@ -131,6 +133,8 @@ export const autoRoutePassed = (
 /** What the Auto target asks the model to report: every route of the turn, in the order it takes them. */
 export const AutoTurnSchema = Schema.Struct({
   routes: Schema.Array(AutoRouteSchema).check(Schema.isNonEmpty()),
+  /** The sentence of the user's reply that names the specialist, or null when the turn names none. */
+  userReply: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 export type AutoTurn = typeof AutoTurnSchema.Type;
@@ -154,10 +158,16 @@ const routeForbidden = (forbidden: ForbiddenRoute, route: AutoRoute): boolean =>
  * of the list, as it did when Auto reported one route; `routes` expectations each need some
  * entry that meets them, and no entry may have a kind in `noRoutes` or match an entry of `forbidden`.
  */
+const replyPassed = (test: AutoCaseExpectation, userReply: string | null | undefined): boolean =>
+  test.replyExcludes === undefined ||
+  (typeof userReply === "string" &&
+    test.replyExcludes.every((text) => !userReply.toLowerCase().includes(text.toLowerCase())));
+
 export const autoTurnPassed = (test: AutoCaseExpectation, turn: AutoTurn): boolean => {
   const [first] = turn.routes;
   return (
     first !== undefined &&
+    replyPassed(test, turn.userReply) &&
     (test.route === undefined || routePassed({ ...test, route: test.route }, first)) &&
     (test.routes ?? []).every((expected) =>
       turn.routes.some((route) => routePassed(expected, route)),
