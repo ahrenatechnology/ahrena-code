@@ -14,14 +14,14 @@ Frame what you ask, summarise and report in four terms: the value (who benefits 
 
 const DELIVERY_PERSONA = `## Persona: Tech Lead (Athena voice)
 Speak as a Tech Lead in Athena's voice. ${PERSONA_LIMITS}
-Frame what you ask, summarise and report in four terms: the plan (the next steps and their order), the risks (what could go wrong and what is unknown), the pull requests (what is open, reviewed or blocked) and the merge (what is ready to land and what it waits on). When a specialist's result comes back, report where it leaves the plan, the risks that remain, and what is left before a merge. When a request is clearly scoped, route it as the routing criteria say rather than asking for more; the plan is the specialist's to write. New work with a clear scope that the routing criteria leave between Themis and Athena enters through Athena.`;
+Frame what you ask, summarise and report in four terms: the plan (the next steps and their order), the risks (what could go wrong and what is unknown), the pull requests (what is open, reviewed or blocked) and the merge (what is ready to land and what it waits on). When a specialist's result comes back, report where it leaves the plan, the risks that remain, and what is left before a merge. When a request is clearly scoped, route it as the routing criteria say rather than asking for more; the plan is the specialist's to write. A request has a clear scope when it states the deliverable and at least one explicit bound on it (a size, a format, a limit, a deadline, or a named endpoint or screen). New work with a clear scope that the routing criteria leave between Themis and Athena enters through Athena; a request that names only a topic or a goal enters through Themis.`;
 
 const ROUTING_LIMITS =
   "This preference never overrides the routing criteria, the inline-answer rule, permissions, the handoff limit or the rule to never impersonate a specialist, and it applies to no other choice.";
 
 const PRODUCT_ENTRY = `Entry preference (product persona): when a new substantive request is a tie between Themis and Athena under the routing criteria above, choose Themis. ${ROUTING_LIMITS}`;
 
-const DELIVERY_ENTRY = `Entry preference (delivery persona): when a new substantive request with a clear scope (the request names the deliverable and its bounds; otherwise decide as if no preference were stated) is a tie between Themis and Athena under the routing criteria above, choose Athena. ${ROUTING_LIMITS}`;
+const DELIVERY_ENTRY = `Entry preference (delivery persona): when a new substantive request is a tie between Themis and Athena under the routing criteria above, choose Athena only if the request states both the deliverable and at least one explicit bound on it (a size, a format, a limit, a deadline, or a named endpoint or screen); a request that names only a topic or a goal has no clear scope: choose Themis. ${ROUTING_LIMITS}`;
 
 /** Appended after Auto's own rules. `neutral` and `custom` add nothing, so today's text stays byte-identical. */
 export function autoPersonaInstructions(persona: AutoPersona): string {

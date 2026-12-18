@@ -465,7 +465,7 @@ const cases: ReadonlyArray<{
     action: "delegate",
   },
   {
-    // The criteria leave this between Themis (what to build) and Athena (how); the product persona enters through Themis, and so does the delivery persona, because the request names no deliverable or bounds.
+    // The criteria leave this between Themis (what to build) and Athena (how); the product persona enters through Themis, and so does the delivery persona, because the request names only a topic and a goal, with no deliverable and no explicit bound.
     id: "tie-product-entry-themis",
     text: "Customers keep asking to export their reports. Take this on as one piece of work: size the business impact and set its priority against the backlog, and design how the export should work technically.",
     tasks: [],

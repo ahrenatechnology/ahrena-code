@@ -99,11 +99,21 @@ describe("Auto persona: routing prompt", () => {
     expect(preference).toMatch(/Athena/);
   });
 
-  it("#326/AC-6 limits the delivery preference to a request that names its deliverable and bounds, and otherwise leaves the choice to the criteria", () => {
+  it("#326/AC-6 limits the delivery preference to a request that states its deliverable and an explicit bound, and sends a topic-or-goal-only request to Themis", () => {
     const preference = entryPreference(autoCoordinationPrompt(message, [], "delivery"));
     expect(preference).toContain(
-      "with a clear scope (the request names the deliverable and its bounds; otherwise decide as if no preference were stated)",
+      "choose Athena only if the request states both the deliverable and at least one explicit bound on it (a size, a format, a limit, a deadline, or a named endpoint or screen); a request that names only a topic or a goal has no clear scope: choose Themis.",
     );
+  });
+
+  it("#326/AC-6 gives the delivery persona text the same bound test for a clear scope", () => {
+    const personaText = autoInstructions(root, personFacing, "delivery").slice(
+      autoInstructions(root, personFacing).length,
+    );
+    expect(personaText).toContain(
+      "states the deliverable and at least one explicit bound on it (a size, a format, a limit, a deadline, or a named endpoint or screen)",
+    );
+    expect(personaText).toMatch(/names only a topic or a goal enters through Themis/);
   });
 
   it("#326/AC-7 states that the preference never overrides the criteria, the inline answer, permissions, the handoff limit or the impersonation rule", () => {

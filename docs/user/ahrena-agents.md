@@ -24,7 +24,7 @@ The server setting `autoPersona` chooses how Auto talks and which specialist new
 
 - `neutral` (the default) is Auto as described above. A server that never set the persona behaves exactly as before.
 - `product` makes Auto speak as a Product Manager in Themis's voice: it frames questions and results in value, scope, success criterion and acceptance, and new substantive work that could go to Themis or Athena goes to Themis.
-- `delivery` makes Auto speak as a Tech Lead in Athena's voice: it frames questions and results in plan, risks, pull requests and merge, and new substantive work with a clear scope that could go to Themis or Athena goes to Athena.
+- `delivery` makes Auto speak as a Tech Lead in Athena's voice: it frames questions and results in plan, risks, pull requests and merge, and new substantive work that could go to Themis or Athena goes to Athena only when the request states the deliverable and at least one explicit bound on it (a size, a format, a limit, a deadline, or a named endpoint or screen); a request that names only a topic or a goal goes to Themis.
 - `custom` is accepted and behaves as `neutral` for now.
 
 A persona never changes what Auto may do. Small requests are still answered in the chat, substantive work is still delegated, permissions and the handoff limit stay as they are, and Auto never impersonates a specialist: in `product` mode it still delegates a full product plan to Themis.
