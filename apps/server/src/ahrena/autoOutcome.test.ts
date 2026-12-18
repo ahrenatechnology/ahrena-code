@@ -324,16 +324,25 @@ describe("Auto answer turn guard, tool names", () => {
     "mcp__x__find_upserted",
     "mcp__x__get_submitted",
     "mcp__x__list_setting",
+    "mcp__x__find_and_replies",
+    "mcp__x__get_and_posts",
+    "mcp__x__list_then_pushes",
+    "mcp__x__find_or_sets",
+    "mcp__x__list_merges",
   ])("#232/AC-1 refuses %s", async (name) => {
     expect(await makeAutoAnswerGuard(CWD, noChildren)(name, {})).toBe(AUTO_ANSWER_REFUSAL);
   });
 
-  it.each(["mcp__x__list_comments", "mcp__x__get_merge_request"])(
-    "#232/AC-1 lets the read %s run",
-    async (name) => {
-      expect(await makeAutoAnswerGuard(CWD, noChildren)(name, {})).toBeNull();
-    },
-  );
+  it.each([
+    "mcp__x__list_comments",
+    "mcp__x__get_merge_request",
+    "mcp__github__list_commits",
+    "mcp__x__list_posts",
+    "mcp__slack__get_thread_replies",
+    "mcp__github__list_workflow_runs",
+  ])("#232/AC-1 lets the read %s run", async (name) => {
+    expect(await makeAutoAnswerGuard(CWD, noChildren)(name, {})).toBeNull();
+  });
 });
 
 describe("Auto answer turn guard, the one file", () => {

@@ -581,11 +581,12 @@ export const layerWithOptions = (
                 shell.lineage.parentThreadId === parentThreadId &&
                 shell.lineage.relationshipToParent === "subagent",
             ),
-            Effect.tapError(() =>
+            Effect.tapError((error) =>
               Effect.logWarning("orchestration-v2.child-task-check-failed", {
                 operation: "isChildTaskOf",
                 parentThreadId,
                 threadId,
+                errorTag: error._tag,
               }),
             ),
           ),

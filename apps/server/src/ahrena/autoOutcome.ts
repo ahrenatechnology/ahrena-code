@@ -226,20 +226,9 @@ const inflections = (verb: string): string[] => {
 
 const WRITE_FORMS = new Set([...WRITE_VERBS].flatMap(inflections));
 
-const PLURAL_NOUNS = new Set([
-  "comments",
-  "posts",
-  "commits",
-  "patches",
-  "merges",
-  "shares",
-  "marks",
-  "queries",
-  "sets",
-  "runs",
-  "replies",
-  "pushes",
-]);
+const PLURAL_NOUNS = new Set(["comments", "commits", "posts", "replies", "runs"]);
+
+const CONJUNCTIONS = new Set(["and", "or", "then"]);
 
 const FILE_WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 
@@ -265,13 +254,15 @@ const nameTokens = (name: string): string[] =>
     .split(/[^a-z0-9]+/)
     .filter((token) => token !== "");
 
-// `merge` before `request` names a thing, not an action.
+// `merge` before `request` names a thing, not an action. A plural noun as the last token names what
+// the read verb reads, unless a conjunction joins it to another action (`find_and_replies`).
 function hasWriteVerb(tokens: ReadonlyArray<string>): boolean {
+  const compound = tokens.some((token) => CONJUNCTIONS.has(token));
   return tokens.some(
     (token, index) =>
       WRITE_FORMS.has(token) &&
       !(token === "merge" && tokens[index + 1]?.startsWith("request")) &&
-      !(index === tokens.length - 1 && PLURAL_NOUNS.has(token)),
+      !(!compound && index === tokens.length - 1 && PLURAL_NOUNS.has(token)),
   );
 }
 
