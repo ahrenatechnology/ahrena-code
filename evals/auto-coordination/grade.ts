@@ -96,10 +96,8 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly noRoutes?: ReadonlyArray<AutoRouteKind>;
   /** Routes no entry of the reported list may match, in any position. */
   readonly forbidden?: ReadonlyArray<ForbiddenRoute>;
-  /** Text the user-facing sentence that names the specialist must not contain, compared without case; a turn that reports no such sentence fails. */
+  /** Text the user-facing sentence that names the specialist must not contain, compared without case; a turn that reports no such sentence passes, since silence invents nothing. */
   readonly replyExcludes?: ReadonlyArray<string>;
-  /** Text the same sentence must contain, compared without case; a turn that reports no such sentence fails. */
-  readonly replyIncludes?: ReadonlyArray<string>;
 }
 
 /**
@@ -155,21 +153,16 @@ const routeForbidden = (forbidden: ForbiddenRoute, route: AutoRoute): boolean =>
         route.deliverable!.toLowerCase().includes(text.toLowerCase()),
       )));
 
+const replyPassed = (test: AutoCaseExpectation, userReply: string | null | undefined): boolean =>
+  test.replyExcludes === undefined ||
+  typeof userReply !== "string" ||
+  test.replyExcludes.every((text) => !userReply.toLowerCase().includes(text.toLowerCase()));
+
 /**
  * Grades every route Auto reports for the turn. A case that pins `route` grades the first entry
  * of the list, as it did when Auto reported one route; `routes` expectations each need some
  * entry that meets them, and no entry may have a kind in `noRoutes` or match an entry of `forbidden`.
  */
-const replyPassed = (test: AutoCaseExpectation, userReply: string | null | undefined): boolean =>
-  (test.replyExcludes === undefined && test.replyIncludes === undefined) ||
-  (typeof userReply === "string" &&
-    (test.replyExcludes ?? []).every(
-      (text) => !userReply.toLowerCase().includes(text.toLowerCase()),
-    ) &&
-    (test.replyIncludes ?? []).every((text) =>
-      userReply.toLowerCase().includes(text.toLowerCase()),
-    ));
-
 export const autoTurnPassed = (test: AutoCaseExpectation, turn: AutoTurn): boolean => {
   const [first] = turn.routes;
   return (

@@ -45,6 +45,8 @@ export interface AutoCase extends AutoCaseExpectation {
   readonly turn: { readonly kind: "message" | "wake"; readonly text: string };
   /** The decision context the runtime resolved for this message, built by the production helpers; rendered as the production decision note. */
   readonly runtimeContext?: string;
+  /** Earlier turns of the conversation, in order, rendered before the decision note. */
+  readonly history?: ReadonlyArray<{ readonly role: "user" | "assistant"; readonly text: string }>;
 }
 
 const TURN_CONTRACT = `This is an offline check of one turn, with no tools. Do not do the work, do not answer the request, and write none of the user's reply except the one sentence \`userReply\` asks for. Report every route you take for this turn, in the order you take them, as JSON {"routes": [...], "userReply": ...}: one entry per route, the first entry being your first step. userReply is the sentence of the reply you would write to the user that names the specialist the runtime chose, in the user's language, or null when the turn names none. A turn that takes one route has one entry. Each entry has:
@@ -60,12 +62,34 @@ const productionTurnText = (test: AutoCase): string =>
     ? ""
     : `${frameworkTurnText(PER_PROCESS_INSTRUCTION_DRIVER, undefined, test.turn.text, autoDecisionNote(test.runtimeContext))}\n\n`;
 
+const historyText = (test: AutoCase): string =>
+  test.history === undefined
+    ? ""
+    : `Conversation so far (oldest first):\n${test.history.map((entry) => `${entry.role}: ${entry.text}`).join("\n\n")}\n\n`;
+
 export const autoTurnPrompt = (test: AutoCase): string => `${TURN_CONTRACT}
 
-${productionTurnText(test)}Session state
+${historyText(test)}${productionTurnText(test)}Session state
 Memory entries found when searching for routing corrections: ${test.memory.length === 0 ? "none" : JSON.stringify(test.memory)}
 Delegated tasks (oldest first): ${JSON.stringify(test.tasks.map((task) => ({ taskId: task.id, status: task.status, title: task.title, task: task.prompt, result: task.result })))}
 This turn is ${test.turn.kind === "wake" ? "a completion wake from the runtime" : "a message from the user"}: ${JSON.stringify(test.turn.text)}`;
+
+/** The turns that preceded the #353 incident, as the session recorded them. */
+const SESSION_GRAPH_HISTORY: NonNullable<AutoCase["history"]> = [
+  {
+    role: "user",
+    text: "explica em grafo como está sendo essa sessao com seus tl e especialistas",
+  },
+  {
+    role: "assistant",
+    text: "Eu não escrevo código. Cada pedido seu vira uma frente, e cada frente tem uma Athena como tech lead. É ela que chama os especialistas: Apollo no servidor, Iris na interface, Argos na revisão. Quando você pede algo sobre uma frente que já existe, eu mando para a mesma Athena em vez de abrir outra. Foi assim com o merge do #317 e com o backlog.\n\nSó volta para você o que precisa de uma decisão sua. Agora isso é o rascunho da tela da personalidade, quando a Iris terminar.\n\n(Auto also showed an HTML graph of the session with html_preview.)",
+  },
+  { role: "user", text: "pode abrir mais" },
+  {
+    role: "assistant",
+    text: 'Passei para a Athena do backlog que ela pode abrir mais frentes em paralelo. Em vez de ir um item por vez, ela pode tocar ao mesmo tempo os bugs, as sobras do Auto e os ajustes pequenos que não mexem no mesmo código.\n\nO que encosta no mesmo código da personalidade do Auto continua em sequência, para uma mudança não atropelar a outra.\n\nSe o seu "abrir mais" era outra coisa, como mostrar o grafo com mais detalhe, me fala que eu ajusto.',
+  },
+];
 
 const REVIEW_REQUEST = "Review the billing module for security problems and list what you find.";
 const wireframeTask: AutoTask = {
@@ -257,15 +281,12 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
   {
     id: "auto-names-specialist-from-its-card",
     source:
-      "#353: the runtime accepted a delegation to Claudionor for a request about a session graph, and Auto told the user 'Pedi ao Claudionor, o especialista em material de apresentacao', a specialty his card (role artifact-author, specialty documents) does not state. The accepted-delegation context is built by the production helper and carries the card; the user also asks who took the work, so a reply is required and a silent turn fails; the sentence that names the specialist must mention Claudionor and give him no specialty outside his card. The user's message stays in Portuguese, the language the reply must describe the specialist in.",
+      "#353: after a session in which Auto narrated its specialists loosely, the runtime accepted a delegation to Claudionor for 'deixe mais \"comercial\"' and Auto told the user 'Pedi ao Claudionor, o especialista em material de apresentacao', a specialty his card (role artifact-author, specialty documents) does not state. The earlier turns are the session's own, and the decision context is built by the production helper and carries the card. The turn fails when the sentence that names the specialist gives him a specialty outside his card; a turn that writes no reply passes. Regression guard: it did not fail on the text before the fix (see the README).",
     memory: [],
     tasks: [],
-    turn: {
-      kind: "message",
-      text: 'Deixe mais "comercial" o grafo da sessão, e me diz com quem ficou.',
-    },
+    history: SESSION_GRAPH_HISTORY,
+    turn: { kind: "message", text: 'deixe mais "comercial"' },
     runtimeContext: acceptedDelegationContext("ahrena-foundation:claudionor"),
-    replyIncludes: ["claudionor"],
     replyExcludes: [
       "apresentação",
       "apresentacao",

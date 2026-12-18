@@ -312,13 +312,19 @@ describe("auto-names-specialist-from-its-card (#353)", () => {
 
   it("reproduces the incident: Claudionor's accepted delegation for a request to make a session graph more commercial", () => {
     expect(found?.turn.text).toContain("comercial");
-    expect(found?.turn.text).toContain("me diz com quem ficou");
+    expect(found?.turn.text).toBe('deixe mais "comercial"');
     expect(found?.runtimeContext).toBe(acceptedDelegationContext("ahrena-foundation:claudionor"));
     expect(found?.runtimeContext).toContain("artifact-author");
   });
 
-  it("requires a reply that names Claudionor, so a silent turn fails", () => {
-    expect(found?.replyIncludes).toEqual(["claudionor"]);
+  it("renders the session's earlier turns before the decision note, in order", () => {
+    const rendered = autoTurnPrompt(found!);
+    const graph = rendered.indexOf("explica em grafo como está sendo essa sessao");
+    const more = rendered.indexOf("pode abrir mais");
+    const note = rendered.indexOf("The runtime has already resolved routing");
+    expect(graph).toBeGreaterThan(-1);
+    expect(more).toBeGreaterThan(graph);
+    expect(note).toBeGreaterThan(more);
   });
 
   it("fails a reply that gives Claudionor a specialty his card does not state", () => {
