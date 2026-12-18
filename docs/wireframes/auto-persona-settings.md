@@ -1,7 +1,7 @@
 # Wireframe: Auto persona setting (Settings > Labs > Beta)
 
 Issue: #355 (layer: wireframe), sub-issue of #349. Story: #326, criterion AC-2.
-Status: **awaiting approval** by the design owner. No approval is recorded here until the owner gives it.
+Status: **approved** as drawn by the design owner (Fernando) on 2026-12-18. See [Approval](#approval).
 
 AC-2 served: "Settings offers the Auto persona with the options neutral, Product Manager, Tech Lead and, from phase 2, custom, and neutral is selected by default." Phase 1 shows only Neutro, Product Manager and Tech Lead. `custom` is phase 2 and is not an option in this wireframe.
 
@@ -93,10 +93,16 @@ Settings > Labs > Beta
 
 ## Design questions for the owner
 
-1. **Approve the Select, placed after `Ahrena Auto`**, as drawn.
-2. **Approve the recommended Auto-off behaviour** (row unchanged), or choose disabled.
-3. **Approve the pt-BR copy**, in particular the helper line, and that `delivery` is labelled `Tech Lead` and `product` is labelled `Product Manager`.
+All answered on 2026-12-18.
+
+1. **Select, placed after `Ahrena Auto`**: approved as drawn.
+2. **Auto-off behaviour**: approved the recommended one, row unchanged (design 06). The disabled alternative (06b) and the hidden alternative were not chosen.
+3. **pt-BR copy**: approved as drawn, including the helper line, `delivery` labelled `Tech Lead` and `product` labelled `Product Manager`.
 
 ## Approval
 
-Pending. To be filled by the layer's owner step: who approved, and when.
+- Approved by: the design owner (Fernando).
+- Date: 2026-12-18 ("gostei!").
+- Approved as drawn, no changes asked.
+- Chosen: the Select row `Personalidade do Auto` in Settings > Labs > Beta right under `Ahrena Auto`; options `Neutro` (default), `Product Manager`, `Tech Lead`; helper text as in the Copy table; design 06 (row unchanged when `Ahrena Auto` is off), not 06b (disabled).
+- End-to-end skeleton: `scripts/scenarios/auto-persona-setting-persists.e2e.ts`, red until the contract layer.
