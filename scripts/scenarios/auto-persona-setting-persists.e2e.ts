@@ -9,9 +9,13 @@ import { test, WEB } from "./t3.ts";
 
 const settingsPath = NodePath.join(T3_HOME, "userdata/settings.json");
 
-const storedPersona = async (): Promise<unknown> =>
-  (JSON.parse(await NodeFSP.readFile(settingsPath, "utf8")) as { autoPersona?: unknown })
-    .autoPersona;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const storedPersona = async (): Promise<unknown> => {
+  const settings: unknown = JSON.parse(await NodeFSP.readFile(settingsPath, "utf8"));
+  return isRecord(settings) ? settings["autoPersona"] : undefined;
+};
 
 test(
   "The Auto persona setting defaults to neutral and keeps the persona picked",
@@ -24,13 +28,11 @@ test(
     await screen.getByLabel("Idioma", { exact: true }).waitFor();
 
     await t3.open("/settings/labs");
-    // The persona row sits right under "Ahrena Auto" and starts on neutral.
     const trigger = screen.getByLabel("Personalidade do Auto", { exact: true });
     await expect(trigger).toBeVisible();
     await expect(trigger).toHaveText("Neutro");
     await app.screenshot("default-neutral");
 
-    // Phase 1 offers exactly neutral, Product Manager and Tech Lead (no custom).
     await trigger.tap();
     const options = screen.getByRole("option");
     await expect(options).toHaveCount(3);
@@ -42,7 +44,6 @@ test(
     await options.nth(2).tap();
     await expect(trigger).toHaveText("Tech Lead");
     await app.screenshot("tech-lead-picked");
-    // The server settings receive the stored value `delivery`, not the label.
     await expect.poll(storedPersona).toBe("delivery");
 
     await t3.open("/settings/labs");
