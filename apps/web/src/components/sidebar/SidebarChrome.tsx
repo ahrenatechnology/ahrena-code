@@ -14,6 +14,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import { useAwsCloudAvailable } from "../../hooks/useAwsCloudAvailable";
 import { useLocalVpnAvailable } from "../../hooks/useLocalVpnAvailable";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
@@ -249,7 +250,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const issuesSupported = useIssuesSupported();
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
   const [hiddenEntries] = useHiddenNavigationEntries();
-  const connectionsAvailable = useLocalVpnAvailable();
+  const localVpnAvailable = useLocalVpnAvailable();
+  const awsCloudAvailable = useAwsCloudAvailable();
+  const connectionsAvailable = localVpnAvailable || awsCloudAvailable;
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);

@@ -7,7 +7,11 @@ import { render } from "../../../test/render";
 import { SidebarProvider } from "../ui/sidebar";
 import { SidebarChromeFooter } from "./SidebarChrome";
 
-const state = vi.hoisted(() => ({ workflowIds: [] as string[], localVpnEnabled: false }));
+const state = vi.hoisted(() => ({
+  workflowIds: [] as string[],
+  localVpnEnabled: false,
+  cloudEnabled: false,
+}));
 
 vi.mock(import("../../hooks/useSettings"), async (original) => {
   const actual = await original();
@@ -15,7 +19,11 @@ vi.mock(import("../../hooks/useSettings"), async (original) => {
     ...actual,
     useClientSettings: ((select?: (settings: ClientSettings) => unknown) =>
       actual.useClientSettings((settings) => {
-        const patched = { ...settings, localVpnIntegrationEnabled: state.localVpnEnabled };
+        const patched = {
+          ...settings,
+          localVpnIntegrationEnabled: state.localVpnEnabled,
+          cloudConnectionsEnabled: state.cloudEnabled,
+        };
         return select ? select(patched) : patched;
       })) as typeof actual.useClientSettings,
   };
@@ -85,54 +93,77 @@ describe("SidebarChromeFooter Workflows entry", () => {
 });
 
 describe("SidebarChromeFooter Connections entry", () => {
-  function setupVpn({
-    enabled,
+  function setupConnections({
+    vpn = false,
+    cloud = false,
     bridge,
   }: {
-    enabled: boolean;
+    vpn?: boolean;
+    cloud?: boolean;
     bridge: Partial<DesktopBridge> | undefined;
   }): Disposable {
     using _base = setup({ workflowIds: [] });
-    state.localVpnEnabled = enabled;
+    state.localVpnEnabled = vpn;
+    state.cloudEnabled = cloud;
     const previous = window.desktopBridge;
     if (bridge) window.desktopBridge = bridge as DesktopBridge;
     else delete window.desktopBridge;
     return {
       [Symbol.dispose]() {
         state.localVpnEnabled = false;
+        state.cloudEnabled = false;
         if (previous) window.desktopBridge = previous;
         else delete window.desktopBridge;
       },
     };
   }
 
-  it("is absent with the default settings, even when the desktop bridge exposes the VPN state", async () => {
-    using _setup = setupVpn({ enabled: false, bridge: { getVpnState: vi.fn() } });
+  async function expectConnections(visible: boolean): Promise<void> {
     await page.viewport(900, 600);
     await using screen = await renderFooter();
 
     await expect.element(screen.getByRole("button", { name: "Usage" })).toBeVisible();
-    await expect
-      .element(screen.getByRole("button", { name: "Connections" }))
-      .not.toBeInTheDocument();
+    const entry = expect.element(screen.getByRole("button", { name: "Connections" }));
+    if (visible) await entry.toBeVisible();
+    else await entry.not.toBeInTheDocument();
+  }
+
+  it("is absent with the default settings, even when the desktop bridge exposes both states", async () => {
+    using _setup = setupConnections({ bridge: { getVpnState: vi.fn(), getAwsState: vi.fn() } });
+    await expectConnections(false);
   });
 
   it("is shown when the local VPN flag is on and the desktop bridge exposes the VPN state", async () => {
-    using _setup = setupVpn({ enabled: true, bridge: { getVpnState: vi.fn() } });
-    await page.viewport(900, 600);
-    await using screen = await renderFooter();
+    using _setup = setupConnections({ vpn: true, bridge: { getVpnState: vi.fn() } });
+    await expectConnections(true);
+  });
 
-    await expect.element(screen.getByRole("button", { name: "Connections" })).toBeVisible();
+  it("#427/AC-1 is shown when only the cloud flag is on and the desktop bridge exposes the AWS state", async () => {
+    using _setup = setupConnections({ cloud: true, bridge: { getAwsState: vi.fn() } });
+    await expectConnections(true);
+  });
+
+  it("#427/AC-2 is shown when both flags are on and the desktop bridge exposes both states", async () => {
+    using _setup = setupConnections({
+      vpn: true,
+      cloud: true,
+      bridge: { getVpnState: vi.fn(), getAwsState: vi.fn() },
+    });
+    await expectConnections(true);
+  });
+
+  it("#427/AC-3 is absent when the cloud flag is on but the bridge only exposes the VPN state", async () => {
+    using _setup = setupConnections({ cloud: true, bridge: { getVpnState: vi.fn() } });
+    await expectConnections(false);
   });
 
   it("is absent without a desktop bridge, even when the local VPN flag is on", async () => {
-    using _setup = setupVpn({ enabled: true, bridge: undefined });
-    await page.viewport(900, 600);
-    await using screen = await renderFooter();
+    using _setup = setupConnections({ vpn: true, bridge: undefined });
+    await expectConnections(false);
+  });
 
-    await expect.element(screen.getByRole("button", { name: "Usage" })).toBeVisible();
-    await expect
-      .element(screen.getByRole("button", { name: "Connections" }))
-      .not.toBeInTheDocument();
+  it("#427/AC-3 is absent without a desktop bridge, even when both flags are on", async () => {
+    using _setup = setupConnections({ vpn: true, cloud: true, bridge: undefined });
+    await expectConnections(false);
   });
 });
