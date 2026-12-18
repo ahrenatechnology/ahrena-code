@@ -21,12 +21,15 @@ export type ThreadListStatusInput = Pick<
   | "hasPendingUserInput"
   | "pendingSubagentRequest"
   | "pendingGuestMessageCount"
+  | "latestRunAsksUser"
   | "runtime"
   | "blockedOnThreadWait"
   | "connectionPhase"
   | "remoteWorking"
 > & {
   readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
+  /** Absent for callers that only show the live state; the question rule then does not apply. */
+  readonly latestRun?: EnvironmentThreadShell["latestRun"] | undefined;
 };
 
 export type ThreadUnseenCompletionInput = Pick<EnvironmentThreadShell, "latestRun"> & {
@@ -49,6 +52,27 @@ export function hasUnseenCompletion(thread: ThreadUnseenCompletionInput): boolea
   return completedAtMs > lastVisitedAtMs;
 }
 
+const ACTIVE_RUNTIME_STATUSES: ReadonlyArray<string> = [
+  "queued",
+  "preparing",
+  "starting",
+  "running",
+  "waiting",
+];
+
+/**
+ * The agent ended its turn asking the user something in its reply text. It holds only while that
+ * run is the latest one and nothing is active: a new run, the user's answer, ends it.
+ */
+export function asksUserAfterCompletedRun(thread: ThreadListStatusInput): boolean {
+  return (
+    thread.latestRunAsksUser === true &&
+    thread.latestRun?.status === "completed" &&
+    !thread.remoteWorking &&
+    !ACTIVE_RUNTIME_STATUSES.includes(thread.runtime?.status ?? "")
+  );
+}
+
 export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadListStatus {
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
     return "approval";
@@ -60,6 +84,7 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   if ((thread.pendingGuestMessageCount ?? 0) > 0) {
     return "request";
   }
+  if (asksUserAfterCompletedRun(thread)) return "input";
   const connectionStatus = resolveThreadConnectionStatus(thread);
   if (connectionStatus !== null) return connectionStatus;
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {

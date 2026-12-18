@@ -8334,6 +8334,150 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect(
+    "#393/AC-1..AC-3 flags a completed run whose final assistant message asks the user",
+    () =>
+      Effect.gen(function* () {
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const now = yield* DateTime.now;
+        const projectId = ProjectId.make("project:shell-asks-user");
+        const rootNodeId = NodeId.make("node:shell-asks-user");
+        const at = (minutes: number) => DateTime.add(now, { minutes });
+        const runFor = (threadId: ThreadId, ordinal: number, status: string, minutes: number) => ({
+          id: RunId.make(`${threadId}:run:${ordinal}`),
+          threadId,
+          ordinal,
+          providerInstanceId,
+          modelSelection,
+          providerThreadId: null,
+          userMessageId: MessageId.make(`${threadId}:prompt:${ordinal}`),
+          rootNodeId,
+          activeAttemptId: null,
+          status: status as "completed",
+          requestedAt: at(minutes),
+          startedAt: at(minutes),
+          completedAt: status === "running" ? null : at(minutes + 1),
+          checkpointId: null,
+          contextHandoffId: null,
+        });
+        const reply = (threadId: ThreadId, ordinal: number, text: string, minutes: number) =>
+          projectionStore.apply({
+            id: EventId.make(`event:${threadId}:reply:${ordinal}:${minutes}`),
+            type: "message.updated",
+            threadId,
+            runId: RunId.make(`${threadId}:run:${ordinal}`),
+            nodeId: rootNodeId,
+            driver,
+            occurredAt: at(minutes),
+            payload: {
+              createdBy: "agent",
+              creationSource: "provider",
+              id: MessageId.make(`${threadId}:reply:${ordinal}:${minutes}`),
+              threadId,
+              runId: RunId.make(`${threadId}:run:${ordinal}`),
+              nodeId: rootNodeId,
+              role: "assistant",
+              text,
+              attachments: [],
+              streaming: false,
+              createdAt: at(minutes),
+              updatedAt: at(minutes),
+            },
+          });
+        const setUp = (name: string) =>
+          Effect.gen(function* () {
+            const threadId = ThreadId.make(`thread:shell-asks-user:${name}`);
+            yield* projectionStore.apply({
+              id: EventId.make(`event:${threadId}:thread`),
+              type: "thread.created",
+              threadId,
+              occurredAt: now,
+              payload: {
+                createdBy: "user",
+                creationSource: "web",
+                id: threadId,
+                projectId,
+                title: name,
+                providerInstanceId,
+                modelSelection,
+                runtimeMode: "full-access",
+                interactionMode: "default",
+                branch: null,
+                worktreePath: null,
+                activeProviderThreadId: null,
+                lineage: {
+                  parentThreadId: null,
+                  relationshipToParent: null,
+                  rootThreadId: threadId,
+                },
+                forkedFrom: null,
+                createdAt: now,
+                updatedAt: now,
+                archivedAt: null,
+                settledOverride: null,
+                settledAt: null,
+                lastVisitedAt: null,
+                deletedAt: null,
+              },
+            });
+            return threadId;
+          });
+        const putRun = (threadId: ThreadId, ordinal: number, status: string, minutes: number) =>
+          projectionStore.apply({
+            id: EventId.make(`event:${threadId}:run:${ordinal}:${status}`),
+            type: "run.updated",
+            threadId,
+            runId: RunId.make(`${threadId}:run:${ordinal}`),
+            nodeId: rootNodeId,
+            driver,
+            occurredAt: at(minutes),
+            payload: runFor(threadId, ordinal, status, minutes),
+          });
+        const shellsOf = (threadId: ThreadId) =>
+          Effect.gen(function* () {
+            const projection = yield* projectionStore.getThreadProjection(threadId);
+            const sqlShell = (yield* projectionStore.getShellSnapshot()).threads.find(
+              (row) => row.id === threadId,
+            )!;
+            return [sqlShell, ProjectionStore.threadShellFromProjection(projection)] as const;
+          });
+
+        // The final assistant message of the latest completed run asks.
+        const asking = yield* setUp("asking");
+        yield* putRun(asking, 1, "completed", 0);
+        yield* reply(asking, 1, "Done with the draft.", 1);
+        yield* reply(asking, 1, "Topa começar pelo ciclo principal? **Ou outro?**", 2);
+        for (const shell of yield* shellsOf(asking)) assert.isTrue(shell.latestRunAsksUser);
+
+        // Only the final message counts, and a plain statement does not ask.
+        const statement = yield* setUp("statement");
+        yield* putRun(statement, 1, "completed", 0);
+        yield* reply(statement, 1, "Should I continue?", 1);
+        yield* reply(statement, 1, "I will continue.", 2);
+        for (const shell of yield* shellsOf(statement)) assert.isFalse(shell.latestRunAsksUser);
+
+        // A completed run with no assistant message does not ask.
+        const silent = yield* setUp("silent");
+        yield* putRun(silent, 1, "completed", 0);
+        for (const shell of yield* shellsOf(silent)) assert.isFalse(shell.latestRunAsksUser);
+
+        // Failed, interrupted and cancelled runs never count.
+        for (const status of ["failed", "interrupted", "cancelled"] as const) {
+          const ended = yield* setUp(status);
+          yield* putRun(ended, 1, status, 0);
+          yield* reply(ended, 1, "Should I continue?", 1);
+          for (const shell of yield* shellsOf(ended)) assert.isFalse(shell.latestRunAsksUser);
+        }
+
+        // A new run replaces the latest run, so the flag clears while it works.
+        yield* putRun(asking, 2, "running", 3);
+        for (const shell of yield* shellsOf(asking)) {
+          assert.equal(shell.status, "running");
+          assert.isFalse(shell.latestRunAsksUser);
+        }
+      }),
+  );
+
   it.effect("selects only threads with runtime state that needs recovery", () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
