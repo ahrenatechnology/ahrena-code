@@ -11,7 +11,7 @@ import {
   DeviceOperationError,
   type DevicePlatform,
   type DevicePlatformAvailability,
-  type ServerSettingsError,
+  type ServerSettingsFailure,
   type SettingsSecretValue,
   type SimlockDeviceHostConfig,
 } from "@t3tools/contracts";
@@ -243,7 +243,7 @@ export const make = Effect.fn("SimlockDeviceHost.make")(function* (
   config: SimlockDeviceHostConfig,
   agentDeviceCli: AgentDeviceCli,
   /** This host as settings save it now, which may be newer than `config`. */
-  savedConfig: Effect.Effect<SimlockDeviceHostConfig | undefined, ServerSettingsError>,
+  savedConfig: Effect.Effect<SimlockDeviceHostConfig | undefined, ServerSettingsFailure>,
 ) {
   const http = yield* HttpClient.HttpClient;
   const fs = yield* FileSystem.FileSystem;

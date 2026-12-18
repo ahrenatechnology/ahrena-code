@@ -2,7 +2,7 @@ import { encodeSpeechPcmRequest } from "@t3tools/shared/speech";
 // @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalFetchInEffect:off - real HTTP streaming boundary test.
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { it as effectIt } from "@effect/vitest";
+import { assert, it as effectIt } from "@effect/vitest";
 import { expect, vi } from "vite-plus/test";
 import {
   AuthSessionId,
@@ -18,6 +18,7 @@ import {
   SPEECH_MAX_OPTIONS_BYTES,
   SPEECH_SYNTHESIS_MAX_TEXT,
   DEFAULT_SERVER_SETTINGS,
+  ServerSettingsFailure,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
   type EnvironmentSpeechModel,
@@ -25,6 +26,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -184,6 +186,113 @@ effectIt.effect.each([false, true])(
       } else {
         expect(synthesisModels).not.toHaveBeenCalled();
       }
+    }).pipe(Effect.scoped),
+);
+
+const unreadableSettingsPath = "/home/someone/.ahrena/settings.json";
+const unreadableSettingsCauseText = "EACCES: permission denied, open the settings file";
+
+effectIt.effect.each([
+  { name: "synthesis models", method: "GET", path: "synthesis/xai/models" },
+  { name: "start synthesis", method: "POST", path: "synthesis/xai/stream" },
+  { name: "transcribe", method: "POST", path: "cloud/openai/transcribe" },
+  { name: "cloud keys", method: "GET", path: "cloud/keys" },
+  { name: "set cloud key", method: "POST", path: "cloud/openai/key" },
+] as const)(
+  "#285/AC-2 $name logs the settings path and the cause's tag as named fields, never the cause's text",
+  ({ method, path }) =>
+    Effect.gen(function* () {
+      const failure = new ServerSettingsFailure({
+        settingsPath: unreadableSettingsPath,
+        operation: "read-file",
+        cause: { _tag: "SystemError", message: unreadableSettingsCauseText },
+      });
+      const logged: Array<unknown> = [];
+      const { handler, dispose } = HttpRouter.toWebHandler(
+        HttpApiBuilder.layer(HttpApi.make("environment").add(EnvironmentVoiceHttpApi)).pipe(
+          Layer.provide(speechHttpApiLayer),
+          Layer.provide(Layer.mock(OpenRouterSignIn.OpenRouterSignIn)({})),
+          Layer.provide(Layer.mock(MathSpeech.MathSpeech)({})),
+          Layer.provide(Layer.mock(ServerEnvironment.ServerEnvironment)({})),
+          Layer.provide(Layer.mock(LocalSpeechSynthesis.LocalSpeechSynthesis)({})),
+          Layer.provide(
+            principal(
+              AuthOrchestrationOperateScope,
+              AuthSettingsWriteScope,
+              AuthProvidersManageScope,
+            ),
+          ),
+          Layer.provide(
+            Layer.mock(CloudSpeech.CloudSpeech)({
+              synthesisModels: () => Effect.fail(failure),
+              transcribe: () => Effect.fail(failure),
+              configured: Effect.fail(failure),
+              setKey: () => Effect.fail(failure),
+            }),
+          ),
+          Layer.provide(
+            Layer.mock(SpeechSynthesisStreams.SpeechSynthesisStreams)({
+              start: () => Effect.fail(failure),
+            }),
+          ),
+          Layer.provide(Layer.mock(SpeechService.SpeechService)({})),
+          Layer.provide(dependencies),
+          Layer.provide(HttpServer.layerServices),
+          Layer.provide(NodeServices.layer),
+          Layer.provide(
+            Logger.layer([Logger.make(({ message }) => logged.push(message))], {
+              mergeWithExisting: false,
+            }),
+          ),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(dispose));
+      const context = yield* Layer.build(NodeServices.layer);
+
+      const response = yield* Effect.promise(() =>
+        handler(
+          new Request(`http://localhost/api/voice/${path}`, {
+            method,
+            ...(method === "POST"
+              ? path.endsWith("/key")
+                ? {
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({ key: null }),
+                  }
+                : path.startsWith("synthesis")
+                  ? {
+                      headers: { "content-type": "application/json" },
+                      body: JSON.stringify({
+                        text: "Hello.",
+                        model: "speech",
+                        voice: "reader",
+                        speed: 1,
+                        language: "auto",
+                      }),
+                    }
+                  : {
+                      headers: { "content-type": "application/octet-stream" },
+                      body: encodeSpeechPcmRequest(
+                        new Uint8Array(4),
+                        DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+                      ),
+                    }
+              : {}),
+          }),
+          context,
+        ),
+      );
+      const body = yield* Effect.promise(() => response.text());
+      assert.strictEqual(response.status, 500);
+      assert.notInclude(body, unreadableSettingsPath);
+      assert.notInclude(body, unreadableSettingsCauseText);
+
+      const entry = JSON.stringify(logged);
+      assert.include(entry, unreadableSettingsPath);
+      assert.include(entry, "read-file");
+      assert.include(entry, "SystemError");
+      assert.notInclude(entry, unreadableSettingsCauseText);
     }).pipe(Effect.scoped),
 );
 

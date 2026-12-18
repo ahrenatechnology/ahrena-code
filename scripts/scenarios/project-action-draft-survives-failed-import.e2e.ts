@@ -52,7 +52,7 @@ test(
                       error: {
                         _tag: "ServerSettingsError",
                         operation: "write-file",
-                        settingsPath: "settings.json",
+                        correlationId: "00000000-0000-4000-8000-000000000285",
                       },
                     },
                   ],

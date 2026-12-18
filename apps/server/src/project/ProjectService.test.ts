@@ -12,7 +12,7 @@ import {
   ProjectId,
   type ProjectTrackedFolder,
   ProviderInstanceId,
-  ServerSettingsError,
+  ServerSettingsFailure,
 } from "@t3tools/contracts";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import * as Deferred from "effect/Deferred";
@@ -228,7 +228,7 @@ it.effect("a retry finishes saving project actions after a settings write failur
             if (failWrite) {
               failWrite = false;
               return Effect.fail(
-                new ServerSettingsError({
+                new ServerSettingsFailure({
                   settingsPath: "/synthetic/settings.json",
                   operation: "write-file",
                   cause: new Error("Temporary settings write failure"),
@@ -943,7 +943,7 @@ it.effect(
               }
               if (failSettingsWrite) {
                 failSettingsWrite = false;
-                return yield* new ServerSettingsError({
+                return yield* new ServerSettingsFailure({
                   settingsPath: "/synthetic/settings.json",
                   operation: "write-file",
                   cause: new Error("Temporary settings write failure"),
