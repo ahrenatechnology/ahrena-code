@@ -115,6 +115,10 @@ test(
     });
 
     const trigger = () => screen.getByRole("combobox", "Transcribe with");
+    const reopen = async () => {
+      await t3.open("/settings/voice");
+      await trigger().waitFor({ timeout: 120_000 });
+    };
 
     // AC6: nothing is preselected and nothing downloads on its own.
     await t3.open("/settings/voice");
@@ -140,7 +144,7 @@ test(
     // AC3: a model already on disk is the choice at once.
     await screen.getByRole("option", NEMOTRON).tap();
     await expect(trigger()).toHaveText(NEMOTRON);
-    await t3.open("/settings/voice");
+    await reopen();
     await expect(trigger()).toHaveText(NEMOTRON);
 
     // AC2: a model not on disk downloads; the trigger keeps the previous choice.
@@ -152,12 +156,12 @@ test(
         { exact: true },
       ),
     ).toBeVisible();
-    await expect(screen.getByText(/^\d+% downloaded$/)).toBeVisible();
+    await expect(screen.getByText(/^\d+% downloaded$/).first()).toBeVisible();
     await expect(trigger()).toHaveText(NEMOTRON);
     await app.screenshot("downloading");
 
     // AC4: cancelling keeps the previous choice and says so.
-    await screen.getByRole("button", `Cancel ${WHISPER} download`).tap();
+    await screen.getByRole("button", `Cancel ${WHISPER} download`).first().tap();
     await expect(
       screen.getByText(`Download cancelled. ${NEMOTRON} is still selected.`, { exact: true }),
     ).toBeVisible();
@@ -173,12 +177,12 @@ test(
 
     // AC2: Try again downloads; on completion the model becomes the choice with no second action.
     await screen.getByRole("button", "Try again").tap();
-    await expect(screen.getByText(/^\d+% downloaded$/)).toBeVisible();
+    await expect(screen.getByText(/^\d+% downloaded$/).first()).toBeVisible();
     whisper!.state = "installed";
     delete whisper!.downloaded;
     activate(whisper!.id);
     await expect(trigger()).toHaveText(WHISPER);
-    await t3.open("/settings/voice");
+    await reopen();
     await expect(trigger()).toHaveText(WHISPER);
     await app.screenshot("whisper-active");
 
@@ -190,7 +194,7 @@ test(
 
     // AC5: a host that cannot run local models shows both items disabled, and the reason in the helper.
     supported = false;
-    await t3.open("/settings/voice");
+    await reopen();
     await trigger().tap();
     await expect(screen.getByRole("option", WHISPER)).toBeDisabled();
     await expect(screen.getByRole("option", NEMOTRON)).toBeDisabled();

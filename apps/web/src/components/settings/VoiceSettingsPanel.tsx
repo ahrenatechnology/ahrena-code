@@ -1,6 +1,5 @@
 import { ReadAloudSettingsSection } from "./ReadAloudSettingsSection";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m } from "~/i18n/messages";
+import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import {
   cancelEnvironmentSpeechModelDownload,
   downloadEnvironmentSpeechModel,
@@ -133,6 +132,7 @@ import {
 } from "./LocalModelChoices";
 import {
   activeFeaturedModel,
+  downloadFailureReason,
   formatSize,
   localModelOptions,
   localModelValue,
@@ -710,13 +710,19 @@ function useVoiceModels(
         if (mode === "progress") return;
         if (current !== epoch.current || revision !== refreshRevision.current) return;
         setLoadFailed(true);
+        console.warn("Failed to read speech models.", {
+          operation: "read-speech-models",
+          environmentId: connection.environmentId,
+          ...safeErrorLogAttributes(error),
+        });
+        const environment = connection.label;
         toastManager.add({
           type: "error",
-          title: gt`Could not load transcription models`,
+          title: gt`Could not load transcription models on ${{ environment }}`,
           description:
-            error instanceof Error
-              ? (thrownErrorMessage(error, m) ?? error.message)
-              : String(error),
+            downloadFailureReason(error) === "unreachable"
+              ? gt`The environment could not be reached.`
+              : gt`Something went wrong.`,
         });
       }
     },
@@ -750,7 +756,12 @@ function useVoiceModels(
     };
   }, [downloading, prepared, refresh]);
 
-  const run = async (label: string, work: () => Promise<unknown>, downloadId?: string) => {
+  const run = async (
+    operation: string,
+    label: string,
+    work: () => Promise<unknown>,
+    downloadId?: string,
+  ) => {
     if (!prepared || !canManage) return;
     const current = epoch.current;
     if (downloadId) setRequestedDownload(downloadId);
@@ -758,15 +769,21 @@ function useVoiceModels(
     try {
       await work();
     } catch (error) {
-      if (current === epoch.current)
+      if (current === epoch.current) {
+        console.warn("Speech model action failed.", {
+          operation,
+          environmentId: prepared.environmentId,
+          ...safeErrorLogAttributes(error),
+        });
         toastManager.add({
           type: "error",
           title: label,
           description:
-            error instanceof Error
-              ? (thrownErrorMessage(error, m) ?? error.message)
-              : String(error),
+            downloadFailureReason(error) === "unreachable"
+              ? gt`The environment could not be reached.`
+              : gt`Something went wrong.`,
         });
+      }
     }
     if (current === epoch.current) {
       if (downloadId) setRequestedDownload(null);
@@ -839,7 +856,7 @@ function SpeechModelMemoryRow({
           disabled={controlsDisabled || loadState !== "loaded"}
           onClick={() => {
             setLoadState(undefined);
-            void run(gt`Could not unload the model`, () =>
+            void run("unload-speech-model", gt`Could not unload the model`, () =>
               runEnvironmentSpeech(unloadEnvironmentSpeechModel(prepared)),
             );
           }}
@@ -894,10 +911,13 @@ function AdvancedSpeechSettings({
             disabled={controlsDisabled}
             onValueChange={(value) => {
               if (value)
-                void run(gt`Could not change transcription hardware`, () =>
-                  runEnvironmentSpeech(
-                    updateEnvironmentSpeechAcceleration(prepared, value as SpeechAcceleration),
-                  ),
+                void run(
+                  "set-speech-acceleration",
+                  gt`Could not change transcription hardware`,
+                  () =>
+                    runEnvironmentSpeech(
+                      updateEnvironmentSpeechAcceleration(prepared, value as SpeechAcceleration),
+                    ),
                 );
             }}
           >
@@ -937,13 +957,16 @@ function AdvancedSpeechSettings({
             disabled={controlsDisabled}
             onValueChange={(value) => {
               if (value)
-                void run(gt`Could not change when the model unloads`, () =>
-                  runEnvironmentSpeech(
-                    updateEnvironmentSpeechModelUnloadTimeout(
-                      prepared,
-                      value as SpeechModelUnloadTimeout,
+                void run(
+                  "set-speech-model-unload-timeout",
+                  gt`Could not change when the model unloads`,
+                  () =>
+                    runEnvironmentSpeech(
+                      updateEnvironmentSpeechModelUnloadTimeout(
+                        prepared,
+                        value as SpeechModelUnloadTimeout,
+                      ),
                     ),
-                  ),
                 );
             }}
           >
@@ -1077,20 +1100,21 @@ function SpeechModelBrowser(props: {
             benchmarkTier: status.benchmarkTier,
             onDownload: () =>
               void run(
+                "download-speech-model",
                 gt`Could not download the model`,
                 () => runEnvironmentSpeech(downloadEnvironmentSpeechModel(prepared, model.id)),
                 model.id,
               ),
             onSelect: () =>
-              void run(gt`Could not select the model`, () =>
+              void run("select-speech-model", gt`Could not select the model`, () =>
                 runEnvironmentSpeech(selectEnvironmentSpeechModel(prepared, model.id)),
               ),
             onCancel: () =>
-              void run(gt`Could not cancel the download`, () =>
+              void run("cancel-speech-model-download", gt`Could not cancel the download`, () =>
                 runEnvironmentSpeech(cancelEnvironmentSpeechModelDownload(prepared, model.id)),
               ),
             onDelete: () =>
-              void run(gt`Could not delete the model`, () =>
+              void run("delete-speech-model", gt`Could not delete the model`, () =>
                 runEnvironmentSpeech(removeEnvironmentSpeechModel(prepared, model.id)),
               ),
           };
@@ -1113,7 +1137,7 @@ function SpeechModelBrowser(props: {
           className="mb-2 flex flex-col items-start gap-2 @min-[28rem]/voice-models:flex-row @min-[28rem]/voice-models:items-center"
           onSubmit={(event) => {
             event.preventDefault();
-            void run(gt`Could not use a model from that path`, async () => {
+            void run("link-speech-models", gt`Could not use a model from that path`, async () => {
               await runEnvironmentSpeech(linkEnvironmentSpeechModels(prepared, existingPath));
               setExistingPath("");
             });
