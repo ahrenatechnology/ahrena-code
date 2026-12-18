@@ -1,4 +1,5 @@
-import { SpeechSynthesisError } from "@t3tools/contracts";
+import { SpeechSynthesisError, type ServerSettingsFailure } from "@t3tools/contracts";
+import { logServerSettingsFailure } from "@t3tools/shared/serverSettingsFailureLog";
 import { decodeSpeechPcmRequest } from "@t3tools/shared/speech";
 import {
   AuthFilesystemReadScope,
@@ -26,6 +27,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import {
   annotateEnvironmentRequest,
+  currentEnvironmentTraceId,
   failEnvironmentInternal,
   failEnvironmentInvalidRequest,
   requireEnvironmentScope,
@@ -42,6 +44,19 @@ import * as SpeechSynthesisStreams from "./synthesisStreams.ts";
 const MAX_TRANSCRIBE_BODY_BYTES = SpeechService.MAX_SPEECH_BYTES + SPEECH_MAX_OPTIONS_BYTES + 4;
 const parseAudio = Option.liftThrowable(decodeSpeechPcmRequest);
 const isTextGenerationError = Schema.is(TextGenerationError);
+
+/**
+ * A settings failure becomes the generic internal error. The settings path and the cause's tag go
+ * to the log as named fields under the request's trace id, which the response carries too; the
+ * cause's text goes nowhere.
+ */
+const failSettingsFailure = (failure: ServerSettingsFailure) =>
+  currentEnvironmentTraceId.pipe(
+    Effect.flatMap((traceId) =>
+      logServerSettingsFailure(failure, traceId === "unavailable" ? undefined : traceId),
+    ),
+    Effect.andThen(failEnvironmentInternal("internal_error")),
+  );
 
 const bodyLimit = Layer.succeed(EnvironmentVoiceBodyLimit, (effect) =>
   Effect.gen(function* () {
@@ -185,8 +200,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
                           reason: error.reason,
                         }),
                       ),
-                    ServerSettingsError: (error) =>
-                      failEnvironmentInternal("internal_error", error),
+                    ServerSettingsFailure: failSettingsFailure,
                   }),
                 );
           return yield* withWordTiming(catalog);
@@ -202,7 +216,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
                 Effect.fail(
                   new SpeechSynthesisError({ provider: error.provider, reason: error.reason }),
                 ),
-              ServerSettingsError: (error) => failEnvironmentInternal("internal_error", error),
+              ServerSettingsFailure: failSettingsFailure,
             }),
           );
           return { token };
@@ -284,7 +298,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
         Effect.fn("environment.voice.cloudKeys")(function* (args) {
           yield* guard(args.endpoint.name);
           return yield* cloud.configured.pipe(
-            Effect.catch((error) => failEnvironmentInternal("internal_error", error)),
+            Effect.catchTags({ ServerSettingsFailure: failSettingsFailure }),
           );
         }),
       )
@@ -302,7 +316,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
           }
           yield* cloud
             .setKey(args.params.provider, args.payload.key)
-            .pipe(Effect.catch((error) => failEnvironmentInternal("internal_error", error)));
+            .pipe(Effect.catchTags({ ServerSettingsFailure: failSettingsFailure }));
         }),
       )
       .handle(
@@ -383,7 +397,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
             )
             .pipe(
               Effect.catchTags({
-                ServerSettingsError: (error) => failEnvironmentInternal("internal_error", error),
+                ServerSettingsFailure: failSettingsFailure,
                 SpeechInvalidAudioError: () => failEnvironmentInvalidRequest("invalid_audio"),
               }),
             );
