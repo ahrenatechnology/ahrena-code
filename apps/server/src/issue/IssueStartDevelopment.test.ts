@@ -19,11 +19,13 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as OrchestratorModule from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as IssueLinkedSessions from "./IssueLinkedSessions.ts";
@@ -83,6 +85,7 @@ const runningSession = (threadId: string, updatedAt = "2026-11-02T00:00:00.000Z"
     projectId: ProjectId.make("web"),
     archivedAt: null,
     latestRunStatus: "running",
+    subagentWork: "none",
     updatedAt,
   }) as const;
 
@@ -339,6 +342,77 @@ describe("IssueStartDevelopment", () => {
         expect(world.launches).toHaveLength(0);
       }).pipe(provideWorld(world));
     });
+
+    it.effect(
+      "#316/AC-2 returns a session whose own run ended while a subagent still works, and launches nothing",
+      () => {
+        const world = makeWorld({
+          sessions: [
+            {
+              ...runningSession("existing"),
+              latestRunStatus: "completed",
+              subagentWork: "running",
+            },
+          ],
+        });
+        return Effect.gen(function* () {
+          const result = yield* start();
+
+          expect(result).toMatchObject({ threadId: "existing", started: false });
+          expect(world.launches).toHaveLength(0);
+        }).pipe(provideWorld(world));
+      },
+    );
+
+    it.effect(
+      "#316/AC-2 reads the sessions from the read model, so a delegated subagent at depth two holds the start",
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const at = "2026-11-01T00:00:00.000Z";
+          const lineage = (parentThreadId: string | null) => ({
+            parentThreadId,
+            relationshipToParent: parentThreadId === null ? null : "subagent",
+            rootThreadId: "linked",
+          });
+          const threads = [
+            { id: "linked", status: "completed", issues: [key], parent: null },
+            { id: "child", status: "completed", issues: [], parent: "linked" },
+            { id: "grandchild", status: "running", issues: [], parent: "child" },
+          ];
+          for (const thread of threads) {
+            const payload = JSON.stringify({
+              issues: thread.issues,
+              lineage: lineage(thread.parent),
+            });
+            yield* sql`
+              INSERT INTO orchestration_v2_projection_threads (
+                thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+                created_at, updated_at, archived_at, deleted_at, payload_json
+              ) VALUES (${thread.id}, 'web', ${thread.id}, 'codex', 'full-access', 'default',
+                ${at}, ${at}, NULL, NULL, ${payload})
+            `;
+            yield* sql`
+              INSERT INTO orchestration_v2_projection_runs
+                (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
+              VALUES (${`${thread.id}-run`}, ${thread.id}, 0, 'codex', ${thread.status}, ${at}, '{}')
+            `;
+          }
+          const sessions = yield* IssueLinkedSessions.IssueLinkedSessions.use((port) =>
+            port.list(key),
+          );
+          const world = makeWorld({ sessions });
+
+          const result = yield* start().pipe(provideWorld(world));
+
+          expect(result).toMatchObject({ threadId: "linked", started: false });
+          expect(world.launches).toHaveLength(0);
+        }).pipe(
+          Effect.provide(
+            Layer.provideMerge(IssueLinkedSessions.layerSql, SqlitePersistence.layerMemory),
+          ),
+        ),
+    );
 
     it.effect("#255/AC-4 fails on a closed issue even when a session is active", () => {
       const world = makeWorld({ issueState: "closed", sessions: [runningSession("existing")] });

@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 
 import { T3_HOME } from "../e2e.config.ts";
+import { auditAccessibility } from "./axe.ts";
 import { rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 // Page-level accessibility check over the assembled sheet, run in the page so it sees the real
@@ -108,6 +109,9 @@ test(
     await expect(model.getByRole("button", "Editar")).toHaveCount(0);
 
     expect(await browser.evaluate(auditSheet)).toEqual([]);
+    expect(await auditAccessibility(browser, '[role="dialog"][data-slot="sheet-popup"]')).toEqual(
+      [],
+    );
 
     await compaction.getByRole("button", "Editar").tap();
     const input = sheet.getByRole("textbox", /Compactação automática após/);
