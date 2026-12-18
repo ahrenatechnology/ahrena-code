@@ -54,9 +54,16 @@ export function turnItemUpdateCanEndBackgroundWork(
   return BACKGROUND_TURN_ITEM_TYPES.has(item.type) && !isOrchestrationV2WorkActive(item.status);
 }
 
+/** The part of a turn item the thread-wait rule reads, so a caller need not load whole items. */
+export type ThreadWaitTurnItem = Pick<OrchestrationV2TurnItem, "runId" | "type" | "status"> & {
+  readonly origin?: string | null;
+  readonly toolName?: string | null;
+  readonly input?: unknown;
+};
+
 export function deriveBlockedOnThreadWait(input: {
   readonly activeRun: Pick<OrchestrationV2Run, "id" | "status"> | null;
-  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly turnItems: ReadonlyArray<ThreadWaitTurnItem>;
 }): boolean {
   if (input.activeRun?.status !== "running") return false;
   let hasWait = false;
