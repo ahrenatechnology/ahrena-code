@@ -1,3 +1,8 @@
+import {
+  acceptedDelegationContext,
+  TOPIC_DELEGATION_HANDOFF,
+  withRemainingTopics,
+} from "../ahrena/autoCoordination.ts";
 import { autoInteractionAllowsCompletion } from "../ahrena/autoOutcome.ts";
 import * as NodeSqlite from "node:sqlite";
 
@@ -75,6 +80,20 @@ declare module "node:sqlite" {
 
 const instanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+const AUTO_TOPICS = [
+  "Add a button that opens the linked issue from the thread header",
+  "Add a Workflow entry to the sidebar",
+  "Reduce the context size sent on every turn",
+] as const;
+const CONTINUE_TOPICS = [
+  "Include the API history in the investigation",
+  "Draft a release note for the sidebar change",
+] as const;
+const CONTINUE_TOPICS_MESSAGE =
+  "Include the API history in the investigation, and draft a release note for the sidebar change.";
+const TOPICS_LEAKING_HANDOFF = `Scope note: this is the first of three deliverables; the other two (${AUTO_TOPICS[1]}, and ${AUTO_TOPICS[2]}) are handled elsewhere.`;
+const AUTO_TOPICS_MESSAGE =
+  "Three things: the issue button, the Workflow entry and the context size.";
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
@@ -3840,6 +3859,16 @@ it.effect.each([
         scenario === "completed-specialist"
       ) {
         assert.include(recovered[0]!.text, "Explain the existing findings");
+        assert.include(
+          recovered[0]!.text,
+          "When in doubt, start the work in this chat and delegate only when a delegation trigger in the routing criteria applies.",
+          "#298/AC-4 starts inline",
+        );
+        assert.notMatch(
+          recovered[0]!.text,
+          /delegate the request to a canonical specialist/i,
+          "#298/AC-4 forces no delegation",
+        );
         assert.equal(recovered[0]!.createdBy, "agent");
         assert.equal(recovered[0]!.creationSource, "server");
         assert.equal(recovered[0]!.notification?.source.kind, "system");
@@ -3932,8 +3961,36 @@ it.effect.each([
           const { subagents } = yield* projections.getThreadRecords(threadId, ["subagents"]);
           assert.lengthOf(subagents, 1);
           assert.include(recovered[0]!.text, subagents[0]!.id);
-          assert.include(recovered[0]!.text, "Unrelated work remains unstarted");
-          assert.include(recovered[0]!.text, "Only when no specialist remains active");
+          assert.include(
+            recovered[0]!.text,
+            "Route unrelated work by the routing criteria; it does not wait for the active task.",
+            "#298/AC-4 the recovery prefix routes unrelated work by the criteria",
+          );
+          assert.include(
+            recovered[0]!.text,
+            "Do not claim that any work was delegated or completed before a successful tool result says so.",
+            "#298/AC-4 the recovery prefix lets routed delegation be reported after a successful tool result",
+          );
+          assert.notInclude(
+            recovered[0]!.text,
+            "Do not claim that it was delegated or completed.",
+            "#298/AC-4 the recovery prefix does not forbid reporting a successful delegation",
+          );
+          assert.notInclude(
+            recovered[0]!.text,
+            "Unrelated work remains unstarted",
+            "#298/AC-4 the recovery prefix does not hold unrelated work back",
+          );
+          assert.include(
+            recovered[0]!.text,
+            "no active specialist already owns this request; an unrelated request is routed by the criteria even while another specialist runs.",
+            "#298/AC-4 the recovery text states parallel routing",
+          );
+          assert.notInclude(
+            recovered[0]!.text,
+            "and no specialist remains active",
+            "#298/AC-4 the recovery text does not block on an active specialist",
+          );
         }
       }
     }).pipe(Effect.provide(layer));
@@ -4420,10 +4477,18 @@ it.effect("blocks reserved recovery after the builder changes its agent", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+const ADMINISTRATIVE_CONTEXT =
+  "The runtime recorded administrative coordination. There is no selected specialist task and no specialist work was accepted. Answer only the administrative request; ask for clarification if substantive work is needed. You must not run commands, change files, or send messages or comments yourself.";
+const ADMINISTRATIVE_TOPICS_CONTEXT =
+  "The runtime recorded administrative coordination for the topic on the block's first line. There is no selected specialist task and no specialist work was accepted. Answer that topic here as an administrative request only; ask for clarification only if that topic itself needs substantive work. For that topic, you must not run commands, change files, or send messages or comments yourself. This limit does not apply to the remaining topics: route each of them as the block says.";
+const DIRECT_ANSWER_CONTEXT =
+  "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears. A message in the user's name goes out only with their explicit ok.";
+
 it.effect.each([
   "delegate",
   "consult",
   "continue",
+  "continue-topics",
   "parallel",
   "stopped",
   "late-attempt",
@@ -4443,10 +4508,15 @@ it.effect.each([
   "queued-intake",
   "delegate-next",
   "delegate-parallel",
+  "delegate-topics",
   "permission-declined",
   "permission-pending",
   "consult-empty",
+  "consult-empty-topics",
+  "consult-topics",
+  "permission-declined-topics",
   "answer-direct",
+  "answer-with-topics",
 ] as const)("Auto runtime persists $0 decisions before a provider can reply", (scenario) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -4489,11 +4559,15 @@ it.effect.each([
       threadId,
       messageId: MessageId.make("runtime:first"),
       text:
-        scenario === "consult-empty"
-          ? "Which agents are available?"
-          : scenario === "answer-direct"
-            ? "What does useMemo do?"
-            : "Investigate an API failure",
+        scenario === "consult-empty-topics"
+          ? CONTINUE_TOPICS_MESSAGE
+          : scenario === "consult-empty"
+            ? "Which agents are available?"
+            : scenario === "answer-direct" || scenario === "answer-with-topics"
+              ? "What does useMemo do?"
+              : scenario === "delegate-topics"
+                ? AUTO_TOPICS_MESSAGE
+                : "Investigate an API failure",
       attachments,
       createdBy: "user",
       creationSource: "web",
@@ -4511,10 +4585,14 @@ it.effect.each([
         action: "delegate" as const,
         taskId: null,
         agentSelection: ATHENA_FRAMEWORK_AGENT,
-        handoff: "Read only; diagnose the failure.",
+        handoff:
+          scenario === "delegate-topics"
+            ? TOPICS_LEAKING_HANDOFF
+            : "Read only; diagnose the failure.",
+        ...(scenario === "delegate-topics" ? { topics: AUTO_TOPICS } : {}),
       },
     };
-    if (scenario === "consult-empty") {
+    if (scenario === "consult-empty" || scenario === "consult-empty-topics") {
       yield* orchestrator.dispatch({
         ...initial,
         proposal: {
@@ -4522,16 +4600,29 @@ it.effect.each([
           taskId: null,
           agentSelection: null,
           handoff: "Explain available roles.",
+          ...(scenario === "consult-empty-topics" ? { topics: CONTINUE_TOPICS } : {}),
         },
       });
       const saved = (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction!;
       assert.equal(saved.resolution, "coordination");
       assert.equal(saved.runtimeDecision?.action, "consult");
       assert.include(saved.runtimeDecision?.context, "must not run commands");
+      if (scenario === "consult-empty-topics")
+        assert.equal(
+          saved.runtimeDecision?.context,
+          `${ADMINISTRATIVE_TOPICS_CONTEXT}${withRemainingTopics("", { first: CONTINUE_TOPICS[0], remaining: [CONTINUE_TOPICS[1]] }, "resolved")}`,
+          "#298/AC-2 the remaining topic reaches Auto after a base sentence that does not forbid it",
+        );
+      else
+        assert.equal(
+          saved.runtimeDecision?.context,
+          ADMINISTRATIVE_CONTEXT,
+          "#298/AC-3 no topics, the administrative context as before",
+        );
       assert.lengthOf((yield* projections.getThreadRecords(threadId, ["subagents"])).subagents, 0);
       return;
     }
-    if (scenario === "answer-direct") {
+    if (scenario === "answer-direct" || scenario === "answer-with-topics") {
       yield* orchestrator.dispatch({
         ...initial,
         proposal: {
@@ -4539,11 +4630,17 @@ it.effect.each([
           taskId: null,
           agentSelection: null,
           handoff: "Explain useMemo.",
+          ...(scenario === "answer-with-topics" ? { topics: CONTINUE_TOPICS } : {}),
         },
       });
       const saved = (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction!;
       assert.equal(saved.resolution, "coordination");
       assert.equal(saved.runtimeDecision?.action, "answer");
+      assert.equal(
+        saved.runtimeDecision?.context,
+        DIRECT_ANSWER_CONTEXT,
+        "#298/AC-3 an answer that carries topics gets the plain direct-answer context",
+      );
       assert.lengthOf((yield* projections.getThreadRecords(threadId, ["subagents"])).subagents, 0);
       return;
     }
@@ -4563,7 +4660,7 @@ it.effect.each([
           return yield* TextGenerationOperations.decodeJsonReply(
             request,
             "AutoTest",
-            JSON.stringify(initial.proposal),
+            JSON.stringify({ topics: null, ...initial.proposal }),
           ).pipe(
             Effect.mapError(
               (cause) =>
@@ -4789,7 +4886,47 @@ it.effect.each([
     const replayed = yield* orchestrator.dispatch(initial);
     assert.isTrue(replayed.replayed);
     assert.equal(replayed.sequence, accepted[0]!.sequence);
-    if (scenario === "delegate" || scenario === "persistence-failure") return;
+    const delegated = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
+    if (scenario === "delegate-topics") {
+      assert.include(delegated.prompt, AUTO_TOPICS[0]!, "#298/AC-1 first child has its topic");
+      assert.notInclude(delegated.prompt, AUTO_TOPICS_MESSAGE, "#298/AC-1 not the whole message");
+      assert.notInclude(delegated.prompt, AUTO_TOPICS[1]!, "#298/AC-1 not the second topic");
+      assert.notInclude(delegated.prompt, AUTO_TOPICS[2]!, "#298/AC-1 not the third topic");
+      assert.notInclude(
+        delegated.prompt,
+        "Scope note",
+        "#298/AC-1 the router's handoff is not forwarded with topics",
+      );
+      assert.include(delegated.prompt, TOPIC_DELEGATION_HANDOFF, "#298/AC-1 neutral handoff");
+      const context = firstReceipt.runtimeDecision?.context ?? "";
+      assert.include(context, AUTO_TOPICS[1]!, "#298/AC-2 second topic reaches Auto");
+      assert.include(context, AUTO_TOPICS[2]!, "#298/AC-2 third topic reaches Auto");
+      assert.include(
+        context,
+        `Already routed by the runtime, not to be routed again: ${AUTO_TOPICS[0]}`,
+        "#298/AC-2 the already-routed topic is named for Auto",
+      );
+      assert.lengthOf(
+        context.split(AUTO_TOPICS[0]!),
+        2,
+        "#298/AC-2 the first topic appears only on the already-routed line",
+      );
+      return;
+    }
+    if (scenario === "delegate" || scenario === "persistence-failure") {
+      assert.include(delegated.prompt, "Investigate an API failure", "#298/AC-3 whole message");
+      assert.include(
+        delegated.prompt,
+        "Read only; diagnose the failure.",
+        "#298/AC-3 the handoff is forwarded as before",
+      );
+      assert.equal(
+        firstReceipt.runtimeDecision?.context,
+        acceptedDelegationContext(ATHENA_FRAMEWORK_AGENT.id),
+        "#298/AC-3 context as before",
+      );
+      return;
+    }
     if (scenario === "queued-intake") {
       yield* orchestrator.dispatch({
         type: "message.dispatch",
@@ -4896,7 +5033,11 @@ it.effect.each([
           ? "Where did we stop?"
           : scenario === "parallel"
             ? "Design an independent onboarding flow"
-            : "Include the API history",
+            : scenario === "continue-topics" ||
+                scenario === "consult-topics" ||
+                scenario === "permission-declined-topics"
+              ? CONTINUE_TOPICS_MESSAGE
+              : "Include the API history",
       attachments: [],
       createdBy: "user",
       creationSource: "web",
@@ -4913,7 +5054,9 @@ it.effect.each([
         threadId,
         stopDelegatedTasks: false,
       });
-    if (scenario === "permission-declined" || scenario === "permission-pending") {
+    const declined =
+      scenario === "permission-declined" || scenario === "permission-declined-topics";
+    if (declined || scenario === "permission-pending") {
       const childRun = (yield* projections.getThreadRecords(task.childThreadId!, ["runs"]))
         .runs[0]!;
       yield* projections.apply({
@@ -4931,28 +5074,33 @@ it.effect.each([
           responseCapability: { type: "message" },
           createdAt: now,
           resolvedAt: null,
-          ...(scenario === "permission-declined" ? { decision: "decline" as const } : {}),
+          ...(declined ? { decision: "decline" as const } : {}),
         },
       });
     }
-    const blockedByPermission =
-      scenario === "permission-declined" || scenario === "permission-pending";
+    const blockedByPermission = declined || scenario === "permission-pending";
+    const continuesTask = scenario === "continue" || scenario === "continue-topics";
     const decision = {
       ...initial,
       commandId: CommandId.make("runtime:second-route"),
       runId: run.id,
       attemptId: scenario === "late-attempt" ? first.activeAttemptId! : run.activeAttemptId!,
-      childThreadId: scenario === "continue" || blockedByPermission ? task.childThreadId : null,
+      childThreadId: continuesTask || blockedByPermission ? task.childThreadId : null,
       proposal: {
         action:
           scenario === "parallel"
             ? ("delegate" as const)
-            : scenario === "continue" || blockedByPermission
+            : continuesTask || blockedByPermission
               ? ("continue" as const)
               : ("consult" as const),
         taskId: scenario === "parallel" ? null : task.id,
         agentSelection: scenario === "parallel" ? ATHENA_FRAMEWORK_AGENT : null,
         handoff: "Preserve the existing request and permissions.",
+        ...(scenario === "continue-topics" ||
+        scenario === "consult-topics" ||
+        scenario === "permission-declined-topics"
+          ? { topics: CONTINUE_TOPICS }
+          : {}),
       },
     };
     if (scenario === "stopped" || scenario === "late-attempt") {
@@ -4965,16 +5113,63 @@ it.effect.each([
     const saved = (yield* projections.getRun(threadId, run.id))!.autoSpecialistInteraction!;
     assert.equal(
       saved.runtimeDecision?.action,
-      blockedByPermission ? "blocked" : scenario === "parallel" ? "delegate" : scenario,
+      blockedByPermission
+        ? "blocked"
+        : scenario === "parallel"
+          ? "delegate"
+          : continuesTask
+            ? "continue"
+            : scenario === "consult-topics"
+              ? "consult"
+              : scenario,
     );
     if (scenario === "parallel") assert.notEqual(saved.taskId, task.id);
     else assert.equal(saved.taskId, task.id);
     assert.equal(saved.workPending === true, blockedByPermission);
-    if (scenario === "consult" || blockedByPermission) {
-      const recorded = yield* decodeRecordedCoordinationContext(saved.runtimeDecision?.context);
+    if (scenario === "consult" || scenario === "consult-topics" || blockedByPermission) {
+      const recorded = yield* decodeRecordedCoordinationContext(
+        (saved.runtimeDecision?.context ?? "").split("\n")[0],
+      );
       assert.equal(recorded.taskId, task.id);
       assert.include(recorded.instruction, "must not run commands");
       assert.include(recorded.instruction, "delegate_task");
+      if (blockedByPermission && scenario !== "permission-declined-topics") {
+        assert.notInclude(
+          recorded.instruction,
+          "ahrena_thread_send",
+          "#298/AC-2 a held request is not sent to the specialist, so the blocked instruction does not tell Auto to send it",
+        );
+        assert.include(
+          recorded.instruction,
+          "must not send this request to this task's specialist",
+          "#298/AC-2 the blocked instruction agrees with the blocker",
+        );
+      }
+      if (scenario === "permission-declined-topics") {
+        assert.include(
+          recorded.instruction,
+          "does not apply to the remaining topics",
+          "#298/AC-2 the no-action limit does not forbid routing the remaining topics",
+        );
+        assert.notInclude(
+          recorded.instruction,
+          "ahrena_thread_send",
+          "#298/AC-2 a held topic is not sent to the specialist, so the instruction does not tell Auto to send it",
+        );
+        assert.include(
+          recorded.instruction,
+          "must not send that topic to this task's specialist",
+          "#298/AC-2 the held instruction agrees with the block's first line",
+        );
+      }
+      if (scenario === "consult-topics") {
+        assert.include(
+          recorded.instruction,
+          "this is the only routing that topic gets",
+          "#298/AC-2 the follow-up is the sole routing of a resolved first topic",
+        );
+        assert.include(recorded.instruction, "does not apply to the remaining topics");
+      }
     }
     assert.lengthOf(
       (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents,
@@ -5000,8 +5195,65 @@ it.effect.each([
     const childAfter = yield* projections.getThreadRecords(task.childThreadId!, ["messages"]);
     assert.equal(
       childAfter.messages.length - childBefore.messages.length,
-      (scenario === "continue" ? 1 : 0) + (blockedByPermission ? 0 : 1),
+      (continuesTask ? 1 : 0) + (blockedByPermission ? 0 : 1),
     );
+    if (scenario === "continue-topics") {
+      const followupText = childAfter.messages.find((item) =>
+        item.id.startsWith("auto-followup:"),
+      )?.text;
+      assert.equal(followupText, CONTINUE_TOPICS[0], "#298/AC-2 the existing child gets its topic");
+      const context = saved.runtimeDecision?.context ?? "";
+      assert.include(context, CONTINUE_TOPICS[1]!, "#298/AC-2 the unrelated topic reaches Auto");
+      assert.include(
+        context,
+        `Already routed by the runtime, not to be routed again: ${CONTINUE_TOPICS[0]}`,
+        "#298/AC-2 the follow-up path labels its first line as routed",
+      );
+      assert.lengthOf(
+        context.split(CONTINUE_TOPICS[0]!),
+        2,
+        "#298/AC-2 the first topic appears only on the already-routed line",
+      );
+    }
+    if (scenario === "consult-topics" || scenario === "permission-declined-topics") {
+      const context = saved.runtimeDecision?.context ?? "";
+      assert.include(
+        context,
+        withRemainingTopics(
+          "",
+          { first: CONTINUE_TOPICS[0], remaining: [CONTINUE_TOPICS[1]] },
+          blockedByPermission ? "held" : "resolved",
+        ),
+        "#298/AC-2 the remaining topic reaches Auto in the same block",
+      );
+      assert.include(
+        context,
+        blockedByPermission
+          ? `Held by the runtime decision above: blocked, no follow-up was sent; report its blocker and do not send it: ${CONTINUE_TOPICS[0]}`
+          : `Resolved by the runtime decision above, not to be delegated as a new task: ${CONTINUE_TOPICS[0]}`,
+        "#298/AC-2 the first-line label of the path",
+      );
+      assert.notInclude(context, "Already routed", "#298/AC-2 nothing was routed on this path");
+      assert.include(context, "<remaining_topics>", "#298/AC-2 fenced block");
+      assert.lengthOf(
+        context.split(CONTINUE_TOPICS[0]!),
+        2,
+        "#298/AC-2 the first topic appears only on the already-routed line",
+      );
+      assert.include(context, `"workPending":${blockedByPermission}`, "#298/AC-3 context kept");
+    }
+    if (scenario === "consult" || scenario === "permission-declined")
+      assert.notInclude(
+        saved.runtimeDecision?.context ?? "",
+        "remaining_topics",
+        "#298/AC-3 no topics, no block",
+      );
+    if (scenario === "continue") {
+      const followupText = childAfter.messages.find((item) =>
+        item.id.startsWith("auto-followup:"),
+      )?.text;
+      assert.equal(followupText, "Include the API history", "#298/AC-3 the whole message");
+    }
     const latestInteraction = (yield* projections.getRun(threadId, run.id))!
       .autoSpecialistInteraction;
     assert.deepEqual(latestInteraction?.runtimeDecision, saved.runtimeDecision);

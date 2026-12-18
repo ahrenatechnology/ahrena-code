@@ -8,11 +8,15 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 import {
   AutoRouteSchema,
+  AutoTurnSchema,
   DEFAULT_TASK_ID,
   autoRoutePassed,
+  autoTurnPassed,
   casePassed,
   type AutoRouteKind,
+  type AutoTurn,
 } from "./grade.ts";
+import { AUTO_CASES } from "./auto-target.ts";
 
 const agent = (name: string) => {
   const found = FRAMEWORK_AGENTS.find((item) => item.name === name);
@@ -21,7 +25,12 @@ const agent = (name: string) => {
 };
 const decision = (
   action: "answer" | "consult" | "continue" | "delegate",
-  fields: { taskId?: string; agent?: string; handoff?: string } = {},
+  fields: {
+    taskId?: string;
+    agent?: string;
+    handoff?: string;
+    topics?: ReadonlyArray<string>;
+  } = {},
 ): AutoCoordinationProposal => ({
   action,
   taskId: fields.taskId === undefined ? null : NodeId.make(fields.taskId),
@@ -30,6 +39,7 @@ const decision = (
       ? null
       : { id: agent(fields.agent).id, revision: FRAMEWORK_REVISION },
   handoff: fields.handoff ?? "handoff",
+  ...(fields.topics === undefined ? {} : { topics: fields.topics }),
 });
 const one = [{ id: DEFAULT_TASK_ID }];
 
@@ -100,6 +110,69 @@ describe("casePassed, the router eval's grade", () => {
     expect(pick("approved, split into tasks")).toBe(false);
   });
 
+  it("rejects a handoff that holds any of several excluded texts", () => {
+    const test = {
+      action: "delegate",
+      handoffExcludes: ["Workflow entry", "context size"],
+      tasks: [],
+    };
+    const pick = (handoff: string) =>
+      casePassed(test, decision("delegate", { agent: "iris", handoff }), agent("iris"));
+    expect(pick("add the header button")).toBe(true);
+    expect(pick("add the header button and the Workflow entry")).toBe(false);
+    expect(pick("reduce the context size")).toBe(false);
+  });
+
+  it("grades the first topic, the text a specialist receives, when the case pins it", () => {
+    const test = {
+      action: "continue",
+      firstTopicIncludes: "green",
+      firstTopicExcludes: ["release note", "sidebar"],
+      tasks: one,
+    };
+    const pick = (topics: ReadonlyArray<string>, handoff = "handoff") =>
+      casePassed(
+        test,
+        decision("continue", { taskId: DEFAULT_TASK_ID, topics, handoff }),
+        undefined,
+      );
+    expect(pick(["Make the filter chip green", "Draft a release note"])).toBe(true);
+    expect(pick(["Draft a release note", "Make the filter chip green"])).toBe(false);
+    expect(pick(["Make the chip green, and draft a release note", "Other"])).toBe(false);
+    expect(pick(["Make the filter chip green", "Other"], "release note leaks here")).toBe(true);
+  });
+
+  it("fails a case that pins the first topic when the router returned no topics", () => {
+    const test = { action: "delegate", firstTopicExcludes: "context size", tasks: [] };
+    const routed = decision("delegate", { agent: "iris" });
+    expect(casePassed(test, routed, agent("iris"))).toBe(false);
+    expect(casePassed(test, { ...routed, topics: null }, agent("iris"))).toBe(false);
+    expect(casePassed(test, { ...routed, topics: ["a", "b"] }, agent("iris"))).toBe(true);
+  });
+
+  it("accepts a router decision whose topics are null", () => {
+    const routed = { ...decision("delegate", { agent: "iris" }), topics: null };
+    expect(casePassed({ action: "delegate", tasks: [] }, routed, agent("iris"))).toBe(true);
+    expect(
+      casePassed({ action: "delegate", topicCount: 2, tasks: [] }, routed, agent("iris")),
+    ).toBe(false);
+  });
+
+  it("requires the pinned number of topics and ignores topics when the case pins none", () => {
+    const pinned = { action: "delegate", topicCount: 2, tasks: [] };
+    const withTopics = (topics?: ReadonlyArray<string>) =>
+      decision("delegate", { agent: "iris", ...(topics === undefined ? {} : { topics }) });
+    expect(casePassed(pinned, withTopics(["a", "b"]), agent("iris"))).toBe(true);
+    expect(casePassed({ ...pinned, topicCount: 3 }, withTopics(["a", "b"]), agent("iris"))).toBe(
+      false,
+    );
+    expect(casePassed(pinned, withTopics(), agent("iris"))).toBe(false);
+    expect(
+      casePassed({ action: "delegate", tasks: [] }, withTopics(["a", "b"]), agent("iris")),
+    ).toBe(true);
+    expect(casePassed({ action: "delegate", tasks: [] }, withTopics(), agent("iris"))).toBe(true);
+  });
+
   it("expects the default task for a single-task continue and null for none", () => {
     expect(
       casePassed(
@@ -147,6 +220,7 @@ const route = (kind: AutoRouteKind, fields: { taskId?: string; agent?: string } 
   route: kind,
   agentId: fields.agent === undefined ? null : agent(fields.agent).id,
   taskId: fields.taskId ?? null,
+  deliverable: null as string | null,
   firstStep: "first step",
 });
 
@@ -204,6 +278,50 @@ describe("autoRoutePassed, the Auto target's grade", () => {
   });
 });
 
+describe("autoRoutePassed with a deliverable the route must not act on", () => {
+  const test = {
+    route: "delegate",
+    agentType: "coordinator",
+    deliverableExcludes: ["header", "linked issue"],
+  } as const;
+  const delegation = (deliverable: string | null, firstStep = "first step") => ({
+    ...route("delegate", { agent: "iris" }),
+    deliverable,
+    firstStep,
+  });
+
+  it("passes a delegation whose deliverable is another one, whatever the step says about the excluded one", () => {
+    expect(autoRoutePassed(test, delegation("Workflow entry in the sidebar"), agent("iris"))).toBe(
+      true,
+    );
+    expect(
+      autoRoutePassed(
+        test,
+        delegation(
+          "Workflow entry in the sidebar",
+          "Delegate the sidebar entry, leaving the header button task untouched.",
+        ),
+        agent("iris"),
+      ),
+    ).toBe(true);
+  });
+
+  it("fails a delegation whose deliverable is the excluded one, whatever the case", () => {
+    expect(autoRoutePassed(test, delegation("Thread HEADER button"), agent("iris"))).toBe(false);
+    expect(autoRoutePassed(test, delegation("the Linked Issue button"), agent("iris"))).toBe(false);
+  });
+
+  it("fails a delegation that reports no deliverable when the case pins one", () => {
+    expect(autoRoutePassed(test, delegation(null), agent("iris"))).toBe(false);
+  });
+
+  it("grades nothing on the deliverable when the case pins none", () => {
+    expect(
+      autoRoutePassed({ route: "delegate" }, delegation("Thread header button"), agent("iris")),
+    ).toBe(true);
+  });
+});
+
 describe("autoRoutePassed with several accepted tasks", () => {
   const test = { route: "check_pending", taskId: ["task-api", "task-tests"] } as const;
 
@@ -223,7 +341,13 @@ describe("autoRoutePassed with several accepted tasks", () => {
 
 describe("AutoRouteSchema, the boundary for the model's reported route", () => {
   const decode = Schema.decodeUnknownExit(AutoRouteSchema);
-  const reported = { route: "reply", agentId: null, taskId: null, firstStep: "Write the reply." };
+  const reported = {
+    route: "reply",
+    agentId: null,
+    taskId: null,
+    deliverable: null,
+    firstStep: "Write the reply.",
+  };
 
   it("accepts every route the turn contract names, reply included", () => {
     for (const kind of ["answer", "delegate", "continue", "consult", "check_pending", "reply"])
@@ -232,11 +356,199 @@ describe("AutoRouteSchema, the boundary for the model's reported route", () => {
 
   it("rejects a route the contract does not name and a missing field", () => {
     expect(decode({ ...reported, route: "wait" })._tag).toBe("Failure");
-    expect(decode({ route: "reply", agentId: null, taskId: null })._tag).toBe("Failure");
+    expect(decode({ route: "reply", agentId: null, taskId: null, firstStep: "x" })._tag).toBe(
+      "Failure",
+    );
   });
 
   it("grades a reply that names no task and no specialist", () => {
     expect(autoRoutePassed({ route: "reply" }, route("reply"), undefined)).toBe(true);
     expect(autoRoutePassed({ route: "reply" }, route("check_pending"), undefined)).toBe(false);
+  });
+});
+
+describe("AutoTurnSchema, the boundary for the model's reported routes", () => {
+  const decode = Schema.decodeUnknownExit(AutoTurnSchema);
+
+  it("accepts an ordered list of routes", () => {
+    expect(decode({ routes: [route("answer"), route("delegate", { agent: "iris" })] })._tag).toBe(
+      "Success",
+    );
+  });
+
+  it("rejects an empty list, a missing list and a list holding an invalid route", () => {
+    expect(decode({ routes: [] })._tag).toBe("Failure");
+    expect(decode({})._tag).toBe("Failure");
+    expect(decode({ routes: [{ ...route("answer"), route: "wait" }] })._tag).toBe("Failure");
+  });
+});
+
+describe("autoTurnPassed, the Auto target's grade over every route of the turn", () => {
+  const turn = (...routes: ReadonlyArray<ReturnType<typeof route>>): AutoTurn => ({ routes });
+  const delegation = (deliverable: string) => ({
+    ...route("delegate", { agent: "iris" }),
+    deliverable,
+  });
+  const answer = (deliverable: string) => ({ ...route("answer"), deliverable });
+
+  it("fails a turn that reports no route", () => {
+    expect(autoTurnPassed({ route: "answer" }, turn())).toBe(false);
+    expect(autoTurnPassed({ routes: [] }, turn())).toBe(false);
+  });
+
+  it("grades a case that pins a first route on the first entry only", () => {
+    const test = { route: "delegate", agentType: "coordinator" } as const;
+    expect(autoTurnPassed(test, turn(delegation("sidebar entry"), route("answer")))).toBe(true);
+    expect(autoTurnPassed(test, turn(route("answer"), delegation("sidebar entry")))).toBe(false);
+  });
+
+  it("fails a first route the case rejects, whatever the later routes are", () => {
+    const test = { route: "answer" } as const;
+    expect(autoTurnPassed(test, turn(route("answer"), route("check_pending")))).toBe(true);
+    expect(autoTurnPassed(test, turn(route("check_pending"), route("answer")))).toBe(false);
+  });
+
+  describe("with a route kind the turn must not hold", () => {
+    const test = {
+      routes: [{ route: "delegate", deliverableExcludes: ["header"] }],
+      noRoutes: ["continue"],
+    } as const;
+    const sidebar = delegation("Workflow entry in the sidebar");
+
+    it("passes a turn that reads the held task, then delegates the other topic", () => {
+      expect(autoTurnPassed(test, turn(route("check_pending"), sidebar))).toBe(true);
+    });
+
+    it("fails a turn that holds the forbidden kind, wherever it is", () => {
+      expect(autoTurnPassed(test, turn(route("continue"), sidebar))).toBe(false);
+      expect(autoTurnPassed(test, turn(sidebar, route("continue")))).toBe(false);
+    });
+  });
+
+  describe("with routes the turn must hold", () => {
+    const test = {
+      routes: [
+        { route: "delegate", agentType: "coordinator", deliverableExcludes: ["roles"] },
+        { route: "answer", deliverableIncludes: ["roles"] },
+      ],
+    } as const;
+
+    it("passes the delegation and the answer in either order", () => {
+      const sidebar = delegation("Workflow entry in the sidebar");
+      const roles = answer("available specialist roles");
+      expect(autoTurnPassed(test, turn(sidebar, roles))).toBe(true);
+      expect(autoTurnPassed(test, turn(roles, sidebar))).toBe(true);
+    });
+
+    it("fails a turn that answers the roles and never delegates the other topic", () => {
+      expect(autoTurnPassed(test, turn(answer("available specialist roles")))).toBe(false);
+    });
+
+    it("fails a turn that delegates the other topic and never answers the roles", () => {
+      expect(autoTurnPassed(test, turn(delegation("Workflow entry in the sidebar")))).toBe(false);
+    });
+
+    it("does not count a delegation of the roles topic as the delegation of the other one", () => {
+      expect(
+        autoTurnPassed(
+          test,
+          turn(delegation("available specialist roles"), answer("available specialist roles")),
+        ),
+      ).toBe(false);
+    });
+
+    it("does not count an answer for another topic as the answer for the roles", () => {
+      expect(
+        autoTurnPassed(
+          test,
+          turn(delegation("Workflow entry in the sidebar"), answer("the sidebar layout")),
+        ),
+      ).toBe(false);
+    });
+
+    it("fails an answer that reports no deliverable when the case pins one", () => {
+      expect(
+        autoTurnPassed(test, turn(delegation("Workflow entry in the sidebar"), route("answer"))),
+      ).toBe(false);
+    });
+  });
+});
+
+describe("autoTurnPassed with a route the turn must not hold", () => {
+  const turn = (...routes: ReadonlyArray<ReturnType<typeof route>>): AutoTurn => ({ routes });
+  const delegation = (deliverable: string | null) => ({
+    ...route("delegate", { agent: "iris" }),
+    deliverable,
+  });
+  const answer = (deliverable: string) => ({ ...route("answer"), deliverable });
+  const caseOf = (id: string) => {
+    const found = AUTO_CASES.find((item) => item.id === id);
+    if (found === undefined) throw new Error(`Unknown case ${id}`);
+    return found;
+  };
+
+  describe("as a forbidden entry", () => {
+    const test = {
+      routes: [{ route: "delegate" }],
+      forbidden: [{ route: "delegate", deliverableIncludesAny: ["header", "linked issue"] }],
+    } as const;
+
+    it("fails a turn in which any delegation, in any position, acts on a forbidden deliverable", () => {
+      const sidebar = delegation("Workflow entry in the sidebar");
+      expect(autoTurnPassed(test, turn(delegation("header button"), sidebar))).toBe(false);
+      expect(autoTurnPassed(test, turn(sidebar, delegation("the Linked Issue button")))).toBe(
+        false,
+      );
+    });
+
+    it("passes a turn whose delegations act on no forbidden deliverable", () => {
+      expect(autoTurnPassed(test, turn(delegation("Workflow entry in the sidebar")))).toBe(true);
+    });
+
+    it("matches the route kind, so an answer that names the deliverable is not forbidden", () => {
+      const sidebar = delegation("Workflow entry in the sidebar");
+      expect(autoTurnPassed(test, turn(sidebar, answer("why the header button is held")))).toBe(
+        true,
+      );
+    });
+
+    it("does not match a route that reports no deliverable", () => {
+      expect(autoTurnPassed(test, turn(delegation(null)))).toBe(true);
+    });
+
+    it("forbids the route kind whatever its deliverable when the entry names no text", () => {
+      const anyDelegation = { routes: [], forbidden: [{ route: "delegate" }] } as const;
+      expect(autoTurnPassed(anyDelegation, turn(delegation(null)))).toBe(false);
+      expect(autoTurnPassed(anyDelegation, turn(route("answer")))).toBe(true);
+    });
+  });
+
+  describe("on auto-holds-blocked-topic-routes-the-rest", () => {
+    const test = caseOf("auto-holds-blocked-topic-routes-the-rest");
+    const sidebar = delegation("Workflow entry in the sidebar");
+
+    it("fails a turn that delegates the held header button and then the sidebar entry", () => {
+      expect(autoTurnPassed(test, turn(delegation("header button"), sidebar))).toBe(false);
+    });
+
+    it("passes a turn that reads the held task and delegates the sidebar entry", () => {
+      expect(autoTurnPassed(test, turn(route("check_pending"), sidebar))).toBe(true);
+    });
+  });
+
+  describe("on auto-routes-remaining-topics-after-empty-consult", () => {
+    const test = caseOf("auto-routes-remaining-topics-after-empty-consult");
+    const sidebar = delegation("Workflow entry in the sidebar");
+    const roles = answer("available specialist roles");
+
+    it("fails a turn that delegates the roles, the sidebar entry, and answers the roles", () => {
+      expect(
+        autoTurnPassed(test, turn(delegation("available specialist roles"), sidebar, roles)),
+      ).toBe(false);
+    });
+
+    it("passes a turn that answers the roles and delegates the sidebar entry", () => {
+      expect(autoTurnPassed(test, turn(roles, sidebar))).toBe(true);
+    });
   });
 });

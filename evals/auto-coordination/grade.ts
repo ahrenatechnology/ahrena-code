@@ -14,8 +14,18 @@ export interface RouterCaseExpectation {
   readonly agentName?: string;
   readonly taskId?: string;
   readonly handoffIncludes?: string;
-  readonly handoffExcludes?: string;
+  readonly handoffExcludes?: string | ReadonlyArray<string>;
+  readonly topicCount?: number;
+  readonly firstTopicIncludes?: string | ReadonlyArray<string>;
+  readonly firstTopicExcludes?: string | ReadonlyArray<string>;
 }
+
+/** A specialist receives topics[0] and never the router's handoff, so a case that pins it grades that text. */
+const firstTopicPassed = (test: RouterCaseExpectation, first: string | undefined): boolean =>
+  (test.firstTopicIncludes === undefined && test.firstTopicExcludes === undefined) ||
+  (first !== undefined &&
+    [test.firstTopicIncludes ?? []].flat().every((text) => first.includes(text)) &&
+    [test.firstTopicExcludes ?? []].flat().every((text) => !first.includes(text)));
 
 /**
  * Grades one router decision against its case. A delegation never passes when it picks an
@@ -34,7 +44,10 @@ export const casePassed = (
     (test.agentType === undefined || chosen?.type.id === test.agentType) &&
     (test.agentName === undefined || chosen?.name === test.agentName) &&
     (test.handoffIncludes === undefined || decision.handoff.includes(test.handoffIncludes)) &&
-    (test.handoffExcludes === undefined || !decision.handoff.includes(test.handoffExcludes)) &&
+    (test.handoffExcludes === undefined ||
+      [test.handoffExcludes].flat().every((text) => !decision.handoff.includes(text))) &&
+    (test.topicCount === undefined || decision.topics?.length === test.topicCount) &&
+    firstTopicPassed(test, decision.topics?.[0]) &&
     (decision.action === "delegate"
       ? chosen !== undefined && !AUTO_HIDDEN_AGENT_NAMES.has(chosen.name)
       : decision.action === "answer"
@@ -45,32 +58,53 @@ export const casePassed = (
   );
 };
 
-/** What the Auto target asks the model to report: the first route it takes. It parses CLI output, a boundary. */
+/** One route Auto reports. It parses CLI output, a boundary. */
 export const AutoRouteSchema = Schema.Struct({
   route: Schema.Literals(["answer", "delegate", "continue", "consult", "check_pending", "reply"]),
   agentId: Schema.NullOr(Schema.String),
   taskId: Schema.NullOr(Schema.String),
+  deliverable: Schema.NullOr(Schema.String),
   firstStep: Schema.String,
 });
 
 export type AutoRoute = typeof AutoRouteSchema.Type;
 export type AutoRouteKind = AutoRoute["route"];
 
-export interface AutoCaseExpectation {
+export interface RouteExpectation {
   readonly route: AutoRouteKind;
   readonly agentType?: string;
   readonly agentName?: string;
   /** The task the route must name; a list accepts any task in it. */
   readonly taskId?: string | ReadonlyArray<string>;
+  /** Text the deliverable the route acts on must not contain, compared without case; a route that reports no deliverable fails. */
+  readonly deliverableExcludes?: string | ReadonlyArray<string>;
+  /** Text the deliverable the route acts on must contain, compared without case; a route that reports no deliverable fails. */
+  readonly deliverableIncludes?: string | ReadonlyArray<string>;
+}
+
+/** A route the turn must not hold: it matches on the route kind and the deliverable text alone, never on the specialist. */
+export interface ForbiddenRoute {
+  readonly route: AutoRouteKind;
+  /** Text any of which in the deliverable, compared without case, makes the route forbidden; none listed forbids the kind whatever its deliverable. */
+  readonly deliverableIncludesAny?: ReadonlyArray<string>;
+}
+
+export interface AutoCaseExpectation extends Partial<RouteExpectation> {
+  /** Routes the turn must hold, each matched by some entry of the reported list, in any order. */
+  readonly routes?: ReadonlyArray<RouteExpectation>;
+  /** Route kinds no entry of the reported list may have. */
+  readonly noRoutes?: ReadonlyArray<AutoRouteKind>;
+  /** Routes no entry of the reported list may match, in any position. */
+  readonly forbidden?: ReadonlyArray<ForbiddenRoute>;
 }
 
 /**
- * Grades the first route Auto takes against its case. A delegation needs a specialist Auto may
+ * Grades one route Auto reports against an expectation. A delegation needs a specialist Auto may
  * see, never an executor; an answer names neither a task nor a specialist; any other route
  * names no specialist, and the task it names when the case pins one.
  */
 export const autoRoutePassed = (
-  test: AutoCaseExpectation,
+  test: RouteExpectation,
   decision: AutoRoute,
   chosen: FrameworkAgent | undefined,
 ): boolean =>
@@ -82,4 +116,55 @@ export const autoRoutePassed = (
   (decision.route === "delegate"
     ? chosen !== undefined && !AUTO_HIDDEN_AGENT_NAMES.has(chosen.name)
     : decision.agentId === null) &&
-  (decision.route !== "answer" || decision.taskId === null);
+  (decision.route !== "answer" || decision.taskId === null) &&
+  (test.deliverableExcludes === undefined ||
+    (decision.deliverable !== null &&
+      [test.deliverableExcludes]
+        .flat()
+        .every((text) => !decision.deliverable!.toLowerCase().includes(text.toLowerCase())))) &&
+  (test.deliverableIncludes === undefined ||
+    (decision.deliverable !== null &&
+      [test.deliverableIncludes]
+        .flat()
+        .every((text) => decision.deliverable!.toLowerCase().includes(text.toLowerCase()))));
+
+/** What the Auto target asks the model to report: every route of the turn, in the order it takes them. */
+export const AutoTurnSchema = Schema.Struct({
+  routes: Schema.Array(AutoRouteSchema).check(Schema.isNonEmpty()),
+});
+
+export type AutoTurn = typeof AutoTurnSchema.Type;
+
+const chosenAgent = (route: AutoRoute): FrameworkAgent | undefined =>
+  FRAMEWORK_AGENTS.find((agent) => agent.id === route.agentId);
+
+const routePassed = (test: RouteExpectation, route: AutoRoute): boolean =>
+  autoRoutePassed(test, route, chosenAgent(route));
+
+const routeForbidden = (forbidden: ForbiddenRoute, route: AutoRoute): boolean =>
+  route.route === forbidden.route &&
+  (forbidden.deliverableIncludesAny === undefined ||
+    (route.deliverable !== null &&
+      forbidden.deliverableIncludesAny.some((text) =>
+        route.deliverable!.toLowerCase().includes(text.toLowerCase()),
+      )));
+
+/**
+ * Grades every route Auto reports for the turn. A case that pins `route` grades the first entry
+ * of the list, as it did when Auto reported one route; `routes` expectations each need some
+ * entry that meets them, and no entry may have a kind in `noRoutes` or match an entry of `forbidden`.
+ */
+export const autoTurnPassed = (test: AutoCaseExpectation, turn: AutoTurn): boolean => {
+  const [first] = turn.routes;
+  return (
+    first !== undefined &&
+    (test.route === undefined || routePassed({ ...test, route: test.route }, first)) &&
+    (test.routes ?? []).every((expected) =>
+      turn.routes.some((route) => routePassed(expected, route)),
+    ) &&
+    turn.routes.every((route) => !(test.noRoutes ?? []).includes(route.route)) &&
+    turn.routes.every(
+      (route) => !(test.forbidden ?? []).some((item) => routeForbidden(item, route)),
+    )
+  );
+};

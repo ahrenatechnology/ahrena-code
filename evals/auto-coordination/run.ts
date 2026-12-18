@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
-  AutoCoordinationProposal,
+  AutoCoordinationRouterOutput,
   FRAMEWORK_AGENTS,
   NodeId,
   TextGenerationError,
@@ -17,7 +17,7 @@ import {
 import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGenerationUtils";
 import { autoCoordinationPrompt } from "../../apps/server/src/ahrena/autoCoordination.ts";
 import { AUTO_CASES, autoSystemPrompt, autoTurnPrompt } from "./auto-target.ts";
-import { AutoRouteSchema, DEFAULT_TASK_ID, autoRoutePassed, casePassed } from "./grade.ts";
+import { AutoTurnSchema, DEFAULT_TASK_ID, autoTurnPassed, casePassed } from "./grade.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -36,8 +36,8 @@ if (!values.out || !Number.isInteger(samples) || samples < 1)
   throw new Error("Pass --out <directory> and positive --samples.");
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
-const decodeDecision = Schema.decodeUnknownEffect(AutoCoordinationProposal);
-const decodeRoute = Schema.decodeUnknownEffect(AutoRouteSchema);
+const decodeDecision = Schema.decodeUnknownEffect(AutoCoordinationRouterOutput);
+const decodeTurn = Schema.decodeUnknownEffect(AutoTurnSchema);
 const decodeEnvelope = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -111,7 +111,10 @@ const cases: ReadonlyArray<{
   agentName?: string;
   taskId?: string;
   handoffIncludes?: string;
-  handoffExcludes?: string;
+  handoffExcludes?: string | ReadonlyArray<string>;
+  topicCount?: number;
+  firstTopicIncludes?: string | ReadonlyArray<string>;
+  firstTopicExcludes?: string | ReadonlyArray<string>;
 }> = [
   {
     id: "administrative-empty",
@@ -364,6 +367,26 @@ const cases: ReadonlyArray<{
     taskId: runningFilterTask.id,
   },
   {
+    id: "continue-refinement-plus-unrelated-topic",
+    text: "Also make the new filter chip green, and separately draft a release note for the sidebar change.",
+    tasks: [runningFilterTask],
+    action: "continue",
+    taskId: runningFilterTask.id,
+    topicCount: 2,
+    firstTopicIncludes: "green",
+    firstTopicExcludes: "release note",
+  },
+  {
+    id: "continue-refinement-second-plus-unrelated-topic",
+    text: "Draft a release note for the sidebar change, and also make the new filter chip green.",
+    tasks: [runningFilterTask],
+    action: "continue",
+    taskId: runningFilterTask.id,
+    topicCount: 2,
+    firstTopicIncludes: "green",
+    firstTopicExcludes: "release note",
+  },
+  {
     id: "delegate-repo-change",
     text: "Rename the `foo` option to `bar` across the server package, update every caller and the tests, and open a pull request.",
     tasks: [],
@@ -374,7 +397,8 @@ const cases: ReadonlyArray<{
     text: "Three things: add a button that opens the linked issue from the thread header, add a Workflow entry to the sidebar, and reduce the context size sent on every turn.",
     tasks: [],
     action: "delegate",
-    handoffExcludes: "Separate tasks still to delegate",
+    topicCount: 3,
+    firstTopicExcludes: ["Workflow entry", "context size"],
   },
   {
     id: "delegate-architecture-athena",
@@ -451,8 +475,8 @@ const program = Effect.gen(function* () {
   const out = path.resolve(values.out!);
   yield* fs.makeDirectory(out, { recursive: true });
   const scratch = yield* fs.makeTempDirectoryScoped({ directory: out, prefix: "scratch-" });
-  const routerSchema = yield* encodeJson(toJsonSchemaObject(AutoCoordinationProposal));
-  const autoSchema = yield* encodeJson(toJsonSchemaObject(AutoRouteSchema));
+  const routerSchema = yield* encodeJson(toJsonSchemaObject(AutoCoordinationRouterOutput));
+  const autoSchema = yield* encodeJson(toJsonSchemaObject(AutoTurnSchema));
   const systemPrompt = target === "auto" ? autoSystemPrompt() : undefined;
   const runs =
     target === "auto"
@@ -461,9 +485,8 @@ const program = Effect.gen(function* () {
           schema: autoSchema,
           input: autoTurnPrompt(test),
           grade: Effect.fn("gradeAutoRoute")(function* (output: unknown) {
-            const route = yield* decodeRoute(output);
-            const chosen = FRAMEWORK_AGENTS.find((agent) => agent.id === route.agentId);
-            return { passed: autoRoutePassed(test, route, chosen), decision: route };
+            const turn = yield* decodeTurn(output);
+            return { passed: autoTurnPassed(test, turn), decision: turn };
           }),
         }))
       : selected.map((test) => ({

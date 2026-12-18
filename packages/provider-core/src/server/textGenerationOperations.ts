@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import {
-  AutoCoordinationProposal,
+  AutoCoordinationRouterOutput,
   type ChatAttachment,
   type ModelSelection,
   TextGenerationError,
@@ -244,7 +244,7 @@ export function fromRunner(
         operation: "generateAutoCoordination",
         cwd: input.cwd,
         prompt: input.prompt,
-        outputSchema: AutoCoordinationProposal,
+        outputSchema: AutoCoordinationRouterOutput,
         modelSelection: input.modelSelection,
         responseTimeout: "60 seconds",
       }),
