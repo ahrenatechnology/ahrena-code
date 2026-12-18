@@ -86,7 +86,6 @@ vi.mock("../../connection/runtime", async () => {
   };
 });
 
-/** The Models search field was already on the page before the selector, and fails the target-size rule. */
 const MODEL_SEARCH_TARGET_SIZE = {
   rule: "target-size",
   selector: '[role="searchbox"][aria-label="Search transcription models"]',
