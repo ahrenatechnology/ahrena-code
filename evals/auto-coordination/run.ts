@@ -475,8 +475,6 @@ const program = Effect.gen(function* () {
   const out = path.resolve(values.out!);
   yield* fs.makeDirectory(out, { recursive: true });
   const scratch = yield* fs.makeTempDirectoryScoped({ prefix: "auto-coordination-scratch-" });
-  // The child must not find the caller's repository: drop every GIT_* variable and stop
-  // git's upward discovery at the scratch directory's parent.
   const childEnv: Record<string, string> = {
     ...Object.fromEntries(
       Object.entries(process.env).filter(
