@@ -79,6 +79,7 @@ import * as ModelManifest from "../../provider/ModelManifest.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as PortScanner from "../../preview/PortScanner.ts";
+import { AUTO_ANSWER_REFUSAL, makeAutoAnswerGuard } from "../../ahrena/autoOutcome.ts";
 import { resolveProviderCompatibility } from "../../provider/providerCompatibility.ts";
 import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
 import { withCodexReplayChildMetadata } from "./CodexAdapterV2.testkit.ts";
@@ -13363,6 +13364,245 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         ),
       ),
     );
+  });
+
+  describe("CodexAdapterV2 Auto answer turn guard", () => {
+    const nativeThreadId = "answer-guard-thread";
+    const nativeTurnId = "answer-guard-turn";
+    const prompt = "Look this up.";
+    const codexPolicy = { approvalPolicy: "untrusted" } as const;
+
+    it.effect.each(["full-access", "auto", "approval-required"] as const)(
+      "#232/AC-1 routes an answer turn's commands, edits and tool calls through approvals the user's way (%s)",
+      (runtimeMode) =>
+        Effect.gen(function* () {
+          const params = yield* CodexAdapterV2.buildCodexTurnStartParams({
+            nativeThreadId: "answer-guard-params",
+            codexInput: [{ type: "text", text: "test" }],
+            runtimePolicy: { runtimeMode, interactionMode: "default", cwd: "/workspace" },
+            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+            autoAnswerGuarded: true,
+          });
+          // `never` and a guardian reviewer would both resolve a request without the guard seeing it.
+          assert.equal(params.approvalPolicy, "untrusted");
+          assert.equal(params.approvalsReviewer, "user");
+        }),
+    );
+
+    const runGuardedTurn = (
+      scenario: string,
+      entries: ReadonlyArray<CodexReplay.CodexAppServerReplayEntry>,
+    ) =>
+      Effect.gen(function* () {
+        const pending = yield* Ref.make<ReadonlyArray<string>>([]);
+        const harness = yield* makeCodexReplayHarness(
+          makeCodexReplayTranscript({
+            scenario,
+            entries: [
+              ...codexReplayPreamble({
+                nativeThreadId,
+                nativeTurnId,
+                prompt,
+                turnPolicy: codexPolicy,
+              }),
+              ...entries,
+              {
+                type: "emit_inbound",
+                frame: {
+                  method: "turn/completed",
+                  params: {
+                    threadId: nativeThreadId,
+                    turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+                  },
+                },
+              },
+            ],
+          }),
+          (event) =>
+            event.type === "runtime_request.updated" && event.runtimeRequest.status === "pending"
+              ? Ref.update(pending, (current) => [...current, event.runtimeRequest.kind])
+              : Effect.void,
+        );
+        assert.equal(harness.runtime.enforcesAutoAnswerGuard, true);
+        yield* harness.runtime.startTurn({
+          ...makeCodexTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make(`${scenario}-attempt`),
+            text: prompt,
+          }),
+          autoAnswerGuard: makeAutoAnswerGuard("/workspace"),
+        });
+        yield* harness.firstTerminal;
+        assert.deepEqual(
+          harness.terminalEvents().map((event) => event.status),
+          ["completed"],
+        );
+        return yield* Ref.get(pending);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      );
+
+    const commandApproval = (
+      command: string,
+      result: string,
+    ): Array<CodexReplay.CodexAppServerReplayEntry> => [
+      {
+        type: "emit_inbound",
+        frame: {
+          id: 0,
+          method: "item/commandExecution/requestApproval",
+          params: {
+            threadId: nativeThreadId,
+            turnId: nativeTurnId,
+            itemId: "exec-1",
+            command,
+            startedAtMs: 0,
+          },
+        },
+      },
+      { type: "expect_outbound", frame: { id: 0, result: { decision: result } } },
+    ];
+
+    it.effect.each([
+      "/bin/bash -lc 'gh issue comment 1 --body x'",
+      "/bin/bash -lc 'git log --oneline -5'",
+      "ls",
+    ])(
+      "#232/AC-1 declines every command approval, even a read, without asking the user (%s)",
+      (command) =>
+        Effect.gen(function* () {
+          const asked = yield* runGuardedTurn(
+            "answer-guard-command-refused",
+            commandApproval(command, "decline"),
+          );
+          assert.deepEqual(asked, []);
+        }),
+    );
+
+    const fileChangeEntries = (
+      itemId: string,
+      paths: string | ReadonlyArray<string>,
+      id: number,
+      result: string,
+    ): Array<CodexReplay.CodexAppServerReplayEntry> => [
+      {
+        type: "emit_inbound",
+        frame: {
+          method: "item/started",
+          params: {
+            threadId: nativeThreadId,
+            turnId: nativeTurnId,
+            startedAtMs: 1,
+            item: {
+              type: "fileChange",
+              id: itemId,
+              status: "inProgress",
+              changes: (typeof paths === "string" ? [paths] : paths).map((path) => ({
+                path,
+                kind: { type: "add" },
+                diff: "x",
+              })),
+            },
+          },
+        },
+      },
+      {
+        type: "emit_inbound",
+        frame: {
+          id,
+          method: "item/fileChange/requestApproval",
+          params: {
+            threadId: nativeThreadId,
+            turnId: nativeTurnId,
+            itemId,
+            startedAtMs: 2,
+            reason: null,
+            grantRoot: null,
+          },
+        },
+      },
+      { type: "expect_outbound", frame: { id, result: { decision: result } } },
+    ];
+
+    it.effect(
+      "#232/AC-1 allows one file edit and declines a second file, a protected path, one outside the working directory and a two-file patch",
+      () =>
+        Effect.gen(function* () {
+          const asked = yield* runGuardedTurn("answer-guard-files", [
+            ...fileChangeEntries("patch-a", "/workspace/a.md", 0, "accept"),
+            ...fileChangeEntries("patch-b", "/workspace/b.md", 1, "decline"),
+            ...fileChangeEntries("patch-c", "/workspace/.claude/settings.json", 2, "decline"),
+            ...fileChangeEntries("patch-d", "/etc/hosts", 3, "decline"),
+            ...fileChangeEntries("patch-e", ["/workspace/a.md", "/workspace/c.md"], 4, "decline"),
+          ]);
+          assert.deepEqual(asked, []);
+        }),
+    );
+
+    const elicitation = (
+      meta: Record<string, unknown>,
+      result: Record<string, unknown>,
+    ): Array<CodexReplay.CodexAppServerReplayEntry> => [
+      {
+        type: "emit_inbound",
+        frame: {
+          id: 0,
+          method: "mcpServer/elicitation/request",
+          params: {
+            threadId: nativeThreadId,
+            turnId: nativeTurnId,
+            serverName: "claude_ai_Slack",
+            mode: "form",
+            message: "Allow the Slack tool?",
+            requestedSchema: { type: "object", properties: {} },
+            _meta: meta,
+          },
+        },
+      },
+      { type: "expect_outbound", frame: { id: 0, result } },
+    ];
+
+    it.effect(
+      "#232/AC-1 declines a connector send and an unnamed tool call, and allows a read",
+      () =>
+        Effect.gen(function* () {
+          assert.deepEqual(
+            yield* runGuardedTurn(
+              "answer-guard-mcp-send",
+              elicitation({ tool_name: "slack_send_message" }, { action: "decline" }),
+            ),
+            [],
+          );
+          assert.deepEqual(
+            yield* runGuardedTurn(
+              "answer-guard-mcp-unnamed",
+              elicitation({}, { action: "decline" }),
+            ),
+            [],
+          );
+          assert.deepEqual(
+            yield* runGuardedTurn(
+              "answer-guard-mcp-read",
+              elicitation({ tool_name: "slack_read_thread" }, { action: "accept", content: {} }),
+            ),
+            [],
+          );
+        }),
+    );
+
+    it("keeps the refusal reason the guard gives", () => {
+      assert.include(AUTO_ANSWER_REFUSAL, "delegate_task");
+    });
   });
 });
 

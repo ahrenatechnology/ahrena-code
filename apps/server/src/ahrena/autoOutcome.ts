@@ -1,4 +1,6 @@
 import type { OrchestrationV2Run, OrchestrationV2TurnItem } from "@t3tools/contracts";
+// @effect-diagnostics nodeBuiltinImport:off -- A pure, synchronous path judgement inside a tool-call hook.
+import * as NodePath from "node:path";
 import { resolveAhrenaMcpToolName } from "@t3tools/shared/t3McpToolPresentation";
 
 export function autoInteractionAllowsCompletion(
@@ -133,13 +135,12 @@ const ANSWER_ALLOWED_AHRENA_TOOLS = new Set([
 ]);
 
 // First word of a tool name that only reads; every other first word is refused, known or not.
+// `query` and `fetch` are not here: a SQL tool runs UPDATE and a URL fetcher can send data out.
 const READ_VERBS = new Set([
   "get",
   "list",
   "search",
   "read",
-  "fetch",
-  "query",
   "find",
   "describe",
   "view",
@@ -149,7 +150,75 @@ const READ_VERBS = new Set([
   "whoami",
 ]);
 
+// A write verb anywhere after the first word makes the tool a write (`find_and_replace`,
+// `get_or_create_page`). Only the verb form counts: `list_comments` names a noun and still reads.
+const WRITE_VERBS = new Set([
+  "send",
+  "reply",
+  "post",
+  "comment",
+  "create",
+  "update",
+  "delete",
+  "replace",
+  "set",
+  "write",
+  "add",
+  "remove",
+  "move",
+  "share",
+  "upload",
+  "insert",
+  "patch",
+  "publish",
+  "execute",
+  "run",
+  "merge",
+  "edit",
+  "modify",
+  "put",
+  "archive",
+  "forward",
+  "invite",
+  "assign",
+  "close",
+  "submit",
+  "approve",
+  "push",
+  "commit",
+  "trigger",
+  "cancel",
+  "restore",
+  "rename",
+  "save",
+  "apply",
+  "deploy",
+  "schedule",
+  "notify",
+  "mark",
+  "reset",
+  "revoke",
+  "grant",
+  "fetch",
+  "query",
+]);
+
 const FILE_WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+
+// Built-ins an `answer` turn may call besides the four file writes, which are judged below.
+// Everything else (Bash, Agent, Task, WebFetch, WebSearch, scheduling, Skill, an unknown tool) is
+// refused outright: a lookup that needs one of them is delegated.
+// NotebookRead only reads a notebook; AskUserQuestion only asks the person and changes nothing.
+const ANSWER_ALLOWED_BUILTINS = new Set([
+  "Read",
+  "NotebookRead",
+  "Grep",
+  "Glob",
+  "LS",
+  "ToolSearch",
+  "TodoWrite",
+  "AskUserQuestion",
+]);
 
 const nameTokens = (name: string): string[] =>
   name
@@ -158,8 +227,16 @@ const nameTokens = (name: string): string[] =>
     .split(/[^a-z0-9]+/)
     .filter((token) => token !== "");
 
+// `merge` before `request` names a thing, not an action.
+function hasWriteVerb(tokens: ReadonlyArray<string>): boolean {
+  return tokens.some(
+    (token, index) =>
+      WRITE_VERBS.has(token) && !(token === "merge" && tokens[index + 1]?.startsWith("request")),
+  );
+}
+
 // A tool is refused unless its verb, the first word left once the server's own words
-// (`claude_ai_Slack` -> claude, ai, slack) are dropped, is a read.
+// (`claude_ai_Slack` -> claude, ai, slack) are dropped, is a read and no later word is a write.
 function isRefusedUnderAnswer(toolName: string): boolean {
   const ahrena = resolveAhrenaMcpToolName(toolName);
   if (ahrena !== null && ANSWER_ALLOWED_AHRENA_TOOLS.has(ahrena)) return false;
@@ -167,36 +244,77 @@ function isRefusedUnderAnswer(toolName: string): boolean {
     ? toolName.split("__")
     : ["", "", toolName];
   const serverTokens = new Set(nameTokens(server));
-  const verb = nameTokens(tool.join("__")).find((token) => !serverTokens.has(token));
-  return verb === undefined || !READ_VERBS.has(verb);
+  const [verb, ...rest] = nameTokens(tool.join("__")).filter((token) => !serverTokens.has(token));
+  return verb === undefined || !READ_VERBS.has(verb) || hasWriteVerb(rest);
+}
+
+function recordOf(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+// Agent configuration, hooks and workflows: a write there changes what later runs do.
+const PROTECTED_DIRECTORIES = new Set([
+  ".claude",
+  ".codex",
+  ".cursor",
+  ".git",
+  ".husky",
+  ".gemini",
+  ".windsurf",
+  ".agents",
+]);
+const PROTECTED_FILES = new Set([
+  ".mcp.json",
+  "claude.md",
+  "agents.md",
+  "gemini.md",
+  ".cursorrules",
+  ".gitmodules",
+]);
+
+// The one file an answer turn may write lies inside the working directory, off protected paths.
+function isAllowedWritePath(cwd: string | null, path: string): boolean {
+  if (cwd === null || path === "") return false;
+  const root = NodePath.resolve(cwd);
+  const relative = NodePath.relative(root, NodePath.resolve(root, path));
+  if (relative === "" || relative.startsWith("..") || NodePath.isAbsolute(relative)) return false;
+  const segments = relative.toLowerCase().split(NodePath.sep);
+  const last = segments[segments.length - 1] ?? "";
+  if (segments.some((segment) => PROTECTED_DIRECTORIES.has(segment))) return false;
+  if (PROTECTED_FILES.has(last)) return false;
+  return !(segments[0] === ".github" && (segments[1] === "workflows" || segments[1] === "actions"));
 }
 
 // `tool_call` relays another tool by name, so the target is judged, not the relay.
 function isRefusedCall(toolName: string, toolInput: unknown): boolean {
   if (resolveAhrenaMcpToolName(toolName) === "tool_call") {
-    const fields = (typeof toolInput === "object" && toolInput !== null ? toolInput : {}) as Record<
-      string,
-      unknown
-    >;
+    const fields = recordOf(toolInput);
     const target = fields.name ?? fields.toolName ?? fields.tool_name ?? fields.tool;
-    return typeof target === "string" && isRefusedUnderAnswer(target);
+    return typeof target !== "string" || isRefusedUnderAnswer(target);
   }
-  return toolName.startsWith("mcp__") && isRefusedUnderAnswer(toolName);
+  if (toolName.startsWith("mcp__")) return isRefusedUnderAnswer(toolName);
+  return !ANSWER_ALLOWED_BUILTINS.has(toolName) && !FILE_WRITE_TOOLS.has(toolName);
 }
 
-// One guard per turn recorded as `answer`: a lookup may write one file, never send or write more.
-export function makeAutoAnswerGuard(): (toolName: string, toolInput: unknown) => string | null {
+// Why an answer-guarded turn will not start on a provider that cannot refuse a call before it runs.
+export const AUTO_ANSWER_GUARD_UNENFORCED =
+  "This provider cannot hold Auto to a lookup, so the turn was not started. Use a provider that can, or delegate the work.";
+
+// One guard per turn recorded as `answer`: a lookup may read, and may write one file inside the
+// turn's working directory; it never sends, spawns, or writes more. `cwd` null refuses every write.
+export function makeAutoAnswerGuard(
+  cwd: string | null,
+): (toolName: string, toolInput: unknown) => string | null {
   const writtenFiles = new Set<string>();
   return (toolName, toolInput) => {
     if (isRefusedCall(toolName, toolInput)) return AUTO_ANSWER_REFUSAL;
     if (!FILE_WRITE_TOOLS.has(toolName)) return null;
-    const fields = (typeof toolInput === "object" && toolInput !== null ? toolInput : {}) as Record<
-      string,
-      unknown
-    >;
+    const fields = recordOf(toolInput);
     const path = String(fields.file_path ?? fields.notebook_path ?? "");
-    if (writtenFiles.size > 0 && !writtenFiles.has(path)) return AUTO_ANSWER_REFUSAL;
-    writtenFiles.add(path);
+    if (!isAllowedWritePath(cwd, path)) return AUTO_ANSWER_REFUSAL;
+    const resolved = NodePath.resolve(cwd ?? "", path);
+    if (writtenFiles.size > 0 && !writtenFiles.has(resolved)) return AUTO_ANSWER_REFUSAL;
+    writtenFiles.add(resolved);
     return null;
   };
 }
@@ -204,9 +322,10 @@ export function makeAutoAnswerGuard(): (toolName: string, toolInput: unknown) =>
 export function autoAnswerGuardFor(
   interaction: OrchestrationV2Run["autoSpecialistInteraction"],
   requestId: string,
+  cwd: string | null,
 ): ReturnType<typeof makeAutoAnswerGuard> | undefined {
   const decision = interaction?.runtimeDecision;
   return decision?.requestId === requestId && decision.action === "answer"
-    ? makeAutoAnswerGuard()
+    ? makeAutoAnswerGuard(cwd)
     : undefined;
 }

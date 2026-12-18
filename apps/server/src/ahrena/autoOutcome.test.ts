@@ -189,6 +189,8 @@ it.each(["answer", "consult", "continue", "delegate", "blocked"] as const)(
   },
 );
 
+const CWD = "/w";
+
 describe("Auto answer turn guard", () => {
   // A lookup under `answer` must not become a send, reply or write, however the tool is named.
   it.each([
@@ -199,7 +201,7 @@ describe("Auto answer turn guard", () => {
     ["an Ahrena forge write", "mcp__ahrena-code__comment_on_issue", {}],
     ["a relayed forge write", "mcp__ahrena-code__tool_call", { name: "pull_request_merge" }],
   ])("#232/AC-1 refuses %s and points at delegate_task", (_shape, name, input) => {
-    const reason = makeAutoAnswerGuard()(name, input);
+    const reason = makeAutoAnswerGuard(CWD)(name, input);
     expect(reason).toBe(AUTO_ANSWER_REFUSAL);
     expect(reason).toContain("delegate_task");
   });
@@ -208,19 +210,114 @@ describe("Auto answer turn guard", () => {
     ["a connector read", "mcp__github__get_merge_request", {}],
     ["Ahrena coordination", "mcp__ahrena-code__delegate_task", {}],
     ["a relayed coordination tool", "mcp__ahrena-code__tool_call", { name: "task_status" }],
-    ["a tool outside MCP", "Bash", { command: "ls" }],
+    ["ToolSearch", "ToolSearch", { query: "x" }],
   ])("allows %s", (_shape, name, input) => {
-    expect(makeAutoAnswerGuard()(name, input)).toBeNull();
+    expect(makeAutoAnswerGuard(CWD)(name, input)).toBeNull();
   });
 
   it("#232/AC-1 allows one file and refuses a second distinct file, however often it returns", () => {
-    const guard = makeAutoAnswerGuard();
+    const guard = makeAutoAnswerGuard(CWD);
     expect(guard("Write", { file_path: "/w/a.md" })).toBeNull();
     expect(guard("Write", { file_path: "/w/b.md" })).toBe(AUTO_ANSWER_REFUSAL);
     expect(guard("Edit", { file_path: "/w/a.md" })).toBeNull();
     expect(guard("NotebookEdit", { notebook_path: "/w/n.ipynb" })).toBe(AUTO_ANSWER_REFUSAL);
     // A new turn gets a new guard, so its first write is allowed again.
-    expect(makeAutoAnswerGuard()("Write", { file_path: "/w/b.md" })).toBeNull();
+    expect(makeAutoAnswerGuard(CWD)("Write", { file_path: "/w/b.md" })).toBeNull();
+  });
+});
+
+describe("Auto answer turn guard, built-in tools", () => {
+  // Finding 1: Bash is refused outright, and so is every built-in that can send, post or spawn.
+  it.each([
+    ["a comment through gh", "Bash", { command: "gh issue comment 1 --body x" }],
+    ["two files through the shell", "Bash", { command: "echo a > a; echo b > b" }],
+    ["a background shell", "Bash", { command: "ls", run_in_background: true }],
+    ["a plain read command", "Bash", { command: "ls" }],
+    ["a git read", "Bash", { command: "git log --oneline -5" }],
+    ["an empty command", "Bash", {}],
+    ["Agent", "Agent", { prompt: "x" }],
+    ["Agent in the background", "Agent", { prompt: "x", run_in_background: true }],
+    ["Task", "Task", { prompt: "x" }],
+    ["WebFetch", "WebFetch", { url: "https://example.com" }],
+    ["WebSearch", "WebSearch", { query: "x" }],
+    ["a scheduling tool", "CronCreate", {}],
+    ["a wakeup tool", "ScheduleWakeup", {}],
+    ["a tool nobody listed", "SomethingNew", {}],
+  ])("#232/AC-1 refuses %s", (_shape, name, input) => {
+    const reason = makeAutoAnswerGuard(CWD)(name, input);
+    expect(reason).toBe(AUTO_ANSWER_REFUSAL);
+    expect(reason).toContain("delegate_task");
+  });
+
+  it.each([
+    ["Read", { file_path: "/w/a.ts" }],
+    ["NotebookRead", { notebook_path: "/w/n.ipynb" }],
+    ["Grep", { pattern: "x" }],
+    ["Glob", { pattern: "*.ts" }],
+    ["LS", { path: "/w" }],
+    ["ToolSearch", { query: "x" }],
+    ["TodoWrite", { todos: [] }],
+    ["AskUserQuestion", { questions: [] }],
+  ])("#232/AC-1 lets the read %s run", (name, input) => {
+    expect(makeAutoAnswerGuard(CWD)(name, input)).toBeNull();
+  });
+
+  it("#232/AC-1 keeps ahrena_thread_send to an existing specialist allowed, like delegate_task", () => {
+    const guard = makeAutoAnswerGuard(CWD);
+    expect(guard("mcp__ahrena-code__ahrena_thread_send", {})).toBeNull();
+    expect(guard("mcp__ahrena-code__delegate_task", {})).toBeNull();
+  });
+});
+
+describe("Auto answer turn guard, tool names", () => {
+  // Finding 3: a write verb after the first word still makes the tool a write.
+  it.each([
+    "mcp__x__find_and_replace",
+    "mcp__x__search_and_update",
+    "mcp__x__get_or_create_page",
+    "mcp__x__getOrCreate",
+    "mcp__db__query",
+    "mcp__web__fetch",
+  ])("#232/AC-1 refuses %s", (name) => {
+    expect(makeAutoAnswerGuard(CWD)(name, {})).toBe(AUTO_ANSWER_REFUSAL);
+  });
+
+  it.each(["mcp__x__list_comments", "mcp__x__get_merge_request", "mcp__x__search_messages"])(
+    "#232/AC-1 lets the read %s run",
+    (name) => {
+      expect(makeAutoAnswerGuard(CWD)(name, {})).toBeNull();
+    },
+  );
+});
+
+describe("Auto answer turn guard, the one file", () => {
+  // Finding 4: the single file stays inside the working directory and off agent configuration.
+  it.each([
+    "/etc/hosts",
+    "/w/../etc/hosts",
+    "../outside.md",
+    "/w/.claude/settings.json",
+    "/w/.mcp.json",
+    "/w/CLAUDE.md",
+    "/w/pkg/AGENTS.md",
+    "/w/.codex/config.toml",
+    "/w/.cursor/rules/a.mdc",
+    "/w/.git/hooks/pre-commit",
+    "/w/.github/workflows/ci.yml",
+    "/w/.husky/pre-commit",
+    "/w/sub/../.claude/x",
+    "/wx/a.md",
+  ])("#232/AC-1 refuses a write to %s", (path) => {
+    expect(makeAutoAnswerGuard(CWD)("Write", { file_path: path })).toBe(AUTO_ANSWER_REFUSAL);
+  });
+
+  it("#232/AC-1 allows a file inside the working directory, absolute or relative", () => {
+    expect(makeAutoAnswerGuard(CWD)("Write", { file_path: "/w/notes/a.md" })).toBeNull();
+    expect(makeAutoAnswerGuard(CWD)("Edit", { file_path: "notes/a.md" })).toBeNull();
+  });
+
+  it("#232/AC-1 refuses every file write when the working directory is unknown", () => {
+    expect(makeAutoAnswerGuard(null)("Write", { file_path: "/w/a.md" })).toBe(AUTO_ANSWER_REFUSAL);
   });
 });
 
@@ -236,9 +333,9 @@ describe("Auto answer turn guard selection", () => {
   });
 
   it("guards only the turn whose own request the runtime recorded as an answer", () => {
-    expect(autoAnswerGuardFor(interaction("answer"), "message-1")).toBeTypeOf("function");
-    expect(autoAnswerGuardFor(interaction("answer"), "message-2")).toBeUndefined();
-    expect(autoAnswerGuardFor(undefined, "message-1")).toBeUndefined();
-    expect(autoAnswerGuardFor(interaction("delegate"), "message-1")).toBeUndefined();
+    expect(autoAnswerGuardFor(interaction("answer"), "message-1", CWD)).toBeTypeOf("function");
+    expect(autoAnswerGuardFor(interaction("answer"), "message-2", CWD)).toBeUndefined();
+    expect(autoAnswerGuardFor(undefined, "message-1", CWD)).toBeUndefined();
+    expect(autoAnswerGuardFor(interaction("delegate"), "message-1", CWD)).toBeUndefined();
   });
 });

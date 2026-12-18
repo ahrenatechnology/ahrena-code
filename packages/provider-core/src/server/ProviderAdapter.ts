@@ -857,6 +857,11 @@ export interface ProviderAdapterV2SessionRuntime {
    * must keep Waiting.
    */
   readonly backgroundTasksEndWithProcess?: true;
+  /**
+   * Set only by adapters that refuse a tool call before it runs when a turn carries
+   * `autoAnswerGuard`. An adapter without it ignores the guard.
+   */
+  readonly enforcesAutoAnswerGuard?: true;
   readonly getModelContextWindow?: (
     modelSelection: ModelSelection,
     cwd?: string | null,

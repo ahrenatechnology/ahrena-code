@@ -884,7 +884,7 @@ describe("ClaudeAdapterV2 Auto answer turn guard", () => {
       agentFeedback: "off",
       environment: {},
       permissionMode: "bypassPermissions",
-      ...(guarded ? { autoAnswerGuard: makeAutoAnswerGuard() } : {}),
+      ...(guarded ? { autoAnswerGuard: makeAutoAnswerGuard("/workspace") } : {}),
     });
     return Promise.all(
       (opened.hooks?.PreToolUse ?? [])
@@ -921,6 +921,26 @@ describe("ClaudeAdapterV2 Auto answer turn guard", () => {
     assert.deepEqual(await preToolUse("mcp__claude_ai_Gmail__get_thread", {}, true), [{}]);
     assert.deepEqual(await preToolUse("mcp__claude_ai_Slack__slack_send_message", {}, false), []);
   });
+
+  it.each([
+    ["Bash", { command: "gh issue comment 1 --body x" }],
+    ["Bash", { command: "sleep 600", run_in_background: true }],
+    ["Agent", { prompt: "x", run_in_background: true }],
+    ["Task", { prompt: "x" }],
+    ["WebFetch", { url: "https://example.com" }],
+  ])(
+    "#232/AC-2 denies %s before it runs, so no subagent or shell outlives the turn",
+    async (toolName, input) => {
+      const [denied] = await preToolUse(toolName, input, true);
+      assert.deepEqual(denied, {
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "deny",
+          permissionDecisionReason: AUTO_ANSWER_REFUSAL,
+        },
+      });
+    },
+  );
 });
 
 describe("ClaudeAdapterV2 approval presentation", () => {
@@ -1116,6 +1136,7 @@ describe("ClaudeAdapterV2 Auto-accept edits", () => {
         modelSelection: CLAUDE_TEST_MODEL_SELECTION,
         runtimePolicy,
       });
+      assert.equal(runtime.enforcesAutoAnswerGuard, true);
       const providerThread = yield* runtime.ensureThread({
         threadId,
         modelSelection: CLAUDE_TEST_MODEL_SELECTION,

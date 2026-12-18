@@ -2,6 +2,7 @@ import {
   autoAnswerGuardFor,
   autoInteractionAllowsCompletion,
   autoInteractionPermitsCoordinatorWork,
+  AUTO_ANSWER_GUARD_UNENFORCED,
   AUTO_COORDINATION_ACTION_TYPES,
   AUTO_SPECIALIST_WORK_FAILURE_MESSAGE,
   isAutoSpecialistAction,
@@ -3212,7 +3213,20 @@ export const layerWithOptions = (
                         autoAnswerGuard = autoAnswerGuardFor(
                           coordinated?.autoSpecialistInteraction,
                           input.message.messageId,
+                          input.runtimePolicy.cwd,
                         );
+                        if (
+                          autoAnswerGuard !== undefined &&
+                          runtime.enforcesAutoAnswerGuard !== true
+                        )
+                          return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
+                            driver: runtime.driver,
+                            threadId: input.threadId,
+                            providerThreadId: input.providerThread.id,
+                            runId: input.runId,
+                            refusedBeforePrompt: true,
+                            cause: AUTO_ANSWER_GUARD_UNENFORCED,
+                          });
                         if (runtime.driver !== PER_PROCESS_INSTRUCTION_DRIVER)
                           instructions = `${instructions ?? ""}\n${decisionNote}`;
                       }
@@ -3307,7 +3321,20 @@ export const layerWithOptions = (
                         autoAnswerGuard = autoAnswerGuardFor(
                           resumed?.autoSpecialistInteraction,
                           input.messageId,
+                          input.runtimePolicy.cwd,
                         );
+                        if (
+                          autoAnswerGuard !== undefined &&
+                          runtime.enforcesAutoAnswerGuard !== true
+                        )
+                          return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
+                            driver: runtime.driver,
+                            threadId: input.threadId,
+                            providerThreadId: input.providerThread.id,
+                            runId: input.runId,
+                            refusedBeforePrompt: true,
+                            cause: AUTO_ANSWER_GUARD_UNENFORCED,
+                          });
                         autoRuns.set(key, {
                           threadId: input.threadId,
                           runId: input.runId,
