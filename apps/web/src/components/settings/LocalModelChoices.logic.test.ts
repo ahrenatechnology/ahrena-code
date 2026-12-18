@@ -94,6 +94,7 @@ describe("activeFeaturedModel", () => {
 });
 
 describe("settleDownload", () => {
+  // test double: only the fields settleDownload reads
   const download = (state: EnvironmentSpeechModel["state"], active: boolean, cancelled?: boolean) =>
     ({
       models: [model(WHISPER, state, active)],

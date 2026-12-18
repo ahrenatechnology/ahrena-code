@@ -23,7 +23,7 @@ import {
   type LocalModelFailureReason,
 } from "./LocalModelChoices.logic";
 
-interface PendingDownload {
+export interface PendingDownload {
   readonly environmentId: EnvironmentId;
   readonly modelId: string;
   readonly name: string;
@@ -49,8 +49,23 @@ interface Attempt {
 
 type CatalogModel = Pick<EnvironmentSpeechModel, "id" | "name" | "size" | "state" | "active">;
 
+export interface LocalModelSelection {
+  readonly pending: PendingDownload | null;
+  readonly revision: number;
+  readonly pick: (
+    value: string,
+    models: ReadonlyMap<string, ReadonlyArray<CatalogModel>>,
+    previousChoice: string | null,
+  ) => boolean;
+  readonly supersede: () => void;
+  readonly message: (
+    models: ReadonlyArray<CatalogModel & Pick<EnvironmentSpeechModel, "downloaded">>,
+  ) => LocalModelMessageProps | null;
+  readonly settleInstalled: (models: ReadonlyArray<CatalogModel>) => void;
+}
+
 /** What the Builder's pick on a model of the `Transcribe with` list does. */
-export function useLocalModelSelection() {
+export function useLocalModelSelection(): LocalModelSelection {
   const gt = useGT();
   const [pending, setPending] = useState<PendingDownload | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -63,11 +78,13 @@ export function useLocalModelSelection() {
     message: string,
     operation: string,
     environmentId: EnvironmentId,
+    modelId: string,
     error?: unknown,
   ) =>
     console.warn(message, {
       operation,
       environmentId,
+      modelId,
       ...(error === undefined ? {} : safeErrorLogAttributes(error)),
     });
 
@@ -78,6 +95,7 @@ export function useLocalModelSelection() {
       "Failed to download a speech model.",
       "download-speech-model",
       target.environmentId,
+      target.modelId,
       error,
     );
     toastManager.add({ type: "error", title: gt`Could not download the model` });
@@ -141,7 +159,13 @@ export function useLocalModelSelection() {
     try {
       await runEnvironmentSpeech(selectEnvironmentSpeechModel(prepared, modelId));
     } catch (error) {
-      warn("Failed to select a speech model.", "select-speech-model", environmentId, error);
+      warn(
+        "Failed to select a speech model.",
+        "select-speech-model",
+        environmentId,
+        modelId,
+        error,
+      );
       toastManager.add({ type: "error", title: gt`Could not select the model` });
       return;
     }
@@ -186,6 +210,7 @@ export function useLocalModelSelection() {
         "Failed to cancel a speech model download.",
         "cancel-speech-model",
         target.environmentId,
+        target.modelId,
         error,
       );
       toastManager.add({ type: "error", title: gt`Could not cancel the download` });

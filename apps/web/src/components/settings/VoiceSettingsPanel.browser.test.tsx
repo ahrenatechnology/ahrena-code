@@ -733,14 +733,14 @@ async function withLocalModelEnvironment(
     .mocked(usePreparedConnections)
     .mockReturnValue([...preparedById.values()].map((connection) => Option.some(connection)));
   using _read = vi.mocked(readPreparedConnection).mockImplementation((id) => preparedFor(id));
-  using _environment = vi
-    .mocked(useEnvironment)
-    .mockImplementation(
-      (id) =>
-        presentations.find((entry) => entry.environmentId === id) as unknown as ReturnType<
-          typeof useEnvironment
-        >,
-    );
+  using _environment = vi.mocked(useEnvironment).mockImplementation(
+    // test double: only the fields the panel reads
+    (id) =>
+      presentations.find((entry) => entry.environmentId === id) as unknown as ReturnType<
+        typeof useEnvironment
+      >,
+  );
+  // test double: only the fields the panel reads
   using _environments = vi.mocked(useEnvironments).mockReturnValue({
     isReady: true,
     networkStatus: "online",
