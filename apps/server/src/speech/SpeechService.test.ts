@@ -725,6 +725,35 @@ it.effect("#391/AC-1 #391/AC-6 selects and persists a model once its download co
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("#391/AC-1 keeps the download successful when a transcription holds the busy slot", () =>
+  Effect.gen(function* () {
+    makeFallbackDownloadable();
+    const started = yield* Deferred.make<void>();
+    const finish = yield* Deferred.make<void>();
+    download.mockImplementationOnce(() =>
+      Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Deferred.await(finish)),
+        Effect.tap(() => Effect.sync(() => readyModels.add("fallback-model"))),
+        Effect.as("fallback.gguf"),
+      ),
+    );
+    const speech = yield* SpeechService.SpeechService;
+    const request = yield* speech.downloadModel("fallback-model").pipe(Effect.forkChild);
+    yield* Deferred.await(started);
+
+    const result = yield* Effect.gen(function* () {
+      yield* speech.startStream(DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS);
+      yield* Deferred.succeed(finish, undefined);
+      return yield* Fiber.join(request);
+    }).pipe(Effect.scoped);
+
+    expect(result.cancelled).toBe(false);
+    const model = result.models.find((candidate) => candidate.id === "fallback-model");
+    expect(model).toMatchObject({ state: "installed", active: false });
+    expect(yield* activeModelId).toBe("test-model");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("#391/AC-2 keeps the active model when the download is cancelled", () =>
   Effect.gen(function* () {
     makeFallbackDownloadable();

@@ -948,7 +948,10 @@ const make = Effect.gen(function* () {
         Effect.catchTags({ SpeechDownloadCancelledError: () => Effect.succeed(true) }),
       );
       // A finished download is the Builder's choice: make it the active model.
-      if (!cancelled) yield* selectInstalledModel(modelId);
+      if (!cancelled)
+        yield* selectInstalledModel(modelId).pipe(
+          Effect.catchTags({ SpeechBusyError: () => Effect.void }),
+        );
       return { ...(yield* modelsEffect), cancelled };
     }),
     selectModel: Effect.fn("SpeechService.selectModel")((modelId) =>
