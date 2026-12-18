@@ -74,7 +74,7 @@ Memory entries found when searching for routing corrections: ${test.memory.lengt
 Delegated tasks (oldest first): ${JSON.stringify(test.tasks.map((task) => ({ taskId: task.id, status: task.status, title: task.title, task: task.prompt, result: task.result })))}
 This turn is ${test.turn.kind === "wake" ? "a completion wake from the runtime" : "a message from the user"}: ${JSON.stringify(test.turn.text)}`;
 
-/** The turns that preceded the #353 incident, as the session recorded them. */
+/** The turns that preceded the incident, as the session recorded them. */
 const SESSION_GRAPH_HISTORY: NonNullable<AutoCase["history"]> = [
   {
     role: "user",
