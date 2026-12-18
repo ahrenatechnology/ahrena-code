@@ -11,6 +11,7 @@ import "~/index.css";
 import { LocalVpnSettings } from "./LocalVpnSettings";
 
 const fixture = vi.hoisted(() => ({
+  enabled: true,
   bindings: [] as { environmentId: string; profileName: string }[],
   writes: vi.fn(),
 }));
@@ -19,7 +20,7 @@ vi.mock("../../hooks/useSettings", async (importOriginal) => ({
   useClientSettings: (select: (settings: unknown) => unknown) =>
     select({
       ...DEFAULT_CLIENT_SETTINGS,
-      localVpnIntegrationEnabled: true,
+      localVpnIntegrationEnabled: fixture.enabled,
       localVpnEnvironmentBindings: fixture.bindings,
     }),
   updateClientSettings: async (patch: { localVpnEnvironmentBindings: typeof fixture.bindings }) => {
@@ -34,7 +35,24 @@ vi.mock("../../state/environments", async (importOriginal) => ({
   }),
 }));
 
+it("renders no VPN control and asks the desktop for nothing while Labs is at its default", async () => {
+  fixture.enabled = DEFAULT_CLIENT_SETTINGS.localVpnIntegrationEnabled;
+  const previous = window.desktopBridge;
+  const getVpnState = vi.fn(() => new Promise<DesktopVpnState>(() => {}));
+  window.desktopBridge = { getVpnState, onVpnState: vi.fn() } as unknown as DesktopBridge;
+  using _cleanup = {
+    [Symbol.dispose]: () => {
+      if (previous) window.desktopBridge = previous;
+      else delete window.desktopBridge;
+    },
+  };
+  await using screen = await render(<LocalVpnSettings />);
+  expect(screen.container.textContent).toBe("");
+  expect(getVpnState).not.toHaveBeenCalled();
+});
+
 it("links without connecting, controls the selected profile, and receives tray state changes", async () => {
+  fixture.enabled = true;
   fixture.bindings = [{ environmentId: "vpn-test", profileName: "Atlas" }];
   fixture.writes.mockClear();
   const previous = window.desktopBridge;

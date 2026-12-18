@@ -42,7 +42,7 @@ it.effect(
     Effect.gen(function* () {
       native.destroy.mockClear();
       const id = EnvironmentId.make("vpn-test");
-      let enabled = true;
+      let enabled = DEFAULT_CLIENT_SETTINGS.localVpnIntegrationEnabled;
       let state: DesktopVpnState = {
         status: "available",
         checkedAt: null,
@@ -107,6 +107,10 @@ it.effect(
       );
       yield* Effect.gen(function* () {
         const tray = yield* DesktopConnectionsTray.DesktopConnectionsTray;
+        yield* tray.configure;
+        assert.deepEqual(native.menu, []);
+        assert.equal(native.destroy.mock.calls.length, 0);
+        enabled = true;
         yield* tray.configure;
         const menu = native.menu.find(
           (item) => item.label === "Atlas: Existing workstation",

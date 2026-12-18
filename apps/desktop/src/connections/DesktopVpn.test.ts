@@ -147,6 +147,7 @@ describe("local VPN integration", () => {
 
   it.effect.each([
     [{ enabled: false }, "disabled"],
+    [{ enabled: DEFAULT_CLIENT_SETTINGS.localVpnIntegrationEnabled }, "disabled"],
     [{ platform: "win32" }, "unsupported"],
     [{ platform: "linux" }, "unsupported"],
     [{ installed: false }, "not-installed"],
