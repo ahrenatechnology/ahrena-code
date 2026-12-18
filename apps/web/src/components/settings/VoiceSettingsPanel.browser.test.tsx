@@ -604,6 +604,7 @@ async function withLocalModelEnvironment(
     failNextDownload: () => void;
     finishDownload: (id: string) => void;
   }) => Promise<void>,
+  options: { remote?: boolean } = {},
 ) {
   const target = new PrimaryConnectionTarget({
     environmentId: EnvironmentId.make("voice-models"),
@@ -611,22 +612,35 @@ async function withLocalModelEnvironment(
     httpBaseUrl: window.location.origin,
     wsBaseUrl: "ws://localhost",
   });
-  const prepared: PreparedConnection = {
-    ...target,
-    target,
-    socketUrl: target.wsBaseUrl,
+  const prepare = (connectionTarget: PrimaryConnectionTarget): PreparedConnection => ({
+    ...connectionTarget,
+    target: connectionTarget,
+    socketUrl: connectionTarget.wsBaseUrl,
     httpAuthorization: null,
-  };
-  const environment = {
-    environmentId: target.environmentId,
-    label: target.label,
+  });
+  const present = (connectionTarget: PrimaryConnectionTarget) => ({
+    environmentId: connectionTarget.environmentId,
+    label: connectionTarget.label,
     connection: { phase: "connected" },
     pinned: false,
     serverConfig: {
       settings: DEFAULT_SERVER_SETTINGS,
       environment: { capabilities: { voiceTranscription: true }, platform: { machine: "server" } },
     },
-  };
+  });
+  const prepared = prepare(target);
+  const environment = present(target);
+  const remoteTarget = new PrimaryConnectionTarget({
+    environmentId: EnvironmentId.make("voice-remote"),
+    label: "Remote box",
+    httpBaseUrl: "http://remote.test",
+    wsBaseUrl: "ws://remote.test",
+  });
+  const preparedById = new Map<string, PreparedConnection>([
+    [target.environmentId, prepared],
+    ...(options.remote ? [[remoteTarget.environmentId, prepare(remoteTarget)] as const] : []),
+  ]);
+  const presentations = options.remote ? [environment, present(remoteTarget)] : [environment];
   const base = {
     description: "",
     languages: ["pt", "en"],
@@ -638,22 +652,25 @@ async function withLocalModelEnvironment(
     supportsLanguageDetection: true,
     active: false,
   } satisfies Partial<EnvironmentSpeechModel>;
-  const catalog: EnvironmentSpeechModel[] = [
-    {
-      ...base,
-      id: WHISPER_ID,
-      name: "Whisper Large v3 Turbo",
-      size: 886_000_000,
-      state: "downloadable",
-    },
-    {
-      ...base,
-      id: NEMOTRON_ID,
-      name: "Nemotron Streaming 3.5",
-      size: 751_000_000,
-      state: "installed",
-    },
-  ];
+  const whisper = {
+    ...base,
+    id: WHISPER_ID,
+    name: "Whisper Large v3 Turbo",
+    size: 886_000_000,
+  };
+  const nemotron = {
+    ...base,
+    id: NEMOTRON_ID,
+    name: "Nemotron Streaming 3.5",
+    size: 751_000_000,
+  };
+  const catalog: EnvironmentSpeechModel[] = options.remote
+    ? [{ ...whisper, state: "installed" }]
+    : [
+        { ...whisper, state: "downloadable" },
+        { ...nemotron, state: "installed" },
+      ];
+  const remoteCatalog: EnvironmentSpeechModel[] = [{ ...nemotron, state: "downloadable" }];
   const requests: string[] = [];
   let failDownload = false;
   const activate = (id: string) => {
@@ -670,14 +687,16 @@ async function withLocalModelEnvironment(
     const requestedId = String(JSON.parse(text || "{}").modelId);
     if (!url.pathname.startsWith("/api/voice/")) return fetch(input, init);
     requests.push(url.pathname);
+    const models = url.hostname === "remote.test" ? remoteCatalog : catalog;
     if (url.pathname === "/api/voice/status") {
-      const active = catalog.find((model) => model.active);
+      const active = models.find((model) => model.active);
+      const shown = active ?? models.find((model) => model.state === "installed") ?? models[0]!;
       return Response.json({
         supported: true,
         state: active ? "ready" : "missing-model",
-        modelId: (active ?? catalog[1]!).id,
-        model: (active ?? catalog[1]!).name,
-        size: (active ?? catalog[1]!).size,
+        modelId: shown.id,
+        model: shown.name,
+        size: shown.size,
         supportsStreaming: false,
         supportsTranslation: false,
         acceleration: "cpu",
@@ -696,26 +715,36 @@ async function withLocalModelEnvironment(
           { status: 500 },
         );
       }
-      const model = catalog.find((entry) => entry.id === requestedId);
+      const model = models.find((entry) => entry.id === requestedId);
       if (model) Object.assign(model, { state: "downloading", downloaded: model.size / 4 });
     } else if (url.pathname === "/api/voice/models/cancel") {
-      const model = catalog.find((entry) => entry.id === requestedId);
+      const model = models.find((entry) => entry.id === requestedId);
       if (model) Object.assign(model, { state: "downloadable", downloaded: undefined });
-      return Response.json({ models: catalog, cancelled: true });
+      return Response.json({ models, cancelled: true });
     }
-    return Response.json({ models: catalog });
+    return Response.json({ models });
   });
   using _scope = vi.mocked(useEnvironmentScope).mockReturnValue(true);
-  using _prepared = vi.mocked(usePreparedConnection).mockReturnValue(Option.some(prepared));
-  using _preparedAll = vi.mocked(usePreparedConnections).mockReturnValue([Option.some(prepared)]);
-  using _read = vi.mocked(readPreparedConnection).mockReturnValue(prepared);
+  const preparedFor = (id: string | null) => (id === null ? null : (preparedById.get(id) ?? null));
+  using _prepared = vi
+    .mocked(usePreparedConnection)
+    .mockImplementation((id) => Option.fromNullishOr(preparedFor(id)));
+  using _preparedAll = vi
+    .mocked(usePreparedConnections)
+    .mockReturnValue([...preparedById.values()].map((connection) => Option.some(connection)));
+  using _read = vi.mocked(readPreparedConnection).mockImplementation((id) => preparedFor(id));
   using _environment = vi
     .mocked(useEnvironment)
-    .mockReturnValue(environment as unknown as ReturnType<typeof useEnvironment>);
+    .mockImplementation(
+      (id) =>
+        presentations.find((entry) => entry.environmentId === id) as unknown as ReturnType<
+          typeof useEnvironment
+        >,
+    );
   using _environments = vi.mocked(useEnvironments).mockReturnValue({
     isReady: true,
     networkStatus: "online",
-    environments: [environment],
+    environments: presentations,
     presentationById: new Map(),
   } as unknown as ReturnType<typeof useEnvironments>);
   window.localStorage.clear();
@@ -802,5 +831,34 @@ it("downloads a local model that is not on disk, keeps the previous choice when 
       await expect.element(trigger).toHaveTextContent("Whisper Large v3 Turbo");
       expect(requests.filter((path) => path.endsWith("/models/download"))).toHaveLength(3);
     },
+  );
+});
+
+it("keeps the chosen environment's model and settings while a download runs in another environment", async () => {
+  await withLocalModelEnvironment(
+    async ({ screen }) => {
+      const trigger = screen.getByRole("combobox", { name: "Transcribe with" });
+      await userEvent.click(trigger);
+      await userEvent.click(screen.getByRole("option", { name: "Whisper Large v3 Turbo" }));
+      await expect.element(trigger).toHaveTextContent("Whisper Large v3 Turbo");
+      await expect
+        .element(screen.getByText("Whisper Large v3 Turbo uses one fixed language."))
+        .toBeVisible();
+
+      await userEvent.click(trigger);
+      await userEvent.click(screen.getByRole("option", { name: "Nemotron Streaming 3.5" }));
+      await expect
+        .element(
+          screen
+            .getByRole("progressbar", { name: "Nemotron Streaming 3.5 download progress" })
+            .first(),
+        )
+        .toBeInTheDocument();
+      await expect.element(trigger).toHaveTextContent("Whisper Large v3 Turbo");
+      await expect
+        .element(screen.getByText("Whisper Large v3 Turbo uses one fixed language."))
+        .toBeVisible();
+    },
+    { remote: true },
   );
 });

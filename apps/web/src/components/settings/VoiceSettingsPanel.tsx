@@ -1307,7 +1307,6 @@ export function VoiceSettingsPanel() {
       ? [{ environment, connection }]
       : [];
   });
-  // The Models row follows the download in flight, then the chosen environment, then the first environment that can run a model.
   const catalogPrepared =
     runnableEnvironments.find(
       ({ environment }) => environment.environmentId === selection.pending?.environmentId,
@@ -1317,6 +1316,12 @@ export function VoiceSettingsPanel() {
     null;
   const catalog = useVoiceModels(catalogPrepared, selection.pending !== null, selection.revision);
   const catalogIsChosen = catalogPrepared !== null && catalogPrepared === prepared;
+  const chosenCatalog = useVoiceModels(
+    catalogIsChosen ? null : prepared,
+    false,
+    selection.revision,
+  );
+  const chosen = catalogIsChosen ? catalog : chosenCatalog;
   const [listOpen, setListOpen] = useState(false);
   const otherCatalogs = useOtherEnvironmentCatalogs(
     runnableEnvironments
@@ -1347,7 +1352,7 @@ export function VoiceSettingsPanel() {
     mediaDevices.addEventListener("devicechange", onChange);
     return () => mediaDevices.removeEventListener("devicechange", onChange);
   }, [refreshMicrophones]);
-  const modelStatus = catalog.status;
+  const modelStatus = chosen.status;
   const target = settingsScope?.target;
   const members = settingsScope?.scope.members;
   const project =
@@ -1394,9 +1399,8 @@ export function VoiceSettingsPanel() {
     !destination.cloudProvider &&
     chosenEnvironment?.serverConfig != null &&
     chosenEnvironment.serverConfig.environment.capabilities.voiceTranscription !== true;
-  const model = catalogIsChosen && modelStatus?.supported ? modelStatus : null;
-  const activeLocalModel =
-    catalogIsChosen && !destination.cloudProvider ? activeFeaturedModel(catalog.models) : null;
+  const model = modelStatus?.supported ? modelStatus : null;
+  const activeLocalModel = destination.cloudProvider ? null : activeFeaturedModel(chosen.models);
   const triggerLabel = destination.device
     ? appleSpeechLabel
     : destination.cloudProvider
@@ -1415,8 +1419,7 @@ export function VoiceSettingsPanel() {
   useEffect(() => {
     if (catalogEnvironmentId === pendingDownload?.environmentId) settleInstalled(catalogModels);
   }, [catalogEnvironmentId, catalogModels, pendingDownload, settleInstalled]);
-  const unsupportedStatus =
-    catalogIsChosen && modelStatus && !modelStatus.supported ? modelStatus : null;
+  const unsupportedStatus = modelStatus && !modelStatus.supported ? modelStatus : null;
   const helper: TranscribeWithHelper =
     unsupportedStatus && chosenEnvironment
       ? {

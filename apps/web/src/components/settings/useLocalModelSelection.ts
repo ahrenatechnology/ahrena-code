@@ -273,7 +273,12 @@ export function useOtherEnvironmentCatalogs(
                   .models,
               }
             : { kind: "unsupported" };
-        } catch {
+        } catch (error) {
+          console.warn("Failed to read a speech model catalog.", {
+            operation: "read-speech-models",
+            environmentId,
+            ...safeErrorLogAttributes(error),
+          });
           next = { kind: "unsupported" };
         }
         if (!cancelled) setCatalogs((previous) => new Map(previous).set(environmentId, next));
