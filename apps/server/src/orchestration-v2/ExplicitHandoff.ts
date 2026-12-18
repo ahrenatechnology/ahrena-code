@@ -43,17 +43,18 @@ function markerAbsentFrom(kind: string, quoted: string): string {
 }
 
 function quoteData(kind: string, text: string, maxCharacters: number): string {
-  const characters = Array.from(
-    text
-      .replace(QUOTED_TOKEN_TRIGGER, "$1$2\\$3")
-      .replace(LINK_DESTINATION_OPENER, "]\\(")
-      .replace(URL_SCHEME_SEPARATOR, ":\\/\\/")
-      .replace(AUTOLINK_OPENER, "$1\\<"),
-  );
-  const line =
-    characters.length > maxCharacters
-      ? `${characters.slice(0, maxCharacters).join("")}…`
-      : characters.join("");
+  const escaped = text
+    .replace(QUOTED_TOKEN_TRIGGER, "$1$2\\$3")
+    .replace(LINK_DESTINATION_OPENER, "]\\(")
+    .replace(URL_SCHEME_SEPARATOR, ":\\/\\/")
+    .replace(AUTOLINK_OPENER, "$1\\<");
+  let end = maxCharacters;
+  if (escaped.length > end) {
+    const last = escaped.charCodeAt(end - 1);
+    const next = escaped.charCodeAt(end);
+    if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end -= 1;
+  }
+  const line = escaped.length > maxCharacters ? `${escaped.slice(0, end)}…` : escaped;
   const marker = markerAbsentFrom(kind, line);
   return `----- BEGIN ${marker} -----\n${line}\n----- END ${marker} -----`;
 }

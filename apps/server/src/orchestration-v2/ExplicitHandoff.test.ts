@@ -207,6 +207,18 @@ it("#372/AC-2 keeps the next steps in full when every length cap is hit", () => 
   assert.isUndefined(unclosedQuotation(summary));
 });
 
+it("#372/AC-2 bounds astral text in UTF-16 units so the summary fits the contract", () => {
+  const astral = "😀".repeat(20000);
+  const summary = handoffSummary(astral, conversation(Array.from({ length: 8 }, () => astral)));
+  assert.isBelow(summary.length, 16000);
+  assert.isTrue(summary.endsWith(nextSteps));
+  assert.isUndefined(unclosedQuotation(summary));
+  assert.notMatch(
+    summary,
+    /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/,
+  );
+});
+
 it("#372/AC-3 leaves no quotation unclosed when the builder request is cut", () => {
   const request = composeFirstMessage({
     title: "Fix login",
