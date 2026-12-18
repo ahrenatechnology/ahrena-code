@@ -567,6 +567,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Ahrena experimental agents continuation")],
   },
   {
+    id: "auto-persona",
+    title: msg("Auto persona"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("Auto voice style tone product manager tech lead neutral themis athena")],
+  },
+  {
     id: "explicit-handoff",
     title: msg("Continuation handoffs"),
     to: "/settings/labs",
