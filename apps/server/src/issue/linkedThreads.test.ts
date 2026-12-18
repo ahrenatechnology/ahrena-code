@@ -517,3 +517,37 @@ it.effect(
       );
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
+
+it.effect(
+  "#316/AC-3 reads waiting when a subagent blocked on another thread also asks the person",
+  () =>
+    Effect.gen(function* () {
+      yield* seedSubagentFixtures([
+        // Blocked on a thread wait with nothing running below it, yet asking: waiting, not completed.
+        { id: "blocked-request", runs: ["completed"] },
+        {
+          id: "br-child",
+          runs: ["running"],
+          parent: "blocked-request",
+          openToolCall: blockingWait,
+          pendingRequest: true,
+        },
+        { id: "blocked-card", runs: ["completed"] },
+        {
+          id: "bc-child",
+          runs: ["running"],
+          parent: "blocked-card",
+          openToolCall: blockingWait,
+          card: "link_request",
+        },
+      ]);
+
+      const result = yield* listLinkedIssueThreads(linearKey);
+      expect(result.threads.map((thread) => [thread.id, thread.state]).toSorted()).toEqual(
+        [
+          ["blocked-request", "waiting"],
+          ["blocked-card", "waiting"],
+        ].toSorted(),
+      );
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);

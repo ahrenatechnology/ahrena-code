@@ -234,14 +234,16 @@ const readSubagentWork = Effect.fn("readSubagentWork")(function* (
     const row = byId.get(threadId);
     if (row === undefined) return "none";
     if (nativeWorkOf(threadId) === "running") return "running";
-    // A run blocked waiting on another thread does no work of its own; the threads below it count.
     const own = linkedSessionState({
-      latestRunStatus: blockedOnThreadWait(row) ? null : runStatusOf(row.latestRunStatus),
+      latestRunStatus: runStatusOf(row.latestRunStatus),
       subagentWork: "none",
     });
     if (own === "waiting" || (own === "running" && row.asking === 1) || row.waitsOnPerson === 1) {
       return "waiting";
     }
+    // A run blocked waiting on another thread does no work of its own, but it still asks above;
+    // the threads below it count.
+    if (blockedOnThreadWait(row)) return "none";
     return own === "running" ? "running" : "none";
   };
   return new Map(
