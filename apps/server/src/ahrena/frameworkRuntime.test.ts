@@ -128,6 +128,7 @@ describe("framework runtime binding", () => {
     expect(decode({ ...ATHENA_FRAMEWORK_AGENT, revision })).toEqual(ATHENA_FRAMEWORK_AGENT);
     for (const id of [DEFAULT_FRAMEWORK_AGENT.id, ...FRAMEWORK_AGENTS.map((agent) => agent.id)]) {
       for (const pinned of [
+        "7d8d7645efbd32931b1f51352ba35e8aa573853b",
         "b68b90f292a491f504ab79354c8d2924ff753ad4",
         "192b3158aab44496155c73a9818dfdbf363b6eb4",
       ]) {
