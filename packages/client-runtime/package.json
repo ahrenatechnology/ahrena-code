@@ -464,6 +464,10 @@
       "types": "./src/state/threadActivityAnnouncement.ts",
       "default": "./src/state/threadActivityAnnouncement.ts"
     },
+    "./state/subagentTree": {
+      "types": "./src/state/subagentTree.ts",
+      "default": "./src/state/subagentTree.ts"
+    },
     "./state/subagent-display": {
       "types": "./src/state/subagentDisplay.ts",
       "default": "./src/state/subagentDisplay.ts"

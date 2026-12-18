@@ -35,6 +35,7 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import { secondTick, toServerClock } from "@t3tools/client-runtime/clock";
 import {
   AuthOrchestrationOperateScope,
+  FRAMEWORK_AGENTS,
   type ContextMenuSource,
   type EnvironmentId,
   type EnvironmentMachineKind,
@@ -133,7 +134,11 @@ import {
   ThreadSearchPullRequestNumber,
 } from "../ThreadStatusIndicators";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
-import { useThreadShell } from "../../state/entities";
+import { useSubagentTree, useThreadShell } from "../../state/entities";
+import type {
+  SubagentTreeRow,
+  SubagentTreeStatus,
+} from "@t3tools/client-runtime/state/subagentTree";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { findSearchTokenRanges } from "@t3tools/shared/paletteSearch";
 import { HighlightedSearchText, ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
@@ -163,6 +168,7 @@ import {
 import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
+import { useClientSettings } from "../../hooks/useSettings";
 import { ThreadDetailsIssueRows } from "../chat/ThreadDetailsIssueRows";
 import { IssueGlyph, issueStatePresentation } from "../issue/issuePresentation";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
@@ -665,6 +671,128 @@ function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: 
   return <Icon aria-hidden className={cn("shrink-0", props.className)} />;
 }
 
+// Each child shows its agent and status above the task title, with the card's own status words.
+function SidebarSubagentTree(props: {
+  environmentId: EnvironmentId;
+  rows: ReadonlyArray<SubagentTreeRow>;
+  providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
+  onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
+}) {
+  const gt = useGT();
+  const statusView = (status: SubagentTreeStatus) =>
+    status === "working"
+      ? {
+          label: gt({ context: "thread status" })`Working`,
+          icon: "working" as const,
+          className: "text-info-foreground",
+        }
+      : status === "approval"
+        ? {
+            label: gt({ context: "thread status: needs approval" })`Approval`,
+            icon: "approval" as const,
+            className: "text-warning-foreground",
+          }
+        : status === "input"
+          ? {
+              label: gt({ context: "thread status: needs user input" })`Input`,
+              icon: "input" as const,
+              className: "text-indigo-600 dark:text-indigo-300",
+            }
+          : status === "waiting"
+            ? {
+                label: gt({ context: "thread status" })`Waiting`,
+                icon: "waiting" as const,
+                className: "text-muted-foreground",
+              }
+            : status === "failed"
+              ? {
+                  label: gt({ context: "thread status" })`Failed`,
+                  icon: "failed" as const,
+                  className: "text-error-foreground",
+                }
+              : {
+                  label: gt({ context: "thread status" })`Done`,
+                  icon: "done" as const,
+                  className: "text-success-foreground",
+                };
+  return (
+    <ul
+      aria-label={gt`Subagents`}
+      className="mt-0.5 ml-(--sidebar-row-content-inset) border-l border-sidebar-border pl-0"
+    >
+      {props.rows.map((row) => {
+        const entry =
+          row.providerInstanceId === null
+            ? null
+            : (props.providerEntryByInstanceId.get(row.providerInstanceId) ?? null);
+        const threadId = row.threadId;
+        const agent = FRAMEWORK_AGENTS.find((candidate) => candidate.id === row.agentId);
+        const agentName = agent ? agent.name[0]!.toUpperCase() + agent.name.slice(1) : null;
+        const view = statusView(row.status);
+        return (
+          <li key={row.key} className="list-none">
+            <button
+              type="button"
+              data-testid="sidebar-subagent-row"
+              disabled={threadId === null}
+              aria-label={`${agentName ? `${agentName}, ` : ""}${row.title}, ${view.label}`}
+              onClick={(event) => {
+                if (threadId === null) return;
+                props.onThreadClick(event, { environmentId: props.environmentId, threadId });
+              }}
+              className="flex h-10 w-full min-w-0 cursor-pointer disabled:cursor-default items-center gap-2 rounded-r-md pr-2 text-left text-xs text-sidebar-foreground outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            >
+              <span aria-hidden className="w-2.5 shrink-0 border-t border-sidebar-border" />
+              {agent ? (
+                <img
+                  src={`${import.meta.env.BASE_URL}agents/cartoon/${agent.name}.jpg`}
+                  alt=""
+                  className="size-6 shrink-0 rounded-full object-cover"
+                />
+              ) : entry ? (
+                <ProviderInstanceIcon
+                  driverKind={entry.driverKind}
+                  displayName={entry.displayName}
+                  accentColor={entry.accentColor}
+                  acpRegistryAgentId={entry.acpRegistryAgentId}
+                  acpRegistryIconUrl={entry.acpRegistryIconUrl}
+                />
+              ) : null}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate font-medium">
+                    {agentName ?? row.title}
+                  </span>
+                  <span
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-1 font-medium tabular-nums",
+                      view.className,
+                    )}
+                  >
+                    <TopStatusIcon icon={view.icon} className="size-3.5" />
+                    {view.label}
+                    {row.status === "working" ? (
+                      <span aria-hidden className="font-normal text-secondary-label">
+                        <WorkingDuration
+                          environmentId={props.environmentId}
+                          startedAt={row.since}
+                        />
+                      </span>
+                    ) : null}
+                  </span>
+                </span>
+                {agentName ? (
+                  <span className="truncate text-2xs text-secondary-label">{row.title}</span>
+                ) : null}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 type SidebarThreadRowProps = {
   organizationStatus?: boolean;
   search?:
@@ -834,6 +962,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
+  const subagentTreeEnabled = useClientSettings((s) => s.sidebarSubagentTreeEnabled);
+  const subagentRows = useSubagentTree(subagentTreeEnabled ? threadRef : null);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const canTriageThread = !useEnvironmentScopeDenied(
     thread.environmentId,
@@ -1773,6 +1903,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     reservesWrappedTitle: titleWraps && !titleGrows,
   })}rem`;
   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
+  const showsSubagentTree =
+    subagentRows.length > 0 && props.search === undefined && props.preview !== true;
 
   if (variant !== "card") {
     const multiline = variant === "folder-multiline";
@@ -2047,7 +2179,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
         sortable?.isDragging && "relative z-20",
       )}
-      style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
+      style={{
+        ...sortableRootProps.style,
+        containIntrinsicSize: showsSubagentTree
+          ? `auto calc(${cardHeight} + ${subagentRows.length * 2.5 + 0.125}rem)`
+          : `auto ${cardHeight}`,
+      }}
     >
       <ThreadHoverCardTrigger
         card={detailsTooltip}
@@ -2265,6 +2402,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {metaLine}
         </div>
       </ThreadHoverCardTrigger>
+      {showsSubagentTree ? (
+        <SidebarSubagentTree
+          environmentId={thread.environmentId}
+          rows={subagentRows}
+          providerEntryByInstanceId={props.providerEntryByInstanceId}
+          onThreadClick={onThreadClick}
+        />
+      ) : null}
     </li>
   );
 });

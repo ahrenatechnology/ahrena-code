@@ -16,6 +16,11 @@ import {
 import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { Atom } from "effect/reactivity";
 import { sameData } from "./sameData.ts";
+import {
+  deriveSubagentTreeRows,
+  subagentTreeRowsEqual,
+  type SubagentTreeRow,
+} from "./subagentTree.ts";
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 import { delegatedChildIsWorking, presentThreadShell, threadRuntimeIsActive } from "./models.ts";
@@ -40,6 +45,7 @@ const EMPTY_SIDE_CHATS_BY_PARENT: ReadonlyMap<
   ReadonlyArray<OrchestrationV2ThreadShell>
 > = new Map();
 const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = Object.freeze([]);
+const EMPTY_SUBAGENT_TREE: ReadonlyArray<SubagentTreeRow> = Object.freeze([]);
 const EMPTY_THREAD_REFS_BY_PROJECT: ReadonlyMap<
   ProjectId,
   ReadonlyArray<ScopedThreadRef>
@@ -483,6 +489,27 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-side-chats-by-parent:${environmentId}`)),
   );
 
+  // Subagent children by parent, built once per change for every parent's row.
+  const environmentSubagentsByParentAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      let byParent: Map<ThreadId, OrchestrationV2ThreadShell[]> | undefined;
+      for (const thread of get(environmentThreadsAtom(environmentId))) {
+        const parentId = thread.lineage.parentThreadId;
+        if (
+          thread.lineage.relationshipToParent !== "subagent" ||
+          parentId === null ||
+          thread.archivedAt !== null
+        )
+          continue;
+        byParent ??= new Map();
+        const siblings = byParent.get(parentId);
+        if (siblings) siblings.push(thread);
+        else byParent.set(parentId, [thread]);
+      }
+      return byParent ?? EMPTY_SIDE_CHATS_BY_PARENT;
+    }).pipe(Atom.withLabel(`environment-subagents-by-parent:${environmentId}`)),
+  );
+
   // What an environment's own subagents ask. Kept apart from the tasks other
   // environments run for it, so two environments delegating to each other
   // never read each other's totals.
@@ -735,6 +762,23 @@ export function createEnvironmentThreadShellAtoms(input: {
       previous = next;
       return next;
     }).pipe(Atom.withLabel(`environment-child-thread-inputs:${key}`));
+  });
+
+  // A parent's subagent tree rows. Streaming updates that change no row keep the old array.
+  const subagentTreeAtomFamily = Atom.family((key: string) => {
+    const ref = parseThreadKey(key);
+    let previous: ReadonlyArray<SubagentTreeRow> = EMPTY_SUBAGENT_TREE;
+    return Atom.make((get) => {
+      const children = get(environmentSubagentsByParentAtom(ref.environmentId)).get(ref.threadId);
+      const parent = get(environmentThreadIndexAtom(ref.environmentId)).get(ref.threadId);
+      const next =
+        parent === undefined
+          ? EMPTY_SUBAGENT_TREE
+          : deriveSubagentTreeRows(parent, children ?? EMPTY_THREADS);
+      if (subagentTreeRowsEqual(previous, next)) return previous;
+      previous = next;
+      return next;
+    }).pipe(Atom.withLabel(`environment-subagent-tree:${key}`));
   });
 
   // A parent's side chats. Rows read only ids, titles and whether one needs the user, so
@@ -1023,5 +1067,6 @@ export function createEnvironmentThreadShellAtoms(input: {
     quietThreadShellAtom: (ref: ScopedThreadRef) => quietThreadShellAtomFamily(threadKey(ref)),
     childThreadInputsAtom: (ref: ScopedThreadRef) => childThreadInputsAtomFamily(threadKey(ref)),
     sideChatsAtom: (ref: ScopedThreadRef) => sideChatsAtomFamily(threadKey(ref)),
+    subagentTreeAtom: (ref: ScopedThreadRef) => subagentTreeAtomFamily(threadKey(ref)),
   };
 }
