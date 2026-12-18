@@ -16,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGenerationUtils";
 import { autoCoordinationPrompt } from "../../apps/server/src/ahrena/autoCoordination.ts";
+import { isolatedGitEnv } from "./git-isolation.ts";
 import { AUTO_CASES, autoSystemPrompt, autoTurnPrompt } from "./auto-target.ts";
 import { AutoTurnSchema, DEFAULT_TASK_ID, autoTurnPassed, casePassed } from "./grade.ts";
 
@@ -474,7 +475,7 @@ const program = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const out = path.resolve(values.out!);
   yield* fs.makeDirectory(out, { recursive: true });
-  const scratch = yield* fs.makeTempDirectoryScoped({ directory: out, prefix: "scratch-" });
+  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: "auto-coordination-scratch-" });
   const routerSchema = yield* encodeJson(toJsonSchemaObject(AutoCoordinationRouterOutput));
   const autoSchema = yield* encodeJson(toJsonSchemaObject(AutoTurnSchema));
   const systemPrompt = target === "auto" ? autoSystemPrompt() : undefined;
@@ -531,6 +532,7 @@ const program = Effect.gen(function* () {
             ],
             {
               cwd: scratch,
+              env: isolatedGitEnv(process.env, scratch),
               stdin: { stream: Stream.encodeText(Stream.make(test.input)) },
               forceKillAfter: "1 second",
             },
