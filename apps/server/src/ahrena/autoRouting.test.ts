@@ -38,4 +38,10 @@ describe("Atlas and Helios as listed executors", () => {
       }
     }
   });
+
+  it("#235/AC-1 sends a design confined to AWS to Atlas ahead of Athena", () => {
+    expect(router).toContain(
+      "Architecture and solution design go to Athena, except a design confined to AWS, which goes to Atlas; a full product plan to Themis, a release or install to Helios.",
+    );
+  });
 });
