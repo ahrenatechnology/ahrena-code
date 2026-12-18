@@ -2,7 +2,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
-async function assertCandidateSource({ github, context, version, expectedSha }) {
+async function assertCandidateSource({
+  github,
+  context,
+  version,
+  expectedSha,
+  allowMainToAdvance = false,
+}) {
   if (
     context.repo.owner !== "ahrenatechnology" ||
     context.repo.repo !== "ahrena-code" ||
@@ -17,8 +23,23 @@ async function assertCandidateSource({ github, context, version, expectedSha }) 
     throw new Error("The dispatched commit differs from the approved source SHA.");
   }
   const { data: branch } = await github.rest.repos.getBranch({ ...context.repo, branch: "main" });
-  if (!branch.protected || branch.commit.sha !== expectedSha) {
+  if (!branch.protected) {
     throw new Error("Main must remain protected and point to the approved source SHA.");
+  }
+  if (branch.commit.sha !== expectedSha) {
+    // Preflight pins main's head. Publish only needs the approved commit to stay in
+    // protected main's history: later merges are fine, a rewrite that drops it is not.
+    if (!allowMainToAdvance) {
+      throw new Error("Main must remain protected and point to the approved source SHA.");
+    }
+    const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({
+      ...context.repo,
+      basehead: `${expectedSha}...${branch.commit.sha}`,
+      per_page: 1,
+    });
+    if (comparison.status !== "ahead" || comparison.behind_by !== 0) {
+      throw new Error("The approved source SHA is no longer an ancestor of protected main.");
+    }
   }
   const { data } = await github.rest.actions.listWorkflowRuns({
     ...context.repo,

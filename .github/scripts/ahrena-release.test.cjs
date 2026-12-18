@@ -76,6 +76,59 @@ test("rejects stale approval and a moved or unprotected main", async () => {
   }
 });
 
+test("publish admits main that advanced past the approved commit", async () => {
+  const input = fixture();
+  const head = "c".repeat(40);
+  const calls = [];
+  input.github.rest.repos.getBranch = async () => ({
+    data: { protected: true, commit: { sha: head } },
+  });
+  input.github.rest.repos.compareCommitsWithBasehead = async (params) => {
+    calls.push(params.basehead);
+    return { data: { status: "ahead", ahead_by: 3, behind_by: 0 } };
+  };
+  await assert.rejects(assertCandidateSource(input), /Main must/);
+  const result = await assertCandidateSource({ ...input, allowMainToAdvance: true });
+  assert.equal(result.sourceCommit, sha);
+  assert.deepEqual(calls, [`${sha}...${head}`]);
+});
+
+test("publish rejects an approved commit that left protected main", async () => {
+  const head = "c".repeat(40);
+  for (const comparison of [
+    { status: "diverged", ahead_by: 2, behind_by: 1 },
+    { status: "behind", ahead_by: 0, behind_by: 1 },
+  ]) {
+    const input = fixture();
+    input.github.rest.repos.getBranch = async () => ({
+      data: { protected: true, commit: { sha: head } },
+    });
+    input.github.rest.repos.compareCommitsWithBasehead = async () => ({ data: comparison });
+    await assert.rejects(
+      assertCandidateSource({ ...input, allowMainToAdvance: true }),
+      /no longer an ancestor/,
+    );
+  }
+  const input = fixture();
+  input.github.rest.repos.getBranch = async () => ({ data: { protected: false, commit: { sha } } });
+  await assert.rejects(assertCandidateSource({ ...input, allowMainToAdvance: true }), /Main must/);
+  const missing = fixture();
+  missing.github.rest.repos.getBranch = async () => ({
+    data: { protected: true, commit: { sha: head } },
+  });
+  missing.github.rest.repos.compareCommitsWithBasehead = async () => {
+    throw Object.assign(new Error("No common ancestor"), { status: 404 });
+  };
+  await assert.rejects(
+    assertCandidateSource({ ...missing, allowMainToAdvance: true }),
+    /No common ancestor/,
+  );
+  await assert.rejects(
+    assertCandidateSource({ ...fixture(), expectedSha: "b".repeat(40), allowMainToAdvance: true }),
+    /approved source/,
+  );
+});
+
 test("rejects branch builds and missing, failed or unfinished CI", async () => {
   const input = fixture();
   await assert.rejects(
