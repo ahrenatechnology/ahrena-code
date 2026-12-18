@@ -531,7 +531,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
     readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
     readonly backgroundTasksEndWithProcess?: boolean;
-    /** Defaults to true; false stands for an adapter, such as Antigravity, that ignores the answer guard. */
+    /** Defaults to true; false stands for an adapter, such as Antigravity or Codex, that cannot enforce the answer guard. */
     readonly enforcesAutoAnswerGuard?: boolean;
     readonly canResumeAfterRestart?: boolean;
     readonly runtimeIdleTimeoutMs?: number;

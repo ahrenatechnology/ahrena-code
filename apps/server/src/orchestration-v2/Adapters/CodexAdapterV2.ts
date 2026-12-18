@@ -129,7 +129,6 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachmentStore.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
-import { AUTO_ANSWER_REFUSAL } from "../../ahrena/autoOutcome.ts";
 import { frameworkInstructions, splitFrameworkContext } from "../../ahrena/frameworkRuntime.ts";
 import { ServerConfig } from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -889,45 +888,6 @@ const isProviderAdapterRuntimeRequestResponseError = Schema.is(
   ProviderAdapter.ProviderAdapterRuntimeRequestResponseError,
 );
 
-const recordOfUnknown = (value: unknown): Record<string, unknown> =>
-  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
-
-// Whether an Auto `answer` turn's guard refuses this call. The protocol takes no reason with a
-// decline, so the refusal is logged by category only, never with the command or its output.
-const refusedUnderAnswer = (
-  input: ProviderAdapter.ProviderAdapterV2TurnInput,
-  category: "command" | "file-change" | "permissions" | "mcp-tool",
-  tool: string,
-  toolInput: unknown,
-): Effect.Effect<boolean> => {
-  if (input.autoAnswerGuard === undefined) return Effect.succeed(false);
-  const reason = input.autoAnswerGuard(tool, toolInput);
-  return reason === null
-    ? Effect.succeed(false)
-    : Effect.logWarning("Declined a Codex approval under an Auto answer decision.", {
-        category,
-      }).pipe(Effect.as(true));
-};
-
-const codexFileChangePaths = (kinds: CodexFileChangeKinds | undefined): ReadonlyArray<string> =>
-  Object.entries(kinds ?? {}).flatMap(([path, kind]) => [
-    path,
-    ...("move_path" in kind && typeof kind.move_path === "string" ? [kind.move_path] : []),
-  ]);
-
-// A file-change approval names its files; with none known, or any refused, the edit is refused.
-const refusedFileChangeUnderAnswer = (
-  input: ProviderAdapter.ProviderAdapterV2TurnInput,
-  paths: ReadonlyArray<string>,
-): Effect.Effect<boolean> =>
-  input.autoAnswerGuard === undefined
-    ? Effect.succeed(false)
-    : paths.length === 0
-      ? refusedUnderAnswer(input, "file-change", "Write", {})
-      : Effect.forEach(paths, (path) =>
-          refusedUnderAnswer(input, "file-change", "Write", { file_path: path }),
-        ).pipe(Effect.map((refused) => refused.some(Boolean)));
-
 function codexRuntimeModeTurnDefaults(runtimeMode: RuntimeMode): {
   readonly approvalPolicy: CodexSchema.V2TurnStartParams__AskForApproval;
   readonly approvalsReviewer: CodexSchema.V2TurnStartParams__ApprovalsReviewer;
@@ -1015,8 +975,6 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly frameworkInstructions?: string | undefined;
     readonly frameworkRole?: boolean;
     readonly frameworkAuto?: boolean;
-    /** An Auto `answer` turn: its approvals must reach the guard, whatever the runtime mode. */
-    readonly autoAnswerGuarded?: boolean;
     readonly hasT3Mcp?: boolean;
     readonly agentFeedback?: AgentFeedbackMode;
     readonly browserToolsAvailable?: boolean;
@@ -1029,11 +987,8 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly configuredReasoningSummary?: CodexSchema.V2TurnStartParams__ReasoningSummary;
   }) {
     const runtimeModeDefaults = codexRuntimeModeTurnDefaults(input.runtimePolicy.runtimeMode);
-    // `never` and the Full access grant would run a command, edit or tool call without asking, and
-    // a guardian reviewer would answer for the client, so neither would reach the answer guard.
-    const approvalPolicy = input.autoAnswerGuarded
-      ? "untrusted"
-      : input.runtimePolicy.approvalPolicy === undefined
+    const approvalPolicy =
+      input.runtimePolicy.approvalPolicy === undefined
         ? runtimeModeDefaults.approvalPolicy
         : yield* decodeTurnApprovalPolicy(input.runtimePolicy.approvalPolicy);
     const baseSandboxPolicy =
@@ -1119,7 +1074,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
       // so pass theirs through or `auto`: some providers (Amazon Bedrock) reject `detailed`.
       summary: input.configuredReasoningSummary ?? "auto",
       // Omitting the reviewer on resume preserves the previous Auto reviewer.
-      approvalsReviewer: input.autoAnswerGuarded ? "user" : runtimeModeDefaults.approvalsReviewer,
+      approvalsReviewer: runtimeModeDefaults.approvalsReviewer,
       ...(approvalPolicy === undefined ? {} : { approvalPolicy }),
       ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
       ...(effort === undefined ? {} : { effort }),
@@ -6723,18 +6678,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
-            if (
-              yield* refusedUnderAnswer(
-                context.input,
-                "command",
-                payload.networkApprovalContext == null ? "Bash" : "WebFetch",
-                {},
-              )
-            ) {
-              return {
-                decision: "decline",
-              } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
-            }
             // Ahrena Code's Full access policy is granular, under which Codex still asks before commands it
             // deems dangerous. Managed-network asks enforce the user's allowlist, so they still ask.
             if (
@@ -6818,26 +6761,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
-            const answerGuarded = context.input.autoAnswerGuard !== undefined;
-            if (
-              yield* refusedFileChangeUnderAnswer(
-                context.input,
-                codexFileChangePaths(context.fileChangeKindsByItem.get(payload.itemId)),
-              )
-            ) {
-              return {
-                decision: "decline",
-              } satisfies CodexSchema.FileChangeRequestApprovalResponse;
-            }
-            // Full access never asks about an edit; only the answer guard made Codex ask here.
-            if (
-              answerGuarded &&
-              context.input.runtimePolicy.runtimeMode === "full-access" &&
-              context.input.runtimePolicy.approvalPolicy === undefined &&
-              context.input.runtimePolicy.sandboxPolicy === undefined
-            ) {
-              return { decision: "accept" } satisfies CodexSchema.FileChangeRequestApprovalResponse;
-            }
             const allowance = sessionAllowance(payload.threadId, context);
             if (allowance.has("file-change")) {
               return {
@@ -6912,14 +6835,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               );
             }
 
-            // A grant of more permissions is more than a lookup needs.
-            if (context.input.autoAnswerGuard !== undefined) {
-              yield* refusedUnderAnswer(context.input, "permissions", "WebFetch", {});
-              return permissionsResponseFromDecision({
-                decision: "decline",
-                permissions: payload.permissions,
-              });
-            }
             const requestKind = providerRequestKindFromPermissions(payload.permissions);
             const artifacts = yield* buildApprovalRequestArtifacts({
               context,
@@ -7003,24 +6918,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const ownRequest = CODEX_AHRENA_MCP_SERVERS.has(payload.serverName)
               ? yield* mcpSessions.findApprovalRequest(context.input.threadId, payload.message)
               : undefined;
-            // Ahrena Code's own requests are people to answer, not tool calls. Any other request of a
-            // guarded turn is a tool call; a call Codex does not name is refused, as is a write.
-            if (ownRequest === undefined) {
-              const meta = recordOfUnknown(payload._meta);
-              const tool = meta.tool_name ?? meta.toolName ?? meta.tool;
-              if (
-                yield* refusedUnderAnswer(
-                  context.input,
-                  "mcp-tool",
-                  typeof tool === "string" && tool !== ""
-                    ? `mcp__${payload.serverName}__${tool}`
-                    : "WebFetch",
-                  {},
-                )
-              ) {
-                return toMcpElicitationResponse(payload, "decline");
-              }
-            }
             // Ahrena Code asks only when a person has to answer, so its own request is never
             // answered here: a turn's runtime mode alone does not say the thread is in Full access.
             if (
@@ -7106,11 +7003,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
-            if (yield* refusedUnderAnswer(context.input, "command", "Bash", {})) {
-              return {
-                decision: { denied: { rejection: AUTO_ANSWER_REFUSAL } },
-              } satisfies CodexSchema.ExecCommandApprovalResponse;
-            }
             const allowance = sessionAllowance(payload.conversationId, context);
             if (allowance.has("command")) {
               return {
@@ -7184,13 +7076,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 `No active Codex turn context for apply patch approval thread ${payload.conversationId}.`,
                 payload,
               );
-            }
-            if (
-              yield* refusedFileChangeUnderAnswer(context.input, Object.keys(payload.fileChanges))
-            ) {
-              return {
-                decision: { denied: { rejection: AUTO_ANSWER_REFUSAL } },
-              } satisfies CodexSchema.ApplyPatchApprovalResponse;
             }
             const allowance = sessionAllowance(payload.conversationId, context);
             if (allowance.has("file-change")) {
@@ -8632,7 +8517,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               frameworkInstructions: roleInstructions,
               frameworkRole: turnInput.appThread.agentSelection != null,
               frameworkAuto: turnInput.appThread.agentSelection?.id === AHRENA_AUTO_ID,
-              autoAnswerGuarded: turnInput.autoAnswerGuard !== undefined,
               cyberAccess: codexCyberAccess(models, turnInput.modelSelection.model),
               models,
               nativeThreadId: threadId,
@@ -9016,8 +8900,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           normalizeThreadLoadModelSelection: normalizeCodexThreadLoadModelSelection,
           // Exec sessions, background terminals and subagents all live in the app-server process.
           backgroundTasksEndWithProcess: true,
-          // Command, file-change and MCP approvals reach the guard (see `refusedUnderAnswer`).
-          enforcesAutoAnswerGuard: true,
           // Idle release can beat delayed subagent resumes: Codex reports them completed between turns with no resume-expected signal.
           hasPendingBackgroundWork: Effect.gen(function* () {
             for (const items of (yield* Ref.get(runningCommandItemsByTurn)).values()) {
