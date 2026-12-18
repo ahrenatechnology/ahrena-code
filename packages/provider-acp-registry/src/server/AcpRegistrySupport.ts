@@ -14,6 +14,7 @@ import {
 import type { AcpRegistryDistributionPreference } from "../settings.ts";
 import type { AcpRegistrySettings } from "../settings.ts";
 import { cliArchiveTarCommand } from "@t3tools/shared/cliRelease";
+import { logServerSettingsFailure } from "@t3tools/shared/serverSettingsFailureLog";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   mergePathEntries,
@@ -2409,13 +2410,18 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
       )
       .pipe(
         Effect.catchTags({
-          ServerSettingsFailure: (cause) =>
-            new AcpRegistryError({
-              reason: "install_failed",
-              detail:
-                "Could not read provider settings while checking managed ACP binary references.",
-              cause,
-            }),
+          // The failure holds the host's settings path and its cause's text, so it is logged
+          // here and only its correlation id travels on.
+          ServerSettingsFailure: (failure) =>
+            logServerSettingsFailure(failure).pipe(
+              Effect.flatMap(
+                (correlationId) =>
+                  new AcpRegistryError({
+                    reason: "install_failed",
+                    detail: `Could not read provider settings while checking managed ACP binary references (correlation id ${correlationId}).`,
+                  }),
+              ),
+            ),
         }),
       );
 

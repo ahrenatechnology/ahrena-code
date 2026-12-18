@@ -123,6 +123,8 @@ import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
@@ -5086,6 +5088,22 @@ const encodeSettingsFailureOnWire = {
   ),
 };
 
+const uninstallRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      typeof WS_METHODS.serverUninstallAcpRegistryManagedBinary
+    > => tag !== WS_METHODS.serverUninstallAcpRegistryManagedBinary,
+  ),
+);
+const encodeUninstallErrorOnWire = Schema.encodeUnknownSync(
+  Schema.toCodecJson(
+    WsRpcGroup.requests.get(WS_METHODS.serverUninstallAcpRegistryManagedBinary)!.errorSchema,
+  ),
+);
+
 const unreadableSettingsPath = "/home/someone/.ahrena/settings.json";
 const unreadableSettingsCauseText = "EACCES: permission denied, open the settings file";
 const unreadableEnvironmentVariable = "AHRENA_SETTINGS_TOKEN";
@@ -5199,6 +5217,111 @@ it.effect.each(settingsFailureCases)(
       assert.include(entry, "SystemError");
       assert.include(entry, unreadableEnvironmentVariable);
       assert.include(entry, unreadableManagedSetting);
+      assert.notInclude(entry, unreadableSettingsCauseText);
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect(
+  "#285/AC-1 #285/AC-2 server.uninstallAcpRegistryManagedBinary keeps the settings path and the cause off the wire and logs them under the correlation id in its detail",
+  () =>
+    Effect.gen(function* () {
+      const failure = new ServerSettingsFailure({
+        settingsPath: unreadableSettingsPath,
+        operation: "read-file",
+        cause: { _tag: "SystemError", message: unreadableSettingsCauseText },
+      });
+      const catalogLayer = Layer.effect(
+        AcpRegistrySupport.AcpRegistryCatalog,
+        AcpRegistrySupport.makeAcpRegistryCatalog({
+          cacheDir: "/unused/cache",
+          toolsDir: "/unused/tools",
+        }),
+      ).pipe(
+        Layer.provide(
+          // A host whose settings store fails every snapshot, as when the settings file is unreadable.
+          Layer.effect(
+            ProviderHost.ProviderHost,
+            Effect.map(ProviderHost.ProviderHost, (host) => ({
+              ...host,
+              settings: { ...host.settings, withSnapshot: () => Effect.fail(failure) },
+            })),
+          ).pipe(
+            Layer.provide(
+              TestProviderHost.layer().pipe(
+                Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+              ),
+            ),
+          ),
+        ),
+        Layer.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            FetchHttpClient.layer,
+            Layer.succeed(HostProcess.Platform, "linux"),
+            Layer.succeed(HostProcess.Architecture, "x64"),
+            Layer.succeed(HostProcess.LinuxLibc, "gnu"),
+            Layer.succeed(HostProcess.Environment, {}),
+          ),
+        ),
+      );
+      const services = Layer.mergeAll(
+        layerUnusedConfigRpcServices,
+        Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+        Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+        Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+        Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+        Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+        Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+        Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+        ServerSettings.layerTest({}),
+        catalogLayer,
+      );
+      const uninstallScopes = [AuthOrchestrationReadScope, AuthProvidersManageScope];
+      const client = yield* RpcTest.makeClient(uninstallRpcs).pipe(
+        Effect.provide(
+          layerWsRpc(
+            {
+              sessionId: AuthSessionId.make("uninstall-failure-test"),
+              subject: "uninstall-failure-test",
+              method: "browser-session-cookie",
+              scopes: uninstallScopes,
+            },
+            {},
+            yield* ServerBrowser.ServerBrowser,
+            () => Effect.void,
+            { secretReferences: true, settingsErrorCorrelation: true },
+          ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(uninstallScopes))),
+        ),
+      );
+      const logged: Array<unknown> = [];
+      const error = yield* Effect.flip(
+        client[WS_METHODS.serverUninstallAcpRegistryManagedBinary]({ agentId: "example-agent" }),
+      ).pipe(
+        Effect.orDie,
+        Effect.provide(
+          Logger.layer([Logger.make(({ message }) => logged.push(message))], {
+            mergeWithExisting: false,
+          }),
+        ),
+      );
+
+      const wire = encodeUninstallErrorOnWire(error);
+      const wireText = JSON.stringify(wire) + String((error as Error).message);
+      assert.notInclude(wireText, unreadableSettingsPath);
+      assert.notInclude(wireText, unreadableSettingsCauseText);
+      assert.notInclude(wireText, "SystemError");
+      assert.notInclude(wireText, "ServerSettingsFailure");
+
+      // The detail carries the id the server logged, so a report is traceable.
+      const entry = JSON.stringify(logged);
+      const correlationId = /correlation id ([\w-]+)/u.exec(wireText)?.[1];
+      assert.isString(correlationId);
+      assert.include(entry, correlationId as string);
+      assert.include(entry, unreadableSettingsPath);
+      assert.include(entry, "SystemError");
       assert.notInclude(entry, unreadableSettingsCauseText);
     }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );

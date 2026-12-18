@@ -217,6 +217,10 @@
       "types": "./src/serverSettings.ts",
       "import": "./src/serverSettings.ts"
     },
+    "./serverSettingsFailureLog": {
+      "types": "./src/serverSettingsFailureLog.ts",
+      "import": "./src/serverSettingsFailureLog.ts"
+    },
     "./agentTools": {
       "types": "./src/agentTools.ts",
       "import": "./src/agentTools.ts"

@@ -3,27 +3,13 @@ import {
   ServerSettingsError,
   ServerSettingsFailure,
 } from "@t3tools/contracts";
+import { logServerSettingsFailure } from "@t3tools/shared/serverSettingsFailureLog";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { currentEnvironmentTraceId } from "./auth/http.ts";
 import type { SettingsClient } from "./serverSettings.ts";
-
-/** A correlation id for a call that has no trace span to borrow one from. */
-// A service lookup here would put `SecureRandom` into the requirements of every RPC handler.
-// @effect-diagnostics-next-line cryptoRandomUUID:off
-const newCorrelationId = (): string => crypto.randomUUID();
-
-/** The cause's `_tag`, else its constructor name: a label that is safe to log, never its text. */
-const causeLabel = (cause: unknown): string | undefined => {
-  if (cause === undefined || cause === null) return undefined;
-  if (typeof cause === "object") {
-    if ("_tag" in cause && typeof cause._tag === "string") return cause._tag;
-    return cause.constructor?.name;
-  }
-  return typeof cause;
-};
 
 /**
  * Turns a server-side settings failure into what the client may read. The settings path and the
@@ -37,17 +23,10 @@ const exposeServerSettingsFailure = Effect.fn("ServerSettings.exposeFailure")(fu
 ): Effect.fn.Return<never, ServerSettingsError> {
   // The request's trace id finds both the log entry and the trace; a call with no span gets its own.
   const traceId = yield* currentEnvironmentTraceId;
-  const correlationId = traceId === "unavailable" ? newCorrelationId() : traceId;
-  // `environmentVariable` and `managedSetting` hold names, never values.
-  yield* Effect.logWarning("server settings failure", {
-    correlationId,
-    operation: failure.operation,
-    settingsPath: failure.settingsPath,
-    causeTag: causeLabel(failure.cause),
-    providerInstanceId: failure.providerInstanceId,
-    environmentVariable: failure.environmentVariable,
-    managedSetting: failure.managedSetting,
-  });
+  const correlationId = yield* logServerSettingsFailure(
+    failure,
+    traceId === "unavailable" ? undefined : traceId,
+  );
   return yield* new ServerSettingsError({
     operation: failure.operation,
     correlationId,
