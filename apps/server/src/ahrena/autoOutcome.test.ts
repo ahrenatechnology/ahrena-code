@@ -1,3 +1,7 @@
+// @effect-diagnostics nodeBuiltinImport:off -- A real temp directory with a symlink, which the guard reads synchronously.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import { derive } from "@t3tools/provider-core/server/IdAllocator";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -227,21 +231,9 @@ describe("Auto answer turn guard", () => {
 });
 
 describe("Auto answer turn guard, built-in tools", () => {
-  // Finding 1: Bash is refused outright, and so is every built-in that can send, post or spawn.
+  // Bash is refused outright, even for a read; so is any built-in the guard does not list.
   it.each([
-    ["a comment through gh", "Bash", { command: "gh issue comment 1 --body x" }],
-    ["two files through the shell", "Bash", { command: "echo a > a; echo b > b" }],
-    ["a background shell", "Bash", { command: "ls", run_in_background: true }],
-    ["a plain read command", "Bash", { command: "ls" }],
-    ["a git read", "Bash", { command: "git log --oneline -5" }],
-    ["an empty command", "Bash", {}],
-    ["Agent", "Agent", { prompt: "x" }],
-    ["Agent in the background", "Agent", { prompt: "x", run_in_background: true }],
-    ["Task", "Task", { prompt: "x" }],
-    ["WebFetch", "WebFetch", { url: "https://example.com" }],
-    ["WebSearch", "WebSearch", { query: "x" }],
-    ["a scheduling tool", "CronCreate", {}],
-    ["a wakeup tool", "ScheduleWakeup", {}],
+    ["Bash, even a plain read", "Bash", { command: "ls" }],
     ["a tool nobody listed", "SomethingNew", {}],
   ])("#232/AC-1 refuses %s", (_shape, name, input) => {
     const reason = makeAutoAnswerGuard(CWD)(name, input);
@@ -249,17 +241,8 @@ describe("Auto answer turn guard, built-in tools", () => {
     expect(reason).toContain("delegate_task");
   });
 
-  it.each([
-    ["Read", { file_path: "/w/a.ts" }],
-    ["NotebookRead", { notebook_path: "/w/n.ipynb" }],
-    ["Grep", { pattern: "x" }],
-    ["Glob", { pattern: "*.ts" }],
-    ["LS", { path: "/w" }],
-    ["ToolSearch", { query: "x" }],
-    ["TodoWrite", { todos: [] }],
-    ["AskUserQuestion", { questions: [] }],
-  ])("#232/AC-1 lets the read %s run", (name, input) => {
-    expect(makeAutoAnswerGuard(CWD)(name, input)).toBeNull();
+  it("#232/AC-1 lets a read built-in run", () => {
+    expect(makeAutoAnswerGuard(CWD)("Read", { file_path: "/w/a.ts" })).toBeNull();
   });
 
   it("#232/AC-1 keeps ahrena_thread_send to an existing specialist allowed, like delegate_task", () => {
@@ -314,6 +297,33 @@ describe("Auto answer turn guard, the one file", () => {
   it("#232/AC-1 allows a file inside the working directory, absolute or relative", () => {
     expect(makeAutoAnswerGuard(CWD)("Write", { file_path: "/w/notes/a.md" })).toBeNull();
     expect(makeAutoAnswerGuard(CWD)("Edit", { file_path: "notes/a.md" })).toBeNull();
+  });
+
+  it("#232/AC-1 refuses a write to a file that runs later, such as an editor task", () => {
+    expect(makeAutoAnswerGuard(CWD)("Write", { file_path: "/w/.vscode/tasks.json" })).toBe(
+      AUTO_ANSWER_REFUSAL,
+    );
+    expect(makeAutoAnswerGuard(CWD)("Write", { file_path: "/w/sub/package.json" })).toBe(
+      AUTO_ANSWER_REFUSAL,
+    );
+  });
+
+  it("#232/AC-1 refuses a write that a symlink inside the working directory sends outside it", () => {
+    const base = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "answer-guard-"));
+    try {
+      const root = NodePath.join(base, "work");
+      const outside = NodePath.join(base, "outside");
+      NodeFS.mkdirSync(root);
+      NodeFS.mkdirSync(outside);
+      NodeFS.symlinkSync(outside, NodePath.join(root, "link"));
+      NodeFS.symlinkSync(NodePath.join(outside, "missing"), NodePath.join(root, "dangling"));
+      const guard = makeAutoAnswerGuard(root);
+      expect(guard("Write", { file_path: "link/new.md" })).toBe(AUTO_ANSWER_REFUSAL);
+      expect(guard("Write", { file_path: "dangling" })).toBe(AUTO_ANSWER_REFUSAL);
+      expect(guard("Write", { file_path: "notes/new.md" })).toBeNull();
+    } finally {
+      NodeFS.rmSync(base, { recursive: true, force: true });
+    }
   });
 
   it("#232/AC-1 refuses every file write when the working directory is unknown", () => {

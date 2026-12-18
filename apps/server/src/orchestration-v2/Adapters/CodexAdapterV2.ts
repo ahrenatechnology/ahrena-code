@@ -129,6 +129,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachmentStore.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
+import { AUTO_ANSWER_REFUSAL } from "../../ahrena/autoOutcome.ts";
 import { frameworkInstructions, splitFrameworkContext } from "../../ahrena/frameworkRuntime.ts";
 import { ServerConfig } from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -7106,7 +7107,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               );
             }
             if (yield* refusedUnderAnswer(context.input, "command", "Bash", {})) {
-              return { decision: "denied" } satisfies CodexSchema.ExecCommandApprovalResponse;
+              return {
+                decision: { denied: { rejection: AUTO_ANSWER_REFUSAL } },
+              } satisfies CodexSchema.ExecCommandApprovalResponse;
             }
             const allowance = sessionAllowance(payload.conversationId, context);
             if (allowance.has("command")) {
@@ -7185,7 +7188,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             if (
               yield* refusedFileChangeUnderAnswer(context.input, Object.keys(payload.fileChanges))
             ) {
-              return { decision: "denied" } satisfies CodexSchema.ApplyPatchApprovalResponse;
+              return {
+                decision: { denied: { rejection: AUTO_ANSWER_REFUSAL } },
+              } satisfies CodexSchema.ApplyPatchApprovalResponse;
             }
             const allowance = sessionAllowance(payload.conversationId, context);
             if (allowance.has("file-change")) {

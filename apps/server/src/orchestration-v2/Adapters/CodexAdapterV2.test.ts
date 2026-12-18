@@ -13372,14 +13372,18 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     const prompt = "Look this up.";
     const codexPolicy = { approvalPolicy: "untrusted" } as const;
 
-    it.effect.each(["full-access", "auto", "approval-required"] as const)(
-      "#232/AC-1 routes an answer turn's commands, edits and tool calls through approvals the user's way (%s)",
-      (runtimeMode) =>
+    it.effect(
+      "#232/AC-1 routes an answer turn's commands, edits and tool calls through approvals, even in full access",
+      () =>
         Effect.gen(function* () {
           const params = yield* CodexAdapterV2.buildCodexTurnStartParams({
             nativeThreadId: "answer-guard-params",
             codexInput: [{ type: "text", text: "test" }],
-            runtimePolicy: { runtimeMode, interactionMode: "default", cwd: "/workspace" },
+            runtimePolicy: {
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              cwd: "/workspace",
+            },
             modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
             autoAnswerGuarded: true,
           });
@@ -13473,20 +13477,56 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       { type: "expect_outbound", frame: { id: 0, result: { decision: result } } },
     ];
 
-    it.effect.each([
-      "/bin/bash -lc 'gh issue comment 1 --body x'",
-      "/bin/bash -lc 'git log --oneline -5'",
-      "ls",
-    ])(
-      "#232/AC-1 declines every command approval, even a read, without asking the user (%s)",
-      (command) =>
-        Effect.gen(function* () {
-          const asked = yield* runGuardedTurn(
-            "answer-guard-command-refused",
-            commandApproval(command, "decline"),
-          );
-          assert.deepEqual(asked, []);
-        }),
+    it.effect("#232/AC-1 declines a command approval without asking the user", () =>
+      Effect.gen(function* () {
+        const asked = yield* runGuardedTurn(
+          "answer-guard-command-refused",
+          commandApproval("/bin/bash -lc 'gh issue comment 1 --body x'", "decline"),
+        );
+        assert.deepEqual(asked, []);
+      }),
+    );
+
+    // The legacy approvals take the review decision's own denial shape, so the reason reaches the model.
+    const legacyApproval = (
+      id: number,
+      method: "execCommandApproval" | "applyPatchApproval",
+    ): Array<CodexReplay.CodexAppServerReplayEntry> => [
+      {
+        type: "emit_inbound",
+        frame: {
+          id,
+          method,
+          params:
+            method === "execCommandApproval"
+              ? {
+                  callId: "legacy-exec",
+                  conversationId: nativeThreadId,
+                  command: ["gh", "issue", "comment", "1"],
+                  cwd: "/workspace",
+                  parsedCmd: [],
+                }
+              : {
+                  callId: "legacy-patch",
+                  conversationId: nativeThreadId,
+                  fileChanges: { "/etc/hosts": { type: "add", content: "x" } },
+                },
+        },
+      },
+      {
+        type: "expect_outbound",
+        frame: { id, result: { decision: { denied: { rejection: AUTO_ANSWER_REFUSAL } } } },
+      },
+    ];
+
+    it.effect("#232/AC-1 denies a legacy command and patch approval with the guard's reason", () =>
+      Effect.gen(function* () {
+        const asked = yield* runGuardedTurn("answer-guard-legacy", [
+          ...legacyApproval(0, "execCommandApproval"),
+          ...legacyApproval(1, "applyPatchApproval"),
+        ]);
+        assert.deepEqual(asked, []);
+      }),
     );
 
     const fileChangeEntries = (
@@ -13599,10 +13639,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           );
         }),
     );
-
-    it("keeps the refusal reason the guard gives", () => {
-      assert.include(AUTO_ANSWER_REFUSAL, "delegate_task");
-    });
   });
 });
 

@@ -1,5 +1,6 @@
 import type { OrchestrationV2Run, OrchestrationV2TurnItem } from "@t3tools/contracts";
-// @effect-diagnostics nodeBuiltinImport:off -- A pure, synchronous path judgement inside a tool-call hook.
+// @effect-diagnostics nodeBuiltinImport:off -- A synchronous path judgement inside a tool-call hook.
+import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { resolveAhrenaMcpToolName } from "@t3tools/shared/t3McpToolPresentation";
 
@@ -252,7 +253,8 @@ function recordOf(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 }
 
-// Agent configuration, hooks and workflows: a write there changes what later runs do.
+// Agent and editor configuration, hooks, workflows and build scripts: a write there changes what
+// later runs do. A deny list by the owner's decision; a file it does not name is not protected.
 const PROTECTED_DIRECTORIES = new Set([
   ".claude",
   ".codex",
@@ -262,6 +264,9 @@ const PROTECTED_DIRECTORIES = new Set([
   ".gemini",
   ".windsurf",
   ".agents",
+  ".vscode",
+  ".idea",
+  ".devcontainer",
 ]);
 const PROTECTED_FILES = new Set([
   ".mcp.json",
@@ -270,13 +275,48 @@ const PROTECTED_FILES = new Set([
   "gemini.md",
   ".cursorrules",
   ".gitmodules",
+  ".envrc",
+  "lefthook.yml",
+  "lefthook.yaml",
+  ".lefthook.yml",
+  ".pre-commit-config.yaml",
+  "package.json",
+  "makefile",
 ]);
 
-// The one file an answer turn may write lies inside the working directory, off protected paths.
+// The real path of `path`: the nearest existing ancestor resolved through its symlinks, the
+// rest rejoined. A dangling symlink or any other failure throws, and the caller refuses.
+function realPathOf(path: string): string {
+  const rest: string[] = [];
+  let existing = path;
+  for (;;) {
+    try {
+      return NodePath.join(NodeFS.realpathSync(existing), ...rest);
+    } catch (cause) {
+      const code = (cause as NodeJS.ErrnoException).code;
+      const parent = NodePath.dirname(existing);
+      if ((code !== "ENOENT" && code !== "ENOTDIR") || parent === existing) throw cause;
+      // The name exists but does not resolve: a dangling symlink, whose target is unknown.
+      if (NodeFS.lstatSync(existing, { throwIfNoEntry: false }) !== undefined) throw cause;
+      rest.unshift(NodePath.basename(existing));
+      existing = parent;
+    }
+  }
+}
+
+// The one file an answer turn may write lies inside the working directory, off protected paths,
+// by its real path: a symlink out of the directory does not lead the write outside it.
 function isAllowedWritePath(cwd: string | null, path: string): boolean {
   if (cwd === null || path === "") return false;
-  const root = NodePath.resolve(cwd);
-  const relative = NodePath.relative(root, NodePath.resolve(root, path));
+  let root: string;
+  let target: string;
+  try {
+    root = realPathOf(NodePath.resolve(cwd));
+    target = realPathOf(NodePath.resolve(cwd, path));
+  } catch {
+    return false;
+  }
+  const relative = NodePath.relative(root, target);
   if (relative === "" || relative.startsWith("..") || NodePath.isAbsolute(relative)) return false;
   const segments = relative.toLowerCase().split(NodePath.sep);
   const last = segments[segments.length - 1] ?? "";
