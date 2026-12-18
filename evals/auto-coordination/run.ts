@@ -10,6 +10,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   AutoCoordinationRouterOutput,
+  type AutoPersona,
   FRAMEWORK_AGENTS,
   NodeId,
   TextGenerationError,
@@ -26,11 +27,17 @@ const { values } = NodeUtil.parseArgs({
     samples: { type: "string", default: "3" },
     case: { type: "string" },
     target: { type: "string", default: "router" },
+    persona: { type: "string", default: "neutral,product,delivery" },
   },
 });
 if (values.target !== "router" && values.target !== "auto")
   throw new Error("--target is router or auto.");
 const target = values.target;
+const EVAL_PERSONAS: ReadonlyArray<AutoPersona> = ["neutral", "product", "delivery"];
+const personas = (values.persona ?? "").split(",").map((name) => name.trim());
+if (personas.length === 0 || !personas.every((name) => EVAL_PERSONAS.some((p) => p === name)))
+  throw new Error("--persona is a comma list of neutral, product and delivery.");
+const evalPersonas = EVAL_PERSONAS.filter((persona) => personas.includes(persona));
 const samples = Number(values.samples);
 if (!values.out || !Number.isInteger(samples) || samples < 1)
   throw new Error("Pass --out <directory> and positive --samples.");
@@ -115,6 +122,8 @@ const cases: ReadonlyArray<{
   topicCount?: number;
   firstTopicIncludes?: string | ReadonlyArray<string>;
   firstTopicExcludes?: string | ReadonlyArray<string>;
+  /** Every case runs under every persona; this pins the specialist only for the persona that owns the entry, and the others expect `agentName`, if any. */
+  personaAgentName?: Partial<Record<AutoPersona, string>>;
 }> = [
   {
     id: "administrative-empty",
@@ -470,12 +479,38 @@ const cases: ReadonlyArray<{
     action: "delegate",
   },
   {
+    // The criteria leave this between Themis (what to build) and Athena (how); the product persona enters through Themis, and so does the delivery persona, because the request names only a topic and a goal, with no deliverable and no explicit bound.
+    id: "tie-product-entry-themis",
+    text: "Customers keep asking to export their reports. Take this on as one piece of work: size the business impact and set its priority against the backlog, and design how the export should work technically.",
+    tasks: [],
+    action: "delegate",
+    personaAgentName: { product: "themis", delivery: "themis" },
+  },
+  {
+    // A clearly scoped request that still leaves Themis and Athena open; the delivery persona enters through Athena.
+    id: "tie-delivery-entry-athena",
+    text: "Customers can export a report as CSV from the reports page: they pick a date range and the server streams the file, up to 100k rows. Take this on as one piece of work: set its priority against the backlog and design how the server streams the file.",
+    tasks: [],
+    action: "delegate",
+    personaAgentName: { delivery: "athena" },
+  },
+  {
     id: "continue-small-looking-followup",
     text: "Also check whether the same missing index slows the orders list endpoint.",
     tasks: [task],
     action: "continue",
   },
 ];
+interface EvalRun {
+  readonly id: string;
+  readonly persona: AutoPersona;
+  readonly systemPrompt: string | undefined;
+  readonly schema: string;
+  readonly input: string;
+  readonly grade: (
+    output: unknown,
+  ) => Effect.Effect<{ passed: boolean; decision: unknown }, Schema.SchemaError>;
+}
 const ids = values.case?.split(",");
 const selected = ids === undefined ? cases : cases.filter((c) => ids.includes(c.id));
 const selectedAuto = ids === undefined ? AUTO_CASES : AUTO_CASES.filter((c) => ids.includes(c.id));
@@ -488,14 +523,24 @@ const program = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const out = path.resolve(values.out!);
   yield* fs.makeDirectory(out, { recursive: true });
-  const scratch = yield* fs.makeTempDirectoryScoped({ directory: out, prefix: "scratch-" });
+  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: "auto-coordination-scratch-" });
+  const childEnv: Record<string, string> = {
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(
+        (entry): entry is [string, string] =>
+          entry[1] !== undefined && !entry[0].toUpperCase().startsWith("GIT_"),
+      ),
+    ),
+    GIT_CEILING_DIRECTORIES: path.dirname(scratch),
+  };
   const routerSchema = yield* encodeJson(toJsonSchemaObject(AutoCoordinationRouterOutput));
   const autoSchema = yield* encodeJson(toJsonSchemaObject(AutoTurnSchema));
-  const systemPrompt = target === "auto" ? autoSystemPrompt() : undefined;
-  const runs =
+  const runsFor = (persona: AutoPersona): ReadonlyArray<EvalRun> =>
     target === "auto"
       ? selectedAuto.map((test) => ({
           id: test.id,
+          persona,
+          systemPrompt: autoSystemPrompt(persona),
           schema: autoSchema,
           input: autoTurnPrompt(test),
           grade: Effect.fn("gradeAutoRoute")(function* (output: unknown) {
@@ -505,20 +550,30 @@ const program = Effect.gen(function* () {
         }))
       : selected.map((test) => ({
           id: test.id,
+          persona,
+          systemPrompt: undefined,
           schema: routerSchema,
-          input: autoCoordinationPrompt({ text: test.text, attachments: [] }, test.tasks),
+          input: autoCoordinationPrompt({ text: test.text, attachments: [] }, test.tasks, persona),
           grade: Effect.fn("gradeRouterDecision")(function* (output: unknown) {
             const decision = yield* decodeDecision(output);
             const chosen = FRAMEWORK_AGENTS.find(
               (agent) => agent.id === decision.agentSelection?.id,
             );
-            return { passed: casePassed(test, decision, chosen), decision };
+            const agentName = test.personaAgentName?.[persona] ?? test.agentName;
+            const expected = {
+              ...test,
+              ...(agentName === undefined ? {} : { agentName }),
+            };
+            return { passed: casePassed(expected, decision, chosen), decision };
           }),
         }));
+  const runs = evalPersonas.flatMap(runsFor);
+  const byPersona: Record<string, { passed: number; total: number }> = {};
   let passedCount = 0;
   let total = 0;
   let costUsd = 0;
   for (const test of runs) {
+    const tally = (byPersona[test.persona] ??= { passed: 0, total: 0 });
     for (let sample = 0; sample < samples; sample += 1) {
       const response = yield* Effect.gen(function* () {
         const child = yield* spawner.spawn(
@@ -528,7 +583,7 @@ const program = Effect.gen(function* () {
               "-p",
               "--model",
               values.model,
-              ...(systemPrompt === undefined ? [] : ["--system-prompt", systemPrompt]),
+              ...(test.systemPrompt === undefined ? [] : ["--system-prompt", test.systemPrompt]),
               "--output-format",
               "json",
               "--json-schema",
@@ -545,6 +600,7 @@ const program = Effect.gen(function* () {
             ],
             {
               cwd: scratch,
+              env: childEnv,
               stdin: { stream: Stream.encodeText(Stream.make(test.input)) },
               forceKillAfter: "1 second",
             },
@@ -570,10 +626,15 @@ const program = Effect.gen(function* () {
         envelope.structured_output ?? (yield* decodeJson(envelope.result ?? "null")),
       );
       total += 1;
-      if (passed) passedCount += 1;
+      tally.total += 1;
+      if (passed) {
+        passedCount += 1;
+        tally.passed += 1;
+      }
       costUsd += envelope.total_cost_usd ?? 0;
       const row = {
         case: test.id,
+        persona: test.persona,
         target,
         sample,
         model: values.model,
@@ -584,10 +645,18 @@ const program = Effect.gen(function* () {
       yield* fs.writeFileString(path.join(out, "results.ndjson"), (yield* encodeJson(row)) + "\n", {
         flag: "a",
       });
-      yield* Console.log(`${test.id} ${sample + 1}: ${passed ? "PASS" : "FAIL"}`);
+      yield* Console.log(`${test.persona} ${test.id} ${sample + 1}: ${passed ? "PASS" : "FAIL"}`);
     }
   }
-  const summary = { target, model: values.model, samples, passed: passedCount, total, costUsd };
+  const summary = {
+    target,
+    model: values.model,
+    samples,
+    passed: passedCount,
+    total,
+    byPersona,
+    costUsd,
+  };
   yield* fs.writeFileString(path.join(out, "summary.json"), (yield* encodeJson(summary)) + "\n");
   yield* Console.log(yield* encodeJson(summary));
   if (passedCount !== total)

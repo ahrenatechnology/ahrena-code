@@ -99,6 +99,24 @@ describe("framework runtime binding", () => {
       await NodeFSP.rm(root, { recursive: true, force: true });
     }
   });
+  it("#326/AC-3 gives only Auto the persona text, and leaves a manual role and compatibility alone", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "ahrena-framework-"));
+    try {
+      const neutral = await frameworkInstructions(DEFAULT_FRAMEWORK_AGENT, root);
+      expect(await frameworkInstructions(DEFAULT_FRAMEWORK_AGENT, root, "neutral")).toBe(neutral);
+      const product = await frameworkInstructions(DEFAULT_FRAMEWORK_AGENT, root, "product");
+      expect(product).not.toBe(neutral);
+      expect(product?.startsWith(neutral!)).toBe(true);
+      expect(await frameworkInstructions(ATHENA_FRAMEWORK_AGENT, root, "product")).toBe(
+        await frameworkInstructions(ATHENA_FRAMEWORK_AGENT, root),
+      );
+      expect(await frameworkInstructions(null, root, "delivery")).toBe(
+        await frameworkInstructions(null, root),
+      );
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
   it("rejects arbitrary roles and revisions at the wire boundary", () => {
     const decode = Schema.decodeUnknownSync(FrameworkAgentSelection);
     expect(() => decode({ ...DEFAULT_FRAMEWORK_AGENT, id: "../../user-profile" })).toThrow();
