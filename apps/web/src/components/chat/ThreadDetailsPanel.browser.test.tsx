@@ -171,6 +171,8 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
   };
 });
 
+import "~/index.css";
+import { auditAccessibility } from "../../../test/axe";
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -400,6 +402,7 @@ it("#249/AC-1: the Context window block is there on a new install before any usa
   );
   await expect.element(screen.getByRole("heading", { name: "Context window" })).toBeVisible();
   await expect.element(screen.getByText(/Waiting for the first turn/)).toBeVisible();
+  expect(await auditAccessibility(document.body)).toEqual([]);
   await screen.getByRole("button", { name: "Compact" }).click();
   expect(onCompact).toHaveBeenCalledTimes(1);
 });

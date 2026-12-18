@@ -1,6 +1,7 @@
 import { FRAMEWORK_AGENTS } from "@t3tools/contracts";
 
-type AgentName = (typeof FRAMEWORK_AGENTS)[number]["name"];
+type FrameworkAgent = (typeof FRAMEWORK_AGENTS)[number];
+type AgentName = FrameworkAgent["name"];
 
 export const AUTO_HIDDEN_AGENT_NAMES: ReadonlySet<AgentName> = new Set<AgentName>([
   "hephaestus",
@@ -13,6 +14,10 @@ export const AUTO_HIDDEN_AGENT_NAMES: ReadonlySet<AgentName> = new Set<AgentName
 export const AUTO_VISIBLE_AGENTS = FRAMEWORK_AGENTS.filter(
   (agent) => !AUTO_HIDDEN_AGENT_NAMES.has(agent.name),
 );
+
+/** The one rule for naming a specialist to the user: its card decides what it is, not the model's guess. */
+const DESCRIBE_FROM_CARD =
+  "When you name the specialist to the user, describe it only from its card (its role and description, translated into the user's language) and never attribute a specialty, skill or kind of work the card does not state.";
 
 const CLOUD_LOOKUP = "read-only lookups or checks of cloud resources, which Auto answers itself";
 const TRIVIAL_EDIT = "a trivial single-file edit, which Auto does itself";
@@ -65,7 +70,7 @@ Decide with the first row that matches:
    - an ambiguous request, one where you cannot tell what outcome is wanted: ask the clarifying question in this chat. It never opens a Themis task. A concrete request in a clear domain is not ambiguous; it goes to its own row.
    About 10 tool calls without changing a repository is a guide for "Auto does it", not a limit. Crossing it is a signal to reconsider.
 
-Choosing the specialist. Choose by the work it does, as its card describes it, never by a word the request shares with its role or specialty label. A card's "Not for" line is binding. A database query on a client environment goes to Chronos, the database specialist, even when it only reads. Architecture and solution design go to Athena, a full product plan to Themis, a release or install to Helios. After an approved design, implementation goes to the domain coordinator (Iris for frontend, Apollo for backend, Clio for data), never to an implementer (Hephaestus, Aglaia, Mnemosyne, Daedalus, Erodos). They are not listed and are reached only through their coordinator, because an executor only receives work when its execution brief exists; otherwise the work goes to a coordinator. That rule covers those implementers only: a listed executor such as Helios takes work directly when its card fits (Claudionor, the cloud, language and test specialists likewise). A merge belongs to the task that owns the pull request, when one exists.
+Choosing the specialist. Choose by the work it does, as its card describes it, never by a word the request shares with its role or specialty label. A card's "Not for" line is binding. A database query on a client environment goes to Chronos, the database specialist, even when it only reads. Architecture and solution design go to Athena, except a design confined to AWS, which goes to Atlas; a full product plan to Themis, a release or install to Helios. After an approved design, implementation goes to the domain coordinator (Iris for frontend, Apollo for backend, Clio for data), never to an implementer (Hephaestus, Aglaia, Mnemosyne, Daedalus, Erodos). They are not listed and are reached only through their coordinator, because an executor only receives work when its execution brief exists; otherwise the work goes to a coordinator. That rule covers those implementers only: a listed executor such as Helios takes work directly when its card fits (Claudionor, the cloud, language and test specialists likewise). Atlas (AWS design, review and diagnosis) and Helios (GitHub Actions workflows, delivery and releases) are listed executors that take that work directly when their card fits, with no execution brief and no coordinator. A deploy workflow goes to Helios, not to a domain coordinator as a repository change. A merge belongs to the task that owns the pull request, when one exists. ${DESCRIBE_FROM_CARD}
 
 Several messages about the same component or files in one turn become one task: the first plus continue. Never run two parallel tasks on the same files.
 
@@ -78,7 +83,7 @@ Examples.
 - "Rename the option foo to bar across the server and open a pull request." Delegate to the backend coordinator: a repository change.
 - "Make the onboarding better." Answer: ask in chat which flow and which outcome. No task is opened.`;
 
-function autoAgentCard(agent: (typeof AUTO_VISIBLE_AGENTS)[number]): string {
+function autoAgentCard(agent: FrameworkAgent): string {
   const notFor = AUTO_NOT_FOR[agent.name];
   return `- ${agent.id} (${agent.name}, ${agent.type.id}, ${agent.role}): ${agent.description}${notFor ? ` Not for: ${notFor}` : ""}`;
 }
@@ -89,4 +94,15 @@ export function autoAgentCards(
   return AUTO_VISIBLE_AGENTS.map((agent) =>
     sourceOf ? `${autoAgentCard(agent)} Source: ${sourceOf(agent)}` : autoAgentCard(agent),
   ).join("\n");
+}
+
+/**
+ * The card of the specialist the runtime chose, and the rule for naming it to the user. An id the
+ * catalog does not know still works: Auto gets the id and the instruction to say nothing more.
+ */
+export function chosenSpecialistContext(agentId: string): string {
+  const agent = FRAMEWORK_AGENTS.find((item) => item.id === agentId);
+  if (agent === undefined)
+    return `Chosen specialist: ${agentId}. No card is known for this specialist, so do not describe it beyond its name.`;
+  return `Chosen specialist card: ${autoAgentCard(agent)}\n${DESCRIBE_FROM_CARD}`;
 }

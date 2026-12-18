@@ -1,4 +1,4 @@
-import { NodeId } from "@t3tools/contracts";
+import { FRAMEWORK_AGENTS, NodeId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   acceptedDelegationContext,
@@ -13,6 +13,7 @@ import {
   AUTO_HIDDEN_AGENT_NAMES,
   AUTO_ROUTING_CRITERIA,
   AUTO_START_INLINE,
+  chosenSpecialistContext,
 } from "./autoRouting.ts";
 
 const task = (id: string, status: "running" | "completed", result: string | null) => ({
@@ -220,10 +221,10 @@ describe("Auto routing prompts", () => {
   it("#298/AC-2 refers to the topic on the block's first line where the runtime says it routed it", () => {
     const topics = { first: "F", remaining: ["A", "B"] };
     expect(acceptedDelegationContext("framework:apollo", topics)).toContain(
-      "The runtime accepted delegation of the topic on the block's first line to framework:apollo. That specialist work is pending. Do not delegate the topic on the block's first line again.\nThe request held several independent topics",
+      `The runtime accepted delegation of the topic on the block's first line to framework:apollo. That specialist work is pending. Do not delegate the topic on the block's first line again.\n${chosenSpecialistContext("framework:apollo")}\nThe request held several independent topics`,
     );
     expect(acceptedFollowupContext("framework:athena", "child-1", topics)).toContain(
-      "The runtime accepted the topic on the block's first line in existing specialist framework:athena, child child-1. Work remains pending. Do not send the topic on the block's first line again.\nThe request held several independent topics",
+      `The runtime accepted the topic on the block's first line in existing specialist framework:athena, child child-1. Work remains pending. Do not send the topic on the block's first line again.\n${chosenSpecialistContext("framework:athena")}\nThe request held several independent topics`,
     );
   });
 
@@ -262,7 +263,7 @@ describe("Auto routing prompts", () => {
     expect(withTopics).toContain(
       acceptedDelegationContext("framework:apollo", topics)
         .split("\n")
-        .slice(1)
+        .slice(2)
         .join("\n")
         .replace(LABELS.routed, LABELS.resolved),
     );
@@ -291,16 +292,15 @@ describe("Auto routing prompts", () => {
     );
   });
 
-  it("#298/AC-3 keeps Auto's turn context exactly as before when there are no remaining topics", () => {
-    const before =
-      "The runtime accepted delegation to framework:apollo. The specialist work is pending. Do not delegate this request again.";
+  it("#298/AC-3 keeps Auto's turn context as before, plus the specialist card, when there are no remaining topics", () => {
+    const before = `The runtime accepted delegation to framework:apollo. The specialist work is pending. Do not delegate this request again.\n${chosenSpecialistContext("framework:apollo")}`;
     expect(acceptedDelegationContext("framework:apollo")).toBe(before);
     expect(acceptedDelegationContext("framework:apollo", null)).toBe(before);
   });
 
-  it("#298/AC-3 keeps the follow-up context exactly as before when there are no remaining topics", () => {
+  it("#298/AC-3 keeps the follow-up context as before, plus the specialist card, when there are no remaining topics", () => {
     expect(acceptedFollowupContext("framework:athena", "child-1")).toBe(
-      "The runtime accepted this request in existing specialist framework:athena, child child-1. Work remains pending. Do not send it again.",
+      `The runtime accepted this request in existing specialist framework:athena, child child-1. Work remains pending. Do not send it again.\n${chosenSpecialistContext("framework:athena")}`,
     );
   });
 
@@ -387,5 +387,54 @@ describe("autoDecisionNote", () => {
       remaining: ["A", "B"],
     });
     expect(autoDecisionNote(context).endsWith(`\n${context}`)).toBe(true);
+  });
+});
+
+describe("the specialist card in the accepted contexts", () => {
+  const claudionor = FRAMEWORK_AGENTS.find((agent) => agent.name === "claudionor")!;
+  const topics = { first: "F", remaining: ["A", "B"] };
+  const contexts = [
+    ["delegation", acceptedDelegationContext(claudionor.id)],
+    ["delegation with topics", acceptedDelegationContext(claudionor.id, topics)],
+    ["follow-up", acceptedFollowupContext(claudionor.id, "child-1")],
+    ["follow-up with topics", acceptedFollowupContext(claudionor.id, "child-1", topics)],
+  ] as const;
+
+  it.each(contexts)(
+    "#353/AC-1 carries the chosen specialist's name, role and description in the %s context",
+    (_label, context) => {
+      expect(context).toContain(claudionor.id);
+      expect(context).toContain(claudionor.name);
+      expect(context).toContain(claudionor.role);
+      expect(context).toContain(claudionor.description);
+    },
+  );
+
+  it.each(contexts)(
+    "#353/AC-2 tells Auto to describe the specialist only from its card in the %s context",
+    (_label, context) => {
+      expect(context).toContain("describe it only from its card");
+      expect(context).toContain("translated into the user's language");
+      expect(context).toContain("never attribute a specialty, skill or kind of work");
+    },
+  );
+
+  it("#353/AC-1 falls back to the id for an unknown specialist and forbids describing it", () => {
+    for (const context of [
+      acceptedDelegationContext("framework:ghost"),
+      acceptedDelegationContext("framework:ghost", topics),
+      acceptedFollowupContext("framework:ghost", "child-1"),
+      acceptedFollowupContext("framework:ghost", "child-1", topics),
+    ]) {
+      expect(context).toContain("framework:ghost");
+      expect(context).toContain("No card is known for this specialist");
+      expect(context).toContain("do not describe it beyond its name");
+    }
+  });
+
+  it("#353/AC-3 puts the same rule once in the criteria Auto always gets, beside the specialist choice", () => {
+    const rule = "never attribute a specialty, skill or kind of work the card does not state";
+    expect(AUTO_ROUTING_CRITERIA.split(rule)).toHaveLength(2);
+    expect(autoInstructions("/root", "person-facing")).toContain(rule);
   });
 });
