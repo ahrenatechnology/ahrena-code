@@ -1,8 +1,10 @@
 import {
+  type AutoPersona,
   FRAMEWORK_REVISION,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Subagent,
 } from "@t3tools/contracts";
+import { autoPersonaEntryPreference } from "./autoPersona.ts";
 import { AUTO_ROUTING_CRITERIA, AUTO_START_INLINE, autoAgentCards } from "./autoRouting.ts";
 
 type RoutingTask = Pick<OrchestrationV2Subagent, "id" | "status" | "title" | "prompt" | "result">;
@@ -133,10 +135,12 @@ ${originalRequest}`;
 export function autoCoordinationPrompt(
   message: Pick<OrchestrationV2ConversationMessage, "text" | "attachments">,
   tasks: ReadonlyArray<RoutingTask>,
+  persona: AutoPersona = "neutral",
 ): string {
+  const entryPreference = autoPersonaEntryPreference(persona);
   return `${ROUTER_CONTRACT}
 
-${AUTO_ROUTING_CRITERIA}
+${AUTO_ROUTING_CRITERIA}${entryPreference === "" ? "" : `\n\n${entryPreference}`}
 
 ## Specialists
 Revision for agentSelection: ${FRAMEWORK_REVISION}

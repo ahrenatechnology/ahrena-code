@@ -87,6 +87,10 @@ export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"])
 export type TimestampFormat = typeof TimestampFormat.Type;
 const DEFAULT_TIMESTAMP_FORMAT: TimestampFormat = "locale";
 
+/** How Ahrena Auto talks and which specialist new work enters through on a tie. `custom` acts as `neutral` until its text ships. */
+export const AutoPersona = Schema.Literals(["neutral", "product", "delivery", "custom"]);
+export type AutoPersona = typeof AutoPersona.Type;
+
 export const DiffLayout = Schema.Literals(["stacked", "split"]);
 export type DiffLayout = typeof DiffLayout.Type;
 const DEFAULT_DIFF_LAYOUT: DiffLayout = "stacked";
@@ -1482,6 +1486,7 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
   frameworkAutoEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  autoPersona: AutoPersona.pipe(Schema.withDecodingDefault(Effect.succeed("neutral" as const))),
   explicitHandoffEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 
   chatGroupSync: ChatGroupSyncState.pipe(
@@ -2212,6 +2217,7 @@ const ModelSelectionPatch = Schema.Struct({
 export const ServerSettingsPatch = Schema.Struct({
   frameworkAgentCatalogEnabled: Schema.optionalKey(Schema.Boolean),
   frameworkAutoEnabled: Schema.optionalKey(Schema.Boolean),
+  autoPersona: Schema.optionalKey(AutoPersona),
   explicitHandoffEnabled: Schema.optionalKey(Schema.Boolean),
 
   frameworkAgentDefaults: Schema.optionalKey(

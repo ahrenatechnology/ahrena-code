@@ -1,4 +1,4 @@
-import { AHRENA_AUTO_ID } from "@t3tools/contracts";
+import { AHRENA_AUTO_ID, type AutoPersona } from "@t3tools/contracts";
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
@@ -131,6 +131,7 @@ import * as PortScanner from "../../preview/PortScanner.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { frameworkInstructions, splitFrameworkContext } from "../../ahrena/frameworkRuntime.ts";
 import { ServerConfig } from "../../config.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
 import {
@@ -2222,6 +2223,7 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const portDiscovery = yield* PortScanner.PortDiscovery;
   const serverConfig = yield* ServerConfig;
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const homeLayout = yield* resolveCodexHomeLayout(config);
 
   yield* materializeCodexShadowHome(homeLayout).pipe(
@@ -2258,6 +2260,12 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
     fileSystem,
     idAllocator,
     serverConfig,
+    autoPersona: Option.isSome(serverSettings)
+      ? serverSettings.value.getSettings.pipe(
+          Effect.map((settings) => settings.autoPersona),
+          Effect.orElseSucceed(() => "neutral" as const),
+        )
+      : Effect.succeed("neutral" as const),
     continuationRequests,
     watchCommandStops: portDiscovery.watchAgentCommandStops,
     ...hooks,
@@ -2280,6 +2288,8 @@ export interface CodexAdapterV2Options {
   readonly fileSystem: FileSystem.FileSystem;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly serverConfig: ServerConfig["Service"];
+  /** The server's Auto persona, read per turn. Omitting this is neutral. */
+  readonly autoPersona?: Effect.Effect<AutoPersona>;
   /** Omitting this leaves late completions projection-only. */
   readonly continuationRequests?: {
     readonly offer: (
@@ -8491,12 +8501,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
             }
+            const autoPersona = yield* (
+              adapterOptions.autoPersona ?? Effect.succeed("neutral" as const)
+            );
             const roleInstructions = yield* Effect.promise(
               async () =>
                 turnInput.frameworkInstructions ??
                 frameworkInstructions(
                   turnInput.appThread.agentSelection,
                   serverConfig.baseDir + "/ahrena",
+                  autoPersona,
                 ),
             );
             const turnStartParams = yield* buildCodexTurnStartParams({
