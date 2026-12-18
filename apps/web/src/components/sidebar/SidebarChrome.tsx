@@ -14,6 +14,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import { useLocalVpnAvailable } from "../../hooks/useLocalVpnAvailable";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
   navigateHistory,
@@ -248,6 +249,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const issuesSupported = useIssuesSupported();
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
   const [hiddenEntries] = useHiddenNavigationEntries();
+  const connectionsAvailable = useLocalVpnAvailable();
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -332,14 +334,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleWorkflowsClick}
             />
           ) : null}
-          <SidebarUtilityItem
-            icon={<NetworkIcon />}
-            label={gt`Connections`}
-            onClick={() => {
-              closeMobileSidebar();
-              void navigate({ to: "/settings/connections" });
-            }}
-          />
+          {connectionsAvailable ? (
+            <SidebarUtilityItem
+              icon={<NetworkIcon />}
+              label={gt`Connections`}
+              onClick={() => {
+                closeMobileSidebar();
+                void navigate({ to: "/settings/connections" });
+              }}
+            />
+          ) : null}
         </>
       )}
       <SidebarThreadUndoNotice />

@@ -2,6 +2,7 @@ import type { DesktopVpnAction, DesktopVpnState } from "@t3tools/contracts";
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import { T, useGT } from "gt-react";
+import { useLocalVpnAvailable } from "../../hooks/useLocalVpnAvailable";
 import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
 import { useEnvironments } from "../../state/environments";
 import { Button } from "../ui/button";
@@ -9,8 +10,8 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 export function LocalVpnSettings(): ReactElement | null {
-  const enabled = useClientSettings((settings) => settings.localVpnIntegrationEnabled);
-  if (!enabled || !window.desktopBridge?.getVpnState) return null;
+  const available = useLocalVpnAvailable();
+  if (!available) return null;
   return <LocalVpnContent />;
 }
 
