@@ -24,7 +24,7 @@ export const CLIENT_CAPABILITIES_QUERY_PARAM = "clientCapabilities";
 export const SETTINGS_SECRET_REFERENCES_CAPABILITY = "settingsSecretReferences";
 /** Usage limit sources may be of kind "http", not only "cliproxy". */
 export const HTTP_USAGE_LIMIT_SOURCES_CAPABILITY = "httpUsageLimitSources";
-/** `ServerSettingsError` carries a correlation id and no settings path. Older clients get a placeholder path. */
+/** `ServerSettingsError` carries no settings path. Clients without this get a placeholder path. */
 export const SETTINGS_ERROR_CORRELATION_CAPABILITY = "settingsErrorCorrelation";
 
 export const ExecutionEnvironmentPlatformOs = Schema.Literals([

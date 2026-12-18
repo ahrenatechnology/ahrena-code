@@ -5186,14 +5186,14 @@ it.effect.each(settingsFailureCases)(
       assert.include(String((error as Error).message), unreadableEnvironmentVariable);
 
       const entry = JSON.stringify(logged);
+      // Every client gets the id the server logged, so a report from an older client is traceable.
+      assert.isString(wire.correlationId);
+      assert.include(entry, wire.correlationId as string);
       if (settingsErrorCorrelation) {
-        assert.isString(wire.correlationId);
         assert.notProperty(wire, "settingsPath");
-        assert.include(entry, wire.correlationId as string);
       } else {
         // An older client still decodes a required settingsPath: it gets a placeholder, not the path.
         assert.strictEqual(wire.settingsPath, "<redacted>");
-        assert.notProperty(wire, "correlationId");
       }
       assert.include(entry, unreadableSettingsPath);
       assert.include(entry, "SystemError");

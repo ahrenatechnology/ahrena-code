@@ -2224,8 +2224,8 @@ export const REDACTED_SETTINGS_PATH = "<redacted>";
 
 /**
  * What a client receives when settings fail: the operation and a correlation id, never the real
- * path or the cause. An older client requires `settingsPath`, so it gets `REDACTED_SETTINGS_PATH`
- * and no id; an older server's error decodes with its extra keys ignored.
+ * path or the cause. An older client requires `settingsPath`, so it also gets
+ * `REDACTED_SETTINGS_PATH`; its decoder ignores the id as an extra key.
  */
 export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>()(
   "ServerSettingsError",

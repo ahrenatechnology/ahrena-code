@@ -27,9 +27,9 @@ const causeLabel = (cause: unknown): string | undefined => {
 
 /**
  * Turns a server-side settings failure into what the client may read. The settings path and the
- * cause's tag go to the server log as named fields under a correlation id. A client that
- * advertises the correlation capability receives that id and no path; an older client, which
- * requires a path, receives a placeholder instead. Neither receives the real path or the cause.
+ * cause's tag go to the server log as named fields under a correlation id. Every client receives
+ * that id; one that does not advertise the correlation capability also receives a placeholder
+ * path, because its decoder requires one. No client receives the real path or the cause.
  */
 const exposeServerSettingsFailure = Effect.fn("ServerSettings.exposeFailure")(function* (
   failure: ServerSettingsFailure,
@@ -50,9 +50,9 @@ const exposeServerSettingsFailure = Effect.fn("ServerSettings.exposeFailure")(fu
   });
   return yield* new ServerSettingsError({
     operation: failure.operation,
-    ...(client.settingsErrorCorrelation === true
-      ? { correlationId }
-      : { settingsPath: REDACTED_SETTINGS_PATH }),
+    correlationId,
+    // An older decoder still requires a path, so it gets the placeholder.
+    ...(client.settingsErrorCorrelation === true ? {} : { settingsPath: REDACTED_SETTINGS_PATH }),
     providerInstanceId: failure.providerInstanceId,
     environmentVariable: failure.environmentVariable,
     managedSetting: failure.managedSetting,
