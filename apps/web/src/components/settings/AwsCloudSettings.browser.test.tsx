@@ -41,7 +41,7 @@ it("lists profiles without signing in, exposes cancellation, and receives accoun
     return state;
   });
   const unsubscribe = vi.fn();
-  window.desktopBridge = {
+  const bridge: Partial<DesktopBridge> = {
     getAwsState: async () => ({ ...state, status: "unchecked", profiles: [] }),
     refreshAwsState: refresh,
     controlAws: control,
@@ -49,7 +49,8 @@ it("lists profiles without signing in, exposes cancellation, and receives accoun
       listener = callback;
       return unsubscribe;
     },
-  } as unknown as DesktopBridge;
+  };
+  window.desktopBridge = bridge as DesktopBridge;
   using _cleanup = {
     [Symbol.dispose]: () => {
       if (previous) window.desktopBridge = previous;

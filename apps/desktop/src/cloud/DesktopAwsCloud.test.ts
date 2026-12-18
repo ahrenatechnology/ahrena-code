@@ -37,7 +37,7 @@ function setup(
           ChildProcessSpawner.ChildProcessSpawner,
           ChildProcessSpawner.make((command) =>
             Effect.gen(function* () {
-              const args = (command as unknown as { args: readonly string[] }).args;
+              const args = command._tag === "StandardCommand" ? command.args.map(String) : [];
               recorded.push([...args]);
               const login = args[0] === "sso";
               if (login) {
