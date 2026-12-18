@@ -179,6 +179,8 @@ const normalizeServerSettings = (
 export interface SettingsClient {
   readonly secretReferences: boolean;
   readonly httpUsageLimitSources?: boolean;
+  /** The client decodes `ServerSettingsError` with a correlation id and no settings path. */
+  readonly settingsErrorCorrelation?: boolean;
 }
 
 export function redactServerSettingsForClient(

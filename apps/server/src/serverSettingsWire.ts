@@ -1,9 +1,14 @@
-import { ServerSettingsError, ServerSettingsFailure } from "@t3tools/contracts";
+import {
+  REDACTED_SETTINGS_PATH,
+  ServerSettingsError,
+  ServerSettingsFailure,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { currentEnvironmentTraceId } from "./auth/http.ts";
+import type { SettingsClient } from "./serverSettings.ts";
 
 /** A correlation id for a call that has no trace span to borrow one from. */
 // A service lookup here would put `SecureRandom` into the requirements of every RPC handler.
@@ -21,27 +26,35 @@ const causeLabel = (cause: unknown): string | undefined => {
 };
 
 /**
- * Turns a server-side settings failure into what a client may read. The settings path and the
- * cause's tag go to the server log as named fields under a fresh correlation id, and the client
- * receives that id with the operation and the fields a user may read.
+ * Turns a server-side settings failure into what the client may read. The settings path and the
+ * cause's tag go to the server log as named fields under a correlation id. A client that
+ * advertises the correlation capability receives that id and no path; an older client, which
+ * requires a path, receives a placeholder instead. Neither receives the real path or the cause.
  */
 const exposeServerSettingsFailure = Effect.fn("ServerSettings.exposeFailure")(function* (
   failure: ServerSettingsFailure,
+  client: SettingsClient,
 ): Effect.fn.Return<never, ServerSettingsError> {
   // The request's trace id finds both the log entry and the trace; a call with no span gets its own.
   const traceId = yield* currentEnvironmentTraceId;
   const correlationId = traceId === "unavailable" ? newCorrelationId() : traceId;
+  // `environmentVariable` and `managedSetting` hold names, never values.
   yield* Effect.logWarning("server settings failure", {
     correlationId,
     operation: failure.operation,
     settingsPath: failure.settingsPath,
     causeTag: causeLabel(failure.cause),
     providerInstanceId: failure.providerInstanceId,
+    environmentVariable: failure.environmentVariable,
+    managedSetting: failure.managedSetting,
   });
   return yield* new ServerSettingsError({
-    correlationId,
     operation: failure.operation,
+    ...(client.settingsErrorCorrelation === true
+      ? { correlationId }
+      : { settingsPath: REDACTED_SETTINGS_PATH }),
     providerInstanceId: failure.providerInstanceId,
+    environmentVariable: failure.environmentVariable,
     managedSetting: failure.managedSetting,
     managedBy: failure.managedBy,
     providerLabel: failure.providerLabel,
@@ -54,27 +67,29 @@ const isServerSettingsFailure: (error: unknown) => error is ServerSettingsFailur
 /** What an RPC may fail with once its `ServerSettingsFailure` has been turned into the wire error. */
 type WireErrors<E> = Exclude<E, ServerSettingsFailure> | ServerSettingsError;
 
-/** The RPC boundary for an effect whose errors may include a `ServerSettingsFailure`. */
-export const withServerSettingsWireError = <A, E, R>(
-  effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, WireErrors<E>, R> =>
-  effect.pipe(
-    Effect.catch((error: E): Effect.Effect<never, WireErrors<E>> =>
-      isServerSettingsFailure(error)
-        ? exposeServerSettingsFailure(error)
-        : // The guard has taken every `ServerSettingsFailure` out of `E`.
-          Effect.fail(error as Exclude<E, ServerSettingsFailure>),
+/** The RPC boundaries for one connection, shaped to what that connection's client can decode. */
+export const makeServerSettingsWire = (client: SettingsClient) => ({
+  /** The RPC boundary for an effect whose errors may include a `ServerSettingsFailure`. */
+  withServerSettingsWireError: <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, WireErrors<E>, R> =>
+    effect.pipe(
+      Effect.catch((error: E): Effect.Effect<never, WireErrors<E>> =>
+        isServerSettingsFailure(error)
+          ? exposeServerSettingsFailure(error, client)
+          : // The guard has taken every `ServerSettingsFailure` out of `E`.
+            Effect.fail(error as Exclude<E, ServerSettingsFailure>),
+      ),
     ),
-  );
-
-/** The RPC boundary for a stream whose errors may include a `ServerSettingsFailure`. */
-export const withServerSettingsWireErrorStream = <A, E, R>(
-  stream: Stream.Stream<A, E, R>,
-): Stream.Stream<A, WireErrors<E>, R> =>
-  stream.pipe(
-    Stream.catch((error: E): Stream.Stream<never, WireErrors<E>> =>
-      isServerSettingsFailure(error)
-        ? Stream.fromEffect(exposeServerSettingsFailure(error))
-        : Stream.fail(error as Exclude<E, ServerSettingsFailure>),
+  /** The RPC boundary for a stream whose errors may include a `ServerSettingsFailure`. */
+  withServerSettingsWireErrorStream: <A, E, R>(
+    stream: Stream.Stream<A, E, R>,
+  ): Stream.Stream<A, WireErrors<E>, R> =>
+    stream.pipe(
+      Stream.catch((error: E): Stream.Stream<never, WireErrors<E>> =>
+        isServerSettingsFailure(error)
+          ? Stream.fromEffect(exposeServerSettingsFailure(error, client))
+          : Stream.fail(error as Exclude<E, ServerSettingsFailure>),
+      ),
     ),
-  );
+});

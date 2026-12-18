@@ -2218,16 +2218,25 @@ export class ServerSettingsFailure extends Schema.TaggedError<ServerSettingsFail
 }
 
 /**
- * What a client receives when server settings cannot be read or written: the operation, the
- * fields a user may read, and a correlation id that finds the server's log entry. It carries
- * neither the settings path nor the cause.
+ * The `settingsPath` an older client still requires. It stands in for the path and carries none.
+ */
+export const REDACTED_SETTINGS_PATH = "<redacted>";
+
+/**
+ * What a client receives when settings fail: the operation and a correlation id, never the real
+ * path or the cause. An older client requires `settingsPath`, so it gets `REDACTED_SETTINGS_PATH`
+ * and no id; an older server's error decodes with its extra keys ignored.
  */
 export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>()(
   "ServerSettingsError",
   {
     operation: ServerSettingsOperation,
-    correlationId: Schema.String,
+    correlationId: Schema.optional(Schema.String),
+    /** Only ever `REDACTED_SETTINGS_PATH`, for clients that decode a required path. */
+    settingsPath: Schema.optional(Schema.String),
     providerInstanceId: Schema.optional(Schema.String),
+    /** The variable's name, never its value. */
+    environmentVariable: Schema.optional(Schema.String),
     /** For `write-managed-setting`: the locked dot path and who manages it. */
     managedSetting: Schema.optional(Schema.String),
     managedBy: Schema.optional(Schema.String),
@@ -2240,7 +2249,12 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
     if (refusal !== undefined) return refusal;
     const provider =
       this.providerInstanceId === undefined ? "" : ` for provider ${this.providerInstanceId}`;
-    return `Server settings ${this.operation} failed${provider}. Reference ${this.correlationId}.`;
+    const variable =
+      this.environmentVariable === undefined
+        ? ""
+        : ` and environment variable ${this.environmentVariable}`;
+    const reference = this.correlationId === undefined ? "" : ` Reference ${this.correlationId}.`;
+    return `Server settings ${this.operation} failed${provider}${variable}.${reference}`;
   }
 }
 

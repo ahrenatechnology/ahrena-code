@@ -5088,13 +5088,28 @@ const encodeSettingsFailureOnWire = {
 
 const unreadableSettingsPath = "/home/someone/.ahrena/settings.json";
 const unreadableSettingsCauseText = "EACCES: permission denied, open the settings file";
+const unreadableEnvironmentVariable = "AHRENA_SETTINGS_TOKEN";
+const unreadableManagedSetting = "providers.codex.enabled";
+
+/** A client that sends the capability gets the new shape; one that omits it gets the older one. */
+const settingsFailureClients = [
+  { name: "a client that advertises settingsErrorCorrelation", settingsErrorCorrelation: true },
+  { name: "an older client", settingsErrorCorrelation: false },
+] as const;
+const settingsFailureCases = settingsFailureTags.flatMap((method) =>
+  settingsFailureClients.map((client) => ({ method, ...client })),
+);
 
 /** A client whose settings store fails every read, as when the settings file is unreadable. */
-const makeUnreadableSettingsClient = Effect.fn("test.makeUnreadableSettingsClient")(function* () {
+const makeUnreadableSettingsClient = Effect.fn("test.makeUnreadableSettingsClient")(function* (
+  settingsErrorCorrelation: boolean,
+) {
   const settings = yield* ServerSettings.ServerSettingsService;
   const failure = new ServerSettingsFailure({
     settingsPath: unreadableSettingsPath,
     operation: "read-file",
+    environmentVariable: unreadableEnvironmentVariable,
+    managedSetting: unreadableManagedSetting,
     cause: { _tag: "SystemError", message: unreadableSettingsCauseText },
   });
   const services = Layer.mergeAll(
@@ -5128,7 +5143,7 @@ const makeUnreadableSettingsClient = Effect.fn("test.makeUnreadableSettingsClien
         {},
         yield* ServerBrowser.ServerBrowser,
         () => Effect.void,
-        { secretReferences: true },
+        { secretReferences: true, settingsErrorCorrelation },
       ).pipe(
         Layer.provide(services),
         Layer.merge(RpcAuthorization.layer(effectiveSettingsReadScopes)),
@@ -5137,11 +5152,11 @@ const makeUnreadableSettingsClient = Effect.fn("test.makeUnreadableSettingsClien
   );
 });
 
-it.effect.each(settingsFailureTags)(
-  "#285/AC-1 #285/AC-2 #285/AC-3 %s sends the client the operation and a correlation id and logs the path and the cause's tag under that id",
-  (method) =>
+it.effect.each(settingsFailureCases)(
+  "#285/AC-1 #285/AC-2 #285/AC-3 $method keeps the settings path and the cause off the wire and logs them under the correlation id for $name",
+  ({ method, settingsErrorCorrelation }) =>
     Effect.gen(function* () {
-      const client = yield* makeUnreadableSettingsClient();
+      const client = yield* makeUnreadableSettingsClient(settingsErrorCorrelation);
       const logged: Array<unknown> = [];
 
       const failed: Effect.Effect<unknown> =
@@ -5162,17 +5177,28 @@ it.effect.each(settingsFailureTags)(
       const wireText = JSON.stringify(wire) + String((error as Error).message);
       assert.strictEqual(wire._tag, "ServerSettingsError");
       assert.strictEqual(wire.operation, "read-file");
-      assert.isString(wire.correlationId);
-      assert.notProperty(wire, "settingsPath");
       assert.notProperty(wire, "cause");
       assert.notInclude(wireText, unreadableSettingsPath);
       assert.notInclude(wireText, unreadableSettingsCauseText);
       assert.notInclude(wireText, "SystemError");
+      // The variable's name is how a user fixes their setup; its value is never carried.
+      assert.strictEqual(wire.environmentVariable, unreadableEnvironmentVariable);
+      assert.include(String((error as Error).message), unreadableEnvironmentVariable);
 
       const entry = JSON.stringify(logged);
-      assert.include(entry, wire.correlationId as string);
+      if (settingsErrorCorrelation) {
+        assert.isString(wire.correlationId);
+        assert.notProperty(wire, "settingsPath");
+        assert.include(entry, wire.correlationId as string);
+      } else {
+        // An older client still decodes a required settingsPath: it gets a placeholder, not the path.
+        assert.strictEqual(wire.settingsPath, "<redacted>");
+        assert.notProperty(wire, "correlationId");
+      }
       assert.include(entry, unreadableSettingsPath);
       assert.include(entry, "SystemError");
+      assert.include(entry, unreadableEnvironmentVariable);
+      assert.include(entry, unreadableManagedSetting);
       assert.notInclude(entry, unreadableSettingsCauseText);
     }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );
