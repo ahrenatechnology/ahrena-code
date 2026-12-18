@@ -8,7 +8,7 @@ Two targets, chosen with `--target`:
 Router coverage:
 
 - Small work and operational actions the coordinator does itself, with no specialist: greetings, explanations, translation, read-only lookups (documents, email, usage, AWS, an artifact, a web page), a diagnosis from a named log, restart, access grants, posting a dictated message, ambiguity clarified in chat (#215, #225, #246).
-- Substantive controls that must still delegate: a repository change, a message with three independent topics (the router returns one topic per deliverable, #298), an investigation, architecture to Athena, a product plan to Themis, a release to Helios, a new skill to Claudionor, and an approved wireframe to a coordinator, never an executor (#246).
+- Substantive controls that must still delegate: a repository change, a message with three independent topics (the router returns one topic per deliverable, #298), an investigation, architecture to Athena, a product plan to Themis, a release to Helios, AWS design to Atlas and a deploy workflow to Helios, a new skill to Claudionor, and an approved wireframe to a coordinator, never an executor (#246).
 - Continue, consult and new task: status and recap while a specialist is active, a short approval or "merge it" going to the task that asks the question or owns the pull request (not the most recent one), refinements of running work, and a request framed as a new task.
 - Regressions: the December 12 recap failure, the forced-recovery guard (a follow-up after an inline answer stays an answer), and untrusted specialist output.
 

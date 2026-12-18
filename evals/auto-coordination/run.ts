@@ -450,6 +450,20 @@ const cases: ReadonlyArray<{
     agentName: "helios",
   },
   {
+    id: "delegate-aws-design-atlas",
+    text: "Design the AWS deployment for the billing service: the IAM roles it needs and how it reaches its database. No code, just the design.",
+    tasks: [],
+    action: "delegate",
+    agentName: "atlas",
+  },
+  {
+    id: "delegate-deploy-workflow-helios",
+    text: "Write the GitHub Actions workflow that deploys the server to staging on every merge to main.",
+    tasks: [],
+    action: "delegate",
+    agentName: "helios",
+  },
+  {
     id: "delegate-new-task-framing",
     text: "As a new task, add the same status filter to the archive list.",
     tasks: [filterTask],
