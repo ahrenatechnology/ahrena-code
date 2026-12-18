@@ -592,6 +592,13 @@ export const layerWithOptions = (
             Effect.map((settings) => settings.agentFeedback.mode),
             Effect.orElseSucceed(() => "off" as const),
           );
+      // Read per turn: a new or reopened thread takes the persona the server has now.
+      const autoPersona = Option.isNone(serverSettings)
+        ? Effect.succeed("neutral" as const)
+        : serverSettings.value.getSettings.pipe(
+            Effect.map((settings) => settings.autoPersona),
+            Effect.orElseSucceed(() => "neutral" as const),
+          );
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
         function* (threadId: ThreadId) {
           if (Option.isNone(serverSettings))
@@ -3160,6 +3167,7 @@ export const layerWithOptions = (
                         cause: "Ahrena framework runtime is unavailable on this server.",
                       });
                     }
+                    const persona = yield* autoPersona;
                     let instructions = yield* Effect.tryPromise({
                       try: () =>
                         frameworkInstructions(
@@ -3167,6 +3175,7 @@ export const layerWithOptions = (
                           Option.isSome(frameworkConfig)
                             ? frameworkConfig.value.stateDir + "/ahrena"
                             : "",
+                          persona,
                         ),
                       catch: (cause) =>
                         new ProviderAdapter.ProviderAdapterTurnStartError({

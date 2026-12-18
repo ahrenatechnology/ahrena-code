@@ -142,7 +142,7 @@ export const layer = Layer.effect(
                       // Routing precedes workspace restoration and only needs the request/task data.
                       cwd: project.value.workspaceRoot,
                       modelSelection: run.modelSelection,
-                      prompt: autoCoordinationPrompt(message, tasks),
+                      prompt: autoCoordinationPrompt(message, tasks, currentSettings.autoPersona),
                     });
                   }),
                 );
