@@ -11,9 +11,11 @@ External contributions are welcome for bug fixes. New features are reserved for 
 
 ## Merge requirements
 
-All changes to `main`, including maintainer changes, require a pull request, at least one approving review, resolved review discussions, and a successful GitHub Actions `Check` result. The branch must be up to date with `main`. New commits dismiss stale approvals.
+All changes to `main`, including maintainer changes, require a pull request, resolved review discussions, a successful GitHub Actions `Check` result, and a successful `argos/verdict` status on the pull request's current commit. The branch must be up to date with `main`. Approval does not replace passing CI, and passing CI does not replace review.
 
-Direct pushes, force pushes, and branch deletion are blocked by the active `Protect main` ruleset. No bypass actors are configured. Approval does not replace passing CI, and passing CI does not replace review.
+Two rulesets enforce this. `Protect main` blocks direct pushes, force pushes, and branch deletion, and requires `Check` on an up-to-date branch; no bypass actors are configured. `Main approval for non-admins` requires `argos/verdict` and resolved review threads; repository admins can bypass it, only when merging a pull request.
+
+Argos's approval is a required status check, not a required approving review. Argos publishes its verdict as the `argos/verdict` commit status on the commit it reviewed, `success` only for an approval, and not as a GitHub review, so a required review could only be met by bypassing the ruleset. A status belongs to one commit: any new push, including an update from `main`, leaves the new head without a verdict until Argos reviews it again. The status is posted with a maintainer's token rather than by the Argos GitHub App, so the check cannot be pinned to the app, and anyone who can write commit statuses could set it; today that is only the repository admin, who can already bypass the ruleset. Pin the check to the app once Argos publishes through it (#205).
 
 ## Verification
 
