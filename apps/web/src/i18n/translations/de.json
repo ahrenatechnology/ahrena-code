@@ -21730,7 +21730,6 @@
   "6c09c8eca7fa5da8": "Simlock-Geräte-Hosts (Alpha)",
   "f64cfb78d6194173": "beta alpha simlock callstack simulator emulator ios android pool lease gateway",
   "53893f6abff70b43": "beta schneller worktree checkout klonen apfs copy-on-write cache macos geschwindigkeit",
-  "7980d0b2268783f3": "mikrofon audio senden diktat ziel sprache spracheingabe stt transkription umgebung rechner einwilligung datenschutz cloud OpenAI Grok OpenRouter",
   "e7099a2abf7a2773": "tts text to speech sprachausgabe vorlesen sprechen stimme wiedergabe Grok OpenRouter ElevenLabs",
   "3645943f4c91d7ff": "mikrofon eingabe audio gerät reihenfolge priorität bevorzugt",
   "a2fbf8687257120c": "sprache spracheingabe tastatur hotkey halten umschalten auto",
@@ -23596,5 +23595,66 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "89761ede903fb92e": "Auf dieser Umgebung nicht verfügbar",
+  "5441423b23ec41a9": [["size"], " · Warte auf den aktuellen Download"],
+  "cc4234ceb3a7bd9d": [["size"], " · Heruntergeladen"],
+  "d84e093b48bbefeb": [["size"], " · Nicht heruntergeladen"],
+  "b1b31e592c2b056a": [
+    ["name"],
+    " wird heruntergeladen (",
+    ["size"],
+    "). Es wird deine Auswahl, sobald der Download abgeschlossen ist."
+  ],
+  "eb791da1004fa467": "Download abgebrochen. Nichts wurde geändert.",
+  "96ac8e158ec4f7cf": ["Download abgebrochen. ", ["previous"], " ist weiterhin ausgewählt."],
+  "514e28eda7753e76": [
+    "Download von ",
+    ["name"],
+    " fehlgeschlagen: ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "etwas ist schiefgelaufen",
+        "unreachable": "die Umgebung war nicht erreichbar",
+        "verification": "die Datei hat die Prüfung nicht bestanden"
+      }
+    ],
+    ". Nichts wurde geändert."
+  ],
+  "e99c9ab3b663a4d5": [
+    "Download von ",
+    ["name"],
+    " fehlgeschlagen: ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "etwas ist schiefgelaufen",
+        "unreachable": "die Umgebung war nicht erreichbar",
+        "verification": "die Datei hat die Prüfung nicht bestanden"
+      }
+    ],
+    ". ",
+    ["previous"],
+    " ist weiterhin ausgewählt."
+  ],
+  "364c81a55f398b91": [["modelName"], " läuft auf ", ["environmentLabel"], "."],
+  "c37d1b0ed2c3b061": [
+    ["environmentLabel"],
+    " kann Audio nicht lokal transkribieren: ",
+    ["reason"],
+    ". Apple Speech und Cloud-Anbieter funktionieren weiterhin."
+  ],
+  "726382b711782173": "Lokale Modelle",
+  "d0410081fa4a21da": [
+    "Lokale Modelle auf ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "846db57c25342778": "Alle Modelle",
+  "2c4d261d64bf73cc": "mikrofon audio senden diktat ziel sprache spracheingabe stt transkription umgebung rechner einwilligung datenschutz cloud OpenAI Grok OpenRouter whisper nemotron local model download"
 }

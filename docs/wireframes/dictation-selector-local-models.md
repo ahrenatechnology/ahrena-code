@@ -58,7 +58,7 @@ Sizes use the app's own `formatSize` (MiB): Whisper Large v3 Turbo shows `845 MB
 | Cancelled                                 | `Download cancelled. <previous choice> is still selected.` (`Download cancelled. Nothing was changed.` when it was Not set)                                        |
 | Failed                                    | `Could not download <model>: <reason>. <previous choice> is still selected.` + button `Try again`; the existing toast `Could not download the model` also fires    |
 | Unsupported, helper                       | `<environment> can’t transcribe audio locally: <reason>. Apple Speech and cloud providers still work.` (existing sentence, extended)                               |
-| Button under the helper, styled as a link | `All models`: role `button`, because it scrolls in the page and goes nowhere else (`aria-label` `Browse all transcription models`)                                 |
+| Button under the helper, styled as a link | `All models`: role `button`, because it scrolls in the page and goes nowhere else; its accessible name is its visible text                                         |
 | Model item `aria-label`                   | the catalog name, so the accessible name is the model alone; the hint is the item's description (`aria-describedby` on the hint), so size and state stay reachable |
 
 ## States

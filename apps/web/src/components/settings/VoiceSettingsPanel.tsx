@@ -121,6 +121,8 @@ import { ModelBenchmarks, orderSpeechLanguages } from "./SpeechModelComparison";
 import { languageLabel, SpeechLanguageSelect } from "./SpeechLanguageSelect";
 import { filterSpeechModels, type SpeechModelSort } from "./speechModelBrowser";
 import { AdvancedSettings } from "./AdvancedSettings";
+import { ModelDownloadProgress } from "./LocalModelChoices";
+import { formatSize } from "./LocalModelChoices.logic";
 import { ModelCatalogToolbar } from "./ModelCatalogToolbar";
 import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
@@ -138,7 +140,6 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 const OFF = "off";
 const UNSET = "unset";
 const DEVICE = "device";
-const formatSize = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`;
 const SHORTCUT_MODES: Record<VoiceShortcutMode, { label: string | Msg; hint: string }> = {
   auto: {
     label: msg({ context: "dictation shortcut mode" })`Auto`,
@@ -286,24 +287,11 @@ function ModelCard(props: ModelCardProps) {
           />
           {downloading ? (
             <div className="mt-2">
-              <div
-                role="progressbar"
-                aria-label={gt`${{ name: model.name }} download progress`}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={percent}
-                className="h-1 overflow-hidden rounded-full bg-muted"
-              >
-                <div
-                  className="h-full bg-primary transition-[width] duration-200"
-                  style={{ width: `${percent}%` }}
-                />
-              </div>
-              <p className="mt-1 text-2xs text-muted-foreground">
-                {model.state === "verifying"
-                  ? gt`Verifying download…`
-                  : gt`${{ percent }}% downloaded`}
-              </p>
+              <ModelDownloadProgress
+                name={model.name}
+                percent={percent}
+                verifying={model.state === "verifying"}
+              />
             </div>
           ) : null}
         </div>

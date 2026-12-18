@@ -21554,7 +21554,6 @@
   "6c09c8eca7fa5da8": "Simlock-enhetsvärdar (alfa)",
   "f64cfb78d6194173": "beta alpha simlock callstack simulator emulator ios android pool lån gateway",
   "53893f6abff70b43": "beta snabb worktree utcheckning klon apfs copy-on-write cache macos hastighet",
-  "7980d0b2268783f3": "skicka mikrofonljud diktering mål tal röst stt transkribering miljö dator samtycke integritet moln OpenAI Grok OpenRouter",
   "e7099a2abf7a2773": "tts text till tal uppläsning läs upp röst uppspelning Grok OpenRouter ElevenLabs",
   "3645943f4c91d7ff": "mikrofon indata ljud enhet ordning prioritet föredragen",
   "a2fbf8687257120c": "tal röst tangentbord snabbtangent håll växla auto",
@@ -23379,5 +23378,67 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "89761ede903fb92e": "Inte tillgängligt i den här miljön",
+  "5441423b23ec41a9": [["size"], " · Vänta på den pågående nedladdningen"],
+  "cc4234ceb3a7bd9d": [["size"], " · Nedladdad"],
+  "d84e093b48bbefeb": [["size"], " · Inte nedladdad"],
+  "b1b31e592c2b056a": [
+    "Laddar ner ",
+    ["name"],
+    " (",
+    ["size"],
+    "). Den blir ditt val när nedladdningen är klar."
+  ],
+  "eb791da1004fa467": "Nedladdningen avbröts. Inget har ändrats.",
+  "96ac8e158ec4f7cf": ["Nedladdningen avbröts. ", ["previous"], " är fortfarande valt."],
+  "514e28eda7753e76": [
+    "Det gick inte att ladda ner ",
+    ["name"],
+    ": ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "något gick fel",
+        "unreachable": "miljön kunde inte nås",
+        "verification": "filen klarade inte verifieringen"
+      }
+    ],
+    ". Inget har ändrats."
+  ],
+  "e99c9ab3b663a4d5": [
+    "Det gick inte att ladda ner ",
+    ["name"],
+    ": ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "något gick fel",
+        "unreachable": "miljön kunde inte nås",
+        "verification": "filen klarade inte verifieringen"
+      }
+    ],
+    ". ",
+    ["previous"],
+    " är fortfarande valt."
+  ],
+  "364c81a55f398b91": [["modelName"], " körs i ", ["environmentLabel"], "."],
+  "c37d1b0ed2c3b061": [
+    ["environmentLabel"],
+    " kan inte transkribera ljud lokalt: ",
+    ["reason"],
+    ". Apple Speech och molnleverantörer fungerar fortfarande."
+  ],
+  "726382b711782173": "Lokala modeller",
+  "d0410081fa4a21da": [
+    "Lokala modeller i ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "846db57c25342778": "Alla modeller",
+  "2c4d261d64bf73cc": "skicka mikrofonljud diktering mål tal röst stt transkribering miljö dator samtycke integritet moln OpenAI Grok OpenRouter whisper nemotron local model download"
 }

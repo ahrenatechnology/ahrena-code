@@ -23169,7 +23169,6 @@
   "6c09c8eca7fa5da8": "Host urządzeń Simlock (alfa)",
   "f64cfb78d6194173": "beta alfa simlock callstack symulator emulator ios android pula dzierżawa brama",
   "53893f6abff70b43": "beta szybki worktree checkout klon apfs copy-on-write pamięć podręczna macos szybkość",
-  "7980d0b2268783f3": "wyślij mikrofon audio dyktowanie cel mowa głos stt transkrypcja środowisko maszyna zgoda prywatność chmura OpenAI Grok OpenRouter",
   "e7099a2abf7a2773": "tts text to speech synteza mowy czytanie na głos czytaj mów głos odtwarzanie Grok OpenRouter ElevenLabs",
   "3645943f4c91d7ff": "mikrofon wejście urządzenie audio kolejność priorytet preferowany",
   "a2fbf8687257120c": "mowa głos klawiatura skrót przytrzymaj przełącz auto",
@@ -25130,5 +25129,67 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "89761ede903fb92e": "Niedostępne w tym środowisku",
+  "5441423b23ec41a9": [["size"], " · Poczekaj na zakończenie bieżącego pobierania"],
+  "cc4234ceb3a7bd9d": [["size"], " · Pobrano"],
+  "d84e093b48bbefeb": [["size"], " · Nie pobrano"],
+  "b1b31e592c2b056a": [
+    "Pobieranie ",
+    ["name"],
+    " (",
+    ["size"],
+    "). Zostanie wybrany po zakończeniu pobierania."
+  ],
+  "eb791da1004fa467": "Pobieranie anulowane. Nic nie zostało zmienione.",
+  "96ac8e158ec4f7cf": ["Pobieranie anulowane. Nadal wybrano: ", ["previous"], "."],
+  "514e28eda7753e76": [
+    "Nie udało się pobrać ",
+    ["name"],
+    ": ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "coś poszło nie tak",
+        "unreachable": "nie udało się połączyć ze środowiskiem",
+        "verification": "plik nie przeszedł weryfikacji"
+      }
+    ],
+    ". Nic nie zostało zmienione."
+  ],
+  "e99c9ab3b663a4d5": [
+    "Nie udało się pobrać ",
+    ["name"],
+    ": ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "coś poszło nie tak",
+        "unreachable": "nie udało się połączyć ze środowiskiem",
+        "verification": "plik nie przeszedł weryfikacji"
+      }
+    ],
+    ". Nadal wybrano: ",
+    ["previous"],
+    "."
+  ],
+  "364c81a55f398b91": [["modelName"], " działa w środowisku ", ["environmentLabel"], "."],
+  "c37d1b0ed2c3b061": [
+    ["environmentLabel"],
+    " nie może lokalnie transkrybować audio: ",
+    ["reason"],
+    ". Apple Speech i dostawcy chmurowi nadal działają."
+  ],
+  "726382b711782173": "Modele lokalne",
+  "d0410081fa4a21da": [
+    "Modele lokalne: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "846db57c25342778": "Wszystkie modele",
+  "2c4d261d64bf73cc": "wyślij mikrofon audio dyktowanie cel mowa głos stt transkrypcja środowisko maszyna zgoda prywatność chmura OpenAI Grok OpenRouter whisper nemotron local model download"
 }

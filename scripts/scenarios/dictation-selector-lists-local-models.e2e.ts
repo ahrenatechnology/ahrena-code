@@ -184,7 +184,7 @@ test(
 
     // AC7: the All models button moves focus to the Models row (`scrollToSettingsTarget` focuses
     // its target). The row is visible before the tap, so focus is what only the tap makes true.
-    await screen.getByRole("button", "Browse all transcription models").tap();
+    await screen.getByRole("button", "All models").tap();
     await expect(browser.locator("#speech-models")).toBeFocused();
     await expect(trigger()).toHaveText(WHISPER);
 
