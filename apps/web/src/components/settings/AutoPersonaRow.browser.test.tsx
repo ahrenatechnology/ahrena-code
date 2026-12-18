@@ -6,7 +6,6 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { AutoPersonaRow } from "./AutoPersonaRow";
 
-// The row's own markup is under test; permission, scope and managed-policy chrome is SettingsRow's.
 vi.mock(import("./settingsLayout"), () => ({
   SettingsRow: (({ title, description, control }: Record<string, ReactNode>) => (
     <div>
