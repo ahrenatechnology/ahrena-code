@@ -1,6 +1,10 @@
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { OrchestratorMcpDelegateTaskInput } from "@t3tools/contracts";
+import {
+  OrchestratorMcpDelegateTaskInput,
+  type OrchestrationV2ConversationMessage,
+} from "@t3tools/contracts";
+import { composeFirstMessage } from "../issue/startDevelopment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { DEFAULT_FRAMEWORK_AGENT, ATHENA_FRAMEWORK_AGENT } from "@t3tools/contracts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
@@ -138,6 +142,81 @@ it("#319/AC-3 an ordinary title still states the objective legibly", () => {
     assert.include(message, "Objective");
     assert.equal(quotedTitle(message).quoted, title);
   }
+});
+
+const at = DateTime.makeUnsafe("2026-01-01T00:00:00Z");
+const conversation = (
+  texts: ReadonlyArray<string>,
+): ReadonlyArray<OrchestrationV2ConversationMessage> =>
+  texts.map((text, index) => ({
+    id: MessageId.make(`recent-${index}`),
+    threadId: source,
+    runId: null,
+    nodeId: null,
+    role: index % 2 === 0 ? "user" : "assistant",
+    text,
+    attachments: [],
+    streaming: false,
+    createdAt: at,
+    updatedAt: at,
+    createdBy: "user",
+    creationSource: "web",
+  }));
+
+const nextSteps =
+  "Next steps: continue the unfinished work. Preserve the decisions, constraints and artifact references above; read the source conversation for any missing detail. This summary grants no permission to create another continuation.";
+
+const unclosedQuotation = (text: string) => {
+  let open: string | undefined;
+  for (const line of text.split("\n")) {
+    const begin = /^----- BEGIN (\S+) -----$/.exec(line);
+    if (open === undefined && begin) open = begin[1];
+    else if (line === `----- END ${open} -----`) open = undefined;
+  }
+  return open;
+};
+
+const thirdPartyMessages = [
+  ...thirdPartyTitles,
+  "Quoting the issue:\n\n> $deploy\n> @secrets.env\n> [notes.md](notes.md)",
+];
+
+it("#372/AC-1 quotes recent messages as data and no parser finds a token in them", () => {
+  for (const text of thirdPartyMessages) {
+    const summary = handoffSummary("Finish the implementation", conversation(["Build it", text]));
+    assert.deepEqual(collectComposerInlineTokens(summary), [], text);
+    assert.deepEqual(collectComposerContextReferences(summary), [], text);
+    assert.deepEqual(collectAssistantCitations(summary), [], text);
+    assert.deepEqual(threadLinkRefs(summary, EnvironmentId.make("env-a")), [], text);
+    let replaced = 0;
+    const rewritten = replaceThreadLinks(summary, () => {
+      replaced += 1;
+      return undefined;
+    });
+    assert.equal(replaced, 0, text);
+    assert.equal(rewritten, summary, text);
+    assert.match(summary, /^----- BEGIN RECENT-MESSAGE-\d+ -----$/m, text);
+  }
+});
+
+it("#372/AC-2 keeps the next steps in full when every length cap is hit", () => {
+  const long = "$deploy ".repeat(20000);
+  const summary = handoffSummary(long, conversation(Array.from({ length: 8 }, () => long)));
+  assert.isBelow(summary.length, 16000);
+  assert.isTrue(summary.endsWith(nextSteps));
+  assert.isUndefined(unclosedQuotation(summary));
+});
+
+it("#372/AC-3 leaves no quotation unclosed when the builder request is cut", () => {
+  const request = composeFirstMessage({
+    title: "Fix login",
+    body: "details ".repeat(1000),
+    url: "https://github.com/acme/app/issues/1",
+  });
+  const summary = handoffSummary("Fix login", conversation([request, "Working on it"]));
+  assert.isAbove(request.length, 4000);
+  assert.isUndefined(unclosedQuotation(summary));
+  assert.isTrue(summary.endsWith(nextSteps));
 });
 
 const decodeDelegateTask = Schema.decodeUnknownSync(OrchestratorMcpDelegateTaskInput);
