@@ -1,11 +1,12 @@
 import type { DesktopAwsAction, DesktopAwsState } from "@t3tools/contracts";
 import { useEffect, useRef, useState } from "react";
+import type { ReactElement } from "react";
 import { useGT } from "gt-react";
 import { useClientSettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
-export function AwsCloudSettings() {
+export function AwsCloudSettings(): ReactElement | null {
   const enabled = useClientSettings((settings) => settings.cloudConnectionsEnabled);
   if (!enabled || !window.desktopBridge?.getAwsState) return null;
   return <AwsCloudContent />;

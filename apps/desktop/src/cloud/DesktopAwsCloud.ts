@@ -13,7 +13,18 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 
-class AwsCommandError extends Schema.TaggedError<AwsCommandError>()("AwsCommandError", {}) {
+type AwsOperation = "refresh" | "sign-in" | "verify";
+
+class AwsCommandError extends Schema.TaggedError<AwsCommandError>()("AwsCommandError", {
+  reason: Schema.Literals([
+    "exit-code",
+    "timeout",
+    "output-limit",
+    "decode-failed",
+    "spawn-failed",
+  ]),
+  exitCode: Schema.NullOr(Schema.Number),
+}) {
   override get message() {
     return "AWS CLI command could not be completed.";
   }
@@ -56,6 +67,15 @@ const make = Effect.gen(function* () {
       : { status: "disabled" as const, profiles: [], activeProfile: null, problem: null };
   });
   const emit = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
+  const warnCommandFailed = (
+    operation: AwsOperation,
+    error: AwsCommandError,
+  ): Effect.Effect<void> =>
+    Effect.logWarning("Could not run the AWS CLI command.", {
+      operation,
+      reason: error.reason,
+      exitCode: error.exitCode,
+    });
   const run = Effect.fn("DesktopAwsCloud.run")(function* (
     args: readonly string[],
     capture = true,
@@ -67,6 +87,8 @@ const make = Effect.gen(function* () {
         const child = yield* spawner.spawn(
           ChildProcess.make(platform === "win32" ? "aws.exe" : "aws", args, {
             stdin: "ignore",
+            killSignal: "SIGTERM",
+            forceKillAfter: "2 seconds",
             extendEnv: true,
             env: { AWS_PAGER: "", AWS_CLI_AUTO_PROMPT: "off" },
           }),
@@ -77,7 +99,7 @@ const make = Effect.gen(function* () {
               Stream.mapEffect((chunk) => {
                 bytes += chunk.length;
                 return bytes > 65_536
-                  ? Effect.fail(new AwsCommandError({}))
+                  ? Effect.fail(new AwsCommandError({ reason: "output-limit", exitCode: null }))
                   : Effect.succeed(chunk);
               }),
               Stream.decodeText(),
@@ -92,12 +114,20 @@ const make = Effect.gen(function* () {
       }),
     ).pipe(
       Effect.timeout(login ? "5 minutes" : "15 seconds"),
-      Effect.mapError(() => new AwsCommandError({})),
+      Effect.mapError((error) =>
+        error._tag === "AwsCommandError"
+          ? error
+          : new AwsCommandError({
+              reason: error._tag === "TimeoutError" ? "timeout" : "spawn-failed",
+              exitCode: null,
+            }),
+      ),
     );
   });
   const profiles = Effect.gen(function* () {
     const result = yield* run(["configure", "list-profiles"]);
-    if (result.code !== 0) return yield* new AwsCommandError({});
+    if (result.code !== 0)
+      return yield* new AwsCommandError({ reason: "exit-code", exitCode: result.code });
     const names = [
       ...new Set(
         result.stdout
@@ -105,7 +135,8 @@ const make = Effect.gen(function* () {
           .filter((name) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name)),
       ),
     ];
-    if (names.length > 128) return yield* new AwsCommandError({});
+    if (names.length > 128)
+      return yield* new AwsCommandError({ reason: "output-limit", exitCode: null });
     return names;
   });
   const refresh = Effect.gen(function* () {
@@ -135,8 +166,9 @@ const make = Effect.gen(function* () {
       yield* emit;
       return yield* getState;
     }).pipe(
-      Effect.catch(() =>
+      Effect.catch((error) =>
         Effect.gen(function* () {
+          yield* warnCommandFailed("refresh", error);
           state = { status: "unavailable", profiles: [], activeProfile: null, problem: "failed" };
           yield* emit;
           return yield* getState;
@@ -215,7 +247,8 @@ const make = Effect.gen(function* () {
         return { state: "cancelled" as const, accountId: null, problem: "cancelled" as const };
       if (request.action === "sign-in") {
         const login = yield* run(["sso", "login", "--profile", request.profileName], false, true);
-        if (login.code !== 0) return yield* new AwsCommandError({});
+        if (login.code !== 0)
+          return yield* new AwsCommandError({ reason: "exit-code", exitCode: login.code });
       }
       const identity = yield* run([
         "sts",
@@ -229,10 +262,18 @@ const make = Effect.gen(function* () {
       ]);
       const accountId = yield* Schema.decodeEffect(
         Schema.fromJsonString(Schema.String.check(Schema.isPattern(/^\d{12}$/))),
-      )(identity.stdout);
-      if (identity.code !== 0) return yield* new AwsCommandError({});
+      )(identity.stdout).pipe(
+        Effect.mapError(
+          () => new AwsCommandError({ reason: "decode-failed", exitCode: identity.code }),
+        ),
+      );
+      if (identity.code !== 0)
+        return yield* new AwsCommandError({ reason: "exit-code", exitCode: identity.code });
       return { state: "ready" as const, accountId, problem: null };
     }).pipe(
+      Effect.tapError((error) =>
+        warnCommandFailed(request.action === "sign-in" ? "sign-in" : "verify", error),
+      ),
       Effect.orElseSucceed(() => ({
         state: "failed" as const,
         accountId: null,
