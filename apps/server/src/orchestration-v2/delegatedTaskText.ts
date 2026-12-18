@@ -32,7 +32,6 @@ export const delegatedTaskText = (input: {
   readonly agentSelection?: FrameworkSpecialist | undefined;
   readonly handoff?: string | undefined;
   readonly lane?: DistinctTaskLane | undefined;
-  /** The parent lives in another environment, so its thread cannot be read from the child's. */
   readonly parentInOtherEnvironment?: boolean | undefined;
 }): string => {
   const parentContext = input.parentInOtherEnvironment

@@ -353,7 +353,6 @@ const make = Effect.gen(function* () {
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),
       );
-      // One read of the other side's capabilities serves the role check and the instance.
       const capabilities =
         agentSelection === undefined && target.driverKind === undefined
           ? undefined
