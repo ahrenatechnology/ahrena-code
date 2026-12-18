@@ -2,13 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
-async function assertCandidateSource({
-  github,
-  context,
-  version,
-  expectedSha,
-  allowMainToAdvance = false,
-}) {
+async function readProtectedMain({ github, context, version, expectedSha }) {
   if (
     context.repo.owner !== "ahrenatechnology" ||
     context.repo.repo !== "ahrena-code" ||
@@ -26,12 +20,21 @@ async function assertCandidateSource({
   if (!branch.protected) {
     throw new Error("Main must remain protected and point to the approved source SHA.");
   }
+  return branch;
+}
+
+async function assertCandidateSource(input) {
+  const branch = await readProtectedMain(input);
+  if (branch.commit.sha !== input.expectedSha) {
+    throw new Error("Main must remain protected and point to the approved source SHA.");
+  }
+  return assertUnreleased(input);
+}
+
+async function assertPublishSource(input) {
+  const { github, context, expectedSha } = input;
+  const branch = await readProtectedMain(input);
   if (branch.commit.sha !== expectedSha) {
-    // Preflight pins main's head. Publish only needs the approved commit to stay in
-    // protected main's history: later merges are fine, a rewrite that drops it is not.
-    if (!allowMainToAdvance) {
-      throw new Error("Main must remain protected and point to the approved source SHA.");
-    }
     const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({
       ...context.repo,
       basehead: `${expectedSha}...${branch.commit.sha}`,
@@ -41,6 +44,10 @@ async function assertCandidateSource({
       throw new Error("The approved source SHA is no longer an ancestor of protected main.");
     }
   }
+  return assertUnreleased(input);
+}
+
+async function assertUnreleased({ github, context, version, expectedSha }) {
   const { data } = await github.rest.actions.listWorkflowRuns({
     ...context.repo,
     workflow_id: "ci.yml",
@@ -145,7 +152,7 @@ async function recordArtifacts(directory, platform, arch, env = process.env) {
   );
 }
 
-module.exports = { assertCandidateSource, recordArtifacts };
+module.exports = { assertCandidateSource, assertPublishSource, recordArtifacts };
 if (require.main === module) {
   recordArtifacts(...process.argv.slice(2)).catch((error) => {
     console.error(error);

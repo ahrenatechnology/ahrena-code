@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { assertCandidateSource, recordArtifacts } = require("./ahrena-release.cjs");
+const { assertCandidateSource, assertPublishSource, recordArtifacts } = require("./ahrena-release.cjs");
 
 const sha = "a".repeat(40);
 function fixture() {
@@ -88,7 +88,7 @@ test("publish admits main that advanced past the approved commit", async () => {
     return { data: { status: "ahead", ahead_by: 3, behind_by: 0 } };
   };
   await assert.rejects(assertCandidateSource(input), /Main must/);
-  const result = await assertCandidateSource({ ...input, allowMainToAdvance: true });
+  const result = await assertPublishSource(input);
   assert.equal(result.sourceCommit, sha);
   assert.deepEqual(calls, [`${sha}...${head}`]);
 });
@@ -105,13 +105,13 @@ test("publish rejects an approved commit that left protected main", async () => 
     });
     input.github.rest.repos.compareCommitsWithBasehead = async () => ({ data: comparison });
     await assert.rejects(
-      assertCandidateSource({ ...input, allowMainToAdvance: true }),
+      assertPublishSource(input),
       /no longer an ancestor/,
     );
   }
   const input = fixture();
   input.github.rest.repos.getBranch = async () => ({ data: { protected: false, commit: { sha } } });
-  await assert.rejects(assertCandidateSource({ ...input, allowMainToAdvance: true }), /Main must/);
+  await assert.rejects(assertPublishSource(input), /Main must/);
   const missing = fixture();
   missing.github.rest.repos.getBranch = async () => ({
     data: { protected: true, commit: { sha: head } },
@@ -120,11 +120,11 @@ test("publish rejects an approved commit that left protected main", async () => 
     throw Object.assign(new Error("No common ancestor"), { status: 404 });
   };
   await assert.rejects(
-    assertCandidateSource({ ...missing, allowMainToAdvance: true }),
+    assertPublishSource(missing),
     /No common ancestor/,
   );
   await assert.rejects(
-    assertCandidateSource({ ...fixture(), expectedSha: "b".repeat(40), allowMainToAdvance: true }),
+    assertPublishSource({ ...fixture(), expectedSha: "b".repeat(40) }),
     /approved source/,
   );
 });

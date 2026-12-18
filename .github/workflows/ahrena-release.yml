@@ -242,8 +242,8 @@ jobs:
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         with:
           script: |
-            const { assertCandidateSource } = require('./.github/scripts/ahrena-release.cjs');
-            await assertCandidateSource({ github, context, version: process.env.RELEASE_VERSION, expectedSha: process.env.EXPECTED_SHA, allowMainToAdvance: true });
+            const { assertPublishSource } = require('./.github/scripts/ahrena-release.cjs');
+            await assertPublishSource({ github, context, version: process.env.RELEASE_VERSION, expectedSha: process.env.EXPECTED_SHA });
       - name: Create draft and upload the exact verified artifacts
         run: |
           gh release create "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "Ahrena Code $RELEASE_VERSION" --generate-notes
