@@ -734,19 +734,18 @@ async function withLocalModelEnvironment(
     .mockReturnValue([...preparedById.values()].map((connection) => Option.some(connection)));
   using _read = vi.mocked(readPreparedConnection).mockImplementation((id) => preparedFor(id));
   using _environment = vi.mocked(useEnvironment).mockImplementation(
-    // test double: only the fields the panel reads
     (id) =>
+      // test double: only the fields the panel reads
       presentations.find((entry) => entry.environmentId === id) as unknown as ReturnType<
         typeof useEnvironment
       >,
   );
-  // test double: only the fields the panel reads
   using _environments = vi.mocked(useEnvironments).mockReturnValue({
     isReady: true,
     networkStatus: "online",
     environments: presentations,
     presentationById: new Map(),
-  } as unknown as ReturnType<typeof useEnvironments>);
+  } as unknown as ReturnType<typeof useEnvironments>); // test double: only the fields the panel reads
   window.localStorage.clear();
   await using screen = await render(
     <SettingsScopeProvider search={{}} onChange={() => {}}>
