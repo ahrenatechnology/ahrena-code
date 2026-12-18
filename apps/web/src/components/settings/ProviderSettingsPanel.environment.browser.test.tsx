@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { auditAccessibility } from "../../../test/axe";
 import { act, render } from "../../../test/render";
 
 const state = vi.hoisted(() => ({
@@ -271,7 +272,14 @@ describe("EnvironmentProviderSettings routing", () => {
         },
       },
     };
-    await using _screen = await render(panel());
+    await using screen = await render(panel());
+    await expect.element(page.getByRole("switch", { name: "Enable Work" }).first()).toBeVisible();
+    // a11y-followup: target-size the provider enable switches are smaller than 24px (ui/switch.tsx)
+    expect(
+      await auditAccessibility(screen.container, [
+        { rule: "target-size", selector: '[role="switch"][data-slot="switch"]' },
+      ]),
+    ).toEqual([]);
     await userEvent.click(page.getByRole("switch", { name: "Enable Work" }).first());
 
     expect(state.mutateProviderInstance).toHaveBeenCalledWith(
