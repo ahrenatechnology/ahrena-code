@@ -9,7 +9,6 @@ import { test, WEB } from "./t3.ts";
 
 type StubModel = { -readonly [K in keyof EnvironmentSpeechModel]: EnvironmentSpeechModel[K] };
 
-/** The `modelId` of a stubbed request body. */
 const requestedModelId = (body: string | undefined): string => {
   const parsed: unknown = JSON.parse(body ?? "{}");
   return typeof parsed === "object" && parsed !== null && "modelId" in parsed
@@ -35,7 +34,7 @@ test(
       supportsLanguageDetection: true,
       supportsTranslation: false,
     } as const;
-    // Sizes are the catalog's byte counts; the app's formatter shows them as 845 MB and 716 MB.
+    // Q6: sizes are the catalog's byte counts; the app's formatter shows 845 MB and 716 MB.
     const catalog: Array<StubModel> = [
       {
         ...base,
@@ -117,15 +116,19 @@ test(
 
     const trigger = () => screen.getByRole("combobox", "Transcribe with");
 
-    // State 1, AC6: nothing is preselected and nothing downloads on its own.
+    // AC6: nothing is preselected and nothing downloads on its own.
     await t3.open("/settings/voice");
+    // A locator wait, not a sleep. The app is still on its splash screen when the page opens,
+    // and the 15 s assertion timeout runs out before the settings page mounts. A busy host keeps the
+    // splash for over 60 s, so the wait is 120 s.
+    await trigger().waitFor({ timeout: 120_000 });
     await expect(trigger()).toHaveText("Not set");
     expect(whisper!.state).toBe("downloadable");
-    // Decision 1 (AC7): the Models row is shown with nothing chosen, and showing it changes nothing.
+    // Q1 (AC7): the Models row is shown with nothing chosen, and showing it changes nothing.
     await expect(screen.getByRole("region", "Transcription models")).toBeVisible();
     await expect(trigger()).toHaveText("Not set");
 
-    // State 2, AC1: both models are listed with their size and downloaded state.
+    // AC1: both models are listed with their size and downloaded state.
     await trigger().tap();
     await expect(screen.getByText("Local models", { exact: true })).toBeVisible();
     await expect(screen.getByText(WHISPER, { exact: true })).toBeVisible();
@@ -134,13 +137,13 @@ test(
     await expect(screen.getByText("716 MB · Downloaded", { exact: true })).toBeVisible();
     await app.screenshot("open-list");
 
-    // State 6, AC3: a model already on disk is the choice at once.
+    // AC3: a model already on disk is the choice at once.
     await screen.getByRole("option", NEMOTRON).tap();
     await expect(trigger()).toHaveText(NEMOTRON);
     await t3.open("/settings/voice");
     await expect(trigger()).toHaveText(NEMOTRON);
 
-    // State 4, AC2: a model not on disk downloads; the trigger keeps the previous choice.
+    // AC2: a model not on disk downloads; the trigger keeps the previous choice.
     await trigger().tap();
     await screen.getByRole("option", WHISPER).tap();
     await expect(
@@ -153,14 +156,14 @@ test(
     await expect(trigger()).toHaveText(NEMOTRON);
     await app.screenshot("downloading");
 
-    // State 7, AC4: cancelling keeps the previous choice and says so.
+    // AC4: cancelling keeps the previous choice and says so.
     await screen.getByRole("button", `Cancel ${WHISPER} download`).tap();
     await expect(
       screen.getByText(`Download cancelled. ${NEMOTRON} is still selected.`, { exact: true }),
     ).toBeVisible();
     await expect(trigger()).toHaveText(NEMOTRON);
 
-    // State 8, AC4: a failed download keeps the previous choice and offers Try again.
+    // AC4: a failed download keeps the previous choice and offers Try again.
     failNextDownload = true;
     await trigger().tap();
     await screen.getByRole("option", WHISPER).tap();
@@ -168,8 +171,7 @@ test(
     await expect(trigger()).toHaveText(NEMOTRON);
     await app.screenshot("failed");
 
-    // State 4 to 6, AC2: Try again downloads; on completion the model becomes the choice with no
-    // second action.
+    // AC2: Try again downloads; on completion the model becomes the choice with no second action.
     await screen.getByRole("button", "Try again").tap();
     await expect(screen.getByText(/^\d+% downloaded$/)).toBeVisible();
     whisper!.state = "installed";
@@ -180,11 +182,13 @@ test(
     await expect(trigger()).toHaveText(WHISPER);
     await app.screenshot("whisper-active");
 
-    // State 10, AC7: All models lands on the Models row.
+    // AC7: the All models button moves focus to the Models row (`scrollToSettingsTarget` focuses
+    // its target). The row is visible before the tap, so focus is what only the tap makes true.
     await screen.getByRole("button", "Browse all transcription models").tap();
-    await expect(screen.getByRole("region", "Transcription models")).toBeVisible();
+    await expect(browser.locator("#speech-models")).toBeFocused();
+    await expect(trigger()).toHaveText(WHISPER);
 
-    // State 9, AC5: a host that cannot run local models shows both items disabled with the reason.
+    // AC5: a host that cannot run local models shows both items disabled, and the reason in the helper.
     supported = false;
     await t3.open("/settings/voice");
     await trigger().tap();
@@ -194,5 +198,12 @@ test(
       screen.getByText("Not available on this environment", { exact: true }).first(),
     ).toBeVisible();
     await app.screenshot("unsupported");
+    await browser.keyboard.press("Escape");
+    await expect(
+      screen.getByText(
+        /transcribe audio locally: voice transcription is not available on linux-riscv64/,
+      ),
+    ).toBeVisible();
+    await app.screenshot("unsupported-closed");
   },
 );
