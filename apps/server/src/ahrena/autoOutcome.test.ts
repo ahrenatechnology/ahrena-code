@@ -312,6 +312,22 @@ describe("Auto answer turn guard, tool names", () => {
     },
   );
 
+  // A server word inside the tool name is still judged, and a write verb in any inflection counts.
+  it.each([
+    "mcp__notion_update__get_or_update_page",
+    "mcp__mail_send__get_and_send",
+    "mcp__Smart_Post__list_then_post",
+    "mcp__x__get_or_upsert_row",
+    "mcp__x__sends_message",
+    "mcp__x__get_and_updates",
+    "mcp__x__list_creating",
+    "mcp__x__find_upserted",
+    "mcp__x__get_submitted",
+    "mcp__x__list_setting",
+  ])("#232/AC-1 refuses %s", async (name) => {
+    expect(await makeAutoAnswerGuard(CWD, noChildren)(name, {})).toBe(AUTO_ANSWER_REFUSAL);
+  });
+
   it.each(["mcp__x__list_comments", "mcp__x__get_merge_request"])(
     "#232/AC-1 lets the read %s run",
     async (name) => {

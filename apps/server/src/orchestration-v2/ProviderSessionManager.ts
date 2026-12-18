@@ -573,17 +573,22 @@ export const layerWithOptions = (
       // Read per call: a task delegated earlier in the same turn is a child by then.
       const isChildTaskOf = (parentThreadId: ThreadId) => (threadId: string) =>
         runPromise(
-          projectionStore
-            .getThreadShell(ThreadId.make(threadId))
-            .pipe(
-              Effect.map(
-                (shell) =>
-                  shell !== null &&
-                  shell.deletedAt === null &&
-                  shell.lineage.parentThreadId === parentThreadId &&
-                  shell.lineage.relationshipToParent === "subagent",
-              ),
+          projectionStore.getThreadShell(ThreadId.make(threadId)).pipe(
+            Effect.map(
+              (shell) =>
+                shell !== null &&
+                shell.deletedAt === null &&
+                shell.lineage.parentThreadId === parentThreadId &&
+                shell.lineage.relationshipToParent === "subagent",
             ),
+            Effect.tapError(() =>
+              Effect.logWarning("orchestration-v2.child-task-check-failed", {
+                operation: "isChildTaskOf",
+                parentThreadId,
+                threadId,
+              }),
+            ),
+          ),
         );
       const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const agentScope = yield* AgentScope;

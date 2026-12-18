@@ -152,7 +152,8 @@ const READ_VERBS = new Set([
 ]);
 
 // A write verb anywhere after the first word makes the tool a write (`find_and_replace`,
-// `get_or_create_page`). Only the verb form counts: `list_comments` names a noun and still reads.
+// `get_or_create_page`), in any inflection (`sends`, `creating`, `submitted`). A trailing plural
+// noun such as `list_comments` still reads.
 const WRITE_VERBS = new Set([
   "send",
   "reply",
@@ -202,6 +203,42 @@ const WRITE_VERBS = new Set([
   "grant",
   "fetch",
   "query",
+  "upsert",
+]);
+
+const inflections = (verb: string): string[] => {
+  const last = verb.slice(-1);
+  const stem = verb.endsWith("e") || verb.endsWith("y") ? verb.slice(0, -1) : verb;
+  return [
+    verb,
+    `${verb}s`,
+    `${verb}es`,
+    `${verb}d`,
+    `${verb}ed`,
+    `${verb}ing`,
+    `${stem}ing`,
+    `${stem}ies`,
+    `${stem}ied`,
+    `${verb}${last}ed`,
+    `${verb}${last}ing`,
+  ];
+};
+
+const WRITE_FORMS = new Set([...WRITE_VERBS].flatMap(inflections));
+
+const PLURAL_NOUNS = new Set([
+  "comments",
+  "posts",
+  "commits",
+  "patches",
+  "merges",
+  "shares",
+  "marks",
+  "queries",
+  "sets",
+  "runs",
+  "replies",
+  "pushes",
 ]);
 
 const FILE_WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
@@ -232,12 +269,15 @@ const nameTokens = (name: string): string[] =>
 function hasWriteVerb(tokens: ReadonlyArray<string>): boolean {
   return tokens.some(
     (token, index) =>
-      WRITE_VERBS.has(token) && !(token === "merge" && tokens[index + 1]?.startsWith("request")),
+      WRITE_FORMS.has(token) &&
+      !(token === "merge" && tokens[index + 1]?.startsWith("request")) &&
+      !(index === tokens.length - 1 && PLURAL_NOUNS.has(token)),
   );
 }
 
 // A tool is refused unless its verb, the first word left once the server's own words
-// (`claude_ai_Slack` -> claude, ai, slack) are dropped, is a read and no later word is a write.
+// (`claude_ai_Slack` -> claude, ai, slack) are dropped from the front, is a read and no later
+// word is a write. A server word later in the name is judged like any other word.
 function isRefusedUnderAnswer(toolName: string): boolean {
   const ahrena = resolveAhrenaMcpToolName(toolName);
   if (ahrena !== null && ANSWER_ALLOWED_AHRENA_TOOLS.has(ahrena)) return false;
@@ -245,7 +285,9 @@ function isRefusedUnderAnswer(toolName: string): boolean {
     ? toolName.split("__")
     : ["", "", toolName];
   const serverTokens = new Set(nameTokens(server));
-  const [verb, ...rest] = nameTokens(tool.join("__")).filter((token) => !serverTokens.has(token));
+  const toolTokens = nameTokens(tool.join("__"));
+  const firstOwn = toolTokens.findIndex((token) => !serverTokens.has(token));
+  const [verb, ...rest] = firstOwn === -1 ? [] : toolTokens.slice(firstOwn);
   return verb === undefined || !READ_VERBS.has(verb) || hasWriteVerb(rest);
 }
 
