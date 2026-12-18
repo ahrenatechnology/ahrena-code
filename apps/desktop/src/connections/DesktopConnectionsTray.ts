@@ -44,7 +44,14 @@ const make = Effect.gen(function* () {
   const context = yield* Effect.context<never>();
   const navigate = (action: string) => () => {
     void Effect.runPromiseWith(context)(
-      window.dispatchMenuAction(action, { reveal: true }).pipe(Effect.ignore),
+      window.dispatchMenuAction(action, { reveal: true }).pipe(
+        Effect.catch(() =>
+          Effect.logWarning("Could not open a window from the connections tray.", {
+            operation: "tray-navigate",
+            action,
+          }),
+        ),
+      ),
     );
   };
   const act = (action: DesktopVpnAction) => () => {
