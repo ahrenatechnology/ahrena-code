@@ -93,4 +93,6 @@ pnpm auto-coordination --samples 3 --case answer-quick-question,delegate-investi
 pnpm auto-coordination --samples 1 --persona product --case tie-product-entry-themis --out runs/auto-tie
 ```
 
+The CLI runs from a temporary directory outside the repository, so the caller's branch and status do not reach the model.
+
 The CLI uses the selected account, with tools and session persistence disabled. It can consume that account's usage; `summary.json` reports the CLI's estimated cost. Start with one sample. The prompt and output schema are imported from production source. Model checks supplement the durable-command, Stop and replay tests; they do not validate all provider adapters. Compare saved results for the same model and cases when changing the prompt.
