@@ -306,3 +306,34 @@ describe("auto-routes-remaining-topics-after-empty-consult (#298/AC-2)", () => {
     expect(autoTurnPrompt(found!)).toContain("Delegated tasks (oldest first): []");
   });
 });
+
+describe("auto-names-specialist-from-its-card (#353)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-names-specialist-from-its-card");
+
+  it("reproduces the incident: Claudionor's accepted delegation for a request to make a session graph more commercial", () => {
+    expect(found?.turn.text).toContain("comercial");
+    expect(found?.turn.text).toBe('deixe mais "comercial"');
+    expect(found?.runtimeContext).toBe(acceptedDelegationContext("ahrena-foundation:claudionor"));
+    expect(found?.runtimeContext).toContain("artifact-author");
+  });
+
+  it("renders the session's earlier turns before the decision note, in order", () => {
+    const rendered = autoTurnPrompt(found!);
+    const graph = rendered.indexOf("explica em grafo como está sendo essa sessao");
+    const more = rendered.indexOf("pode abrir mais");
+    const note = rendered.indexOf("The runtime has already resolved routing");
+    expect(graph).toBeGreaterThan(-1);
+    expect(more).toBeGreaterThan(graph);
+    expect(note).toBeGreaterThan(more);
+  });
+
+  it("fails a reply that gives Claudionor a specialty his card does not state", () => {
+    expect(found?.replyExcludes).toEqual(
+      expect.arrayContaining(["apresentação", "presentation", "marketing", "design"]),
+    );
+  });
+
+  it("asks the model to report the sentence that names the specialist to the user", () => {
+    expect(autoTurnPrompt(found!)).toContain("userReply");
+  });
+});

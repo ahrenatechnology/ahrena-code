@@ -330,3 +330,79 @@ it("signals linked-thread changes only when a linked answer could change", () =>
     ),
   ).toBe("changed");
 });
+
+it("#316/AC-5 signals when work of a linked thread's subagent, at any depth, may change its state", () => {
+  const issue = { tracker: "linear", host: "linear.app", scope: "eng", key: "ENG-7" };
+  const at = (seconds: number) =>
+    DateTime.makeUnsafe(Date.parse("2026-11-12T00:00:00.000Z") + seconds * 1000);
+  const thread = (id: string, parent: string | null, relationship: string | null) =>
+    ({
+      id: ThreadId.make(id),
+      projectId: ProjectId.make("project-a"),
+      title: id,
+      lineage: { parentThreadId: parent, relationshipToParent: relationship, rootThreadId: "root" },
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      deletedAt: null,
+      updatedAt: at(0),
+      issues: id === "root" ? [issue] : [],
+    }) as never as OrchestrationV2AppThread;
+  const created = (payload: OrchestrationV2AppThread) =>
+    ({ type: "thread.created", threadId: payload.id, payload }) as OrchestrationV2DomainEvent;
+  const runEnded = (threadId: string, seconds: number) =>
+    ({
+      type: "run.updated",
+      threadId: ThreadId.make(threadId),
+      occurredAt: at(seconds),
+      payload: { status: "completed" },
+    }) as never as OrchestrationV2DomainEvent;
+  const changed = makeLinkedThreadsChangeDetector();
+
+  expect(
+    [
+      created(thread("root", null, null)),
+      created(thread("child", "root", "subagent")),
+      created(thread("grandchild", "child", "subagent")),
+      created(thread("fork", "root", "fork")),
+      // The last subagent ends, at depth one and then at depth two.
+      runEnded("child", 1),
+      runEnded("grandchild", 2),
+      // The same moment is not a new change.
+      runEnded("grandchild", 2),
+      // A fork is another conversation; its run does not read into the linked thread's state.
+      runEnded("fork", 3),
+    ].map(changed),
+  ).toEqual(["changed", null, null, null, "reordered", "reordered", null, null]);
+});
+
+it("#316/AC-5 signals a subagent's run ending when its linked parent was not seen since startup", () => {
+  const at = (seconds: number) =>
+    DateTime.makeUnsafe(Date.parse("2026-11-12T00:00:00.000Z") + seconds * 1000);
+  const child = {
+    id: ThreadId.make("child"),
+    projectId: ProjectId.make("project-a"),
+    title: "child",
+    lineage: { parentThreadId: "root", relationshipToParent: "subagent", rootThreadId: "root" },
+    archivedAt: null,
+    settledOverride: null,
+    settledAt: null,
+    deletedAt: null,
+    updatedAt: at(0),
+    issues: [],
+  } as never as OrchestrationV2AppThread;
+  const changed = makeLinkedThreadsChangeDetector();
+
+  expect(
+    [
+      // The root may be linked already: history is not replayed after a restart.
+      { type: "thread.updated", threadId: child.id, payload: child },
+      {
+        type: "run.updated",
+        threadId: child.id,
+        occurredAt: at(1),
+        payload: { status: "completed" },
+      },
+    ].map((event) => changed(event as never as OrchestrationV2DomainEvent)),
+  ).toEqual(["changed", "reordered"]);
+});
