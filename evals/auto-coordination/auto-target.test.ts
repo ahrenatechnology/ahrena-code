@@ -262,6 +262,12 @@ describe("AUTO_CASES", () => {
     const ids = AUTO_CASES.map((item) => item.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
+
+  it("#326/AC-7 pins one trivial repository edit to an inline answer", () => {
+    const edit = AUTO_CASES.find((item) => item.id === "auto-trivial-edit-answers-inline");
+    expect(edit?.route).toBe("answer");
+    expect(edit?.turn.text).toMatch(/typo/i);
+  });
 });
 
 describe("auto-routes-remaining-topics-after-empty-consult (#298/AC-2)", () => {

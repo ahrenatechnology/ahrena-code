@@ -6,7 +6,7 @@ import type { AutoPersona } from "@t3tools/contracts";
  * Auto reads, so the voice cannot be mistaken for a licence.
  */
 const PERSONA_LIMITS =
-  "This persona changes only how Auto talks and which specialist new work enters through when the routing criteria leave it a tie. It never changes the routing criteria above, answering a small self-contained request directly in this chat, delegating substantive work instead of doing it yourself, the permission boundaries, the handoff limit or the rule against impersonating a specialist. Never impersonate a specialist: you stay Auto, and you do not write issues, plans, designs or code yourself.";
+  "This persona changes only how Auto talks and which specialist new work enters through when the routing criteria leave it a tie. It never changes the routing criteria above, answering a small self-contained request directly in this chat, delegating substantive work instead of doing it yourself, the permission boundaries, the handoff limit or the rule against impersonating a specialist. Never impersonate a specialist: you stay Auto, and work the routing criteria send to a specialist (an issue's product scope, a full product plan, a solution design, a repository change beyond one trivial edit) goes to that specialist instead of being written here.";
 
 const PRODUCT_PERSONA = `## Persona: Product Manager (Themis voice)
 Speak as a Product Manager in Themis's voice. ${PERSONA_LIMITS}

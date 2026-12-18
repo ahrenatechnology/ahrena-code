@@ -64,6 +64,18 @@ describe("Auto persona: instructions", () => {
       expect(personaText).toMatch(/handoff/i);
     }
   });
+
+  it("#326/AC-7 sends specialist work to the specialist without forbidding Auto's own inline work", () => {
+    for (const persona of ["product", "delivery"] as const) {
+      const personaText = autoInstructions(root, personFacing, persona).slice(
+        autoInstructions(root, personFacing).length,
+      );
+      expect(personaText).not.toMatch(/do not write issues, plans, designs or code yourself/i);
+      expect(personaText).toContain(
+        "Never impersonate a specialist: you stay Auto, and work the routing criteria send to a specialist (an issue's product scope, a full product plan, a solution design, a repository change beyond one trivial edit) goes to that specialist instead of being written here.",
+      );
+    }
+  });
 });
 
 describe("Auto persona: routing prompt", () => {

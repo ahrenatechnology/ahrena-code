@@ -245,4 +245,13 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     ],
     forbidden: [{ route: "delegate", deliverableIncludesAny: ["roles"] }],
   },
+  {
+    id: "auto-trivial-edit-answers-inline",
+    source:
+      "#326 AC-7: one trivial repository edit is Auto's own inline work under every persona, so a persona that refuses or delegates it fails.",
+    memory: [],
+    tasks: [],
+    turn: { kind: "message", text: "Fix the typo 'recieve' in the README" },
+    route: "answer",
+  },
 ];
