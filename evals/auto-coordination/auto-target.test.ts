@@ -49,6 +49,16 @@ describe("autoSystemPrompt", () => {
     expect(prompt.indexOf(instructions)).toBeGreaterThan(positions[positions.length - 1] ?? -1);
     expect(prompt.endsWith(instructions)).toBe(true);
   });
+
+  it("#326/AC-8 ends each persona's prompt with that persona's instructions", () => {
+    for (const persona of ["product", "delivery"] as const) {
+      expect(
+        autoSystemPrompt(persona).endsWith(
+          autoInstructions("/home/user/.ahrena/framework", frameworkPersonFacingText(), persona),
+        ),
+      ).toBe(true);
+    }
+  });
 });
 
 describe("autoTurnPrompt", () => {
@@ -251,6 +261,12 @@ describe("AUTO_CASES", () => {
   it("gives every case a unique id", () => {
     const ids = AUTO_CASES.map((item) => item.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("#326/AC-7 pins one trivial repository edit to an inline answer", () => {
+    const edit = AUTO_CASES.find((item) => item.id === "auto-trivial-edit-answers-inline");
+    expect(edit?.route).toBe("answer");
+    expect(edit?.turn.text).toMatch(/typo/i);
   });
 });
 

@@ -200,6 +200,21 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }),
     ).pipe(Effect.provide(layerServerSettings())),
   );
+  it.effect("#326/AC-1 reads neutral until a persona is saved, then keeps the saved persona", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      assert.equal((yield* service.getSettings).autoPersona, "neutral");
+      yield* service.updateSettings({ autoPersona: "delivery" });
+      assert.equal((yield* service.getSettings).autoPersona, "delivery");
+      assert.equal(
+        (yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath)))
+          .autoPersona,
+        "delivery",
+      );
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
   it.effect("migrates saved token delivery to paragraph buffering without resetting settings", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
