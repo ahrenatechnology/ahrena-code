@@ -1,7 +1,7 @@
 # Wireframe: local models in the dictation selector (Settings > Voice > Transcription)
 
 Issue: #399 (layer: wireframe), sub-issue of #395. Story criteria served: AC1-AC7 of #395.
-Status: **awaiting approval** by the design owner. Nothing in this file is an approval; see [Approval](#approval).
+Status: **approved** by the design owner (Fernando) on 2026-12-18, as drawn at 32b2998a, with the decisions in [Approval](#approval). The end-to-end skeleton is written red against it.
 
 This wireframe fixes structure, states and flow. Colour, type and motion stay the app's own: the review images were rendered from the real `SettingsSection`, `SettingsRow`, `Select` (`SelectGroup`, `SelectGroupLabel`, `SelectItem`), `Button` and `Skeleton` components and `index.css` tokens, not drawn by hand. The progress bar is the `ModelCard` markup (`role="progressbar"`, `bg-muted` track, `bg-primary` fill). On-screen copy is English, like the rest of the panel (`gt`/`T`); it goes through the i18n flow in [14_i18n.md](../internals/14_i18n.md) when the components layer lands. Identifiers and this prose are English.
 
@@ -73,7 +73,7 @@ Review images are named in brackets; they are rendered from the real components 
 7. **Cancelled** [`07-cancelled`]. The download stops, the previous choice stays, and a quiet message says so (AC4).
 8. **Failed** [`08-failed`]. The previous choice stays, the message area shows the error in `text-destructive` with a `Try again` button (AC4). The existing error toast fires too, as the Models list does today.
 9. **Host cannot run local models** [`09-unsupported-popup`, `09b-unsupported-closed`]. Both models are shown disabled with the reason; Apple Speech and the cloud providers stay selectable (AC5). The reason is the server's `SpeechUnsupportedPlatformError` text (`voice transcription is not available on <platform>-<arch>`), shown in the helper for the chosen environment.
-10. **Models list** (AC7). The `Models` row below is unchanged and still lists every catalog model. The `All models` link under the helper scrolls to it with `scrollToSettingsTarget("speech-models")`, the mechanism settings search already uses. See design question 1.
+10. **Models list** (AC7, decided in question 1). The `Models` row still lists every catalog model. It is shown whenever any connected environment can run a local model, including when Apple Speech, Off or Not set is chosen; it is bound to the chosen environment or, when none is chosen, to the first supported one. Showing it never changes the transcription destination. The `All models` link under the helper scrolls to it with `scrollToSettingsTarget("speech-models")`, the mechanism settings search already uses, so the link always has a destination. When no connected environment can run a local model, the link is not shown.
 
 Inherited from `SettingsRow` and not redrawn: inert with a tooltip when the connection lacks write permission; the `Manage key` icon button beside the trigger for cloud choices.
 
@@ -92,7 +92,9 @@ Settings > Voice > Transcription > Transcribe with
            cancel    -> previous choice kept; quiet message                      (state 7)
            fail      -> previous choice kept; error + Try again (+ toast)        (state 8)
     -> pick a disabled item: nothing happens (items are inert)                   (states 5, 9)
-    -> All models: scroll to the Models row                                      (state 10)
+    -> All models: scroll to the Models row, shown whenever an environment can
+       run local models, whatever destination is chosen; the destination is
+       never switched by this link                                               (state 10)
   restart: the same choice is shown; never changed still reads Not set           (AC6)
 ```
 
@@ -102,10 +104,10 @@ Settings > Voice > Transcription > Transcribe with
 - **Desktop**: wraps the web panel, so it follows. `apps/desktop/src/speech/AppleSpeech.ts` (IPC) supplies Apple Speech and the `On this Mac` group; no separate selector.
 - **`apps/mobile-nitro`**: `VoiceScreens.tsx`, `Transcribe on` (`GroupedSection`: `This device` and one row per environment), then `EnvironmentMethodSection` with `LocalModelMethodRow` (one `Local model` row that opens the `VoiceModels` screen) and the cloud row.
 - **`apps/mobile`**: `SettingsVoiceRouteScreen.tsx`, `Transcribe on` (`This device` and `EnvironmentChoice`), then `EnvironmentMethodSection` with `LocalModelChoice` in `VoiceModelSection.tsx` (opens `SettingsVoiceModels`).
-- Both mobile clients choose a destination first and a method second, with one generic `Local model` row, so Whisper and Nemotron are not named options there either. They need their own wireframe and plan; they are not drawn here.
-- **Settings search** (`apps/web/src/components/settings/settingsSearch.ts`): add `whisper nemotron local model download` to the search terms of `voice-transcription-destination`.
+- Both mobile clients choose a destination first and a method second, with one generic `Local model` row, so Whisper and Nemotron are not named options there either. **Out of scope for #395**: the owner will open a separate issue, with its own wireframe and plan. They are not drawn here and no layer of #395 touches `apps/mobile` or `apps/mobile-nitro`.
+- **Settings search** (`apps/web/src/components/settings/settingsSearch.ts`): in scope, for the components or state layer: add `whisper nemotron local model download` to the search terms of `voice-transcription-destination`.
 - **First-run setup** (`apps/web/src/components/chat/VoiceInputSetup.tsx`) downloads a recommended model from the composer: a separate flow, unchanged.
-- **Docs**: `docs/user/voice-input.md` mentions `Transcribe with`; check it when the components layer lands.
+- **Docs**: in scope, for a later layer: update `docs/user/voice-input.md`, which mentions `Transcribe with`, to say that Whisper Large v3 Turbo and Nemotron Streaming 3.5 are picked there and download on first pick.
 - **Providers**: not applicable (speech models, not chat providers).
 
 ## Design questions for the owner
@@ -119,6 +121,27 @@ Settings > Voice > Transcription > Transcribe with
 
 ## Approval
 
-Not approved yet. To be filled by the layer on the design owner's answer: who approved, when, as drawn or with which changes, and the choices made on the questions above.
+Approved by the design owner (Fernando) on 2026-12-18, as drawn at commit `32b2998a`, without changes to the drawing. Decisions on the questions above:
 
-End-to-end skeleton: not written yet; it is written red against the approved wireframe in `scripts/scenarios/` after the approval.
+1. **Models list reach (blocking)**: adopt the recommendation. The full `Models` list is shown whenever any connected environment can run a local model, so `All models` always has a destination. The transcription destination is never switched without the Builder choosing it. Folded into state 10 and the flow.
+2. **`On an environment` group**: keep it.
+3. **Environment in the trigger**: the trigger shows the model name only; the environment is named in the helper.
+4. **Failure and cancel messages**: client-only, not persisted; no contract change.
+5. **Catalogs of other environments**: the per-environment downloaded-state cost lives in the state layer.
+6. **Sizes**: keep the app's `formatSize` (`845 MB`, `716 MB`).
+
+Also in scope for later layers: the settings search terms in `settingsSearch.ts` and `docs/user/voice-input.md` (see Other clients). `apps/mobile` and `apps/mobile-nitro` are out of scope for #395.
+
+## End-to-end skeleton
+
+`scripts/scenarios/dictation-selector-lists-local-models.e2e.ts`, written red against this wireframe. It stubs the `/api/voice/*` routes with a stateful catalog (Whisper not downloaded, Nemotron downloaded) so no real model is fetched, and walks states 1, 2, 6, 4, 7, 8, 10 and 9. It covers:
+
+| Criterion | Covered by the scenario                                                                                                    | Not covered                                                                                                                           |
+| --------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| AC1       | both models listed with size and downloaded state, in a `Local models` group                                               | "right after Apple Speech": Apple Speech is a desktop IPC feature, absent in a browser; the component layer's stories cover the order |
+| AC2       | download starts, progress shows, trigger keeps the previous choice, completion switches the trigger with no second action  | the real file transfer (stubbed: the scenario flips the stub to installed)                                                            |
+| AC3       | pick a downloaded model, trigger shows it at once                                                                          | none                                                                                                                                  |
+| AC4       | cancel and failure keep the previous choice, message shown, Try again on failure                                           | none                                                                                                                                  |
+| AC5       | both items disabled with the reason                                                                                        | "Apple Speech and cloud stay selectable": no Apple Speech in a browser; the component layer covers it                                 |
+| AC6       | choice shown after a reload; `Not set` for a Builder who never changed it                                                  | persistence across a process restart (a reload reads the same stored choice)                                                          |
+| AC7       | the `Models` row is shown with nothing chosen and the trigger still reads `Not set` (decision 1); `All models` lands on it | none                                                                                                                                  |
