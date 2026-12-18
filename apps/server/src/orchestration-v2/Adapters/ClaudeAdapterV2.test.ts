@@ -82,6 +82,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
 import * as PortScanner from "../../preview/PortScanner.ts";
+import { AUTO_ANSWER_REFUSAL, makeAutoAnswerGuard } from "../../ahrena/autoOutcome.ts";
 import { attachmentRelativePath } from "../../attachmentStore.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ServerConfig from "../../config.ts";
@@ -866,6 +867,60 @@ describe("ClaudeAdapterV2 cd-before-git guard", () => {
     assert.deepEqual(await preToolUse("Bash", { command: "cd /work/repo && ls" }), [{}]);
     assert.deepEqual(await preToolUse("Bash", {}), [{}]);
     assert.deepEqual(await preToolUse("Read", { command: "cd /a && git status" }), []);
+  });
+});
+
+describe("ClaudeAdapterV2 Auto answer turn guard", () => {
+  // The hook runs in every permission mode, so it is where a send is refused.
+  const preToolUse = (toolName: string, toolInput: unknown, guarded: boolean) => {
+    const opened = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-opus-5-5",
+      },
+      nativeThreadId: "native-thread-answer-guard",
+      resume: false,
+      cwd: "/workspace",
+      agentFeedback: "off",
+      environment: {},
+      permissionMode: "bypassPermissions",
+      ...(guarded ? { autoAnswerGuard: makeAutoAnswerGuard() } : {}),
+    });
+    return Promise.all(
+      (opened.hooks?.PreToolUse ?? [])
+        .filter((matcher) => matcher.matcher === undefined)
+        .flatMap((matcher) =>
+          matcher.hooks.map((hook) =>
+            hook(
+              {
+                hook_event_name: "PreToolUse",
+                tool_name: toolName,
+                tool_input: toolInput,
+                tool_use_id: "toolu-1",
+                session_id: "native-thread-answer-guard",
+                transcript_path: "/transcript.jsonl",
+                cwd: "/workspace",
+              },
+              "toolu-1",
+              { signal: new AbortController().signal },
+            ),
+          ),
+        ),
+    );
+  };
+
+  it("#232/AC-2 denies a connector send before it runs, pointing at delegate_task, and leaves reads alone", async () => {
+    const [denied] = await preToolUse("mcp__claude_ai_Slack__slack_send_message", {}, true);
+    assert.deepEqual(denied, {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: AUTO_ANSWER_REFUSAL,
+      },
+    });
+    assert.include(AUTO_ANSWER_REFUSAL, "delegate_task");
+    assert.deepEqual(await preToolUse("mcp__claude_ai_Gmail__get_thread", {}, true), [{}]);
+    assert.deepEqual(await preToolUse("mcp__claude_ai_Slack__slack_send_message", {}, false), []);
   });
 });
 

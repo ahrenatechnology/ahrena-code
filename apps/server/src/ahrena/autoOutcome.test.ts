@@ -12,7 +12,10 @@ import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 
 import {
+  AUTO_ANSWER_REFUSAL,
+  autoAnswerGuardFor,
   isAutoSpecialistAction,
+  makeAutoAnswerGuard,
   autoInteractionAllowsCompletion,
   autoInteractionPermitsCoordinatorWork,
 } from "./autoOutcome.ts";
@@ -185,3 +188,68 @@ it.each(["answer", "consult", "continue", "delegate", "blocked"] as const)(
     expect(autoInteractionPermitsCoordinatorWork(interaction, "another-request")).toBe(false);
   },
 );
+
+describe("Auto answer turn guard", () => {
+  // A lookup under `answer` must not become a send, reply or write.
+  it.each([
+    "mcp__claude_ai_Slack__slack_send_message",
+    "mcp__claude_ai_Gmail__create_draft",
+    "mcp__claude_ai_Gmail__reply_to_thread",
+    "mcp__github__create_issue",
+    "mcp__github__add_issue_comment",
+    "mcp__github__updateIssue",
+    "mcp__claude_ai_Notion__notion-update-page",
+    "mcp__claude_ai_Google_Drive__delete_file",
+    "mcp__claude_ai_Slack__slack_post_message",
+  ])("#232/AC-1 refuses the connector write %s and points at delegate_task", (name) => {
+    const reason = makeAutoAnswerGuard()(name, {});
+    expect(reason).toBe(AUTO_ANSWER_REFUSAL);
+    expect(reason).toContain("delegate_task");
+  });
+
+  it.each([
+    "mcp__claude_ai_Slack__slack_search_public",
+    "mcp__claude_ai_Gmail__get_thread",
+    "mcp__claude_ai_Gmail__list_drafts",
+    "mcp__github__list_issues",
+    "mcp__claude_ai_Notion__notion-fetch",
+    "mcp__ahrena-code__delegate_task",
+    "mcp__ahrena-code__ahrena_thread_send",
+    "mcp__ahrena-code__tool_call",
+    "ToolSearch",
+    "Bash",
+    "Read",
+  ])("allows %s", (name) => {
+    expect(makeAutoAnswerGuard()(name, { command: "ls" })).toBeNull();
+  });
+
+  it("#232/AC-1 allows the first single-file write and refuses a second distinct file", () => {
+    const guard = makeAutoAnswerGuard();
+    expect(guard("Write", { file_path: "/w/a.md" })).toBeNull();
+    expect(guard("Edit", { file_path: "/w/a.md" })).toBeNull();
+    expect(guard("Write", { file_path: "/w/b.md" })).toBe(AUTO_ANSWER_REFUSAL);
+    expect(guard("NotebookEdit", { notebook_path: "/w/n.ipynb" })).toBe(AUTO_ANSWER_REFUSAL);
+    // A new turn gets a new guard, so its first write is allowed again.
+    expect(makeAutoAnswerGuard()("Write", { file_path: "/w/b.md" })).toBeNull();
+  });
+});
+
+describe("Auto answer turn guard selection", () => {
+  const interaction = (action: "answer" | "delegate" | "continue" | "consult" | "blocked") => ({
+    taskId: NodeId.make("task"),
+    kind: "result" as const,
+    runtimeDecision: {
+      requestId: MessageId.make("message-1"),
+      action,
+      context: "Runtime decision.",
+    },
+  });
+
+  it("guards only the turn whose own request the runtime recorded as an answer", () => {
+    expect(autoAnswerGuardFor(interaction("answer"), "message-1")).toBeTypeOf("function");
+    expect(autoAnswerGuardFor(interaction("answer"), "message-2")).toBeUndefined();
+    expect(autoAnswerGuardFor(undefined, "message-1")).toBeUndefined();
+    for (const action of ["delegate", "continue", "consult", "blocked"] as const)
+      expect(autoAnswerGuardFor(interaction(action), "message-1"), action).toBeUndefined();
+  });
+});

@@ -2782,6 +2782,28 @@ const denyCdBeforeGit: HookCallback = (hookInput) => {
   );
 };
 
+// Tool calls of a turn the runtime recorded as an Auto `answer`, refused before they run. The
+// session's query outlives turns, so the guard is read per call (see `#232`).
+const denyToolCallUnderAnswer =
+  (guard: (toolName: string, toolInput: unknown) => string | null): HookCallback =>
+  (hookInput) => {
+    const reason =
+      hookInput.hook_event_name === "PreToolUse"
+        ? guard(hookInput.tool_name, hookInput.tool_input)
+        : null;
+    return Promise.resolve(
+      reason === null
+        ? {}
+        : {
+            hookSpecificOutput: {
+              hookEventName: "PreToolUse" as const,
+              permissionDecision: "deny" as const,
+              permissionDecisionReason: reason,
+            },
+          },
+    );
+  };
+
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
@@ -2812,6 +2834,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onUserDialog?: ClaudeQueryOptions["onUserDialog"];
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
+  readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => string | null;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -2981,7 +3004,12 @@ export function makeClaudeQueryOptions(input: {
       ].join("\n\n"),
     },
     hooks: {
-      PreToolUse: [{ matcher: "Bash", hooks: [denyCdBeforeGit] }],
+      PreToolUse: [
+        { matcher: "Bash", hooks: [denyCdBeforeGit] },
+        ...(input.autoAnswerGuard === undefined
+          ? []
+          : [{ hooks: [denyToolCallUnderAnswer(input.autoAnswerGuard)] }]),
+      ],
       ...(deviceInstructions ? { SubagentStart: [{ hooks: [subagentDeviceInstructions] }] } : {}),
       ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
     },
@@ -6943,6 +6971,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const interruptedTurns = yield* Ref.make(new Set<OrchestrationV2ProviderTurn["id"]>());
         const steeredTurns = yield* Ref.make(new Set<OrchestrationV2ProviderTurn["id"]>());
         const queryContext = yield* Ref.make<ClaudeLiveQueryContext | null>(null);
+        // The current turn's refusal guard; a turn the runtime did not record as `answer` has none.
+        let autoAnswerGuard: ProviderAdapter.ProviderAdapterV2TurnInput["autoAnswerGuard"];
         // Wake buffers replay result frames, so ledger growth is measured once on arrival.
         const resultLedgerUsage = new WeakMap<SDKMessage, ClaudeLedgerUsage>();
         const resultsReportingNewContextWindow = new WeakSet<SDKMessage>();
@@ -15323,6 +15353,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             onUserDialog,
             onElicitation,
             onStop,
+            // Hooks cost a round trip per tool call, so only Auto sessions carry this one.
+            ...(turnInput.appThread.agentSelection?.id === AHRENA_AUTO_ID
+              ? {
+                  autoAnswerGuard: (toolName: string, toolInput: unknown) =>
+                    autoAnswerGuard?.(toolName, toolInput) ?? null,
+                }
+              : {}),
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
@@ -15624,6 +15661,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 reason: "previous_turn_active",
               });
             }
+            autoAnswerGuard = turnInput.autoAnswerGuard;
             yield* Ref.update(lastTurnRouteByNativeThread, (current) => {
               const updated = new Map(current);
               updated.set(nativeThreadId, {

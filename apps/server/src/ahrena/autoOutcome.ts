@@ -90,3 +90,63 @@ export const AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION =
 
 export const AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT =
   "The runtime recorded administrative coordination for the topic on the block's first line. There is no selected specialist task and no specialist work was accepted. Answer that topic here as an administrative request only; ask for clarification only if that topic itself needs substantive work. For that topic, you must not run commands, change files, or send messages or comments yourself. This limit does not apply to the remaining topics: route each of them as the block says.";
+
+export const AUTO_ANSWER_REFUSAL =
+  "The runtime recorded a direct answer for this request, and under it sends, replies and writes through connectors, and writing more than one file, are refused. If the user asked for this action, hand it to a specialist with delegate_task instead of doing it here.";
+
+// Verbs of a connector tool name that send, reply or change something outside this thread.
+const CONNECTOR_WRITE_VERBS = new Set([
+  "send",
+  "reply",
+  "post",
+  "create",
+  "update",
+  "write",
+  "delete",
+  "remove",
+  "edit",
+  "comment",
+  "forward",
+  "merge",
+  "publish",
+  "upload",
+  "push",
+  "schedule",
+]);
+
+const FILE_WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+
+function isConnectorWrite(toolName: string): boolean {
+  if (!toolName.startsWith("mcp__") || resolveAhrenaMcpToolName(toolName) !== null) return false;
+  const tool = toolName.split("__").slice(2).join("__");
+  return tool
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .some((token) => CONNECTOR_WRITE_VERBS.has(token));
+}
+
+// One guard per turn recorded as `answer`: a lookup may write one file, never send or write more.
+export function makeAutoAnswerGuard(): (toolName: string, toolInput: unknown) => string | null {
+  const writtenFiles = new Set<string>();
+  return (toolName, toolInput) => {
+    if (isConnectorWrite(toolName)) return AUTO_ANSWER_REFUSAL;
+    if (!FILE_WRITE_TOOLS.has(toolName)) return null;
+    const fields = (typeof toolInput === "object" && toolInput !== null ? toolInput : {}) as Record<
+      string,
+      unknown
+    >;
+    writtenFiles.add(String(fields.file_path ?? fields.notebook_path ?? ""));
+    return writtenFiles.size > 1 ? AUTO_ANSWER_REFUSAL : null;
+  };
+}
+
+export function autoAnswerGuardFor(
+  interaction: OrchestrationV2Run["autoSpecialistInteraction"],
+  requestId: string,
+): ReturnType<typeof makeAutoAnswerGuard> | undefined {
+  const decision = interaction?.runtimeDecision;
+  return decision?.requestId === requestId && decision.action === "answer"
+    ? makeAutoAnswerGuard()
+    : undefined;
+}

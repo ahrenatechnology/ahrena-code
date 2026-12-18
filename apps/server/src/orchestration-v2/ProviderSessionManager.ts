@@ -1,4 +1,5 @@
 import {
+  autoAnswerGuardFor,
   autoInteractionAllowsCompletion,
   autoInteractionPermitsCoordinatorWork,
   AUTO_COORDINATION_ACTION_TYPES,
@@ -3188,6 +3189,7 @@ export const layerWithOptions = (
                         }),
                     });
                     let decisionNote: string | undefined;
+                    let autoAnswerGuard: ProviderAdapter.ProviderAdapterV2TurnInput["autoAnswerGuard"];
                     if (selection?.id === AHRENA_AUTO_ID) {
                       const coordinated = yield* projectionStore
                         .getRun(input.threadId, input.runId)
@@ -3207,6 +3209,10 @@ export const layerWithOptions = (
                       const decision = coordinated?.autoSpecialistInteraction?.runtimeDecision;
                       if (decision?.requestId === input.message.messageId) {
                         decisionNote = autoDecisionNote(decision.context);
+                        autoAnswerGuard = autoAnswerGuardFor(
+                          coordinated?.autoSpecialistInteraction,
+                          input.message.messageId,
+                        );
                         if (runtime.driver !== PER_PROCESS_INSTRUCTION_DRIVER)
                           instructions = `${instructions ?? ""}\n${decisionNote}`;
                       }
@@ -3246,6 +3252,7 @@ export const layerWithOptions = (
                       .startTurn({
                         ...input,
                         agentFeedback,
+                        ...(autoAnswerGuard === undefined ? {} : { autoAnswerGuard }),
                         ...(instructions === undefined
                           ? {}
                           : { frameworkInstructions: instructions }),
