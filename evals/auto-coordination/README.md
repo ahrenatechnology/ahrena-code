@@ -14,7 +14,7 @@ Router coverage:
 
 A case states the expected `action` and may also pin `agentType`, `agentName`, `taskId`, the number of `topics`, or what `topics[0]` includes or excludes (a specialist receives that entry and never the router's handoff, so a case that pins it fails when the router returns no topics). A delegation never counts as passing when it picks an executor the router must not see. The runtime must still validate every proposal; this eval does not grant execution authority.
 
-Observed on `related-work` (Haiku, router target): it failed 0/5 at #229, before the routing criteria had a row for a request that is the go-ahead a task's result waits for. At a1863b8a, after #311 added that row, it passed 17/18: `--samples 6` gave 5/6 (the failing sample delegated to Apollo instead of continuing `task-api`) and `--samples 12` gave 12/12, all `continue` on `task-api`, at 0.0323 USD in all. The expectation stays `continue`: the request asks for the change that the diagnosis result is waiting for approval to make (#233).
+Observed on `related-work`: it passed 0/5 at #229 (model and target not recorded in #233), before the routing criteria had a row for a request that is the go-ahead a task's result waits for. At a1863b8a, after #311 added that row, it passed 17/18 on Haiku with the router target: `--samples 6` gave 5/6 (the failing sample delegated to Apollo instead of continuing `task-api`) and `--samples 12` gave 12/12, all `continue` on `task-api`, at 0.0323 USD in all. The expectation stays `continue`: the request asks for the change that the diagnosis result is waiting for approval to make (#233).
 
 ## Auto target
 
