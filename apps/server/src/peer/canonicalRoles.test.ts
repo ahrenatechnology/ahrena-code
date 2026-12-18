@@ -50,15 +50,13 @@ describe("requireCanonicalRoles", () => {
   );
 
   it.effect("accepts an environment that advertises this framework revision", () =>
-    Effect.gen(function* () {
-      yield* requireCanonicalRoles(
-        {
-          ...baseFeatures,
-          canonicalRoleRevisions: ["older-framework-revision", FRAMEWORK_REVISION],
-        },
-        "workstation",
-      );
-    }),
+    requireCanonicalRoles(
+      {
+        ...baseFeatures,
+        canonicalRoleRevisions: ["older-framework-revision", FRAMEWORK_REVISION],
+      },
+      "workstation",
+    ),
   );
 });
 
