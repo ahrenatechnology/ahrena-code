@@ -1944,7 +1944,7 @@ export const make = Effect.gen(function* () {
       return { gatewayUrl, signedInAs: identity.name, tokenSource: token.source };
     },
     Effect.catchTags({
-      ServerSettingsError: () =>
+      ServerSettingsFailure: () =>
         Effect.fail(new DeviceSimlockIdentityError({ reason: "Could not read the saved token." })),
       SettingsSecretUnresolvedError: (error) =>
         Effect.fail(new DeviceSimlockIdentityError({ reason: error.message })),

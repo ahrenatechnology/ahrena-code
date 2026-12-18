@@ -14,7 +14,7 @@ import {
   SettingsSecretValue,
   isSecretReference,
   type SecretReference,
-  type ServerSettingsError,
+  type ServerSettingsFailure,
   type CloudSpeechKeys,
   type CloudSpeechProvider,
   EnvironmentSpeechTranscriptionResult,
@@ -168,13 +168,13 @@ type SynthesisBackend = {
   catalog: Omit<SpeechSynthesisCatalog, "models" | "error">;
   models: Effect.Effect<
     { models: SpeechSynthesisCatalog["models"] },
-    SpeechSynthesisError | ServerSettingsError
+    SpeechSynthesisError | ServerSettingsFailure
   >;
   request: (
     input: SpeechSynthesisRequest,
   ) => Effect.Effect<
     HttpClientRequest.HttpClientRequest,
-    SpeechSynthesisError | ServerSettingsError
+    SpeechSynthesisError | ServerSettingsFailure
   >;
   /** Raw PCM responses are encoded to MP3 here; MP3 responses stream through unchanged. */
   pcmFormat?: (
@@ -300,25 +300,25 @@ export class CloudSpeech extends Context.Service<
   {
     readonly synthesisModels: (
       provider: CloudSpeechSynthesisProvider,
-    ) => Effect.Effect<SpeechSynthesisCatalog, SpeechSynthesisError | ServerSettingsError>;
+    ) => Effect.Effect<SpeechSynthesisCatalog, SpeechSynthesisError | ServerSettingsFailure>;
     /** MP3 that streams through as the provider produces it, with word timings where it has them. */
     readonly stream: (
       provider: CloudSpeechSynthesisProvider,
       request: SpeechSynthesisRequest,
-    ) => Stream.Stream<SpeechSynthesisPart, SpeechSynthesisError | ServerSettingsError>;
-    readonly configured: Effect.Effect<CloudSpeechKeys, ServerSettingsError>;
+    ) => Stream.Stream<SpeechSynthesisPart, SpeechSynthesisError | ServerSettingsFailure>;
+    readonly configured: Effect.Effect<CloudSpeechKeys, ServerSettingsFailure>;
     /** OpenRouter's public transcription catalog, cached briefly on this server. */
     readonly models: Effect.Effect<ReadonlyArray<CloudSpeechModel>, CloudSpeechError>;
     readonly setKey: (
       provider: CloudSpeechProvider,
       key: Redacted.Redacted<string> | SecretReference | null,
-    ) => Effect.Effect<void, ServerSettingsError>;
+    ) => Effect.Effect<void, ServerSettingsFailure>;
     readonly transcribe: (
       provider: CloudSpeechProvider,
       pcm: Uint8Array,
       options: SpeechTranscriptionOptions,
       model?: string | undefined,
-    ) => Effect.Effect<string, CloudSpeechError | SpeechInvalidAudioError | ServerSettingsError>;
+    ) => Effect.Effect<string, CloudSpeechError | SpeechInvalidAudioError | ServerSettingsFailure>;
   }
 >()("ahrena-code/speech/CloudSpeech") {}
 
