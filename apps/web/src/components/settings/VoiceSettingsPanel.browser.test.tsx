@@ -87,7 +87,10 @@ vi.mock("../../connection/runtime", async () => {
 });
 
 /** The Models search field was already on the page before the selector, and fails the target-size rule. */
-const MODEL_SEARCH_TARGET_SIZE = { rule: "target-size", selector: '[role="searchbox"]' };
+const MODEL_SEARCH_TARGET_SIZE = {
+  rule: "target-size",
+  selector: '[role="searchbox"][aria-label="Search transcription models"]',
+};
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -526,52 +529,102 @@ it.each([{ tier: "cpu", legacy: false }] as const)(
   },
 );
 
-it("names the environment and a closed reason when its model catalog fails, never the response", async () => {
-  const target = new PrimaryConnectionTarget({
-    environmentId: EnvironmentId.make("voice-studio"),
-    label: "Studio Mac",
-    httpBaseUrl: window.location.origin,
-    wsBaseUrl: "ws://localhost",
-  });
-  const prepared: PreparedConnection = {
-    ...target,
-    target,
-    socketUrl: target.wsBaseUrl,
-    httpAuthorization: null,
-  };
-  const detail = "internal path /srv/models/secret.gguf";
-  const fetch = globalThis.fetch;
-  using _network = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-    const url = new URL(input instanceof Request ? input.url : input, window.location.href);
-    if (url.pathname.startsWith("/api/voice/"))
-      return Promise.resolve(Response.json({ message: detail }, { status: 500 }));
-    return fetch(input, init);
-  });
-  using notify = vi.spyOn(toastManager, "add").mockReturnValue("test");
-  using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  using _destination = vi.mocked(useVoiceTranscriptionDestination).mockImplementation(() => ({
-    environmentId: target.environmentId,
-    label: target.label,
-    grantId: "test",
-    prepared,
-  }));
-  await using _screen = await render(
-    <SettingsScopeProvider search={{}} onChange={() => {}}>
-      <VoiceSettingsPanel />
-    </SettingsScopeProvider>,
-  );
-  await vi.waitFor(() =>
-    expect(notify).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Could not load transcription models on Studio Mac" }),
-    ),
-  );
-  expect(JSON.stringify(notify.mock.calls)).not.toContain(detail);
-  expect(warn).toHaveBeenCalledWith(
-    "Failed to read speech models.",
-    expect.objectContaining({ operation: "read-speech-models", environmentId: "voice-studio" }),
-  );
-  expect(JSON.stringify(warn.mock.calls)).not.toContain(detail);
-});
+it.each([
+  {
+    failure: "catalog",
+    title: "Could not load transcription models on Studio Mac",
+    warning: "Failed to read speech models.",
+    operation: "read-speech-models",
+  },
+  {
+    failure: "download",
+    title: "Could not download the model",
+    warning: "Speech model action failed.",
+    operation: "download-speech-model",
+  },
+] as const)(
+  "names the environment and a closed reason when $operation fails, never the response",
+  async ({ failure, title, warning, operation }) => {
+    const target = new PrimaryConnectionTarget({
+      environmentId: EnvironmentId.make("voice-studio"),
+      label: "Studio Mac",
+      httpBaseUrl: window.location.origin,
+      wsBaseUrl: "ws://localhost",
+    });
+    const prepared: PreparedConnection = {
+      ...target,
+      target,
+      socketUrl: target.wsBaseUrl,
+      httpAuthorization: null,
+    };
+    const detail = "internal path /srv/models/secret.gguf";
+    const model = {
+      id: "studio-model",
+      name: "Studio model",
+      description: "",
+      size: 100,
+      languages: ["en"],
+      accuracy: 1,
+      speed: 1,
+      recommended: false,
+      supportsStreaming: false,
+      supportsTranslation: false,
+      supportsLanguageDetection: false,
+      active: false,
+      state: "downloadable",
+    } satisfies EnvironmentSpeechModel;
+    const status = {
+      supported: true,
+      state: "missing-model",
+      modelId: model.id,
+      model: model.name,
+      size: model.size,
+      supportsStreaming: false,
+      supportsTranslation: false,
+      acceleration: "cpu",
+      benchmarkTier: "cpu",
+      modelUnloadTimeout: "never",
+      gpuDevices: [],
+    } satisfies EnvironmentSpeechStatus;
+    const fetch = globalThis.fetch;
+    using _network = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input, window.location.href);
+      if (!url.pathname.startsWith("/api/voice/")) return fetch(input, init);
+      const failing = failure === "catalog" || url.pathname === "/api/voice/models/download";
+      if (failing) return Promise.resolve(Response.json({ message: detail }, { status: 500 }));
+      return Promise.resolve(
+        Response.json(url.pathname === "/api/voice/status" ? status : { models: [model] }),
+      );
+    });
+    using notify = vi.spyOn(toastManager, "add").mockReturnValue("test");
+    using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    using _scope = vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    using _destination = vi.mocked(useVoiceTranscriptionDestination).mockImplementation(() => ({
+      environmentId: target.environmentId,
+      label: target.label,
+      grantId: "test",
+      prepared,
+    }));
+    await using screen = await render(
+      <SettingsScopeProvider search={{}} onChange={() => {}}>
+        <VoiceSettingsPanel />
+      </SettingsScopeProvider>,
+    );
+    if (failure === "download")
+      await userEvent.click(screen.getByRole("button", { name: "Download" }).first());
+    await vi.waitFor(() =>
+      expect(notify).toHaveBeenCalledWith(
+        expect.objectContaining({ title, description: "Something went wrong." }),
+      ),
+    );
+    expect(JSON.stringify(notify.mock.calls)).not.toContain(detail);
+    expect(warn).toHaveBeenCalledWith(
+      warning,
+      expect.objectContaining({ operation, environmentId: "voice-studio" }),
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(detail);
+  },
+);
 
 it("keeps punctuation in a saved dictionary term and its alias", async () => {
   const previous = getClientSettings();
