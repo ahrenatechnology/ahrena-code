@@ -65,11 +65,21 @@ const isServerSettingsFailure: (error: unknown) => error is ServerSettingsFailur
   Schema.is(ServerSettingsFailure);
 
 /** What an RPC may fail with once its `ServerSettingsFailure` has been turned into the wire error. */
-type WireErrors<E> = Exclude<E, ServerSettingsFailure> | ServerSettingsError;
+export type WireErrors<E> = Exclude<E, ServerSettingsFailure> | ServerSettingsError;
 
 /** The RPC boundaries for one connection, shaped to what that connection's client can decode. */
-export const makeServerSettingsWire = (client: SettingsClient) => ({
+export interface ServerSettingsWire {
   /** The RPC boundary for an effect whose errors may include a `ServerSettingsFailure`. */
+  readonly withServerSettingsWireError: <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, WireErrors<E>, R>;
+  /** The RPC boundary for a stream whose errors may include a `ServerSettingsFailure`. */
+  readonly withServerSettingsWireErrorStream: <A, E, R>(
+    stream: Stream.Stream<A, E, R>,
+  ) => Stream.Stream<A, WireErrors<E>, R>;
+}
+
+export const makeServerSettingsWire = (client: SettingsClient): ServerSettingsWire => ({
   withServerSettingsWireError: <A, E, R>(
     effect: Effect.Effect<A, E, R>,
   ): Effect.Effect<A, WireErrors<E>, R> =>
@@ -81,7 +91,6 @@ export const makeServerSettingsWire = (client: SettingsClient) => ({
             Effect.fail(error as Exclude<E, ServerSettingsFailure>),
       ),
     ),
-  /** The RPC boundary for a stream whose errors may include a `ServerSettingsFailure`. */
   withServerSettingsWireErrorStream: <A, E, R>(
     stream: Stream.Stream<A, E, R>,
   ): Stream.Stream<A, WireErrors<E>, R> =>
