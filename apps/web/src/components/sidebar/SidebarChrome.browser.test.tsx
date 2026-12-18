@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, type ClientSettings, type DesktopBridge } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -7,7 +7,19 @@ import { render } from "../../../test/render";
 import { SidebarProvider } from "../ui/sidebar";
 import { SidebarChromeFooter } from "./SidebarChrome";
 
-const state = vi.hoisted(() => ({ workflowIds: [] as string[] }));
+const state = vi.hoisted(() => ({ workflowIds: [] as string[], localVpnEnabled: false }));
+
+vi.mock(import("../../hooks/useSettings"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useClientSettings: ((select?: (settings: ClientSettings) => unknown) =>
+      actual.useClientSettings((settings) => {
+        const patched = { ...settings, localVpnIntegrationEnabled: state.localVpnEnabled };
+        return select ? select(patched) : patched;
+      })) as typeof actual.useClientSettings,
+  };
+});
 
 vi.mock(import("../workflows/useWorkflowEnvironmentIds"), async (original) => ({
   ...(await original()),
@@ -69,5 +81,58 @@ describe("SidebarChromeFooter Workflows entry", () => {
 
     await expect.element(screen.getByRole("button", { name: "Usage" })).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Workflows" })).not.toBeInTheDocument();
+  });
+});
+
+describe("SidebarChromeFooter Connections entry", () => {
+  function setupVpn({
+    enabled,
+    bridge,
+  }: {
+    enabled: boolean;
+    bridge: Partial<DesktopBridge> | undefined;
+  }): Disposable {
+    using _base = setup({ workflowIds: [] });
+    state.localVpnEnabled = enabled;
+    const previous = window.desktopBridge;
+    if (bridge) window.desktopBridge = bridge as DesktopBridge;
+    else delete window.desktopBridge;
+    return {
+      [Symbol.dispose]() {
+        state.localVpnEnabled = false;
+        if (previous) window.desktopBridge = previous;
+        else delete window.desktopBridge;
+      },
+    };
+  }
+
+  it("is absent with the default settings, even when the desktop bridge exposes the VPN state", async () => {
+    using _setup = setupVpn({ enabled: false, bridge: { getVpnState: vi.fn() } });
+    await page.viewport(900, 600);
+    await using screen = await renderFooter();
+
+    await expect.element(screen.getByRole("button", { name: "Usage" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Connections" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("is shown when the local VPN flag is on and the desktop bridge exposes the VPN state", async () => {
+    using _setup = setupVpn({ enabled: true, bridge: { getVpnState: vi.fn() } });
+    await page.viewport(900, 600);
+    await using screen = await renderFooter();
+
+    await expect.element(screen.getByRole("button", { name: "Connections" })).toBeVisible();
+  });
+
+  it("is absent without a desktop bridge, even when the local VPN flag is on", async () => {
+    using _setup = setupVpn({ enabled: true, bridge: undefined });
+    await page.viewport(900, 600);
+    await using screen = await renderFooter();
+
+    await expect.element(screen.getByRole("button", { name: "Usage" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Connections" }))
+      .not.toBeInTheDocument();
   });
 });

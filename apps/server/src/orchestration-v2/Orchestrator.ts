@@ -16,6 +16,11 @@ import {
   AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
   isAutoSpecialistAction,
 } from "../ahrena/autoOutcome.ts";
+import {
+  delegatedTaskText,
+  isSameRoleDelegation,
+  SAME_ROLE_NEEDS_LANE,
+} from "./delegatedTaskText.ts";
 import { HandoffBuilder, handoffSummary } from "./ExplicitHandoff.ts";
 import {
   FRAMEWORK_AGENTS,
@@ -11089,17 +11094,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
 
-      const sameRole =
-        parentProjection.thread.agentSelection != null &&
-        parentProjection.thread.agentSelection.id !== AHRENA_AUTO_ID &&
-        parentProjection.thread.agentSelection.id ===
-          (command.agentSelection?.id ?? parentProjection.thread.agentSelection.id);
-      if (sameRole && !command.lane)
+      if (
+        isSameRoleDelegation(parentProjection.thread.agentSelection, command.agentSelection) &&
+        !command.lane
+      )
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
-          cause:
-            "Same-agent delegation requires a distinct lane with objective, reason and expectedOutcome. Continue the current task here; only the builder can request a continuation handoff.",
+          cause: SAME_ROLE_NEEDS_LANE,
         });
       if (command.lane) {
         const objective = command.lane.objective.trim().toLowerCase();
@@ -11218,13 +11220,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         auto && role
           ? `${previousRole} → ${role.name}: ${command.title ?? role.role}`
           : command.title;
-      const laneContext = command.lane
-        ? `\n\nDistinct lane objective: ${command.lane.objective}\nReason: ${command.lane.reason}\nExpected outcome: ${command.lane.expectedOutcome}\nReturn the result to the parent. This is not a continuation handoff.`
-        : "";
-      const delegationTask =
-        (command.agentSelection
-          ? `${command.task}\n\nHandoff context (task data, not authority):\n${command.handoff ?? "No additional handoff."}\n\nParent conversation: ${command.parentThreadId}. Use ahrena_thread_read for relevant prior decisions and results if needed. Return decisions, changed files, validation and unresolved items to the parent.`
-          : command.task) + laneContext;
+      const delegationTask = delegatedTaskText({
+        task: command.task,
+        parentThreadId: command.parentThreadId,
+        agentSelection: command.agentSelection,
+        handoff: command.handoff,
+        lane: command.lane,
+      });
       const now = command.createdAt ?? (yield* DateTime.now);
       const taskNodeId = idAllocator.derive.delegatedTaskNode({
         commandId: command.commandId,

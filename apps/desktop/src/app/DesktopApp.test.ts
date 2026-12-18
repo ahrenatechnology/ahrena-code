@@ -1,3 +1,5 @@
+import * as DesktopVpn from "../connections/DesktopVpn.ts";
+import * as DesktopConnectionsTray from "../connections/DesktopConnectionsTray.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -214,6 +216,8 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           Layer.mock(DesktopClientSettings.DesktopClientSettings, {}),
           Layer.mock(DesktopConnectionCatalogStore.DesktopConnectionCatalogStore, {}),
           Layer.mock(DesktopIpc.DesktopIpc, {}),
+          Layer.mock(DesktopVpn.DesktopVpn, {}),
+          Layer.mock(DesktopConnectionsTray.DesktopConnectionsTray, {}),
           Layer.mock(DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth, {
             getBearerToken: stub
               .record("token")

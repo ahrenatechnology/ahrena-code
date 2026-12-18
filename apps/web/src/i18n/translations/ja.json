@@ -16874,6 +16874,8 @@
   "c267b265ad3b5dee": "Filter the agent shelf and chats by type, specialty and agent. Turning this off restores the unfiltered lists.",
   "6cb5f2c6d9df85ca": "Keep chats, browser pages and documents in central tabs. Turning this off preserves saved tabs, drafts and running tasks.",
   "1462b1250f87e79b": "Central workspace tabs",
+  "316eec3f78b774cd": "Local VPN integration",
+  "407c475780beceaa": "Show the connections menu and check Tunnelblick on this computer. Turning this off leaves VPNs and profiles unchanged.",
   "daceff9537627bc9": [
     "Share a live thread with a guest who sends messages you approve. Needs Ahrena Code Connect: sign in and link this machine in",
     " ",
@@ -17051,73 +17053,36 @@
   "9b7ceeb7a4c1fb84": "Ahrena Code が再起動し、このコンピューターで再びサーバーを実行します。",
   "ad4c0dc7cb149010": "再起動してオフにする",
   "6cf55bab5d92fa90": "再起動してオンにする",
-  "382b5d1725db7488": [["name"], " のダウンロードの進行状況"],
-  "43585b71a2f6edd2": "ダウンロードを検証しています…",
-  "f3df412f1662e110": [["percent"], "% ダウンロード済み"],
-  "89761ede903fb92e": "この環境では利用できません",
-  "5441423b23ec41a9": [["size"], " · 現在のダウンロードが終わるまでお待ちください"],
-  "cc4234ceb3a7bd9d": [["size"], " · ダウンロード済み"],
-  "d84e093b48bbefeb": [["size"], " · 未ダウンロード"],
-  "b1b31e592c2b056a": [
-    ["name"],
-    " (",
-    ["size"],
-    ") をダウンロードしています。ダウンロードが完了すると、選択が切り替わります。"
-  ],
-  "635dac88b4f0e978": [["name"], " のダウンロードをキャンセル"],
-  "eb791da1004fa467": "ダウンロードをキャンセルしました。変更はありません。",
-  "96ac8e158ec4f7cf": [
-    "ダウンロードをキャンセルしました。",
-    ["previous"],
-    " が引き続き選択されています。"
-  ],
-  "514e28eda7753e76": [
-    ["name"],
-    " をダウンロードできませんでした: ",
-    [
-      "reason",
-      "select",
-      {
-        "other": "問題が発生しました",
-        "unreachable": "環境に接続できませんでした",
-        "verification": "ファイルの検証に失敗しました"
-      }
-    ],
-    "。変更はありません。"
-  ],
-  "e99c9ab3b663a4d5": [
-    ["name"],
-    " をダウンロードできませんでした: ",
-    [
-      "reason",
-      "select",
-      {
-        "other": "問題が発生しました",
-        "unreachable": "環境に接続できませんでした",
-        "verification": "ファイルの検証に失敗しました"
-      }
-    ],
-    "。",
-    ["previous"],
-    " が引き続き選択されています。"
-  ],
-  "364c81a55f398b91": [["modelName"], " は ", ["environmentLabel"], " で実行されます。"],
-  "c37d1b0ed2c3b061": [
-    ["environmentLabel"],
-    " ではローカルで音声を文字起こしできません: ",
-    ["reason"],
-    "。Apple Speech とクラウドプロバイダーは引き続き利用できます。"
-  ],
-  "74f386d545336418": "音声をテキストに変換する場所です。",
-  "726382b711782173": "ローカルモデル",
-  "d0410081fa4a21da": [
-    "ローカルモデル: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "846db57c25342778": "すべてのモデル",
+  "9a19da3cd302d65b": "Disabled in Labs.",
+  "d5ff8ca5e22456b5": "VPN integration is available on macOS with Tunnelblick.",
+  "b3538a8d28e0a84f": "Check profiles and connection status. macOS may ask for Automation permission.",
+  "b38062659dccbc13": "Tunnelblick was not found in Applications.",
+  "69fed5f480a3f829": "Open Tunnelblick, then check again.",
+  "c03887f7b363eb70": "VPNs run on this computer. Linking an environment does not connect automatically.",
+  "09745ed2989599a6": "Could not check Tunnelblick. Check Automation permission and try again.",
+  "96c072f2ee510e86": "Another VPN action is pending. Check its state or disconnect it before connecting again.",
+  "3e0d92016e428da1": "Could not check the VPN client. No new connection was started.",
+  "110ae4bec56ba073": "This VPN profile is no longer available. Check again.",
+  "04bec52cf99a82ac": "Link this VPN to an existing environment before connecting.",
+  "ba96ed063b9f6f1a": "Disconnect the other Tunnelblick VPN first. Simultaneous routes and DNS are not verified yet.",
+  "086536e9c8c48745": "The command could not be confirmed. Check the VPN state before trying again.",
+  "3d28c42912fb14c7": "The VPN has not confirmed the requested state. Check again or disconnect to cancel.",
+  "915c92ecde05b381": "保留中",
+  "c692c133fd042255": "Disconnect",
+  "54696ff0d5fe1b8e": "接続",
+  "b3d4f786cb9cc209": "VPNs",
+  "41e9fabc7285cf1d": "Tunnelblick",
+  "a95308aa6ec6daa6": "VPN on this computer",
+  "618be305a62f4408": ["VPN for ", ["environment"]],
+  "539e5c0d8e51ac79": "No VPN",
+  "16a425ccf12c4749": "No linked environment",
+  "5151e9f35a832827": "Add a remote environment above to link a VPN.",
+  "33a9d5bdb3274ebd": "No VPN profiles found.",
+  "1a93ae9f00983628": "Could not access the local VPN client. Try again.",
+  "1cfcbc47798e9040": "Disconnecting a VPN affects every environment using it. Links do not isolate traffic; another active Tunnelblick VPN blocks a new connection.",
+  "4ecbe85f7c82f1e3": "Check",
+  "96d8768225bbc854": "Open Tunnelblick",
+  "eb5b14baf8511a60": "No VPN",
   "46d479d1b152442f": [["server"], " を保存しました"],
   "d4a54e392cc7b9aa": [["server"], " を追加しました"],
   "f59c4eab59b5c8dd": "MCP サーバーを追加",
@@ -17530,7 +17495,6 @@
   "e3149348ae6d1a75": "サインインをキャンセル",
   "dee7577532a78229": "アカウントを変更",
   "8be9d7f3874364ef": "サインインを再試行",
-  "54696ff0d5fe1b8e": "接続",
   "71aecae4e088c882": [
     ["environment"],
     " で ",
@@ -17991,6 +17955,10 @@
       }
     ]
   ],
+  "382b5d1725db7488": [["name"], " のダウンロードの進行状況"],
+  "43585b71a2f6edd2": "ダウンロードを検証しています…",
+  "f3df412f1662e110": [["percent"], "% ダウンロード済み"],
+  "635dac88b4f0e978": [["name"], " のダウンロードをキャンセル"],
   "71c234bec79ffadf": "単語のタイミング",
   "3c7e71927fd34fac": "読み上げ中の単語を正確に追い、選んだ単語からそのまま読み上げを始めます。モデルがない場合、ハイライトの位置は推定になります。このモデルは非商用目的でのみ使用できます。",
   "6824eba4ad58e35a": "単語タイミングのダウンロードをキャンセル",
@@ -20491,6 +20459,7 @@
     ["label"],
     " ではローカルで音声を文字起こしできません。別の実行場所を選択してください。"
   ],
+  "74f386d545336418": "音声をテキストに変換する場所です。",
   "466fedece1f482ae": "モデル",
   "b04d07a7e53f477b": "音声入力を文字起こしする OpenRouter のモデル。",
   "5e9c9a38a3605adb": "モデルが対応している言語を確認しています…",
@@ -20756,7 +20725,6 @@
   "6c09c8eca7fa5da8": "Simlock デバイスホスト (アルファ版)",
   "f64cfb78d6194173": "ベータ アルファ simlock callstack シミュレーター エミュレーター iOS Android プール リース ゲートウェイ simulator",
   "53893f6abff70b43": "ベータ 高速 ワークツリー チェックアウト クローン APFS コピーオンライト キャッシュ macOS 速度 fast worktree",
-  "2c4d261d64bf73cc": "送信 マイク 音声 音声入力 送信先 発話 STT 文字起こし 環境 マシン 同意 プライバシー クラウド OpenAI Grok OpenRouter dictation whisper nemotron local model download",
   "e7099a2abf7a2773": "tts 音声合成 読み上げ 音声 再生 Grok OpenRouter ElevenLabs",
   "3645943f4c91d7ff": "マイク 入力 オーディオ デバイス 順序 優先 優先度 mic",
   "a2fbf8687257120c": "音声 キーボード ホットキー 長押し 切り替え 自動 hotkey",
@@ -21113,7 +21081,6 @@
   "f2c2d92538d121a6": "失敗",
   "615d2fdc0a93bb24": "再開",
   "3289313a9cc92802": "完了",
-  "915c92ecde05b381": "保留中",
   "231c9f85d96ddef0": ["課題 ", ["key"], ": ", ["title"], "、", ["state"]],
   "aa39617918698ec0": [
     [
@@ -22519,5 +22486,68 @@
   "8a7fde7c3ead39fc": "レビューガイドの準備ができました",
   "6d7f7e9d1c304fbf": "レビューガイドの作成に失敗しました",
   "3c0251c48f1b09b1": "ガイドを開く",
-  "f105ebba00bd4f07": "レビューガイドを開始できませんでした"
+  "f105ebba00bd4f07": "レビューガイドを開始できませんでした",
+  "89761ede903fb92e": "この環境では利用できません",
+  "5441423b23ec41a9": [["size"], " · 現在のダウンロードが終わるまでお待ちください"],
+  "cc4234ceb3a7bd9d": [["size"], " · ダウンロード済み"],
+  "d84e093b48bbefeb": [["size"], " · 未ダウンロード"],
+  "b1b31e592c2b056a": [
+    ["name"],
+    " (",
+    ["size"],
+    ") をダウンロードしています。ダウンロードが完了すると、選択が切り替わります。"
+  ],
+  "eb791da1004fa467": "ダウンロードをキャンセルしました。変更はありません。",
+  "96ac8e158ec4f7cf": [
+    "ダウンロードをキャンセルしました。",
+    ["previous"],
+    " が引き続き選択されています。"
+  ],
+  "514e28eda7753e76": [
+    ["name"],
+    " をダウンロードできませんでした: ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "問題が発生しました",
+        "unreachable": "環境に接続できませんでした",
+        "verification": "ファイルの検証に失敗しました"
+      }
+    ],
+    "。変更はありません。"
+  ],
+  "e99c9ab3b663a4d5": [
+    ["name"],
+    " をダウンロードできませんでした: ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "問題が発生しました",
+        "unreachable": "環境に接続できませんでした",
+        "verification": "ファイルの検証に失敗しました"
+      }
+    ],
+    "。",
+    ["previous"],
+    " が引き続き選択されています。"
+  ],
+  "364c81a55f398b91": [["modelName"], " は ", ["environmentLabel"], " で実行されます。"],
+  "c37d1b0ed2c3b061": [
+    ["environmentLabel"],
+    " ではローカルで音声を文字起こしできません: ",
+    ["reason"],
+    "。Apple Speech とクラウドプロバイダーは引き続き利用できます。"
+  ],
+  "726382b711782173": "ローカルモデル",
+  "d0410081fa4a21da": [
+    "ローカルモデル: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "846db57c25342778": "すべてのモデル",
+  "2c4d261d64bf73cc": "送信 マイク 音声 音声入力 送信先 発話 STT 文字起こし 環境 マシン 同意 プライバシー クラウド OpenAI Grok OpenRouter dictation whisper nemotron local model download"
 }

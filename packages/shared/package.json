@@ -537,6 +537,10 @@
       "types": "./src/Array.ts",
       "import": "./src/Array.ts"
     },
+    "./endsWithUserQuestion": {
+      "types": "./src/endsWithUserQuestion.ts",
+      "import": "./src/endsWithUserQuestion.ts"
+    },
     "./orchestrationV2PendingBackgroundWork": {
       "types": "./src/orchestrationV2PendingBackgroundWork.ts",
       "import": "./src/orchestrationV2PendingBackgroundWork.ts"

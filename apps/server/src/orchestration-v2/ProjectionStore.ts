@@ -97,6 +97,7 @@ import {
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
+import { endsWithUserQuestion } from "@t3tools/shared/endsWithUserQuestion";
 import { mergeProviderTurnTokenUsage } from "@t3tools/shared/orchestrationV2TokenUsage";
 import {
   deriveBlockedOnThreadWait,
@@ -1486,6 +1487,7 @@ type ShellThreadRow = {
   readonly latest_run_completed_at: string | null;
   readonly latest_run_stop_requested: number;
   readonly latest_run_background_wake: number;
+  readonly latest_run_final_text_tail: string | null;
   readonly active_run_id: string | null;
   readonly active_run_status: string | null;
   readonly activity_run_status: string | null;
@@ -2253,6 +2255,7 @@ export function threadShellFromProjection(
       ),
     latestRunBackgroundWake:
       latestRun != null && isBackgroundWakeRunForShell(latestRun, projection),
+    latestRunAsksUser: latestRunAsksUserForShell(latestRun, projection.messages),
     activeRunId: activeRun?.id ?? null,
     blockedOnThreadWait: deriveBlockedOnThreadWait({ activeRun, turnItems: projection.turnItems }),
     activityRunStatus: activityRun?.status ?? null,
@@ -2359,6 +2362,9 @@ function isSilentRunForShell(
   );
 }
 
+/** How much of a final assistant message the shell read fetches to see whether it asks. */
+const FINAL_TEXT_TAIL_CHARS = 400;
+
 const BACKGROUND_WAKE_SOURCE_KINDS = new Set(["background_task", "command", "monitor"]);
 
 function isBackgroundWakeRunForShell(
@@ -2376,6 +2382,28 @@ function isBackgroundWakeRunForShell(
       (candidate) => candidate.runId === run.id && candidate.createdBy === "user",
     )
   );
+}
+
+/**
+ * The run completed and its final assistant message ends by asking the user. A failed,
+ * interrupted or cancelled run, and a run still working, never asks. The SQL read computes the
+ * same value from `latest_run_final_text_tail`.
+ */
+function latestRunAsksUserForShell(
+  run: OrchestrationV2ThreadProjection["runs"][number] | null,
+  messages: OrchestrationV2ThreadProjection["messages"],
+): boolean {
+  if (run === null || run.status !== "completed") return false;
+  const finalMessage = messages
+    .filter(
+      (message) => message.runId === run.id && message.role === "assistant" && !message.streaming,
+    )
+    .toSorted(
+      (left, right) =>
+        DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt) ||
+        (left.id < right.id ? 1 : -1),
+    )[0];
+  return finalMessage !== undefined && endsWithUserQuestion(finalMessage.text);
 }
 
 function isInterruptibleRunForShell(run: OrchestrationV2ThreadProjection["runs"][number]): boolean {
@@ -2401,6 +2429,7 @@ type ShellThreadState = {
   readonly latestRunCompletedAt: DateTime.Utc | null;
   readonly latestRunStopRequested: boolean;
   readonly latestRunBackgroundWake: boolean;
+  readonly latestRunAsksUser: boolean;
   readonly activeRunId: RunId | null;
   readonly blockedOnThreadWait: boolean;
   readonly activityRunStatus: ShellActivityRunStatus | null;
@@ -2592,6 +2621,7 @@ function shellFromState(input: {
     latestRunCompletedAt: input.state.latestRunCompletedAt,
     latestRunStopRequested: input.state.latestRunStopRequested,
     latestRunBackgroundWake: input.state.latestRunBackgroundWake,
+    latestRunAsksUser: input.state.latestRunAsksUser,
     activeRunId: input.state.activeRunId,
     blockedOnThreadWait: input.state.blockedOnThreadWait,
     activityRunStatus: input.state.activityRunStatus,
@@ -10527,6 +10557,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   AND stop_request.type = 'run_interrupt_request' AND stop_request.status <> 'cancelled'
               ) AS latest_run_stop_requested,
               ${isBackgroundWakeShellRun("presented")} AS latest_run_background_wake,
+              (
+                -- The tail is enough to see whether the final message asks; mirrors
+                -- latestRunAsksUserForShell. Only a completed run is read.
+                SELECT substr(json_extract(final_message.payload_json, '$.text'), -${FINAL_TEXT_TAIL_CHARS})
+                FROM orchestration_v2_projection_messages final_message
+                WHERE presented.status = 'completed'
+                  AND final_message.run_id = presented.run_id
+                  AND final_message.role = 'assistant'
+                  AND final_message.streaming = 0
+                ORDER BY final_message.created_at DESC, final_message.message_id DESC
+                LIMIT 1
+              ) AS latest_run_final_text_tail,
               active.run_id AS active_run_id,
               active.status AS active_run_status,
               (
@@ -11381,6 +11423,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             : DateTime.makeUnsafe(row.latest_run_completed_at);
         let latestRunStopRequested = row.latest_run_stop_requested === 1;
         let latestRunBackgroundWake = row.latest_run_background_wake === 1;
+        let latestRunAsksUser =
+          row.latest_run_final_text_tail !== null &&
+          endsWithUserQuestion(row.latest_run_final_text_tail);
         if (row.blocking_run_id !== null && row.blocking_failure_payload_json !== null) {
           const blockingFailure = yield* decodeTurnItemPayload(
             row.blocking_failure_payload_json,
@@ -11395,6 +11440,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             latestRunId = RunId.make(row.blocking_run_id);
             latestRunStopRequested = row.blocking_run_stop_requested === 1;
             latestRunBackgroundWake = row.blocking_run_background_wake === 1;
+            latestRunAsksUser = false;
             latestRunStatus = "failed";
             latestRunRequestedAt =
               row.blocking_run_requested_at === null
@@ -11445,6 +11491,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           latestRunCompletedAt,
           latestRunStopRequested,
           latestRunBackgroundWake,
+          latestRunAsksUser,
           activeRunId: row.active_run_id === null ? null : RunId.make(row.active_run_id),
           blockedOnThreadWait: deriveBlockedOnThreadWait({
             activeRun:

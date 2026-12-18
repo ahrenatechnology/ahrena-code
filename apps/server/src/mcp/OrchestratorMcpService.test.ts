@@ -1323,7 +1323,7 @@ describe("OrchestratorMcpService provider resolution", () => {
   } as unknown as OrchestrationV2ThreadProjection;
 
   it.effect.each(["running", "waiting", "pending"] as const)(
-    "Auto dispatches independent work alongside a %s specialist",
+    "#282/AC-3 Auto dispatches independent work alongside a %s specialist, with no target environment",
     (status) =>
       Effect.gen(function* () {
         const dispatched = yield* Ref.make<ReadonlyArray<OrchestrationV2ServerCommand>>([]);
