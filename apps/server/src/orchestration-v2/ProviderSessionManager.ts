@@ -3285,9 +3285,29 @@ export const layerWithOptions = (
             : {
                 resumeTurn: (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
                   busyTurn(input, () =>
-                    Effect.suspend(() => {
+                    Effect.gen(function* () {
                       const key = `${input.providerThread.id}:${input.runOrdinal}`;
-                      if (input.appThread.agentSelection?.id === AHRENA_AUTO_ID)
+                      let autoAnswerGuard: ProviderAdapter.ProviderAdapterV2TurnInput["autoAnswerGuard"];
+                      if (input.appThread.agentSelection?.id === AHRENA_AUTO_ID) {
+                        const resumed = yield* projectionStore
+                          .getRun(input.threadId, input.runId)
+                          .pipe(
+                            Effect.mapError(
+                              (cause) =>
+                                new ProviderAdapter.ProviderAdapterTurnStartError({
+                                  driver: runtime.driver,
+                                  threadId: input.threadId,
+                                  providerThreadId: input.providerThread.id,
+                                  runId: input.runId,
+                                  refusedBeforePrompt: true,
+                                  cause,
+                                }),
+                            ),
+                          );
+                        autoAnswerGuard = autoAnswerGuardFor(
+                          resumed?.autoSpecialistInteraction,
+                          input.messageId,
+                        );
                         autoRuns.set(key, {
                           threadId: input.threadId,
                           runId: input.runId,
@@ -3296,7 +3316,11 @@ export const layerWithOptions = (
                             ? { restartContinuationOfRunId: input.restartContinuationOfRunId }
                             : {}),
                         });
-                      return runtime.resumeTurn!(input).pipe(
+                      }
+                      return yield* runtime.resumeTurn!({
+                        ...input,
+                        ...(autoAnswerGuard === undefined ? {} : { autoAnswerGuard }),
+                      }).pipe(
                         Effect.onExit((exit) =>
                           Exit.isFailure(exit)
                             ? Effect.sync(() => {

@@ -918,7 +918,6 @@ describe("ClaudeAdapterV2 Auto answer turn guard", () => {
         permissionDecisionReason: AUTO_ANSWER_REFUSAL,
       },
     });
-    assert.include(AUTO_ANSWER_REFUSAL, "delegate_task");
     assert.deepEqual(await preToolUse("mcp__claude_ai_Gmail__get_thread", {}, true), [{}]);
     assert.deepEqual(await preToolUse("mcp__claude_ai_Slack__slack_send_message", {}, false), []);
   });

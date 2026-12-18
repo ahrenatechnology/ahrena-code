@@ -531,6 +531,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly runtimeIdleTimeoutMs?: number;
     readonly hangSessionScopeClose?: boolean;
     readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
+    readonly resumed?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterV2ResumeTurnInput>>;
     readonly interruptTurn?: Effect.Effect<void>;
     readonly beforeUnload?: Effect.Effect<void>;
     readonly unloads?: Queue.Queue<string>;
@@ -671,7 +672,11 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
               resumeCount: current.resumeCount + 1,
             })).pipe(Effect.as(threadInput.providerThread)),
           startTurn: () => options.startTurn ?? Effect.void,
-          resumeTurn: () => options.startTurn ?? Effect.void,
+          resumeTurn: (resumeInput) =>
+            (options.resumed === undefined
+              ? Effect.void
+              : Ref.update(options.resumed, (inputs) => [...inputs, resumeInput])
+            ).pipe(Effect.andThen(options.startTurn ?? Effect.void)),
           compactThread: () => options.startTurn ?? Effect.void,
           steerTurn: () => Effect.void,
           interruptTurn: () =>
@@ -743,6 +748,7 @@ function layerTest(input: {
   readonly runtimeIdleTimeoutMs?: number;
   readonly hangSessionScopeClose?: boolean;
   readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
+  readonly resumed?: Ref.Ref<ReadonlyArray<ProviderAdapter.ProviderAdapterV2ResumeTurnInput>>;
   readonly interruptTurn?: Effect.Effect<void>;
   readonly beforeUnload?: Effect.Effect<void>;
   readonly unloads?: Queue.Queue<string>;
@@ -812,6 +818,7 @@ function layerTest(input: {
         ? {}
         : { hangSessionScopeClose: input.hangSessionScopeClose }),
       ...(input.startTurn === undefined ? {} : { startTurn: input.startTurn }),
+      ...(input.resumed === undefined ? {} : { resumed: input.resumed }),
       ...(input.interruptTurn === undefined ? {} : { interruptTurn: input.interruptTurn }),
       ...(input.beforeUnload === undefined ? {} : { beforeUnload: input.beforeUnload }),
       ...(input.unloads === undefined ? {} : { unloads: input.unloads }),
@@ -5723,6 +5730,13 @@ it.effect.each([
     activity: true,
   },
   {
+    name: "resumed turn under an answer decision carries the answer guard",
+    accepted: true,
+    interaction: "status",
+    decision: "answer",
+    guarded: true,
+  },
+  {
     name: "coordinator file change under a consult decision",
     accepted: false,
     workMessage: true,
@@ -5790,6 +5804,9 @@ it.effect.each([
     const historical = "historical" in scenario || interaction !== undefined;
     const state = yield* Ref.make(emptyState);
     const autoEvidenceReadFailure = yield* Ref.make(false);
+    const resumed = yield* Ref.make<
+      ReadonlyArray<ProviderAdapter.ProviderAdapterV2ResumeTurnInput>
+    >([]);
     yield* Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -6020,6 +6037,7 @@ it.effect.each([
         messageId,
         ...(restart ? { restartContinuationOfRunId: sourceRunId } : {}),
       });
+      if ("guarded" in scenario) assert.isFunction((yield* Ref.get(resumed))[0]?.autoAnswerGuard);
       if ("readFailure" in scenario) yield* Ref.set(autoEvidenceReadFailure, true);
       const queue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
       assert.isDefined(queue);
@@ -6058,6 +6076,6 @@ it.effect.each([
           }
         }
       }
-    }).pipe(Effect.provide(layerTest({ state, autoEvidenceReadFailure })));
+    }).pipe(Effect.provide(layerTest({ state, autoEvidenceReadFailure, resumed })));
   }),
 );
