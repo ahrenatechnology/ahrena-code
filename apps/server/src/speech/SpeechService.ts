@@ -904,6 +904,21 @@ const make = Effect.gen(function* () {
     };
   });
 
+  // The download's own observer clears `downloading` before its awaiters resume, so a
+  // model that just finished downloading is not refused by the guard below.
+  const selectInstalledModel = (modelId: string) =>
+    exclusive(
+      "model selection",
+      Effect.gen(function* () {
+        const definition = getSpeechModel(modelId);
+        if (!definition || !(yield* store.isReady(definition)))
+          return yield* new SpeechModelNotFoundError({ modelId });
+        yield* attempt("model selection", () => disposeModel());
+        yield* writeSettings("model selection", { speechModelId: modelId });
+      }),
+      () => downloading?.modelId === modelId,
+    );
+
   return SpeechService.of({
     status: freshStatus("status"),
     models: readModels,
@@ -932,20 +947,15 @@ const make = Effect.gen(function* () {
         Effect.as(false),
         Effect.catchTags({ SpeechDownloadCancelledError: () => Effect.succeed(true) }),
       );
+      // A finished download is the Builder's choice: make it the active model.
+      if (!cancelled)
+        yield* selectInstalledModel(modelId).pipe(
+          Effect.catchTags({ SpeechBusyError: () => Effect.void }),
+        );
       return { ...(yield* modelsEffect), cancelled };
     }),
     selectModel: Effect.fn("SpeechService.selectModel")((modelId) =>
-      exclusive(
-        "model selection",
-        Effect.gen(function* () {
-          const definition = getSpeechModel(modelId);
-          if (!definition || !(yield* store.isReady(definition)))
-            return yield* new SpeechModelNotFoundError({ modelId });
-          yield* attempt("model selection", () => disposeModel());
-          yield* writeSettings("model selection", { speechModelId: modelId });
-        }),
-        () => downloading?.modelId === modelId,
-      ).pipe(Effect.andThen(modelsEffect)),
+      selectInstalledModel(modelId).pipe(Effect.andThen(modelsEffect)),
     ),
     cancelDownload: Effect.fn("SpeechService.cancelDownload")((modelId) =>
       Effect.suspend(() =>
