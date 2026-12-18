@@ -2162,8 +2162,35 @@ export type ServerSettingsOperation = typeof ServerSettingsOperation.Type;
 export const disallowedProviderMessage = (organization: string | undefined, label: string) =>
   `${organization === undefined ? "Your organization" : `${organization}'s`} policy does not allow the ${label} provider.`;
 
-export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>()(
-  "ServerSettingsError",
+type ServerSettingsMessageFields = {
+  readonly operation: ServerSettingsOperation;
+  readonly providerInstanceId?: string | undefined;
+  readonly managedSetting?: string | undefined;
+  readonly managedBy?: string | undefined;
+  readonly providerLabel?: string | undefined;
+};
+
+/** The sentence users read for the two operations that refuse on purpose; `undefined` otherwise. */
+const refusalMessage = (fields: ServerSettingsMessageFields): string | undefined => {
+  if (fields.operation === "write-managed-setting") {
+    return `${fields.managedSetting ?? "This setting"} is managed by ${fields.managedBy ?? "your organization"} and cannot be changed.`;
+  }
+  if (fields.operation === "use-disallowed-provider") {
+    return disallowedProviderMessage(
+      fields.managedBy,
+      fields.providerLabel ?? fields.providerInstanceId ?? "this",
+    );
+  }
+  return undefined;
+};
+
+/**
+ * A server settings failure with its server-side detail: the settings path and the underlying
+ * cause. It never crosses the wire. Convert it to `ServerSettingsError` at the RPC boundary,
+ * which logs this detail under a correlation id and sends only the id.
+ */
+export class ServerSettingsFailure extends Schema.TaggedError<ServerSettingsFailure>()(
+  "ServerSettingsFailure",
   {
     settingsPath: Schema.String,
     operation: ServerSettingsOperation,
@@ -2178,15 +2205,8 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
   },
 ) {
   override get message(): string {
-    if (this.operation === "write-managed-setting") {
-      return `${this.managedSetting ?? "This setting"} is managed by ${this.managedBy ?? "your organization"} and cannot be changed.`;
-    }
-    if (this.operation === "use-disallowed-provider") {
-      return disallowedProviderMessage(
-        this.managedBy,
-        this.providerLabel ?? this.providerInstanceId ?? "this",
-      );
-    }
+    const refusal = refusalMessage(this);
+    if (refusal !== undefined) return refusal;
     const provider =
       this.providerInstanceId === undefined ? "" : ` for provider ${this.providerInstanceId}`;
     const variable =
@@ -2194,6 +2214,33 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
         ? ""
         : ` and environment variable ${this.environmentVariable}`;
     return `Server settings ${this.operation} failed${provider}${variable} at ${this.settingsPath}.`;
+  }
+}
+
+/**
+ * What a client receives when server settings cannot be read or written: the operation, the
+ * fields a user may read, and a correlation id that finds the server's log entry. It carries
+ * neither the settings path nor the cause.
+ */
+export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>()(
+  "ServerSettingsError",
+  {
+    operation: ServerSettingsOperation,
+    correlationId: Schema.String,
+    providerInstanceId: Schema.optional(Schema.String),
+    /** For `write-managed-setting`: the locked dot path and who manages it. */
+    managedSetting: Schema.optional(Schema.String),
+    managedBy: Schema.optional(Schema.String),
+    /** For `use-disallowed-provider`: the provider's name as users know it. */
+    providerLabel: Schema.optional(Schema.String),
+  },
+) {
+  override get message(): string {
+    const refusal = refusalMessage(this);
+    if (refusal !== undefined) return refusal;
+    const provider =
+      this.providerInstanceId === undefined ? "" : ` for provider ${this.providerInstanceId}`;
+    return `Server settings ${this.operation} failed${provider}. Reference ${this.correlationId}.`;
   }
 }
 

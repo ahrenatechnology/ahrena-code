@@ -1,7 +1,7 @@
 import {
   SPEECH_SYNTHESIS_AUDIO_PATH,
   SpeechSynthesisError,
-  type ServerSettingsError,
+  type ServerSettingsFailure,
   type SpeechSynthesisLevel,
   type SpeechSynthesisProvider,
   type SpeechSynthesisRequest,
@@ -82,7 +82,7 @@ export class SpeechSynthesisStreams extends Context.Service<
     readonly start: (
       provider: SpeechSynthesisProvider,
       request: SpeechSynthesisRequest,
-    ) => Effect.Effect<string, SpeechSynthesisError | ServerSettingsError>;
+    ) => Effect.Effect<string, SpeechSynthesisError | ServerSettingsFailure>;
     /**
      * The audio from its start, or from the frame playing at `at` seconds, then live as it is
      * produced; `undefined` once expired or before that audio exists.
@@ -128,9 +128,9 @@ const make = Effect.gen(function* () {
   ) {
     const source: Stream.Stream<
       CloudSpeech.SpeechSynthesisPart,
-      SpeechSynthesisError | ServerSettingsError
+      SpeechSynthesisError | ServerSettingsFailure
     > = provider === "local" ? local.stream(request) : cloud.stream(provider, request);
-    const first = yield* Deferred.make<void, SpeechSynthesisError | ServerSettingsError>();
+    const first = yield* Deferred.make<void, SpeechSynthesisError | ServerSettingsFailure>();
     const job: Job = {
       chunks: [],
       words: [],

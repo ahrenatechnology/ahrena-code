@@ -27,7 +27,7 @@ import {
   ProviderTurnId,
   RunAttemptId,
   RunId,
-  ServerSettingsError,
+  ServerSettingsFailure,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -1267,7 +1267,7 @@ it.effect.each(["failure", "interruption", "stale-attempt", "start-guard"] as co
                     scenario === "interruption"
                       ? Effect.interrupt
                       : Effect.fail(
-                          new ServerSettingsError({
+                          new ServerSettingsFailure({
                             settingsPath: "<test>",
                             operation: "read-file",
                             cause: new Error("settings read failed"),

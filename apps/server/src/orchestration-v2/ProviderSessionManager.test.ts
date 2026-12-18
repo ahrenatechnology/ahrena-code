@@ -26,7 +26,7 @@ import {
   ProviderThreadId,
   ThreadId,
   TurnItemId,
-  ServerSettingsError,
+  ServerSettingsFailure,
   type ThreadToolOverrides,
   type McpServerProjectOverrides,
   missingWorkspaceMessage,
@@ -988,7 +988,7 @@ const unreadableSettings = (layer: ReturnType<typeof ServerSettings.layerTest>) 
       return ServerSettings.ServerSettingsService.of({
         ...service,
         getSettings: Effect.fail(
-          new ServerSettingsError({ settingsPath: "settings.json", operation: "read-secret" }),
+          new ServerSettingsFailure({ settingsPath: "settings.json", operation: "read-secret" }),
         ),
       });
     }),

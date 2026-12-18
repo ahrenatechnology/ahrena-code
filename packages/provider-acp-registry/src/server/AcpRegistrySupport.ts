@@ -2409,7 +2409,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
       )
       .pipe(
         Effect.catchTags({
-          ServerSettingsError: (cause) =>
+          ServerSettingsFailure: (cause) =>
             new AcpRegistryError({
               reason: "install_failed",
               detail:

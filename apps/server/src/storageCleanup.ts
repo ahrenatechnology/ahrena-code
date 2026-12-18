@@ -15,7 +15,7 @@ import type {
   OrchestrationV2ThreadShell,
   ProjectId,
   ServerSettings,
-  ServerSettingsError,
+  ServerSettingsFailure,
   WorktreeCleanupRules,
   StorageCleanupReport,
   TaskFolder,
@@ -322,7 +322,7 @@ export function storageCleanupPullRequestMerged(
 export class StorageCleanup extends Context.Service<
   StorageCleanup,
   {
-    readonly runNow: Effect.Effect<StorageCleanupReport, ServerSettingsError>;
+    readonly runNow: Effect.Effect<StorageCleanupReport, ServerSettingsFailure>;
     readonly latestReport: Effect.Effect<StorageCleanupReport | null>;
     readonly reports: Stream.Stream<StorageCleanupReport | null>;
     readonly drain: Effect.Effect<void>;
@@ -1384,7 +1384,7 @@ const make = Effect.gen(function* () {
         checkoutPath: string,
         phase: "teardown" | "remove",
         rules: WorktreeCleanupRules,
-        settingsChanged: Effect.Effect<boolean, ServerSettingsError>,
+        settingsChanged: Effect.Effect<boolean, ServerSettingsFailure>,
         /** Under the merge and unchanged rules, why this checkout's commits would be lost. */
         unshippedReason: Effect.Effect<string | null, GitCommandError>,
         nestedCheckouts: ReadonlySet<string> = new Set(),
@@ -2154,7 +2154,7 @@ const make = Effect.gen(function* () {
     if (realRoot !== path.join(realParent, path.basename(root))) return removed;
     const visit = Effect.fn("StorageCleanup.visitFiles")(function* (
       directory: string,
-    ): Effect.fn.Return<void, PlatformError | ServerSettingsError> {
+    ): Effect.fn.Return<void, PlatformError | ServerSettingsFailure> {
       for (const name of yield* fs.readDirectory(directory)) {
         const target = path.join(directory, name);
         if (!inside(realRoot, target)) continue;
@@ -2438,7 +2438,7 @@ const make = Effect.gen(function* () {
   });
   const automaticSweepQueued = yield* Ref.make(false);
   const worker = yield* makeDrainableWorker(
-    (completion: Deferred.Deferred<StorageCleanupReport, ServerSettingsError> | undefined) =>
+    (completion: Deferred.Deferred<StorageCleanupReport, ServerSettingsFailure> | undefined) =>
       (completion === undefined ? Ref.set(automaticSweepQueued, false) : Effect.void).pipe(
         Effect.andThen(sweep(completion === undefined ? "automatic" : "manual")),
         Effect.exit,
@@ -2458,7 +2458,7 @@ const make = Effect.gen(function* () {
     Effect.flatMap((queued) => (queued ? Effect.void : worker.enqueue(undefined))),
   );
   const runNow = Effect.gen(function* () {
-    const completion = yield* Deferred.make<StorageCleanupReport, ServerSettingsError>();
+    const completion = yield* Deferred.make<StorageCleanupReport, ServerSettingsFailure>();
     yield* worker.enqueue(completion);
     return yield* Deferred.await(completion);
   });

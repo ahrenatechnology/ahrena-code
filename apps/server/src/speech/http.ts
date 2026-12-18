@@ -185,7 +185,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
                           reason: error.reason,
                         }),
                       ),
-                    ServerSettingsError: (error) =>
+                    ServerSettingsFailure: (error) =>
                       failEnvironmentInternal("internal_error", error),
                   }),
                 );
@@ -202,7 +202,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
                 Effect.fail(
                   new SpeechSynthesisError({ provider: error.provider, reason: error.reason }),
                 ),
-              ServerSettingsError: (error) => failEnvironmentInternal("internal_error", error),
+              ServerSettingsFailure: (error) => failEnvironmentInternal("internal_error", error),
             }),
           );
           return { token };
@@ -383,7 +383,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
             )
             .pipe(
               Effect.catchTags({
-                ServerSettingsError: (error) => failEnvironmentInternal("internal_error", error),
+                ServerSettingsFailure: (error) => failEnvironmentInternal("internal_error", error),
                 SpeechInvalidAudioError: () => failEnvironmentInvalidRequest("invalid_audio"),
               }),
             );

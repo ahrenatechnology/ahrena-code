@@ -1,7 +1,7 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentThemeFile,
-  ServerSettingsError,
+  ServerSettingsFailure,
 } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -73,7 +73,7 @@ const withEnvironmentThemes = <A, E>(
               updateSettings: (patch) =>
                 patch.defaultTheme === REFUSED_THEME_ID
                   ? Effect.fail(
-                      new ServerSettingsError({
+                      new ServerSettingsFailure({
                         settingsPath: "settings.json",
                         operation: "write-managed-setting",
                       }),

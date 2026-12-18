@@ -16,7 +16,7 @@ import {
   type ProviderMcpSignInCompleteResult,
   type ProviderMcpSignInStartInput,
   type ProviderMcpSignInStartResult,
-  type ServerSettingsError,
+  type ServerSettingsFailure,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -61,9 +61,9 @@ export class McpSignIn extends Context.Service<
       input: ProviderMcpSignInCompleteInput,
     ) => Effect.Effect<ProviderMcpSignInCompleteResult, ProviderMcpSignInError>;
     /** The environment's servers as the gateway sees them, for Settings → Tools. No secrets. */
-    readonly gatewayServers: Effect.Effect<McpGatewayServers, ServerSettingsError>;
+    readonly gatewayServers: Effect.Effect<McpGatewayServers, ServerSettingsFailure>;
     /** Each server's icon, without the status checks `gatewayServers` makes. */
-    readonly serverIcons: Effect.Effect<McpServerIconsResult, ServerSettingsError>;
+    readonly serverIcons: Effect.Effect<McpServerIconsResult, ServerSettingsFailure>;
     /** Ahrena Code's own sign-in to one of the environment's servers, outside any thread. */
     readonly gatewaySignInStart: (
       input: McpGatewayServerInput,
@@ -89,7 +89,7 @@ export class McpSignIn extends Context.Service<
       readonly threadId: ThreadId | undefined;
       readonly name: McpServerName;
       readonly config: McpServerConfig | null;
-    }) => Effect.Effect<ServerSettingsValue, ServerSettingsError | ProviderMcpSignInError>;
+    }) => Effect.Effect<ServerSettingsValue, ServerSettingsFailure | ProviderMcpSignInError>;
   }
 >()("ahrena-code/mcpApps/McpSignIn") {}
 

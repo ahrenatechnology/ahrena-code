@@ -53,6 +53,7 @@ import {
   OrchestrationV2ThreadStreamItem,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   ServerConfigStreamEvent,
+  ServerSettingsFailure,
   ServerSettingsUpdateResult,
   applyServerProviderDeltas,
   applyServerSettingsWirePatch,
@@ -90,6 +91,7 @@ import * as Exit from "effect/Exit";
 import * as Cause from "effect/Cause";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
@@ -5057,6 +5059,123 @@ const effectiveSettingsRow = <Row extends { readonly id: string }>(
   result: { readonly rows: ReadonlyArray<Row> },
   id: string,
 ) => result.rows.find((row) => row.id === id);
+
+const settingsFailureTags = [
+  WS_METHODS.serverGetSettings,
+  WS_METHODS.serverGetProviderEffectiveSettings,
+] as const;
+const settingsFailureRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      (typeof settingsFailureTags)[number]
+    > => !(settingsFailureTags as ReadonlyArray<string>).includes(tag),
+  ),
+);
+
+const encodeSettingsFailureOnWire = {
+  [WS_METHODS.serverGetSettings]: Schema.encodeUnknownSync(
+    Schema.toCodecJson(WsRpcGroup.requests.get(WS_METHODS.serverGetSettings)!.errorSchema),
+  ),
+  [WS_METHODS.serverGetProviderEffectiveSettings]: Schema.encodeUnknownSync(
+    Schema.toCodecJson(
+      WsRpcGroup.requests.get(WS_METHODS.serverGetProviderEffectiveSettings)!.errorSchema,
+    ),
+  ),
+};
+
+const unreadableSettingsPath = "/home/someone/.ahrena/settings.json";
+const unreadableSettingsCauseText = "EACCES: permission denied, open the settings file";
+
+/** A client whose settings store fails every read, as when the settings file is unreadable. */
+const makeUnreadableSettingsClient = Effect.fn("test.makeUnreadableSettingsClient")(function* () {
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const failure = new ServerSettingsFailure({
+    settingsPath: unreadableSettingsPath,
+    operation: "read-file",
+    cause: { _tag: "SystemError", message: unreadableSettingsCauseText },
+  });
+  const services = Layer.mergeAll(
+    layerUnusedConfigRpcServices,
+    Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+    Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+    Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+    Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+    Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+    Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+    Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+    Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+    Layer.succeed(ServerSettings.ServerSettingsService, {
+      ...settings,
+      getSettings: Effect.fail(failure),
+    }),
+    Layer.mock(ProviderEffectiveSettingsService.ProviderEffectiveSettingsService)({
+      read: () => Effect.fail(failure),
+    }),
+  );
+  return yield* RpcTest.makeClient(settingsFailureRpcs).pipe(
+    Effect.provide(
+      layerWsRpc(
+        {
+          sessionId: AuthSessionId.make("settings-failure-test"),
+          subject: "settings-failure-test",
+          method: "browser-session-cookie",
+          scopes: effectiveSettingsReadScopes,
+        },
+        {},
+        yield* ServerBrowser.ServerBrowser,
+        () => Effect.void,
+        { secretReferences: true },
+      ).pipe(
+        Layer.provide(services),
+        Layer.merge(RpcAuthorization.layer(effectiveSettingsReadScopes)),
+      ),
+    ),
+  );
+});
+
+it.effect.each(settingsFailureTags)(
+  "#285/AC-1 #285/AC-2 #285/AC-3 %s sends the client the operation and a correlation id and logs the path and the cause's tag under that id",
+  (method) =>
+    Effect.gen(function* () {
+      const client = yield* makeUnreadableSettingsClient();
+      const logged: Array<unknown> = [];
+
+      const failed: Effect.Effect<unknown> =
+        method === WS_METHODS.serverGetSettings
+          ? Effect.flip(client[WS_METHODS.serverGetSettings]({})).pipe(Effect.orDie)
+          : Effect.flip(
+              client[WS_METHODS.serverGetProviderEffectiveSettings]({ instanceId: claudeId }),
+            ).pipe(Effect.orDie);
+      const error = yield* failed.pipe(
+        Effect.provide(
+          Logger.layer([Logger.make(({ message }) => logged.push(message))], {
+            mergeWithExisting: false,
+          }),
+        ),
+      );
+
+      const wire = encodeSettingsFailureOnWire[method](error) as Record<string, unknown>;
+      const wireText = JSON.stringify(wire) + String((error as Error).message);
+      assert.strictEqual(wire._tag, "ServerSettingsError");
+      assert.strictEqual(wire.operation, "read-file");
+      assert.isString(wire.correlationId);
+      assert.notProperty(wire, "settingsPath");
+      assert.notProperty(wire, "cause");
+      assert.notInclude(wireText, unreadableSettingsPath);
+      assert.notInclude(wireText, unreadableSettingsCauseText);
+      assert.notInclude(wireText, "SystemError");
+
+      const entry = JSON.stringify(logged);
+      assert.include(entry, wire.correlationId as string);
+      assert.include(entry, unreadableSettingsPath);
+      assert.include(entry, "SystemError");
+      assert.notInclude(entry, unreadableSettingsCauseText);
+    }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
 
 it.effect(
   "#259/AC-2 #259/AC-3 #268/AC-1 a reader gets this environment's own provider file, host variable and app settings, with each value's source",

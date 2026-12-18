@@ -2,7 +2,7 @@ import type {
   BackgroundScope,
   ChatAttachment,
   ServerSettings,
-  ServerSettingsError,
+  ServerSettingsFailure,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
@@ -35,11 +35,11 @@ export class ProviderHost extends Context.Service<
   {
     readonly paths: ProviderHostPaths;
     readonly settings: {
-      readonly get: Effect.Effect<ServerSettings, ServerSettingsError>;
+      readonly get: Effect.Effect<ServerSettings, ServerSettingsFailure>;
       /** Runs `use` on a settings snapshot that no settings write can change until it finishes. */
       readonly withSnapshot: <A, E, R>(
         use: (settings: ServerSettings) => Effect.Effect<A, E, R>,
-      ) => Effect.Effect<A, E | ServerSettingsError, R>;
+      ) => Effect.Effect<A, E | ServerSettingsFailure, R>;
       readonly changes: Stream.Stream<ServerSettings>;
       /** Changes buffered from the moment the scoped subscription is acquired. */
       readonly subscribe: Effect.Effect<Stream.Stream<ServerSettings>, never, Scope.Scope>;
