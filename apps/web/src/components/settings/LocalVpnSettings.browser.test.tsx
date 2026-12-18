@@ -48,7 +48,8 @@ it("renders no VPN control and asks the desktop for nothing while Labs is at its
   setup({ enabled: DEFAULT_CLIENT_SETTINGS.localVpnIntegrationEnabled });
   const previous = window.desktopBridge;
   const getVpnState = vi.fn(() => new Promise<DesktopVpnState>(() => {}));
-  window.desktopBridge = { getVpnState, onVpnState: vi.fn() } as unknown as DesktopBridge;
+  const bridge: Partial<DesktopBridge> = { getVpnState, onVpnState: vi.fn() };
+  window.desktopBridge = bridge as DesktopBridge;
   using _cleanup = {
     [Symbol.dispose]: () => {
       if (previous) window.desktopBridge = previous;
@@ -88,7 +89,7 @@ it("links without connecting, controls the selected profile, and receives tray s
     return state;
   });
   const unsubscribe = vi.fn();
-  window.desktopBridge = {
+  const bridge: Partial<DesktopBridge> = {
     getVpnState: async () => ({ ...state, status: "unchecked", profiles: [] }),
     refreshVpnState: refresh,
     controlVpn: control,
@@ -96,7 +97,8 @@ it("links without connecting, controls the selected profile, and receives tray s
       listener = callback;
       return unsubscribe;
     },
-  } as unknown as DesktopBridge;
+  };
+  window.desktopBridge = bridge as DesktopBridge;
   using _cleanup = {
     [Symbol.dispose]: () => {
       if (previous) window.desktopBridge = previous;

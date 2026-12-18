@@ -38,6 +38,44 @@ const ClientOutput = Schema.Struct({
   ),
 });
 const decodeOutput = Schema.decodeUnknownEffect(Schema.fromJsonString(ClientOutput));
+const decodeState = Schema.decodeUnknownEffect(DesktopVpnState);
+
+type Preflight = { readonly problem: DesktopVpnProblem } | { readonly resolved: DesktopVpnState };
+
+// Decides from the refreshed state alone whether a request is refused, already satisfied,
+// or may be dispatched (null).
+function preflight(
+  request: DesktopVpnAction,
+  state: DesktopVpnState,
+  operations: ReadonlyMap<string, unknown>,
+): Preflight | null {
+  const target = state.profiles.find((profile) => profile.name === request.profileName);
+  if (state.status !== "available") return { problem: "unavailable" };
+  if (!target) return { problem: "missing-profile" };
+  if (request.action === "disconnect") {
+    return !operations.has(request.profileName) && target.state === "disconnected"
+      ? { resolved: state }
+      : null;
+  }
+  const bound = state.bindings?.some(
+    (binding) =>
+      binding.profileName === request.profileName &&
+      state.environments?.some(
+        (environment) => environment.environmentId === binding.environmentId,
+      ),
+  );
+  if (!bound) return { problem: "missing-environment" };
+  if (operations.size > 0) return { problem: "busy" };
+  if (
+    state.profiles.some(
+      (profile) => profile.name !== request.profileName && profile.state !== "disconnected",
+    )
+  )
+    return { problem: "other-vpn-active" };
+  if (target.state === "connected") return { resolved: state };
+  if (target.state !== "disconnected") return { problem: "busy" };
+  return null;
+}
 
 // Arguments stay data, including names containing quotes or AppleScript fragments. Recheck
 // inside the client before dispatch; the mutex alone cannot serialize another VPN client UI.
@@ -247,7 +285,11 @@ const make = Effect.gen(function* () {
         })),
         checkedAt,
       })),
-      Effect.flatMap(Schema.decodeUnknownEffect(DesktopVpnState)),
+      Effect.flatMap((mapped) =>
+        decodeState(mapped).pipe(
+          Effect.tapError(() => warnCommandFailed("read", "state-decode-failed", 0)),
+        ),
+      ),
       Effect.orElseSucceed(() => ({
         status: "unavailable" as const,
         profiles: [],
@@ -271,6 +313,46 @@ const make = Effect.gen(function* () {
       return yield* getState;
     }),
   );
+  const dispatch = Effect.fn("DesktopVpn.dispatch")(function* (request: DesktopVpnAction) {
+    const previous = operations.get(request.profileName);
+    operations.set(request.profileName, { ...request, phase: "running" });
+    yield* emit;
+    const dispatched = yield* run(request.action, "/usr/bin/osascript", [
+      "-l",
+      "JavaScript",
+      "-e",
+      CONTROL_PROFILE,
+      request.action,
+      request.profileName,
+    ]).pipe(
+      Effect.flatMap(decodeLogged(request.action, decodeCommandOutput)),
+      Effect.orElseSucceed(() => ({ problem: "command-failed" as const })),
+    );
+    if (dispatched.problem) {
+      // A transport error may occur after dispatch. Never retry a command automatically.
+      problem = dispatched.problem;
+      if (dispatched.problem === "command-failed") {
+        operations.set(request.profileName, { ...request, phase: "unconfirmed" });
+      } else if (previous) {
+        operations.set(request.profileName, previous);
+      } else {
+        operations.delete(request.profileName);
+      }
+    } else {
+      yield* Effect.gen(function* () {
+        for (let attempt = 0; attempt < 10; attempt++) {
+          if (cancellationRequested || !(yield* enabled)) break;
+          yield* refresh;
+          if (!operations.has(request.profileName)) return;
+          yield* Effect.sleep("1 second");
+        }
+      }).pipe(Effect.timeoutOption("20 seconds"));
+      if (!operations.has(request.profileName)) return;
+      operations.set(request.profileName, { ...request, phase: "unconfirmed" });
+      problem = "not-confirmed";
+    }
+    yield* emit;
+  });
   const execute = Effect.fn("DesktopVpn.execute")(function* (request: DesktopVpnAction) {
     return yield* Effect.gen(function* () {
       problem = null;
@@ -281,76 +363,16 @@ const make = Effect.gen(function* () {
         yield* emit;
         return yield* getState;
       }
-      const state = yield* refresh;
-      const target = state.profiles.find((profile) => profile.name === request.profileName);
-      if (state.status !== "available") problem = "unavailable";
-      else if (!target) problem = "missing-profile";
-      else if (request.action === "connect") {
-        if (
-          !state.bindings?.some(
-            (binding) =>
-              binding.profileName === request.profileName &&
-              state.environments?.some(
-                (environment) => environment.environmentId === binding.environmentId,
-              ),
-          )
-        )
-          problem = "missing-environment";
-        else if (operations.size > 0) problem = "busy";
-        else if (
-          state.profiles.some(
-            (profile) => profile.name !== request.profileName && profile.state !== "disconnected",
-          )
-        )
-          problem = "other-vpn-active";
-        else if (target.state === "connected") return state;
-        else if (target.state !== "disconnected") problem = "busy";
-      } else if (!operations.has(request.profileName) && target.state === "disconnected")
-        return state;
+      const outcome = preflight(request, yield* refresh, operations);
+      if (outcome && "resolved" in outcome) return outcome.resolved;
+      if (outcome) problem = outcome.problem;
       if (problem) {
         yield* emit;
         return yield* getState;
       }
       if (!(yield* enabled) || (request.action === "connect" && cancellationRequested))
         return yield* getState;
-      const previous = operations.get(request.profileName);
-      operations.set(request.profileName, { ...request, phase: "running" });
-      yield* emit;
-      const dispatched = yield* run(request.action, "/usr/bin/osascript", [
-        "-l",
-        "JavaScript",
-        "-e",
-        CONTROL_PROFILE,
-        request.action,
-        request.profileName,
-      ]).pipe(
-        Effect.flatMap(decodeLogged(request.action, decodeCommandOutput)),
-        Effect.orElseSucceed(() => ({ problem: "command-failed" as const })),
-      );
-      if (dispatched.problem) {
-        // A transport error may occur after dispatch. Never retry a command automatically.
-        problem = dispatched.problem;
-        if (dispatched.problem === "command-failed") {
-          operations.set(request.profileName, { ...request, phase: "unconfirmed" });
-        } else if (previous) {
-          operations.set(request.profileName, previous);
-        } else {
-          operations.delete(request.profileName);
-        }
-      } else {
-        yield* Effect.gen(function* () {
-          for (let attempt = 0; attempt < 10; attempt++) {
-            if (cancellationRequested || !(yield* enabled)) break;
-            yield* refresh;
-            if (!operations.has(request.profileName)) return;
-            yield* Effect.sleep("1 second");
-          }
-        }).pipe(Effect.timeoutOption("20 seconds"));
-        if (!operations.has(request.profileName)) return yield* getState;
-        operations.set(request.profileName, { ...request, phase: "unconfirmed" });
-        problem = "not-confirmed";
-      }
-      yield* emit;
+      yield* dispatch(request);
       return yield* getState;
     });
   });

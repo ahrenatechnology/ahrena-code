@@ -201,6 +201,17 @@ describe("local VPN integration", () => {
 
   it.effect.each([
     { output: "secret malformed output", logged: { reason: "decode-failed", exitCode: 0 } },
+    {
+      output: JSON.stringify({ running: true, profiles: [{ name: "", state: "CONNECTED" }] }),
+      logged: { reason: "state-decode-failed", exitCode: 0 },
+    },
+    {
+      output: JSON.stringify({
+        running: true,
+        profiles: [{ name: "secret".repeat(60), state: "CONNECTED" }],
+      }),
+      logged: { reason: "state-decode-failed", exitCode: 0 },
+    },
     { output: "secret output", exitCode: 1, logged: { reason: "failed", exitCode: 1 } },
     { output: "x".repeat(65_537), logged: { reason: "output-limit", exitCode: null } },
   ])("redacts failed reads %j", (input) => {
