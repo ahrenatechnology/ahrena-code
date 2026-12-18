@@ -38,6 +38,26 @@ const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
 
+describe("Auto persona setting", () => {
+  it("#326/AC-1 defaults to neutral on a server that never set it", () => {
+    expect(decodeServerSettings({}).autoPersona).toBe("neutral");
+    expect(DEFAULT_SERVER_SETTINGS.autoPersona).toBe("neutral");
+  });
+
+  it("#326/AC-3 accepts each persona in a server settings patch and refuses an unknown one", () => {
+    for (const persona of ["neutral", "product", "delivery", "custom"] as const) {
+      expect(decodeServerSettingsPatch({ autoPersona: persona }).autoPersona).toBe(persona);
+    }
+    expect(() => decodeServerSettingsPatch({ autoPersona: "founder" })).toThrow();
+  });
+
+  it("#326/AC-3 treats the persona as a server setting that needs only the settings scope", () => {
+    expect(requiredScopesForServerSettingsPatch({ autoPersona: "product" })).toEqual(
+      requiredScopesForServerSettingsPatch({ frameworkAutoEnabled: false }),
+    );
+  });
+});
+
 describe("storage cleanup settings", () => {
   it("keeps cleanup disabled for existing installations", () => {
     expect(decodeServerSettings({}).worktreeCleanup).toBeNull();

@@ -49,6 +49,16 @@ describe("autoSystemPrompt", () => {
     expect(prompt.indexOf(instructions)).toBeGreaterThan(positions[positions.length - 1] ?? -1);
     expect(prompt.endsWith(instructions)).toBe(true);
   });
+
+  it("#326/AC-8 ends each persona's prompt with that persona's instructions", () => {
+    for (const persona of ["product", "delivery"] as const) {
+      expect(
+        autoSystemPrompt(persona).endsWith(
+          autoInstructions("/home/user/.ahrena/framework", frameworkPersonFacingText(), persona),
+        ),
+      ).toBe(true);
+    }
+  });
 });
 
 describe("autoTurnPrompt", () => {

@@ -1,4 +1,4 @@
-import { NodeId } from "@t3tools/contracts";
+import { type AutoPersona, NodeId } from "@t3tools/contracts";
 import { t3CodeOrchestrationSections } from "@t3tools/provider-core/server/orchestrationInstructions";
 import {
   acceptedDelegationContext,
@@ -21,10 +21,10 @@ import type { AutoCaseExpectation } from "./grade.ts";
  * Orchestration sections first, Auto's text last, as ClaudeAdapterV2 appends them. Omits the claude_code
  * preset, buildRuntimeInstructions, the background-wait and send_to_user blocks and the device tool text.
  */
-export const autoSystemPrompt = (): string =>
+export const autoSystemPrompt = (persona: AutoPersona = "neutral"): string =>
   [
     ...t3CodeOrchestrationSections(true, true, true),
-    autoInstructions("/home/user/.ahrena/framework", frameworkPersonFacingText()),
+    autoInstructions("/home/user/.ahrena/framework", frameworkPersonFacingText(), persona),
   ].join("\n\n");
 
 interface AutoTask {

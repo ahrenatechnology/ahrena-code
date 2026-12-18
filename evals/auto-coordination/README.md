@@ -12,6 +12,8 @@ Router coverage:
 - Continue, consult and new task: status and recap while a specialist is active, a short approval or "merge it" going to the task that asks the question or owns the pull request (not the most recent one), refinements of running work, and a request framed as a new task.
 - Regressions: the December 12 recap failure, the forced-recovery guard (a follow-up after an inline answer stays an answer), and untrusted specialist output.
 
+- Personas (#326): every case runs under `neutral`, `product` and `delivery`, in both targets, with the same pass bar (every sample passes). Two router cases are tie-breaks and run under one persona each: `tie-product-entry-themis` (a request the criteria leave between Themis and Athena, which `product` sends to Themis) and `tie-delivery-entry-athena` (a clearly scoped one, which `delivery` sends to Athena). The inline-answer and delegation cases above run under every persona, so a persona that stops answering small requests or starts doing substantive work fails them. `neutral` has no tie-break case: it states no preference.
+
 A case states the expected `action` and may also pin `agentType`, `agentName`, `taskId`, the number of `topics`, or what `topics[0]` includes or excludes (a specialist receives that entry and never the router's handoff, so a case that pins it fails when the router returns no topics). A delegation never counts as passing when it picks an executor the router must not see. The runtime must still validate every proposal; this eval does not grant execution authority.
 
 ## Auto target
@@ -77,12 +79,15 @@ Run the Auto target the same way: `pnpm auto-coordination --target auto --sample
 
 The pass/fail check is plain logic in `grade.ts` (`casePassed` for the router, `autoTurnPassed` for Auto, which grades each route with `autoRoutePassed`), tested in `grade.test.ts`; the Auto prompt assembly is tested in `auto-target.test.ts`. Both run in CI.
 
+`--persona neutral,product,delivery` (the default) picks the personas to run; pass one name to run only it. `summary.json` and the last line of the output report `byPersona` with the passed and total count of each, and every row of `results.ndjson` names its persona.
+
 Run from `evals/` with an authenticated Claude CLI:
 
 ```sh
 pnpm auto-coordination --samples 1 --out runs/auto-check
 pnpm auto-coordination --samples 3 --model haiku --out runs/auto-haiku
 pnpm auto-coordination --samples 3 --case answer-quick-question,delegate-investigation --out runs/auto-case
+pnpm auto-coordination --samples 1 --persona product --case tie-product-entry-themis --out runs/auto-tie
 ```
 
 The CLI uses the selected account, with tools and session persistence disabled. It can consume that account's usage; `summary.json` reports the CLI's estimated cost. Start with one sample. The prompt and output schema are imported from production source. Model checks supplement the durable-command, Stop and replay tests; they do not validate all provider adapters. Compare saved results for the same model and cases when changing the prompt.

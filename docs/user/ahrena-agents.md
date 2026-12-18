@@ -17,3 +17,16 @@ Auto coordinates the main chat and starts each request in the chat. It answers l
 The composer shows **Auto · Athena**, for example, with the active specialist's portrait. This reflects the last accepted delegation, persists across reconnects and changes with the next handoff. It does not imply that a completed specialist is still running; use the task card for execution status. Before the first handoff, the selector shows **Ahrena Auto**. Click the same control to open the shelf and switch to a manual agent or Ahrena compatibility between turns.
 
 Auto uses the current local server, provider instance and model. Independent tasks can run in parallel under the same coordinator and chat. Related follow-ups stay with their specialist, and retries of the same operation reuse their request identity instead of creating another child. The existing budget of eight handoffs per user request remains; completion wakes do not reset it. A refusal reports the blocker and never counts as acceptance. It respects the existing permission, approval and stop behavior. Remote web clients can use Auto on an updated host, but Auto does not delegate across different environments. The mobile clients preserve the shared state; the agent shelf is currently available on web and desktop.
+
+### Auto persona
+
+The server setting `autoPersona` chooses how Auto talks and which specialist new work enters through when the routing is otherwise a tie:
+
+- `neutral` (the default) is Auto as described above. A server that never set the persona behaves exactly as before.
+- `product` makes Auto speak as a Product Manager in Themis's voice: it frames questions and results in value, scope, success criterion and acceptance, and new substantive work that could go to Themis or Athena goes to Themis.
+- `delivery` makes Auto speak as a Tech Lead in Athena's voice: it frames questions and results in plan, risks, pull requests and merge, and new substantive work with a clear scope that could go to Themis or Athena goes to Athena.
+- `custom` is accepted and behaves as `neutral` for now.
+
+A persona never changes what Auto may do. Small requests are still answered in the chat, substantive work is still delegated, permissions and the handoff limit stay as they are, and Auto never impersonates a specialist: in `product` mode it still delegates issue writing to Themis.
+
+The persona applies to the whole server, not to a single chat or project. With Claude, Auto's voice changes in a new or reopened thread, because the instructions are fixed when the thread's session starts; routing follows the setting from the next request.

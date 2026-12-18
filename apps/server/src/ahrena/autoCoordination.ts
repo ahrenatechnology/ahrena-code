@@ -1,8 +1,10 @@
 import {
+  type AutoPersona,
   FRAMEWORK_REVISION,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Subagent,
 } from "@t3tools/contracts";
+import { autoPersonaEntryPreference } from "./autoPersona.ts";
 import { AUTO_ROUTING_CRITERIA, AUTO_START_INLINE, autoAgentCards } from "./autoRouting.ts";
 
 type RoutingTask = Pick<OrchestrationV2Subagent, "id" | "status" | "title" | "prompt" | "result">;
@@ -133,7 +135,9 @@ ${originalRequest}`;
 export function autoCoordinationPrompt(
   message: Pick<OrchestrationV2ConversationMessage, "text" | "attachments">,
   tasks: ReadonlyArray<RoutingTask>,
+  persona: AutoPersona = "neutral",
 ): string {
+  const entryPreference = autoPersonaEntryPreference(persona);
   return `${ROUTER_CONTRACT}
 
 ${AUTO_ROUTING_CRITERIA}
@@ -144,5 +148,5 @@ ${autoAgentCards()}
 
 ## This request
 Request: ${JSON.stringify({ text: message.text, attachments: message.attachments.map((item) => item.name) })}
-Existing tasks (oldest first, active and recent): ${JSON.stringify(routingTasks(tasks).map((task) => ({ taskId: task.id, status: task.status, title: task.title, task: task.prompt.slice(0, PROMPT_CHARS), result: resultSlice(task.result) })))}`;
+Existing tasks (oldest first, active and recent): ${JSON.stringify(routingTasks(tasks).map((task) => ({ taskId: task.id, status: task.status, title: task.title, task: task.prompt.slice(0, PROMPT_CHARS), result: resultSlice(task.result) })))}${entryPreference === "" ? "" : `\n${entryPreference}`}`;
 }
