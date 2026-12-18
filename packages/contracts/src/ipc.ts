@@ -1,3 +1,4 @@
+import type { DesktopAwsState, DesktopAwsAction } from "./desktopCloud.ts";
 import type { DesktopVpnState, DesktopVpnAction } from "./desktopVpn.ts";
 import * as Schema from "effect/Schema";
 import type { DatabaseMigrationProgress } from "./server.ts";
@@ -1125,6 +1126,10 @@ export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
 export interface DesktopBridge {
+  getAwsState?: () => Promise<DesktopAwsState>;
+  refreshAwsState?: () => Promise<DesktopAwsState>;
+  controlAws?: (action: DesktopAwsAction) => Promise<DesktopAwsState>;
+  onAwsState?: (listener: (state: DesktopAwsState) => void) => () => void;
   controlVpn?: (action: DesktopVpnAction) => Promise<DesktopVpnState>;
   onVpnState?: (listener: (state: DesktopVpnState) => void) => () => void;
   getVpnState?: () => Promise<DesktopVpnState>;
