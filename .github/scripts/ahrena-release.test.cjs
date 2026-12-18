@@ -4,7 +4,11 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { assertCandidateSource, assertPublishSource, recordArtifacts } = require("./ahrena-release.cjs");
+const {
+  assertCandidateSource,
+  assertPublishSource,
+  recordArtifacts,
+} = require("./ahrena-release.cjs");
 
 const sha = "a".repeat(40);
 function fixture() {
@@ -104,10 +108,7 @@ test("publish rejects an approved commit that left protected main", async () => 
       data: { protected: true, commit: { sha: head } },
     });
     input.github.rest.repos.compareCommitsWithBasehead = async () => ({ data: comparison });
-    await assert.rejects(
-      assertPublishSource(input),
-      /no longer an ancestor/,
-    );
+    await assert.rejects(assertPublishSource(input), /no longer an ancestor/);
   }
   const input = fixture();
   input.github.rest.repos.getBranch = async () => ({ data: { protected: false, commit: { sha } } });
@@ -119,10 +120,7 @@ test("publish rejects an approved commit that left protected main", async () => 
   missing.github.rest.repos.compareCommitsWithBasehead = async () => {
     throw Object.assign(new Error("No common ancestor"), { status: 404 });
   };
-  await assert.rejects(
-    assertPublishSource(missing),
-    /No common ancestor/,
-  );
+  await assert.rejects(assertPublishSource(missing), /No common ancestor/);
   await assert.rejects(
     assertPublishSource({ ...fixture(), expectedSha: "b".repeat(40) }),
     /approved source/,
