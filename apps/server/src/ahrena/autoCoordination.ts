@@ -5,7 +5,12 @@ import {
   type OrchestrationV2Subagent,
 } from "@t3tools/contracts";
 import { autoPersonaEntryPreference } from "./autoPersona.ts";
-import { AUTO_ROUTING_CRITERIA, AUTO_START_INLINE, autoAgentCards } from "./autoRouting.ts";
+import {
+  AUTO_ROUTING_CRITERIA,
+  AUTO_START_INLINE,
+  autoAgentCards,
+  chosenSpecialistContext,
+} from "./autoRouting.ts";
 
 type RoutingTask = Pick<OrchestrationV2Subagent, "id" | "status" | "title" | "prompt" | "result">;
 
@@ -108,8 +113,10 @@ export function acceptedDelegationContext(
   topics: SplitTopics | null | undefined = null,
 ): string {
   if (!topics || topics.remaining.length === 0)
-    return `The runtime accepted delegation to ${agentId}. The specialist work is pending. Do not delegate this request again.`;
+    return `The runtime accepted delegation to ${agentId}. The specialist work is pending. Do not delegate this request again.
+${chosenSpecialistContext(agentId)}`;
   return `The runtime accepted delegation of the topic on the block's first line to ${agentId}. That specialist work is pending. Do not delegate the topic on the block's first line again.
+${chosenSpecialistContext(agentId)}
 ${remainingTopicsContext(topics, "routed")}`;
 }
 
@@ -119,8 +126,10 @@ export function acceptedFollowupContext(
   topics: SplitTopics | null | undefined = null,
 ): string {
   if (!topics || topics.remaining.length === 0)
-    return `The runtime accepted this request in existing specialist ${agentId}, child ${childThreadId}. Work remains pending. Do not send it again.`;
+    return `The runtime accepted this request in existing specialist ${agentId}, child ${childThreadId}. Work remains pending. Do not send it again.
+${chosenSpecialistContext(agentId)}`;
   return `The runtime accepted the topic on the block's first line in existing specialist ${agentId}, child ${childThreadId}. Work remains pending. Do not send the topic on the block's first line again.
+${chosenSpecialistContext(agentId)}
 ${remainingTopicsContext(topics, "routed")}`;
 }
 
