@@ -74,6 +74,9 @@ const CatalogLabels = Schema.Struct({
   removedEnvironmentIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
 });
 
+const decodeCommandOutput = Schema.decodeUnknownEffect(Schema.fromJsonString(CommandOutput));
+type VpnOperation = "read" | "connect" | "disconnect" | "open";
+
 const decodeCatalogLabels = Schema.decodeEffect(Schema.fromJsonString(CatalogLabels));
 
 export class VpnClientError extends Schema.TaggedError<VpnClientError>()("VpnClientError", {
@@ -119,7 +122,25 @@ const make = Effect.gen(function* () {
       return "not-installed" as const;
     return null;
   });
-  const run = Effect.fn("DesktopVpn.run")(function* (command: string, args: readonly string[]) {
+  const warnCommandFailed = (
+    operation: VpnOperation,
+    reason: string,
+    exitCode: number | null,
+  ): Effect.Effect<void> =>
+    Effect.logWarning("Could not run the VPN client command.", { operation, reason, exitCode });
+  const decodeLogged =
+    <A>(
+      operation: VpnOperation,
+      decode: (output: string) => Effect.Effect<A, Schema.SchemaError>,
+    ) =>
+    (output: string) =>
+      decode(output).pipe(Effect.tapError(() => warnCommandFailed(operation, "decode-failed", 0)));
+  const run = Effect.fn("DesktopVpn.run")(function* (
+    operation: VpnOperation,
+    command: string,
+    args: readonly string[],
+  ) {
+    let exitCode: number | null = null;
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const process = yield* spawner.spawn(
@@ -144,11 +165,19 @@ const make = Effect.gen(function* () {
           [stdout, process.stderr.pipe(Stream.runDrain), process.exitCode],
           { concurrency: "unbounded" },
         );
-        if (Number(exit) !== 0) return yield* new VpnClientError({ reason: "failed" });
+        exitCode = Number(exit);
+        if (exitCode !== 0) return yield* new VpnClientError({ reason: "failed" });
         return output;
       }),
     ).pipe(
       Effect.timeout("15 seconds"),
+      Effect.tapError((error) =>
+        warnCommandFailed(
+          operation,
+          error._tag === "VpnClientError" ? error.reason : error._tag,
+          exitCode,
+        ),
+      ),
       Effect.mapError(() => new VpnClientError({ reason: "failed" })),
     );
   });
@@ -188,8 +217,13 @@ const make = Effect.gen(function* () {
       return { status: blocked, profiles: [], checkedAt: null };
     }
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
-    const result = yield* run("/usr/bin/osascript", ["-l", "JavaScript", "-e", READ_PROFILES]).pipe(
-      Effect.flatMap(decodeOutput),
+    const result = yield* run("read", "/usr/bin/osascript", [
+      "-l",
+      "JavaScript",
+      "-e",
+      READ_PROFILES,
+    ]).pipe(
+      Effect.flatMap(decodeLogged("read", decodeOutput)),
       Effect.map((output) => ({
         status: output.running ? ("available" as const) : ("not-running" as const),
         profiles: output.profiles.map((profile) => ({
@@ -282,7 +316,7 @@ const make = Effect.gen(function* () {
       const previous = operations.get(request.profileName);
       operations.set(request.profileName, { ...request, phase: "running" });
       yield* emit;
-      const dispatched = yield* run("/usr/bin/osascript", [
+      const dispatched = yield* run(request.action, "/usr/bin/osascript", [
         "-l",
         "JavaScript",
         "-e",
@@ -290,7 +324,7 @@ const make = Effect.gen(function* () {
         request.action,
         request.profileName,
       ]).pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(CommandOutput))),
+        Effect.flatMap(decodeLogged(request.action, decodeCommandOutput)),
         Effect.orElseSucceed(() => ({ problem: "command-failed" as const })),
       );
       if (dispatched.problem) {
@@ -357,7 +391,7 @@ const make = Effect.gen(function* () {
     openClient: Effect.gen(function* () {
       const blocked = yield* gate();
       if (blocked) return yield* new VpnClientError({ reason: blocked });
-      yield* run("/usr/bin/open", ["-a", CLIENT_PATH]);
+      yield* run("open", "/usr/bin/open", ["-a", CLIENT_PATH]);
     }),
   });
 });

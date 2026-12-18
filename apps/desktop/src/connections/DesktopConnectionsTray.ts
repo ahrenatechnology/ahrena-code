@@ -18,7 +18,7 @@ import * as DesktopVpn from "./DesktopVpn.ts";
 
 class ConnectionsTrayError extends Schema.TaggedError<ConnectionsTrayError>()(
   "ConnectionsTrayError",
-  {},
+  { cause: Schema.Defect() },
 ) {}
 
 export class DesktopConnectionsTray extends Context.Service<
@@ -157,8 +157,10 @@ const make = Effect.gen(function* () {
           ]),
         );
       },
-      catch: () => new ConnectionsTrayError({}),
-    }).pipe(Effect.catch(() => Effect.logWarning("Could not update connections tray.")));
+      catch: (cause) => new ConnectionsTrayError({ cause }),
+    }).pipe(
+      Effect.catch((error) => Effect.logWarning("Could not update connections tray.", error)),
+    );
   });
   yield* vpn.changes.pipe(
     Stream.runForEach(() =>

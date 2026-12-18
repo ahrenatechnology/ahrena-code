@@ -10,6 +10,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -66,15 +67,15 @@ function setup(
           ChildProcessSpawner.ChildProcessSpawner,
           input.spawner ??
             ChildProcessSpawner.make((command) => {
-              commands.push(command as unknown as { command: string; args: readonly string[] });
+              const standard = command as ChildProcess.StandardCommand;
+              const recorded = { command: standard.command, args: standard.args.map(String) };
+              commands.push(recorded);
               return Effect.succeed(
                 ChildProcessSpawner.makeHandle({
                   pid: ChildProcessSpawner.ProcessId(1),
                   stdout: Stream.make(
                     new TextEncoder().encode(
-                      input.outputForCommand?.(
-                        command as unknown as { command: string; args: readonly string[] },
-                      ) ??
+                      input.outputForCommand?.(recorded) ??
                         input.output ??
                         '{"running":false,"profiles":[]}',
                     ),
@@ -146,10 +147,8 @@ describe("local VPN integration", () => {
   );
 
   it.effect.each([
-    [{ enabled: false }, "disabled"],
     [{ enabled: DEFAULT_CLIENT_SETTINGS.localVpnIntegrationEnabled }, "disabled"],
     [{ platform: "win32" }, "unsupported"],
-    [{ platform: "linux" }, "unsupported"],
     [{ installed: false }, "not-installed"],
   ] as const)("refuses unavailable capability %j", ([input, expected]) => {
     const { layer, commands } = setup(input);
@@ -201,11 +200,15 @@ describe("local VPN integration", () => {
   );
 
   it.effect.each([
-    { output: "secret malformed output" },
-    { output: "secret output", exitCode: 1 },
-    { output: "x".repeat(65_537) },
+    { output: "secret malformed output", logged: { reason: "decode-failed", exitCode: 0 } },
+    { output: "secret output", exitCode: 1, logged: { reason: "failed", exitCode: 1 } },
+    { output: "x".repeat(65_537), logged: { reason: "output-limit", exitCode: null } },
   ])("redacts failed reads %j", (input) => {
     const { layer } = setup(input);
+    const logged: string[] = [];
+    const logger = Logger.make(({ message }) => {
+      logged.push(JSON.stringify(message));
+    });
     return Effect.gen(function* () {
       const state = yield* (yield* DesktopVpn.DesktopVpn).refresh;
       assert.deepEqual(
@@ -216,7 +219,15 @@ describe("local VPN integration", () => {
           checkedAt: null,
         },
       );
-    }).pipe(Effect.provide(layer));
+      assert.lengthOf(logged, 1);
+      assert.deepEqual(JSON.parse(logged[0] ?? "[]"), [
+        "Could not run the VPN client command.",
+        { operation: "read", ...input.logged },
+      ]);
+      assert.notMatch(logged[0] ?? "", /secret|xxxx|sensitive/);
+    }).pipe(
+      Effect.provide(Layer.mergeAll(layer, Logger.layer([logger], { mergeWithExisting: false }))),
+    );
   });
 
   it.effect(

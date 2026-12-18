@@ -35,8 +35,17 @@ vi.mock("../../state/environments", async (importOriginal) => ({
   }),
 }));
 
+function setup(input: {
+  enabled: boolean;
+  bindings?: { environmentId: string; profileName: string }[];
+}) {
+  fixture.enabled = input.enabled;
+  fixture.bindings = input.bindings ?? [];
+  fixture.writes.mockClear();
+}
+
 it("renders no VPN control and asks the desktop for nothing while Labs is at its default", async () => {
-  fixture.enabled = DEFAULT_CLIENT_SETTINGS.localVpnIntegrationEnabled;
+  setup({ enabled: DEFAULT_CLIENT_SETTINGS.localVpnIntegrationEnabled });
   const previous = window.desktopBridge;
   const getVpnState = vi.fn(() => new Promise<DesktopVpnState>(() => {}));
   window.desktopBridge = { getVpnState, onVpnState: vi.fn() } as unknown as DesktopBridge;
@@ -52,9 +61,7 @@ it("renders no VPN control and asks the desktop for nothing while Labs is at its
 });
 
 it("links without connecting, controls the selected profile, and receives tray state changes", async () => {
-  fixture.enabled = true;
-  fixture.bindings = [{ environmentId: "vpn-test", profileName: "Atlas" }];
-  fixture.writes.mockClear();
+  setup({ enabled: true, bindings: [{ environmentId: "vpn-test", profileName: "Atlas" }] });
   const previous = window.desktopBridge;
   let listener: ((state: DesktopVpnState) => void) | undefined;
   let state: DesktopVpnState = {
