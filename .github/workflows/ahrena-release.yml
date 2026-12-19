@@ -335,7 +335,10 @@ jobs:
         run: |
           [[ "$RELEASE_VERSION" =~ ^0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
           node --input-type=module -e 'import fs from "node:fs"; for (const path of ["package.json", "apps/server/package.json", "apps/desktop/package.json", "apps/web/package.json", "packages/contracts/package.json"]) { const pkg = JSON.parse(fs.readFileSync(path)); pkg.version = process.env.RELEASE_VERSION; fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + "\n"); }'
+      # Builds the installers and updater feeds that are signed and published later: no earlier cache entry is read.
       - uses: ./.github/actions/setup-ci-deps
+        with:
+          use-cache: "false"
       - name: Install Linux build libraries
         if: runner.os == 'Linux'
         run: |
@@ -385,16 +388,12 @@ jobs:
     env:
       RELEASE_VERSION: ${{ inputs.version }}
       EXPECTED_SHA: ${{ inputs.expected_sha }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      # Holds a token that can write releases: no cache entry from an earlier job is read here.
-      - uses: ./.github/actions/setup-ci-deps
-        with:
-          install: "false"
-          use-cache: "false"
+      # No Vite+ here: the steps run node's built-ins, github-script and gh on the runner's own tools, and
+      # the release token reaches only the steps that call gh.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: ahrena-code-*-candidate
@@ -411,23 +410,32 @@ jobs:
           script: |
             const { assertPublishSource } = require('./.github/scripts/ahrena-release.cjs');
             await assertPublishSource({ github, context, version: process.env.RELEASE_VERSION, expectedSha: process.env.EXPECTED_SHA });
+      - name: Assemble the source offer from the pinned checkout
+        run: native/vpn-engine/engine-sources.sh assemble engine-sources "$RUNNER_TEMP/engine-source-offer"
       - name: Create draft and upload the exact verified artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "Ahrena Code $RELEASE_VERSION" --generate-notes
           gh release upload "v$RELEASE_VERSION" release-assets/* --repo "$GITHUB_REPOSITORY"
-          # GPLv2 corresponding source for the bundled OpenVPN: exact tarballs, patches and their checksums.
-          (cd engine-sources && sha256sum --check SHA256SUMS)
-          tar -C engine-sources -czf "engine-sources-$RELEASE_VERSION.tar.gz" .
+          # GPLv2 corresponding source for the bundled OpenVPN: tarballs checked against the pins, plus patches and scripts from this checkout.
+          tar -C "$RUNNER_TEMP/engine-source-offer" -czf "engine-sources-$RELEASE_VERSION.tar.gz" .
           gh release upload "v$RELEASE_VERSION" "engine-sources-$RELEASE_VERSION.tar.gz" --repo "$GITHUB_REPOSITORY"
       - name: Verify uploaded bytes before making the release visible
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           verify_dir="$RUNNER_TEMP/release-upload-verification"
           gh release download "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --dir "$verify_dir"
           cmp release-assets/SHA256SUMS "$verify_dir/SHA256SUMS"
           (cd "$verify_dir" && sha256sum --check "$GITHUB_WORKSPACE/release-assets/SHA256SUMS")
       - name: Publish the verified release and updater feeds
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh release edit "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest
       - name: Verify the published tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           actual_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$RELEASE_VERSION" --jq '.object.sha')"
           test "$actual_sha" = "$GITHUB_SHA"

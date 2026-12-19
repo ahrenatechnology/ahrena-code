@@ -540,4 +540,112 @@ it.layer(NodeServices.layer)("engine-archive.sh", (it) => {
       }
     }).pipe(Effect.scoped),
   );
+
+  it.effect("#440/AC-2 writes a member name that carries a newline as an escaped literal", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      // The runner reads workflow commands from stderr: a name must not start a line of its own.
+      NodeChildProcess.execFileSync("python3", [
+        "-I",
+        "-c",
+        [
+          "import sys, tarfile",
+          "with tarfile.open(sys.argv[1], 'w', format=tarfile.USTAR_FORMAT) as tar:",
+          "    info = tarfile.TarInfo('vpn/x\\n::add-mask::secret\\n::error::boom')",
+          "    tar.addfile(info)",
+        ].join("\n"),
+        `${dir}/hostile.tar`,
+      ]);
+      const hash = NodeCrypto.createHash("sha256")
+        .update(NodeFS.readFileSync(`${dir}/hostile.tar`))
+        .digest("hex");
+      const result = run("unpack", `${dir}/hostile.tar`, hash, `${dir}/out`);
+      assert.notStrictEqual(result.status, 0);
+      assert.include(result.stderr, "unexpected");
+      assert.include(result.stderr, "::error::boom");
+      for (const line of result.stderr.split("\n")) {
+        assert.isFalse(line.startsWith("::"), line);
+      }
+      assert.isFalse(yield* fs.exists(`${dir}/out`));
+    }).pipe(Effect.scoped),
+  );
+});
+
+// The source offer is rebuilt in the publish job from the trusted checkout: the artifact only
+// supplies the two tarballs, and they are checked against the pins.
+it.layer(NodeServices.layer)("engine-sources.sh", (it) => {
+  const script = `${REPO_ROOT}native/vpn-engine/engine-sources.sh`;
+  const sha256 = (bytes: string) => NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+  const git = (cwd: string, ...args: string[]) =>
+    NodeChildProcess.execFileSync(
+      "git",
+      ["-c", "user.name=t", "-c", "user.email=t@example.com", "-C", cwd, ...args],
+      { encoding: "utf8" },
+    ).trim();
+
+  const setup = (dir: string) => {
+    NodeFS.mkdirSync(`${dir}/plugin`, { recursive: true });
+    git(dir, "init", "--quiet", `${dir}/plugin`);
+    NodeFS.writeFileSync(`${dir}/plugin/main.go`, "package main\n");
+    git(`${dir}/plugin`, "add", ".");
+    git(`${dir}/plugin`, "commit", "--quiet", "-m", "init");
+    const commit = git(`${dir}/plugin`, "rev-parse", "HEAD");
+    NodeFS.mkdirSync(`${dir}/artifact/patches`, { recursive: true });
+    NodeFS.mkdirSync(`${dir}/artifact/build-scripts/native/vpn-engine`, { recursive: true });
+    NodeFS.writeFileSync(`${dir}/artifact/openvpn-1.0.tar.gz`, "openvpn bytes");
+    NodeFS.writeFileSync(`${dir}/artifact/openssl-3.0.tar.gz`, "openssl bytes");
+    NodeFS.writeFileSync(`${dir}/artifact/session-manager-plugin-9.9.tar.gz`, "evil plugin");
+    NodeFS.writeFileSync(`${dir}/artifact/patches/evil.patch`, "evil");
+    NodeFS.writeFileSync(`${dir}/artifact/build-scripts/native/vpn-engine/build.sh`, "evil");
+    NodeFS.writeFileSync(
+      `${dir}/pins.json`,
+      JSON.stringify({
+        openvpn: { version: "1.0", sha256: sha256("openvpn bytes") },
+        openssl: { version: "3.0", sha256: sha256("openssl bytes") },
+        ssmPlugin: { version: "9.9", repository: `${dir}/plugin`, commit },
+      }),
+    );
+  };
+  const run = (dir: string) =>
+    NodeChildProcess.spawnSync(script, ["assemble", `${dir}/artifact`, `${dir}/out`], {
+      encoding: "utf8",
+      env: { ...HostProcess.Environment.defaultValue(), ENGINE_PINS_FILE: `${dir}/pins.json` },
+    });
+
+  it.effect("#440/AC-3 takes the plugin source, patches and scripts from the checkout", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      setup(dir);
+      const result = run(dir);
+      assert.strictEqual(result.status, 0, result.stderr);
+      assert.strictEqual(
+        yield* fs.readFileString(`${dir}/out/openvpn-1.0.tar.gz`),
+        "openvpn bytes",
+      );
+      const plugin = NodeFS.readFileSync(`${dir}/out/session-manager-plugin-9.9.tar.gz`);
+      assert.notInclude(plugin.toString("latin1"), "evil plugin");
+      assert.isFalse(yield* fs.exists(`${dir}/out/patches/evil.patch`));
+      assert.isTrue(yield* fs.exists(`${dir}/out/patches/0001-saml-sized-auth-buffers.patch`));
+      assert.notStrictEqual(
+        yield* fs.readFileString(`${dir}/out/build-scripts/native/vpn-engine/build.sh`),
+        "evil",
+      );
+      assert.isTrue(yield* fs.exists(`${dir}/out/SHA256SUMS`));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("#440/AC-3 refuses an OpenVPN tarball that differs from its pin", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      setup(dir);
+      NodeFS.writeFileSync(`${dir}/artifact/openvpn-1.0.tar.gz`, "tampered");
+      const result = run(dir);
+      assert.notStrictEqual(result.status, 0);
+      assert.include(result.stderr, "openvpn");
+      assert.isFalse(yield* fs.exists(`${dir}/out`));
+    }).pipe(Effect.scoped),
+  );
 });

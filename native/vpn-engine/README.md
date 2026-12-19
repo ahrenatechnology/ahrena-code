@@ -53,7 +53,7 @@ Output goes to `dist/<arch>/`:
 
 - `vpn/openvpn`, `ssm/session-manager-plugin`
 - `engine-cdhash.env` with `AHRENA_VPN_ENGINE_CDHASH` and `AHRENA_SSM_PLUGIN_CDHASH` (after `--sign-only`)
-- `dist/sources/`: the exact tarballs, `patches/`, `SHA256SUMS` and `build-scripts/` (the recipe, `verify-binary.sh`, `pins.json`, this README, the signing key and the fetch code it runs), attached to the release for GPL compliance
+- `dist/sources/`: the exact tarballs, `patches/`, `SHA256SUMS` and `build-scripts/` (the recipe, `verify-binary.sh`, `pins.json`, this README, the signing key and the fetch code it runs), attached to the release for GPL compliance. The publish job does not trust that folder: `engine-sources.sh assemble` takes only the OpenVPN and OpenSSL tarballs from it, checks each against `pins.json` of the checkout, fetches the plugin again from its pinned commit, and copies the patches, pins and build scripts from the checkout
 
 Order: the engine is built and signed first. Then the helper (`native/vpn-helper`) is built; its `build.rs` reads `AHRENA_VPN_ENGINE_CDHASH` from `dist/<arch>/engine-cdhash.env`. The packager signs the rest of the app and leaves the engine paths alone (`scripts/ahrena-sign-macos.ts`), so the cdhash published at engine-build time is the one inside the final app. The cdhash depends on the Developer ID designated requirement, so an ad hoc signature gives a different value.
 
