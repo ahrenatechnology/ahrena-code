@@ -18,10 +18,52 @@ const refusal = (content: string) => {
   return result._tag === "Refused" ? result : assert.fail("accepted");
 };
 
+describe("inspectProfile remotes", () => {
+  const withRemotes = (...lines: string[]) => `client\ndev tun\n${lines.join("\n")}\n`;
+  const remotesOf = (content: string) => {
+    const result = inspectProfile(content);
+    return result._tag === "Accepted" ? result.remotes : assert.fail("refused");
+  };
+
+  it("#443/AC-1 lists every server host once, in file order, including connection blocks", () => {
+    const content = withRemotes(
+      "remote a.example.test 1194",
+      "<connection>",
+      "remote b.example.test 443 tcp",
+      "</connection>",
+      "remote a.example.test 443",
+      "remote 10.0.0.7",
+    );
+    assert.deepEqual(remotesOf(content), ["a.example.test", "b.example.test", "10.0.0.7"]);
+  });
+
+  it("#443/AC-1 refuses a server host that is not a plain host name or address", () => {
+    for (const host of ["bad host", "a.example.test/../x", "a\u202eb.example.test", "[::1]"]) {
+      const result = inspectProfile(withRemotes(`remote "${host}" 1194`));
+      assert.equal(result._tag, "Refused", host);
+    }
+  });
+
+  it("#443/AC-1 refuses a profile with more servers than a person can check at a glance", () => {
+    const many = Array.from({ length: 11 }, (_, index) => `remote h${index}.example.test 1194`);
+    assert.equal(inspectProfile(withRemotes(...many))._tag, "Refused");
+  });
+
+  it("#443/AC-1 refuses a profile that names no server host", () => {
+    const content = "client\ndev tun\n<connection>\nproto udp\n</connection>\n";
+    assert.equal(refusal(content).reason, "no-server");
+  });
+});
+
 describe("inspectProfile", () => {
   it("#443/AC-1 accepts a profile with inline certificates and keys", () => {
     const result = inspectProfile(INLINE);
-    assert.deepEqual(result, { _tag: "Accepted", federated: false, needsCredentials: true });
+    assert.deepEqual(result, {
+      _tag: "Accepted",
+      federated: false,
+      needsCredentials: true,
+      remotes: ["vpn.example.test"],
+    });
   });
 
   it("#443/AC-1 accepts a profile with no credentials directive and reports it needs none", () => {
@@ -29,6 +71,7 @@ describe("inspectProfile", () => {
       _tag: "Accepted",
       federated: false,
       needsCredentials: false,
+      remotes: ["vpn.example.test"],
     });
   });
 
@@ -37,6 +80,7 @@ describe("inspectProfile", () => {
       _tag: "Accepted",
       federated: true,
       needsCredentials: false,
+      remotes: ["cvpn-endpoint-0abc.prod.clientvpn.us-east-1.amazonaws.com"],
     });
   });
 

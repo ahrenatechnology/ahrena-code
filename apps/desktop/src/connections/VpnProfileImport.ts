@@ -9,7 +9,13 @@ import {
 } from "./VpnDirectives.ts";
 
 export type ProfileInspection =
-  | { readonly _tag: "Accepted"; readonly federated: boolean; readonly needsCredentials: boolean }
+  | {
+      readonly _tag: "Accepted";
+      readonly federated: boolean;
+      readonly needsCredentials: boolean;
+      /** Every server host the profile names, once each, in file order. */
+      readonly remotes: ReadonlyArray<string>;
+    }
   | {
       readonly _tag: "Refused";
       readonly reason: DesktopVpnImportReason;
@@ -20,13 +26,15 @@ type Refusal = Extract<ProfileInspection, { readonly _tag: "Refused" }>;
 
 interface Facts {
   directives: number;
-  remote: boolean;
-  connection: boolean;
+  remotes: string[];
   federated: boolean;
   authUserPass: boolean;
 }
 
 const MAX_VERB = 4;
+// The person confirms these by eye, so a profile naming more is refused, not summarised.
+const MAX_REMOTES = 10;
+const PLAIN_HOST = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$/;
 const PLAIN_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const ESCAPABLE: ReadonlySet<string> = new Set(["\\", '"', " ", "\t"]);
 const PROXY_AUTH_KEYWORDS: ReadonlySet<string> = new Set(["auto", "auto-nct"]);
@@ -130,7 +138,12 @@ const readDirective = (raw: string, facts: Facts): Refusal | null => {
   const refusal = checkDirective(name, args);
   if (refusal !== null) return refusal;
   facts.directives += 1;
-  facts.remote ||= name === "remote";
+  if (name === "remote") {
+    const host = args[0];
+    if (host === undefined || !PLAIN_HOST.test(host)) return refuse("unsupported-directive", name);
+    if (!facts.remotes.includes(host)) facts.remotes.push(host);
+    if (facts.remotes.length > MAX_REMOTES) return refuse("unsupported-directive", name);
+  }
   facts.federated ||= name === "auth-federate";
   facts.authUserPass ||= name === "auth-user-pass";
   return null;
@@ -157,7 +170,6 @@ const readBlock = (
 ): number | Refusal => {
   if (tag.name === "connection") {
     facts.directives += 1;
-    facts.connection ||= !tag.closing;
     return index;
   }
   if (tag.closing) return refuse("not-a-profile");
@@ -171,8 +183,7 @@ const readBlock = (
 const scan = (content: string): Facts | Refusal => {
   const facts: Facts = {
     directives: 0,
-    remote: false,
-    connection: false,
+    remotes: [],
     federated: false,
     authUserPass: false,
   };
@@ -202,12 +213,13 @@ export const inspectProfile = (content: string): ProfileInspection => {
   const facts = scan(content);
   if ("_tag" in facts) return facts;
   if (facts.directives === 0) return refuse("not-a-profile");
-  if (!facts.remote && !facts.connection) return refuse("no-server");
+  if (facts.remotes.length === 0) return refuse("no-server");
   return {
     _tag: "Accepted",
     federated: facts.federated,
     // A federated profile's username and password are placeholders the app does not ask for.
     needsCredentials: facts.authUserPass && !facts.federated,
+    remotes: facts.remotes,
   };
 };
 
