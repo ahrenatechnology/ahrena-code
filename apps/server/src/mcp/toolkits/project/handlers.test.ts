@@ -497,7 +497,7 @@ it.effect("launches a review only with PR access and a recognized URL", () =>
           pullRequests,
         });
         const launch = (reviewPullRequest: string) =>
-          call("t3_thread_launch", {
+          call("ahrena_thread_launch", {
             projectId,
             modelSelection,
             title: "Review",

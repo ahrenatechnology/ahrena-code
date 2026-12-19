@@ -181,7 +181,12 @@ export function resolveUsageLimitsAfterProbe(input: {
     (published.unavailable.reason !== "probeFailed" || previous === undefined)
   )
     return probed;
-  if (probed?.unavailable?.reason === "probeFailed") return published;
+  if (probed?.unavailable?.reason === "probeFailed") {
+    // A failed probe cannot vouch for billing evidence, so it is dropped with the stale read.
+    if (published.billingEvidence === undefined) return published;
+    const { billingEvidence: _billingEvidence, ...bars } = published;
+    return bars;
+  }
   if (
     probed &&
     !probed.unavailable &&
