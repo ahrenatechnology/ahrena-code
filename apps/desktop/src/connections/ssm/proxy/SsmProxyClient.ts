@@ -108,8 +108,9 @@ const parseArguments = (argv: ReadonlyArray<string>) => {
 };
 
 /**
- * `ssm-proxy <instance-id> <port> <session> <region>`: what `ProxyCommand` runs. It asks the
- * running app for credentials and a session over the private socket, then runs the bundled
+ * `ssm-proxy <instance-id> <port> <session> <region>`: what `ProxyCommand` runs. The running app
+ * opens the session with its own credentials and answers over the private socket with the session
+ * reply alone. This process never receives AWS credentials: it hands that reply to the bundled
  * plugin, which carries the ssh bytes on stdin and stdout.
  */
 export async function runSsmProxy(

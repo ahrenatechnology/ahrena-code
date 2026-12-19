@@ -53,7 +53,7 @@ export const proxySocketLocation = (environment: Environment): Option.Option<Soc
 };
 
 /** A launcher is installed only for a packaged, non-AppImage build on a system with sockets and uids. */
-export const proxyLauncherSupported = (environment: Environment): boolean =>
+const proxyLauncherSupported = (environment: Environment): boolean =>
   environment.isPackaged &&
   environment.platform !== "win32" &&
   Option.isNone(environment.appImagePath) &&

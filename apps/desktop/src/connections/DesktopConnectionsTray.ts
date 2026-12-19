@@ -18,6 +18,7 @@ import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopVpn from "./DesktopVpn.ts";
 import * as DesktopSsm from "./ssm/DesktopSsm.ts";
 import { ssmTrayLines } from "./ssm/SsmTrayLines.ts";
+import { vpnTrayItems } from "./VpnTrayMenu.ts";
 
 class ConnectionsTrayError extends Schema.TaggedError<ConnectionsTrayError>()(
   "ConnectionsTrayError",
@@ -63,9 +64,6 @@ const make = Effect.gen(function* () {
       vpn.control(action).pipe(Effect.forkIn(scope), Effect.asVoid),
     );
   };
-  const check = () => {
-    void Effect.runPromiseWith(context)(vpn.refresh.pipe(Effect.forkIn(scope), Effect.asVoid));
-  };
   const configure = Effect.gen(function* () {
     const value = yield* settings.get.pipe(Effect.orElseSucceed(() => Option.none()));
     const vpnOn = Option.isSome(value) && value.value.localVpnIntegrationEnabled;
@@ -95,84 +93,10 @@ const make = Effect.gen(function* () {
             { label: m(msg("Environments")), click: navigate("open-environments") },
             { label: m(msg("Sharing & access")), click: navigate("open-sharing-access") },
             { type: "separator" },
-            ...(vpnOn
-              ? [
-                  {
-                    label:
-                      state.status === "available"
-                        ? m(
-                            msg`VPNs: ${{ count: state.profiles.filter((profile) => profile.state === "connected").length }} connected at last check`,
-                          )
-                        : m(msg("VPNs: check in Settings")),
-                    enabled: false,
-                  },
-                  ...state.profiles.slice(0, 20).map((profile) => {
-                    const linked =
-                      state.bindings
-                        ?.filter((binding) => binding.profileName === profile.name)
-                        .flatMap(
-                          (binding) =>
-                            state.environments?.filter(
-                              (environment) => environment.environmentId === binding.environmentId,
-                            ) ?? [],
-                        ) ?? [];
-                    const active = state.operation?.phase === "running";
-                    const status =
-                      state.operation?.profileName === profile.name
-                        ? m(msg("Pending"))
-                        : profile.state === "connected"
-                          ? m(msg("Connected"))
-                          : profile.state === "disconnected"
-                            ? m(msg("Off"))
-                            : m(msg("Connecting or unknown"));
-                    return {
-                      label: `${profile.name}: ${linked.map((environment) => environment.label).join(", ") || m(msg("No environment"))}`,
-                      submenu: [
-                        { label: status, enabled: false },
-                        {
-                          label: m(msg("Connect")),
-                          enabled:
-                            !active &&
-                            !state.operation &&
-                            linked.length > 0 &&
-                            profile.state === "disconnected",
-                          click: act({ profileName: profile.name, action: "connect" }),
-                        },
-                        {
-                          label: m(msg("Disconnect")),
-                          enabled:
-                            (!active ||
-                              (state.operation?.profileName === profile.name &&
-                                state.operation.action === "connect")) &&
-                            (profile.state !== "disconnected" ||
-                              state.operation?.profileName === profile.name),
-                          click: act({ profileName: profile.name, action: "disconnect" }),
-                        },
-                      ],
-                    };
-                  }),
-                  ...(state.problem
-                    ? [
-                        {
-                          label:
-                            state.problem === "other-vpn-active"
-                              ? m(msg("Disconnect the other VPN first"))
-                              : state.problem === "not-confirmed"
-                                ? m(msg("State not confirmed. Check again."))
-                                : m(msg("VPN action needs attention. Open Environments.")),
-                          enabled: false,
-                        },
-                      ]
-                    : []),
-                  {
-                    label: m(msg("Check VPN status")),
-                    enabled: state.operation?.phase !== "running",
-                    click: check,
-                  },
-                  { label: m(msg("Manage VPNs…")), click: navigate("open-environments") },
-                ]
+            ...(vpnOn && state.status === "ready"
+              ? vpnTrayItems(state, { act, openConnections: navigate("open-environments") })
               : []),
-            ...(tunnels.length > 0 ? [...tunnels, { type: "separator" as const }] : []),
+            ...(tunnels.length > 0 ? [{ type: "separator" as const }, ...tunnels] : []),
             { type: "separator" },
             { role: "quit", label: m(msg("Quit Ahrena Code")) },
           ]),
