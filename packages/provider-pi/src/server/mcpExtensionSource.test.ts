@@ -134,7 +134,7 @@ describe("Pi orchestration prompt section", () => {
         { ui: { notify: assert.fail } },
       );
     assert.isUndefined(await start());
-    assert.include(sections.t3_code_orchestration, t3CodeOrchestrationSections(false)[0]!);
+    assert.include(sections.ahrena_code_orchestration, t3CodeOrchestrationSections(false)[0]!);
     assert.include(sections.ahrena_code_orchestration, PULL_REQUEST_LINKING_INSTRUCTIONS);
 
     bridge.restoreActiveTools([...bridge.getActiveTools(), "subagent"]);
@@ -307,15 +307,15 @@ describe("Pi MCP tool exposure", () => {
     await bridge.handlers.get("session_start")!(event, gatewayContext);
     await bridge.handlers.get("model_select")!(event, discoveryContext);
     await bridge.handlers.get("before_agent_start")!(event, discoveryContext);
-    assert.notInclude(bridge.declaredTools(), "mcp__t3-code__preview_snapshot");
+    assert.notInclude(bridge.declaredTools(), "mcp__ahrena-code__preview_snapshot");
     assert.notInclude(bridge.getActiveTools(), "mcp__ahrena_code__delegate_task");
-    const alias = "mcp__t3_code__preview_snapshot";
+    const alias = "mcp__ahrena_code__preview_snapshot";
     assert.include(bridge.getActiveTools(), alias);
     await bridge.handlers.get("model_select")!(event, gatewayContext);
     assert.notInclude(bridge.getActiveTools(), alias);
     // Pi projects historical additions and removals through the current loadout.
-    assert.deepEqual(bridge.projectDeclarations([alias, "mcp__t3-code__preview_snapshot"]), [
-      "mcp__t3-code__preview_snapshot",
+    assert.deepEqual(bridge.projectDeclarations([alias, "mcp__ahrena-code__preview_snapshot"]), [
+      "mcp__ahrena-code__preview_snapshot",
     ]);
     bridge.restoreActiveTools(["read", "mcp__ahrena-code__task_status"]);
     await bridge.handlers.get("session_tree")!(event, gatewayContext);
