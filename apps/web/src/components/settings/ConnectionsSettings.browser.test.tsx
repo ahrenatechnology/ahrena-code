@@ -10,6 +10,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { auditAccessibility } from "../../../test/axe";
 import { act, render } from "../../../test/render";
 import { ConnectionsSettings } from "./ConnectionsSettings";
 
@@ -183,7 +184,7 @@ it.fails("connects an imported VPN profile: credentials, then Conectando, then C
     .toBeVisible();
 });
 
-it.fails("signs an expired AWS session in again with the device code, then shows CONTA E PAPEL and the expiry", async () => {
+it("signs an expired AWS session in again with the device code, then shows CONTA E PAPEL and the expiry", async () => {
   using desktop = installDesktop({
     aws: awsState({ session: { status: "expired", expiresAt: "2026-12-19T12:15:00.000Z" } }),
   });
@@ -194,6 +195,7 @@ it.fails("signs an expired AWS session in again with the device code, then shows
   // State 18: the session is listed as expired, with its one next step.
   await expect.element(screen.getByText("acme", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Expirada", { exact: true })).toBeVisible();
+  expect(await auditAccessibility(screen.container)).toEqual([]);
 
   // State 15: Entrar starts the sign-in; the row waits with the device code.
   await userEvent.click(screen.getByRole("button", { name: "Entrar", exact: true }));
@@ -248,17 +250,20 @@ it.fails("signs an expired AWS session in again with the device code, then shows
           status: "valid",
           expiresAt: "2026-12-19T22:02:00.000Z",
           profiles: [],
-          activeProfile: { accountId: "123456789012", roleName: "AdministratorAccess" },
+          activeProfile: {
+            accountId: "123456789012",
+            roleName: "AdministratorAccess",
+            accountName: "acme-producao",
+          },
         },
       }),
     ),
   );
   await expect.element(screen.getByText("CONTA E PAPEL", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Válida", { exact: true })).toBeVisible();
-  // Fallback while the contract has no account name: the contract layer adds optional
-  // `activeProfile.accountName` and switches this assertion to `acme-producao · AdministratorAccess`.
-  await expect.element(screen.getByText(/123456789012 · AdministratorAccess/)).toBeVisible();
+  await expect.element(screen.getByText("acme-producao · AdministratorAccess")).toBeVisible();
   await expect.element(screen.getByText(/expira às/)).toBeVisible();
+  expect(await auditAccessibility(screen.container)).toEqual([]);
 });
 
 const ssmConnection = (row: Record<string, unknown>) => ({
