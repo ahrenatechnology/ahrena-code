@@ -62,6 +62,28 @@ fuses `RunAsNode`, `EnableNodeOptionsEnvironmentVariable` (`NODE_OPTIONS`) and
 `EnableNodeCliInspectArguments` (inspect) must stay disabled. That is tracked
 separately and is not changed here.
 
+**Stated limitation (approved trade-off for option b1).** The helper cannot
+tell the app's use of the client from any other use of it. Any process running
+as the console user can start `vpn-helper-client` and drive the helper exactly
+as the app can: start a session on a profile, answer prompts, stop. What such a
+process can do is bounded by the profile allowlist below and by the checks on
+the engine; it cannot run a program, load code or choose the engine. It cannot
+act as another user. Anything that needs more than that is outside this
+helper's trust model.
+
+**Pinning.** At build time `AHRENA_VPN_CLIENT_CDHASH` and
+`AHRENA_VPN_ENGINE_CDHASH` (hex code directory hashes, comma- or
+space-separated: one per architecture or per accepted build) narrow "signed by
+the team with this identifier" to those exact builds. Packaging (#440) sets
+them. Unset, which is meant only for development and test builds, the
+team-plus-identifier check stands alone and the helper logs at startup that
+pinning is off. A value that does not parse stops the helper.
+
+**Connections.** Each authorized connection is served on its own thread (at
+most 16; more get `busy`), so an idle client cannot lock out another. The
+supervisor still runs one session at a time and answers `busy` to a second
+`start`.
+
 ### Engine integrity
 
 The engine in the app bundle can be replaced by the user who installed the app,
@@ -82,11 +104,23 @@ another. The helper therefore runs a copy in a directory only root can write:
 - **Update rule:** the copy is replaced when its code directory hash (cdhash)
   differs from the bundled engine's, or when it fails any check below. An app
   update that ships a new engine therefore updates the copy on the next start.
+- **What the signature check demands.** `SecStaticCodeCheckValidity` with
+  `kSecCSStrictValidate` (1<<4, which validates the code's own pages) and
+  `kSecCSCheckAllArchitectures` (every slice of a universal binary), against
+  the Developer ID requirement. Then the signing information must show the
+  hardened runtime flag and neither `disable-library-validation` nor
+  `allow-dyld-environment-variables`, the same rule applied to the client; and
+  the cdhash must be one of the pinned values when the build has pins.
+- **OpenSSL cannot load anything of its own.** The engine starts with
+  `OPENSSL_CONF=/dev/null`, and `OPENSSL_MODULES` and `OPENSSL_ENGINES` set to
+  `/Library/Application Support/technology.ahrena.code/vpn/empty`, a directory
+  the helper creates (0755 root:wheel), checks like the engine's ancestors and
+  requires to be empty before every start.
 - **Before every start, not only at startup:** the copy must be a regular file
   owned by uid 0, not writable by group or others, with every directory above
   it owned by uid 0 and not writable by group or others (a sticky directory is
   tolerated); its signature must validate again; and its cdhash must equal the
-  bundled engine's. Only then is it executed, and only the copy is executed.
+  bundled engine's. The same applies to the `empty` directory. Only then is it executed, and only the copy is executed.
   A failed check fails the start with `engine_unavailable` and leaves nothing
   behind.
 

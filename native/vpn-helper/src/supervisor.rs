@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use thiserror::Error;
 
-use crate::engine_install::EngineGuard;
+use crate::engine_install::{EngineGuard, PreparedEngine};
 use crate::engine_path::EngineError;
 use crate::log::Logger;
 use crate::management::PendingChallenge;
@@ -213,7 +213,7 @@ impl Supervisor {
         listener
             .set_nonblocking(true)
             .map_err(|e| SupervisorError::Management(e.kind()))?;
-        let mut child = spawn_engine(engine.as_path(), &profile_path, &socket)
+        let mut child = spawn_engine(&engine, &profile_path, &socket)
             .map_err(|e| SupervisorError::EngineStart(e.kind()))?;
         let output = pipe_output(&mut child, &self.shared.logger);
         self.shared.logger.info("engine started");
@@ -290,11 +290,17 @@ pub fn engine_args(profile: &Path, socket: &Path) -> Vec<OsString> {
     args
 }
 
-fn spawn_engine(engine: &Path, profile: &Path, socket: &Path) -> io::Result<Child> {
-    Command::new(engine)
+fn spawn_engine(engine: &PreparedEngine, profile: &Path, socket: &Path) -> io::Result<Child> {
+    Command::new(engine.as_path())
         .args(engine_args(profile, socket))
         .env_clear()
         .env("PATH", ENGINE_PATH_ENV)
+        // OpenSSL reads its config, modules and engines from the environment
+        // and from default paths. Point all three at nothing: no config, and
+        // an empty root-owned directory for the loadable parts.
+        .env("OPENSSL_CONF", "/dev/null")
+        .env("OPENSSL_MODULES", engine.empty_dir())
+        .env("OPENSSL_ENGINES", engine.empty_dir())
         .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

@@ -18,4 +18,13 @@ fn main() {
         "cargo:rustc-env=AHRENA_VPN_HELPER_TEAM_ID_BUILT={}",
         team_id.trim()
     );
+    // Optional pins, hex cdhashes. Unset in development and test builds.
+    for (name, built) in [
+        ("AHRENA_VPN_ENGINE_CDHASH", "AHRENA_VPN_ENGINE_CDHASH_BUILT"),
+        ("AHRENA_VPN_CLIENT_CDHASH", "AHRENA_VPN_CLIENT_CDHASH_BUILT"),
+    ] {
+        println!("cargo:rerun-if-env-changed={name}");
+        let value = std::env::var(name).unwrap_or_default();
+        println!("cargo:rustc-env={built}={}", value.trim());
+    }
 }

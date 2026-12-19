@@ -9,6 +9,8 @@ use std::os::unix::net::UnixStream;
 
 use thiserror::Error;
 
+use crate::pin::Pins;
+
 /// Code-signing identifier of the dedicated client binary.
 pub const CLIENT_IDENTIFIER: &str = "technology.ahrena.code.vpn-client";
 
@@ -44,6 +46,8 @@ impl PeerToken {
 pub struct SigningInfo {
     pub code_flags: u32,
     pub entitlement_keys: Vec<String>,
+    /// The code directory hash of the running code.
+    pub cdhash: Vec<u8>,
 }
 
 impl SigningInfo {
@@ -51,7 +55,30 @@ impl SigningInfo {
         Self {
             code_flags,
             entitlement_keys,
+            cdhash: Vec::new(),
         }
+    }
+
+    #[must_use]
+    pub fn with_cdhash(mut self, cdhash: Vec<u8>) -> Self {
+        self.cdhash = cdhash;
+        self
+    }
+
+    /// The hardened runtime is on and no entitlement allows code injection.
+    /// Shared by the client check and the engine check.
+    pub fn check_hardened(&self) -> Result<(), PeerError> {
+        if self.code_flags & CS_RUNTIME == 0 {
+            return Err(PeerError::NotHardened);
+        }
+        if self
+            .entitlement_keys
+            .iter()
+            .any(|key| FORBIDDEN_ENTITLEMENTS.contains(&key.as_str()))
+        {
+            return Err(PeerError::ForbiddenEntitlement);
+        }
+        Ok(())
     }
 }
 
@@ -70,6 +97,8 @@ pub enum PeerError {
     NotHardened,
     #[error("peer holds an entitlement that allows code injection")]
     ForbiddenEntitlement,
+    #[error("peer is not the pinned build of the client")]
+    NotPinned,
     #[error("peer does not run as the user logged in at the console")]
     NotConsoleUser,
     #[error("could not read the peer's identity: {0}")]
@@ -129,6 +158,7 @@ pub fn requirement_for(team_id: &str, client_identifier: &str) -> Result<String,
 pub struct PeerPolicy {
     requirement: String,
     checker: Box<dyn CodeSignature>,
+    pins: Pins,
 }
 
 impl PeerPolicy {
@@ -140,7 +170,19 @@ impl PeerPolicy {
         Ok(Self {
             requirement: requirement_for(team_id, client_identifier)?,
             checker,
+            pins: Pins::default(),
         })
+    }
+
+    /// Accept only a client whose cdhash is one of `pins`.
+    #[must_use]
+    pub fn with_pins(mut self, pins: Pins) -> Self {
+        self.pins = pins;
+        self
+    }
+
+    pub fn pins(&self) -> &Pins {
+        &self.pins
     }
 
     pub fn requirement(&self) -> &str {
@@ -155,15 +197,9 @@ impl PeerPolicy {
             return Err(PeerError::NotSigned);
         }
         let info = self.checker.signing_info(&token)?;
-        if info.code_flags & CS_RUNTIME == 0 {
-            return Err(PeerError::NotHardened);
-        }
-        if info
-            .entitlement_keys
-            .iter()
-            .any(|key| FORBIDDEN_ENTITLEMENTS.contains(&key.as_str()))
-        {
-            return Err(PeerError::ForbiddenEntitlement);
+        info.check_hardened()?;
+        if !self.pins.allows(&info.cdhash) {
+            return Err(PeerError::NotPinned);
         }
         let console = self.checker.console_user_uid()?;
         if console == 0 || console != token.euid() {
@@ -271,6 +307,34 @@ mod tests {
             });
             assert_eq!(result, Err(PeerError::ForbiddenEntitlement), "{key}");
         }
+    }
+
+    fn verdict_with_pins(info_hash: Vec<u8>, pins: &str) -> Result<(), PeerError> {
+        let fake = Arc::new(Fake {
+            info: Ok(SigningInfo::new(CS_RUNTIME, vec![]).with_cdhash(info_hash)),
+            ..Fake::good()
+        });
+        let policy = PeerPolicy::for_team(TEAM, CLIENT_IDENTIFIER, Box::new(fake))
+            .expect("policy")
+            .with_pins(Pins::parse(pins).expect("pins"));
+        let (stream, _other) = UnixStream::pair().expect("pair");
+        policy.authorize(&stream)
+    }
+
+    #[test]
+    fn a_pinned_client_must_carry_one_of_the_pinned_cdhashes() {
+        assert_eq!(verdict_with_pins(vec![0xab, 0xcd], "abcd,0102"), Ok(()));
+        assert_eq!(verdict_with_pins(vec![1, 2], "abcd,0102"), Ok(()));
+        assert_eq!(
+            verdict_with_pins(vec![9, 9], "abcd,0102"),
+            Err(PeerError::NotPinned)
+        );
+        assert_eq!(verdict_with_pins(vec![], "abcd"), Err(PeerError::NotPinned));
+    }
+
+    #[test]
+    fn without_pins_any_cdhash_passes() {
+        assert_eq!(verdict_with_pins(vec![9, 9], ""), Ok(()));
     }
 
     #[test]

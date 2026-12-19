@@ -16,6 +16,16 @@ pub const ENGINE_INSTALL_DIR: &str = "/Library/Application Support/technology.ah
 /// set when the engine is packaged (#440).
 pub const DEFAULT_ENGINE_IDENTIFIER: &str = "technology.ahrena.code.openvpn";
 
+/// Pinned cdhashes of the engine, or `""` when pinning is off.
+pub fn built_engine_pins() -> &'static str {
+    env!("AHRENA_VPN_ENGINE_CDHASH_BUILT")
+}
+
+/// Pinned cdhashes of the client, or `""` when pinning is off.
+pub fn built_client_pins() -> &'static str {
+    env!("AHRENA_VPN_CLIENT_CDHASH_BUILT")
+}
+
 /// The team id baked in at build time, or `""` when none was given.
 pub fn built_team_id() -> &'static str {
     env!("AHRENA_VPN_HELPER_TEAM_ID_BUILT")
@@ -32,6 +42,13 @@ mod tests {
         // socket sits two levels below the work root.
         assert!(SOCKET_PATH.len() < 104);
         assert!(WORK_ROOT.len() + "/s99999-99/m.sock".len() < 104);
+    }
+
+    #[test]
+    fn the_built_pins_are_empty_or_well_formed() {
+        for text in [built_engine_pins(), built_client_pins()] {
+            assert!(crate::pin::Pins::parse(text).is_ok());
+        }
     }
 
     #[test]

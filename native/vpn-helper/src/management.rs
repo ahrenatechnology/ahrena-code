@@ -106,7 +106,14 @@ fn parse_crv1(rest: &str) -> Option<PendingChallenge> {
     let (flags, state_id, user, text) =
         (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
     let username = String::from_utf8(BASE64.decode(user).ok()?).ok()?;
-    if state_id.is_empty() || !flags.split(',').any(|f| f == "R") {
+    // A control character would let the user name or state id end the
+    // management command it is placed in and start another.
+    let has_control = |text: &str| text.chars().any(char::is_control);
+    if state_id.is_empty()
+        || has_control(state_id)
+        || has_control(&username)
+        || !flags.split(',').any(|f| f == "R")
+    {
         return None;
     }
     Some(PendingChallenge {
@@ -420,6 +427,22 @@ mod tests {
             ">PASSWORD:Verification Failed: 'Auth' ['CRV1:R::QVdTdXNlcg==:text']",
         ] {
             assert_eq!(parse_line(line), Event::AuthFailed, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_control_character_in_the_user_or_state_makes_the_challenge_a_failure() {
+        use base64::Engine as _;
+        let encode = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
+        let newline_user = encode("alice\nsignal SIGTERM");
+        for (state, user) in [
+            ("sid", newline_user.as_str()),
+            ("sid\u{7f}x", "QVdTdXNlcg=="),
+            ("sid\tx", "QVdTdXNlcg=="),
+        ] {
+            let line =
+                format!(">PASSWORD:Verification Failed: 'Auth' ['CRV1:R:{state}:{user}:text']");
+            assert_eq!(parse_line(&line), Event::AuthFailed, "{state:?}");
         }
     }
 

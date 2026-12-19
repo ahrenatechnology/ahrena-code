@@ -15,8 +15,13 @@ pub(crate) type SecCodeRef = *const c_void;
 pub(crate) type SecRequirementRef = *const c_void;
 
 pub(crate) const NO_FLAGS: u32 = 0;
-/// `kSecCSStrictValidate`: also fail on a signature that is only loosely valid.
-pub(crate) const SEC_CS_STRICT_VALIDATE: u32 = 1 << 1;
+/// `kSecCSStrictValidate` (1 << 4): also fail on a signature that is only
+/// loosely valid. Bit 1 is `kSecCSDoNotValidateExecutable`, which skips the
+/// check of the code's own pages, the opposite of what is wanted here.
+pub(crate) const SEC_CS_STRICT_VALIDATE: u32 = 1 << 4;
+/// `kSecCSCheckAllArchitectures`: every slice of a universal binary, not
+/// just the one that would run.
+pub(crate) const SEC_CS_CHECK_ALL_ARCHITECTURES: u32 = 1 << 0;
 /// `kSecCSSigningInformation` and `kSecCSRequirementInformation`.
 const SIGNING_AND_REQUIREMENT_INFO: u32 = (1 << 1) | (1 << 2);
 
@@ -147,6 +152,15 @@ pub(crate) fn code_info(code: &CFType) -> Result<CodeInfo, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_flags_are_the_documented_bits() {
+        // SecStaticCode.h: CheckAllArchitectures 1<<0, DoNotValidateExecutable
+        // 1<<1, StrictValidate 1<<4. Strict must not be the skip-executable bit.
+        assert_eq!(SEC_CS_STRICT_VALIDATE, 0x10);
+        assert_eq!(SEC_CS_CHECK_ALL_ARCHITECTURES, 0x1);
+        assert_eq!(SEC_CS_STRICT_VALIDATE & (1 << 1), 0);
+    }
 
     #[test]
     fn a_valid_requirement_builds_and_an_invalid_one_is_an_error() {

@@ -27,6 +27,14 @@ pub enum EngineError {
     UnsafeAncestor,
     #[error("the engine's code signature is not valid for this team")]
     SignatureInvalid,
+    #[error("the engine's empty directory is not empty")]
+    ScratchNotEmpty,
+    #[error("the engine does not run with the hardened runtime")]
+    NotHardened,
+    #[error("the engine holds an entitlement that allows code injection")]
+    ForbiddenEntitlement,
+    #[error("the engine is not the pinned build")]
+    NotPinned,
     #[error("could not install the engine ({0:?})")]
     Install(std::io::ErrorKind),
 }

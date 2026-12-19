@@ -12,6 +12,7 @@ pub mod management;
 pub mod peer;
 #[cfg(target_os = "macos")]
 mod peer_macos;
+pub mod pin;
 pub mod platform;
 pub mod protocol;
 pub mod redact;

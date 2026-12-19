@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use ahrena_vpn_helper::config::{
     DEFAULT_ENGINE_IDENTIFIER, ENGINE_INSTALL_DIR, SOCKET_MODE, SOCKET_PATH, WORK_ROOT,
-    built_team_id,
+    built_client_pins, built_engine_pins, built_team_id,
 };
 use ahrena_vpn_helper::engine_install::{EngineGuard, EnginePolicy};
 use ahrena_vpn_helper::engine_path::locate_engine;
 use ahrena_vpn_helper::log::{Logger, StderrSink};
 use ahrena_vpn_helper::peer::{CLIENT_IDENTIFIER, PeerPolicy};
+use ahrena_vpn_helper::pin::Pins;
 use ahrena_vpn_helper::platform::{system_code_signature, system_engine_signature};
 use ahrena_vpn_helper::redact::SecretRegistry;
 use ahrena_vpn_helper::server::Server;
@@ -33,13 +34,17 @@ fn main() -> ExitCode {
 fn run(logger: &Logger) -> Result<(), String> {
     let checker =
         system_code_signature().ok_or("code-signing checks are not available on this platform")?;
+    let client_pins = pins("client", built_client_pins(), logger)?;
+    let engine_pins = pins("engine", built_engine_pins(), logger)?;
     let policy = PeerPolicy::for_team(built_team_id(), CLIENT_IDENTIFIER, checker)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
+        .with_pins(client_pins);
     let exe = std::env::current_exe().map_err(|e| format!("cannot find itself: {e}"))?;
     let bundled = locate_engine(&exe).map_err(|e| e.to_string())?;
-    let signature = system_engine_signature(built_team_id(), DEFAULT_ENGINE_IDENTIFIER)
-        .ok_or("code-signing checks are not available on this platform")?
-        .map_err(|e| e.to_string())?;
+    let signature =
+        system_engine_signature(built_team_id(), DEFAULT_ENGINE_IDENTIFIER, engine_pins)
+            .ok_or("code-signing checks are not available on this platform")?
+            .map_err(|e| e.to_string())?;
     let guard = EngineGuard::new(
         bundled,
         ENGINE_INSTALL_DIR.into(),
@@ -59,9 +64,26 @@ fn run(logger: &Logger) -> Result<(), String> {
         Supervisor::new(config, logger.clone()).map_err(|e| format!("work directory: {e}"))?;
     let listener = bind_socket(Path::new(SOCKET_PATH)).map_err(|e| format!("socket: {e}"))?;
     logger.info("listening");
-    Server::new(listener, policy, Arc::new(supervisor), logger.clone())
-        .run()
-        .map_err(|e| format!("server stopped: {e}"))
+    Arc::new(Server::new(
+        listener,
+        policy,
+        Arc::new(supervisor),
+        logger.clone(),
+    ))
+    .run()
+    .map_err(|e| format!("server stopped: {e}"))
+}
+
+/// Parse a build-time pin list. A list that does not parse stops the helper:
+/// treating it as "off" would silently drop a pin packaging meant to set.
+fn pins(what: &str, text: &str, logger: &Logger) -> Result<Pins, String> {
+    let pins = Pins::parse(text).map_err(|e| format!("{what} pins: {e}"))?;
+    if !pins.is_enforced() {
+        logger.info(&format!(
+            "{what} cdhash pinning is off (development build): team and identifier only"
+        ));
+    }
+    Ok(pins)
 }
 
 /// Bind the socket, replacing a stale one left by a previous run.

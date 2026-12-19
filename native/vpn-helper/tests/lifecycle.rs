@@ -92,7 +92,22 @@ fn only_the_configured_engine_is_executed_with_a_cleared_environment() {
         line.ends_with(&format!("exe={}", env.engine.display())),
         "{line}"
     );
-    wait_for_log(&env.sink, "env_vars=1");
+    wait_for_log(&env.sink, "env_vars=4");
+    wait_for_log(&env.sink, "env OPENSSL_ENGINES=");
+    let lines = env.sink.lines();
+    let value = |name: &str| {
+        lines
+            .iter()
+            .find_map(|l| {
+                l.split_once(&format!("fake-engine: env {name}="))
+                    .map(|(_, v)| v.to_owned())
+            })
+            .expect("env line")
+    };
+    assert_eq!(value("OPENSSL_CONF"), "/dev/null");
+    let empty = env.engine.parent().expect("install dir").join("empty");
+    assert_eq!(value("OPENSSL_MODULES"), empty.display().to_string());
+    assert_eq!(value("OPENSSL_ENGINES"), empty.display().to_string());
     env.supervisor.stop().expect("stop");
     wait_for(&env.supervisor, State::Idle);
 }

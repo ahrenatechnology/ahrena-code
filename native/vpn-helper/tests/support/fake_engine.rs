@@ -121,6 +121,12 @@ fn main() {
         mode_of(&dir)
     ));
     say(&format!("env_vars={}", std::env::vars().count()));
+    for name in ["OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES"] {
+        say(&format!(
+            "env {name}={}",
+            std::env::var(name).unwrap_or_default()
+        ));
+    }
     for line in config.lines() {
         say(&format!("config| {line}"));
     }

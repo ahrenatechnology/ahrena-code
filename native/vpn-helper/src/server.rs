@@ -3,6 +3,7 @@
 use std::io::{self, BufReader};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use secrecy::ExposeSecret;
@@ -15,7 +16,13 @@ use crate::supervisor::{Supervisor, SupervisorError};
 /// How long a connected client may stay silent before it is dropped.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// Connections served at once. Each is a thread that holds nothing but its
+/// stream, so an idle client costs a thread and cannot lock anyone out; the
+/// supervisor allows one session at a time and answers `busy` to the rest.
+const MAX_CONNECTIONS: usize = 16;
+
 pub struct Server {
+    live: AtomicUsize,
     listener: UnixListener,
     policy: PeerPolicy,
     supervisor: Arc<Supervisor>,
@@ -30,6 +37,7 @@ impl Server {
         logger: Logger,
     ) -> Self {
         Self {
+            live: AtomicUsize::new(0),
             listener,
             policy,
             supervisor,
@@ -37,27 +45,45 @@ impl Server {
         }
     }
 
-    /// Serve connections one at a time, forever.
-    pub fn run(&self) -> io::Result<()> {
+    /// Accept connections forever, each served on its own thread.
+    pub fn run(self: &Arc<Self>) -> io::Result<()> {
         loop {
-            self.serve_one()?;
+            let (stream, _) = self.listener.accept()?;
+            if self.live.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+                self.live.fetch_sub(1, Ordering::SeqCst);
+                self.logger.info("connection refused: too many connections");
+                let _ = write_response(
+                    &mut &stream,
+                    &Response::error(ErrorCode::Busy, "too many connections"),
+                );
+                continue;
+            }
+            let server = Arc::clone(self);
+            std::thread::spawn(move || {
+                let _ = server.serve(&stream);
+                server.live.fetch_sub(1, Ordering::SeqCst);
+            });
         }
     }
 
     /// Accept one connection and serve it until the client leaves.
     pub fn serve_one(&self) -> io::Result<()> {
         let (stream, _) = self.listener.accept()?;
+        self.serve(&stream)
+    }
+
+    fn serve(&self, stream: &UnixStream) -> io::Result<()> {
         stream.set_read_timeout(Some(IDLE_TIMEOUT))?;
         stream.set_write_timeout(Some(IDLE_TIMEOUT))?;
         // Nothing is read from the peer until it has proven who it is.
-        if let Err(error) = self.policy.authorize(&stream) {
+        if let Err(error) = self.policy.authorize(stream) {
             self.logger.info(&format!("connection refused: {error}"));
             let refusal = Response::error(ErrorCode::Unauthorized, "caller is not authorized");
-            let mut writer = &stream;
+            let mut writer = stream;
             let _ = write_response(&mut writer, &refusal);
             return Ok(());
         }
-        self.serve_requests(&stream)
+        self.serve_requests(stream)
     }
 
     fn serve_requests(&self, stream: &UnixStream) -> io::Result<()> {

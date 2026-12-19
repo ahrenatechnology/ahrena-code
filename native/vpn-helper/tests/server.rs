@@ -132,6 +132,19 @@ fn a_caller_not_signed_with_the_team_is_refused_before_any_command_runs() {
 }
 
 #[test]
+fn an_idle_client_does_not_lock_out_a_second_authorized_client() {
+    let h = harness(true);
+    let server = Arc::clone(&h.server);
+    std::thread::spawn(move || {
+        let _ = server.run();
+    });
+    // The first client connects and then says nothing.
+    let _idle = connect(&h);
+    let mut second = connect(&h);
+    assert_eq!(second.send(&json!({"type": "status"}))["state"], "idle");
+}
+
+#[test]
 fn a_signed_caller_can_start_poll_and_stop() {
     let h = harness(true);
     let handle = serve_one(&h);

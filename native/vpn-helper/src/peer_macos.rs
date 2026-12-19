@@ -77,7 +77,7 @@ impl CodeSignature for SystemCodeSignature {
     fn signing_info(&self, token: &PeerToken) -> Result<SigningInfo, PeerError> {
         let code = guest_code(token)?;
         let info = code_info(&code).map_err(PeerError::Unavailable)?;
-        Ok(SigningInfo::new(info.flags, info.entitlement_keys))
+        Ok(SigningInfo::new(info.flags, info.entitlement_keys).with_cdhash(info.cdhash))
     }
 
     fn console_user_uid(&self) -> Result<u32, PeerError> {

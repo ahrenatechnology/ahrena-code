@@ -13,6 +13,8 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use std::path::{Path, PathBuf};
 
 use crate::engine_path::{EngineError, EnginePath};
+use crate::peer::{PeerError, SigningInfo};
+use crate::pin::Pins;
 
 /// File name of the installed copy.
 pub const INSTALLED_NAME: &str = "openvpn";
@@ -34,6 +36,21 @@ impl EngineIdentity {
 /// identifier. The real check is on the Security framework.
 pub trait EngineSignature: Send + Sync {
     fn verify(&self, path: &Path) -> Result<EngineIdentity, EngineError>;
+}
+
+/// What a signature that validated must also show before the engine runs:
+/// hardened runtime, no injection entitlement, and the pinned cdhash when the
+/// build has one. Portable, so every platform tests it; the macOS check calls it.
+pub fn check_engine_signing(info: &SigningInfo, pins: &Pins) -> Result<(), EngineError> {
+    info.check_hardened().map_err(|error| match error {
+        PeerError::ForbiddenEntitlement => EngineError::ForbiddenEntitlement,
+        _ => EngineError::NotHardened,
+    })?;
+    if pins.allows(&info.cdhash) {
+        Ok(())
+    } else {
+        Err(EngineError::NotPinned)
+    }
 }
 
 /// Which owners the helper accepts for the installed copy and its parents.
@@ -62,6 +79,28 @@ impl EnginePolicy {
     }
 }
 
+/// Name of the empty root-owned directory the engine's OpenSSL is pointed at
+/// for modules and engines, so it can load nothing from anywhere else.
+pub const EMPTY_DIR_NAME: &str = "empty";
+
+/// The engine to run and the directory to give its OpenSSL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PreparedEngine {
+    engine: EnginePath,
+    empty_dir: PathBuf,
+}
+
+impl PreparedEngine {
+    pub fn as_path(&self) -> &Path {
+        self.engine.as_path()
+    }
+
+    pub fn empty_dir(&self) -> &Path {
+        &self.empty_dir
+    }
+}
+
 pub struct EngineGuard {
     bundled: EnginePath,
     install_dir: PathBuf,
@@ -87,7 +126,7 @@ impl EngineGuard {
     /// Verify the bundled engine, bring the installed copy up to date, check
     /// the copy and its parents, verify the copy, and return its path. The
     /// only path the helper ever executes.
-    pub fn prepare(&self) -> Result<EnginePath, EngineError> {
+    pub fn prepare(&self) -> Result<PreparedEngine, EngineError> {
         let wanted = self.signature.verify(self.bundled.as_path())?;
         self.ensure_dir(&self.install_dir)?;
         self.check_directories(&self.install_dir)?;
@@ -102,7 +141,25 @@ impl EngineGuard {
         let canonical = installed
             .canonicalize()
             .map_err(|e| EngineError::Install(e.kind()))?;
-        Ok(EnginePath::from_checked(canonical))
+        let empty_dir = self.prepare_empty_dir()?;
+        Ok(PreparedEngine {
+            engine: EnginePath::from_checked(canonical),
+            empty_dir,
+        })
+    }
+
+    /// The empty directory, created and checked like the engine's parents.
+    fn prepare_empty_dir(&self) -> Result<PathBuf, EngineError> {
+        let empty = self.install_dir.join(EMPTY_DIR_NAME);
+        self.ensure_dir(&empty)?;
+        self.check_directories(&empty)?;
+        let mut entries = fs::read_dir(&empty).map_err(|e| EngineError::Install(e.kind()))?;
+        if entries.next().is_some() {
+            return Err(EngineError::ScratchNotEmpty);
+        }
+        empty
+            .canonicalize()
+            .map_err(|e| EngineError::Install(e.kind()))
     }
 
     /// The copy's identity when it exists, is trusted and verifies.
@@ -302,6 +359,74 @@ mod tests {
             .iter()
             .filter(|p| p.as_path() == path)
             .count()
+    }
+
+    #[test]
+    fn an_engine_without_the_hardened_runtime_is_refused() {
+        let info = SigningInfo::new(0x2, vec![]).with_cdhash(vec![1]);
+        assert_eq!(
+            check_engine_signing(&info, &Pins::default()),
+            Err(EngineError::NotHardened)
+        );
+    }
+
+    #[test]
+    fn an_engine_with_an_injection_entitlement_is_refused() {
+        for key in crate::peer::FORBIDDEN_ENTITLEMENTS {
+            let info = SigningInfo::new(crate::peer::CS_RUNTIME, vec![key.into()]);
+            assert_eq!(
+                check_engine_signing(&info, &Pins::default()),
+                Err(EngineError::ForbiddenEntitlement),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pinned_build_accepts_only_its_cdhash() {
+        let info = SigningInfo::new(crate::peer::CS_RUNTIME, vec![]).with_cdhash(vec![0xab]);
+        let pins = Pins::parse("ab").expect("pins");
+        assert_eq!(check_engine_signing(&info, &pins), Ok(()));
+        let other = Pins::parse("cd").expect("pins");
+        assert_eq!(
+            check_engine_signing(&info, &other),
+            Err(EngineError::NotPinned)
+        );
+        assert_eq!(check_engine_signing(&info, &Pins::default()), Ok(()));
+    }
+
+    #[test]
+    fn hands_back_an_empty_directory_next_to_the_copy_that_is_checked_like_it() {
+        let f = fixture();
+        let prepared = f.guard.prepare().expect("prepare");
+        let empty = prepared.empty_dir();
+        assert_eq!(
+            empty,
+            f.install_dir
+                .join(EMPTY_DIR_NAME)
+                .canonicalize()
+                .expect("canonical")
+        );
+        assert_eq!(fs::read_dir(empty).expect("dir").count(), 0);
+        let mode = fs::metadata(empty).expect("meta").permissions().mode() & 0o7777;
+        assert_eq!(mode, DIR_MODE);
+    }
+
+    #[test]
+    fn refuses_an_empty_directory_that_has_something_in_it() {
+        let f = fixture();
+        f.guard.prepare().expect("first");
+        fs::write(f.install_dir.join(EMPTY_DIR_NAME).join("evil.so"), b"x").expect("write");
+        assert_eq!(f.guard.prepare(), Err(EngineError::ScratchNotEmpty));
+    }
+
+    #[test]
+    fn refuses_an_empty_directory_others_can_write() {
+        let f = fixture();
+        f.guard.prepare().expect("first");
+        let empty = f.install_dir.join(EMPTY_DIR_NAME);
+        fs::set_permissions(&empty, fs::Permissions::from_mode(0o777)).expect("chmod");
+        assert_eq!(f.guard.prepare(), Err(EngineError::UnsafeAncestor));
     }
 
     #[test]
