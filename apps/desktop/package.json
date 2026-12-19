@@ -11,6 +11,9 @@
     "i18n:generate": "gt generate"
   },
   "dependencies": {
+    "@aws-sdk/client-sso": "catalog:",
+    "@aws-sdk/client-sso-oidc": "catalog:",
+    "@aws-sdk/client-sts": "catalog:",
     "@clerk/electron": "catalog:",
     "@clerk/electron-passkeys": "catalog:",
     "@crowecawcaw/xa11y": "0.15.4",
