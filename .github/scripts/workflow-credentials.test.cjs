@@ -1,5 +1,7 @@
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
+const { spawnSync } = require("node:child_process");
+const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
+const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
 
@@ -414,4 +416,35 @@ test("the helper is built from the cdhashes the signing job published, never fro
   assert.match(helper, /^ {4}needs: \[preflight, vpn-sign\]$/m);
   assert.match(helper, /needs\.vpn-sign\.outputs\./);
   assert.match(releaseJobs.macos, /^ {4}needs: \[preflight, vpn-sign, vpn-helper\]$/m);
+});
+
+test("the release guard demands both cdhash pins for a bundle that carries only the helper binary", () => {
+  const guard = /^ {10}helper_found=""\n[\s\S]*?^ {10}fi$(?=\n {6}- name: Notarize)/m.exec(
+    releaseJobs.macos,
+  )?.[0];
+  assert.ok(guard, "the pin guard is in the macos job");
+  const root = mkdtempSync(join(tmpdir(), "release-guard-"));
+  try {
+    const app = join(root, "app");
+    mkdirSync(join(app, "Contents/MacOS"), { recursive: true });
+    writeFileSync(join(app, "Contents/MacOS/ahrena-vpn-helper"), "");
+    const run = (pins) =>
+      spawnSync("bash", ["-c", `set -euo pipefail\n${guard}`], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, app, ...pins },
+      });
+
+    const unpinned = run({});
+    assert.notEqual(unpinned.status, 0);
+    assert.match(unpinned.stdout, /::error::AHRENA_VPN_ENGINE_CDHASH must be set/);
+    assert.doesNotMatch(unpinned.stderr, /unbound variable/);
+
+    const pinned = run({
+      AHRENA_VPN_ENGINE_CDHASH: "a".repeat(40),
+      AHRENA_VPN_CLIENT_CDHASH: "b".repeat(40),
+    });
+    assert.equal(pinned.status, 0, pinned.stdout + pinned.stderr);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -4,6 +4,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
 import {
   MAC_VPN_HELPER_EXTRA_FILES,
@@ -56,8 +57,10 @@ it.layer(NodeServices.layer)("the launchd plist template", (it) => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        // The test runs from the repository root, like the other script tests.
-        const text = yield* fs.readFileString(VPN_HELPER_PLIST_SOURCE);
+        const path = yield* Path.Path;
+        const text = yield* fs.readFileString(
+          path.resolve(import.meta.dirname, "../..", VPN_HELPER_PLIST_SOURCE),
+        );
         assert.strictEqual(bundleProgramOf(text), VPN_HELPER_BUNDLE_PROGRAM);
         assert.include(text, `<string>${VPN_HELPER_PLIST.replace(/\.plist$/, "")}</string>`);
       }),
