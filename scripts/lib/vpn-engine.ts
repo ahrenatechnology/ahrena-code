@@ -20,12 +20,24 @@ const PinnedSource = Schema.Struct({
   url: Schema.String,
   sha256: Schema.String,
 });
+// The tarball is also covered by a detached signature (`<url>.asc`) from the pinned primary key.
+const PinnedSignedSource = Schema.Struct({
+  ...PinnedSource.fields,
+  signingKeyFingerprint: Schema.String,
+});
+// Fetched by commit: the tag is only a label, the commit hash is what is verified.
+const PinnedGitSource = Schema.Struct({
+  version: Schema.String,
+  repository: Schema.String,
+  tag: Schema.String,
+  commit: Schema.String,
+});
 const PinnedArchive = Schema.Struct({ url: Schema.String, sha256: Schema.String });
 export const VpnEnginePins = Schema.Struct({
   minMacosVersion: Schema.String,
-  openvpn: PinnedSource,
+  openvpn: PinnedSignedSource,
   openssl: PinnedSource,
-  ssmPlugin: PinnedSource,
+  ssmPlugin: PinnedGitSource,
   go: Schema.Struct({ version: Schema.String, arm64: PinnedArchive, x64: PinnedArchive }),
 });
 export type VpnEnginePins = typeof VpnEnginePins.Type;
@@ -34,6 +46,7 @@ const decodePins = Schema.decodeUnknownEffect(Schema.fromJsonString(VpnEnginePin
 export const VPN_ENGINE_RECIPE_DIR = "native/vpn-engine";
 // Staged under the desktop resources, then copied next to the app's own resources.
 export const VPN_ENGINE_STAGE_DIR = "vpn-engine";
+export const OPENVPN_SIGNING_KEY_FILE = `${VPN_ENGINE_RECIPE_DIR}/keys/openvpn-release.asc`;
 export const OPENVPN_RESOURCE_PATH = "vpn/openvpn";
 export const SSM_PLUGIN_RESOURCE_PATH = "ssm/session-manager-plugin";
 
@@ -81,6 +94,24 @@ export class VpnEngineDownloadError extends Schema.TaggedError<VpnEngineDownload
   }
 }
 
+export class VpnEngineSignatureError extends Schema.TaggedError<VpnEngineSignatureError>()(
+  "VpnEngineSignatureError",
+  { file: Schema.String, reason: Schema.String },
+) {
+  override get message(): string {
+    return `Signature check failed for ${this.file}: ${this.reason}`;
+  }
+}
+
+export class VpnEngineGitError extends Schema.TaggedError<VpnEngineGitError>()(
+  "VpnEngineGitError",
+  { repository: Schema.String, commit: Schema.String, step: Schema.String },
+) {
+  override get message(): string {
+    return `Fetching ${this.repository} at commit ${this.commit} failed at "${this.step}".`;
+  }
+}
+
 /** Where the recipe leaves the binaries of one architecture, relative to the repository root. */
 export function vpnEngineDistDir(arch: VpnEngineArch): string {
   return `${VPN_ENGINE_RECIPE_DIR}/dist/${arch}`;
@@ -118,6 +149,34 @@ export const verifySha256 = Effect.fn("vpnEngine.verifySha256")(function* (
   }
 });
 
+/** Runs a command with inherited output and returns its exit code. */
+const exitCodeOf = Effect.fn("vpnEngine.exitCodeOf")(function* (
+  command: string,
+  args: ReadonlyArray<string>,
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  return yield* Effect.scoped(
+    spawner
+      .spawn(ChildProcess.make(command, [...args], { stdout: "inherit", stderr: "inherit" }))
+      .pipe(Effect.flatMap((child) => child.exitCode)),
+  ).pipe(Effect.map(Number));
+});
+
+const download = Effect.fn("vpnEngine.download")(function* (url: string, destination: string) {
+  const exitCode = yield* exitCodeOf("curl", [
+    "--fail",
+    "--silent",
+    "--show-error",
+    "--location",
+    "--retry",
+    "3",
+    "--output",
+    destination,
+    url,
+  ]);
+  if (exitCode !== 0) return yield* new VpnEngineDownloadError({ url, exitCode });
+});
+
 /** Downloads `url` to `destination` unless a file with the pinned hash is already there. */
 export const fetchPinnedSource = Effect.fn("vpnEngine.fetchPinnedSource")(function* (input: {
   readonly url: string;
@@ -129,33 +188,100 @@ export const fetchPinnedSource = Effect.fn("vpnEngine.fetchPinnedSource")(functi
     (yield* fs.exists(input.destination)) &&
     (yield* sha256OfFile(input.destination)) === input.sha256;
   if (cached) return;
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const exitCode = yield* Effect.scoped(
-    spawner
-      .spawn(
-        ChildProcess.make(
-          "curl",
-          [
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-            "--retry",
-            "3",
-            "--output",
-            input.destination,
-            input.url,
-          ],
-          { stdout: "inherit", stderr: "inherit" },
-        ),
-      )
-      .pipe(Effect.flatMap((child) => child.exitCode)),
-  ).pipe(Effect.map(Number));
-  if (exitCode !== 0) return yield* new VpnEngineDownloadError({ url: input.url, exitCode });
+  yield* download(input.url, input.destination);
   yield* verifySha256(input.destination, input.sha256).pipe(
     Effect.tapError(() => fs.remove(input.destination, { force: true })),
   );
 });
+
+/** The primary key fingerprint of the first VALIDSIG line of `gpg --status-fd` output. */
+export function primaryFingerprintFromStatus(status: string): string | undefined {
+  // VALIDSIG <signing-key-fpr> <date> <ts> <expire> <ver> <rsvd> <algo> <hash> <class> <primary-fpr>
+  for (const line of status.split("\n")) {
+    if (!line.startsWith("[GNUPG:] VALIDSIG ")) continue;
+    const primary = line.trim().split(" ")[11];
+    return primary !== undefined && /^[0-9A-F]{40}$/.test(primary) ? primary : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Fails unless `signature` is a good detached signature of `file` made by a key whose primary
+ * fingerprint is `fingerprint`. The key is imported into a fresh keyring on every call.
+ */
+export const verifyDetachedSignature = Effect.fn("vpnEngine.verifySignature")(function* (input: {
+  readonly file: string;
+  readonly signature: string;
+  readonly publicKeyFile: string;
+  readonly fingerprint: string;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const fail = (reason: string) => new VpnEngineSignatureError({ file: input.file, reason });
+  const home = yield* fs.makeTempDirectoryScoped();
+  const gpg = ["--homedir", home, "--batch", "--no-tty"];
+  const imported = yield* exitCodeOf("gpg", [...gpg, "--import", input.publicKeyFile]);
+  if (imported !== 0) return yield* fail(`gpg could not import ${input.publicKeyFile}`);
+  const statusFile = path.join(home, "status.txt");
+  const verified = yield* exitCodeOf("gpg", [
+    ...gpg,
+    "--status-file",
+    statusFile,
+    "--verify",
+    input.signature,
+    input.file,
+  ]);
+  if (verified !== 0) return yield* fail(`gpg rejected the signature (exit ${String(verified)})`);
+  const signer = primaryFingerprintFromStatus(yield* fs.readFileString(statusFile));
+  if (signer !== input.fingerprint.toUpperCase()) {
+    return yield* fail(`signed by ${signer ?? "an unknown key"}, expected ${input.fingerprint}`);
+  }
+}, Effect.scoped);
+
+/**
+ * Writes the source tree of exactly `commit` to `destination` as a tar.gz under `prefix`.
+ * Git names the objects by hash, so a fetch that does not return `commit` fails.
+ */
+export const fetchGitCommitArchive = Effect.fn("vpnEngine.fetchGitCommitArchive")(
+  function* (input: {
+    readonly repository: string;
+    readonly commit: string;
+    readonly prefix: string;
+    readonly destination: string;
+  }) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const fail = (step: string) =>
+      new VpnEngineGitError({ repository: input.repository, commit: input.commit, step });
+    if (!/^[0-9a-f]{40}$/.test(input.commit)) return yield* fail("commit is not a full hash");
+    const work = yield* fs.makeTempDirectoryScoped();
+    const repo = path.join(work, "repo");
+    const archive = path.join(work, "source.tar.gz");
+    const steps: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
+      ["init", ["init", "--quiet", repo]],
+      ["fetch", ["-C", repo, "fetch", "--quiet", "--depth", "1", input.repository, input.commit]],
+      ["verify", ["-C", repo, "cat-file", "-e", `${input.commit}^{commit}`]],
+      [
+        "archive",
+        [
+          "-C",
+          repo,
+          "archive",
+          "--format=tar.gz",
+          `--prefix=${input.prefix}`,
+          "--output",
+          archive,
+          input.commit,
+        ],
+      ],
+    ];
+    for (const [name, args] of steps) {
+      if ((yield* exitCodeOf("git", args)) !== 0) return yield* fail(name);
+    }
+    yield* fs.copyFile(archive, input.destination);
+  },
+  Effect.scoped,
+);
 
 /** Downloads and verifies every pinned tarball for one architecture into `directory`. */
 export const fetchVpnEngineSources = Effect.fn("vpnEngine.fetchSources")(function* (input: {
@@ -170,12 +296,27 @@ export const fetchVpnEngineSources = Effect.fn("vpnEngine.fetchSources")(functio
   const archives = [
     ["openvpn.tar.gz", pins.openvpn],
     ["openssl.tar.gz", pins.openssl],
-    ["ssm-plugin.tar.gz", pins.ssmPlugin],
     ["go.tar.gz", pins.go[input.arch]],
   ] as const;
   for (const [name, pin] of archives) {
     yield* fetchPinnedSource({ ...pin, destination: path.join(input.directory, name) });
   }
+  // The signature is checked on every run, cached tarball or not.
+  const openvpn = path.join(input.directory, "openvpn.tar.gz");
+  yield* download(`${pins.openvpn.url}.asc`, `${openvpn}.asc`);
+  yield* verifyDetachedSignature({
+    file: openvpn,
+    signature: `${openvpn}.asc`,
+    publicKeyFile: path.join(input.repoRoot, OPENVPN_SIGNING_KEY_FILE),
+    fingerprint: pins.openvpn.signingKeyFingerprint,
+  });
+  // Always rebuilt from the pinned commit, so it is never trusted from a cache.
+  yield* fetchGitCommitArchive({
+    repository: pins.ssmPlugin.repository,
+    commit: pins.ssmPlugin.commit,
+    prefix: `session-manager-plugin-${pins.ssmPlugin.version}/`,
+    destination: path.join(input.directory, "ssm-plugin.tar.gz"),
+  });
 });
 
 /**

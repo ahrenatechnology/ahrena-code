@@ -11,9 +11,35 @@ Only macOS arm64 and x64 are covered. Each arch is built natively on a runner of
 
 ## Pins
 
-`pins.json` holds every source URL, version and SHA-256. A download whose hash differs from the pin fails the build and the file is deleted. To update a pin, change the version, URL and checksum together, rebuild, and read the diff of the upstream release.
+`pins.json` holds every source, its version and what it is verified by. `node scripts/vpn-engine.ts fetch` checks all of it on every run, including when the sources come from the release cache, and any mismatch fails the build.
+
+| Source                 | Verified by                                                                                                                                                                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| OpenVPN                | SHA-256 of the tarball, and the detached signature `openvpn-<v>.tar.gz.asc` against the OpenVPN release signing key, pinned by its full primary fingerprint (`signingKeyFingerprint`). The public key is `keys/openvpn-release.asc`. |
+| OpenSSL                | SHA-256 of the tarball.                                                                                                                                                                                                              |
+| session-manager-plugin | The commit hash of the tag (`commit`). The source is fetched with `git fetch` of that exact commit and archived locally, so it does not depend on GitHub regenerating an archive tarball.                                            |
+| Go toolchain           | SHA-256 of the tarball, per arch.                                                                                                                                                                                                    |
 
 OpenVPN stays on the 2.6 line. On 2.7 the allowlisted `dns` directive runs a dns-updown handler.
+
+### Updating a pin
+
+OpenVPN:
+
+1. Download `openvpn-<v>.tar.gz` and `openvpn-<v>.tar.gz.asc` from `https://build.openvpn.net/downloads/releases/`.
+2. Verify the signature in a scratch keyring: `gpg --import keys/openvpn-release.asc`, then `gpg --verify openvpn-<v>.tar.gz.asc openvpn-<v>.tar.gz`. The `VALIDSIG` line must end in the pinned primary fingerprint (`F554 A368 7412 CFFE BDEF  E0A3 12F5 F7B4 2F2B 01E7`).
+3. Put the version, URL and `sha256sum` of the tarball in `pins.json`.
+4. If OpenVPN rotates its signing key, get the new key from `https://keys.openpgp.org/vks/v1/by-fingerprint/<fingerprint>`, compare the fingerprint with the one OpenVPN publishes, replace `keys/openvpn-release.asc` and `signingKeyFingerprint` in the same change, and say so in the pull request.
+
+session-manager-plugin:
+
+1. Resolve the tag to its commit: `git ls-remote https://github.com/aws/session-manager-plugin.git 'refs/tags/<tag>*'`. For an annotated tag take the line ending in `^{}`, which is the commit.
+2. Put the tag, version and the 40-character commit in `pins.json`.
+3. Run the fetch; it fetches that commit and fails if git does not return it.
+
+OpenSSL and Go: put the version, URL and the SHA-256 published by the project in `pins.json`.
+
+After any change, run the fetch for both arches, rebuild, and read the diff of the upstream release.
 
 ## Build and order
 
@@ -21,11 +47,13 @@ OpenVPN stays on the 2.6 line. On 2.7 the allowlisted `dns` directive runs a dns
 native/vpn-engine/build.sh --arch arm64 [--sign-identity "Developer ID Application: ..." [--keychain PATH]]
 ```
 
+The build does not take a signing identity. It runs fetched source code, so the release job runs it with the release secrets blanked and before the keychain exists, and signs the finished binaries in a later step with `build.sh --arch <arch> --sign-only --sign-identity ...`, which runs only `codesign` and the cdhash export. `--no-fetch` reuses sources an earlier `node scripts/vpn-engine.ts fetch` verified. `verify-binary.sh` is the check the release job runs on the packaged copy of each binary.
+
 Output goes to `dist/<arch>/`:
 
 - `vpn/openvpn`, `ssm/session-manager-plugin`
-- `engine-cdhash.env` with `AHRENA_VPN_ENGINE_CDHASH` and `AHRENA_SSM_PLUGIN_CDHASH` (only when signing)
-- `dist/sources/`: the exact tarballs, `pins.json`, `patches/` and `SHA256SUMS`, attached to the release for GPL compliance
+- `engine-cdhash.env` with `AHRENA_VPN_ENGINE_CDHASH` and `AHRENA_SSM_PLUGIN_CDHASH` (after `--sign-only`)
+- `dist/sources/`: the exact tarballs, `patches/`, `SHA256SUMS` and `build-scripts/` (the recipe, `verify-binary.sh`, `pins.json`, this README, the signing key and the fetch code it runs), attached to the release for GPL compliance
 
 Order: the engine is built and signed first. Then the helper (`native/vpn-helper`) is built; its `build.rs` reads `AHRENA_VPN_ENGINE_CDHASH` from `dist/<arch>/engine-cdhash.env`. The packager signs the rest of the app and leaves the engine paths alone (`scripts/ahrena-sign-macos.ts`), so the cdhash published at engine-build time is the one inside the final app. The cdhash depends on the Developer ID designated requirement, so an ad hoc signature gives a different value.
 

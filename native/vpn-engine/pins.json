@@ -3,7 +3,8 @@
   "openvpn": {
     "version": "2.6.24",
     "url": "https://build.openvpn.net/downloads/releases/openvpn-2.6.24.tar.gz",
-    "sha256": "159bd402bac1dfba4aafb021bf788be6a18b2238d1214d60fdc6713a72cf1f32"
+    "sha256": "159bd402bac1dfba4aafb021bf788be6a18b2238d1214d60fdc6713a72cf1f32",
+    "signingKeyFingerprint": "F554A3687412CFFEBDEFE0A312F5F7B42F2B01E7"
   },
   "openssl": {
     "version": "3.5.10",
@@ -12,8 +13,9 @@
   },
   "ssmPlugin": {
     "version": "1.2.936.0",
-    "url": "https://github.com/aws/session-manager-plugin/archive/refs/tags/1.2.936.0.tar.gz",
-    "sha256": "f0e677bc0d84e049dfe0c278964b48c22d3246e3e80984a5eca933ccb148f227"
+    "repository": "https://github.com/aws/session-manager-plugin.git",
+    "tag": "1.2.936.0",
+    "commit": "51c5a46755fc4c41e13e7fe30e0cc94008973c24"
   },
   "go": {
     "version": "1.27.5",
