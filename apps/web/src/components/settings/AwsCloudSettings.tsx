@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 import { useGT } from "gt-react";
 import { useAwsCloudAvailable } from "../../hooks/useAwsCloudAvailable";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 export function AwsCloudSettings(): ReactElement | null {
@@ -19,7 +20,7 @@ function AwsCloudContent() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const revision = useRef(0);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Native CLI operations outlive the settings panel and publish their current state.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Native sign-in operations outlive the settings panel and publish their current state.
   useEffect(() => {
     let disposed = false;
     const initial = revision.current;
@@ -54,92 +55,124 @@ function AwsCloudContent() {
       )
       .finally(() => setBusy(false));
   };
-  const control = (profileName: string, action: DesktopAwsAction["action"]) => {
-    if (bridge?.controlAws) perform(() => bridge.controlAws!({ profileName, action }));
+  const control = (action: DesktopAwsAction) => {
+    if (bridge?.controlAws) perform(() => bridge.controlAws!(action));
   };
-  const descriptions = {
+  const statuses = {
     disabled: gt`Disabled in Labs.`,
-    unchecked: gt`Check profiles from the AWS CLI on this computer.`,
-    available: gt`Use an existing IAM Identity Center profile. Sign-in opens your browser; AWS keeps the credentials.`,
-    unavailable: gt`Could not read AWS profiles. Check that the AWS CLI is installed and available.`,
-    "unsupported-cli": gt`AWS CLI v2 is required.`,
-  };
-  const profileStates = {
-    unchecked: gt`Session not checked`,
-    checking: gt`Checking session`,
+    "needs-setup": gt`Enter your IAM Identity Center start URL and region to sign in. No AWS CLI is needed.`,
+    "signed-out": gt`Sign in opens your browser. Tokens are stored encrypted by your operating system.`,
     "signing-in": gt`Complete sign-in in your browser`,
-    cancelling: gt`Cancelling`,
-    ready: gt`Account verified at last check`,
-    cancelled: gt`Sign-in or check cancelled; existing sessions were not signed out`,
-    failed: gt`Could not verify the session`,
+    "choosing-account": gt`Choose an AWS account`,
+    "choosing-role": gt`Choose a role`,
+    ready: gt`Signed in`,
   };
   const problems = {
     busy: gt`Another AWS action is in progress.`,
-    "unknown-profile": gt`This profile is no longer available. Check profiles again.`,
-    "not-sso": gt`Configure this profile with AWS IAM Identity Center before signing in.`,
-    failed: gt`AWS could not complete the request. Check your CLI configuration or try signing in again.`,
-    cancelled: gt`The request was cancelled. Cancellation does not revoke an AWS session.`,
+    "needs-setup": gt`Enter the start URL and region first.`,
+    "unknown-selection": gt`That account or role is no longer available. Sign in again.`,
+    denied: gt`Sign-in was denied in the browser.`,
+    expired: gt`The sign-in expired. Sign in again.`,
+    failed: gt`AWS could not complete the request. Try signing in again.`,
+    cancelled: gt`The request was cancelled. Cancellation does not sign you out.`,
+    "storage-unavailable": gt`Secure storage is unavailable, so this sign-in will not be kept after you quit.`,
   };
+  const status = state?.status ?? "needs-setup";
+  const idle = status === "needs-setup" || status === "signed-out";
   return (
     <SettingsSection title="AWS">
       <SettingsRow
-        title={gt`AWS profiles`}
-        description={descriptions[state?.status ?? "unchecked"]}
+        title={gt`IAM Identity Center`}
+        description={statuses[status]}
         control={
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy || !!state?.activeProfile}
-            onClick={() => {
-              if (bridge?.refreshAwsState) perform(() => bridge.refreshAwsState!());
-            }}
-          >{gt`Check profiles`}</Button>
+          status === "signing-in" ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => control({ action: "cancel" })}
+            >{gt`Cancel`}</Button>
+          ) : status === "disabled" || idle ? null : (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => control({ action: "sign-out" })}
+            >{gt`Sign out`}</Button>
+          )
         }
       />
-      {state?.status === "available" && state.profiles.length === 0 ? (
-        <SettingsRow
-          title={gt`No configured profiles`}
-          description={gt`Set up IAM Identity Center with the AWS CLI, then check again.`}
+      {idle ? (
+        <SetupRow
+          key={`${state?.setup?.startUrl ?? ""}|${state?.setup?.region ?? ""}`}
+          state={state}
+          busy={busy}
+          onControl={control}
         />
       ) : null}
-      {state?.profiles.map((profile) => (
+      {status === "signing-in" && state?.deviceCode ? (
         <SettingsRow
-          key={profile.name}
-          title={profile.name}
-          description={
-            profile.accountId
-              ? `${profileStates[profile.state]} · ${profile.accountId}`
-              : profileStates[profile.state]
-          }
-          control={
-            <div className="flex items-center gap-2">
-              {state.activeProfile === profile.name ? (
+          title={gt`Confirmation code`}
+          description={gt`Check that your browser shows this code, then approve the sign-in.`}
+          control={<code className="text-sm font-medium">{state.deviceCode.userCode}</code>}
+        />
+      ) : null}
+      {status === "choosing-account"
+        ? state?.accounts.map((account) => (
+            <SettingsRow
+              key={account.accountId}
+              title={account.accountName || account.accountId}
+              description={account.accountId}
+              control={
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={busy || profile.state === "cancelling"}
-                  onClick={() => control(profile.name, "cancel")}
-                >{gt`Cancel`}</Button>
-              ) : (
-                <>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy || !!state.activeProfile}
-                    onClick={() => control(profile.name, "verify")}
-                  >{gt`Check session`}</Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy || !!state.activeProfile}
-                    onClick={() => control(profile.name, "sign-in")}
-                  >{gt`Sign in`}</Button>
-                </>
-              )}
-            </div>
+                  disabled={busy}
+                  onClick={() =>
+                    control({ action: "select-account", accountId: account.accountId })
+                  }
+                >{gt`Use account`}</Button>
+              }
+            />
+          ))
+        : null}
+      {status === "choosing-role" && state?.selectedAccountId
+        ? state.roles.map((roleName) => (
+            <SettingsRow
+              key={roleName}
+              title={roleName}
+              description={state.selectedAccountId}
+              control={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    control({
+                      action: "select-role",
+                      accountId: state.selectedAccountId!,
+                      roleName,
+                    })
+                  }
+                >{gt`Use role`}</Button>
+              }
+            />
+          ))
+        : null}
+      {status === "ready" && state?.session ? (
+        <SettingsRow
+          title={`${state.session.accountId} · ${state.session.roleName}`}
+          description={gt`Session expires ${state.session.expiresAt}`}
+          control={
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => control({ action: "verify" })}
+            >{gt`Check session`}</Button>
           }
         />
-      ))}
+      ) : null}
       {failed || state?.problem ? (
         <SettingsRow
           title={gt`AWS connection`}
@@ -149,5 +182,58 @@ function AwsCloudContent() {
         />
       ) : null}
     </SettingsSection>
+  );
+}
+
+function SetupRow(props: {
+  readonly state: DesktopAwsState | null;
+  readonly busy: boolean;
+  readonly onControl: (action: DesktopAwsAction) => void;
+}) {
+  const gt = useGT();
+  const [startUrl, setStartUrl] = useState(props.state?.setup?.startUrl ?? "");
+  const [region, setRegion] = useState(props.state?.setup?.region ?? "");
+  const complete = startUrl.length > 0 && region.length > 0;
+  return (
+    <SettingsRow
+      title={gt`Start URL and region`}
+      description={gt`Find these in your AWS access portal settings.`}
+      control={
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            aria-label={gt`Start URL`}
+            placeholder="https://example.awsapps.com/start"
+            value={startUrl}
+            onChange={(event) => setStartUrl(event.target.value)}
+          />
+          <Input
+            aria-label={gt`Region`}
+            placeholder="us-east-1"
+            value={region}
+            onChange={(event) => setRegion(event.target.value)}
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={props.busy || !complete}
+            onClick={() => props.onControl({ action: "configure", startUrl, region })}
+          >{gt`Save`}</Button>
+          <Button
+            size="sm"
+            disabled={props.busy || props.state?.setup === null}
+            onClick={() => props.onControl({ action: "sign-in" })}
+          >{gt`Sign in`}</Button>
+          {props.state?.importable.map((session) => (
+            <Button
+              key={session.name}
+              variant="outline"
+              size="sm"
+              disabled={props.busy}
+              onClick={() => props.onControl({ action: "import", sessionName: session.name })}
+            >{gt`Import ${session.name}`}</Button>
+          ))}
+        </div>
+      }
+    />
   );
 }

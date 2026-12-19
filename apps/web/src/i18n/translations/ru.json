@@ -17290,29 +17290,35 @@
   "bbb132fa3d1b96f5": "Персона Auto",
   "bb45f1f3e73b1a88": "Разные",
   "9a19da3cd302d65b": "Disabled in Labs.",
-  "d974e315a5943347": "Check profiles from the AWS CLI on this computer.",
-  "3b136a2700125f10": "Use an existing IAM Identity Center profile. Sign-in opens your browser; AWS keeps the credentials.",
-  "a21ba29930bdf352": "Could not read AWS profiles. Check that the AWS CLI is installed and available.",
-  "12bcc815d8fc50ae": "AWS CLI v2 is required.",
-  "c45d28c5d22ca025": "Session not checked",
-  "4bd16e7dd6ebe7bc": "Checking session",
+  "0ec45676a839ba7b": "Enter your IAM Identity Center start URL and region to sign in. No AWS CLI is needed.",
+  "f74bfa7e2ebe3fe9": "Sign in opens your browser. Tokens are stored encrypted by your operating system.",
   "34af6790a6c92b93": "Complete sign-in in your browser",
-  "d0b31038785a0846": "Cancelling",
-  "87123c70a632a53a": "Account verified at last check",
-  "0824cad997c1022c": "Sign-in or check cancelled; existing sessions were not signed out",
-  "c327b719c314544b": "Could not verify the session",
+  "8262f8c75f121545": "Choose an AWS account",
+  "4d48205c87993e2c": "Choose a role",
+  "2c5ad3233c3687d6": "Выполнен вход",
   "918b35e730fabe40": "Another AWS action is in progress.",
-  "a9daa7f272375d95": "This profile is no longer available. Check profiles again.",
-  "961343c1f8d5eaa2": "Configure this profile with AWS IAM Identity Center before signing in.",
-  "40cdf854234d7330": "AWS could not complete the request. Check your CLI configuration or try signing in again.",
-  "40993cf706f81865": "The request was cancelled. Cancellation does not revoke an AWS session.",
-  "a637630916730d63": "AWS profiles",
-  "c2a52cd002dc2f9b": "Check profiles",
-  "971cda7db93245f5": "No configured profiles",
-  "656188dc8b607d8b": "Set up IAM Identity Center with the AWS CLI, then check again.",
+  "250b69fe7c05476e": "Enter the start URL and region first.",
+  "cebcea4a94843958": "That account or role is no longer available. Sign in again.",
+  "eb00382136e7c5a3": "Sign-in was denied in the browser.",
+  "965224580526ddc2": "The sign-in expired. Sign in again.",
+  "5c3765486016814c": "AWS could not complete the request. Try signing in again.",
+  "7f2d2ce0bb193a95": "The request was cancelled. Cancellation does not sign you out.",
+  "42612d6a5a334e74": "Secure storage is unavailable, so this sign-in will not be kept after you quit.",
+  "bd2f8213eed7e48d": "IAM Identity Center",
+  "505a2a9deaa8fa0e": "Sign out",
+  "21663a51f2c06dbb": "Confirmation code",
+  "0312c44cf29e1a63": "Check that your browser shows this code, then approve the sign-in.",
+  "96c7f4c0bc0a9154": "Use account",
+  "579692d9d0131d44": "Use role",
+  "d872c7f2076cad0d": ["Session expires ", ["_gt_1"]],
   "88cd805638ef6b08": "Check session",
   "4d9df4a94c63e038": "AWS connection",
   "b8470add23e5f263": "Could not reach the desktop app.",
+  "57bb767ce6da25b1": "Start URL and region",
+  "9d55df6814ea8fb6": "Find these in your AWS access portal settings.",
+  "f7b202e67f47e088": "Start URL",
+  "937b7f25a549ac5a": "Region",
+  "8063b92a8456b9a1": ["Import ", ["_gt_1"]],
   "61918b75e76d6335": "Сбалансированный",
   "60be730d7d5032dc": "Производительность",
   "1cf82eac83527dee": "Экономия заряда",
@@ -19171,6 +19177,72 @@
   "9b7ceeb7a4c1fb84": "Ahrena Code перезапустится и снова запустит сервер на этом компьютере.",
   "ad4c0dc7cb149010": "Перезапустить и выключить",
   "6cf55bab5d92fa90": "Перезапустить и включить",
+  "382b5d1725db7488": ["Прогресс загрузки ", ["name"]],
+  "43585b71a2f6edd2": "Проверка загрузки…",
+  "f3df412f1662e110": ["Загружено ", ["percent"], "%"],
+  "89761ede903fb92e": "Недоступно в этом окружении",
+  "5441423b23ec41a9": [["size"], " · Дождитесь завершения текущего скачивания"],
+  "cc4234ceb3a7bd9d": [["size"], " · Скачано"],
+  "d84e093b48bbefeb": [["size"], " · Не скачано"],
+  "b1b31e592c2b056a": [
+    "Скачивание ",
+    ["name"],
+    " (",
+    ["size"],
+    "). Модель станет вашим выбором, когда скачивание завершится."
+  ],
+  "635dac88b4f0e978": ["Отменить загрузку ", ["name"]],
+  "eb791da1004fa467": "Скачивание отменено. Ничего не изменилось.",
+  "96ac8e158ec4f7cf": ["Скачивание отменено. Выбрано по-прежнему: ", ["previous"], "."],
+  "514e28eda7753e76": [
+    "Не удалось скачать ",
+    ["name"],
+    ": ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "что-то пошло не так",
+        "unreachable": "не удалось подключиться к окружению",
+        "verification": "файл не прошёл проверку"
+      }
+    ],
+    ". Ничего не изменилось."
+  ],
+  "e99c9ab3b663a4d5": [
+    "Не удалось скачать ",
+    ["name"],
+    ": ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "что-то пошло не так",
+        "unreachable": "не удалось подключиться к окружению",
+        "verification": "файл не прошёл проверку"
+      }
+    ],
+    ". Выбрано по-прежнему: ",
+    ["previous"],
+    "."
+  ],
+  "364c81a55f398b91": [["modelName"], " работает в окружении ", ["environmentLabel"], "."],
+  "c37d1b0ed2c3b061": [
+    ["environmentLabel"],
+    " не может расшифровывать аудио локально: ",
+    ["reason"],
+    ". Apple Speech и облачные провайдеры по-прежнему работают."
+  ],
+  "74f386d545336418": "Где ваша речь превращается в текст.",
+  "726382b711782173": "Локальные модели",
+  "d0410081fa4a21da": [
+    "Локальные модели: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "846db57c25342778": "Все модели",
   "d5ff8ca5e22456b5": "VPN integration is available on macOS with Tunnelblick.",
   "b3538a8d28e0a84f": "Check profiles and connection status. macOS may ask for Automation permission.",
   "b38062659dccbc13": "Tunnelblick was not found in Applications.",
@@ -20098,10 +20170,6 @@
       }
     ]
   ],
-  "382b5d1725db7488": ["Прогресс загрузки ", ["name"]],
-  "43585b71a2f6edd2": "Проверка загрузки…",
-  "f3df412f1662e110": ["Загружено ", ["percent"], "%"],
-  "635dac88b4f0e978": ["Отменить загрузку ", ["name"]],
   "71c234bec79ffadf": "Синхронизация слов",
   "3c7e71927fd34fac": "Точно следует за каждым произносимым словом и начинает чтение прямо с выбранного слова. Без неё подсветка приблизительная. Модель только для некоммерческого использования.",
   "6824eba4ad58e35a": "Отменить загрузку синхронизации слов",
@@ -21697,7 +21765,6 @@
   "67896b614e2bb340": "Показать аккаунт",
   "594fa01cbad3b4d8": "Скрыть аккаунт",
   "322059d6f238fa35": "Вход выполнен, но пока сохранённый ниже токен доступен, используется он.",
-  "2c5ad3233c3687d6": "Выполнен вход",
   "2cc1ee6977e4b43a": "Подтвердите приложение на GitHub, чтобы завершить вход.",
   "7979a498bb621ce5": "Гораздо более высокий лимит запросов к GitHub API, чем у личного токена или gh login.",
   "f3884f4e29e50718": "Войти через GitHub",
@@ -22725,7 +22792,6 @@
     ["label"],
     " не может расшифровывать аудио локально. Выберите другое место."
   ],
-  "74f386d545336418": "Где ваша речь превращается в текст.",
   "466fedece1f482ae": "Модель",
   "b04d07a7e53f477b": "Модель OpenRouter, которая расшифровывает ваш диктант.",
   "5e9c9a38a3605adb": "Проверяем, какие языки поддерживает модель…",
@@ -22991,6 +23057,7 @@
   "6c09c8eca7fa5da8": "Хосты устройств Simlock (альфа)",
   "f64cfb78d6194173": "бета альфа simlock callstack симулятор эмулятор ios android пул аренда шлюз",
   "53893f6abff70b43": "бета быстрый checkout рабочего дерева клон apfs copy-on-write кеш macos скорость",
+  "2c4d261d64bf73cc": "отправить звук микрофона диктовка назначение речь голос stt расшифровка окружение компьютер согласие конфиденциальность облако OpenAI Grok OpenRouter whisper nemotron local model download",
   "e7099a2abf7a2773": "tts синтез речи озвучка чтение вслух голос воспроизведение Grok OpenRouter ElevenLabs",
   "3645943f4c91d7ff": "микрофон ввод звук устройство порядок приоритет предпочтительный",
   "a2fbf8687257120c": "речь голос клавиатура горячая клавиша удержание переключение авто",
@@ -24966,67 +25033,5 @@
   "8a7fde7c3ead39fc": "Гид по ревью готов",
   "6d7f7e9d1c304fbf": "Не удалось создать гид по ревью",
   "3c0251c48f1b09b1": "Открыть гид",
-  "f105ebba00bd4f07": "Не удалось запустить гид по ревью",
-  "89761ede903fb92e": "Недоступно в этом окружении",
-  "5441423b23ec41a9": [["size"], " · Дождитесь завершения текущего скачивания"],
-  "cc4234ceb3a7bd9d": [["size"], " · Скачано"],
-  "d84e093b48bbefeb": [["size"], " · Не скачано"],
-  "b1b31e592c2b056a": [
-    "Скачивание ",
-    ["name"],
-    " (",
-    ["size"],
-    "). Модель станет вашим выбором, когда скачивание завершится."
-  ],
-  "eb791da1004fa467": "Скачивание отменено. Ничего не изменилось.",
-  "96ac8e158ec4f7cf": ["Скачивание отменено. Выбрано по-прежнему: ", ["previous"], "."],
-  "514e28eda7753e76": [
-    "Не удалось скачать ",
-    ["name"],
-    ": ",
-    [
-      "reason",
-      "select",
-      {
-        "other": "что-то пошло не так",
-        "unreachable": "не удалось подключиться к окружению",
-        "verification": "файл не прошёл проверку"
-      }
-    ],
-    ". Ничего не изменилось."
-  ],
-  "e99c9ab3b663a4d5": [
-    "Не удалось скачать ",
-    ["name"],
-    ": ",
-    [
-      "reason",
-      "select",
-      {
-        "other": "что-то пошло не так",
-        "unreachable": "не удалось подключиться к окружению",
-        "verification": "файл не прошёл проверку"
-      }
-    ],
-    ". Выбрано по-прежнему: ",
-    ["previous"],
-    "."
-  ],
-  "364c81a55f398b91": [["modelName"], " работает в окружении ", ["environmentLabel"], "."],
-  "c37d1b0ed2c3b061": [
-    ["environmentLabel"],
-    " не может расшифровывать аудио локально: ",
-    ["reason"],
-    ". Apple Speech и облачные провайдеры по-прежнему работают."
-  ],
-  "726382b711782173": "Локальные модели",
-  "d0410081fa4a21da": [
-    "Локальные модели: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "846db57c25342778": "Все модели",
-  "2c4d261d64bf73cc": "отправить звук микрофона диктовка назначение речь голос stt расшифровка окружение компьютер согласие конфиденциальность облако OpenAI Grok OpenRouter whisper nemotron local model download"
+  "f105ebba00bd4f07": "Не удалось запустить гид по ревью"
 }

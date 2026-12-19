@@ -1,5 +1,6 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
+  type DesktopAwsAction,
   type DesktopBridge,
   type DesktopAwsState,
 } from "@t3tools/contracts";
@@ -15,34 +16,38 @@ vi.mock("../../hooks/useSettings", async (importOriginal) => ({
     select({ ...DEFAULT_CLIENT_SETTINGS, cloudConnectionsEnabled: true }),
 }));
 
-it("lists profiles without signing in, exposes cancellation, and receives account state", async () => {
+const base: DesktopAwsState = {
+  status: "signed-out",
+  setup: { startUrl: "https://corp.awsapps.com/start", region: "eu-west-1" },
+  importable: [],
+  deviceCode: null,
+  accounts: [],
+  selectedAccountId: null,
+  roles: [],
+  session: null,
+  problem: null,
+};
+
+it("signs in, shows the device code, cancels, and receives the account session", async () => {
   const previous = window.desktopBridge;
-  let state: DesktopAwsState = {
-    status: "available",
-    profiles: [{ name: "atlas", state: "unchecked", accountId: null }],
-    activeProfile: null,
-    problem: null,
-  };
+  let state: DesktopAwsState = base;
   let listener: ((value: DesktopAwsState) => void) | undefined;
   const refresh = vi.fn(async () => state);
-  const control = vi.fn(async (action: { profileName: string; action: string }) => {
-    state = {
-      ...state,
-      activeProfile: action.action === "cancel" ? null : "atlas",
-      profiles: [
-        {
-          name: "atlas",
-          state: action.action === "cancel" ? "cancelled" : "signing-in",
-          accountId: null,
-        },
-      ],
-    };
+  const control = vi.fn(async (action: DesktopAwsAction) => {
+    state =
+      action.action === "sign-in"
+        ? {
+            ...state,
+            status: "signing-in",
+            deviceCode: { userCode: "ABCD-EFGH", verificationUri: "https://device.sso.example" },
+          }
+        : { ...state, status: "signed-out", deviceCode: null, problem: "cancelled" };
     listener?.(state);
     return state;
   });
   const unsubscribe = vi.fn();
   const bridge: Partial<DesktopBridge> = {
-    getAwsState: async () => ({ ...state, status: "unchecked", profiles: [] }),
+    getAwsState: async () => state,
     refreshAwsState: refresh,
     controlAws: control,
     onAwsState: (callback: (value: DesktopAwsState) => void) => {
@@ -58,33 +63,27 @@ it("lists profiles without signing in, exposes cancellation, and receives accoun
     },
   };
   await using screen = await render(<AwsCloudSettings />);
-  await expect
-    .element(screen.getByRole("button", { name: "Check profiles", exact: true }))
-    .toBeVisible();
-  expect(refresh).not.toHaveBeenCalled();
-  expect(control).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole("button", { name: "Check profiles", exact: true }));
-  await expect.element(screen.getByText("atlas", { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   expect(control).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Sign in", exact: true }));
-  expect(control).toHaveBeenLastCalledWith({ profileName: "atlas", action: "sign-in" });
-  await expect
-    .element(screen.getByText("Complete sign-in in your browser", { exact: true }))
-    .toBeVisible();
+  expect(control).toHaveBeenLastCalledWith({ action: "sign-in" });
+  await expect.element(screen.getByText("ABCD-EFGH", { exact: true })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Cancel", exact: true }));
-  expect(control).toHaveBeenLastCalledWith({ profileName: "atlas", action: "cancel" });
-  await userEvent.click(screen.getByRole("button", { name: "Check session", exact: true }));
-  expect(control).toHaveBeenLastCalledWith({ profileName: "atlas", action: "verify" });
+  expect(control).toHaveBeenLastCalledWith({ action: "cancel" });
   await act(async () =>
     listener?.({
-      ...state,
-      activeProfile: null,
-      profiles: [{ name: "atlas", state: "ready", accountId: "111111111111" }],
+      ...base,
+      status: "ready",
+      session: {
+        accountId: "111111111111",
+        roleName: "Admin",
+        expiresAt: "2100-01-01T00:00:00.000Z",
+      },
     }),
   );
-  await expect
-    .element(screen.getByText("Account verified at last check · 111111111111", { exact: true }))
-    .toBeVisible();
+  await expect.element(screen.getByText("111111111111 · Admin", { exact: true })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Sign out", exact: true }));
+  expect(control).toHaveBeenLastCalledWith({ action: "sign-out" });
   await screen.unmount();
   expect(unsubscribe).toHaveBeenCalledTimes(1);
 });

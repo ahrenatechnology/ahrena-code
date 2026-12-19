@@ -16141,29 +16141,35 @@
   "bbb132fa3d1b96f5": "Personalidad de Auto",
   "bb45f1f3e73b1a88": "Mixto",
   "9a19da3cd302d65b": "Disabled in Labs.",
-  "d974e315a5943347": "Check profiles from the AWS CLI on this computer.",
-  "3b136a2700125f10": "Use an existing IAM Identity Center profile. Sign-in opens your browser; AWS keeps the credentials.",
-  "a21ba29930bdf352": "Could not read AWS profiles. Check that the AWS CLI is installed and available.",
-  "12bcc815d8fc50ae": "AWS CLI v2 is required.",
-  "c45d28c5d22ca025": "Session not checked",
-  "4bd16e7dd6ebe7bc": "Checking session",
+  "0ec45676a839ba7b": "Enter your IAM Identity Center start URL and region to sign in. No AWS CLI is needed.",
+  "f74bfa7e2ebe3fe9": "Sign in opens your browser. Tokens are stored encrypted by your operating system.",
   "34af6790a6c92b93": "Complete sign-in in your browser",
-  "d0b31038785a0846": "Cancelling",
-  "87123c70a632a53a": "Account verified at last check",
-  "0824cad997c1022c": "Sign-in or check cancelled; existing sessions were not signed out",
-  "c327b719c314544b": "Could not verify the session",
+  "8262f8c75f121545": "Choose an AWS account",
+  "4d48205c87993e2c": "Choose a role",
+  "2c5ad3233c3687d6": "Con sesión iniciada",
   "918b35e730fabe40": "Another AWS action is in progress.",
-  "a9daa7f272375d95": "This profile is no longer available. Check profiles again.",
-  "961343c1f8d5eaa2": "Configure this profile with AWS IAM Identity Center before signing in.",
-  "40cdf854234d7330": "AWS could not complete the request. Check your CLI configuration or try signing in again.",
-  "40993cf706f81865": "The request was cancelled. Cancellation does not revoke an AWS session.",
-  "a637630916730d63": "AWS profiles",
-  "c2a52cd002dc2f9b": "Check profiles",
-  "971cda7db93245f5": "No configured profiles",
-  "656188dc8b607d8b": "Set up IAM Identity Center with the AWS CLI, then check again.",
+  "250b69fe7c05476e": "Enter the start URL and region first.",
+  "cebcea4a94843958": "That account or role is no longer available. Sign in again.",
+  "eb00382136e7c5a3": "Sign-in was denied in the browser.",
+  "965224580526ddc2": "The sign-in expired. Sign in again.",
+  "5c3765486016814c": "AWS could not complete the request. Try signing in again.",
+  "7f2d2ce0bb193a95": "The request was cancelled. Cancellation does not sign you out.",
+  "42612d6a5a334e74": "Secure storage is unavailable, so this sign-in will not be kept after you quit.",
+  "bd2f8213eed7e48d": "IAM Identity Center",
+  "505a2a9deaa8fa0e": "Sign out",
+  "21663a51f2c06dbb": "Confirmation code",
+  "0312c44cf29e1a63": "Check that your browser shows this code, then approve the sign-in.",
+  "96c7f4c0bc0a9154": "Use account",
+  "579692d9d0131d44": "Use role",
+  "d872c7f2076cad0d": ["Session expires ", ["_gt_1"]],
   "88cd805638ef6b08": "Check session",
   "4d9df4a94c63e038": "AWS connection",
   "b8470add23e5f263": "Could not reach the desktop app.",
+  "57bb767ce6da25b1": "Start URL and region",
+  "9d55df6814ea8fb6": "Find these in your AWS access portal settings.",
+  "f7b202e67f47e088": "Start URL",
+  "937b7f25a549ac5a": "Region",
+  "8063b92a8456b9a1": ["Import ", ["_gt_1"]],
   "61918b75e76d6335": "Equilibrado",
   "60be730d7d5032dc": "Rendimiento",
   "1cf82eac83527dee": "Ahorro de batería",
@@ -17944,6 +17950,72 @@
   "9b7ceeb7a4c1fb84": "Ahrena Code se reiniciará y volverá a ejecutar un servidor en este equipo.",
   "ad4c0dc7cb149010": "Reiniciar y desactivar",
   "6cf55bab5d92fa90": "Reiniciar y activar",
+  "382b5d1725db7488": ["Progreso de la descarga de ", ["name"]],
+  "43585b71a2f6edd2": "Verificando la descarga…",
+  "f3df412f1662e110": [["percent"], "% descargado"],
+  "89761ede903fb92e": "No disponible en este entorno",
+  "5441423b23ec41a9": [["size"], " · Espera a que termine la descarga actual"],
+  "cc4234ceb3a7bd9d": [["size"], " · Descargado"],
+  "d84e093b48bbefeb": [["size"], " · No descargado"],
+  "b1b31e592c2b056a": [
+    "Descargando ",
+    ["name"],
+    " (",
+    ["size"],
+    "). Será tu elección cuando termine la descarga."
+  ],
+  "635dac88b4f0e978": ["Cancelar la descarga de ", ["name"]],
+  "eb791da1004fa467": "Descarga cancelada. No se cambió nada.",
+  "96ac8e158ec4f7cf": ["Descarga cancelada. ", ["previous"], " sigue seleccionado."],
+  "514e28eda7753e76": [
+    "No se pudo descargar ",
+    ["name"],
+    ": ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "algo salió mal",
+        "unreachable": "no se pudo acceder al entorno",
+        "verification": "el archivo no superó la verificación"
+      }
+    ],
+    ". No se cambió nada."
+  ],
+  "e99c9ab3b663a4d5": [
+    "No se pudo descargar ",
+    ["name"],
+    ": ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "algo salió mal",
+        "unreachable": "no se pudo acceder al entorno",
+        "verification": "el archivo no superó la verificación"
+      }
+    ],
+    ". ",
+    ["previous"],
+    " sigue seleccionado."
+  ],
+  "364c81a55f398b91": [["modelName"], " se ejecuta en ", ["environmentLabel"], "."],
+  "c37d1b0ed2c3b061": [
+    ["environmentLabel"],
+    " no puede transcribir audio localmente: ",
+    ["reason"],
+    ". Apple Speech y los proveedores en la nube siguen funcionando."
+  ],
+  "74f386d545336418": "Dónde se convierte tu voz en texto.",
+  "726382b711782173": "Modelos locales",
+  "d0410081fa4a21da": [
+    "Modelos locales en ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "846db57c25342778": "Todos los modelos",
   "d5ff8ca5e22456b5": "VPN integration is available on macOS with Tunnelblick.",
   "b3538a8d28e0a84f": "Check profiles and connection status. macOS may ask for Automation permission.",
   "b38062659dccbc13": "Tunnelblick was not found in Applications.",
@@ -18864,10 +18936,6 @@
       }
     ]
   ],
-  "382b5d1725db7488": ["Progreso de la descarga de ", ["name"]],
-  "43585b71a2f6edd2": "Verificando la descarga…",
-  "f3df412f1662e110": [["percent"], "% descargado"],
-  "635dac88b4f0e978": ["Cancelar la descarga de ", ["name"]],
   "71c234bec79ffadf": "Sincronización de palabras",
   "3c7e71927fd34fac": "Sigue con exactitud cada palabra pronunciada y empieza a leer justo en la palabra que elijas. Sin ella, el resaltado es aproximado. El modelo es solo para uso no comercial.",
   "6824eba4ad58e35a": "Cancelar la descarga de la sincronización de palabras",
@@ -20434,7 +20502,6 @@
   "67896b614e2bb340": "Mostrar cuenta",
   "594fa01cbad3b4d8": "Ocultar cuenta",
   "322059d6f238fa35": "Sesión iniciada, pero se usa el token guardado abajo mientras se pueda leer.",
-  "2c5ad3233c3687d6": "Con sesión iniciada",
   "2cc1ee6977e4b43a": "Aprueba la app en GitHub para terminar de iniciar sesión.",
   "7979a498bb621ce5": "Un límite de solicitudes de la API de GitHub mucho mayor que con un token personal o gh login.",
   "f3884f4e29e50718": "Iniciar sesión con GitHub",
@@ -21395,7 +21462,6 @@
   "f48607f0cd00eb41": "Transcripción",
   "4bd49aa9ad3673e4": "Transcribir con",
   "d8f0cf01b570f653": [["label"], " no puede transcribir audio localmente. Elige otro destino."],
-  "74f386d545336418": "Dónde se convierte tu voz en texto.",
   "466fedece1f482ae": "Modelo",
   "b04d07a7e53f477b": "El modelo de OpenRouter que transcribe tu dictado.",
   "5e9c9a38a3605adb": "Comprobando qué idiomas admite el modelo…",
@@ -21657,6 +21723,7 @@
   "6c09c8eca7fa5da8": "Hosts de dispositivos Simlock (alfa)",
   "f64cfb78d6194173": "beta alfa simlock callstack simulador emulador ios android grupo préstamo gateway",
   "53893f6abff70b43": "beta worktree rápido checkout clonar apfs copy-on-write caché macos velocidad",
+  "2c4d261d64bf73cc": "enviar audio del micrófono dictado destino voz habla stt transcripción entorno máquina consentimiento privacidad nube OpenAI Grok OpenRouter whisper nemotron local model download",
   "e7099a2abf7a2773": "tts texto a voz hablar leer en voz alta voz reproducción Grok OpenRouter ElevenLabs",
   "3645943f4c91d7ff": "micrófono entrada audio dispositivo orden prioridad preferido",
   "a2fbf8687257120c": "voz habla teclado atajo mantener alternar automático",
@@ -23536,67 +23603,5 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
-  "89761ede903fb92e": "No disponible en este entorno",
-  "5441423b23ec41a9": [["size"], " · Espera a que termine la descarga actual"],
-  "cc4234ceb3a7bd9d": [["size"], " · Descargado"],
-  "d84e093b48bbefeb": [["size"], " · No descargado"],
-  "b1b31e592c2b056a": [
-    "Descargando ",
-    ["name"],
-    " (",
-    ["size"],
-    "). Será tu elección cuando termine la descarga."
-  ],
-  "eb791da1004fa467": "Descarga cancelada. No se cambió nada.",
-  "96ac8e158ec4f7cf": ["Descarga cancelada. ", ["previous"], " sigue seleccionado."],
-  "514e28eda7753e76": [
-    "No se pudo descargar ",
-    ["name"],
-    ": ",
-    [
-      "reason",
-      "select",
-      {
-        "other": "algo salió mal",
-        "unreachable": "no se pudo acceder al entorno",
-        "verification": "el archivo no superó la verificación"
-      }
-    ],
-    ". No se cambió nada."
-  ],
-  "e99c9ab3b663a4d5": [
-    "No se pudo descargar ",
-    ["name"],
-    ": ",
-    [
-      "reason",
-      "select",
-      {
-        "other": "algo salió mal",
-        "unreachable": "no se pudo acceder al entorno",
-        "verification": "el archivo no superó la verificación"
-      }
-    ],
-    ". ",
-    ["previous"],
-    " sigue seleccionado."
-  ],
-  "364c81a55f398b91": [["modelName"], " se ejecuta en ", ["environmentLabel"], "."],
-  "c37d1b0ed2c3b061": [
-    ["environmentLabel"],
-    " no puede transcribir audio localmente: ",
-    ["reason"],
-    ". Apple Speech y los proveedores en la nube siguen funcionando."
-  ],
-  "726382b711782173": "Modelos locales",
-  "d0410081fa4a21da": [
-    "Modelos locales en ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "846db57c25342778": "Todos los modelos",
-  "2c4d261d64bf73cc": "enviar audio del micrófono dictado destino voz habla stt transcripción entorno máquina consentimiento privacidad nube OpenAI Grok OpenRouter whisper nemotron local model download"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
 }
