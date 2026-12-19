@@ -54,6 +54,7 @@ export function planProjectProviderSettings(
       {
         environmentId: member.environmentId,
         label: environment.label,
+        serverVersion: environment.serverConfig?.environment?.serverVersion,
         previous: settings,
         patch: {
           projectProviderPolicies: {
@@ -90,6 +91,7 @@ export function planProjectProviderGate(
             {
               environmentId,
               label: environment.label,
+              serverVersion: environment.serverConfig?.environment?.serverVersion,
               previous: settings,
               patch: { projectProviderRecoveryEnabled: enabled },
             },
