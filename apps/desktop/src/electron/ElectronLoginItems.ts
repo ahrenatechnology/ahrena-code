@@ -35,12 +35,16 @@ const readStatus = (serviceName: string): LoginItemStatus => {
 
 export const make = ElectronLoginItems.of({
   daemonStatus: Effect.fn("ElectronLoginItems.daemonStatus")(function* (serviceName) {
-    return readStatus(serviceName);
+    return yield* Effect.sync(() => readStatus(serviceName));
   }),
   registerDaemon: Effect.fn("ElectronLoginItems.registerDaemon")(function* (serviceName) {
     const registered = yield* Effect.try({
       try: () =>
-        Electron.app.setLoginItemSettings({ type: "daemonService", serviceName, openAtLogin: true }),
+        Electron.app.setLoginItemSettings({
+          type: "daemonService",
+          serviceName,
+          openAtLogin: true,
+        }),
       catch: () => "not-found" as const,
     }).pipe(Effect.option);
     return Option.isNone(registered) ? ("not-found" as const) : readStatus(serviceName);

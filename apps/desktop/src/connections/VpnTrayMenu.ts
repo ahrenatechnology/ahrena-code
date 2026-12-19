@@ -109,8 +109,8 @@ function profileItem(
 ): MenuItemConstructorOptions {
   const label =
     profile.connection.phase === "awaiting-browser"
-      ? m(msg`${{ profile: profile.name }} — Waiting for sign-in`)
-      : `${profile.name} — ${stateLabel(profile)}`;
+      ? m(msg`${{ profile: profile.name }}: Waiting for sign-in`)
+      : `${profile.name}: ${stateLabel(profile)}`;
   const submenu = submenuFor(profile, handlers);
   return { label, enabled: state.helper !== "approval-pending" && submenu.length > 0, submenu };
 }

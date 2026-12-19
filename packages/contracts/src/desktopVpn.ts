@@ -88,7 +88,7 @@ export const DesktopVpnConnection = Schema.Union([
   Schema.Struct({ phase: Schema.Literal("disconnected") }),
   Schema.Struct({ phase: Schema.Literal("connecting") }),
   Schema.Struct({ phase: Schema.Literal("awaiting-input"), prompt: DesktopVpnPrompt }),
-  /** A federated (AWS Client VPN SAML) profile is waiting for the sign-in in the browser (#447). */
+  /** A federated (AWS Client VPN SAML) profile is waiting for the sign-in in the browser (a later change). */
   Schema.Struct({ phase: Schema.Literal("awaiting-browser") }),
   Schema.Struct({
     phase: Schema.Literal("connected"),

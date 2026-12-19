@@ -222,7 +222,7 @@ const layerDesktopLocalEnvironmentAuth = DesktopLocalEnvironmentAuth.layer.pipe(
 );
 
 // The privileged helper is reached through its client binary; the sign-in of a federated profile
-// is #447's and stays unavailable until it lands.
+// is not built yet and stays unavailable.
 const layerDesktopVpn = DesktopVpn.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -246,9 +246,7 @@ const layerDesktopApplication = Layer.mergeAll(
   layerDesktopAppActivation,
   DesktopWebLinks.layer,
   DesktopApplicationMenu.layer,
-  DesktopConnectionsTray.layer.pipe(
-    Layer.provideMerge(layerDesktopVpn),
-  ),
+  DesktopConnectionsTray.layer.pipe(Layer.provideMerge(layerDesktopVpn)),
   DesktopLinuxUrlHandler.layer,
   DesktopCliCommand.layer,
 ).pipe(

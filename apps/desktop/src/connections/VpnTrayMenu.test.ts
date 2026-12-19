@@ -64,10 +64,7 @@ const labels = (items: Item[]) => items.map((item) => item.label ?? item.type ??
 describe("vpnTrayItems", () => {
   it("shows a disconnected profile with Connect and runs it from the menu", () => {
     const { items, acted } = build(stateOf([profile({ phase: "disconnected" })]));
-    assert.deepStrictEqual(labels(items).slice(0, 2), [
-      "VPN: disconnected",
-      "atlas — Disconnected",
-    ]);
+    assert.deepStrictEqual(labels(items).slice(0, 2), ["VPN: disconnected", "atlas: Disconnected"]);
     const connect = items[1]?.submenu?.find((item) => item.label === "Connect…");
     connect?.click?.();
     assert.deepStrictEqual(acted, [{ action: "connect", profileId: "atlas" }]);
@@ -110,7 +107,7 @@ describe("vpnTrayItems", () => {
       stateOf([profile({ phase: "connected", ip: "10.8.0.6", since: "2026-12-19T13:05:00.000Z" })]),
     );
     assert.equal(items[0]?.label, "VPN: connected");
-    assert.equal(items[1]?.label, "atlas — Connected");
+    assert.equal(items[1]?.label, "atlas: Connected");
     const submenu = items[1]?.submenu ?? [];
     assert.match(submenu[0]?.label ?? "", /^IP 10\.8\.0\.6 · since \d{1,2}:\d{2}/);
     assert.equal(submenu[0]?.enabled, false);
@@ -131,7 +128,7 @@ describe("vpnTrayItems", () => {
       stateOf([profile({ phase: "awaiting-browser" }, { federated: true })]),
     );
     assert.equal(items[0]?.label, "VPN: waiting for browser sign-in");
-    assert.equal(items[1]?.label, "atlas — Waiting for sign-in");
+    assert.equal(items[1]?.label, "atlas: Waiting for sign-in");
     assert.deepStrictEqual(labels(items[1]?.submenu ?? []), ["Cancel"]);
     items[1]?.submenu?.[0]?.click?.();
     assert.deepStrictEqual(acted, [{ action: "disconnect", profileId: "atlas" }]);
@@ -145,7 +142,7 @@ describe("vpnTrayItems", () => {
     const settings = items.find((item) => item.label === "Open System Settings…");
     settings?.click?.();
     assert.deepStrictEqual(acted, [{ action: "open-helper-settings" }]);
-    const profileItem = items.find((item) => item.label === "atlas — Disconnected");
+    const profileItem = items.find((item) => item.label === "atlas: Disconnected");
     assert.equal(profileItem?.enabled, false);
   });
 
@@ -162,7 +159,7 @@ describe("vpnTrayItems", () => {
       built.items[1]?.submenu?.find((item) => item.label === "Enter credentials…")?.click?.();
       return built;
     })();
-    assert.equal(items[1]?.label, "atlas — Waiting for credentials");
+    assert.equal(items[1]?.label, "atlas: Waiting for credentials");
     assert.equal(opened(), 1);
   });
 

@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - the fixture is read synchronously at module load
-import { readFileSync } from "node:fs";
+import * as NodeFS from "node:fs";
 import { assert, describe, it } from "@effect/vitest";
 
 import {
@@ -10,7 +10,7 @@ import {
   SERVER_DIRECTIVES,
 } from "./VpnDirectives.ts";
 
-const source = readFileSync(
+const source = NodeFS.readFileSync(
   new URL("../../../../native/vpn-helper/src/sanitizer.rs", import.meta.url),
   "utf8",
 );

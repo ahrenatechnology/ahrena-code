@@ -1,6 +1,5 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
-  EnvironmentId,
   type DesktopVpnAction,
   type DesktopVpnState,
 } from "@t3tools/contracts";
@@ -142,12 +141,12 @@ it.effect(
         enabled = true;
         yield* tray.configure;
         const connect = native.menu
-          .find((item) => item.label === "Atlas — Disconnected")
+          .find((item) => item.label === "Atlas: Disconnected")
           ?.submenu?.find((item) => item.label === "Connect…");
         assert.isDefined(connect);
         connect?.click?.();
         yield* Deferred.await(connected);
-        const waiting = native.menu.find((item) => item.label === "Atlas — Waiting for sign-in");
+        const waiting = native.menu.find((item) => item.label === "Atlas: Waiting for sign-in");
         assert.isDefined(waiting);
         assert.equal(
           native.menu.some((item) => item.label === "VPN: waiting for browser sign-in"),

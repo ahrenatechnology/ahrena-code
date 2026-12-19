@@ -50,8 +50,8 @@ export class VpnFederatedUnavailable extends Schema.TaggedError<VpnFederatedUnav
 
 /**
  * The browser sign-in of a federated (SAML) profile. It gets the helper's challenge text (where to
- * sign in) and returns the response the helper answers its dynamic challenge with. It is #447's:
- * until that lands the port fails, and the module reports `federated_unavailable`.
+ * sign in) and returns the response the helper answers its dynamic challenge with. It is not built yet:
+ * until it is, the port fails, and the module reports `federated_unavailable`.
  */
 export class VpnFederatedSignIn extends Context.Service<
   VpnFederatedSignIn,
