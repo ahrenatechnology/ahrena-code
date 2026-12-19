@@ -3,6 +3,7 @@ import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts"
 
 import {
   AHRENA_MCP_BEARER_ENV,
+  AHRENA_MCP_BROWSER_TOOLS_ENV,
   AHRENA_MCP_URL_ENV,
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
@@ -67,6 +68,15 @@ describe("pi T3 MCP injection", () => {
     assert.notInclude(launch.args, "--no-extensions");
     assert.equal(launch.env[AHRENA_MCP_URL_ENV], "http://127.0.0.1:43123/mcp");
     assert.equal(launch.env[AHRENA_MCP_BEARER_ENV], "secret-pi-token");
+    for (const preview of [false, true]) {
+      const gated = buildPiRpcLaunch({
+        launchArgs: [],
+        environment: {},
+        extensionPath: "/tmp/extension.ts",
+        mcpSession: { ...mcpSession, capabilities: new Set(preview ? ["preview" as const] : []) },
+      });
+      assert.equal(gated.env[AHRENA_MCP_BROWSER_TOOLS_ENV], preview ? "1" : "0");
+    }
     assert.equal(launch.env[T3_PI_RUNTIME_MODE_ENV], "approval-required");
     assert.equal(launch.env[T3_PI_MCP_EXTENSION_PATH_ENV], "/tmp/cache/pi-t3-mcp-extension.ts");
 
@@ -75,6 +85,7 @@ describe("pi T3 MCP injection", () => {
       environment: {
         [AHRENA_MCP_URL_ENV]: "http://127.0.0.1:9999/stale",
         [AHRENA_MCP_BEARER_ENV]: "stale-token",
+        [AHRENA_MCP_BROWSER_TOOLS_ENV]: "1",
         [T3_PI_MCP_EXTENSION_PATH_ENV]: "/stale/extension.ts",
       },
       mcpSession: undefined,
@@ -89,6 +100,7 @@ describe("pi T3 MCP injection", () => {
     ]);
     assert.isUndefined(permissionOnly.env[AHRENA_MCP_URL_ENV]);
     assert.isUndefined(permissionOnly.env[AHRENA_MCP_BEARER_ENV]);
+    assert.isUndefined(permissionOnly.env[AHRENA_MCP_BROWSER_TOOLS_ENV]);
     assert.equal(permissionOnly.env[T3_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
     assert.equal(
       permissionOnly.env[T3_PI_MCP_EXTENSION_PATH_ENV],

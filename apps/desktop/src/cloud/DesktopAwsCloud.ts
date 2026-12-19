@@ -264,6 +264,7 @@ const make = Effect.gen(function* () {
         Schema.fromJsonString(Schema.String.check(Schema.isPattern(/^\d{12}$/))),
       )(identity.stdout).pipe(
         Effect.mapError(
+          // oxlint-disable-next-line t3code/require-error-cause -- the decode failure echoes CLI output, so only the reason and exit code are kept
           () => new AwsCommandError({ reason: "decode-failed", exitCode: identity.code }),
         ),
       );

@@ -54,6 +54,7 @@ export function buildCodexAdditionalContext(
         availability.nativeSubagents,
         availability.frameworkRole,
         availability.frameworkAuto,
+        { themeRouting: true },
       ).map((section, index) => [
         `ahrena_code_orchestration_${String(index + 1).padStart(2, "0")}`,
         { kind: "application" as const, value: section },
