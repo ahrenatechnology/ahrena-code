@@ -164,7 +164,6 @@ export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";
 
 export const GET_VPN_STATE_CHANNEL = "desktop:vpn:get-state";
 export const REFRESH_VPN_STATE_CHANNEL = "desktop:vpn:refresh-state";
-export const OPEN_VPN_CLIENT_CHANNEL = "desktop:vpn:open-client";
 
 export const CONTROL_VPN_CHANNEL = "desktop:vpn:control";
 export const VPN_STATE_CHANNEL = "desktop:vpn:state";
@@ -173,6 +172,12 @@ export const GET_AWS_STATE_CHANNEL = "desktop:cloud:aws:get-state";
 export const REFRESH_AWS_STATE_CHANNEL = "desktop:cloud:aws:refresh";
 export const CONTROL_AWS_CHANNEL = "desktop:cloud:aws:control";
 export const AWS_STATE_CHANNEL = "desktop:cloud:aws:state";
+
+export const GET_SSM_STATE_CHANNEL = "desktop:cloud:ssm:get-state";
+export const REFRESH_SSM_STATE_CHANNEL = "desktop:cloud:ssm:refresh";
+export const CONTROL_SSM_CHANNEL = "desktop:cloud:ssm:control";
+export const SSM_STATE_CHANNEL = "desktop:cloud:ssm:state";
+
 export const IS_CUSTOM_FRONTEND_CHANNEL = "desktop:is-custom-frontend";
 export const RESTORE_BUNDLED_FRONTEND_CHANNEL = "desktop:restore-bundled-frontend";
 export const CHOOSE_CUSTOM_FRONTEND_CHANNEL = "desktop:choose-custom-frontend";

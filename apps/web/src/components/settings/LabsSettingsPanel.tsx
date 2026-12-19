@@ -677,7 +677,7 @@ function LocalVpnRow() {
     <SettingsRow
       title={gt`Local VPN integration`}
       devicePreference
-      description={gt`Show the connections menu and check Tunnelblick on this computer. Turning this off leaves VPNs and profiles unchanged.`}
+      description={gt`Show the connections menu and the VPNs on this computer. Turning this off leaves VPNs and profiles unchanged.`}
       control={
         <Switch
           checked={enabled}

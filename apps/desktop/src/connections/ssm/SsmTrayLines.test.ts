@@ -1,0 +1,94 @@
+import { assert, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
+import type { DesktopSsmConnectionView, DesktopSsmState } from "@t3tools/contracts";
+import { ssmTrayLines, span, short } from "./SsmTrayLines.ts";
+
+const NOW = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-01-01T12:00:00.000Z"));
+const ago = (minutes: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW - minutes * 60_000));
+
+const view = (patch: Partial<DesktopSsmConnectionView>): DesktopSsmConnectionView =>
+  ({
+    config: {
+      id: "db",
+      label: "Database",
+      sessionId: "s1",
+      region: "us-east-1",
+      targetId: "i-0123456789abcdef0",
+      kind: "port-forward",
+      remotePort: 5432,
+    },
+    state: "down",
+    since: null,
+    ports: [],
+    cloud: { sessionId: "s1", state: "valid", expiresAt: null },
+    lastError: null,
+    actions: { start: true, stop: false, reconnect: false, loginAndStart: false },
+    job: null,
+    ...patch,
+  }) as DesktopSsmConnectionView;
+
+const lines = (...views: DesktopSsmConnectionView[]) =>
+  ssmTrayLines({ status: "idle", connections: views, problem: null } as DesktopSsmState, NOW).map(
+    (line) => line.label,
+  );
+
+it("#444/AC-4 formats spans and holder names", () => {
+  assert.equal(span(30_000), "less than 1 min");
+  assert.equal(span(14 * 60_000), "14 min");
+  assert.equal(span((9 * 60 + 50) * 60_000), "9 h 50 min");
+  assert.equal(span((2 * 1440 + 3 * 60) * 60_000), "2 d 3 h");
+  assert.equal(short("x".repeat(60)).length, 41);
+});
+
+it("#444/AC-4 shows a tunnel that is up with its uptime and port count", () => {
+  const port = {
+    localPort: 5433,
+    remotePort: 5432,
+    label: null,
+    probe: "responding",
+    holder: null,
+  };
+  assert.deepEqual(
+    lines(view({ state: "up", since: ago(590), ports: [port, port, port, port] as never })),
+    ["Database: Tunnel up for 9 h 50 min · 4 ports"],
+  );
+});
+
+it("#444/AC-4 names the reason beneath a tunnel that is down", () => {
+  assert.deepEqual(
+    lines(
+      view({
+        lastError: { reason: "sso-expired", at: ago(1), exitCode: null, holder: null },
+        cloud: { sessionId: "s1", state: "expired", expiresAt: ago(14) },
+      }),
+    ),
+    ["Database: No connection", "  Tunnel down: SSO expired 14 min ago"],
+  );
+  assert.deepEqual(
+    lines(
+      view({ lastError: { reason: "port-busy", at: ago(1), exitCode: null, holder: "postgres" } }),
+    )[1],
+    "  Port busy on this Mac by postgres",
+  );
+  assert.deepEqual(
+    lines(view({ lastError: { reason: "exit-code", at: ago(1), exitCode: 3, holder: null } }))[1],
+    "  Tunnel down: the command exited with code 3",
+  );
+});
+
+it("#444/AC-4 shows a stopped tunnel, a job in progress and nothing when Labs is off", () => {
+  assert.deepEqual(lines(view({ state: "stopped" })), ["Database: Stopped by you"]);
+  const job = { kind: "login-and-start", step: "login", state: "running" } as never;
+  assert.deepEqual(lines(view({ job })), ["Database: Signing in to AWS · waiting for the browser"]);
+  assert.deepEqual(
+    ssmTrayLines({ status: "disabled", connections: [], problem: null } as DesktopSsmState, NOW),
+    [],
+  );
+});
+
+it("#444/AC-4 never prints a log line or a credential", () => {
+  const text = lines(
+    view({ lastError: { reason: "exit-code", at: ago(1), exitCode: 1, holder: null } }),
+  ).join("\n");
+  assert.notInclude(text, "AKIA");
+});
