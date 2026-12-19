@@ -4,7 +4,6 @@ import {
   RelayConnectionTarget,
   type PreparedConnection,
 } from "@t3tools/client-runtime/connection";
-import type * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import {
   EnvironmentId,
@@ -40,28 +39,39 @@ vi.mock(import("../../speech/useEnvironmentSpeechInput"), { spy: true });
 vi.mock(import("../../state/session"), { spy: true });
 vi.mock(import("../../state/environments"), { spy: true });
 
+// Dictation reads an environment's label and capabilities from its presentation atom.
+const presentationsById = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("../../state/presentation", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../state/presentation")>();
+  const { Atom } = await import("effect/reactivity");
+  const atoms = new Map<string, { value: unknown; atom: unknown }>();
+  return {
+    ...actual,
+    environmentPresentations: {
+      ...actual.environmentPresentations,
+      presentationAtom: (environmentId: string) => {
+        const presentation = presentationsById.get(environmentId) ?? null;
+        const cached = atoms.get(environmentId);
+        if (cached && cached.value === presentation) return cached.atom;
+        const atom = Atom.make(presentation);
+        atoms.set(environmentId, { value: presentation, atom });
+        return atom;
+      },
+    },
+  };
+});
+
 // The real connection runtime authorizes relay requests with a signed-in cloud session.
 vi.mock("../../connection/runtime", async () => {
-  const [{ ManagedRelay }, rpc, { Atom }, Context, Effect, Layer] = await Promise.all([
-    import("@t3tools/client-runtime/relay"),
-    import("@t3tools/client-runtime/rpc"),
-    import("effect/reactivity"),
-    import("effect/Context"),
-    import("effect/Effect"),
-    import("effect/Layer"),
-  ]);
-  type AuthorizedHttp =
-    import("@t3tools/client-runtime/authorization").AuthorizedRemoteHttpEnvironment;
-  // Services resolve by key, and client-runtime does not export this one.
-  class RemoteEnvironmentAuthorization extends Context.Service<
-    RemoteEnvironmentAuthorization,
-    {
-      readonly authorizeDpopHttp: (input: {
-        readonly expectedEnvironmentId: AuthorizedHttp["environmentId"];
-      }) => Effect.Effect<AuthorizedHttp>;
-    }
-    // oxlint-disable-next-line effecttsgo/deterministic-keys -- the key must equal client-runtime's unexported service key so this fake resolves in its place
-  >()("@t3tools/client-runtime/authorization/service/RemoteEnvironmentAuthorization") {}
+  const [{ ManagedRelay }, rpc, { RemoteEnvironmentAuthorization }, { Atom }, Effect, Layer] =
+    await Promise.all([
+      import("@t3tools/client-runtime/relay"),
+      import("@t3tools/client-runtime/rpc"),
+      import("@t3tools/client-runtime/authorization"),
+      import("effect/reactivity"),
+      import("effect/Effect"),
+      import("effect/Layer"),
+    ]);
   return {
     connectionAtomRuntime: Atom.runtime(
       Layer.mergeAll(
@@ -70,7 +80,7 @@ vi.mock("../../connection/runtime", async () => {
           thumbprint: Effect.succeed("thumbprint"),
           createProof: () => Effect.succeed("proof"),
         }),
-        Layer.succeed(RemoteEnvironmentAuthorization, {
+        Layer.mock(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization, {
           authorizeDpopHttp: ({ expectedEnvironmentId }) =>
             Effect.succeed({
               environmentId: expectedEnvironmentId,
@@ -985,6 +995,13 @@ async function withLocalModelEnvironment(
     environments: presentations,
     presentationById: new Map(),
   } as unknown as ReturnType<typeof useEnvironments>); // test double: only the fields the panel reads
+  for (const presentation of presentations) {
+    presentationsById.set(presentation.environmentId, {
+      entry: { target: { label: presentation.label } },
+      serverConfig: presentation.serverConfig,
+    });
+  }
+  using _presentations = { [Symbol.dispose]: () => presentationsById.clear() };
   window.localStorage.clear();
   await using screen = await render(
     <SettingsScopeProvider search={{}} onChange={() => {}}>
