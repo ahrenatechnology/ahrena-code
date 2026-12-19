@@ -20182,6 +20182,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         } else if (specialist) {
           const { task, child } = specialist;
           let permissionBlocked = false;
+          let modesDiffer = false;
           if (action === "continue") {
             const controls = yield* projectionStore
               .getThreadRecords(child.id, ["runs", "runtimeRequests"])
@@ -20203,17 +20204,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               if (permissionBlocked) action = "blocked";
             }
           }
-          if (action === "continue") {
-            if (
-              !modelSelectionsEqual(run.modelSelection, child.modelSelection) ||
+          if (
+            action === "continue" &&
+            (!modelSelectionsEqual(run.modelSelection, child.modelSelection) ||
               child.runtimeMode !== projection.thread.runtimeMode ||
-              child.interactionMode !== projection.thread.interactionMode
-            )
-              return yield* new OrchestratorDispatchError({
-                commandId: command.commandId,
-                commandType: command.type,
-                cause: "Auto follow-ups must preserve the account, model and permission modes.",
-              });
+              child.interactionMode !== projection.thread.interactionMode)
+          ) {
+            // A follow-up never changes the specialist's account, model or permission modes, so
+            // the request goes to the coordinator instead of failing the turn start. The decision
+            // is recorded as a consult so it never claims accepted work.
+            modesDiffer = true;
+            action = "consult";
+          }
+          if (action === "continue") {
             const followup = {
               type: "message.dispatch" as const,
               commandId: command.commandId,
@@ -20258,6 +20261,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ? {
                     blocker:
                       "The specialist has a pending or refused runtime request. No follow-up was sent.",
+                  }
+                : {}),
+              ...(modesDiffer
+                ? {
+                    blocker:
+                      "The specialist was not continued: its model or permission modes differ from this thread's, and a follow-up never changes them. No follow-up was sent. New work under the current modes needs a new delegation.",
                   }
                 : {}),
             }).pipe(mapDispatchError(command));
