@@ -115,11 +115,13 @@ export interface ProviderInstance {
     readonly cwd: string;
     readonly providerSessionId?: ProviderSessionId;
   }) => Effect.Effect<ProviderRecoveryEligibility, ProviderDriverError>;
-  readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
+  readonly orchestrationAdapter: ProviderAdapter.ProviderAdapter["Service"];
   readonly textGeneration: ProviderTextGeneration;
   /** Its text generation can investigate a checkout read-only, which review guides need. */
   readonly investigatesCheckout?: boolean;
   readonly auth?: ProviderAuthController;
+  /** When the login's allowance is narrower than the session credential binding. */
+  readonly usageLimitKey?: string;
   readonly acpSessionManagement?: {
     readonly listSessions: (input: {
       readonly cwd: string;

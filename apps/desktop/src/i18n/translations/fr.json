@@ -9,7 +9,6 @@
     ". Les commandes des terminaux locaux s’arrêteront et les agents en cours d’exécution pourraient être interrompus."
   ],
   "ca6445ddae9080f7": ["Passer à ", ["requestedApp"]],
-  "744985ab3a0d1e4e": "Annuler",
   "a1f25b9eb19f653d": ["Impossible de passer à ", ["requestedApp"]],
   "e596d72661bcd5cc": "Vérifiez que l’application est toujours installée et que vous avez l’autorisation de l’ouvrir.",
   "bc6141a0927f0417": [
@@ -30,21 +29,15 @@
     " est disponible. Elle peut contenir un correctif."
   ],
   "72dea87608e4858d": ["Mettre à jour vers ", ["version"]],
-  "bfdf3746769361c5": [
-    "Téléchargement de ",
-    ["version"],
-    ". Ahrena Code redémarrera une fois le téléchargement terminé."
-  ],
-  "2b23bff5b9a23fb2": [
-    "Téléchargement de ",
-    ["version"],
-    " (",
-    ["percent"],
-    " %). Ahrena Code redémarrera une fois le téléchargement terminé."
-  ],
+  "6c20f0e321c37953": ["Téléchargement de ", ["version"], "."],
+  "c94fd55a1205c79a": ["Téléchargement de ", ["version"], " (", ["percent"], " %)."],
   "542df728e6d87def": "Consultez la page des versions pour trouver une mise à jour.",
   "c53bda742e62e95f": "Ouvrir les versions",
   "529e5f17ff9eba46": "La politique gérée de votre organisation a empêché Ahrena Code de démarrer. Envoyez les détails ci-dessous à votre administrateur informatique.",
+  "2a1bb6d6e945a5e9": "Copier les détails",
+  "36376190a4b2e0fa": "Quitter",
+  "8ac85f6f6b935f15": "Le serveur n’a écrit aucune sortie.",
+  "279c531f52c47ef4": "Cette version de Ahrena Code ne prend pas en charge l’historique des migrations de la base de données. Utilisez la version qui a écrit en dernier dans la base ou installez une mise à jour compatible.",
   "4b99117c06a10209": ["Version ", ["version"], ". Journaux : ", ["logDir"]],
   "62f4c5f8459167d8": [
     "Version ",
@@ -53,30 +46,35 @@
     ["logDir"]
   ],
   "2640e49b956c0638": "Ahrena Code n’a pas pu démarrer",
-  "2a1bb6d6e945a5e9": "Copier les détails",
-  "36376190a4b2e0fa": "Quitter",
-  "8ac85f6f6b935f15": "Le serveur n’a écrit aucune sortie.",
-  "279c531f52c47ef4": "Cette version de Ahrena Code ne prend pas en charge l’historique des migrations de la base de données. Utilisez la version qui a écrit en dernier dans la base ou installez une mise à jour compatible.",
   "4f12f349194f1c68": "Le backend WSL est toujours indisponible",
   "a7cd80781293a798": "Ahrena Code utilisera le backend Windows pour ce lancement et réessaiera WSL au prochain démarrage de l’app.",
   "1d2cdba7f33a334f": "Le backend WSL n’a pas pu démarrer",
   "e75e1b7dc0ea739a": "Retour au backend Windows pour que Ahrena Code puisse s’ouvrir. Réactivez le backend WSL depuis Paramètres > Partage et accès une fois la distribution WSL réparée.",
   "a2c19cf35075639e": "Un autre serveur Ahrena Code, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `ahrena update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `ahrena service uninstall` puis, si besoin, réinstallez avec `ahrena service install` depuis une CLI à jour. Utilisez `npx t3@latest` si `t3` est absent ou obsolète, et passez `--base-dir` avec le home Ahrena Code du service à chaque commande. Rouvrez ensuite Ahrena Code. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution.",
-  "d63a24f408f9a9ef": [
+  "e7f3c3c8a1367eae": [
+    "Un autre serveur Ahrena Code, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `ahrena update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `ahrena service uninstall` puis, si besoin, réinstallez avec `ahrena service install` depuis une CLI à jour. Utilisez `npx t3@latest` si `t3` est absent ou obsolète, et passez `",
+    ["flag"],
+    "` à chaque commande. Rouvrez ensuite Ahrena Code. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+  ],
+  "82fff8fd0b719aac": [
     "Le service en arrière-plan de Ahrena Code utilise ce home Ahrena Code (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Arrêtez-le avec `ahrena service uninstall` en passant `--base-dir` avec ce home Ahrena Code, puis rouvrez Ahrena Code. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+    "). Arrêtez-le avec `",
+    ["command"],
+    "`, puis rouvrez Ahrena Code. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
-  "9abfbc47a4d254a6": [
+  "1668f8b698459e79": [
     "Le service en arrière-plan de Ahrena Code utilise ce home Ahrena Code (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Arrêtez-le avec `ahrena service uninstall` en passant `--base-dir` avec ce home Ahrena Code, puis rouvrez Ahrena Code. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+    "). Arrêtez-le avec `",
+    ["command"],
+    "`, puis rouvrez Ahrena Code. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
   "d0fbc4e64a597ec2": [
     "Un autre serveur Ahrena Code (par exemple `ahrena serve`, ou un serveur démarré via SSH) utilise ce home Ahrena Code (PID ",
@@ -111,6 +109,11 @@
   "b1cb9e35058c1caa": "Check VPN status",
   "e9beda9010e2f1a6": "Manage VPNs…",
   "91dc061da90a8c6e": "Quit Ahrena Code",
+  "8d0e24a49eef1cd1": "Vérifiez le serveur de développement et réessayez.",
+  "84da4a267b180590": "Compilez l’application web dans ce dossier. La fenêtre se recharge dès que index.html apparaît.",
+  "248cca9d2ff58753": "Frontend personnalisé indisponible",
+  "54aa046892677e0e": "Réessayer",
+  "986a47a9a75b3176": "Utiliser le frontend intégré",
   "90ccaf218f2b1927": "Configurer l’enregistrement de l’écran",
   "bec9cd92b8557fb9": "Configurer l’accessibilité",
   "b4083a48aa3b4572": "Configurer l’accès complet au disque",
@@ -127,6 +130,7 @@
   "7e032899e7c18f3f": "macOS a empêché Ahrena Code d’utiliser votre micro",
   "7f01e36d3038ccd0": "macOS a empêché Ahrena Code d’utiliser votre caméra",
   "c345d00924a92be1": "Ouvrir",
+  "744985ab3a0d1e4e": "Annuler",
   "7fbe6d61df6b59b8": ["Ouvrir ce lien ", ["protocol"], " ?"],
   "e2bde7802b0fb8b2": ["Une page du navigateur veut ouvrir une autre application :\n\n", ["url"]],
   "c4e4ae0b8fe1b147": "Faire confiance et mémoriser",
@@ -163,15 +167,11 @@
     ["version"],
     " est actuellement la version la plus récente."
   ],
-  "c38ec1ad5100c82e": "Mise à jour manuelle requise",
-  "7324b630ee4edb58": ["Ahrena Code ", ["version"], " est disponible."],
-  "50423d47fe8e463f": "Cette copie ne peut pas installer les mises à jour. Lancez directement l’AppImage ou installez le paquet .deb sous Ubuntu ou Debian.",
-  "9836bb67559ddebc": "Voir les téléchargements",
-  "e821adbeb7085e2f": "Plus tard",
   "bc180ba81f137d59": "Mise à jour disponible",
   "724314ee5a6e1a94": "Une nouvelle version de Ahrena Code est disponible.",
   "045849bffd837033": ["Vous utilisez Ahrena Code ", ["version"], "."],
   "716c7a6c7bba40ad": "Télécharger",
+  "e821adbeb7085e2f": "Plus tard",
   "6b1b0f96f8c91702": "Téléchargement de la mise à jour",
   "43a2f0c41e5cef2e": "Une nouvelle version de Ahrena Code est déjà en cours de téléchargement.",
   "f75123099913c771": ["Ahrena Code ", ["version"], " est déjà en cours de téléchargement."],
@@ -248,19 +248,18 @@
   "5b9857a9cd0e7a6f": "Conditions d’utilisation",
   "da5fddb339325f89": "Guide des interfaces personnalisées",
   "cb27bf7770f47446": "Faire confiance et utiliser",
-  "248cca9d2ff58753": "Frontend personnalisé indisponible",
-  "8d0e24a49eef1cd1": "Vérifiez le serveur de développement et réessayez.",
-  "84da4a267b180590": "Compilez l’application web dans ce dossier. La fenêtre se recharge dès que index.html apparaît.",
-  "54aa046892677e0e": "Réessayer",
-  "986a47a9a75b3176": "Utiliser le frontend intégré",
-  "b98a6454af6f04d4": "En HTTP non chiffré, votre code et le trafic de rechargement à chaud peuvent être visibles. Utilisez HTTPS ou Tailscale sur les réseaux partagés.",
-  "4a406815f8830c75": "Comparez cette empreinte à celle du terminal du serveur. Continuez uniquement si elles correspondent et si vous faites confiance au réseau.",
   "0b5b18ce5695dd0c": "L’identité du serveur de l’interface a changé",
   "15966797423d9820": "Faire confiance à ce serveur d’interface ?",
+  "b98a6454af6f04d4": "En HTTP non chiffré, votre code et le trafic de rechargement à chaud peuvent être visibles. Utilisez HTTPS ou Tailscale sur les réseaux partagés.",
+  "4a406815f8830c75": "Comparez cette empreinte à celle du terminal du serveur. Continuez uniquement si elles correspondent et si vous faites confiance au réseau.",
   "45e4a6de6b15817b": "Aucune suggestion",
   "65f3b974446a77d7": "Copier le lien",
   "699e785bd8e7ccee": "Copier l’adresse e-mail",
   "7b82ecc522028dbb": "Copier l’image",
   "a99041bf11de0677": "Configuration du bureau",
-  "4188ef53a7b02ef1": "Images"
+  "4188ef53a7b02ef1": "Images",
+  "c38ec1ad5100c82e": "Mise à jour manuelle requise",
+  "7324b630ee4edb58": ["Ahrena Code ", ["version"], " est disponible."],
+  "50423d47fe8e463f": "Cette copie ne peut pas installer les mises à jour. Lancez directement l’AppImage ou installez le paquet .deb sous Ubuntu ou Debian.",
+  "9836bb67559ddebc": "Voir les téléchargements"
 }

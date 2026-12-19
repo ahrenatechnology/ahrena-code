@@ -6,8 +6,8 @@ import {
 } from "@t3tools/contracts";
 import { CursorDriver } from "@t3tools/provider-cursor/server";
 import { KiroDriver } from "@t3tools/provider-kiro/server";
-import { OpenCodeDriver } from "@t3tools/provider-opencode/server";
-import { PiDriver } from "@t3tools/provider-pi/server";
+import { OpenCodeDriver } from "@t3tools/provider-opencode/server/driver";
+import { PiDriver } from "@t3tools/provider-pi/server/driver";
 import { describe, expect, it } from "vite-plus/test";
 
 import { ClaudeDriver } from "./Drivers/ClaudeDriver.ts";
