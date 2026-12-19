@@ -165,6 +165,7 @@ const AHRENA_CLI_COMMANDS: ReadonlyArray<string> = [
   "ahrena thread start",
   "ahrena thread send",
   "ahrena thread show",
+  "ahrena thread configure",
   "ahrena feedback",
   "ahrena feedback list",
   "ahrena workflow",
@@ -222,8 +223,7 @@ export type FeedbackReport = typeof FeedbackReport.Type;
 
 // The shared resolver knows the presented tools; the prefix covers the rest, such as these.
 // Codex also registers `ahrena-code-direct` for Ahrena Code tools it keeps out of Code Mode.
-const AHRENA_PREFIX =
-  /^(?:mcp__(?:ahrena|t3)[-_]?code(?:[-_]direct)?__|(?:ahrena|t3)[-_]?code(?:[-_]direct)?[.:/])/iu;
+const AHRENA_PREFIX = /^(?:mcp[-_]{1,2})?(?:ahrena|t3)[-_]?code(?:[-_]direct)?(?:_{1,2}|[.:/])/iu;
 
 /** The bare name of a registered Ahrena Code tool however a provider prefixed it, else undefined. */
 export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>) => {

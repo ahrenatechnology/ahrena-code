@@ -10,6 +10,11 @@ describe("sanitizeThreadTitle", () => {
       expect(sanitizeThreadTitle(raw)).toBe(expected);
     },
   );
+
+  it("does not split a flag at the truncation point", () => {
+    const prefix = "a".repeat(115);
+    expect(sanitizeThreadTitle(`${prefix}🇺🇸 and more words`)).toBe(`${prefix}...`);
+  });
 });
 
 describe("the Auto router output schema", () => {

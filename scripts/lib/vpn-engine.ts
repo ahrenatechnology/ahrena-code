@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - hashing the pinned source tarballs needs node:crypto.
+// oxlint-disable effecttsgo/node-builtin-import -- hashing the pinned source tarballs needs node:crypto.
 // Pinned VPN engine (OpenVPN and session-manager-plugin) for macOS release builds.
 // The recipe lives in native/vpn-engine; this module verifies its sources, stages the
 // built binaries into the app and names the code-signing identifier of each one.

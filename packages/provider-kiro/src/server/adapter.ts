@@ -5,7 +5,7 @@ import {
   ProviderDriverKind,
   type OrchestrationV2ProviderCapabilities,
 } from "@t3tools/contracts";
-import { KiroSettings } from "../settings.ts";
+import type { KiroSettings } from "../settings.ts";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -46,6 +46,7 @@ import {
   KIRO_EFFORT_CONFIG_ID,
   KIRO_MODEL_CONFIG_ID,
   kiroApprovalOptions,
+  kiroApprovalPresentation,
   kiroAutopilotValue,
   kiroPermissionDisposition,
   makeKiroAcpRuntime,
@@ -58,7 +59,6 @@ const KIRO_DEFAULT_MODEL = "default";
 const KIRO_COMPACT_METHOD = "_kiro/session/compact";
 const KIRO_STEER_METHOD = "_session/steer";
 const KIRO_FALLBACK_DEFAULT_MODEL = "auto";
-const DEFAULT_KIRO_SETTINGS = Schema.decodeSync(KiroSettings)({});
 
 const KiroProviderCapabilitiesV2 = {
   ...AcpProviderCapabilitiesV2,
@@ -552,6 +552,7 @@ function makeKiroAcpAdapterFlavor(options: KiroAdapterV2Options): AcpAdapterV2Fl
     driver: KIRO_PROVIDER,
     runtimeHarness: "Kiro",
     capabilities: KiroProviderCapabilitiesV2,
+    deferMcpTools: "proxy",
     // Kiro V3 loads the user's hooks only when the client opts in. `v2` makes
     // Kiro run them itself; `enabled` alone hands them to the client as
     // `_kiro/hooks/*` requests, which Ahrena does not answer.
@@ -585,6 +586,7 @@ function makeKiroAcpAdapterFlavor(options: KiroAdapterV2Options): AcpAdapterV2Fl
     cancelAfterPromptStarts: { isStart: isKiroPromptActivity, bound: KIRO_CANCEL_HOLD_BOUND },
     permissionDisposition: kiroPermissionDisposition,
     approvalOptions: kiroApprovalOptions,
+    approvalPresentation: kiroApprovalPresentation,
     compactSession: kiroCompactSession,
     steering: kiroSteering,
     forkFromTurn: kiroForkFromTurn,
@@ -619,9 +621,6 @@ export type KiroAdapterV2DriverEnv =
 export const makeKiroAdapterV2Driver = (
   defaultModel: Effect.Effect<string>,
 ): ProviderAdapterDriver<KiroSettings, KiroAdapterV2DriverEnv> => ({
-  driverKind: KIRO_PROVIDER,
-  configSchema: KiroSettings,
-  defaultConfig: (): KiroSettings => DEFAULT_KIRO_SETTINGS,
   create: Effect.fn("KiroAdapterV2Driver.create")(
     function* (input: ProviderAdapterDriverCreateInput<KiroSettings>) {
       const hostEnvironment = yield* HostProcess.Environment;

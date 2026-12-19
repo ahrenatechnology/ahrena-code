@@ -45,6 +45,7 @@ const make = Effect.gen(function* () {
     const state = (yield* settings.getSettings.pipe(
       Effect.mapError(
         () =>
+          // oxlint-disable-next-line t3code/require-error-cause -- RPC wire error with no cause field; clients show only this detail
           new OrchestratorMcpFailure({
             code: "orchestration_error",
             message: "Could not read chat groups.",
@@ -92,6 +93,7 @@ const make = Effect.gen(function* () {
       .pipe(
         Effect.mapError(
           () =>
+            // oxlint-disable-next-line t3code/require-error-cause -- RPC wire error with no cause field; clients show only this detail
             new OrchestratorMcpFailure({
               code: "invalid_request",
               message:

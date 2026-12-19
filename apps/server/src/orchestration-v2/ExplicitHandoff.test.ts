@@ -37,7 +37,7 @@ import { replaceThreadLinks, threadLinkRefs } from "@t3tools/shared/threadLinks"
 import { HandoffBuilder, handoffSummary, isExplicitHandoffRequest } from "./ExplicitHandoff.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as EventSink from "./EventSink.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 it("recognizes only direct explicit handoff requests", () => {
   for (const text of [

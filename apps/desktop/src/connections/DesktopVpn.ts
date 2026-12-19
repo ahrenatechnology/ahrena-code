@@ -354,27 +354,25 @@ const make = Effect.gen(function* () {
     yield* emit;
   });
   const execute = Effect.fn("DesktopVpn.execute")(function* (request: DesktopVpnAction) {
-    return yield* Effect.gen(function* () {
-      problem = null;
-      const blocked = yield* gate();
-      if (blocked) {
-        if (blocked === "not-installed")
-          snapshot = { status: blocked, profiles: [], checkedAt: null };
-        yield* emit;
-        return yield* getState;
-      }
-      const outcome = preflight(request, yield* refresh, operations);
-      if (outcome && "resolved" in outcome) return outcome.resolved;
-      if (outcome) problem = outcome.problem;
-      if (problem) {
-        yield* emit;
-        return yield* getState;
-      }
-      if (!(yield* enabled) || (request.action === "connect" && cancellationRequested))
-        return yield* getState;
-      yield* dispatch(request);
+    problem = null;
+    const blocked = yield* gate();
+    if (blocked) {
+      if (blocked === "not-installed")
+        snapshot = { status: blocked, profiles: [], checkedAt: null };
+      yield* emit;
       return yield* getState;
-    });
+    }
+    const outcome = preflight(request, yield* refresh, operations);
+    if (outcome && "resolved" in outcome) return outcome.resolved;
+    if (outcome) problem = outcome.problem;
+    if (problem) {
+      yield* emit;
+      return yield* getState;
+    }
+    if (!(yield* enabled) || (request.action === "connect" && cancellationRequested))
+      return yield* getState;
+    yield* dispatch(request);
+    return yield* getState;
   });
   const control = Effect.fn("DesktopVpn.control")(function* (request: DesktopVpnAction) {
     if (activeRequest) {

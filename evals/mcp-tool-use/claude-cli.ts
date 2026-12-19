@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Standalone eval harness that spawns the Claude CLI outside an Effect runtime.
 /**
  * Runs Claude models through the official `claude` CLI, which signs in by itself: this file reads
  * no token or credential file and builds no request to Anthropic. The CLI has its own tools off

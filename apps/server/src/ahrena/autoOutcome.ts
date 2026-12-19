@@ -1,5 +1,5 @@
 import type { OrchestrationV2Run, OrchestrationV2TurnItem } from "@t3tools/contracts";
-// @effect-diagnostics nodeBuiltinImport:off -- A synchronous path judgement inside a tool-call hook.
+// oxlint-disable effecttsgo/node-builtin-import -- A synchronous path judgement inside a tool-call hook.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { resolveAhrenaMcpToolName } from "@t3tools/shared/t3McpToolPresentation";
