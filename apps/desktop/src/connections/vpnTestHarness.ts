@@ -11,6 +11,7 @@ import { VpnHelperClient, VpnHelperClientError } from "./VpnHelperClient.ts";
 import type { HelperRequest, HelperStatusReport } from "./VpnHelperProtocol.ts";
 import { VpnProfileStore, type VpnStoredDocument } from "./VpnProfileStore.ts";
 import * as VpnPorts from "./VpnPorts.ts";
+import { VpnConfirmations, VpnProfileFiles, type VpnPickedFile } from "./VpnProfileDialogs.ts";
 
 export const VALID_PROFILE = [
   "client",
@@ -50,6 +51,18 @@ export function makeHarness(options: HarnessOptions = {}) {
     addresses: new Set<string>(),
     helperStatus: options.helperStatus ?? "approved",
     settingsOpened: 0,
+    /** What the file picker returns next; `null` is a cancelled picker. */
+    file: null as VpnPickedFile | null,
+    /** The answers the native confirmations give, and each confirmation that was asked. */
+    confirm: {
+      importProfile: true,
+      firstConnect: true,
+      asked: [] as Array<{
+        readonly kind: "import" | "first-connect";
+        readonly name: string;
+        readonly hosts: ReadonlyArray<string>;
+      }>,
+    },
   };
   const respond = (request: HelperRequest) => {
     requests.push(request);
@@ -82,7 +95,23 @@ export function makeHarness(options: HarnessOptions = {}) {
       saved.push(next);
     }),
   });
+  const dialogs = Layer.mergeAll(
+    Layer.succeed(VpnProfileFiles, {
+      pick: Effect.sync(() => Option.fromNullishOr(control.file)),
+    }),
+    Layer.succeed(VpnConfirmations, {
+      importProfile: Effect.fn("VpnConfirmations.importProfile")(function* (input) {
+        control.confirm.asked.push({ kind: "import", ...input });
+        return control.confirm.importProfile;
+      }),
+      firstConnect: Effect.fn("VpnConfirmations.firstConnect")(function* (input) {
+        control.confirm.asked.push({ kind: "first-connect", ...input });
+        return control.confirm.firstConnect;
+      }),
+    }),
+  );
   const ports = Layer.mergeAll(
+    dialogs,
     Layer.succeed(VpnPorts.VpnTunnelProbe, { addresses: Effect.sync(() => control.addresses) }),
     options.federated ?? VpnPorts.federatedUnavailableLayer,
     Layer.succeed(VpnPorts.VpnHelperRegistration, {

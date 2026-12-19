@@ -9,7 +9,10 @@ import { connectionFromReport, reasonForHelperCode } from "./VpnConnectionState.
 import type { VpnHelperClient } from "./VpnHelperClient.ts";
 import type { HelperRequest, HelperResponse, HelperStatusReport } from "./VpnHelperProtocol.ts";
 import type { VpnMemory, VpnSessionRecord } from "./VpnMemory.ts";
+import type { VpnConfirmations } from "./VpnProfileDialogs.ts";
+import { inspectProfile } from "./VpnProfileImport.ts";
 import type { VpnProfiles } from "./VpnProfiles.ts";
+import type { VpnStoredProfile } from "./VpnProfileStore.ts";
 import type { VpnFederatedSignIn, VpnHelperRegistration, VpnTunnelProbe } from "./VpnPorts.ts";
 
 const DISCONNECTED: DesktopVpnConnection = { phase: "disconnected" };
@@ -24,6 +27,7 @@ export interface VpnSessionInput {
   readonly probe: VpnTunnelProbe["Service"];
   readonly federated: VpnFederatedSignIn["Service"];
   readonly registration: VpnHelperRegistration["Service"];
+  readonly confirmations: VpnConfirmations["Service"];
   readonly mutex: Semaphore.Semaphore;
   readonly emit: Effect.Effect<void>;
   readonly scope: Scope.Scope;
@@ -34,7 +38,8 @@ const secret = (value: string | undefined) => (value === undefined ? null : Reda
 // The one engine the helper runs, seen from the app: start, watch, answer, stop. A secret goes
 // only into a request to the helper; it is never stored here, logged, or put in the state.
 export function makeSession(input: VpnSessionInput) {
-  const { memory, profiles, helper, probe, federated, registration, mutex, emit, scope } = input;
+  const { memory, profiles, helper, probe, federated, registration, confirmations } = input;
+  const { mutex, emit, scope } = input;
   const connectionOf = (id: string) => memory.connections.get(id) ?? DISCONNECTED;
   const setConnection = (id: string, connection: DesktopVpnConnection) => {
     if (connection.phase === "disconnected") memory.connections.delete(id);
@@ -189,6 +194,25 @@ export function makeSession(input: VpnSessionInput) {
     return memory.helper === "approved";
   });
 
+  // The first time a profile connects, the person sees which servers it reaches. A yes is recorded
+  // on the profile so the question is asked once; a no, or a record that cannot be kept, stops the connection.
+  const confirmFirstConnect = Effect.fn("VpnSession.confirmFirstConnect")(function* (
+    profile: VpnStoredProfile,
+  ) {
+    const inspection = inspectProfile(Redacted.value(profile.profile));
+    if (inspection._tag === "Refused") {
+      yield* failWith(profile.id, "invalid_profile");
+      return false;
+    }
+    const confirmed = yield* confirmations.firstConnect({
+      name: profile.name,
+      hosts: inspection.remotes,
+    });
+    if (!confirmed) return false;
+    yield* profiles.confirmHosts(profile.id);
+    return memory.problem === null;
+  });
+
   const connect = Effect.fn("VpnSession.connect")(function* (id: string) {
     const profile = yield* profiles.require(id);
     if (profile === undefined) return;
@@ -200,6 +224,7 @@ export function makeSession(input: VpnSessionInput) {
       memory.problem = "helper-not-approved";
       return;
     }
+    if (profile.hostsConfirmedAt === null && !(yield* confirmFirstConnect(profile))) return;
     const before = yield* probe.addresses;
     const outcome = yield* send({ type: "start", profile: profile.profile });
     if (outcome._tag === "Failure") return yield* failWith(id, "helper_unreachable");

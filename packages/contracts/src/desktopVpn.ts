@@ -159,11 +159,11 @@ export type DesktopVpnState = typeof DesktopVpnState.Type;
 const Secret = Schema.String.check(Schema.isMaxLength(1024));
 
 export const DesktopVpnAction = Schema.Union([
-  Schema.Struct({
-    action: Schema.Literal("import"),
-    fileName: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
-    content: Schema.String.check(Schema.isMaxLength(DESKTOP_VPN_MAX_PROFILE_BYTES)),
-  }),
+  /**
+   * Asks the main process to import a profile. It carries no file name and no text: the main
+   * process opens the file picker, reads the file itself and asks the person to confirm the servers.
+   */
+  Schema.Struct({ action: Schema.Literal("import") }),
   Schema.Struct({ action: Schema.Literal("remove"), profileId: DesktopVpnProfileId }),
   Schema.Struct({ action: Schema.Literal("connect"), profileId: DesktopVpnProfileId }),
   /** Also cancels a connection that has not finished. */

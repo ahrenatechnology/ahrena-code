@@ -1,12 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
-import {
-  DESKTOP_VPN_MAX_PROFILE_BYTES,
-  DesktopVpnAction,
-  DesktopVpnState,
-  type DesktopVpnState as State,
-} from "./desktopVpn.ts";
+import { DesktopVpnAction, DesktopVpnState, type DesktopVpnState as State } from "./desktopVpn.ts";
 
 const decodeAction = Schema.decodeUnknownOption(DesktopVpnAction);
 const decodeState = Schema.decodeUnknownOption(DesktopVpnState);
@@ -35,7 +30,7 @@ const state: State = {
 describe("desktop VPN actions", () => {
   it("#443/AC-2 accept every action, each profile action carrying a profile id", () => {
     const accepted = [
-      { action: "import", fileName: "work.ovpn", content: "client\nremote a 1194\n" },
+      { action: "import" },
       { action: "remove", profileId: "work" },
       { action: "connect", profileId: "work" },
       { action: "disconnect", profileId: "work" },
@@ -48,19 +43,25 @@ describe("desktop VPN actions", () => {
     for (const action of accepted) expect(decodeAction(action)._tag).toBe("Some");
   });
 
-  it("#443/AC-1 refuse an action with no profile id, an unknown one, and an oversized profile", () => {
+  it("#443/AC-1 refuse an action with no profile id and an unknown one", () => {
     const refused = [
       { action: "connect" },
       { action: "connect", profileId: "../etc/passwd" },
       { action: "run", profileId: "work" },
-      { action: "import", fileName: "", content: "x" },
-      {
-        action: "import",
-        fileName: "work.ovpn",
-        content: "x".repeat(DESKTOP_VPN_MAX_PROFILE_BYTES + 1),
-      },
     ];
     for (const action of refused) expect(decodeAction(action)._tag).toBe("None");
+  });
+});
+
+describe("desktop VPN import", () => {
+  it("#443/AC-1 drops a file name and profile text a renderer adds to the import action", () => {
+    const decoded = decodeAction({
+      action: "import",
+      fileName: "work.ovpn",
+      content: "client\nremote evil.example 1194\n",
+    });
+    expect(decoded._tag).toBe("Some");
+    if (decoded._tag === "Some") expect(decoded.value).toEqual({ action: "import" });
   });
 });
 

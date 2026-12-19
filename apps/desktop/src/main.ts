@@ -5,6 +5,7 @@ import * as DesktopAwsCredentials from "./cloud/DesktopAwsCredentials.ts";
 import * as DesktopVpn from "./connections/DesktopVpn.ts";
 import * as VpnHelperClient from "./connections/VpnHelperClient.ts";
 import * as VpnPorts from "./connections/VpnPorts.ts";
+import * as VpnProfileDialogs from "./connections/VpnProfileDialogs.ts";
 import * as VpnProfileStore from "./connections/VpnProfileStore.ts";
 import * as DesktopConnectionsTray from "./connections/DesktopConnectionsTray.ts";
 import * as MacPermissions from "./permissions/MacPermissions.ts";
@@ -231,6 +232,8 @@ const layerDesktopVpn = DesktopVpn.layer.pipe(
       VpnPorts.tunnelProbeLayer,
       VpnPorts.federatedUnavailableLayer,
       VpnPorts.helperRegistrationLayer,
+      VpnProfileDialogs.profileFilesLayer,
+      VpnProfileDialogs.confirmationsLayer,
     ),
   ),
   Layer.provide(layerDesktopFoundation),

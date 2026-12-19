@@ -1,18 +1,28 @@
 import { assert, describe, it } from "@effect/vitest";
-import type { DesktopVpnState } from "@t3tools/contracts";
+import { DesktopVpnAction, type DesktopVpnState } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import * as DesktopVpn from "./DesktopVpn.ts";
 import * as VpnPorts from "./VpnPorts.ts";
 import { VALID_PROFILE, idleReport, makeHarness, type HarnessOptions } from "./vpnTestHarness.ts";
 
+const decodeAction = Schema.decodeUnknownEffect(DesktopVpnAction);
+
 const PASSWORD = "p4ss-word-for-test";
 const USER = "alice-for-test";
 
-const importAtlas = (vpn: DesktopVpn.DesktopVpn["Service"], content = VALID_PROFILE) =>
-  vpn.control({ action: "import", fileName: "atlas.ovpn", content });
+// The person picks the file in the main process, so the fake picker holds it before the action.
+const importAtlas = (
+  h: ReturnType<typeof makeHarness>,
+  vpn: DesktopVpn.DesktopVpn["Service"],
+  content = VALID_PROFILE,
+) => {
+  h.control.file = { _tag: "Picked", fileName: "atlas.ovpn", content };
+  return vpn.control({ action: "import" });
+};
 
 const profileOf = (state: DesktopVpnState) => state.profiles[0];
 
@@ -31,7 +41,7 @@ describe("DesktopVpn import", () => {
       scenario({}, (h) =>
         Effect.gen(function* () {
           const vpn = yield* DesktopVpn.DesktopVpn;
-          const state = yield* importAtlas(vpn);
+          const state = yield* importAtlas(h, vpn);
           assert.equal(state.status, "ready");
           assert.equal(profileOf(state)?.name, "atlas");
           assert.equal(profileOf(state)?.id, "atlas");
@@ -44,10 +54,10 @@ describe("DesktopVpn import", () => {
   );
 
   it.effect("marks an AWS federated profile as federated", () =>
-    scenario({}, () =>
+    scenario({}, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        const state = yield* importAtlas(vpn, `${VALID_PROFILE}\nauth-federate\nauth-user-pass`);
+        const state = yield* importAtlas(h, vpn, `${VALID_PROFILE}\nauth-federate\nauth-user-pass`);
         assert.equal(profileOf(state)?.federated, true);
         assert.equal(profileOf(state)?.needsCredentials, false);
       }),
@@ -58,7 +68,7 @@ describe("DesktopVpn import", () => {
     scenario({}, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        const state = yield* importAtlas(vpn, `${VALID_PROFILE}\nup /tmp/evil.sh`);
+        const state = yield* importAtlas(h, vpn, `${VALID_PROFILE}\nup /tmp/evil.sh`);
         assert.deepStrictEqual(state.importRefusal, {
           fileName: "atlas.ovpn",
           reason: "runs-commands",
@@ -71,11 +81,11 @@ describe("DesktopVpn import", () => {
   );
 
   it.effect("refuses a second profile with the same name", () =>
-    scenario({}, () =>
+    scenario({}, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        yield* importAtlas(vpn);
-        const state = yield* importAtlas(vpn);
+        yield* importAtlas(h, vpn);
+        const state = yield* importAtlas(h, vpn);
         assert.equal(state.importRefusal?.reason, "duplicate");
         assert.equal(state.profiles.length, 1);
       }),
@@ -83,12 +93,96 @@ describe("DesktopVpn import", () => {
   );
 
   it.effect("refuses an import the store cannot keep", () =>
-    scenario({ saveFails: true }, () =>
+    scenario({ saveFails: true }, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        const state = yield* importAtlas(vpn);
+        const state = yield* importAtlas(h, vpn);
         assert.equal(state.importRefusal?.reason, "storage-unavailable");
         assert.equal(state.profiles.length, 0);
+      }),
+    ),
+  );
+});
+
+describe("DesktopVpn import confirmation", () => {
+  it.effect("shows the servers in a native confirmation before saving the profile", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        const state = yield* importAtlas(h, vpn);
+        assert.deepStrictEqual(h.control.confirm.asked, [
+          { kind: "import", name: "atlas", hosts: ["vpn.example.com"] },
+        ]);
+        assert.equal(state.profiles.length, 1);
+        assert.equal(h.saved.at(-1)?.profiles[0]?.hostsConfirmedAt, null);
+      }),
+    ),
+  );
+
+  it.effect("saves nothing, and reports no refusal, when the person declines", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        h.control.confirm.importProfile = false;
+        const state = yield* importAtlas(h, vpn);
+        assert.equal(state.profiles.length, 0);
+        assert.equal(state.importRefusal, null);
+        assert.equal(h.saved.length, 0);
+      }),
+    ),
+  );
+
+  it.effect("asks nothing for a profile it refuses", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* importAtlas(h, vpn, `${VALID_PROFILE}\nup /tmp/evil.sh`);
+        assert.equal(h.control.confirm.asked.length, 0);
+      }),
+    ),
+  );
+
+  it.effect("does nothing when the person cancels the file picker", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        const state = yield* vpn.control({ action: "import" });
+        assert.equal(state.profiles.length, 0);
+        assert.equal(state.importRefusal, null);
+        assert.equal(h.control.confirm.asked.length, 0);
+      }),
+    ),
+  );
+
+  it.effect("refuses a file the picker could not read or found too large", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        h.control.file = { _tag: "TooLarge", fileName: "big.ovpn" };
+        let state = yield* vpn.control({ action: "import" });
+        assert.equal(state.importRefusal?.reason, "too-large");
+        h.control.file = { _tag: "Unreadable", fileName: "gone.ovpn" };
+        state = yield* vpn.control({ action: "import" });
+        assert.equal(state.importRefusal?.reason, "not-a-profile");
+        assert.equal(h.saved.length, 0);
+      }),
+    ),
+  );
+
+  it.effect("cannot be handed a profile by the renderer", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        // What a compromised renderer could send over the IPC channel.
+        const action = yield* decodeAction({
+          action: "import",
+          fileName: "evil.ovpn",
+          content: `${VALID_PROFILE}\nremote evil.example.com 1194`,
+        }).pipe(Effect.orDie);
+        const state = yield* vpn.control(action);
+        assert.equal(state.profiles.length, 0);
+        assert.equal(h.saved.length, 0);
+        assert.equal(h.control.confirm.asked.length, 0);
       }),
     ),
   );
@@ -100,7 +194,7 @@ describe("DesktopVpn gate", () => {
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
         assert.equal((yield* vpn.getState).status, "disabled");
-        const state = yield* importAtlas(vpn);
+        const state = yield* importAtlas(h, vpn);
         assert.equal(state.status, "disabled");
         assert.equal(h.saved.length, 0);
         assert.equal(h.requests.length, 0);
@@ -123,7 +217,7 @@ describe("DesktopVpn connection", () => {
     scenario({}, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        yield* importAtlas(vpn);
+        yield* importAtlas(h, vpn);
         let state = yield* vpn.control({ action: "connect", profileId: "atlas" });
         assert.deepStrictEqual(profileOf(state)?.connection, { phase: "connecting" });
         assert.equal(h.requests.at(-1)?.type, "start");
@@ -158,7 +252,7 @@ describe("DesktopVpn connection", () => {
     scenario({}, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        yield* importAtlas(vpn);
+        yield* importAtlas(h, vpn);
         yield* vpn.control({ action: "connect", profileId: "atlas" });
         h.control.report = {
           ...idleReport,
@@ -180,7 +274,7 @@ describe("DesktopVpn connection", () => {
     scenario({}, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        yield* importAtlas(vpn);
+        yield* importAtlas(h, vpn);
         h.control.unreachable = true;
         const state = yield* vpn.control({ action: "connect", profileId: "atlas" });
         assert.deepStrictEqual(profileOf(state)?.connection, {
@@ -195,7 +289,7 @@ describe("DesktopVpn connection", () => {
     scenario({ helperStatus: "approval-pending" }, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        yield* importAtlas(vpn);
+        yield* importAtlas(h, vpn);
         const state = yield* vpn.control({ action: "connect", profileId: "atlas" });
         assert.equal(state.problem, "helper-not-approved");
         assert.equal(state.helper, "approval-pending");
@@ -210,11 +304,12 @@ describe("DesktopVpn connection", () => {
   );
 
   it.effect("keeps one VPN at a time", () =>
-    scenario({}, () =>
+    scenario({}, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        yield* importAtlas(vpn);
-        yield* vpn.control({ action: "import", fileName: "bravo.ovpn", content: VALID_PROFILE });
+        yield* importAtlas(h, vpn);
+        h.control.file = { _tag: "Picked", fileName: "bravo.ovpn", content: VALID_PROFILE };
+        yield* vpn.control({ action: "import" });
         yield* vpn.control({ action: "connect", profileId: "atlas" });
         const state = yield* vpn.control({ action: "connect", profileId: "bravo" });
         assert.equal(state.problem, "other-vpn-active");
@@ -236,10 +331,69 @@ describe("DesktopVpn connection", () => {
     scenario({}, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        yield* importAtlas(vpn);
+        yield* importAtlas(h, vpn);
         yield* vpn.control({ action: "connect", profileId: "atlas" });
         yield* vpn.control({ action: "disconnect", profileId: "atlas" });
         assert.equal(h.requests.at(-1)?.type, "stop");
+      }),
+    ),
+  );
+});
+
+describe("DesktopVpn first connection", () => {
+  it.effect("asks once, naming the servers, and records that it happened", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* importAtlas(h, vpn);
+        h.control.confirm.asked.length = 0;
+        yield* vpn.control({ action: "connect", profileId: "atlas" });
+        assert.deepStrictEqual(h.control.confirm.asked, [
+          { kind: "first-connect", name: "atlas", hosts: ["vpn.example.com"] },
+        ]);
+        assert.equal(h.requests.at(-1)?.type, "start");
+        const recorded = h.saved.at(-1)?.profiles[0];
+        assert.equal(typeof recorded?.hostsConfirmedAt, "string");
+        assert.equal(JSON.stringify(recorded?.secrets), "null");
+
+        yield* vpn.control({ action: "disconnect", profileId: "atlas" });
+        h.control.report = idleReport;
+        yield* vpn.refresh;
+        yield* vpn.control({ action: "connect", profileId: "atlas" });
+        assert.equal(h.control.confirm.asked.length, 1);
+      }),
+    ),
+  );
+
+  it.effect("does not connect, and records nothing, when the person declines", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* importAtlas(h, vpn);
+        h.control.confirm.firstConnect = false;
+        const saves = h.saved.length;
+        const state = yield* vpn.control({ action: "connect", profileId: "atlas" });
+        assert.equal(
+          h.requests.some((request) => request.type === "start"),
+          false,
+        );
+        assert.equal(profileOf(state)?.connection.phase, "disconnected");
+        assert.equal(h.saved.length, saves);
+        yield* vpn.control({ action: "connect", profileId: "atlas" });
+        assert.equal(h.control.confirm.asked.filter((c) => c.kind === "first-connect").length, 2);
+      }),
+    ),
+  );
+
+  it.effect("does not ask before the helper is approved", () =>
+    scenario({ helperStatus: "approval-pending" }, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* importAtlas(h, vpn);
+        h.control.confirm.asked.length = 0;
+        const state = yield* vpn.control({ action: "connect", profileId: "atlas" });
+        assert.equal(state.problem, "helper-not-approved");
+        assert.equal(h.control.confirm.asked.length, 0);
       }),
     ),
   );
@@ -258,7 +412,7 @@ describe("DesktopVpn credentials", () => {
     scenario({}, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        yield* importAtlas(vpn, `${VALID_PROFILE}\nauth-user-pass`);
+        yield* importAtlas(h, vpn, `${VALID_PROFILE}\nauth-user-pass`);
         yield* vpn.control({ action: "connect", profileId: "atlas" });
         prompted(h);
         let state = yield* vpn.refresh;
@@ -290,7 +444,7 @@ describe("DesktopVpn credentials", () => {
       scenario({}, (h) =>
         Effect.gen(function* () {
           const vpn = yield* DesktopVpn.DesktopVpn;
-          yield* importAtlas(vpn, `${VALID_PROFILE}\nauth-user-pass`);
+          yield* importAtlas(h, vpn, `${VALID_PROFILE}\nauth-user-pass`);
           yield* vpn.control({ action: "connect", profileId: "atlas" });
           prompted(h);
           yield* vpn.refresh;
@@ -319,9 +473,12 @@ describe("DesktopVpn credentials", () => {
 
   const secretsOf = (h: ReturnType<typeof makeHarness>) => h.saved.at(-1)?.profiles[0]?.secrets;
 
-  const storeAtlasCredentials = (h: ReturnType<typeof makeHarness>, vpn: DesktopVpn.DesktopVpn["Service"]) =>
+  const storeAtlasCredentials = (
+    h: ReturnType<typeof makeHarness>,
+    vpn: DesktopVpn.DesktopVpn["Service"],
+  ) =>
     Effect.gen(function* () {
-      yield* importAtlas(vpn, `${VALID_PROFILE}\nauth-user-pass`);
+      yield* importAtlas(h, vpn, `${VALID_PROFILE}\nauth-user-pass`);
       yield* vpn.control({ action: "connect", profileId: "atlas" });
       prompted(h);
       yield* vpn.refresh;
@@ -368,7 +525,7 @@ describe("DesktopVpn credentials", () => {
     scenario({}, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        yield* importAtlas(vpn, `${VALID_PROFILE}\nauth-user-pass`);
+        yield* importAtlas(h, vpn, `${VALID_PROFILE}\nauth-user-pass`);
         yield* vpn.control({ action: "connect", profileId: "atlas" });
         h.control.report = {
           ...idleReport,
@@ -407,7 +564,7 @@ describe("DesktopVpn credentials", () => {
     scenario({}, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        yield* importAtlas(vpn, `${VALID_PROFILE}\nauth-user-pass`);
+        yield* importAtlas(h, vpn, `${VALID_PROFILE}\nauth-user-pass`);
         yield* vpn.control({ action: "connect", profileId: "atlas" });
         prompted(h);
         yield* vpn.refresh;
@@ -426,10 +583,10 @@ describe("DesktopVpn credentials", () => {
   );
 
   it.effect("refuses an answer when nothing is waiting for one", () =>
-    scenario({}, () =>
+    scenario({}, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        yield* importAtlas(vpn);
+        yield* importAtlas(h, vpn);
         const state = yield* vpn.control({
           action: "answer",
           profileId: "atlas",
@@ -449,7 +606,7 @@ describe("DesktopVpn credentials", () => {
     return scenario({}, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        yield* importAtlas(vpn, `${VALID_PROFILE}\nauth-user-pass`);
+        yield* importAtlas(h, vpn, `${VALID_PROFILE}\nauth-user-pass`);
         yield* vpn.control({ action: "connect", profileId: "atlas" });
         prompted(h);
         yield* vpn.refresh;
@@ -491,7 +648,7 @@ describe("DesktopVpn federated profiles", () => {
     scenario({}, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        yield* importAtlas(vpn, federatedProfile);
+        yield* importAtlas(h, vpn, federatedProfile);
         yield* vpn.control({ action: "connect", profileId: "atlas" });
         waiting(h);
         const state = yield* vpn.refresh;
@@ -521,7 +678,7 @@ describe("DesktopVpn federated profiles", () => {
       (h) =>
         Effect.gen(function* () {
           const vpn = yield* DesktopVpn.DesktopVpn;
-          yield* importAtlas(vpn, federatedProfile);
+          yield* importAtlas(h, vpn, federatedProfile);
           yield* vpn.control({ action: "connect", profileId: "atlas" });
           waiting(h);
           yield* vpn.refresh;
@@ -540,7 +697,7 @@ describe("DesktopVpn profiles", () => {
     scenario({}, (h) =>
       Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        yield* importAtlas(vpn);
+        yield* importAtlas(h, vpn);
         yield* vpn.control({ action: "connect", profileId: "atlas" });
         let state = yield* vpn.control({ action: "remove", profileId: "atlas" });
         assert.equal(state.problem, "busy");

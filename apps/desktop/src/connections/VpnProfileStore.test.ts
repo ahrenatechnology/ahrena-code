@@ -24,6 +24,7 @@ const stored: VpnProfileStore.VpnStoredProfile = {
   importedAt: "2026-12-19T14:02:00.000Z",
   federated: false,
   needsCredentials: true,
+  hostsConfirmedAt: "2026-12-19T14:05:00.000Z",
   credentials: "stored",
   profile: Redacted.make(PROFILE_TEXT),
   secrets: {
@@ -38,6 +39,7 @@ const federated: VpnProfileStore.VpnStoredProfile = {
   importedAt: "2026-12-19T14:03:00.000Z",
   federated: true,
   needsCredentials: false,
+  hostsConfirmedAt: null,
   credentials: "ask",
   profile: Redacted.make("client\nremote cvpn.example.test 443\nauth-federate\n"),
   secrets: null,
@@ -233,5 +235,6 @@ it.effect("#443/AC-1 drops a challenge answer an earlier version stored", () => 
     const loaded = Option.getOrThrow(yield* store.load);
     assert.equal(Redacted.value(loaded.profiles[0]!.secrets!.password), PASSWORD);
     assert.isFalse("challengeResponse" in loaded.profiles[0]!.secrets!);
+    assert.isNull(loaded.profiles[0]!.hostsConfirmedAt);
   }).pipe(Effect.provide(layer));
 });

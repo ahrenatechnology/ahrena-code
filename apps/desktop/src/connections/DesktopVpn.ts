@@ -18,6 +18,7 @@ import * as DesktopConnectionCatalogStore from "../app/DesktopConnectionCatalogS
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import { VpnHelperClient } from "./VpnHelperClient.ts";
 import { makeMemory, type VpnMemory } from "./VpnMemory.ts";
+import { VpnConfirmations, VpnProfileFiles } from "./VpnProfileDialogs.ts";
 import { VpnProfileStore, type VpnStoredProfile } from "./VpnProfileStore.ts";
 import { makeProfiles, type VpnProfiles } from "./VpnProfiles.ts";
 import { VpnFederatedSignIn, VpnHelperRegistration, VpnTunnelProbe } from "./VpnPorts.ts";
@@ -64,7 +65,7 @@ const dispatch = (parts: Dispatch, action: DesktopVpnAction): Effect.Effect<void
   const { memory, profiles, session, registration } = parts;
   switch (action.action) {
     case "import":
-      return profiles.importProfile(action.fileName, action.content);
+      return profiles.importProfile();
     case "remove":
       return memory.session?.profileId === action.profileId
         ? Effect.sync(() => (memory.problem = "busy"))
@@ -96,7 +97,13 @@ const make = Effect.gen(function* () {
   const mutex = yield* Semaphore.make(1);
   const memory = makeMemory();
   const emit = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
-  const profiles = makeProfiles({ memory, store: yield* VpnProfileStore });
+  const confirmations = yield* VpnConfirmations;
+  const profiles = makeProfiles({
+    memory,
+    store: yield* VpnProfileStore,
+    files: yield* VpnProfileFiles,
+    confirmations,
+  });
   const session = makeSession({
     memory,
     profiles,
@@ -104,6 +111,7 @@ const make = Effect.gen(function* () {
     probe: yield* VpnTunnelProbe,
     federated: yield* VpnFederatedSignIn,
     registration,
+    confirmations,
     mutex,
     emit,
     scope,

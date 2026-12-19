@@ -28,6 +28,8 @@ export interface VpnStoredProfile {
   readonly importedAt: string;
   readonly federated: boolean;
   readonly needsCredentials: boolean;
+  /** When the person confirmed the profile's servers in the first-connection dialog; null until then. */
+  readonly hostsConfirmedAt: string | null;
   readonly credentials: DesktopVpnCredentialMode;
   /** The .ovpn text, inline certificates and keys included. */
   readonly profile: Redacted.Redacted<string>;
@@ -70,6 +72,8 @@ const PersistedProfile = Schema.Struct({
   importedAt: Schema.String.check(Schema.isMaxLength(40)),
   federated: Schema.Boolean,
   needsCredentials: Schema.Boolean,
+  // Absent in a document an earlier build wrote: read as not yet confirmed.
+  hostsConfirmedAt: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMaxLength(40)))),
   credentials: DesktopVpnCredentialMode,
   profile: Schema.String.check(Schema.isMaxLength(DESKTOP_VPN_MAX_PROFILE_BYTES)),
   secrets: Schema.NullOr(
@@ -102,6 +106,7 @@ const reveal = (document: VpnStoredDocument): typeof PersistedDocument.Type => (
 const conceal = (document: typeof PersistedDocument.Type): VpnStoredDocument => ({
   profiles: document.profiles.map((profile) => ({
     ...profile,
+    hostsConfirmedAt: profile.hostsConfirmedAt ?? null,
     profile: Redacted.make(profile.profile),
     secrets: profile.secrets && {
       username: Redacted.make(profile.secrets.username),

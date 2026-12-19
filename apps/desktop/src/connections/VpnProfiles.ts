@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import type { VpnMemory } from "./VpnMemory.ts";
+import type { VpnConfirmations, VpnProfileFiles } from "./VpnProfileDialogs.ts";
 import { inspectProfile, profileIdFor, profileNameFromFile } from "./VpnProfileImport.ts";
 import type {
   VpnProfileStore,
@@ -21,11 +22,13 @@ const EMPTY: VpnStoredDocument = { profiles: [] };
 export interface VpnProfilesInput {
   readonly memory: VpnMemory;
   readonly store: VpnProfileStore["Service"];
+  readonly files: VpnProfileFiles["Service"];
+  readonly confirmations: VpnConfirmations["Service"];
 }
 
 // Imports, removals and credential changes. Every write is one encrypted document; a failure to
 // read or write it is reported as `storage-unavailable` and never carries the platform's message.
-export function makeProfiles({ memory, store }: VpnProfilesInput) {
+export function makeProfiles({ memory, store, files, confirmations }: VpnProfilesInput) {
   const load = Effect.gen(function* () {
     if (memory.document !== null) return memory.document;
     const loaded = yield* store.load.pipe(
@@ -67,11 +70,15 @@ export function makeProfiles({ memory, store }: VpnProfilesInput) {
       memory.importRefusal = { fileName: fileName.slice(0, 256), reason, subject };
     });
 
-  const importProfile = Effect.fn("VpnProfiles.import")(function* (
-    fileName: string,
-    content: string,
-  ) {
+  // The person chooses the file here, in the main process: no file name or text arrives from the renderer.
+  const importProfile = Effect.fn("VpnProfiles.import")(function* () {
     memory.importRefusal = null;
+    const picked = yield* files.pick;
+    if (Option.isNone(picked)) return;
+    const file = picked.value;
+    if (file._tag === "TooLarge") return yield* refuse(file.fileName, "too-large", null);
+    if (file._tag === "Unreadable") return yield* refuse(file.fileName, "not-a-profile", null);
+    const { fileName, content } = file;
     const inspection = inspectProfile(content);
     if (inspection._tag === "Refused")
       return yield* refuse(fileName, inspection.reason, inspection.subject);
@@ -83,6 +90,8 @@ export function makeProfiles({ memory, store }: VpnProfilesInput) {
       return yield* refuse(fileName, "too-many-profiles", null);
     if (document.profiles.some((profile) => profile.name === name))
       return yield* refuse(fileName, "duplicate", name);
+    const accepted = yield* confirmations.importProfile({ name, hosts: inspection.remotes });
+    if (!accepted) return;
     const importedAt = DateTime.formatIso(yield* DateTime.now);
     const taken = new Set(document.profiles.map((profile) => profile.id));
     const added: VpnStoredProfile = {
@@ -92,6 +101,7 @@ export function makeProfiles({ memory, store }: VpnProfilesInput) {
       importedAt,
       federated: inspection.federated,
       needsCredentials: inspection.needsCredentials,
+      hostsConfirmedAt: null,
       credentials: "ask",
       profile: Redacted.make(content),
       secrets: null,
@@ -133,6 +143,11 @@ export function makeProfiles({ memory, store }: VpnProfilesInput) {
       secrets: mode === "ask" ? null : profile.secrets,
     }));
 
+  const confirmHosts = Effect.fn("VpnProfiles.confirmHosts")(function* (id: string) {
+    const confirmedAt = DateTime.formatIso(yield* DateTime.now);
+    yield* update(id, (profile) => ({ ...profile, hostsConfirmedAt: confirmedAt }));
+  });
+
   const forget = (id: string) => update(id, (profile) => ({ ...profile, secrets: null }));
 
   const remember = (id: string, secrets: Partial<VpnStoredSecrets>) =>
@@ -150,6 +165,6 @@ export function makeProfiles({ memory, store }: VpnProfilesInput) {
       };
     });
 
-  return { load, find, require, importProfile, remove, setMode, forget, remember };
+  return { load, find, require, importProfile, remove, setMode, forget, remember, confirmHosts };
 }
 export type VpnProfiles = ReturnType<typeof makeProfiles>;
