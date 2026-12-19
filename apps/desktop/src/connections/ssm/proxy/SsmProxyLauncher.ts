@@ -8,7 +8,7 @@ import * as Random from "effect/Random";
 import type * as DesktopEnvironment from "../../../app/DesktopEnvironment.ts";
 import { makeComponentLogger } from "../../../app/DesktopObservability.ts";
 import { ssmPluginPath } from "../SsmPluginPath.ts";
-import { socketLocation } from "./SsmProxySocket.ts";
+import { socketLocation, type SocketLocation } from "./SsmProxySocket.ts";
 
 type Environment = DesktopEnvironment.DesktopEnvironment["Service"];
 
@@ -23,7 +23,7 @@ const shellWord = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
 
 /** What an ssh config's `ProxyCommand` holds: ssh fills in `%h` and `%p`. */
 export const proxyCommandOf = (launcher: string, sessionId: string, region: string): string =>
-  `${shellWord(launcher)} %h %p ${sessionId} ${region}`;
+  `${shellWord(launcher)} '%h' '%p' ${sessionId} ${region}`;
 
 export const proxyLauncherPath = (environment: Environment): string =>
   environment.path.join(environment.baseDir, "bin", LAUNCHER_NAME);
@@ -31,12 +31,24 @@ export const proxyLauncherPath = (environment: Environment): string =>
 /** The login's user id, which names the socket directory. Windows has none, so no socket there. */
 const currentUid = (): number | undefined => process.getuid?.();
 
-const proxySocketPath = (environment: Environment): Option.Option<string> => {
+/** The per-user runtime directory a Linux session provides, when it names an absolute path. */
+const runtimeDirectory = (): string | undefined => {
+  const value = process.env.XDG_RUNTIME_DIR;
+  return value !== undefined && value.startsWith("/") ? value : undefined;
+};
+
+/** Where the app serves the socket and the launcher connects; none where there is no uid. */
+export const proxySocketLocation = (environment: Environment): Option.Option<SocketLocation> => {
   const uid = currentUid();
   return uid === undefined
     ? Option.none()
     : Option.some(
-        socketLocation({ baseDir: environment.baseDir, uid, tmpRoot: NodeOS.tmpdir() }).socketPath,
+        socketLocation({
+          baseDir: environment.baseDir,
+          uid,
+          tmpRoot: NodeOS.tmpdir(),
+          runtimeDir: environment.platform === "linux" ? runtimeDirectory() : undefined,
+        }),
       );
 };
 
@@ -45,7 +57,7 @@ export const proxyLauncherSupported = (environment: Environment): boolean =>
   environment.isPackaged &&
   environment.platform !== "win32" &&
   Option.isNone(environment.appImagePath) &&
-  Option.isSome(proxySocketPath(environment));
+  Option.isSome(proxySocketLocation(environment));
 
 export interface ProxyLauncherInput {
   readonly executable: string;
@@ -78,7 +90,7 @@ export const renderProxyLauncher = (input: ProxyLauncherInput): string =>
  */
 export const installProxyLauncher = Effect.fn("installProxyLauncher")(
   function* (environment: Environment) {
-    const socketPath = proxySocketPath(environment);
+    const socketPath = Option.map(proxySocketLocation(environment), (place) => place.socketPath);
     if (!proxyLauncherSupported(environment) || Option.isNone(socketPath)) {
       return Option.none<string>();
     }

@@ -16,6 +16,8 @@ export interface SshConfigInput {
 export interface SshConfigParsed {
   readonly hosts: ReadonlyArray<DesktopSsmSshConfigHost>;
   readonly issues: ReadonlyArray<DesktopSsmSshConfigIssue>;
+  /** Hosts that name no managed instance, or have an alias past the cap: counted, never listed. */
+  readonly skipped: number;
 }
 
 interface Block {
@@ -31,6 +33,7 @@ const isTargetId = Schema.is(DesktopSsmTargetId);
 
 const LOCAL_NAMES: ReadonlySet<string> = new Set(["localhost", "127.0.0.1"]);
 const MAX_ID_LENGTH = 63;
+const MAX_ALIAS_LENGTH = 256;
 
 const unquote = (value: string): string => {
   const trimmed = value.trim();
@@ -126,12 +129,13 @@ export function parseSshConfig(text: string, input: SshConfigInput): SshConfigPa
 
   const hosts: DesktopSsmSshConfigHost[] = [];
   const issues: DesktopSsmSshConfigIssue[] = [];
+  let skipped = 0;
   for (const block of blocks) {
     for (const alias of block.aliases) {
       const report = (reason: DesktopSsmSshConfigIssueReason) => issues.push({ alias, reason });
       const target = block.hostName ?? alias;
-      if (!isTargetId(target)) {
-        report("not-an-instance");
+      if (alias.length > MAX_ALIAS_LENGTH || !isTargetId(target)) {
+        skipped += 1;
         continue;
       }
       if (block.user === undefined) {
@@ -168,5 +172,5 @@ export function parseSshConfig(text: string, input: SshConfigInput): SshConfigPa
       else hosts.push({ alias, config: config.value });
     }
   }
-  return { hosts, issues };
+  return { hosts, issues, skipped };
 }

@@ -4,7 +4,7 @@ import * as NodePath from "node:path"; // @effect-diagnostics nodeBuiltinImport:
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { pluginArguments } from "../SsmTunnelSpec.ts";
+import { pluginArguments, startSessionEnvironment } from "../SsmTunnelSpec.ts";
 import {
   MAX_LINE_BYTES,
   SsmProxyRequest,
@@ -143,7 +143,6 @@ export async function runSsmProxy(
     return EXIT_REFUSED;
   }
   const args = pluginArguments({
-    session: response.session,
     region: request.value.region,
     targetId: request.value.targetId,
     documentName: "AWS-StartSSHSession",
@@ -152,5 +151,10 @@ export async function runSsmProxy(
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(deps.baseEnv))
     if (value !== undefined) env[name] = value;
-  return deps.runPlugin(deps.pluginPath, args, { ...env, ...response.env });
+  // The plugin gets the session reply and no credential; it must not look for one on this machine.
+  return deps.runPlugin(deps.pluginPath, args, {
+    ...env,
+    ...startSessionEnvironment(response.session),
+    SSM_PLUGIN_SKIP_CLIENT_CONFIGURE: "true",
+  });
 }

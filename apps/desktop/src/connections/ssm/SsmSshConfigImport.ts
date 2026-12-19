@@ -1,6 +1,7 @@
 import type { DesktopSsmSshConfigImport, DesktopSsmSshConfigRequest } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Result from "effect/Result";
 
 import type * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import {
@@ -17,6 +18,7 @@ const none = (status: DesktopSsmSshConfigImport["status"]): DesktopSsmSshConfigI
   status,
   hosts: [],
   issues: [],
+  skipped: 0,
   proxyCommand: null,
 });
 
@@ -33,17 +35,21 @@ export const importSshConfig = Effect.fn("importSshConfig")(function* (
   if (!enabled) return none("disabled");
   const fs = yield* FileSystem.FileSystem;
   const file = environment.path.join(environment.homeDirectory, ".ssh", "config");
-  if (!(yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false)))) return none("missing");
-  const text = yield* fs.readFileString(file).pipe(
-    Effect.map((content) => (content.length > MAX_BYTES ? null : content)),
-    Effect.orElseSucceed(() => null),
-  );
+  const info = yield* fs.stat(file).pipe(Effect.result);
+  if (Result.isFailure(info)) {
+    return none(info.failure.reason._tag === "NotFound" ? "missing" : "unreadable");
+  }
+  if (info.success.type !== "File" || Number(info.success.size) > MAX_BYTES) {
+    return none("unreadable");
+  }
+  const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => null));
   if (text === null) return none("unreadable");
   const parsed = parseSshConfig(text, { ...request, home: environment.homeDirectory });
   return {
     status: "ok",
     hosts: parsed.hosts,
     issues: parsed.issues,
+    skipped: parsed.skipped,
     proxyCommand: proxyLauncherSupported(environment)
       ? `ProxyCommand ${proxyCommandOf(proxyLauncherPath(environment), request.sessionId, request.region)}`
       : null,

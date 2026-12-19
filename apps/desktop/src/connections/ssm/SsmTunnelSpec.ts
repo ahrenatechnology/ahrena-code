@@ -52,19 +52,30 @@ export function sessionRequest(
   };
 }
 
+/** The variable the plugin reads the StartSession reply from; its name stands in argv[1]. */
+const START_SESSION_RESPONSE_VARIABLE = "AWS_SSM_START_SESSION_RESPONSE";
+
+export interface StartSessionResponse {
+  readonly SessionId: string;
+  readonly TokenValue: string;
+  readonly StreamUrl: string;
+}
+
+/** The reply, as the one environment variable the plugin takes it from: never argv. */
+export const startSessionEnvironment = (
+  session: StartSessionResponse,
+): Readonly<Record<string, string>> => ({
+  [START_SESSION_RESPONSE_VARIABLE]: JSON.stringify(session),
+});
+
 export interface PluginArgumentsInput {
-  readonly session: {
-    readonly SessionId: string;
-    readonly TokenValue: string;
-    readonly StreamUrl: string;
-  };
   readonly region: string;
   readonly targetId: string;
   readonly documentName: string;
   readonly parameters: Readonly<Record<string, ReadonlyArray<string>>>;
 }
 
-/** The argv `session-manager-plugin` takes: the StartSession reply, then what asked for it. */
+/** The argv `session-manager-plugin` takes: the reply's variable name, then what asked for it. */
 export function pluginArguments(input: PluginArgumentsInput): ReadonlyArray<string> {
   const params = JSON.stringify({
     Target: input.targetId,
@@ -72,7 +83,7 @@ export function pluginArguments(input: PluginArgumentsInput): ReadonlyArray<stri
     Parameters: input.parameters,
   });
   return [
-    JSON.stringify(input.session),
+    START_SESSION_RESPONSE_VARIABLE,
     input.region,
     "StartSession",
     "",
@@ -89,17 +100,16 @@ export function buildTunnel(input: TunnelSpecInput): TunnelSpec {
     return {
       command: input.pluginPath,
       args: pluginArguments({
-        session: {
-          SessionId: session.sessionId,
-          TokenValue: Redacted.value(session.tokenValue),
-          StreamUrl: session.streamUrl,
-        },
         region: config.region,
         targetId: config.targetId,
         documentName: request.documentName,
         parameters: request.parameters,
       }),
-      env: {},
+      env: startSessionEnvironment({
+        SessionId: session.sessionId,
+        TokenValue: Redacted.value(session.tokenValue),
+        StreamUrl: session.streamUrl,
+      }),
       localPorts: input.localPort === null ? [] : [input.localPort],
       inheritEnv: "all",
     };

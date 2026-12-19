@@ -54,7 +54,7 @@ describe("#444/AC-8 importing from ~/.ssh/config", () => {
           ["box"],
         );
         const launcher = NodePath.join(home, ".ahrena-code", "bin", "ahrena-ssm-proxy");
-        assert.equal(result.proxyCommand, `ProxyCommand '${launcher}' %h %p acme sa-east-1`);
+        assert.equal(result.proxyCommand, `ProxyCommand '${launcher}' '%h' '%p' acme sa-east-1`);
         assert.equal(NodeFS.readFileSync(NodePath.join(home, ".ssh", "config"), "utf8"), before);
       }).pipe(Effect.provide(NodeServices.layer)),
     ),
@@ -80,12 +80,45 @@ describe("#444/AC-8 importing from ~/.ssh/config", () => {
     ),
   );
 
+  it.effect("#444/AC-8 refuses a file larger than 1 MB without reading it", () =>
+    withHome((home) =>
+      Effect.gen(function* () {
+        writeConfig(home, `# ${"x".repeat(1_000_001)}\n`);
+        const result = yield* importSshConfig(environmentIn(home), true, request);
+        assert.equal(result.status, "unreadable");
+        assert.deepEqual(result.hosts, []);
+      }).pipe(Effect.provide(NodeServices.layer)),
+    ),
+  );
+
+  it.effect(
+    "#444/AC-8 reads a config that is a link to a regular file, as dotfile managers make it",
+    () =>
+      withHome((home) =>
+        Effect.gen(function* () {
+          const real = NodePath.join(home, "real-config");
+          NodeFS.writeFileSync(real, `Host box\n  HostName ${INSTANCE}\n  User ubuntu\n`);
+          NodeFS.mkdirSync(NodePath.join(home, ".ssh"));
+          NodeFS.symlinkSync(real, NodePath.join(home, ".ssh", "config"));
+          const result = yield* importSshConfig(environmentIn(home), true, request);
+          assert.equal(result.status, "ok");
+          assert.equal(result.hosts.length, 1);
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
+  );
+
   it.effect("#444/AC-8 reads nothing while Labs is off", () =>
     withHome((home) =>
       Effect.gen(function* () {
         writeConfig(home, `Host box\n  HostName ${INSTANCE}\n  User ubuntu\n`);
         const result = yield* importSshConfig(environmentIn(home), false, request);
-        assert.deepEqual(result, { status: "disabled", hosts: [], issues: [], proxyCommand: null });
+        assert.deepEqual(result, {
+          status: "disabled",
+          hosts: [],
+          issues: [],
+          skipped: 0,
+          proxyCommand: null,
+        });
       }).pipe(Effect.provide(NodeServices.layer)),
     ),
   );

@@ -10,7 +10,6 @@ import * as Schema from "effect/Schema";
 import { encodeResponseLine, type SsmProxyResponse } from "./SsmProxyProtocol.ts";
 import { askAgent, makePluginRunner, runSsmProxy } from "./SsmProxyClient.ts";
 
-const SECRET = "secret-access-key-of-the-role-9f8e7d";
 const TOKEN = "stream-token-1a2b3c";
 const TARGET = "i-0123456789abcdef0";
 const uid = process.getuid?.() ?? 0;
@@ -20,21 +19,24 @@ const fs = require("node:fs");
 fs.writeFileSync(process.env.FAKE_RECORD, JSON.stringify({
   argv: process.argv.slice(2),
   path: process.env.PATH ?? null,
-  secret: process.env.AWS_SECRET_ACCESS_KEY ?? null,
+  awsVariables: Object.keys(process.env).filter((name) => name.startsWith("AWS_")),
+  response: process.env.AWS_SSM_START_SESSION_RESPONSE ?? null,
+  skipConfigure: process.env.SSM_PLUGIN_SKIP_CLIENT_CONFIGURE ?? null,
 }));
 process.exit(Number(process.env.FAKE_EXIT ?? 0));
 `;
 const Seen = Schema.Struct({
   argv: Schema.Array(Schema.String),
   path: Schema.NullOr(Schema.String),
-  secret: Schema.NullOr(Schema.String),
+  awsVariables: Schema.Array(Schema.String),
+  response: Schema.NullOr(Schema.String),
+  skipConfigure: Schema.NullOr(Schema.String),
 });
 const decodeSeen = Schema.decodeUnknownSync(Seen);
 
 const grant: SsmProxyResponse = {
   ok: true,
   session: { SessionId: "s-1", TokenValue: TOKEN, StreamUrl: "wss://ssmmessages.example/x" },
-  env: { AWS_SECRET_ACCESS_KEY: SECRET, AWS_REGION: "us-east-1" },
 };
 
 interface Harness {
@@ -108,18 +110,25 @@ describe("#444/AC-7 the ssm-proxy command against a fake app", () => {
     assert.equal(h.requests.length, 1);
     const seen = decodeSeen(JSON.parse(NodeFS.readFileSync(h.record, "utf8")));
     assert.equal(seen.path, "");
-    assert.equal(seen.secret, SECRET);
+    assert.deepEqual(seen.awsVariables, ["AWS_SSM_START_SESSION_RESPONSE"]);
+    assert.equal(seen.skipConfigure, "true");
+    assert.deepEqual(JSON.parse(seen.response ?? ""), {
+      SessionId: "s-1",
+      TokenValue: TOKEN,
+      StreamUrl: "wss://ssmmessages.example/x",
+    });
     const [response, region, verb, , params, endpoint] = seen.argv;
     assert.equal(region, "us-east-1");
     assert.equal(verb, "StartSession");
     assert.equal(endpoint, "https://ssm.us-east-1.amazonaws.com");
-    assert.include(response ?? "", "s-1");
+    assert.equal(response, "AWS_SSM_START_SESSION_RESPONSE");
     assert.deepEqual(JSON.parse(params ?? ""), {
       Target: TARGET,
       DocumentName: "AWS-StartSSHSession",
       Parameters: { portNumber: ["22"] },
     });
-    assert.notInclude(JSON.stringify(seen.argv), SECRET);
+    assert.notInclude(JSON.stringify(seen.argv), TOKEN);
+    assert.notInclude(JSON.stringify(seen.argv), "ssmmessages");
   });
 
   it("#444/AC-7 waits for the app to sign in again when the session has expired", async () => {
@@ -159,7 +168,7 @@ describe("#444/AC-7 the ssm-proxy command against a fake app", () => {
   });
 
   it("#444/AC-7 runs nothing for a reply that is not the schema", async () => {
-    h.reply = () => Promise.resolve(`${JSON.stringify({ ok: true, session: {}, env: {} })}\n`);
+    h.reply = () => Promise.resolve(`${JSON.stringify({ ok: true, session: {} })}\n`);
     await listen();
     const { code } = await run(args);
     assert.equal(code, 1);

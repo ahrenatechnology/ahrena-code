@@ -24,7 +24,6 @@ const uid = process.getuid?.() ?? 0;
 const granted: SsmProxyResponse = {
   ok: true,
   session: { SessionId: "s-1", TokenValue: "token", StreamUrl: "wss://ssm.example/x" },
-  env: { AWS_REGION: "sa-east-1" },
 };
 
 const environmentIn = (baseDir: string, platform: string) =>

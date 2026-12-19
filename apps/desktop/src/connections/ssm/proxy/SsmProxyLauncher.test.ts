@@ -21,14 +21,14 @@ describe("#444/AC-7 the ProxyCommand an ssh config holds", () => {
   it("#444/AC-7 names the launcher, the host and port ssh fills in, the session and the region", () => {
     assert.equal(
       proxyCommandOf("/Users/dev/.ahrena-code/bin/ahrena-ssm-proxy", "acme", "sa-east-1"),
-      "'/Users/dev/.ahrena-code/bin/ahrena-ssm-proxy' %h %p acme sa-east-1",
+      "'/Users/dev/.ahrena-code/bin/ahrena-ssm-proxy' '%h' '%p' acme sa-east-1",
     );
   });
 
   it("#444/AC-7 quotes a path with a space or a quote so the shell sees one word", () => {
     assert.equal(
       proxyCommandOf("/Users/o'neil/Ahrena Code/bin/p", "acme", "sa-east-1"),
-      `'/Users/o'"'"'neil/Ahrena Code/bin/p' %h %p acme sa-east-1`,
+      `'/Users/o'"'"'neil/Ahrena Code/bin/p' '%h' '%p' acme sa-east-1`,
     );
   });
 });

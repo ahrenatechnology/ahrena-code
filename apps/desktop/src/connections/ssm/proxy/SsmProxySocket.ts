@@ -7,6 +7,8 @@ export interface SocketLocationInput {
   readonly baseDir: string;
   readonly uid: number;
   readonly tmpRoot: string;
+  /** `$XDG_RUNTIME_DIR` on Linux: tried before the temporary directory. */
+  readonly runtimeDir?: string | undefined;
 }
 
 export interface SocketLocation {
@@ -26,7 +28,7 @@ export function socketLocation(input: SocketLocationInput): SocketLocation {
   const beside = NodePath.join(input.baseDir, "run");
   const socketPath = NodePath.join(beside, SOCKET_NAME);
   if (socketPath.length <= MAX_SOCKET_PATH) return { directory: beside, socketPath };
-  const directory = NodePath.join(input.tmpRoot, `ahrena-ssm-${input.uid}`);
+  const directory = NodePath.join(input.runtimeDir ?? input.tmpRoot, `ahrena-ssm-${input.uid}`);
   return { directory, socketPath: NodePath.join(directory, SOCKET_NAME) };
 }
 

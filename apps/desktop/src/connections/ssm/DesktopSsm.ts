@@ -16,6 +16,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -41,7 +42,7 @@ import {
 } from "./SsmConnectionState.ts";
 import { type SsmProxyRequest, type SsmProxyResponse } from "./proxy/SsmProxyProtocol.ts";
 import { ssmPluginPath } from "./SsmPluginPath.ts";
-import { proxyLauncherPath } from "./proxy/SsmProxyLauncher.ts";
+import { installProxyLauncher } from "./proxy/SsmProxyLauncher.ts";
 import { SsmPortProbe, type SsmPortOutcome } from "./SsmPortProbe.ts";
 import { SsmStartSession, type SsmStartSessionError } from "./SsmStartSession.ts";
 import { runTunnelProcess } from "./SsmTunnelProcess.ts";
@@ -87,6 +88,8 @@ class SsmJobFailure extends Schema.TaggedError<SsmJobFailure>()("SsmJobFailure",
 }) {}
 
 const MAX_CONNECTIONS = 64;
+/** The one port an `ssh-over-ssm` connection reaches on its node. */
+const SSH_PORT = 22;
 const LOGIN_TIMEOUT = "300 seconds";
 const READY_TIMEOUT = "60 seconds";
 const NO_PORTS_SETTLE = "3 seconds";
@@ -211,6 +214,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const settings = yield* DesktopClientSettings.DesktopClientSettings;
   const path = yield* Path.Path;
+  const fileSystem = yield* FileSystem.FileSystem;
   const changes = yield* PubSub.sliding<void>(1);
   const awsStates = yield* PubSub.unbounded<DesktopAwsState>();
   const connections = new Map<string, DesktopSsmConnectionConfig>();
@@ -325,11 +329,19 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
               environment: env,
             })
             .pipe(Effect.catch((error) => failStart(runtime, startFailureReason(error))));
+    // Only ssh uses the launcher, and only a launcher this app wrote; a port-forward never reads proxyPath.
+    const launcher =
+      config.kind === "ssh-over-ssm"
+        ? yield* installProxyLauncher(environment).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+          )
+        : Option.some(ssmPluginPath(environment));
+    if (Option.isNone(launcher)) return yield* failStart(runtime, "exit-code");
     const spec = buildTunnel({
       config,
       localPort,
       session,
-      proxyPath: proxyLauncherPath(environment),
+      proxyPath: launcher.value,
       pluginPath: ssmPluginPath(environment),
       sshPath: options.sshPath,
       knownHostsPath: path.join(environment.stateDir, "ssm_known_hosts"),
@@ -450,6 +462,15 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       (candidate) => candidate.id === request.sessionId,
     );
     if (!known) return refuse("unknown-session");
+    const saved = [...connections.values()].some(
+      (config) =>
+        config.kind === "ssh-over-ssm" &&
+        config.sessionId === request.sessionId &&
+        config.region === request.region &&
+        config.targetId === request.targetId &&
+        request.port === SSH_PORT,
+    );
+    if (!saved) return refuse("unknown-session");
     const valid = (state: DesktopAwsState) => {
       const entry = state.sessions.find((candidate) => candidate.id === request.sessionId);
       return entry?.status === "valid" ? (entry.activeProfile ?? null) : null;
@@ -481,11 +502,6 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       const reason = outcome.failure.reason;
       return refuse(reason === "expired" ? "sign-in-failed" : reason);
     }
-    const plain: Record<string, string> = {};
-    for (const [name, value] of Object.entries(env.value)) {
-      if (!name.startsWith("AWS_")) continue;
-      plain[name] = typeof value === "string" ? value : Redacted.value(value);
-    }
     return {
       ok: true,
       session: {
@@ -493,7 +509,6 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
         TokenValue: Redacted.value(outcome.success.tokenValue),
         StreamUrl: outcome.success.streamUrl,
       },
-      env: plain,
     };
   });
 

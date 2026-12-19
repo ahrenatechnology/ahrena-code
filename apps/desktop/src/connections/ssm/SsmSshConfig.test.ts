@@ -56,7 +56,7 @@ describe("#444/AC-8 the read-only ~/.ssh/config import", () => {
     assert.equal(parsed.hosts[0]?.config.id, INSTANCE);
   });
 
-  it("#444/AC-8 reports a host that is not an instance, or has no user, and skips it", () => {
+  it("#444/AC-8 reports a host with no user, and only counts one that is not an instance", () => {
     const parsed = parseSshConfig(
       [
         "Host plain",
@@ -68,10 +68,8 @@ describe("#444/AC-8 the read-only ~/.ssh/config import", () => {
       request,
     );
     assert.deepEqual(parsed.hosts, []);
-    assert.deepEqual(parsed.issues, [
-      { alias: "plain", reason: "not-an-instance" },
-      { alias: "nouser", reason: "no-user" },
-    ]);
+    assert.deepEqual(parsed.issues, [{ alias: "nouser", reason: "no-user" }]);
+    assert.equal(parsed.skipped, 1);
   });
 
   it("#444/AC-8 ignores wildcard and negated patterns, Match blocks and unknown keywords", () => {
@@ -165,5 +163,20 @@ describe("#444/AC-8 the read-only ~/.ssh/config import", () => {
       request,
     );
     assert.notInclude(JSON.stringify(parsed), "secret-looking-host");
+    assert.notInclude(JSON.stringify(parsed), "plain");
+    assert.equal(parsed.skipped, 1);
+  });
+
+  it("#444/AC-8 skips an alias longer than 256 characters instead of returning it", () => {
+    const long = "a".repeat(257);
+    const parsed = parseSshConfig(`Host ${long}\n  HostName ${INSTANCE}\n  User ubuntu\n`, request);
+    assert.deepEqual(parsed.hosts, []);
+    assert.deepEqual(parsed.issues, []);
+    assert.equal(parsed.skipped, 1);
+    const fits = parseSshConfig(
+      `Host ${"b".repeat(256)}\n  HostName ${INSTANCE}\n  User ubuntu\n`,
+      request,
+    );
+    assert.equal(fits.hosts.length, 1);
   });
 });

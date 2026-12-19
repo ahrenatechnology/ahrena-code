@@ -28,7 +28,6 @@ const request: SsmProxyRequest = {
 const granted: SsmProxyResponse = {
   ok: true,
   session: { SessionId: "s-1", TokenValue: "token-value", StreamUrl: "wss://ssm.example/x" },
-  env: { AWS_REGION: "sa-east-1" },
 };
 
 let root = "";

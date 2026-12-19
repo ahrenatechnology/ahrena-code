@@ -19,7 +19,6 @@ const request = {
 const grant = {
   ok: true,
   session: { SessionId: "s-1", TokenValue: "token", StreamUrl: "wss://ssmmessages.example/x" },
-  env: { AWS_ACCESS_KEY_ID: "id", AWS_SECRET_ACCESS_KEY: "secret", AWS_REGION: "us-east-1" },
 } as const;
 
 describe("#444/AC-7 the proxy protocol", () => {
@@ -54,10 +53,9 @@ describe("#444/AC-7 the proxy protocol", () => {
     assert.deepEqual(decodeResponseLine(encodeResponseLine(refusal)), refusal);
   });
 
-  it("#444/AC-7 accepts only AWS variables in a grant", () => {
-    const smuggled = { ...grant, env: { ...grant.env, LD_PRELOAD: "/tmp/x.so" } };
-    assert.isNull(decodeResponseLine(JSON.stringify(smuggled)));
-    const path = { ...grant, env: { ...grant.env, PATH: "/tmp" } };
-    assert.isNull(decodeResponseLine(JSON.stringify(path)));
+  it("#444/AC-7 refuses a grant that carries an environment, so no credential can cross the socket", () => {
+    for (const env of [{ AWS_SECRET_ACCESS_KEY: "secret" }, { LD_PRELOAD: "/tmp/x.so" }, {}]) {
+      assert.isNull(decodeResponseLine(JSON.stringify({ ...grant, env })));
+    }
   });
 });

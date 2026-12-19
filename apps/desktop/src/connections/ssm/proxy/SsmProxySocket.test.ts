@@ -20,6 +20,24 @@ describe("#444/AC-7 where the proxy socket lives", () => {
     assert.equal(place.directory, "/tmp/ahrena-ssm-501");
     assert.isBelow(place.socketPath.length, 104);
   });
+
+  it("#444/AC-7 prefers the runtime directory over the temporary one when the path would not fit", () => {
+    const baseDir = `/home/${"x".repeat(100)}/.ahrena-code`;
+    const place = socketLocation({
+      baseDir,
+      uid: UID,
+      tmpRoot: "/tmp",
+      runtimeDir: "/run/user/501",
+    });
+    assert.equal(place.directory, "/run/user/501/ahrena-ssm-501");
+    const short = socketLocation({
+      baseDir: "/home/a/.ahrena-code",
+      uid: UID,
+      tmpRoot: "/tmp",
+      runtimeDir: "/run/user/501",
+    });
+    assert.equal(short.directory, "/home/a/.ahrena-code/run");
+  });
 });
 
 describe("#444/AC-7 the directory guard", () => {

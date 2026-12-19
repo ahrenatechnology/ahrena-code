@@ -31,9 +31,6 @@ export const SsmProxyRefusal = Schema.Literals([
 ]);
 export type SsmProxyRefusal = typeof SsmProxyRefusal.Type;
 
-/** Only AWS variables travel: a grant can never set `PATH`, `LD_PRELOAD` or the like. */
-const AwsVariableName = Schema.String.check(Schema.isPattern(/^AWS_[A-Z0-9_]{1,40}$/));
-
 export const SsmProxyResponse = Schema.Union([
   Schema.Struct({
     ok: Schema.Literal(true),
@@ -42,7 +39,6 @@ export const SsmProxyResponse = Schema.Union([
       TokenValue: Schema.String.check(Schema.isMaxLength(8192)),
       StreamUrl: Schema.String.check(Schema.isMaxLength(2048)),
     }),
-    env: Schema.Record(AwsVariableName, Schema.String.check(Schema.isMaxLength(8192))),
   }),
   Schema.Struct({ ok: Schema.Literal(false), reason: SsmProxyRefusal }),
 ]);

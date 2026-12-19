@@ -201,7 +201,6 @@ export type DesktopSsmSshConfigRequest = typeof DesktopSsmSshConfigRequest.Type;
 
 /** Why a part of a `Host` entry was not imported; never the text of the file. */
 export const DesktopSsmSshConfigIssueReason = Schema.Literals([
-  "not-an-instance",
   "no-user",
   "bad-alias",
   "invalid-forward",
@@ -232,6 +231,8 @@ export const DesktopSsmSshConfigImport = Schema.Struct({
   status: Schema.Literals(["ok", "missing", "unreadable", "disabled"]),
   hosts: Schema.Array(DesktopSsmSshConfigHost).check(Schema.isMaxLength(256)),
   issues: Schema.Array(DesktopSsmSshConfigIssue).check(Schema.isMaxLength(512)),
+  /** Hosts that name no managed instance, or a name too long: counted, never listed. */
+  skipped: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
   proxyCommand: Schema.NullOr(Schema.String.check(Schema.isMaxLength(2048))),
 });
 export type DesktopSsmSshConfigImport = typeof DesktopSsmSshConfigImport.Type;
