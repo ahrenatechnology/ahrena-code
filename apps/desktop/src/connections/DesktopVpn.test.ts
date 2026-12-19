@@ -317,6 +317,92 @@ describe("DesktopVpn credentials", () => {
       ),
   );
 
+  const secretsOf = (h: ReturnType<typeof makeHarness>) => h.saved.at(-1)?.profiles[0]?.secrets;
+
+  const storeAtlasCredentials = (h: ReturnType<typeof makeHarness>, vpn: DesktopVpn.DesktopVpn["Service"]) =>
+    Effect.gen(function* () {
+      yield* importAtlas(vpn, `${VALID_PROFILE}\nauth-user-pass`);
+      yield* vpn.control({ action: "connect", profileId: "atlas" });
+      prompted(h);
+      yield* vpn.refresh;
+      yield* vpn.control({
+        action: "answer",
+        profileId: "atlas",
+        username: USER,
+        password: PASSWORD,
+        remember: true,
+      });
+      h.control.report = idleReport;
+      yield* vpn.refresh;
+      yield* vpn.control({ action: "connect", profileId: "atlas" });
+    });
+
+  it.effect("remembers an answer only for the account prompt, never a key passphrase", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* storeAtlasCredentials(h, vpn);
+        h.control.report = {
+          ...idleReport,
+          state: "awaiting_input",
+          prompt: { kind: "private_key", challenge: null, echo: false },
+        };
+        yield* vpn.refresh;
+        const before = h.saved.length;
+        const state = yield* vpn.control({
+          action: "answer",
+          profileId: "atlas",
+          password: "key-passphrase-for-test",
+          remember: true,
+        });
+        assert.equal(h.requests.at(-1)?.type, "answer");
+        assert.equal(profileOf(state)?.connection.phase, "connecting");
+        assert.equal(h.saved.length, before);
+        assert.equal(Redacted.value(secretsOf(h)!.password), PASSWORD);
+        assert.equal(Redacted.value(secretsOf(h)!.username), USER);
+      }),
+    ),
+  );
+
+  it.effect("never stores a challenge answer, so the next challenge is asked again", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* importAtlas(vpn, `${VALID_PROFILE}\nauth-user-pass`);
+        yield* vpn.control({ action: "connect", profileId: "atlas" });
+        h.control.report = {
+          ...idleReport,
+          state: "awaiting_input",
+          prompt: { kind: "auth", challenge: "Enter the code", echo: true },
+        };
+        yield* vpn.refresh;
+        yield* vpn.control({
+          action: "answer",
+          profileId: "atlas",
+          username: USER,
+          password: PASSWORD,
+          challengeResponse: "123456",
+          remember: true,
+        });
+        assert.equal(JSON.stringify(h.saved.at(-1)).includes("123456"), false);
+        assert.equal("challengeResponse" in secretsOf(h)!, false);
+
+        h.control.report = idleReport;
+        yield* vpn.refresh;
+        yield* vpn.control({ action: "connect", profileId: "atlas" });
+        const before = h.requests.length;
+        h.control.report = {
+          ...idleReport,
+          state: "awaiting_input",
+          prompt: { kind: "auth", challenge: "Enter the code", echo: true },
+        };
+        const state = yield* vpn.refresh;
+        assert.equal(h.requests.length, before + 1);
+        assert.equal(profileOf(state)?.connection.phase, "awaiting-input");
+      }),
+    ),
+  );
+
   it.effect("forgets stored credentials", () =>
     scenario({}, (h) =>
       Effect.gen(function* () {

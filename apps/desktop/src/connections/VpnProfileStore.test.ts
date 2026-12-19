@@ -14,6 +14,8 @@ const PROFILE_TEXT = "client\nremote vpn.example.test 1194\n<key>\nPRIVATE-KEY-B
 const PASSWORD = "correct-horse-battery-staple";
 const USERNAME = "ana.souza";
 const OTP = "493021";
+const encryptLikeTheFake = (text: string) =>
+  new TextEncoder().encode(`v10:${btoa(text).split("").reverse().join("")}`);
 
 const stored: VpnProfileStore.VpnStoredProfile = {
   id: "work",
@@ -27,7 +29,6 @@ const stored: VpnProfileStore.VpnStoredProfile = {
   secrets: {
     username: Redacted.make(USERNAME),
     password: Redacted.make(PASSWORD),
-    challengeResponse: Redacted.make(OTP),
   },
 };
 const federated: VpnProfileStore.VpnStoredProfile = {
@@ -150,7 +151,7 @@ it.effect("#443/AC-1 reads back what it saved, keeping secrets redacted in memor
     const profiles = Option.getOrThrow(loaded).profiles;
     assert.equal(Redacted.value(profiles[0]!.profile), PROFILE_TEXT);
     assert.equal(Redacted.value(profiles[0]!.secrets!.password), PASSWORD);
-    assert.equal(Redacted.value(profiles[0]!.secrets!.challengeResponse!), OTP);
+    assert.isFalse("challengeResponse" in profiles[0]!.secrets!);
     assert.isNull(profiles[1]!.secrets);
     assert.isTrue(profiles[1]!.federated);
     assert.isFalse(JSON.stringify(profiles).includes(PASSWORD));
@@ -208,3 +209,29 @@ it.effect(
     }).pipe(Effect.provide(layer));
   },
 );
+
+it.effect("#443/AC-1 drops a challenge answer an earlier version stored", () => {
+  const { layer, files } = setup();
+  const legacy = JSON.stringify({
+    profiles: [
+      {
+        id: "work",
+        name: "work",
+        fileName: "work.ovpn",
+        importedAt: "2026-12-19T14:02:00.000Z",
+        federated: false,
+        needsCredentials: true,
+        credentials: "stored",
+        profile: PROFILE_TEXT,
+        secrets: { username: USERNAME, password: PASSWORD, challengeResponse: OTP },
+      },
+    ],
+  });
+  files.set("/state/vpn-profiles.bin", encryptLikeTheFake(legacy));
+  return Effect.gen(function* () {
+    const store = yield* VpnProfileStore.VpnProfileStore;
+    const loaded = Option.getOrThrow(yield* store.load);
+    assert.equal(Redacted.value(loaded.profiles[0]!.secrets!.password), PASSWORD);
+    assert.isFalse("challengeResponse" in loaded.profiles[0]!.secrets!);
+  }).pipe(Effect.provide(layer));
+});

@@ -146,8 +146,6 @@ export function makeProfiles({ memory, store }: VpnProfilesInput) {
         secrets: {
           username,
           password,
-          challengeResponse:
-            secrets.challengeResponse ?? profile.secrets?.challengeResponse ?? null,
         },
       };
     });

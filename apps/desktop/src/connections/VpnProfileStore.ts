@@ -19,7 +19,6 @@ import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 export interface VpnStoredSecrets {
   readonly username: Redacted.Redacted<string>;
   readonly password: Redacted.Redacted<string>;
-  readonly challengeResponse: Redacted.Redacted<string> | null;
 }
 
 export interface VpnStoredProfile {
@@ -32,7 +31,7 @@ export interface VpnStoredProfile {
   readonly credentials: DesktopVpnCredentialMode;
   /** The .ovpn text, inline certificates and keys included. */
   readonly profile: Redacted.Redacted<string>;
-  /** Present only when the person chose to store credentials and answered once with `remember`. */
+  /** Never holds a one-time code or challenge answer: those are asked every time. Present only when the person chose to store credentials and answered once with `remember`. */
   readonly secrets: VpnStoredSecrets | null;
 }
 
@@ -77,7 +76,6 @@ const PersistedProfile = Schema.Struct({
     Schema.Struct({
       username: Schema.String,
       password: Schema.String,
-      challengeResponse: Schema.NullOr(Schema.String),
     }),
   ),
 });
@@ -91,8 +89,6 @@ const encodeJson = Schema.encodeEffect(PersistedJson);
 const revealSecrets = (secrets: VpnStoredSecrets) => ({
   username: Redacted.value(secrets.username),
   password: Redacted.value(secrets.password),
-  challengeResponse:
-    secrets.challengeResponse === null ? null : Redacted.value(secrets.challengeResponse),
 });
 
 const reveal = (document: VpnStoredDocument): typeof PersistedDocument.Type => ({
@@ -110,10 +106,6 @@ const conceal = (document: typeof PersistedDocument.Type): VpnStoredDocument => 
     secrets: profile.secrets && {
       username: Redacted.make(profile.secrets.username),
       password: Redacted.make(profile.secrets.password),
-      challengeResponse:
-        profile.secrets.challengeResponse === null
-          ? null
-          : Redacted.make(profile.secrets.challengeResponse),
     },
   })),
 });

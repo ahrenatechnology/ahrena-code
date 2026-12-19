@@ -118,14 +118,15 @@ export function makeSession(input: VpnSessionInput) {
     const profile = yield* profiles.find(session.profileId);
     const secrets = profile?.credentials === "stored" ? profile.secrets : null;
     if (session.promptAnswered || secrets === null || prompt.kind !== "auth") return;
-    if (prompt.challenge !== null && secrets.challengeResponse === null) return;
+    // A challenge needs a fresh answer each time; the person is asked for it.
+    if (prompt.challenge !== null) return;
     session.promptAnswered = true;
     const outcome = yield* send({
       type: "answer",
       prompt: "auth",
       username: secrets.username,
       password: secrets.password,
-      challengeResponse: secrets.challengeResponse,
+      challengeResponse: null,
     });
     if (outcome._tag === "Failure") return yield* failWith(session.profileId, "helper_unreachable");
     if (outcome.success.type === "error")
@@ -231,9 +232,6 @@ export function makeSession(input: VpnSessionInput) {
     profiles.remember(action.profileId, {
       ...(action.username === undefined ? {} : { username: Redacted.make(action.username) }),
       ...(action.password === undefined ? {} : { password: Redacted.make(action.password) }),
-      ...(action.challengeResponse === undefined
-        ? {}
-        : { challengeResponse: Redacted.make(action.challengeResponse) }),
     });
 
   const answer = Effect.fn("VpnSession.answer")(function* (action: AnswerAction) {
@@ -262,7 +260,8 @@ export function makeSession(input: VpnSessionInput) {
     }
     session.promptAnswered = true;
     setConnection(session.profileId, { phase: "connecting" });
-    if (action.remember) yield* rememberAnswer(action);
+    // Only the account prompt is remembered: a key passphrase or a challenge answer is never stored.
+    if (action.remember && connection.prompt.kind === "auth") yield* rememberAnswer(action);
   });
 
   const refresh = mutex.withPermits(1)(tick);
