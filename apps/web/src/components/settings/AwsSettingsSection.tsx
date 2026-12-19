@@ -34,6 +34,7 @@ type BadgeVariant = "success" | "warning" | "outline" | "info" | "error";
 
 const STATE_BADGE: Record<AwsSessionState["kind"], BadgeVariant> = {
   valid: "outline",
+  "not-saved": "outline",
   expired: "error",
   "no-session": "outline",
   "signing-in": "info",
@@ -45,6 +46,7 @@ function SessionStateCell({ state }: { readonly state: AwsSessionState }): React
   const gt = useGT();
   const labels: Record<AwsSessionState["kind"], string> = {
     valid: gt`Valid`,
+    "not-saved": gt({ context: "AWS session state, feminine" })`Not saved`,
     expired: gt({ context: "AWS session state, feminine" })`Expired`,
     "no-session": gt`No session`,
     "signing-in": gt`Waiting for you`,
@@ -56,7 +58,7 @@ function SessionStateCell({ state }: { readonly state: AwsSessionState }): React
       <Badge variant={STATE_BADGE[state.kind]} size="sm">
         {labels[state.kind]}
       </Badge>
-      {state.kind === "valid" ? (
+      {state.kind === "valid" || state.kind === "not-saved" ? (
         <p className="text-xs text-muted-foreground">
           {gt`expires at ${{ time: state.expiresAtTime }} (in ${{ duration: state.expiresIn }})`}
         </p>
@@ -95,6 +97,11 @@ function errorCopy(
         title: gt`AWS did not recognize this start URL or region`,
         description: gt`Check both with whoever manages your AWS access.`,
       };
+    case "failed":
+      return {
+        title: gt`The sign-in did not finish`,
+        description: gt`AWS could not complete the request. Try signing in again.`,
+      };
   }
 }
 
@@ -118,6 +125,19 @@ function SessionAlert({
           <T>
             SSM tunnels that use this session drop with it. To bring them up again, sign in again.
           </T>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  if (state.kind === "not-saved") {
+    return (
+      <Alert variant="warning">
+        <TriangleAlertIcon />
+        <AlertTitle>
+          <T>Could not store the session securely on this Mac</T>
+        </AlertTitle>
+        <AlertDescription>
+          <T>The sign-in lasts until you quit the app and will not be kept afterwards.</T>
         </AlertDescription>
       </Alert>
     );
@@ -164,10 +184,11 @@ function SessionRow({
     state.kind === "expired" || state.kind === "no-session" || state.kind === "error";
   const hasAlertRow =
     state.kind === "expired" ||
+    state.kind === "not-saved" ||
     state.kind === "error" ||
     state.kind === "signing-in" ||
     state.kind === "choosing";
-  const signedIn = state.kind === "valid";
+  const signedIn = state.kind === "valid" || state.kind === "not-saved";
   return (
     <>
       <TableRow>
@@ -226,6 +247,36 @@ function SessionRow({
         </TableRow>
       ) : null}
     </>
+  );
+}
+
+function ImportableSessions({
+  importable,
+  onImport,
+}: {
+  readonly importable: AwsSectionView["importable"];
+  readonly onImport: () => void;
+}): ReactElement {
+  return (
+    <div className="space-y-2 border-b px-3 py-3 sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-medium">
+          <T>Sessions found in ~/.aws/config</T>
+        </p>
+        <Button size="sm" variant="outline" onClick={onImport}>
+          <T>Import from AWS config</T>
+        </Button>
+      </div>
+      <ul className="space-y-0.5 text-xs text-muted-foreground">
+        {importable.map((session) => (
+          <li key={session.name} className="flex items-center gap-1.5">
+            <span className="font-mono">{session.name}</span>
+            <span aria-hidden>·</span>
+            <span>{session.region}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -348,6 +399,12 @@ export function AwsSettingsSection({
         </Button>
       }
     >
+      {view.importable.length > 0 ? (
+        <ImportableSessions
+          importable={view.importable}
+          onImport={() => actions.onImportFromConfig()}
+        />
+      ) : null}
       {empty ? (
         <p className="px-3 py-3 text-sm text-muted-foreground sm:px-4">
           <T>No AWS session. Use Add session to enter the start URL and region.</T>
