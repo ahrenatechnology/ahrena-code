@@ -40,6 +40,13 @@ export const proxySocketPath = (environment: Environment): Option.Option<string>
       );
 };
 
+/** A launcher is installed only for a packaged, non-AppImage build on a system with sockets and uids. */
+export const proxyLauncherSupported = (environment: Environment): boolean =>
+  environment.isPackaged &&
+  environment.platform !== "win32" &&
+  Option.isNone(environment.appImagePath) &&
+  Option.isSome(proxySocketPath(environment));
+
 export interface ProxyLauncherInput {
   readonly executable: string;
   readonly entry: string;
@@ -72,12 +79,9 @@ export const renderProxyLauncher = (input: ProxyLauncherInput): string =>
 export const installProxyLauncher = Effect.fn("installProxyLauncher")(
   function* (environment: Environment) {
     const socketPath = proxySocketPath(environment);
-    const supported =
-      environment.isPackaged &&
-      environment.platform !== "win32" &&
-      Option.isNone(environment.appImagePath) &&
-      Option.isSome(socketPath);
-    if (!supported) return Option.none<string>();
+    if (!proxyLauncherSupported(environment) || Option.isNone(socketPath)) {
+      return Option.none<string>();
+    }
     const fs = yield* FileSystem.FileSystem;
     const target = proxyLauncherPath(environment);
     const content = renderProxyLauncher({

@@ -212,6 +212,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   getSsmState: () => ipcRenderer.invoke(IpcChannels.GET_SSM_STATE_CHANNEL),
   refreshSsmState: () => ipcRenderer.invoke(IpcChannels.REFRESH_SSM_STATE_CHANNEL),
   controlSsm: (action) => ipcRenderer.invoke(IpcChannels.CONTROL_SSM_CHANNEL, action),
+  importSsmSshConfig: (request) =>
+    ipcRenderer.invoke(IpcChannels.IMPORT_SSM_SSH_CONFIG_CHANNEL, request),
   onSsmState: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, state: unknown) => {
       if (typeof state === "object" && state !== null)

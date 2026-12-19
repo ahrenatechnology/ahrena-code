@@ -1,5 +1,10 @@
 import type { DesktopAwsState, DesktopAwsAction } from "./desktopCloud.ts";
-import type { DesktopSsmState, DesktopSsmAction } from "./desktopSsm.ts";
+import type {
+  DesktopSsmState,
+  DesktopSsmAction,
+  DesktopSsmSshConfigImport,
+  DesktopSsmSshConfigRequest,
+} from "./desktopSsm.ts";
 import type { DesktopVpnState, DesktopVpnAction } from "./desktopVpn.ts";
 import * as Schema from "effect/Schema";
 import type { DatabaseMigrationProgress } from "./server.ts";
@@ -1134,6 +1139,7 @@ export interface DesktopBridge {
   getSsmState?: () => Promise<DesktopSsmState>;
   refreshSsmState?: () => Promise<DesktopSsmState>;
   controlSsm?: (action: DesktopSsmAction) => Promise<DesktopSsmState>;
+  importSsmSshConfig?: (request: DesktopSsmSshConfigRequest) => Promise<DesktopSsmSshConfigImport>;
   onSsmState?: (listener: (state: DesktopSsmState) => void) => () => void;
   controlVpn?: (action: DesktopVpnAction) => Promise<DesktopVpnState>;
   onVpnState?: (listener: (state: DesktopVpnState) => void) => () => void;
