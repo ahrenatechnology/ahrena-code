@@ -27,6 +27,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -873,5 +874,50 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       assert.equal(reply?.createdBy, "agent");
       assert.equal(reply?.creationSource, "mcp");
     }),
+  );
+
+  it.effect(
+    "#469/AC-4 swaps an agent's tags in one call and answers a retry with the current tags",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const threadId = yield* launch(claudeCode, "Tagged chat");
+        const setTag = (tag: string) =>
+          orchestrator.dispatch({
+            type: "thread.tag.set",
+            commandId: CommandId.make(`tag:ac-4:${tag}`),
+            threadId,
+            tag,
+            tagged: true,
+          });
+        yield* setTag("backend");
+
+        const update = (tags: Record<string, unknown>) =>
+          call(claudeCode, "ahrena_thread_update", {
+            threadId,
+            action: "update_tags",
+            tags,
+            clientRequestId: "swap",
+          });
+        const swapped = yield* update({ add: ["urgent"], remove: ["backend"] });
+        assert.equal(swapped.isError, false, JSON.stringify(swapped.content));
+        assert.deepEqual((swapped.structuredContent as { tags: string[] }).tags, ["urgent"]);
+        assert.deepEqual((yield* projections.getThreadShell(threadId))?.tags, ["urgent"]);
+
+        // Contradicting tags are refused before anything changes.
+        const refused = yield* Effect.exit(update({ add: ["later"], remove: ["later", "urgent"] }));
+        assert.isTrue(Exit.isFailure(refused));
+        assert.deepEqual((yield* projections.getThreadShell(threadId))?.tags, ["urgent"]);
+
+        // A retry answers with what the thread has now, not what the first call saw.
+        yield* setTag("later");
+        const retried = yield* update({ add: ["urgent"], remove: ["backend"] });
+        assert.equal(retried.isError, false, JSON.stringify(retried.content));
+        assert.deepEqual((retried.structuredContent as { tags: string[] }).tags, [
+          "urgent",
+          "later",
+        ]);
+      }),
   );
 });
