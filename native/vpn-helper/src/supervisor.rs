@@ -21,7 +21,7 @@ use crate::management::PendingChallenge;
 use crate::management::{
     AnswerError, EngineState, Event, STARTUP_COMMANDS, answer_commands, parse_line,
 };
-use crate::protocol::{Prompt, PromptKind, State, StatusReport};
+use crate::protocol::{FailureCode, Prompt, PromptKind, State, StatusReport};
 use crate::sanitizer::{SanitizeError, sanitize};
 use crate::workdir::{SessionDir, WorkDirError, clear_stale};
 
@@ -72,11 +72,29 @@ pub enum SupervisorError {
     Management(io::ErrorKind),
 }
 
+/// Why a session failed: a code for the app and an English line for the log.
+#[derive(Debug, Clone, Copy)]
+struct Failure {
+    code: FailureCode,
+    detail: &'static str,
+}
+
+impl Failure {
+    const MANAGEMENT_UNUSABLE: Self = Self::new(
+        FailureCode::ManagementUnavailable,
+        "could not use the management connection",
+    );
+
+    const fn new(code: FailureCode, detail: &'static str) -> Self {
+        Self { code, detail }
+    }
+}
+
 #[derive(Debug)]
 struct Session {
     phase: State,
     prompt: Option<Prompt>,
-    failure: Option<String>,
+    failure: Option<Failure>,
     writer: Option<UnixStream>,
     stop_requested: bool,
     federated: bool,
@@ -102,7 +120,8 @@ impl Session {
         StatusReport {
             state: self.phase,
             prompt: self.prompt.clone(),
-            failure: self.failure.clone(),
+            failure: self.failure.map(|f| f.code),
+            failure_detail: self.failure.map(|f| f.detail.to_owned()),
             federated: self.federated,
         }
     }
@@ -382,26 +401,39 @@ fn run_session(shared: &Shared, mut launched: Launched) {
     shared.logger.secrets().clear();
     let mut session = shared.lock();
     let stopped = session.stop_requested;
+    // What the engine said while it ran (a rejected login) is more precise
+    // than the exit status that follows it, so it is kept.
+    let reported = session.failure;
     *session = Session::idle();
-    if !stopped && let Err(reason) = outcome {
+    if stopped {
+        return;
+    }
+    let exited_badly = matches!(status, Ok(s) if !s.success());
+    let failure = match outcome {
+        Err(failure) => Some(failure),
+        Ok(()) if reported.is_some() => reported,
+        Ok(()) if exited_badly => Some(Failure::new(
+            FailureCode::EngineExited,
+            "the engine exited with an error",
+        )),
+        Ok(()) => None,
+    };
+    if let Some(failure) = failure {
         session.phase = State::Failed;
-        session.failure = Some(reason);
-    } else if !stopped && matches!(status, Ok(s) if !s.success()) {
-        session.phase = State::Failed;
-        session.failure = Some("the engine exited with an error".to_owned());
+        session.failure = Some(failure);
     }
 }
 
 /// Wait for the engine's management connection, then follow it until the
-/// engine goes away. `Err` carries the user-facing reason for a failure.
-fn drive(shared: &Shared, launched: &mut Launched) -> Result<(), String> {
+/// engine goes away. `Err` carries the failure to report.
+fn drive(shared: &Shared, launched: &mut Launched) -> Result<(), Failure> {
     let stream = accept_management(shared, launched)?;
     let mut writer = stream
         .try_clone()
-        .map_err(|_unusable| "could not use the management connection".to_owned())?;
+        .map_err(|_unusable| Failure::MANAGEMENT_UNUSABLE)?;
     writer
         .set_write_timeout(Some(Duration::from_secs(5)))
-        .map_err(|_unusable| "could not use the management connection".to_owned())?;
+        .map_err(|_unusable| Failure::MANAGEMENT_UNUSABLE)?;
     let _ = send_commands(&mut writer, &STARTUP_COMMANDS.map(str::to_owned));
     {
         let mut session = shared.lock();
@@ -413,27 +445,36 @@ fn drive(shared: &Shared, launched: &mut Launched) -> Result<(), String> {
     follow_management(shared, launched, stream)
 }
 
-fn accept_management(shared: &Shared, launched: &mut Launched) -> Result<UnixStream, String> {
+fn accept_management(shared: &Shared, launched: &mut Launched) -> Result<UnixStream, Failure> {
     let deadline = Instant::now() + shared.config.connect_timeout;
     loop {
         match launched.listener.accept() {
             Ok((stream, _)) => {
                 stream
                     .set_nonblocking(false)
-                    .map_err(|_unusable| "could not use the management connection".to_owned())?;
+                    .map_err(|_unusable| Failure::MANAGEMENT_UNUSABLE)?;
                 return Ok(stream);
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
-            Err(_) => return Err("could not accept the engine".to_owned()),
+            Err(_) => return Err(Failure::MANAGEMENT_UNUSABLE),
         }
         if shared.lock().stop_requested {
-            return Err("stopped".to_owned());
+            return Err(Failure::new(
+                FailureCode::EngineExited,
+                "stopped before the engine was ready",
+            ));
         }
         if matches!(launched.child.try_wait(), Ok(Some(_))) {
-            return Err("the engine exited before it was ready".to_owned());
+            return Err(Failure::new(
+                FailureCode::EngineExited,
+                "the engine exited before it was ready",
+            ));
         }
         if Instant::now() >= deadline {
-            return Err("the engine did not become ready in time".to_owned());
+            return Err(Failure::new(
+                FailureCode::ManagementTimeout,
+                "the engine did not become ready in time",
+            ));
         }
         thread::sleep(POLL_INTERVAL);
     }
@@ -443,10 +484,10 @@ fn follow_management(
     shared: &Shared,
     launched: &mut Launched,
     stream: UnixStream,
-) -> Result<(), String> {
+) -> Result<(), Failure> {
     stream
         .set_read_timeout(Some(READ_TIMEOUT))
-        .map_err(|_unusable| "could not use the management connection".to_owned())?;
+        .map_err(|_unusable| Failure::MANAGEMENT_UNUSABLE)?;
     let mut reader = BufReader::new(stream);
     let mut line = Vec::new();
     let mut stop_sent: Option<Instant> = None;
@@ -529,8 +570,17 @@ fn handle_line(shared: &Shared, launched: &Launched, line: &str) {
                 session.phase = State::Connecting;
             }
         }
-        Event::AuthFailed => set_failure(shared, "authentication failed"),
-        Event::Fatal => set_failure(shared, "the engine reported a fatal error"),
+        Event::AuthFailed => set_failure(
+            shared,
+            Failure::new(FailureCode::AuthFailed, "authentication failed"),
+        ),
+        Event::Fatal => set_failure(
+            shared,
+            Failure::new(
+                FailureCode::EngineFatal,
+                "the engine reported a fatal error",
+            ),
+        ),
         Event::State(EngineState::Exiting) | Event::HoldWaiting | Event::Other => {}
     }
 }
@@ -542,9 +592,9 @@ fn federated_placeholder_commands() -> Vec<String> {
     ]
 }
 
-fn set_failure(shared: &Shared, reason: &str) {
-    shared.logger.info(reason);
-    shared.lock().failure = Some(reason.to_owned());
+fn set_failure(shared: &Shared, failure: Failure) {
+    shared.logger.info(failure.detail);
+    shared.lock().failure = Some(failure);
 }
 
 /// The engine is up: the profile has done its job, so delete it.

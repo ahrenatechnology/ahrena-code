@@ -84,12 +84,33 @@ pub enum State {
     Stopping,
 }
 
+/// Why a session failed, as a stable code. The app maps each code to the text
+/// the user reads; the helper never sends prose meant for the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum FailureCode {
+    /// The engine rejected the credentials.
+    AuthFailed,
+    /// The engine reported a fatal error.
+    EngineFatal,
+    /// The engine exited with an error, or before it was ready.
+    EngineExited,
+    /// The engine did not open its management connection in time.
+    ManagementTimeout,
+    /// The helper could not accept or use the engine's management connection.
+    ManagementUnavailable,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
 pub struct StatusReport {
     pub state: State,
     pub prompt: Option<Prompt>,
-    pub failure: Option<String>,
+    /// Set when `state` is `failed`. Branch on this, never on `failure_detail`.
+    pub failure: Option<FailureCode>,
+    /// English diagnostic for logs. Not for the user, and not stable.
+    pub failure_detail: Option<String>,
     /// The profile uses federated (SAML) sign-in, so the app runs the browser
     /// flow when a `dynamic_challenge` prompt arrives.
     pub federated: bool,
@@ -116,7 +137,12 @@ pub enum ErrorCode {
 pub enum Response {
     Ok,
     Status(StatusReport),
-    Error { code: ErrorCode, message: String },
+    /// `code` is the stable part the app branches on. `message` is an English
+    /// diagnostic for logs: it is not stable and is never shown to the user.
+    Error {
+        code: ErrorCode,
+        message: String,
+    },
 }
 
 impl Response {
@@ -308,6 +334,7 @@ mod tests {
                     dynamic: None,
                 }),
                 failure: None,
+                failure_detail: None,
                 federated: false,
             }),
         )
@@ -316,7 +343,7 @@ mod tests {
         assert!(text.ends_with('\n') && text.matches('\n').count() == 1);
         assert_eq!(
             text.trim_end(),
-            r#"{"type":"status","state":"awaiting_input","prompt":{"kind":"auth","challenge":"Code?","echo":false},"failure":null,"federated":false}"#
+            r#"{"type":"status","state":"awaiting_input","prompt":{"kind":"auth","challenge":"Code?","echo":false},"failure":null,"failure_detail":null,"federated":false}"#
         );
         let mut err = Vec::new();
         write_response(
@@ -328,5 +355,63 @@ mod tests {
             String::from_utf8(err).expect("utf8").trim_end(),
             r#"{"type":"error","code":"unauthorized","message":"refused"}"#
         );
+    }
+
+    #[test]
+    fn a_failure_is_a_stable_code_with_a_separate_english_detail() {
+        let mut out = Vec::new();
+        write_response(
+            &mut out,
+            &Response::Status(StatusReport {
+                state: State::Failed,
+                prompt: None,
+                failure: Some(FailureCode::AuthFailed),
+                failure_detail: Some("authentication failed".into()),
+                federated: false,
+            }),
+        )
+        .expect("write");
+        assert_eq!(
+            String::from_utf8(out).expect("utf8").trim_end(),
+            r#"{"type":"status","state":"failed","prompt":null,"failure":"auth_failed","failure_detail":"authentication failed","federated":false}"#
+        );
+    }
+
+    #[test]
+    fn every_failure_code_has_its_documented_wire_name() {
+        let cases = [
+            (FailureCode::AuthFailed, "auth_failed"),
+            (FailureCode::EngineFatal, "engine_fatal"),
+            (FailureCode::EngineExited, "engine_exited"),
+            (FailureCode::ManagementTimeout, "management_timeout"),
+            (FailureCode::ManagementUnavailable, "management_unavailable"),
+        ];
+        for (code, name) in cases {
+            assert_eq!(
+                serde_json::to_string(&code).expect("serialise"),
+                format!("\"{name}\"")
+            );
+        }
+    }
+
+    #[test]
+    fn every_error_code_has_its_documented_wire_name() {
+        let cases = [
+            (ErrorCode::Unauthorized, "unauthorized"),
+            (ErrorCode::BadRequest, "bad_request"),
+            (ErrorCode::InvalidProfile, "invalid_profile"),
+            (ErrorCode::Busy, "busy"),
+            (ErrorCode::NotRunning, "not_running"),
+            (ErrorCode::NoPrompt, "no_prompt"),
+            (ErrorCode::InvalidAnswer, "invalid_answer"),
+            (ErrorCode::EngineUnavailable, "engine_unavailable"),
+            (ErrorCode::Internal, "internal"),
+        ];
+        for (code, name) in cases {
+            assert_eq!(
+                serde_json::to_string(&code).expect("serialise"),
+                format!("\"{name}\"")
+            );
+        }
     }
 }

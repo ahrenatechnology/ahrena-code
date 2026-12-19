@@ -210,11 +210,11 @@ request line is at most 1 MiB + 4 KiB. Unknown fields are refused.
 | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | `{"type":"start","profile":"<ovpn text>"}`                                                                                  | `{"type":"ok"}` or an error                                            |
 | `{"type":"stop"}`                                                                                                           | `{"type":"ok"}`; poll `status` until `idle`                            |
-| `{"type":"status"}`                                                                                                         | `{"type":"status","state":..,"prompt":..,"failure":..,"federated":..}` |
+| `{"type":"status"}`                                                                                                         | `{"type":"status","state":..,"prompt":..,"failure":..,"failure_detail":..,"federated":..}` |
 | `{"type":"answer","prompt":"auth"\|"private_key"\|"dynamic_challenge","username":..,"password":..,"challenge_response":..}` | `{"type":"ok"}` or an error                                            |
 
 `state` is `idle`, `starting`, `connecting`, `awaiting_input`, `connected`,
-`stopping` or `failed` (`failure` then holds a reason). When the engine asks
+`stopping` or `failed` (`failure` then holds a failure code, see below). When the engine asks
 for something, `state` is `awaiting_input` and `prompt` is
 `{"kind":"auth"|"private_key"|"dynamic_challenge","challenge":<text or null>,"echo":<bool>}`.
 Answer it with a matching `answer`:
@@ -234,6 +234,22 @@ Errors are `{"type":"error","code":..,"message":..}` with `code` one of
 gets one `unauthorized` and is disconnected. A line that is too long or not
 UTF-8 gets `bad_request` and is disconnected. Messages never repeat request
 content.
+
+A failed session reports `failure` as one of `auth_failed` (the engine
+rejected the credentials), `engine_fatal` (the engine reported a fatal error),
+`engine_exited` (the engine exited with an error, or before it was ready),
+`management_timeout` (the engine did not open its management connection in
+time) or `management_unavailable` (the helper could not use that connection).
+`failure_detail` is `null` unless `failure` is set.
+
+### Text for the user
+
+The helper never ships prose meant for the user. `code` and `failure` are the
+stable contract, and they are the only fields a client may branch on. `message`
+and `failure_detail` are English diagnostics for logs: they can change between
+versions, and no screen shows them. The app (#443) maps every `code` and every
+`failure` to its own pt-BR screen text, and falls back to a generic message for
+a value it does not know, since both enums can grow.
 
 The helper starts the engine with `--management <socket in the session dir>
 unix --management-client --management-hold --management-query-passwords

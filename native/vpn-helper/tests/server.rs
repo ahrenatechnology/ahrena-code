@@ -2,8 +2,8 @@ mod common;
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use ahrena_vpn_helper::client::{Backoff, forward_with};
@@ -42,23 +42,55 @@ struct Harness {
     supervisor: Arc<Supervisor>,
 }
 
-/// Takes `slow_calls` authorizations, each of which waits `delay` and fails,
-/// then authorizes every later caller at once. The first callers are the
-/// flood; the one that comes after is the real client.
+/// The first `FLOOD` callers are the flood: each announces that it is being
+/// authorized, waits for the gate, and is then refused. Every later caller is
+/// authorized at once. A test thus knows when every pending slot is held and
+/// decides when they are given back: no sleeps.
+/// As many connections as there are pending slots.
+const FLOOD: usize = 4;
+
 struct Flood {
     calls: AtomicUsize,
-    slow_calls: usize,
-    delay: Duration,
+    entered: Mutex<mpsc::Sender<()>>,
+    gate: Mutex<mpsc::Receiver<()>>,
 }
 
-impl Flood {
-    fn new(slow_calls: usize, delay: Duration) -> Self {
-        Self {
-            calls: AtomicUsize::new(0),
-            slow_calls,
-            delay,
+/// The test's end of a `Flood`.
+struct FloodControl {
+    entered: mpsc::Receiver<()>,
+    /// Dropping it opens the gate: every waiting caller is refused.
+    gate: Option<mpsc::Sender<()>>,
+}
+
+impl FloodControl {
+    /// Block until `callers` authorizations are under way.
+    fn wait_until_held(&self, callers: usize) {
+        for _ in 0..callers {
+            self.entered
+                .recv_timeout(Duration::from_secs(10))
+                .expect("a caller reached authorization");
         }
     }
+
+    fn open_gate(&mut self) {
+        self.gate = None;
+    }
+}
+
+fn flood() -> (Flood, FloodControl) {
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (gate_tx, gate_rx) = mpsc::channel();
+    (
+        Flood {
+            calls: AtomicUsize::new(0),
+            entered: Mutex::new(entered_tx),
+            gate: Mutex::new(gate_rx),
+        },
+        FloodControl {
+            entered: entered_rx,
+            gate: Some(gate_tx),
+        },
+    )
 }
 
 impl CodeSignature for Flood {
@@ -72,11 +104,13 @@ impl CodeSignature for Flood {
         Ok(501)
     }
     fn satisfies(&self, _: &PeerToken, _: &str) -> Result<bool, PeerError> {
-        if self.calls.fetch_add(1, Ordering::SeqCst) < self.slow_calls {
-            std::thread::sleep(self.delay);
-            return Ok(false);
+        if self.calls.fetch_add(1, Ordering::SeqCst) >= FLOOD {
+            return Ok(true);
         }
-        Ok(true)
+        let _ = self.entered.lock().map(|tx| tx.send(()));
+        // `recv` fails once the test drops the gate, which is the signal.
+        let _ = self.gate.lock().map(|rx| rx.recv());
+        Ok(false)
     }
 }
 
@@ -124,9 +158,13 @@ struct Client {
 
 fn connect(h: &Harness) -> Client {
     let writer = UnixStream::connect(&h.socket).expect("connect");
-    writer
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .expect("timeout");
+    // macOS refuses to set an option on a socket whose peer has already
+    // answered and closed (`EINVAL`), as the busy and unauthorized refusals
+    // do. Such a socket cannot block a read: the answer is buffered and then
+    // comes the end of the stream. Anything else is a real failure.
+    if let Err(error) = writer.set_read_timeout(Some(Duration::from_secs(10))) {
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{error}");
+    }
     Client {
         reader: BufReader::new(writer.try_clone().expect("clone")),
         writer,
@@ -271,11 +309,12 @@ fn an_oversized_request_closes_the_connection() {
 
 #[test]
 fn connections_still_being_authorized_are_capped_and_the_rest_are_told_busy() {
-    let h = harness_with(Box::new(Flood::new(100, Duration::from_millis(500))));
+    let (signature, control) = flood();
+    let h = harness_with(Box::new(signature));
     spawn_run(&h);
     // Four connections that are still being authorized take every slot.
-    let _flood: Vec<Client> = (0..4).map(|_| connect(&h)).collect();
-    std::thread::sleep(Duration::from_millis(100));
+    let _flood: Vec<Client> = (0..FLOOD).map(|_| connect(&h)).collect();
+    control.wait_until_held(FLOOD);
     let mut fifth = connect(&h);
     let response = fifth.read_response();
     assert_eq!(response["code"], "busy");
@@ -297,11 +336,12 @@ fn authorized_connections_are_capped_at_sixteen() {
     let response = extra.read_response();
     assert_eq!(response["code"], "busy");
     assert_eq!(response["message"], "too many connections");
-    // Once one leaves, its slot is free again.
+    // Once one leaves, its slot is free again. The server frees it when it
+    // sees the client's end close, so the client retries as it does in
+    // production instead of guessing how long that takes.
     drop(held.pop());
-    std::thread::sleep(Duration::from_millis(200));
-    let mut next = connect(&h);
-    assert_eq!(next.send(&json!({"type": "status"}))["state"], "idle");
+    let next = forward_status(&h, &Backoff::new(10, Duration::from_millis(10)));
+    assert_eq!(next["state"], "idle", "{next}");
 }
 
 fn forward_status(h: &Harness, backoff: &Backoff) -> Value {
@@ -318,15 +358,21 @@ fn forward_status(h: &Harness, backoff: &Backoff) -> Value {
 
 #[test]
 fn a_flood_of_unauthorized_connections_does_not_leave_an_authorized_client_busy() {
-    let h = harness_with(Box::new(Flood::new(4, Duration::from_millis(150))));
+    let (signature, mut control) = flood();
+    let h = harness_with(Box::new(signature));
     spawn_run(&h);
-    let _flood: Vec<Client> = (0..4).map(|_| connect(&h)).collect();
-    std::thread::sleep(Duration::from_millis(30));
-    // Without retries the client meets the flood and is told busy.
+    let mut flood: Vec<Client> = (0..FLOOD).map(|_| connect(&h)).collect();
+    control.wait_until_held(FLOOD);
+    // While the flood is still being authorized the client is told busy.
     let once = forward_status(&h, &Backoff::new(1, Duration::from_millis(20)));
     assert_eq!(once["code"], "busy");
-    // With the bounded backoff it outlasts the flood: the unauthorized
-    // connections give their slots back as soon as they are refused.
-    let retried = forward_status(&h, &Backoff::new(5, Duration::from_millis(40)));
-    assert_eq!(retried["state"], "idle", "{retried}");
+    // Each refused connection gives its slot back before it is answered, so
+    // once every one has read its refusal no slot is held.
+    control.open_gate();
+    for client in &mut flood {
+        assert_eq!(client.read_response()["code"], "unauthorized");
+    }
+    // The flood is gone, so even a single attempt is served.
+    let served = forward_status(&h, &Backoff::new(1, Duration::from_millis(20)));
+    assert_eq!(served["state"], "idle", "{served}");
 }

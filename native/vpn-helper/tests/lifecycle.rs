@@ -3,7 +3,7 @@ mod common;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
-use ahrena_vpn_helper::protocol::{PromptKind, State};
+use ahrena_vpn_helper::protocol::{FailureCode, PromptKind, State};
 use ahrena_vpn_helper::supervisor::SupervisorError;
 use common::{env, env_with, federated_profile, profile, session_dirs, wait_for, wait_for_log};
 
@@ -52,7 +52,19 @@ fn a_failed_start_leaves_no_profile_behind() {
     let env = env();
     env.supervisor.start(&profile("fail.test")).expect("start");
     let status = wait_for(&env.supervisor, State::Failed);
-    assert!(status.failure.is_some());
+    assert_eq!(status.failure, Some(FailureCode::EngineExited));
+    assert!(status.failure_detail.is_some());
+    assert!(session_dirs(&env.work_root).is_empty());
+}
+
+#[test]
+fn a_rejected_login_is_reported_as_auth_failed_even_though_the_engine_exits_with_an_error() {
+    let env = env();
+    env.supervisor
+        .start(&profile("authfail.test"))
+        .expect("start");
+    let status = wait_for(&env.supervisor, State::Failed);
+    assert_eq!(status.failure, Some(FailureCode::AuthFailed));
     assert!(session_dirs(&env.work_root).is_empty());
 }
 
@@ -62,7 +74,8 @@ fn an_engine_that_never_connects_is_stopped_and_cleaned_up() {
     env.supervisor
         .start(&profile("silent.test"))
         .expect("start");
-    wait_for(&env.supervisor, State::Failed);
+    let status = wait_for(&env.supervisor, State::Failed);
+    assert_eq!(status.failure, Some(FailureCode::ManagementTimeout));
     assert!(session_dirs(&env.work_root).is_empty());
 }
 

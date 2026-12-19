@@ -7,6 +7,7 @@
 //! - `silent.test`: never connects to the management socket
 //! - `fail.test`: exits with status 1 before connecting
 //! - `auth.test`: asks for credentials, then reports CONNECTED
+//! - `authfail.test`: rejects the login, then exits with status 1
 //! - `challenge.test`: asks for credentials with a static challenge, then CONNECTED
 //!
 //! It echoes what it sees to stderr, secrets included, so tests can prove
@@ -159,6 +160,10 @@ fn main() {
         "auth.test" => ask_for_credentials(&mut stream, &mut reader, false),
         "federated.test" => federated_sign_in(&mut stream, &mut reader),
         "challenge.test" => ask_for_credentials(&mut stream, &mut reader, true),
+        "authfail.test" => {
+            send(&mut stream, ">PASSWORD:Verification Failed: 'Auth'");
+            std::process::exit(1);
+        }
         _ => {}
     }
     if host != "hold.test" {
