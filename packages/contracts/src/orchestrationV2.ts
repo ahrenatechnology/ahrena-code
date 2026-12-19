@@ -1500,6 +1500,10 @@ export const OrchestrationV2ProviderThreadNativeMetadata = Schema.Struct({
   ),
   /** MCP app notes already in the Claude session's history: note key to a digest of its text. */
   claudeDeliveredAppContext: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  /** SHA-256 of each whole text content item Ahrena sent on an ACP thread: the envelope with its `<user_request>`, and the runtime block as its own item. Never the text. */
+  sentPromptBlockHashes: Schema.optional(
+    Schema.Array(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))),
+  ),
 });
 export type OrchestrationV2ProviderThreadNativeMetadata =
   typeof OrchestrationV2ProviderThreadNativeMetadata.Type;

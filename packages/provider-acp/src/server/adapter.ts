@@ -149,8 +149,9 @@ import {
 import * as AcpSessionRuntime from "./AcpSessionRuntime.ts";
 import {
   startsWithT3PromptInstructions,
-  stripT3PromptInstructions,
+  stripSentT3PromptInstructions,
   t3AcpPromptWithInstructions,
+  withSentPromptBlocks,
   type T3AcpInstructionState,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
@@ -1414,6 +1415,8 @@ function makeProviderThread(input: {
   readonly ownerNodeId?: OrchestrationV2ProviderThread["ownerNodeId"];
   readonly forkedFrom?: OrchestrationV2ProviderThread["forkedFrom"];
   readonly itemIdentityVersion?: 2;
+  /** A fork replays its source's prompts, so it keeps the hashes of the content items they carry. */
+  readonly sentPromptBlockHashes?: ReadonlyArray<string> | undefined;
   readonly now: DateTime.Utc;
 }): OrchestrationV2ProviderThread {
   return {
@@ -1440,9 +1443,16 @@ function makeProviderThread(input: {
     forkedFrom: input.forkedFrom ?? null,
     contextUsage: null,
     nativeMetadata:
-      input.itemIdentityVersion === undefined
+      input.itemIdentityVersion === undefined && input.sentPromptBlockHashes === undefined
         ? null
-        : { itemIdentityVersion: input.itemIdentityVersion },
+        : {
+            ...(input.itemIdentityVersion === undefined
+              ? {}
+              : { itemIdentityVersion: input.itemIdentityVersion }),
+            ...(input.sentPromptBlockHashes === undefined
+              ? {}
+              : { sentPromptBlockHashes: input.sentPromptBlockHashes }),
+          },
     createdAt: input.now,
     updatedAt: input.now,
   };
@@ -2716,10 +2726,14 @@ interface SnapshotMessageState {
 }
 
 /** Keeps the display text's own unwrap; the uncut text only recovers an envelope the cut broke. */
-const unwrapLoadedUserText = (text: string, uncut: string | undefined): string => {
-  const shown = stripT3PromptInstructions(text);
+const unwrapLoadedUserText = (
+  text: string,
+  uncut: string | undefined,
+  sent: ReadonlyArray<string> | undefined,
+): string => {
+  const shown = stripSentT3PromptInstructions(text, sent);
   if (shown !== text || uncut === undefined) return shown;
-  const recovered = stripT3PromptInstructions(uncut);
+  const recovered = stripSentT3PromptInstructions(uncut, sent);
   return recovered === uncut ? shown : boundedContentText(recovered);
 };
 
@@ -8728,10 +8742,11 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   if (display === undefined) return [];
                   if (update.sessionUpdate !== "user_message") return [display];
                   // Unwrap before the display cut: the cut can drop the envelope's closing tag.
+                  const sent = context.nativeMetadata?.sentPromptBlockHashes;
                   const shown =
                     content.type === "text"
-                      ? boundedContentText(stripT3PromptInstructions(content.text))
-                      : stripT3PromptInstructions(display);
+                      ? boundedContentText(stripSentT3PromptInstructions(content.text, sent))
+                      : stripSentT3PromptInstructions(display, sent);
                   return shown.length === 0 ? [] : [shown];
                 })
                 .join("\n");
@@ -12352,8 +12367,15 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           if (sendRuntimeInstructions) {
             prompt.push({ type: "text", text: runtimeInstructions });
           }
+          // Each content item exactly as sent: the whole envelope with its request, and the
+          // runtime block, so only those two are ever recognised again.
+          const sentBlocks = [
+            ...(text === messageText ? [] : [promptText]),
+            ...(sendRuntimeInstructions ? [runtimeInstructions] : []),
+          ];
           return {
             prompt,
+            sentBlocks,
             instructionState: text === messageText ? undefined : instructionState,
             runtimeInstructions: sendRuntimeInstructions ? runtimeInstructions : undefined,
             appContextEntries,
@@ -12908,13 +12930,24 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             const rememberedNativeMetadata = (yield* Ref.get(nativeMetadataBySessionId)).get(
               requestedSessionId,
             );
-            const initialNativeMetadata =
+            const rememberedMetadata =
               rememberedNativeMetadata === undefined
                 ? (turnInput.providerThread.nativeMetadata ?? null)
                 : {
                     ...turnInput.providerThread.nativeMetadata,
                     ...rememberedNativeMetadata,
                   };
+            // Recorded before the prompt goes out, so the echo of it is recognised.
+            const sentBlocks = promptParts?.sentBlocks ?? [];
+            const sentPromptBlockHashes = withSentPromptBlocks(
+              rememberedMetadata?.sentPromptBlockHashes,
+              sentBlocks,
+            );
+            const initialNativeMetadata =
+              sentBlocks.length === 0 ||
+              sentPromptBlockHashes === rememberedMetadata?.sentPromptBlockHashes
+                ? rememberedMetadata
+                : { ...rememberedMetadata, sentPromptBlockHashes };
             if (initialNativeMetadata !== null) {
               yield* Ref.update(nativeMetadataBySessionId, (current) =>
                 new Map(current).set(requestedSessionId, initialNativeMetadata),
@@ -14486,6 +14519,13 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                     yield* Ref.set(activeInteractionMode, null);
                   }
                   const state = yield* Ref.get(snapshot);
+                  const sentPromptBlockHashes = [
+                    ...new Set([
+                      ...(snapshotInput.providerThread.nativeMetadata?.sentPromptBlockHashes ?? []),
+                      ...((yield* Ref.get(nativeMetadataBySessionId)).get(sessionId)
+                        ?.sentPromptBlockHashes ?? []),
+                    ]),
+                  ];
                   const messages = state.order.flatMap((key) => {
                     const message = state.messages.get(key);
                     if (message === undefined) return [];
@@ -14493,7 +14533,11 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                       message.role === "user"
                         ? {
                             ...message,
-                            text: unwrapLoadedUserText(message.text, state.uncutUserText.get(key)),
+                            text: unwrapLoadedUserText(
+                              message.text,
+                              state.uncutUserText.get(key),
+                              sentPromptBlockHashes,
+                            ),
                           }
                         : message;
                     return normalized.text.trim().length === 0 &&
@@ -14638,6 +14682,8 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                     providerSessionId: input.providerSessionId,
                     nativeThreadId: forked.sessionId,
                     itemIdentityVersion: 2,
+                    sentPromptBlockHashes:
+                      forkInput.sourceProviderThread.nativeMetadata?.sentPromptBlockHashes,
                     ...(forkInput.ownerNodeId === undefined
                       ? {}
                       : { ownerNodeId: forkInput.ownerNodeId }),
