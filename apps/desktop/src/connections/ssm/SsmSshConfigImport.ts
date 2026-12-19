@@ -1,14 +1,11 @@
 import type { DesktopSsmSshConfigImport, DesktopSsmSshConfigRequest } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 
 import type * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
-import {
-  proxyCommandOf,
-  proxyLauncherPath,
-  proxyLauncherSupported,
-} from "./proxy/SsmProxyLauncher.ts";
+import { installProxyLauncher, proxyCommandOf } from "./proxy/SsmProxyLauncher.ts";
 import { parseSshConfig } from "./SsmSshConfig.ts";
 
 /** An ssh config is a few kilobytes; a file past this is not one. */
@@ -45,13 +42,14 @@ export const importSshConfig = Effect.fn("importSshConfig")(function* (
   const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => null));
   if (text === null) return none("unreadable");
   const parsed = parseSshConfig(text, { ...request, home: environment.homeDirectory });
+  const launcher = yield* installProxyLauncher(environment);
   return {
     status: "ok",
     hosts: parsed.hosts,
     issues: parsed.issues,
     skipped: parsed.skipped,
-    proxyCommand: proxyLauncherSupported(environment)
-      ? `ProxyCommand ${proxyCommandOf(proxyLauncherPath(environment), request.sessionId, request.region)}`
+    proxyCommand: Option.isSome(launcher)
+      ? `ProxyCommand ${proxyCommandOf(launcher.value, request.sessionId, request.region)}`
       : null,
   } satisfies DesktopSsmSshConfigImport;
 });

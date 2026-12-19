@@ -7,6 +7,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as References from "effect/References";
 import * as Option from "effect/Option";
 
 import * as DesktopEnvironment from "../../../app/DesktopEnvironment.ts";
@@ -98,6 +100,36 @@ describe("#444/AC-7 the app serving the ssm-proxy socket for its whole run", () 
           ),
         );
         assert.isFalse(NodeFS.existsSync(socketPath));
+      }),
+    ),
+  );
+
+  it.live("#444/AC-7 logs why the socket is not served, as a reason and nothing else", () =>
+    withBase((base) =>
+      Effect.gen(function* () {
+        const { directory } = socketLocation({ baseDir: base, uid, tmpRoot: NodeOS.tmpdir() });
+        NodeFS.mkdirSync(NodePath.dirname(directory), { recursive: true });
+        NodeFS.writeFileSync(directory, "");
+        const logged: Array<Record<string, unknown>> = [];
+        const capture = Logger.make<unknown, void>((options) => {
+          logged.push({
+            message: String(options.message),
+            ...options.fiber.getRef(References.CurrentLogAnnotations),
+          });
+        });
+        yield* Effect.scoped(
+          Layer.build(
+            layer.pipe(
+              Layer.provide(Layer.mergeAll(ssm, environmentIn(base, "darwin"), NodeServices.layer)),
+              Layer.provide(Logger.layer([capture], { mergeWithExisting: false })),
+            ),
+          ),
+        );
+        const entry = logged.find(
+          (line) => line.message === "the ssm-proxy socket is not being served",
+        );
+        assert.equal(entry?.reason, "missing");
+        assert.notInclude(JSON.stringify(entry), directory);
       }),
     ),
   );

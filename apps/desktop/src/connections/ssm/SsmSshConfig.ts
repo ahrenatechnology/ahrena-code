@@ -34,6 +34,8 @@ const isTargetId = Schema.is(DesktopSsmTargetId);
 const LOCAL_NAMES: ReadonlySet<string> = new Set(["localhost", "127.0.0.1"]);
 const MAX_ID_LENGTH = 63;
 const MAX_ALIAS_LENGTH = 256;
+const MAX_HOSTS = 256;
+const MAX_ISSUES = 512;
 
 const unquote = (value: string): string => {
   const trimmed = value.trim();
@@ -132,7 +134,10 @@ export function parseSshConfig(text: string, input: SshConfigInput): SshConfigPa
   let skipped = 0;
   for (const block of blocks) {
     for (const alias of block.aliases) {
-      const report = (reason: DesktopSsmSshConfigIssueReason) => issues.push({ alias, reason });
+      const report = (reason: DesktopSsmSshConfigIssueReason) => {
+        if (issues.length < MAX_ISSUES) issues.push({ alias, reason });
+        else skipped += 1;
+      };
       const target = block.hostName ?? alias;
       if (alias.length > MAX_ALIAS_LENGTH || !isTargetId(target)) {
         skipped += 1;
@@ -169,7 +174,8 @@ export function parseSshConfig(text: string, input: SshConfigInput): SshConfigPa
         forwards,
       });
       if (config._tag === "None") report("invalid");
-      else hosts.push({ alias, config: config.value });
+      else if (hosts.length < MAX_HOSTS) hosts.push({ alias, config: config.value });
+      else skipped += 1;
     }
   }
   return { hosts, issues, skipped };

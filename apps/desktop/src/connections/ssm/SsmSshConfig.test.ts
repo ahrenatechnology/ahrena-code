@@ -179,4 +179,25 @@ describe("#444/AC-8 the read-only ~/.ssh/config import", () => {
     );
     assert.equal(fits.hosts.length, 1);
   });
+
+  it("#444/AC-8 returns at most 256 hosts and counts each one left out as skipped", () => {
+    const text = Array.from(
+      { length: 300 },
+      (_, index) => `Host box${index}\n  HostName ${INSTANCE}\n  User ubuntu\n`,
+    ).join("");
+    const parsed = parseSshConfig(text, request);
+    assert.equal(parsed.hosts.length, 256);
+    assert.equal(parsed.skipped, 44);
+  });
+
+  it("#444/AC-8 returns at most 512 issues and counts each one left out as skipped", () => {
+    const text = Array.from(
+      { length: 600 },
+      (_, index) => `Host box${index}\n  HostName ${INSTANCE}\n`,
+    ).join("");
+    const parsed = parseSshConfig(text, request);
+    assert.equal(parsed.hosts.length, 0);
+    assert.equal(parsed.issues.length, 512);
+    assert.equal(parsed.skipped, 88);
+  });
 });

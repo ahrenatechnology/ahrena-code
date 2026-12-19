@@ -124,7 +124,7 @@ describe("#444/AC-7 the app side of the ssm-proxy socket", () => {
         uid,
         grant: () => Effect.succeed(granted),
       }).pipe(Scope.provide(first));
-      assert.isTrue(serving);
+      assert.equal(serving, "ok");
       assert.deepEqual(yield* ask(place.socketPath, encodeRequestLine(request)), granted);
       const second = yield* Scope.make();
       const again = yield* serveSsmProxyAgent({
@@ -132,7 +132,7 @@ describe("#444/AC-7 the app side of the ssm-proxy socket", () => {
         uid,
         grant: () => Effect.succeed({ ok: false, reason: "failed" }),
       }).pipe(Scope.provide(second));
-      assert.isFalse(again);
+      assert.equal(again, "already-served");
       assert.deepEqual(yield* ask(place.socketPath, encodeRequestLine(request)), granted);
       yield* Scope.close(second, Exit.void);
       yield* Scope.close(first, Exit.void);
@@ -148,7 +148,7 @@ describe("#444/AC-7 the app side of the ssm-proxy socket", () => {
           uid: uid + 1,
           grant: () => Effect.succeed(granted),
         });
-        assert.isFalse(serving);
+        assert.equal(serving, "wrong-owner");
         assert.isFalse(NodeFS.existsSync(place.socketPath));
       }),
     ),

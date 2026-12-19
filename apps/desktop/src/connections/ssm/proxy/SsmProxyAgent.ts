@@ -11,7 +11,7 @@ import {
   type SsmProxyRequest,
   type SsmProxyResponse,
 } from "./SsmProxyProtocol.ts";
-import { prepareDirectory } from "./SsmProxySocket.ts";
+import { prepareDirectory, type DirectoryVerdict } from "./SsmProxySocket.ts";
 
 /** A peer that sends no line within this time is dropped. */
 const READ_TIMEOUT_MS = 5_000;
@@ -43,16 +43,21 @@ const listen = (server: NodeNet.Server, socketPath: string): Promise<boolean> =>
     server.listen(socketPath, () => resolve(true));
   });
 
+/** Why the agent serves nothing, or `"ok"` when it serves. */
+export type SsmProxyServeResult = DirectoryVerdict | "already-served" | "listen-failed";
+
 /**
  * Serves the ssm-proxy command from this app, for as long as the scope lives. The socket sits in
  * a directory only this user can enter, and the agent never writes a request or a reply to a log.
- * Returns false, serving nothing, when the directory is unsafe or another app already answers.
+ * Returns `"ok"` once it serves; otherwise it serves nothing and names why: the directory's verdict,
+ * `already-served` when another app answers, or `listen-failed`.
  */
 export const serveSsmProxyAgent = Effect.fn("serveSsmProxyAgent")(function* (
   options: SsmProxyAgentOptions,
-) {
-  if (prepareDirectory(options.directory, options.uid) !== "ok") return false;
-  if (yield* Effect.promise(() => isLive(options.socketPath))) return false;
+): Effect.fn.Return<SsmProxyServeResult, never, Scope.Scope> {
+  const verdict = prepareDirectory(options.directory, options.uid);
+  if (verdict !== "ok") return verdict;
+  if (yield* Effect.promise(() => isLive(options.socketPath))) return "already-served";
   NodeFS.rmSync(options.socketPath, { force: true });
   const run = Effect.runPromiseWith(yield* Effect.context<never>());
 
@@ -89,7 +94,7 @@ export const serveSsmProxyAgent = Effect.fn("serveSsmProxyAgent")(function* (
   });
 
   const listening = yield* Effect.promise(() => listen(server, options.socketPath));
-  if (!listening) return false;
+  if (!listening) return "listen-failed";
   NodeFS.chmodSync(options.socketPath, 0o600);
   yield* Scope.addFinalizer(
     yield* Scope.Scope,
@@ -98,5 +103,5 @@ export const serveSsmProxyAgent = Effect.fn("serveSsmProxyAgent")(function* (
       NodeFS.rmSync(options.socketPath, { force: true });
     }),
   );
-  return true;
+  return "ok";
 });

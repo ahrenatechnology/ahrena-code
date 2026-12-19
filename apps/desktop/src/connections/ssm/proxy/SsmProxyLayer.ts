@@ -3,9 +3,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import * as DesktopEnvironment from "../../../app/DesktopEnvironment.ts";
+import { makeComponentLogger } from "../../../app/DesktopObservability.ts";
 import { DesktopSsm } from "../DesktopSsm.ts";
 import { serveSsmProxyAgent } from "./SsmProxyAgent.ts";
 import { installProxyLauncher, proxySocketLocation } from "./SsmProxyLauncher.ts";
+
+const { logWarning } = makeComponentLogger("desktop-ssm-proxy");
 
 /**
  * Installs the `ssm-proxy` launcher and serves its socket for as long as the app runs. A socket that cannot be
@@ -20,6 +23,7 @@ export const layer = Layer.effectDiscard(
     if (Option.isNone(place) || environment.platform === "win32") return;
     const uid = process.getuid?.() ?? 0;
     const serving = yield* serveSsmProxyAgent({ ...place.value, uid, grant: ssm.grant });
-    if (!serving) yield* Effect.logWarning("the ssm-proxy socket is not being served");
+    if (serving !== "ok")
+      yield* logWarning("the ssm-proxy socket is not being served", { reason: serving });
   }),
 );

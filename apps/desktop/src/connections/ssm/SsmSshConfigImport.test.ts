@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import type * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
+import { installProxyLauncher } from "./proxy/SsmProxyLauncher.ts";
 import { importSshConfig } from "./SsmSshConfigImport.ts";
 
 const request = { sessionId: "acme", region: "sa-east-1" } as const;
@@ -22,6 +23,7 @@ const environmentIn = (
     isPackaged: true,
     platform: "darwin",
     homeDirectory: home,
+    resourcesPath: "/App/Contents/Resources",
     baseDir: NodePath.join(home, ".ahrena-code"),
     dirname: "/App/Contents/Resources/app.asar/apps/desktop/dist-electron",
     appImagePath: Option.none(),
@@ -47,6 +49,8 @@ describe("#444/AC-8 importing from ~/.ssh/config", () => {
       Effect.gen(function* () {
         writeConfig(home, `Host box\n  HostName ${INSTANCE}\n  User ubuntu\n`);
         const before = NodeFS.readFileSync(NodePath.join(home, ".ssh", "config"), "utf8");
+        const installed = yield* installProxyLauncher(environmentIn(home));
+        assert.isTrue(Option.isSome(installed));
         const result = yield* importSshConfig(environmentIn(home), true, request);
         assert.equal(result.status, "ok");
         assert.deepEqual(
@@ -121,6 +125,23 @@ describe("#444/AC-8 importing from ~/.ssh/config", () => {
         });
       }).pipe(Effect.provide(NodeServices.layer)),
     ),
+  );
+
+  it.effect(
+    "#444/AC-8 offers no ProxyCommand when the launcher path holds a file the app did not write",
+    () =>
+      withHome((home) =>
+        Effect.gen(function* () {
+          writeConfig(home, `Host box\n  HostName ${INSTANCE}\n  User ubuntu\n`);
+          const bin = NodePath.join(home, ".ahrena-code", "bin");
+          NodeFS.mkdirSync(bin, { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(bin, "ahrena-ssm-proxy"), "#!/bin/sh\necho other\n");
+          const result = yield* importSshConfig(environmentIn(home), true, request);
+          assert.equal(result.status, "ok");
+          assert.equal(result.hosts.length, 1);
+          assert.isNull(result.proxyCommand);
+        }).pipe(Effect.provide(NodeServices.layer)),
+      ),
   );
 
   it.effect("#444/AC-8 offers no ProxyCommand where no launcher is installed", () =>
