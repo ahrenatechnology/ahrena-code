@@ -449,6 +449,23 @@ describe("#444/AC-4 a tunnel that ends on its own", () => {
   );
 });
 
+describe("#444/AC-4 a tunnel that never answers", () => {
+  it.effect("#444/AC-4 is failing with the time the wait ended, not the epoch", () =>
+    run({ initial: [portForward], probeAs: "outside" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until((state) => view(state, "api")?.job?.step === "read");
+        yield* TestClock.adjust("61 seconds");
+        yield* until(jobIs("api", "failed"));
+        const shown = view(yield* ssm.getState, "api");
+        assert.equal(shown?.lastError?.reason, "exit-code");
+        assert.equal(shown?.lastError?.at, "1970-01-01T00:01:00.000Z");
+      }),
+    ),
+  );
+});
+
 describe("#444/AC-5 sign in, then start", () => {
   it.live("#444/AC-5 starts nothing until the sign-in has finished, then starts the tunnel", () =>
     run({ initial: [portForward], session: "expired" }, (h) =>

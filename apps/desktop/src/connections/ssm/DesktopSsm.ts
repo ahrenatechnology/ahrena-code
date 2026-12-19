@@ -374,12 +374,14 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       Effect.timeoutOrElse({
         duration: READY_TIMEOUT,
         orElse: () =>
-          Effect.sync(() => {
-            if (runtime.failure === null) {
-              runtime.failure = { reason: "exit-code", at: isoOf(0), exitCode: null };
-            }
-            return false;
-          }),
+          Clock.currentTimeMillis.pipe(
+            Effect.map((now) => {
+              if (runtime.failure === null) {
+                runtime.failure = { reason: "exit-code", at: isoOf(now), exitCode: null };
+              }
+              return false;
+            }),
+          ),
       }),
       Effect.flatMap((ready) =>
         ready ? Effect.void : Effect.fail(new SsmJobFailure({ state: "failed" })),
