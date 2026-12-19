@@ -1,8 +1,17 @@
-import { DesktopSsmAction, DesktopSsmState } from "@t3tools/contracts";
+import {
+  DesktopSsmAction,
+  DesktopSsmSshConfigImport,
+  DesktopSsmSshConfigRequest,
+  DesktopSsmState,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopSsm from "../../connections/ssm/DesktopSsm.ts";
+import { importSshConfig } from "../../connections/ssm/SsmSshConfigImport.ts";
+import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
@@ -29,6 +38,20 @@ export const controlSsm = DesktopIpc.makeIpcMethod({
   result: DesktopSsmState,
   handler: Effect.fn("desktop.ipc.ssm.control")(function* (action) {
     return yield* (yield* DesktopSsm.DesktopSsm).control(action);
+  }),
+});
+export const importSsmSshConfig = DesktopIpc.makeIpcMethod({
+  channel: Channels.IMPORT_SSM_SSH_CONFIG_CHANNEL,
+  payload: DesktopSsmSshConfigRequest,
+  result: DesktopSsmSshConfigImport,
+  handler: Effect.fn("desktop.ipc.ssm.importSshConfig")(function* (request) {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const settings = yield* DesktopClientSettings.DesktopClientSettings;
+    const enabled = yield* settings.get.pipe(
+      Effect.map((value) => Option.isSome(value) && value.value.cloudConnectionsEnabled),
+      Effect.orElseSucceed(() => false),
+    );
+    return yield* importSshConfig(environment, enabled, request);
   }),
 });
 export const installSsmEvents = Effect.fn("desktop.ipc.ssm.installEvents")(function* () {

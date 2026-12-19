@@ -191,3 +191,48 @@ export const DesktopSsmAction = Schema.Union([
   Schema.Struct({ action: Schema.Literal("cancel"), id: DesktopSsmConnectionId }),
 ]);
 export type DesktopSsmAction = typeof DesktopSsmAction.Type;
+
+/** What the person asks for when they import from `~/.ssh/config`: the session and region the hosts will use. */
+export const DesktopSsmSshConfigRequest = Schema.Struct({
+  sessionId: DesktopAwsSessionId,
+  region: DesktopAwsRegion,
+});
+export type DesktopSsmSshConfigRequest = typeof DesktopSsmSshConfigRequest.Type;
+
+/** Why a part of a `Host` entry was not imported; never the text of the file. */
+export const DesktopSsmSshConfigIssueReason = Schema.Literals([
+  "no-user",
+  "bad-alias",
+  "invalid-forward",
+  "forward-not-local",
+  "identity-not-absolute",
+  "invalid",
+]);
+export type DesktopSsmSshConfigIssueReason = typeof DesktopSsmSshConfigIssueReason.Type;
+
+export const DesktopSsmSshConfigIssue = Schema.Struct({
+  alias: Schema.String.check(Schema.isMaxLength(256)),
+  reason: DesktopSsmSshConfigIssueReason,
+});
+export type DesktopSsmSshConfigIssue = typeof DesktopSsmSshConfigIssue.Type;
+
+/** A `Host` entry that can be saved as it is: the config is ready for `save-connection`. */
+export const DesktopSsmSshConfigHost = Schema.Struct({
+  alias: Schema.String.check(Schema.isMaxLength(256)),
+  config: DesktopSsmConnectionConfig,
+});
+export type DesktopSsmSshConfigHost = typeof DesktopSsmSshConfigHost.Type;
+
+/**
+ * The read-only view of `~/.ssh/config`. `proxyCommand` is the single line to paste under a
+ * `Host` entry so `ssh` reaches the node through the app; it is null where no launcher exists.
+ */
+export const DesktopSsmSshConfigImport = Schema.Struct({
+  status: Schema.Literals(["ok", "missing", "unreadable", "disabled"]),
+  hosts: Schema.Array(DesktopSsmSshConfigHost).check(Schema.isMaxLength(256)),
+  issues: Schema.Array(DesktopSsmSshConfigIssue).check(Schema.isMaxLength(512)),
+  /** Hosts that name no managed instance, or a name too long: counted, never listed. */
+  skipped: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
+  proxyCommand: Schema.NullOr(Schema.String.check(Schema.isMaxLength(2048))),
+});
+export type DesktopSsmSshConfigImport = typeof DesktopSsmSshConfigImport.Type;
