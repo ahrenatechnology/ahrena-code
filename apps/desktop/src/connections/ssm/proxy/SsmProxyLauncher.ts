@@ -31,7 +31,7 @@ export const proxyLauncherPath = (environment: Environment): string =>
 /** The login's user id, which names the socket directory. Windows has none, so no socket there. */
 const currentUid = (): number | undefined => process.getuid?.();
 
-export const proxySocketPath = (environment: Environment): Option.Option<string> => {
+const proxySocketPath = (environment: Environment): Option.Option<string> => {
   const uid = currentUid();
   return uid === undefined
     ? Option.none()

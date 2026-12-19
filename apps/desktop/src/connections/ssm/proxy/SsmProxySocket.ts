@@ -9,6 +9,11 @@ export interface SocketLocationInput {
   readonly tmpRoot: string;
 }
 
+export interface SocketLocation {
+  readonly directory: string;
+  readonly socketPath: string;
+}
+
 /** A Unix socket path must fit in `sun_path`: 104 bytes on macOS, 108 on Linux. */
 const MAX_SOCKET_PATH = 100;
 const SOCKET_NAME = "ssm-proxy.sock";
@@ -17,7 +22,7 @@ const SOCKET_NAME = "ssm-proxy.sock";
  * The directory that holds the socket, and the socket in it. It sits beside the app's own data;
  * when that path is too long for a socket it moves to a directory named for the user.
  */
-export function socketLocation(input: SocketLocationInput) {
+export function socketLocation(input: SocketLocationInput): SocketLocation {
   const beside = NodePath.join(input.baseDir, "run");
   const socketPath = NodePath.join(beside, SOCKET_NAME);
   if (socketPath.length <= MAX_SOCKET_PATH) return { directory: beside, socketPath };

@@ -17,10 +17,10 @@ import { verifyDirectory } from "./SsmProxySocket.ts";
 /** A sign-in can take 300 s in the app; the proxy waits a little longer than that. */
 const REPLY_TIMEOUT_MS = 330_000;
 
-export const EXIT_REFUSED = 1;
-export const EXIT_NOT_RUNNING = 2;
-export const EXIT_UNSAFE_DIRECTORY = 3;
-export const EXIT_USAGE = 64;
+const EXIT_REFUSED = 1;
+const EXIT_NOT_RUNNING = 2;
+const EXIT_UNSAFE_DIRECTORY = 3;
+const EXIT_USAGE = 64;
 
 export type AgentAnswer =
   | { readonly kind: "line"; readonly line: string }
@@ -71,8 +71,8 @@ const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 /** Runs the plugin with the grant in its environment and returns its exit code. */
 export const makePluginRunner =
-  (stdio: "inherit" | "ignore") =>
-  (command: string, args: ReadonlyArray<string>, env: Readonly<Record<string, string>>) =>
+  (stdio: "inherit" | "ignore"): SsmProxyDeps["runPlugin"] =>
+  (command, args, env) =>
     new Promise<number>((resolve) => {
       const child = NodeChildProcess.spawn(command, [...args], { env: { ...env }, stdio });
       const forward = (signal: NodeJS.Signals) => () => child.kill(signal);
