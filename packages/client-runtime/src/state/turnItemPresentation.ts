@@ -1,4 +1,4 @@
-import { msg, mFallback, type M } from "gt-i18n";
+import { msg, mSource, type M } from "gt-i18n";
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type OrchestrationV2Run,
@@ -90,7 +90,7 @@ export function presentAutoRecoveryItem(item: OrchestrationV2TurnItem): Orchestr
   };
 }
 
-export function autoRecoveryLabel(summary: string, resolve: M = mFallback): string {
+export function autoRecoveryLabel(summary: string, resolve: M = mSource): string {
   switch (summary) {
     case "Auto recovery check":
       return resolve(msg("Auto recovery check"));

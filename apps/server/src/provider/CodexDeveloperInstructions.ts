@@ -17,6 +17,7 @@ export interface AhrenaCodeToolAvailability {
   readonly nativeSubagents?: boolean;
   readonly frameworkRole?: boolean;
   readonly frameworkAuto?: boolean;
+  readonly homeWidgets?: boolean;
 }
 
 const normalizeAvailability = (
@@ -54,7 +55,10 @@ export function buildCodexAdditionalContext(
         availability.nativeSubagents,
         availability.frameworkRole,
         availability.frameworkAuto,
-        { themeRouting: true },
+        {
+          themeRouting: true,
+          widgetRouting: availability.homeWidgets === true,
+        },
       ).map((section, index) => [
         `ahrena_code_orchestration_${String(index + 1).padStart(2, "0")}`,
         { kind: "application" as const, value: section },
