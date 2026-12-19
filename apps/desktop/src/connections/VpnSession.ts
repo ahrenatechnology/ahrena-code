@@ -33,11 +33,20 @@ export interface VpnSessionInput {
   readonly scope: Scope.Scope;
 }
 
+/** What the app asks of the VPN session: start, watch, answer and stop. */
+export interface VpnSession {
+  readonly connect: (id: string) => Effect.Effect<void>;
+  readonly disconnect: (id: string) => Effect.Effect<void>;
+  readonly answer: (action: AnswerAction) => Effect.Effect<void>;
+  readonly refresh: Effect.Effect<void>;
+  readonly connectionOf: (id: string) => DesktopVpnConnection;
+}
+
 const secret = (value: string | undefined) => (value === undefined ? null : Redacted.make(value));
 
 // The one engine the helper runs, seen from the app: start, watch, answer, stop. A secret goes
 // only into a request to the helper; it is never stored here, logged, or put in the state.
-export function makeSession(input: VpnSessionInput) {
+export function makeSession(input: VpnSessionInput): VpnSession {
   const { memory, profiles, helper, probe, federated, registration, confirmations } = input;
   const { mutex, emit, scope } = input;
   const connectionOf = (id: string) => memory.connections.get(id) ?? DISCONNECTED;
@@ -293,4 +302,3 @@ export function makeSession(input: VpnSessionInput) {
 
   return { connect, disconnect, answer, refresh, connectionOf };
 }
-export type VpnSession = ReturnType<typeof makeSession>;

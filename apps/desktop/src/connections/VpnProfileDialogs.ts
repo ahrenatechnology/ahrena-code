@@ -84,7 +84,10 @@ export const profileFilesLayer = Layer.effect(
           filters: [{ name: "OpenVPN", extensions: ["ovpn"] }],
           multiple: false,
         })
-        .pipe(Effect.orElseSucceed((): readonly string[] => []));
+        .pipe(
+          Effect.tapCause(() => Effect.logWarning("The VPN profile picker failed.")),
+          Effect.orElseSucceed((): readonly string[] => []),
+        );
       const target = paths[0];
       if (target === undefined) return Option.none<VpnPickedFile>();
       const fileName = path.basename(target);
@@ -124,7 +127,9 @@ export const confirmationsLayer = Layer.effect(
         })
         .pipe(
           Effect.map((result) => result.response === 0),
-          Effect.catchCause(() => Effect.succeed(false)),
+          Effect.catchCause(() =>
+            Effect.logWarning("A VPN confirmation dialog failed.", { kind }).pipe(Effect.as(false)),
+          ),
         );
     };
     return VpnConfirmations.of({

@@ -24,19 +24,25 @@ export class ElectronLoginItems extends Context.Service<
   }
 >()("@t3tools/desktop/electron/ElectronLoginItems") {}
 
-const readStatus = (serviceName: string): LoginItemStatus => {
-  try {
-    const { status } = Electron.app.getLoginItemSettings({ type: "daemonService", serviceName });
-    return KNOWN.has(status) ? status : "not-found";
-  } catch {
-    return "not-found";
-  }
-};
+// A failing macOS call reads as "not-found"; the failure is logged with the service name only.
+const readStatus = (serviceName: string): Effect.Effect<LoginItemStatus> =>
+  Effect.try({
+    try: (): LoginItemStatus => {
+      const { status } = Electron.app.getLoginItemSettings({ type: "daemonService", serviceName });
+      return KNOWN.has(status) ? status : "not-found";
+    },
+    catch: () => "not-found" as const,
+  }).pipe(
+    Effect.tapError(() =>
+      Effect.logWarning("Could not read the VPN helper's login item status.", { serviceName }),
+    ),
+    Effect.orElseSucceed((): LoginItemStatus => "not-found"),
+  );
 
 /** @public */
 export const make = ElectronLoginItems.of({
   daemonStatus: Effect.fn("ElectronLoginItems.daemonStatus")(function* (serviceName) {
-    return yield* Effect.sync(() => readStatus(serviceName));
+    return yield* readStatus(serviceName);
   }),
   registerDaemon: Effect.fn("ElectronLoginItems.registerDaemon")(function* (serviceName) {
     const registered = yield* Effect.try({
@@ -47,8 +53,13 @@ export const make = ElectronLoginItems.of({
           openAtLogin: true,
         }),
       catch: () => "not-found" as const,
-    }).pipe(Effect.option);
-    return Option.isNone(registered) ? ("not-found" as const) : readStatus(serviceName);
+    }).pipe(
+      Effect.tapError(() =>
+        Effect.logWarning("Could not register the VPN helper's login item.", { serviceName }),
+      ),
+      Effect.option,
+    );
+    return Option.isNone(registered) ? ("not-found" as const) : yield* readStatus(serviceName);
   }),
 });
 

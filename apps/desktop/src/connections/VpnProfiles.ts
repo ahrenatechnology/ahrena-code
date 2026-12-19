@@ -26,16 +26,39 @@ export interface VpnProfilesInput {
   readonly confirmations: VpnConfirmations["Service"];
 }
 
+/** What the app asks of the stored profiles: imports, removals and credential changes. */
+export interface VpnProfiles {
+  readonly load: Effect.Effect<VpnStoredDocument | null>;
+  readonly find: (id: string) => Effect.Effect<VpnStoredProfile | undefined>;
+  /** The profile, or undefined with the problem recorded for the screen. */
+  readonly require: (id: string) => Effect.Effect<VpnStoredProfile | undefined>;
+  readonly importProfile: () => Effect.Effect<void>;
+  readonly remove: (id: string) => Effect.Effect<void>;
+  readonly setMode: (id: string, mode: DesktopVpnCredentialMode) => Effect.Effect<void>;
+  readonly forget: (id: string) => Effect.Effect<void>;
+  readonly remember: (id: string, secrets: Partial<VpnStoredSecrets>) => Effect.Effect<void>;
+  readonly confirmHosts: (id: string) => Effect.Effect<void>;
+}
+
 // Imports, removals and credential changes. Every write is one encrypted document; a failure to
 // read or write it is reported as `storage-unavailable` and never carries the platform's message.
-export function makeProfiles({ memory, store, files, confirmations }: VpnProfilesInput) {
+export function makeProfiles({
+  memory,
+  store,
+  files,
+  confirmations,
+}: VpnProfilesInput): VpnProfiles {
   const load = Effect.gen(function* () {
     if (memory.document !== null) return memory.document;
     const loaded = yield* store.load.pipe(
       Effect.map(Option.getOrElse(() => EMPTY)),
-      Effect.catchCause(() =>
-        Effect.logWarning("The VPN profiles could not be read.").pipe(Effect.as(null)),
+      Effect.tapError((error) =>
+        Effect.logWarning("The VPN profiles could not be read.", {
+          reason: error.reason,
+          platformReason: error.platformReason,
+        }),
       ),
+      Effect.catchCause(() => Effect.succeed(null)),
     );
     memory.storageFailed = loaded === null;
     memory.document = loaded;
@@ -48,9 +71,13 @@ export function makeProfiles({ memory, store, files, confirmations }: VpnProfile
       : store.save(document).pipe(
           Effect.tap(() => Effect.sync(() => (memory.document = document))),
           Effect.as(true),
-          Effect.catchCause(() =>
-            Effect.logWarning("The VPN profiles could not be saved.").pipe(Effect.as(false)),
+          Effect.tapError((error) =>
+            Effect.logWarning("The VPN profiles could not be saved.", {
+              reason: error.reason,
+              platformReason: error.platformReason,
+            }),
           ),
+          Effect.catchCause(() => Effect.succeed(false)),
         );
 
   const find = (id: string) =>
@@ -167,4 +194,3 @@ export function makeProfiles({ memory, store, files, confirmations }: VpnProfile
 
   return { load, find, require, importProfile, remove, setMode, forget, remember, confirmHosts };
 }
-export type VpnProfiles = ReturnType<typeof makeProfiles>;
