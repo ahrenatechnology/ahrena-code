@@ -1,4 +1,4 @@
-// @effect-diagnostics processEnvInEffect:off - The test sets AWS_ENDPOINT_URL because that is the variable the SDK reads.
+// oxlint-disable effecttsgo/process-env-in-effect -- The test sets AWS_ENDPOINT_URL because that is the variable the SDK reads.
 import { assert, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
