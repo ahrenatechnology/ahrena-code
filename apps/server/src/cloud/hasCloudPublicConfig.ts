@@ -1,3 +1,4 @@
+import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
 
 declare const __T3CODE_BUILD_RELAY_URL__: string | undefined;
@@ -25,8 +26,28 @@ export const buildTimeClerkCliOAuthClientId = readBuildTimeValue(
     : __T3CODE_BUILD_CLERK_CLI_OAUTH_CLIENT_ID__,
 );
 
-export const hasCloudPublicConfig = Boolean(
-  (normalizeSecureRelayUrl(process.env.T3CODE_RELAY_URL ?? "") ?? buildTimeRelayUrl) &&
-  (process.env.T3CODE_CLERK_PUBLISHABLE_KEY?.trim() || buildTimeClerkPublishableKey) &&
-  (process.env.T3CODE_CLERK_CLI_OAUTH_CLIENT_ID?.trim() || buildTimeClerkCliOAuthClientId),
-);
+export interface CloudPublicConfigFallbacks {
+  readonly relayUrl: string;
+  readonly clerkPublishableKey: string;
+  readonly clerkCliOAuthClientId: string;
+}
+
+export function resolveHasCloudPublicConfig(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  fallbacks: CloudPublicConfigFallbacks = {
+    relayUrl: buildTimeRelayUrl,
+    clerkPublishableKey: buildTimeClerkPublishableKey,
+    clerkCliOAuthClientId: buildTimeClerkCliOAuthClientId,
+  },
+): boolean {
+  return Boolean(
+    (normalizeSecureRelayUrl(brandEnvironmentValue(env, "AHRENA_CODE_RELAY_URL") ?? "") ??
+      fallbacks.relayUrl) &&
+    (brandEnvironmentValue(env, "AHRENA_CODE_CLERK_PUBLISHABLE_KEY")?.trim() ||
+      fallbacks.clerkPublishableKey) &&
+    (brandEnvironmentValue(env, "AHRENA_CODE_CLERK_CLI_OAUTH_CLIENT_ID")?.trim() ||
+      fallbacks.clerkCliOAuthClientId),
+  );
+}
+
+export const hasCloudPublicConfig = resolveHasCloudPublicConfig();
