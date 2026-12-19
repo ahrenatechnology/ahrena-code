@@ -24814,5 +24814,52 @@
   "db7510b9fd01d062": "Substituições",
   "4b0d04596075e4c8": "Todos os repositórios usam a conta padrão. Adicione uma substituição para usar outro login em um proprietário ou repositório.",
   "1c62629150f90c20": "Todos os repositórios deste proprietário",
-  "d474542c17ada902": "Adicionar substituição"
+  "d474542c17ada902": "Adicionar substituição",
+  "a9c744b211a180ea": "Tags",
+  "969bda42a0c00b71": ["Uma tag pode ter no máximo ", ["max"], " caracteres."],
+  "af04ffe503bc271c": "Uma tag deve ser uma única linha de texto.",
+  "f88f0d7b775ee1db": ["Este chat já tem a tag ", ["tag"], "."],
+  "2b68ff9d4c1a01a0": "Busque por #tag na barra lateral para listar os chats que a usam.",
+  "85d9e6e1590f3bf5": "Este chat ainda não tem tags",
+  "c1fdf153780cfba3": ["Remover a tag ", ["tag"]],
+  "cb0336321f37a909": "Salvando a tag…",
+  "2e4b3bd04932b653": "Adicionar uma tag",
+  "ec70556525118ca9": ["Já existe a tag ", ["tag"], ", com maiúsculas e minúsculas diferentes."],
+  "0aa9f4d764968a61": "Usadas em outros chats",
+  "994985765c9d39a5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " chat"],
+        "other": [["count"], " chats"]
+      }
+    ]
+  ],
+  "42898b2442a34c25": ["Mostrar chats com a tag ", ["tag"]],
+  "bbe8744dcc9663e0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Mais ", ["count"], " tag: ", ["tags"]],
+        "other": ["Mais ", ["count"], " tags: ", ["tags"]]
+      }
+    ]
+  ],
+  "1ac4d5c1f542ad84": "Nenhuma tag ainda. Adicione uma no menu de um chat: Tags…",
+  "b6571c5313f6baf4": "Escolha uma tag para listar os chats",
+  "0a890f48b065ebb4": "Tags em uso",
+  "544809a1c9ac274f": [
+    "Nenhum chat com a tag",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ]
 }

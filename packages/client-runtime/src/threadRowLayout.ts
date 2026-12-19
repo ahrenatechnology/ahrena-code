@@ -26,6 +26,7 @@ export const SIDEBAR_ROW_ITEMS = [
   { id: "projectName", label: msg("Project name") },
   { id: "environment", label: msg("Environment") },
   { id: "branch", label: msg("Branch and worktree") },
+  { id: "tags", label: msg("Tags") },
   { id: "terminals", label: msg("Running terminals") },
   { id: "pullRequest", label: msg("Pull request") },
   { id: "issues", label: msg("Linked issues") },
@@ -82,7 +83,7 @@ export const MOBILE_DEFAULT_STORED_LAYOUT: DefaultStoredSidebarRowLayout = {
   top: ["projectIcon", "title:wrap", "time"],
   middle: [],
   bottom: ["environment:wide", "spacer", "pullRequest", "agents"],
-  hidden: ["projectName", "branch:wide", "terminals", "subagents", "issues"],
+  hidden: ["projectName", "branch:wide", "tags", "terminals", "subagents", "issues"],
   keep: ["middle", "bottom"],
 };
 
@@ -261,6 +262,23 @@ export function withoutSidebarRowItem(
   id: SidebarRowItemId,
 ): SidebarRowLayout {
   return moveSidebarRowToken(layout, id, "hidden", Number.POSITIVE_INFINITY);
+}
+
+const MOBILE_UNTRACKED_ROW_ITEMS = [
+  "terminals",
+  "tags",
+] as const satisfies ReadonlyArray<SidebarRowItemId>;
+
+/** Whether the mobile thread list leaves the item out, as it has no terminals or tags to show. */
+export function isMobileUntrackedRowItem(id: SidebarRowItemId) {
+  return (MOBILE_UNTRACKED_ROW_ITEMS as ReadonlyArray<SidebarRowItemId>).includes(id);
+}
+
+/** Hides what the mobile thread list does not track, without saving. */
+export function withoutMobileUntrackedRowItems(layout: SidebarRowLayout): SidebarRowLayout {
+  let next = layout;
+  for (const id of MOBILE_UNTRACKED_ROW_ITEMS) next = withoutSidebarRowItem(next, id);
+  return next;
 }
 
 export type SidebarRowVisibleLine = Exclude<SidebarRowLine, "hidden">;

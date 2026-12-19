@@ -13782,5 +13782,6 @@
   ],
   "5a9071da109c45cb": "そのテーマファイルは有効な JSON ではありません。",
   "891e0ec4c7b45484": "VS Code テーマ",
-  "a7bcc4ed3e4e3383": "その VS Code テーマには \"editor.background\" の色がないため、パレットを作成できません。"
+  "a7bcc4ed3e4e3383": "その VS Code テーマには \"editor.background\" の色がないため、パレットを作成できません。",
+  "a9c744b211a180ea": "Tags"
 }

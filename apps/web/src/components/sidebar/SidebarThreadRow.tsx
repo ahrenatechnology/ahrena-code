@@ -1730,6 +1730,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             <span className="flex min-w-0">{branchName}</span>
           </span>
         );
+      case "tags":
+        return null;
       case "terminals":
         return runningTerminalIds.length > 0 ? terminalStatusIcon : null;
       case "subagents":

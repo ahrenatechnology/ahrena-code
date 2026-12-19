@@ -24493,5 +24493,52 @@
   "db7510b9fd01d062": "Overrides",
   "4b0d04596075e4c8": "Every repository uses the default account. Add an override to use another login for one owner or repository.",
   "1c62629150f90c20": "All of this owner's repositories",
-  "d474542c17ada902": "Add override"
+  "d474542c17ada902": "Add override",
+  "a9c744b211a180ea": "Tags",
+  "969bda42a0c00b71": ["A tag can have at most ", ["max"], " characters."],
+  "af04ffe503bc271c": "A tag must be a single line of text.",
+  "f88f0d7b775ee1db": ["This chat already has the tag ", ["tag"], "."],
+  "2b68ff9d4c1a01a0": "Search #tag in the sidebar to list the chats that use it.",
+  "85d9e6e1590f3bf5": "This chat has no tags yet",
+  "c1fdf153780cfba3": ["Remove tag ", ["tag"]],
+  "cb0336321f37a909": "Saving tag…",
+  "2e4b3bd04932b653": "Add a tag",
+  "ec70556525118ca9": ["A tag ", ["tag"], " already exists, with different capitalization."],
+  "0aa9f4d764968a61": "Used in other chats",
+  "994985765c9d39a5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " chat"],
+        "other": [["count"], " chats"]
+      }
+    ]
+  ],
+  "42898b2442a34c25": ["Show chats tagged ", ["tag"]],
+  "bbe8744dcc9663e0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more tag: ", ["tags"]],
+        "other": [["count"], " more tags: ", ["tags"]]
+      }
+    ]
+  ],
+  "1ac4d5c1f542ad84": "No tags yet. Add one from a chat's menu: Tags…",
+  "b6571c5313f6baf4": "Pick a tag to list its chats",
+  "0a890f48b065ebb4": "Tags in use",
+  "544809a1c9ac274f": [
+    "No chats tagged",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ]
 }

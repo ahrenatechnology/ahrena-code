@@ -20,6 +20,7 @@ import {
   ShuffleIcon,
   CpuIcon,
   SquareDashedIcon,
+  TagIcon,
   TerminalIcon,
   TypeIcon,
 } from "lucide-react";
@@ -853,6 +854,7 @@ const ITEM_ICONS: Record<Exclude<SidebarRowItemId, "spacer">, typeof TypeIcon> =
   projectName: FolderIcon,
   environment: LaptopIcon,
   branch: GitBranchIcon,
+  tags: TagIcon,
   terminals: TerminalIcon,
   subagents: BotIcon,
   pullRequest: PullRequestGlyph.pullRequest,

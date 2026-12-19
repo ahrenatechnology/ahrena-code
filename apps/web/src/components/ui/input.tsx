@@ -6,6 +6,8 @@ import { cn } from "~/lib/utils";
 type InputProps = Omit<InputPrimitive.Props & React.RefAttributes<HTMLInputElement>, "size"> & {
   size?: "sm" | "compact" | "default" | "lg" | number;
   font?: "default" | "mono";
+  /** `neutral` swaps the accent focus ring for a grey one, where the accent would read as an error. */
+  variant?: "default" | "neutral";
   unstyled?: boolean;
   nativeInput?: boolean;
 };
@@ -14,6 +16,7 @@ function Input({
   className,
   size = "default",
   font = "default",
+  variant = "default",
   unstyled = false,
   nativeInput = false,
   ...props
@@ -65,6 +68,8 @@ function Input({
           !unstyled &&
             size === "compact" &&
             "rounded-md before:rounded-[calc(var(--radius-md)-1px)]",
+          variant === "neutral" &&
+            "ring-foreground/12 has-focus-visible:border-foreground/40 has-focus-visible:has-aria-invalid:border-destructive/64",
           font === "mono" && "font-mono tabular-nums",
           className,
         ) || undefined

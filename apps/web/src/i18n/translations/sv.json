@@ -24634,5 +24634,52 @@
   "ff7de17df4c78208": "Urklipps-API:t är inte tillgängligt när AWS-koden kopieras.",
   "f40df651bc5d3503": "Det gick inte att kopiera AWS-koden till urklipp.",
   "fba368ff0369d797": "Det gick inte att kopiera koden",
-  "7f6f6a8f67be4383": "Du har loggat ut från AWS"
+  "7f6f6a8f67be4383": "Du har loggat ut från AWS",
+  "2e4b3bd04932b653": "Add a tag",
+  "bbe8744dcc9663e0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " more tag: ", ["tags"]],
+        "other": [["count"], " more tags: ", ["tags"]]
+      }
+    ]
+  ],
+  "1ac4d5c1f542ad84": "No tags yet. Add one from a chat's menu: Tags…",
+  "42898b2442a34c25": ["Show chats tagged ", ["tag"]],
+  "85d9e6e1590f3bf5": "This chat has no tags yet",
+  "544809a1c9ac274f": [
+    "No chats tagged",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "ec70556525118ca9": ["A tag ", ["tag"], " already exists, with different capitalization."],
+  "c1fdf153780cfba3": ["Remove tag ", ["tag"]],
+  "0aa9f4d764968a61": "Used in other chats",
+  "b6571c5313f6baf4": "Pick a tag to list its chats",
+  "cb0336321f37a909": "Saving tag…",
+  "af04ffe503bc271c": "A tag must be a single line of text.",
+  "f88f0d7b775ee1db": ["This chat already has the tag ", ["tag"], "."],
+  "a9c744b211a180ea": "Tags",
+  "0a890f48b065ebb4": "Tags in use",
+  "994985765c9d39a5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " chat"],
+        "other": [["count"], " chats"]
+      }
+    ]
+  ],
+  "2b68ff9d4c1a01a0": "Search #tag in the sidebar to list the chats that use it.",
+  "969bda42a0c00b71": ["A tag can have at most ", ["max"], " characters."]
 }
