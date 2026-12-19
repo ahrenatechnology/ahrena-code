@@ -5,6 +5,7 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 
@@ -21,11 +22,19 @@ import { brandEnvironmentValue } from "@t3tools/shared/brandEnvironment";
 import { createUpdateProgress } from "./updateProgress.ts";
 
 export const layer = (config: ServerConfig.ServerConfig["Service"]) =>
-  BootService.layer({
-    baseDir: config.baseDir,
-    logsDir: config.logsDir,
-    cliVersion: packageJson.version,
-  }).pipe(Layer.provide(ProcessRunner.layer));
+  Layer.unwrap(
+    Effect.map(Effect.serviceOption(BootService.BootService), (existing) =>
+      Option.match(existing, {
+        onSome: (service) => Layer.succeed(BootService.BootService, service),
+        onNone: () =>
+          BootService.layer({
+            baseDir: config.baseDir,
+            logsDir: config.logsDir,
+            cliVersion: packageJson.version,
+          }).pipe(Layer.provide(ProcessRunner.layer)),
+      }),
+    ),
+  );
 
 export type ServiceReconcileResult =
   | {
@@ -429,6 +438,7 @@ const serviceProtectCommand = Command.make("protect", {
             return yield* Console.log(unsupported);
           }
           const userUnitDir = (yield* Path.Path).dirname(unitPath);
+          const restart = yield* resolveHostCliHint("service restart", flags.baseDir);
 
           if (flags.undo) {
             const installed = yield* ServiceProtection.installedProtection(
@@ -453,7 +463,7 @@ const serviceProtectCommand = Command.make("protect", {
             if (!(yield* confirm(flags.yes, "Remove Ahrena Code service protection?"))) return;
             yield* ServiceProtection.removeProtection(installed);
             return yield* Console.log(
-              "Removed Ahrena Code service protection. The server's OOM score returns to normal after `ahrena service restart`.",
+              `Removed Ahrena Code service protection. The server's OOM score returns to normal after \`${restart}\`.`,
             );
           }
 
@@ -493,8 +503,8 @@ const serviceProtectCommand = Command.make("protect", {
           yield* ServiceProtection.applyProtection(plan);
           yield* Console.log(
             memoryController
-              ? "Protected Ahrena Code. Memory protection applies now; the server takes its OOM score after `ahrena service restart`. Undo with `ahrena service protect --undo`."
-              : "Protected Ahrena Code's OOM score; the server takes it after `ahrena service restart`. Memory protection applies once the kernel's memory controller is enabled. Undo with `ahrena service protect --undo`.",
+              ? `Protected Ahrena Code. Memory protection applies now; the server takes its OOM score after \`${restart}\`. Undo with \`ahrena service protect --undo\`.`
+              : `Protected Ahrena Code's OOM score; the server takes it after \`${restart}\`. Memory protection applies once the kernel's memory controller is enabled. Undo with \`ahrena service protect --undo\`.`,
           );
         }).pipe(Effect.provide(ProcessRunner.layer)),
       );

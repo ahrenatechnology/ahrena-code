@@ -108,6 +108,9 @@ export function withRemainingTopics(
   return `${context}\n${remainingTopicsContext(topics, path)}`;
 }
 
+export const AUTO_UNAPPLIED_PROPOSAL_CONTEXT =
+  "The router's task selection could not be applied, and no specialist work was accepted. Check the existing tasks (task_status, ahrena_thread_read) before you delegate with delegate_task, so work already in progress is not started twice. Then answer the request yourself or delegate it under the routing criteria. A message in the user's name goes out only with their explicit ok.";
+
 export function acceptedDelegationContext(
   agentId: string,
   topics: SplitTopics | null | undefined = null,

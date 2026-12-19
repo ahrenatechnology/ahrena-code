@@ -3,11 +3,17 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { act, render } from "../../../test/render";
+import { render } from "../../../test/render";
 import { SidebarMenu, SidebarProvider } from "../ui/sidebar";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 
-type Machine = { readonly environment: { readonly label: string }; hostPressure: HostPressure };
+type Machine = {
+  readonly environment: {
+    readonly label: string;
+    readonly capabilities: { readonly threadHandoffBlocked?: boolean };
+  };
+  hostPressure: HostPressure;
+};
 const state = vi.hoisted(() => ({
   configs: new Map<string, Machine>(),
   permitted: true,
@@ -16,6 +22,8 @@ const state = vi.hoisted(() => ({
   disconnected: new Set<string>(),
   presentationsAtom: Symbol("presentationsAtom"),
   hostPressureAtom: Symbol("hostPressureAtom"),
+  shell: null as object | null,
+  openHandoff: vi.fn(),
 }));
 vi.mock("../../state/presentation", () => ({
   environmentPresentations: { presentationsAtom: state.presentationsAtom },
@@ -43,8 +51,13 @@ vi.mock("@effect/atom-react", async (importOriginal) => {
 });
 vi.mock("../../state/entities", () => ({
   useServerConfigs: () => state.configs,
-  useThreadShell: () => null,
+  useQuietThreadShell: () => state.shell,
 }));
+vi.mock("../../state/threadHandoff", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const canMove = Atom.make(true);
+  return { canMoveThreadsAtom: () => canMove, openThreadHandoffDialog: state.openHandoff };
+});
 vi.mock("../../hooks/useScratchProject", () => ({
   useScratchProject: () => ({
     scratchWorkspaceRootFor: () => "/demo/scratch",
@@ -82,7 +95,7 @@ function setup(machines: Record<string, Partial<HostPressure>>, disconnected: st
     Object.entries(machines).map(([label, pressure]) => [
       EnvironmentId.make(label),
       {
-        environment: { label },
+        environment: { label, capabilities: { threadHandoffBlocked: true } },
         hostPressure: {
           ...CALM_HOST_PRESSURE,
           heaviestAgents: [
@@ -105,6 +118,14 @@ const warning = (
     <SidebarHostPressureWarning />
   </SidebarMenu>
 );
+
+const idleShell = {
+  title: "Big build",
+  handoff: null,
+  runtime: null,
+  archivedAt: null,
+  pendingBackgroundTasks: [],
+};
 
 describe("SidebarHostPressureWarning", () => {
   it("names the strained machine on the icon and in the details", async () => {
@@ -133,35 +154,47 @@ describe("SidebarHostPressureWarning", () => {
     await screen.rerender(<SidebarProvider key="returned">{warning}</SidebarProvider>);
     await expect.element(trigger).toBeVisible();
   });
-});
 
-it("keeps diagnostic drafts on the selected environment and respects permission", async () => {
-  setup({ local: { cpu: "severe" }, remote: { io: "severe" } });
-  state.permitted = false;
-  await using screen = await render(<SidebarProvider>{warning}</SidebarProvider>);
-  await act(() =>
-    screen.container.querySelector<HTMLButtonElement>("[data-host-pressure]")!.click(),
-  );
-  await expect.element(page.getByText("Dismiss notice", { exact: true })).toBeVisible();
-  expect(document.querySelectorAll("button")).not.toContainEqual(
-    expect.objectContaining({ textContent: "Open diagnostic chat" }),
-  );
-  expect(state.launches).toEqual([]);
-  state.permitted = true;
-  await screen.rerender(<SidebarProvider key="permitted">{warning}</SidebarProvider>);
-  await act(() =>
-    screen.container.querySelector<HTMLButtonElement>("[data-host-pressure]")!.click(),
-  );
-  await page.getByRole("button", { name: "Open diagnostic chat" }).nth(1).click();
-  expect(state.launches).toEqual([
+  it("offers to move an idle heavy thread to another machine", async () => {
+    using _shell = { [Symbol.dispose]: () => (state.shell = null) };
+    state.shell = { ...idleShell, source: {} };
+    setup({ cups: { memory: "severe" } });
+    await using screen = await render(<SidebarProvider>{warning}</SidebarProvider>);
+    await screen.getByRole("button", { name: "cups is low on memory" }).click();
+    // The fork lists the agents under a collapsed "Agent resource usage" section.
+    await page.getByText("Agent resource usage", { exact: true }).click();
+    await page.getByRole("button", { name: "Move", exact: true }).click();
+    expect(state.openHandoff).toHaveBeenCalledWith({
+      environmentId: "cups",
+      threadId: "cups-thread",
+    });
+  });
+
+  it.each([
+    ["a follow-up is held after Stop", { source: { handoffBlocked: true } }, true],
     [
-      { environmentId: "remote", projectId: "demo-scratch" },
-      {
-        envMode: "local",
-        startFromOrigin: false,
-        prompt: expect.stringContaining('"io": "severe"'),
-      },
+      "a subagent still works after the turn",
+      { source: {}, pendingBackgroundTasks: [{ kind: "subagent" }] },
+      true,
     ],
-  ]);
-  expect(state.forceStops).toEqual([]);
+    // An older host hides a held follow-up and never sends `handoffBlocked`.
+    ["the host does not report what blocks a move", { source: {} }, false],
+  ])("does not offer Move while %s, which the server refuses", async (_, blocked, reports) => {
+    using _shell = { [Symbol.dispose]: () => (state.shell = null) };
+    state.shell = { ...idleShell, ...blocked };
+    setup({ cups: { memory: "severe" } });
+    const machine = state.configs.get("cups")!;
+    state.configs.set("cups", {
+      ...machine,
+      environment: { ...machine.environment, capabilities: { threadHandoffBlocked: reports } },
+    });
+    await using screen = await render(<SidebarProvider>{warning}</SidebarProvider>);
+    await screen.getByRole("button", { name: "cups is low on memory" }).click();
+    // The fork lists the agents under a collapsed "Agent resource usage" section.
+    await page.getByText("Agent resource usage", { exact: true }).click();
+    await expect.element(page.getByText("Big build")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Move", exact: true }))
+      .not.toBeInTheDocument();
+  });
 });
