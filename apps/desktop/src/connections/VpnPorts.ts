@@ -4,6 +4,7 @@ import type { DesktopVpnHelperStatus } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import * as ElectronLoginItems from "../electron/ElectronLoginItems.ts";
@@ -48,12 +49,18 @@ export class VpnFederatedUnavailable extends Schema.TaggedError<VpnFederatedUnav
 }
 
 /**
- * The browser sign-in of a federated (SAML) profile, answered over the helper's dynamic challenge.
- * It is #447's. Until that lands the port fails, and the module reports `federated_unavailable`.
+ * The browser sign-in of a federated (SAML) profile. It gets the helper's challenge text (where to
+ * sign in) and returns the response the helper answers its dynamic challenge with. It is #447's:
+ * until that lands the port fails, and the module reports `federated_unavailable`.
  */
 export class VpnFederatedSignIn extends Context.Service<
   VpnFederatedSignIn,
-  { readonly run: (profileId: string) => Effect.Effect<void, VpnFederatedUnavailable> }
+  {
+    readonly run: (input: {
+      readonly profileId: string;
+      readonly challenge: string | null;
+    }) => Effect.Effect<Redacted.Redacted<string>, VpnFederatedUnavailable>;
+  }
 >()("@t3tools/desktop/connections/VpnFederatedSignIn") {}
 
 export const federatedUnavailableLayer = Layer.succeed(VpnFederatedSignIn, {
