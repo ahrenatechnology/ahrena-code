@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-export const DesktopAwsSessionName = Schema.String.check(
+export const DesktopAwsSessionId = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/),
 );
 export const DesktopAwsStartUrl = Schema.String.check(
@@ -20,10 +20,19 @@ export const DesktopAwsSetup = Schema.Struct({
 });
 export type DesktopAwsSetup = typeof DesktopAwsSetup.Type;
 
+export const DesktopAwsProfile = Schema.Struct({
+  name: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128)),
+  accountId: DesktopAwsAccountId,
+  roleName: DesktopAwsRoleName,
+});
+export type DesktopAwsProfile = typeof DesktopAwsProfile.Type;
+
+/** An `sso-session` found in `~/.aws/config`, with the profiles that point at it. */
 export const DesktopAwsImportableSession = Schema.Struct({
-  name: DesktopAwsSessionName,
+  name: DesktopAwsSessionId,
   startUrl: DesktopAwsStartUrl,
   region: DesktopAwsRegion,
+  profiles: Schema.Array(DesktopAwsProfile).check(Schema.isMaxLength(200)),
 });
 export type DesktopAwsImportableSession = typeof DesktopAwsImportableSession.Type;
 
@@ -33,29 +42,38 @@ export const DesktopAwsAccount = Schema.Struct({
 });
 export type DesktopAwsAccount = typeof DesktopAwsAccount.Type;
 
-export const DesktopAwsSession = Schema.Struct({
-  accountId: DesktopAwsAccountId,
-  roleName: DesktopAwsRoleName,
-  expiresAt: Schema.String.check(Schema.isMaxLength(40)),
-});
-export type DesktopAwsSession = typeof DesktopAwsSession.Type;
+export const DesktopAwsProblem = Schema.Literals([
+  "busy",
+  "unknown-selection",
+  "unknown-session",
+  "session-exists",
+  "too-many-sessions",
+  "denied",
+  "expired",
+  "failed",
+  "cancelled",
+  "storage-unavailable",
+]);
+export type DesktopAwsProblem = typeof DesktopAwsProblem.Type;
 
-/**
- * What the renderer may see. The device user code is a short-lived code the person types in their
- * browser; no token, secret or credential is part of this shape.
- */
-export const DesktopAwsState = Schema.Struct({
-  status: Schema.Literals([
-    "disabled",
-    "needs-setup",
-    "signed-out",
-    "signing-in",
-    "choosing-account",
-    "choosing-role",
-    "ready",
-  ]),
-  setup: Schema.NullOr(DesktopAwsSetup),
-  importable: Schema.Array(DesktopAwsImportableSession).check(Schema.isMaxLength(32)),
+/** One IAM Identity Center session. It carries no token and no credential. */
+export const DesktopAwsSessionEntry = Schema.Struct({
+  id: DesktopAwsSessionId,
+  setup: DesktopAwsSetup,
+  status: Schema.Literals(["signed-out", "signing-in", "valid", "expired", "storage-unavailable"]),
+  expiresAt: Schema.NullOr(Schema.String.check(Schema.isMaxLength(40))),
+  profiles: Schema.Array(DesktopAwsProfile).check(Schema.isMaxLength(200)),
+  activeProfile: Schema.NullOr(
+    Schema.Struct({ accountId: DesktopAwsAccountId, roleName: DesktopAwsRoleName }),
+  ),
+  problem: Schema.NullOr(DesktopAwsProblem),
+});
+export type DesktopAwsSessionEntry = typeof DesktopAwsSessionEntry.Type;
+
+/** The one sign-in in progress. The device user code is short-lived and typed in the browser. */
+export const DesktopAwsFlow = Schema.Struct({
+  sessionId: DesktopAwsSessionId,
+  step: Schema.Literals(["working", "device-code", "choosing-account", "choosing-role"]),
   deviceCode: Schema.NullOr(
     Schema.Struct({
       userCode: Schema.String.check(Schema.isMaxLength(32)),
@@ -65,38 +83,41 @@ export const DesktopAwsState = Schema.Struct({
   accounts: Schema.Array(DesktopAwsAccount).check(Schema.isMaxLength(500)),
   selectedAccountId: Schema.NullOr(DesktopAwsAccountId),
   roles: Schema.Array(DesktopAwsRoleName).check(Schema.isMaxLength(200)),
-  session: Schema.NullOr(DesktopAwsSession),
-  problem: Schema.NullOr(
-    Schema.Literals([
-      "busy",
-      "needs-setup",
-      "unknown-selection",
-      "denied",
-      "expired",
-      "failed",
-      "cancelled",
-      "storage-unavailable",
-    ]),
-  ),
+});
+export type DesktopAwsFlow = typeof DesktopAwsFlow.Type;
+
+export const DesktopAwsState = Schema.Struct({
+  status: Schema.Literals(["disabled", "idle", "signing-in"]),
+  sessions: Schema.Array(DesktopAwsSessionEntry).check(Schema.isMaxLength(32)),
+  importable: Schema.Array(DesktopAwsImportableSession).check(Schema.isMaxLength(32)),
+  flow: Schema.NullOr(DesktopAwsFlow),
+  problem: Schema.NullOr(DesktopAwsProblem),
 });
 export type DesktopAwsState = typeof DesktopAwsState.Type;
 
 export const DesktopAwsAction = Schema.Union([
   Schema.Struct({
-    action: Schema.Literal("configure"),
+    action: Schema.Literal("add-session"),
+    sessionId: DesktopAwsSessionId,
     startUrl: DesktopAwsStartUrl,
     region: DesktopAwsRegion,
   }),
-  Schema.Struct({ action: Schema.Literal("import"), sessionName: DesktopAwsSessionName }),
-  Schema.Struct({ action: Schema.Literal("sign-in") }),
-  Schema.Struct({ action: Schema.Literal("cancel") }),
-  Schema.Struct({ action: Schema.Literal("select-account"), accountId: DesktopAwsAccountId }),
+  Schema.Struct({ action: Schema.Literal("remove-session"), sessionId: DesktopAwsSessionId }),
+  Schema.Struct({ action: Schema.Literal("import") }),
+  Schema.Struct({ action: Schema.Literal("sign-in"), sessionId: DesktopAwsSessionId }),
+  Schema.Struct({ action: Schema.Literal("cancel"), sessionId: DesktopAwsSessionId }),
+  Schema.Struct({
+    action: Schema.Literal("select-account"),
+    sessionId: DesktopAwsSessionId,
+    accountId: DesktopAwsAccountId,
+  }),
   Schema.Struct({
     action: Schema.Literal("select-role"),
+    sessionId: DesktopAwsSessionId,
     accountId: DesktopAwsAccountId,
     roleName: DesktopAwsRoleName,
   }),
-  Schema.Struct({ action: Schema.Literal("verify") }),
-  Schema.Struct({ action: Schema.Literal("sign-out") }),
+  Schema.Struct({ action: Schema.Literal("verify"), sessionId: DesktopAwsSessionId }),
+  Schema.Struct({ action: Schema.Literal("sign-out"), sessionId: DesktopAwsSessionId }),
 ]);
 export type DesktopAwsAction = typeof DesktopAwsAction.Type;

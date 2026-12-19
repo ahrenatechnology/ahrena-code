@@ -1,16 +1,16 @@
 import { assert, describe, it } from "@effect/vitest";
-import type { DesktopAwsState } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Redacted from "effect/Redacted";
 
 import { AwsSsoApiError, type AwsSsoApi } from "./AwsSsoApi.ts";
 import * as AwsSignInSteps from "./AwsSignInSteps.ts";
-import type { AwsSsoStoredDocument } from "./AwsSsoStore.ts";
+import type { AwsSessionRecord } from "./AwsSsoStore.ts";
 
 const unused = () => Effect.die("unused in this test");
 
-const initialDocument: AwsSsoStoredDocument = {
+const initialDocument: AwsSessionRecord = {
+  id: "barte",
   setup: { startUrl: "https://corp.awsapps.com/start", region: "eu-west-1" },
   registration: null,
   token: {
@@ -19,24 +19,23 @@ const initialDocument: AwsSsoStoredDocument = {
     expiresAtMs: 4_102_444_800_000,
   },
   selection: null,
+  profiles: [{ name: "imported", accountId: "333333333333", roleName: "ReadOnly" }],
 };
 
-const baseState: DesktopAwsState = {
+const baseState: AwsSignInSteps.AwsFlowView = {
+  sessionId: "barte",
   status: "signed-out",
-  setup: initialDocument.setup,
-  importable: [],
   deviceCode: null,
   accounts: [],
   selectedAccountId: null,
   roles: [],
   session: null,
-  problem: null,
 };
 
 function harness(
   options: {
     readonly logoutFails?: boolean;
-    readonly state?: DesktopAwsState;
+    readonly state?: AwsSignInSteps.AwsFlowView;
     readonly api?: Partial<AwsSsoApi["Service"]>;
     readonly withoutToken?: boolean;
   } = {},
@@ -44,7 +43,7 @@ function harness(
   let document =
     options.withoutToken === true ? { ...initialDocument, token: null } : initialDocument;
   const opened: string[] = [];
-  const published: Array<Partial<DesktopAwsState>> = [];
+  const published: Array<Partial<AwsSignInSteps.AwsFlowView>> = [];
   let state = options.state ?? baseState;
   const calls: string[] = [];
   const api: AwsSsoApi["Service"] = {
@@ -68,12 +67,17 @@ function harness(
   };
   const steps = AwsSignInSteps.makeAwsSignInSteps({
     api,
+    sessionId: "barte",
     credentials: {
-      set: unused,
-      clear: Effect.sync(() => {
-        calls.push("clear");
-      }),
-      environment: unused(),
+      set: (input) =>
+        Effect.sync(() => {
+          calls.push(`set:${input.sessionId}/${input.accountId}/${input.roleName}`);
+        }),
+      clear: (sessionId) =>
+        Effect.sync(() => {
+          calls.push(`clear:${sessionId}`);
+        }),
+      environment: unused,
       command: unused,
     },
     openBrowser: (url) =>
@@ -116,7 +120,7 @@ describe("AwsSignInSteps", () => {
       Effect.gen(function* () {
         const h = harness();
         yield* h.steps.signOut;
-        assert.deepStrictEqual(h.calls, ["logout", "clear"]);
+        assert.deepStrictEqual(h.calls, ["logout", "clear:barte"]);
         assert.strictEqual(h.document().token, null);
         assert.strictEqual(h.state().status, "signed-out");
       }),
@@ -126,7 +130,7 @@ describe("AwsSignInSteps", () => {
     Effect.gen(function* () {
       const h = harness({ logoutFails: true });
       yield* h.steps.signOut;
-      assert.deepStrictEqual(h.calls, ["logout", "clear"]);
+      assert.deepStrictEqual(h.calls, ["logout", "clear:barte"]);
       assert.strictEqual(h.document().token, null);
     }),
   );
@@ -191,6 +195,69 @@ describe("AwsSignInSteps", () => {
       assert.strictEqual(failure.problem, "failed");
       assert.deepStrictEqual(h.opened, []);
       assert.isFalse(h.published.some((patch) => patch.deviceCode !== undefined));
+    }),
+  );
+
+  const activation = {
+    getRoleCredentials: () =>
+      Effect.succeed({
+        accessKeyId: Redacted.make("ASIAEXAMPLE"),
+        secretAccessKey: Redacted.make("secret"),
+        sessionToken: Redacted.make("session"),
+        expiresAtMs: 4_102_444_800_000,
+      }),
+    getCallerIdentity: () => Effect.succeed({ accountId: "111111111111" }),
+  } satisfies Partial<AwsSsoApi["Service"]>;
+
+  it.effect(
+    "#442/AC-3 activates a chosen role per session and remembers the pair as a profile",
+    () =>
+      Effect.gen(function* () {
+        const h = harness({
+          api: activation,
+          state: {
+            ...baseState,
+            status: "choosing-role",
+            accounts: [{ accountId: "111111111111", accountName: "Prod" }],
+            selectedAccountId: "111111111111",
+            roles: ["Admin"],
+          },
+        });
+        yield* h.steps.selectRole("111111111111", "Admin");
+        assert.deepStrictEqual(h.calls, ["set:barte/111111111111/Admin"]);
+        assert.deepStrictEqual(h.document().selection, {
+          accountId: "111111111111",
+          roleName: "Admin",
+        });
+        assert.deepStrictEqual(h.document().profiles, [
+          { name: "imported", accountId: "333333333333", roleName: "ReadOnly" },
+          { name: "Prod / Admin", accountId: "111111111111", roleName: "Admin" },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "#442/AC-3 activates a profile already known for the session without listing accounts",
+    () =>
+      Effect.gen(function* () {
+        const h = harness({
+          api: {
+            ...activation,
+            getCallerIdentity: () => Effect.succeed({ accountId: "333333333333" }),
+          },
+        });
+        yield* h.steps.selectRole("333333333333", "ReadOnly");
+        assert.deepStrictEqual(h.calls, ["set:barte/333333333333/ReadOnly"]);
+        assert.lengthOf(h.document().profiles, 1);
+      }),
+  );
+
+  it.effect("#442/AC-3 refuses a role that is neither offered nor a known profile", () =>
+    Effect.gen(function* () {
+      const h = harness({ api: activation });
+      const exit = yield* Effect.exit(h.steps.selectRole("999999999999", "Admin"));
+      assert.isTrue(Exit.isFailure(exit));
+      assert.deepStrictEqual(h.calls, []);
     }),
   );
 });

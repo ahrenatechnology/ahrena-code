@@ -30,8 +30,10 @@ const CLIENT_SECRET = "client-secret-value-zzzzzzzz";
 const DEVICE_CODE = "device-code-value-qqqqqqqqqq";
 const SECRET_KEY = "role-secret-access-key-wwwwwwww";
 const SESSION_TOKEN = "role-session-token-vvvvvvvv";
+const OTHER_ACCESS = "other-access-token-value-5555555";
 const SECRETS = [
   ACCESS,
+  OTHER_ACCESS,
   REFRESH,
   NEW_ACCESS,
   CLIENT_SECRET,
@@ -40,7 +42,8 @@ const SECRETS = [
   SESSION_TOKEN,
 ];
 
-const SETUP = { startUrl: "https://corp.awsapps.com/start", region: "eu-west-1" };
+const CORP = { startUrl: "https://corp.awsapps.com/start", region: "eu-west-1" };
+const OTHER = { startUrl: "https://other.awsapps.com/start", region: "us-east-1" };
 // Fixed instants keep the fakes off the wall clock: valid until 2100, expired since 1970.
 const VALID_UNTIL = 4_102_444_800_000;
 const EXPIRED_AT = 1_000;
@@ -48,25 +51,47 @@ const CONFIG = [
   "[sso-session corp]",
   "sso_start_url = https://corp.awsapps.com/start",
   "sso_region = eu-west-1",
+  "[sso-session other]",
+  "sso_start_url = https://other.awsapps.com/start",
+  "sso_region = us-east-1",
+  "[profile corp-prod]",
+  "sso_session = corp",
+  "sso_account_id = 111111111111",
+  "sso_role_name = Admin",
+  "[profile corp-dev]",
+  "sso_session = corp",
+  "sso_account_id = 222222222222",
+  "sso_role_name = ReadOnly",
+  "[profile other-ops]",
+  "sso_session = other",
+  "sso_account_id = 333333333333",
+  "sso_role_name = Ops",
 ].join("\n");
 
 type Document = AwsSsoStore.AwsSsoStoredDocument;
+type SessionRecord = AwsSsoStore.AwsSessionRecord;
 
-const storedDocument = (overrides: Partial<Document> = {}): Document => ({
-  setup: SETUP,
+const session = (id: string, overrides: Partial<SessionRecord> = {}): SessionRecord => ({
+  id,
+  setup: id === "other" ? OTHER : CORP,
   registration: {
     clientId: "client-id",
     clientSecret: Redacted.make(CLIENT_SECRET),
     expiresAtMs: VALID_UNTIL,
   },
   token: {
-    accessToken: Redacted.make(ACCESS),
+    accessToken: Redacted.make(id === "other" ? OTHER_ACCESS : ACCESS),
     refreshToken: Redacted.make(REFRESH),
     expiresAtMs: VALID_UNTIL,
   },
   selection: { accountId: "111111111111", roleName: "Admin" },
+  profiles: [{ name: "prod / Admin", accountId: "111111111111", roleName: "Admin" }],
   ...overrides,
 });
+
+const documentOf = (...sessions: ReadonlyArray<SessionRecord>): Document => ({ sessions });
+const loggedOut = (id: string): SessionRecord =>
+  session(id, { registration: null, token: null, selection: null });
 
 interface Options {
   readonly enabled?: boolean;
@@ -251,6 +276,9 @@ function setup(options: Options = {}) {
 
 type Fixture = ReturnType<typeof setup>;
 
+const entry = (state: DesktopAwsState, id: string) => state.sessions.find((s) => s.id === id);
+const stepOf = (state: DesktopAwsState) => state.flow?.step ?? null;
+
 /** Subscribes now; the returned effect resolves with the first state, past or future, that satisfies the predicate. */
 const watch = (predicate: (state: DesktopAwsState) => boolean) =>
   Effect.gen(function* () {
@@ -272,10 +300,11 @@ const watch = (predicate: (state: DesktopAwsState) => boolean) =>
 const until = (predicate: (state: DesktopAwsState) => boolean) =>
   watch(predicate).pipe(Effect.flatten);
 
+/** Runs the action and waits for a state that satisfies the predicate once the operation has settled. */
 const act = (action: DesktopAwsAction, predicate: (state: DesktopAwsState) => boolean) =>
   Effect.gen(function* () {
     const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
-    const wait = yield* watch(predicate);
+    const wait = yield* watch((state) => state.status === "idle" && predicate(state));
     yield* cloud.control(action);
     return yield* wait;
   });
@@ -285,8 +314,16 @@ const noSecrets = (value: unknown) => {
   const text = JSON.stringify(value);
   for (const secret of SECRETS) assert.notInclude(text, secret);
 };
-const configure = (cloud: DesktopAwsCloud.DesktopAwsCloud["Service"]) =>
-  cloud.control({ action: "configure", ...SETUP });
+const noSecretLogs = (fixture: Fixture) => {
+  for (const line of fixture.logs) for (const secret of SECRETS) assert.notInclude(line, secret);
+};
+const corpReady = (state: DesktopAwsState) =>
+  entry(state, "corp")?.status === "valid" && state.flow === null && state.status === "idle";
+const profileOf = (id: string, accountId = "111111111111", roleName = "Admin") => ({
+  sessionId: id,
+  accountId,
+  roleName,
+});
 
 it.live("does not call AWS or read anything when Labs is disabled", () => {
   const fixture = setup({ enabled: false });
@@ -294,44 +331,113 @@ it.live("does not call AWS or read anything when Labs is disabled", () => {
     const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
     assert.equal((yield* cloud.getState).status, "disabled");
     yield* cloud.refresh;
-    yield* cloud.control({ action: "sign-in" });
-    assert.equal((yield* cloud.control({ action: "configure", ...SETUP })).status, "disabled");
+    yield* cloud.control({ action: "sign-in", sessionId: "corp" });
+    const added = yield* cloud.control({ action: "add-session", sessionId: "corp", ...CORP });
+    assert.equal(added.status, "disabled");
+    assert.lengthOf(added.sessions, 0);
     assert.lengthOf(fixture.calls, 0);
   }).pipe(Effect.provide(fixture.layer));
 });
 
-it.live("#442/AC-1 imports sso-session profiles read-only and configures from one", () => {
-  const fixture = setup();
+it.live(
+  "#442/AC-1 imports every session and its profiles from ~/.aws/config at once, read-only",
+  () => {
+    const fixture = setup();
+    return Effect.gen(function* () {
+      const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
+      const refreshed = yield* cloud.refresh;
+      assert.deepEqual(
+        refreshed.importable.map((found) => found.name),
+        ["corp", "other"],
+      );
+      assert.lengthOf(refreshed.sessions, 0);
+      const imported = yield* cloud.control({ action: "import" });
+      assert.deepEqual(
+        imported.sessions.map((s) => [s.id, s.status, s.profiles.map((p) => p.name)]),
+        [
+          ["corp", "signed-out", ["corp-prod", "corp-dev"]],
+          ["other", "signed-out", ["other-ops"]],
+        ],
+      );
+      assert.deepEqual(imported.sessions[1]?.setup, OTHER);
+      assert.lengthOf(imported.importable, 0);
+      assert.lengthOf(Option.getOrThrow(fixture.document()).sessions, 2);
+      assert.lengthOf(fixture.calls, 0);
+      assert.lengthOf(fixture.writes, 0);
+    }).pipe(Effect.provide(fixture.layer));
+  },
+);
+
+it.live("adds the profiles of ~/.aws/config to a session that already exists", () => {
+  const fixture = setup({ document: documentOf(loggedOut("corp")) });
   return Effect.gen(function* () {
     const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
     const refreshed = yield* cloud.refresh;
-    assert.equal(refreshed.status, "needs-setup");
-    assert.deepEqual(refreshed.importable, [{ name: "corp", ...SETUP }]);
-    const imported = yield* cloud.control({ action: "import", sessionName: "corp" });
-    assert.equal(imported.status, "signed-out");
-    assert.deepEqual(imported.setup, SETUP);
-    assert.lengthOf(fixture.calls, 0);
-    assert.equal(
-      (yield* cloud.control({ action: "import", sessionName: "nope" })).problem,
-      "unknown-selection",
-    );
     assert.deepEqual(
-      Option.map(fixture.document(), (doc) => doc.setup),
-      Option.some(SETUP),
+      refreshed.importable.map((found) => found.name),
+      ["corp", "other"],
     );
-    assert.lengthOf(fixture.writes, 0);
+    const imported = yield* cloud.control({ action: "import" });
+    assert.deepEqual(
+      imported.sessions.map((s) => s.id),
+      ["corp", "other"],
+    );
+    assert.lengthOf(entry(imported, "corp")?.profiles ?? [], 2);
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.live("adds, rejects duplicates, caps and removes sessions", () => {
+  const fixture = setup();
+  return Effect.gen(function* () {
+    const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
+    const added = yield* cloud.control({ action: "add-session", sessionId: "corp", ...CORP });
+    assert.deepEqual(
+      added.sessions.map((s) => [s.id, s.status, s.expiresAt]),
+      [["corp", "signed-out", null]],
+    );
+    const again = yield* cloud.control({ action: "add-session", sessionId: "corp", ...OTHER });
+    assert.equal(again.problem, "session-exists");
+    assert.deepEqual(entry(again, "corp")?.setup, CORP);
+    for (let index = 1; index < 32; index += 1)
+      yield* cloud.control({ action: "add-session", sessionId: `s${index}`, ...CORP });
+    const over = yield* cloud.control({ action: "add-session", sessionId: "extra", ...CORP });
+    assert.equal(over.problem, "too-many-sessions");
+    assert.lengthOf(over.sessions, 32);
+    const removed = yield* cloud.control({ action: "remove-session", sessionId: "s1" });
+    assert.lengthOf(removed.sessions, 31);
+    assert.isUndefined(entry(removed, "s1"));
+    assert.isFalse(isCalled(fixture, "logout"));
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.live("answers unknown-session for an action on a session that does not exist", () => {
+  const fixture = setup();
+  return Effect.gen(function* () {
+    const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
+    const actions: ReadonlyArray<DesktopAwsAction> = [
+      { action: "sign-in", sessionId: "nope" },
+      { action: "select-account", sessionId: "nope", accountId: "111111111111" },
+      { action: "select-role", sessionId: "nope", accountId: "111111111111", roleName: "Admin" },
+      { action: "verify", sessionId: "nope" },
+      { action: "sign-out", sessionId: "nope" },
+      { action: "remove-session", sessionId: "nope" },
+    ];
+    for (const action of actions)
+      assert.equal((yield* cloud.control(action)).problem, "unknown-session");
+    assert.lengthOf(fixture.calls, 0);
   }).pipe(Effect.provide(fixture.layer));
 });
 
 it.live(
   "#442/AC-1 signs in with the device flow, picks an account and a role, and verifies",
   () => {
-    const fixture = setup({ pending: 2 });
+    const fixture = setup({ document: documentOf(loggedOut("corp")), pending: 2 });
     return Effect.gen(function* () {
-      const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
       const credentials = yield* DesktopAwsCredentials.DesktopAwsCredentials;
-      assert.equal((yield* configure(cloud)).status, "signed-out");
-      const signedIn = yield* act({ action: "sign-in" }, (s) => s.status === "choosing-account");
+      const signedIn = yield* act(
+        { action: "sign-in", sessionId: "corp" },
+        (s) => stepOf(s) === "choosing-account",
+      );
       assert.deepEqual(fixture.calls, [
         "registerClient",
         "startDeviceAuthorization",
@@ -343,29 +449,33 @@ it.live(
       assert.deepEqual(fixture.opened, [
         "https://device.sso.eu-west-1.amazonaws.com/?user_code=ABCD-EFGH",
       ]);
-      assert.isNull(signedIn.state.deviceCode);
+      assert.equal(signedIn.state.flow?.sessionId, "corp");
+      assert.isNull(signedIn.state.flow?.deviceCode);
       assert.deepEqual(
-        signedIn.state.accounts.map((account) => account.accountId),
+        signedIn.state.flow?.accounts.map((account) => account.accountId),
         ["111111111111", "222222222222"],
       );
       const roles = yield* act(
-        { action: "select-account", accountId: "111111111111" },
-        (s) => s.status === "choosing-role",
+        { action: "select-account", sessionId: "corp", accountId: "111111111111" },
+        (s) => stepOf(s) === "choosing-role",
       );
-      assert.deepEqual(roles.state.roles, ["Admin", "ReadOnly"]);
+      assert.deepEqual(roles.state.flow?.roles, ["Admin", "ReadOnly"]);
       const ready = yield* act(
-        { action: "select-role", accountId: "111111111111", roleName: "Admin" },
-        (s) => s.status === "ready",
+        { action: "select-role", sessionId: "corp", accountId: "111111111111", roleName: "Admin" },
+        corpReady,
       );
-      assert.equal(ready.state.session?.accountId, "111111111111");
-      assert.equal(ready.state.session?.roleName, "Admin");
-      assert.equal(ready.state.session?.expiresAt, "2100-01-01T00:00:00.000Z");
+      const corp = entry(ready.state, "corp");
+      assert.equal(corp?.expiresAt, "2100-01-01T00:00:00.000Z");
+      assert.deepEqual(corp?.activeProfile, { accountId: "111111111111", roleName: "Admin" });
+      assert.deepEqual(
+        corp?.profiles.map((p) => p.name),
+        ["prod / Admin"],
+      );
       assert.isTrue(isCalled(fixture, "getCallerIdentity"));
-      const stored = Option.getOrThrow(fixture.document());
+      const stored = Option.getOrThrow(fixture.document()).sessions[0]!;
       assert.equal(Redacted.value(stored.token!.accessToken), ACCESS);
-      assert.deepEqual(stored.selection, { accountId: "111111111111", roleName: "Admin" });
-      assert.isTrue(Exit.isSuccess(yield* Effect.exit(credentials.environment)));
-      noSecrets([signedIn.seen, roles.seen, ready.seen, ready.state]);
+      assert.isTrue(Exit.isSuccess(yield* Effect.exit(credentials.environment(profileOf("corp")))));
+      noSecrets([signedIn.seen, roles.seen, ready.seen]);
       assert.lengthOf(fixture.writes, 0);
     }).pipe(Effect.provide(fixture.layer));
   },
@@ -374,12 +484,15 @@ it.live(
 it.live(
   "skips the browser when the stored token is still valid and the selection is remembered",
   () => {
-    const fixture = setup({ document: storedDocument() });
+    const fixture = setup({ document: documentOf(session("corp")) });
     return Effect.gen(function* () {
       const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
-      assert.equal((yield* cloud.getState).status, "signed-out");
-      const ready = yield* act({ action: "sign-in" }, (s) => s.status === "ready");
-      assert.equal(ready.state.session?.roleName, "Admin");
+      assert.equal(entry(yield* cloud.getState, "corp")?.status, "valid");
+      assert.isNull(entry(yield* cloud.getState, "corp")?.activeProfile);
+      const ready = yield* act({ action: "sign-in", sessionId: "corp" }, (s) =>
+        Boolean(corpReady(s) && entry(s, "corp")?.activeProfile),
+      );
+      assert.equal(entry(ready.state, "corp")?.activeProfile?.roleName, "Admin");
       assert.deepEqual(fixture.opened, []);
       assert.isFalse(isCalled(fixture, "registerClient"));
       assert.isFalse(isCalled(fixture, "startDeviceAuthorization"));
@@ -388,18 +501,19 @@ it.live(
 );
 
 it.live("#442/AC-1 refreshes an expired access token when AWS allows it", () => {
-  const expired = storedDocument();
+  const expired = session("corp");
   const fixture = setup({
-    document: { ...expired, token: { ...expired.token!, expiresAtMs: EXPIRED_AT } },
+    document: documentOf({ ...expired, token: { ...expired.token!, expiresAtMs: EXPIRED_AT } }),
   });
   return Effect.gen(function* () {
-    const ready = yield* act({ action: "sign-in" }, (s) => s.status === "ready");
-    assert.equal(ready.state.session?.accountId, "111111111111");
+    const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
+    assert.equal(entry(yield* cloud.getState, "corp")?.status, "expired");
+    const ready = yield* act({ action: "sign-in", sessionId: "corp" }, corpReady);
     assert.deepEqual(fixture.inputs.find((i) => i.name === "createToken")?.input, {
       grant: "refresh",
     });
     assert.deepEqual(fixture.opened, []);
-    const stored = Option.getOrThrow(fixture.document());
+    const stored = Option.getOrThrow(fixture.document()).sessions[0]!;
     assert.equal(Redacted.value(stored.token!.accessToken), NEW_ACCESS);
     assert.equal(Redacted.value(stored.token!.refreshToken!), REFRESH);
     noSecrets(ready.seen);
@@ -407,123 +521,179 @@ it.live("#442/AC-1 refreshes an expired access token when AWS allows it", () => 
 });
 
 it.live("falls back to the device flow when AWS refuses the refresh token", () => {
-  const expired = storedDocument();
+  const expired = session("corp");
   const fixture = setup({
-    document: { ...expired, token: { ...expired.token!, expiresAtMs: EXPIRED_AT } },
+    document: documentOf({ ...expired, token: { ...expired.token!, expiresAtMs: EXPIRED_AT } }),
     refreshFails: "invalid-grant",
     pending: 0,
   });
   return Effect.gen(function* () {
-    const ready = yield* act({ action: "sign-in" }, (s) => s.status === "ready");
+    const ready = yield* act({ action: "sign-in", sessionId: "corp" }, corpReady);
     assert.isTrue(isCalled(fixture, "startDeviceAuthorization"));
     assert.lengthOf(fixture.opened, 1);
-    assert.equal(ready.state.problem, null);
+    assert.isNull(entry(ready.state, "corp")?.problem);
   }).pipe(Effect.provide(fixture.layer));
 });
 
-it.live(
-  "#442/AC-1 #442/AC-2 signs out through the SSO logout API and deletes the stored token",
-  () => {
-    const fixture = setup({ document: storedDocument() });
-    return Effect.gen(function* () {
-      const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
-      const credentials = yield* DesktopAwsCredentials.DesktopAwsCredentials;
-      yield* act({ action: "sign-in" }, (s) => s.status === "ready");
-      const out = yield* act({ action: "sign-out" }, (s) => s.status === "signed-out");
-      assert.deepEqual(fixture.inputs.find((i) => i.name === "logout")?.input, { token: ACCESS });
-      const stored = Option.getOrThrow(fixture.document());
-      assert.isNull(stored.token);
-      assert.isNull(stored.registration);
-      assert.deepEqual(stored.setup, SETUP);
-      assert.isNull(out.state.session);
-      assert.isTrue(Exit.isFailure(yield* Effect.exit(credentials.environment)));
-      assert.equal((yield* cloud.getState).status, "signed-out");
-      noSecrets(out.seen);
-    }).pipe(Effect.provide(fixture.layer));
-  },
-);
-
-it.live("deletes the stored token even when the logout request fails", () => {
-  const fixture = setup({ document: storedDocument(), failLogout: true });
-  return Effect.gen(function* () {
-    const out = yield* act(
-      { action: "sign-out" },
-      (s) => s.status === "signed-out" && s.problem === null,
-    );
-    assert.isNull(Option.getOrThrow(fixture.document()).token);
-    assert.isTrue(isCalled(fixture, "logout"));
-    assert.equal(out.state.status, "signed-out");
-    for (const line of fixture.logs) for (const secret of SECRETS) assert.notInclude(line, secret);
-  }).pipe(Effect.provide(fixture.layer));
-});
-
-it.live("cancels a pending sign-in without calling logout", () => {
-  const fixture = setup({ document: storedDocument({ token: null }), blockedPolling: true });
+it.live("#442/AC-2 signs out of one session and leaves the others signed in", () => {
+  const fixture = setup({ document: documentOf(session("corp"), session("other")) });
   return Effect.gen(function* () {
     const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
-    const waiting = yield* watch((s) => s.deviceCode !== null);
-    yield* cloud.control({ action: "sign-in" });
+    const credentials = yield* DesktopAwsCredentials.DesktopAwsCredentials;
+    yield* act({ action: "sign-in", sessionId: "corp" }, corpReady);
+    yield* act(
+      { action: "sign-in", sessionId: "other" },
+      (s) => entry(s, "other")?.activeProfile != null && s.flow === null,
+    );
+    const out = yield* act(
+      { action: "sign-out", sessionId: "corp" },
+      (s) => entry(s, "corp")?.status === "signed-out" && s.status === "idle",
+    );
+    assert.deepEqual(
+      fixture.inputs.filter((i) => i.name === "logout"),
+      [{ name: "logout", input: { token: ACCESS } }],
+    );
+    const [corp, other] = Option.getOrThrow(fixture.document()).sessions;
+    assert.isNull(corp?.token);
+    assert.isNull(corp?.registration);
+    assert.deepEqual(corp?.setup, CORP);
+    assert.equal(Redacted.value(other!.token!.accessToken), OTHER_ACCESS);
+    assert.equal(entry(out.state, "other")?.status, "valid");
+    assert.isNull(entry(out.state, "corp")?.activeProfile);
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(credentials.environment(profileOf("corp")))));
+    assert.isTrue(Exit.isSuccess(yield* Effect.exit(credentials.environment(profileOf("other")))));
+    assert.equal(entry(yield* cloud.getState, "corp")?.status, "signed-out");
+    noSecrets(out.seen);
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.live("#442/AC-3 keeps a credential per session and profile for the SSM caller", () => {
+  const fixture = setup({
+    document: documentOf(
+      session("corp"),
+      session("other", { selection: { accountId: "333333333333", roleName: "Ops" } }),
+    ),
+  });
+  fixture.setRoleAccount("111111111111");
+  return Effect.gen(function* () {
+    const credentials = yield* DesktopAwsCredentials.DesktopAwsCredentials;
+    yield* act({ action: "sign-in", sessionId: "corp" }, corpReady);
+    assert.isTrue(Exit.isSuccess(yield* Effect.exit(credentials.environment(profileOf("corp")))));
+    assert.isTrue(
+      Exit.isFailure(
+        yield* Effect.exit(credentials.environment(profileOf("corp", "222222222222", "ReadOnly"))),
+      ),
+    );
+    assert.isTrue(
+      Exit.isFailure(
+        yield* Effect.exit(credentials.environment(profileOf("other", "333333333333", "Ops"))),
+      ),
+    );
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.live("deletes the stored token even when the logout request fails", () => {
+  const fixture = setup({ document: documentOf(session("corp")), failLogout: true });
+  return Effect.gen(function* () {
+    const out = yield* act(
+      { action: "sign-out", sessionId: "corp" },
+      (s) => entry(s, "corp")?.status === "signed-out" && s.status === "idle",
+    );
+    assert.isNull(Option.getOrThrow(fixture.document()).sessions[0]?.token);
+    assert.isTrue(isCalled(fixture, "logout"));
+    assert.equal(out.state.status, "idle");
+    noSecretLogs(fixture);
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.live("runs one sign-in at a time and cancels a pending one without calling logout", () => {
+  const fixture = setup({
+    document: documentOf(loggedOut("corp"), loggedOut("other")),
+    blockedPolling: true,
+  });
+  return Effect.gen(function* () {
+    const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
+    const waiting = yield* watch((s) => s.flow?.deviceCode != null);
+    yield* cloud.control({ action: "sign-in", sessionId: "corp" });
     const shown = yield* waiting;
-    assert.equal(shown.state.deviceCode?.userCode, "ABCD-EFGH");
-    assert.equal((yield* cloud.control({ action: "sign-in" })).problem, "busy");
-    const cancelled = yield* act({ action: "cancel" }, (s) => s.problem === "cancelled");
-    assert.equal(cancelled.state.status, "signed-out");
-    assert.isNull(cancelled.state.deviceCode);
+    assert.equal(shown.state.flow?.sessionId, "corp");
+    assert.equal(shown.state.flow?.deviceCode?.userCode, "ABCD-EFGH");
+    assert.equal(entry(shown.state, "corp")?.status, "signing-in");
+    const busy = yield* cloud.control({ action: "sign-in", sessionId: "other" });
+    assert.equal(busy.problem, "busy");
+    assert.equal(busy.flow?.sessionId, "corp");
+    assert.equal(entry(busy, "other")?.status, "signed-out");
+    const wrongSession = yield* cloud.control({ action: "cancel", sessionId: "other" });
+    assert.equal(wrongSession.flow?.sessionId, "corp");
+    const cancelled = yield* act(
+      { action: "cancel", sessionId: "corp" },
+      (s) => entry(s, "corp")?.problem === "cancelled",
+    );
+    assert.equal(entry(cancelled.state, "corp")?.status, "signed-out");
+    assert.isNull(cancelled.state.flow);
     assert.isFalse(isCalled(fixture, "logout"));
   }).pipe(Effect.provide(fixture.layer));
 });
 
 it.live("cancels a pending sign-in when Labs is turned off", () => {
-  const fixture = setup({ document: storedDocument({ token: null }), blockedPolling: true });
+  const fixture = setup({ document: documentOf(loggedOut("corp")), blockedPolling: true });
   return Effect.gen(function* () {
     const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
-    const waiting = yield* watch((s) => s.deviceCode !== null);
-    yield* cloud.control({ action: "sign-in" });
+    const waiting = yield* watch((s) => s.flow?.deviceCode != null);
+    yield* cloud.control({ action: "sign-in", sessionId: "corp" });
     yield* waiting;
     fixture.setEnabled(false);
     yield* cloud.configure;
     fixture.setEnabled(true);
-    const settled = yield* until((s) => s.problem === "cancelled");
-    assert.equal(settled.state.status, "signed-out");
+    const settled = yield* until((s) => entry(s, "corp")?.problem === "cancelled");
+    assert.equal(entry(settled.state, "corp")?.status, "signed-out");
   }).pipe(Effect.provide(fixture.layer));
 });
 
 it.live("#442/AC-4 reports only a problem code and logs no secret when AWS fails", () => {
-  const fixture = setup({ document: storedDocument(), failCredentials: true });
+  const fixture = setup({ document: documentOf(session("corp")), failCredentials: true });
   return Effect.gen(function* () {
-    const failed = yield* act({ action: "sign-in" }, (s) => s.problem === "failed");
-    assert.equal(failed.state.status, "choosing-account");
+    const failed = yield* act(
+      { action: "sign-in", sessionId: "corp" },
+      (s) => entry(s, "corp")?.problem === "failed",
+    );
+    assert.equal(stepOf(failed.state), "choosing-account");
     noSecrets([failed.seen, failed.state]);
-    for (const line of fixture.logs) for (const secret of SECRETS) assert.notInclude(line, secret);
+    noSecretLogs(fixture);
   }).pipe(Effect.provide(fixture.layer));
 });
 
 it.live("rejects selections the listing did not offer", () => {
-  const fixture = setup({ document: storedDocument({ selection: null }) });
+  const fixture = setup({
+    document: documentOf(session("corp", { selection: null, profiles: [] })),
+  });
   return Effect.gen(function* () {
-    yield* act({ action: "sign-in" }, (s) => s.status === "choosing-account");
+    yield* act({ action: "sign-in", sessionId: "corp" }, (s) => stepOf(s) === "choosing-account");
     const unknownAccount = yield* act(
-      { action: "select-account", accountId: "999999999999" },
-      (s) => s.problem === "unknown-selection",
+      { action: "select-account", sessionId: "corp", accountId: "999999999999" },
+      (s) => entry(s, "corp")?.problem === "unknown-selection",
     );
-    assert.equal(unknownAccount.state.status, "choosing-account");
+    assert.equal(stepOf(unknownAccount.state), "choosing-account");
     const unknownRole = yield* act(
-      { action: "select-role", accountId: "111111111111", roleName: "Admin" },
-      (s) => s.problem === "unknown-selection",
+      { action: "select-role", sessionId: "corp", accountId: "111111111111", roleName: "Admin" },
+      (s) => entry(s, "corp")?.problem === "unknown-selection",
     );
-    assert.equal(unknownRole.state.status, "choosing-account");
+    assert.equal(stepOf(unknownRole.state), "choosing-account");
     assert.isFalse(isCalled(fixture, "getRoleCredentials"));
   }).pipe(Effect.provide(fixture.layer));
 });
 
 it.live("does not trust a role whose identity belongs to another account", () => {
-  const fixture = setup({ document: storedDocument() });
+  const fixture = setup({ document: documentOf(session("corp")) });
   fixture.setRoleAccount("999999999999");
   return Effect.gen(function* () {
     const credentials = yield* DesktopAwsCredentials.DesktopAwsCredentials;
-    const failed = yield* act({ action: "verify" }, (s) => s.problem === "failed");
-    assert.notEqual(failed.state.status, "ready");
-    assert.isTrue(Exit.isFailure(yield* Effect.exit(credentials.environment)));
+    const failed = yield* act(
+      { action: "verify", sessionId: "corp" },
+      (s) => entry(s, "corp")?.problem === "failed",
+    );
+    assert.isNull(entry(failed.state, "corp")?.activeProfile);
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(credentials.environment(profileOf("corp")))));
   }).pipe(Effect.provide(fixture.layer));
 });
 
@@ -531,29 +701,36 @@ it.live("keeps working in memory and says so when safeStorage cannot persist", (
   const fixture = setup({ failSave: true, pending: 0 });
   return Effect.gen(function* () {
     const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
-    yield* configure(cloud);
-    const reached = yield* act({ action: "sign-in" }, (s) => s.status === "choosing-account");
-    assert.equal(reached.state.problem, "storage-unavailable");
+    yield* cloud.control({ action: "add-session", sessionId: "corp", ...CORP });
+    const reached = yield* act(
+      { action: "sign-in", sessionId: "corp" },
+      (s) => stepOf(s) === "choosing-account",
+    );
+    assert.equal(entry(reached.state, "corp")?.problem, "storage-unavailable");
     assert.lengthOf(fixture.writes, 0);
   }).pipe(Effect.provide(fixture.layer));
 });
 
-it.live("logs the old session out when the setup changes", () => {
-  const fixture = setup({ document: storedDocument() });
+it.live("removes a session: logs it out, forgets it, and leaves the others untouched", () => {
+  const fixture = setup({ document: documentOf(session("corp"), session("other")) });
   return Effect.gen(function* () {
-    const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
-    const moved = yield* act(
-      { action: "configure", startUrl: "https://other.awsapps.com/start", region: "us-east-1" },
-      (s) => s.setup?.region === "us-east-1" && s.status === "signed-out",
+    const removed = yield* act(
+      { action: "remove-session", sessionId: "other" },
+      (s) => s.sessions.length === 1 && s.status === "idle",
     );
-    assert.deepEqual(moved.state.setup, {
-      startUrl: "https://other.awsapps.com/start",
-      region: "us-east-1",
-    });
-    assert.isTrue(isCalled(fixture, "logout"));
+    assert.deepEqual(
+      fixture.inputs.filter((i) => i.name === "logout"),
+      [{ name: "logout", input: { token: OTHER_ACCESS } }],
+    );
+    assert.deepEqual(
+      removed.state.sessions.map((s) => s.id),
+      ["corp"],
+    );
     const stored = Option.getOrThrow(fixture.document());
-    assert.isNull(stored.token);
-    assert.isNull(stored.selection);
-    assert.equal((yield* cloud.getState).setup?.region, "us-east-1");
+    assert.deepEqual(
+      stored.sessions.map((s) => s.id),
+      ["corp"],
+    );
+    assert.equal(Redacted.value(stored.sessions[0]!.token!.accessToken), ACCESS);
   }).pipe(Effect.provide(fixture.layer));
 });

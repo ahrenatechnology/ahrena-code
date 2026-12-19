@@ -19,20 +19,37 @@ export class AwsCredentialsUnavailableError extends Schema.TaggedError<AwsCreden
 
 export type AwsChildEnvironment = Record<string, Redacted.Redacted<string> | string>;
 
+/** One role of one IAM Identity Center session: what a child process asks credentials for. */
+export interface AwsProfileKey {
+  readonly sessionId: string;
+  readonly accountId: string;
+  readonly roleName: string;
+}
+
+const keyOf = (profile: AwsProfileKey) =>
+  JSON.stringify([profile.sessionId, profile.accountId, profile.roleName]);
+
 /**
- * The only place temporary AWS role credentials live: in memory. Other modules (SSM) ask it
- * for a child-process command or environment; the credentials never reach argv or disk.
+ * The only place temporary AWS role credentials live: in memory, per session and profile. Other
+ * modules (SSM) ask it for a child-process command or environment; the credentials never reach
+ * argv or disk.
  */
 export class DesktopAwsCredentials extends Context.Service<
   DesktopAwsCredentials,
   {
-    readonly set: (input: {
-      readonly region: string;
-      readonly credentials: AwsRoleCredentials;
-    }) => Effect.Effect<void>;
-    readonly clear: Effect.Effect<void>;
-    readonly environment: Effect.Effect<AwsChildEnvironment, AwsCredentialsUnavailableError>;
+    readonly set: (
+      input: AwsProfileKey & {
+        readonly region: string;
+        readonly credentials: AwsRoleCredentials;
+      },
+    ) => Effect.Effect<void>;
+    /** Forgets every profile of one session; other sessions are untouched. */
+    readonly clear: (sessionId: string) => Effect.Effect<void>;
+    readonly environment: (
+      profile: AwsProfileKey,
+    ) => Effect.Effect<AwsChildEnvironment, AwsCredentialsUnavailableError>;
     readonly command: (
+      profile: AwsProfileKey,
       command: string,
       args: readonly string[],
       options?: Omit<ChildProcess.CommandOptions, "env" | "extendEnv">,
@@ -41,15 +58,18 @@ export class DesktopAwsCredentials extends Context.Service<
 >()("@t3tools/desktop/cloud/DesktopAwsCredentials") {}
 
 interface Held {
+  readonly sessionId: string;
   readonly region: string;
   readonly credentials: AwsRoleCredentials;
 }
 
 const make = Effect.gen(function* () {
-  const held = yield* Ref.make<Held | null>(null);
-  const environment = Effect.gen(function* () {
-    const current = yield* Ref.get(held);
-    if (current === null)
+  const held = yield* Ref.make<ReadonlyMap<string, Held>>(new Map());
+  const environment = Effect.fn("DesktopAwsCredentials.environment")(function* (
+    profile: AwsProfileKey,
+  ) {
+    const current = (yield* Ref.get(held)).get(keyOf(profile));
+    if (current === undefined)
       return yield* new AwsCredentialsUnavailableError({ reason: "signed-out" });
     if ((yield* Clock.currentTimeMillis) >= current.credentials.expiresAtMs)
       return yield* new AwsCredentialsUnavailableError({ reason: "expired" });
@@ -62,15 +82,24 @@ const make = Effect.gen(function* () {
     } satisfies AwsChildEnvironment;
   });
   return DesktopAwsCredentials.of({
-    set: Effect.fn("DesktopAwsCredentials.set")(function* (input) {
-      yield* Ref.set(held, input);
+    set: Effect.fn("DesktopAwsCredentials.set")(function* ({ region, credentials, ...profile }) {
+      yield* Ref.update(held, (all) =>
+        new Map(all).set(keyOf(profile), { sessionId: profile.sessionId, region, credentials }),
+      );
     }),
-    clear: Ref.set(held, null),
+    clear: Effect.fn("DesktopAwsCredentials.clear")(function* (sessionId: string) {
+      yield* Ref.update(
+        held,
+        (all) => new Map([...all].filter(([, entry]) => entry.sessionId !== sessionId)),
+      );
+    }),
     environment,
-    command: Effect.fn("DesktopAwsCredentials.command")(function* (command, args, options) {
-      const env = yield* environment;
-      return ChildProcess.make(command, args, { ...options, env, extendEnv: true });
-    }),
+    command: Effect.fn("DesktopAwsCredentials.command")(
+      function* (profile, command, args, options) {
+        const env = yield* environment(profile);
+        return ChildProcess.make(command, args, { ...options, env, extendEnv: true });
+      },
+    ),
   });
 });
 

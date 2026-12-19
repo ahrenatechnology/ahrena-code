@@ -1,4 +1,10 @@
-import { DesktopAwsAccountId, DesktopAwsRoleName, DesktopAwsSetup } from "@t3tools/contracts";
+import {
+  DesktopAwsAccountId,
+  DesktopAwsProfile,
+  DesktopAwsRoleName,
+  DesktopAwsSessionId,
+  DesktopAwsSetup,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -10,7 +16,8 @@ import * as Schema from "effect/Schema";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 
-export interface AwsSsoStoredDocument {
+export interface AwsSessionRecord {
+  readonly id: string;
   readonly setup: DesktopAwsSetup;
   readonly registration: {
     readonly clientId: string;
@@ -22,7 +29,15 @@ export interface AwsSsoStoredDocument {
     readonly refreshToken: Redacted.Redacted<string> | null;
     readonly expiresAtMs: number;
   } | null;
+  /** The role last activated for this session. */
   readonly selection: { readonly accountId: string; readonly roleName: string } | null;
+  /** Account and role pairs known for this session: imported from `~/.aws/config` or chosen here. */
+  readonly profiles: ReadonlyArray<DesktopAwsProfile>;
+}
+
+/** Every session's record. One blob holds them all, so one write is one consistent state. */
+export interface AwsSsoStoredDocument {
+  readonly sessions: ReadonlyArray<AwsSessionRecord>;
 }
 
 export class AwsSsoStoreError extends Schema.TaggedError<AwsSsoStoreError>()("AwsSsoStoreError", {
@@ -45,7 +60,8 @@ export class AwsSsoStore extends Context.Service<
 >()("@t3tools/desktop/cloud/AwsSsoStore") {}
 
 // The shape that is encrypted. Plain strings exist only between JSON and safeStorage.
-const PersistedDocument = Schema.Struct({
+const PersistedSession = Schema.Struct({
+  id: DesktopAwsSessionId,
   setup: DesktopAwsSetup,
   registration: Schema.NullOr(
     Schema.Struct({
@@ -64,39 +80,49 @@ const PersistedDocument = Schema.Struct({
   selection: Schema.NullOr(
     Schema.Struct({ accountId: DesktopAwsAccountId, roleName: DesktopAwsRoleName }),
   ),
+  profiles: Schema.Array(DesktopAwsProfile).check(Schema.isMaxLength(200)),
+});
+const PersistedDocument = Schema.Struct({
+  sessions: Schema.Array(PersistedSession).check(Schema.isMaxLength(32)),
 });
 const PersistedJson = Schema.fromJsonString(PersistedDocument);
 const decodeJson = Schema.decodeUnknownEffect(PersistedJson);
 const encodeJson = Schema.encodeEffect(PersistedJson);
 
-const reveal = (document: AwsSsoStoredDocument): typeof PersistedDocument.Type => ({
-  setup: document.setup,
-  registration: document.registration && {
-    ...document.registration,
-    clientSecret: Redacted.value(document.registration.clientSecret),
+const revealSession = (session: AwsSessionRecord): typeof PersistedSession.Type => ({
+  ...session,
+  registration: session.registration && {
+    ...session.registration,
+    clientSecret: Redacted.value(session.registration.clientSecret),
   },
-  token: document.token && {
-    accessToken: Redacted.value(document.token.accessToken),
+  token: session.token && {
+    accessToken: Redacted.value(session.token.accessToken),
     refreshToken:
-      document.token.refreshToken === null ? null : Redacted.value(document.token.refreshToken),
-    expiresAtMs: document.token.expiresAtMs,
+      session.token.refreshToken === null ? null : Redacted.value(session.token.refreshToken),
+    expiresAtMs: session.token.expiresAtMs,
   },
-  selection: document.selection,
+});
+
+const concealSession = (session: typeof PersistedSession.Type): AwsSessionRecord => ({
+  ...session,
+  registration: session.registration && {
+    ...session.registration,
+    clientSecret: Redacted.make(session.registration.clientSecret),
+  },
+  token: session.token && {
+    accessToken: Redacted.make(session.token.accessToken),
+    refreshToken:
+      session.token.refreshToken === null ? null : Redacted.make(session.token.refreshToken),
+    expiresAtMs: session.token.expiresAtMs,
+  },
+});
+
+const reveal = (document: AwsSsoStoredDocument): typeof PersistedDocument.Type => ({
+  sessions: document.sessions.map(revealSession),
 });
 
 const conceal = (document: typeof PersistedDocument.Type): AwsSsoStoredDocument => ({
-  setup: document.setup,
-  registration: document.registration && {
-    ...document.registration,
-    clientSecret: Redacted.make(document.registration.clientSecret),
-  },
-  token: document.token && {
-    accessToken: Redacted.make(document.token.accessToken),
-    refreshToken:
-      document.token.refreshToken === null ? null : Redacted.make(document.token.refreshToken),
-    expiresAtMs: document.token.expiresAtMs,
-  },
-  selection: document.selection,
+  sessions: document.sessions.map(concealSession),
 });
 
 const WEAK_LINUX_BACKENDS: ReadonlySet<string> = new Set(["basic_text", "unknown", "not_used"]);

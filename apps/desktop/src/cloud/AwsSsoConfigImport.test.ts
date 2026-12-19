@@ -14,6 +14,31 @@ const config = [
   "[profile work]",
   "sso_session = corp",
   "sso_account_id = 111111111111",
+  "sso_role_name = Admin",
+  "",
+  "[profile corp-readonly]",
+  "sso_session = corp",
+  "sso_account_id = 222222222222",
+  "sso_role_name = ReadOnly",
+  "",
+  "[profile no-role]",
+  "sso_session = corp",
+  "sso_account_id = 333333333333",
+  "",
+  "[profile bad-account]",
+  "sso_session = corp",
+  "sso_account_id = 12",
+  "sso_role_name = Admin",
+  "",
+  "[profile elsewhere]",
+  "sso_session = not-defined",
+  "sso_account_id = 444444444444",
+  "sso_role_name = Admin",
+  "",
+  "[profile lab-admin]",
+  "sso_session = lab",
+  "sso_account_id = 555555555555",
+  "sso_role_name = Admin",
   "",
   "# a comment",
   "[sso-session corp]",
@@ -37,10 +62,23 @@ const config = [
   "sso_start_url=https://lab.awsapps.com/start#/",
 ].join("\r\n");
 
-it("#442/AC-1 reads only well-formed https sso-session sections", () => {
+it("#442/AC-1 reads every well-formed https sso-session with the profiles that point at it", () => {
   assert.deepEqual(parseSsoSessions(config), [
-    { name: "corp", startUrl: "https://corp.awsapps.com/start", region: "us-east-1" },
-    { name: "lab", startUrl: "https://lab.awsapps.com/start#/", region: "eu-west-1" },
+    {
+      name: "corp",
+      startUrl: "https://corp.awsapps.com/start",
+      region: "us-east-1",
+      profiles: [
+        { name: "work", accountId: "111111111111", roleName: "Admin" },
+        { name: "corp-readonly", accountId: "222222222222", roleName: "ReadOnly" },
+      ],
+    },
+    {
+      name: "lab",
+      startUrl: "https://lab.awsapps.com/start#/",
+      region: "eu-west-1",
+      profiles: [{ name: "lab-admin", accountId: "555555555555", roleName: "Admin" }],
+    },
   ]);
 });
 

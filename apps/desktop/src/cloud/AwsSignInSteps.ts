@@ -1,4 +1,4 @@
-import type { DesktopAwsAccount, DesktopAwsState } from "@t3tools/contracts";
+import type { DesktopAwsAccount } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -13,31 +13,49 @@ import {
   type AwsSsoApiError,
   type AwsSsoToken,
 } from "./AwsSsoApi.ts";
-import type { AwsSsoStoredDocument } from "./AwsSsoStore.ts";
+import type { AwsSessionRecord } from "./AwsSsoStore.ts";
 import type { DesktopAwsCredentials } from "./DesktopAwsCredentials.ts";
 
 /** A failure the person can act on. It carries a problem code and nothing else. */
 export class AwsFlowError extends Schema.TaggedError<AwsFlowError>()("AwsFlowError", {
-  problem: Schema.Literals(["needs-setup", "unknown-selection", "denied", "expired", "failed"]),
+  problem: Schema.Literals(["unknown-selection", "denied", "expired", "failed"]),
 }) {
   override get message(): string {
     return `AWS sign-in stopped (${this.problem}).`;
   }
 }
 
-/** The collaborators the steps run against; the service owns the state and the persistence. */
+/** What the one running sign-in shows. It belongs to one session and carries no secret. */
+export interface AwsFlowView {
+  readonly sessionId: string;
+  readonly status: "signing-in" | "choosing-account" | "choosing-role" | "ready" | "signed-out";
+  readonly deviceCode: { readonly userCode: string; readonly verificationUri: string } | null;
+  readonly accounts: ReadonlyArray<DesktopAwsAccount>;
+  readonly selectedAccountId: string | null;
+  readonly roles: ReadonlyArray<string>;
+  readonly session: {
+    readonly accountId: string;
+    readonly roleName: string;
+    readonly expiresAt: string;
+  } | null;
+}
+
+/** The collaborators the steps of one session run against; the service owns state and storage. */
 export interface AwsStepsContext {
+  readonly sessionId: string;
   readonly api: AwsSsoApi["Service"];
   readonly credentials: DesktopAwsCredentials["Service"];
   readonly openBrowser: (url: string) => Effect.Effect<boolean>;
-  readonly document: Effect.Effect<AwsSsoStoredDocument>;
-  readonly state: Effect.Effect<DesktopAwsState>;
-  readonly update: (patch: Partial<AwsSsoStoredDocument>) => Effect.Effect<void>;
-  readonly publish: (patch: Partial<DesktopAwsState>) => Effect.Effect<void>;
+  readonly document: Effect.Effect<AwsSessionRecord>;
+  readonly state: Effect.Effect<AwsFlowView>;
+  readonly update: (patch: Partial<AwsSessionRecord>) => Effect.Effect<void>;
+  readonly publish: (patch: Partial<AwsFlowView>) => Effect.Effect<void>;
 }
 
 /** The `com` and `com.cn` partitions: where a verification page for an AWS sign-in may live. */
 const TRUSTED_HOST_SUFFIXES = ["com", "com.cn"];
+const MAX_PROFILE_NAME = 128;
+const MAX_PROFILES = 200;
 const EXPIRY_SKEW_MS = 60_000;
 const SLOW_DOWN_STEP_SECONDS = 5;
 
@@ -62,7 +80,7 @@ export const isTrustedVerificationUrl = (value: string, region: string): boolean
 export const problemFor = (reason: AwsSsoApiError["reason"]): AwsFlowError["problem"] =>
   reason === "denied" ? "denied" : DEAD_TOKEN_REASONS.has(reason) ? "expired" : "failed";
 
-/** The sign-in operations the service dispatches; each fails with an `AwsFlowError`. */
+/** The sign-in operations of one session, which the service dispatches; each fails with an `AwsFlowError`. */
 export interface AwsSignInSteps {
   readonly signIn: Effect.Effect<void, AwsFlowError>;
   readonly selectAccount: (accountId: string) => Effect.Effect<void, AwsFlowError>;
@@ -86,8 +104,8 @@ export const makeAwsSignInSteps = (ctx: AwsStepsContext): AwsSignInSteps => {
     );
 
   const refreshStored = Effect.fn("AwsSignInSteps.refresh")(function* (
-    document: AwsSsoStoredDocument,
-    token: NonNullable<AwsSsoStoredDocument["token"]>,
+    document: AwsSessionRecord,
+    token: NonNullable<AwsSessionRecord["token"]>,
   ) {
     if (token.refreshToken === null || document.registration === null)
       return yield* dropToken.pipe(Effect.as(Option.none<AwsSsoToken>()));
@@ -141,7 +159,7 @@ export const makeAwsSignInSteps = (ctx: AwsStepsContext): AwsSignInSteps => {
   });
 
   const pollToken = (
-    document: AwsSsoStoredDocument,
+    document: AwsSessionRecord,
     client: AwsClientRegistration,
     authorization: AwsDeviceAuthorization,
   ) => {
@@ -197,6 +215,27 @@ export const makeAwsSignInSteps = (ctx: AwsStepsContext): AwsSignInSteps => {
     return token;
   });
 
+  const isKnown = (
+    profiles: AwsSessionRecord["profiles"],
+    pair: { readonly accountId: string; readonly roleName: string },
+  ) =>
+    profiles.some(
+      (profile) => profile.accountId === pair.accountId && profile.roleName === pair.roleName,
+    );
+
+  /** The session's profiles plus the chosen pair, named after its account when that is known. */
+  const withProfile = Effect.fn("AwsSignInSteps.withProfile")(function* (pair: {
+    readonly accountId: string;
+    readonly roleName: string;
+  }) {
+    const { profiles } = yield* ctx.document;
+    if (isKnown(profiles, pair)) return profiles;
+    const { accounts } = yield* ctx.state;
+    const label = accounts.find((account) => account.accountId === pair.accountId)?.accountName;
+    const name = `${label || pair.accountId} / ${pair.roleName}`.slice(0, MAX_PROFILE_NAME);
+    return [...profiles, { name, ...pair }].slice(0, MAX_PROFILES);
+  });
+
   const activate = Effect.fn("AwsSignInSteps.activate")(function* (
     token: AwsSsoToken,
     selection: { readonly accountId: string; readonly roleName: string },
@@ -212,8 +251,13 @@ export const makeAwsSignInSteps = (ctx: AwsStepsContext): AwsSignInSteps => {
     const identity = yield* call(api.getCallerIdentity({ region: setup.region, credentials }));
     if (identity.accountId !== selection.accountId)
       return yield* new AwsFlowError({ problem: "failed" });
-    yield* ctx.credentials.set({ region: setup.region, credentials });
-    yield* ctx.update({ selection });
+    yield* ctx.credentials.set({
+      sessionId: ctx.sessionId,
+      ...selection,
+      region: setup.region,
+      credentials,
+    });
+    yield* ctx.update({ selection, profiles: yield* withProfile(selection) });
     yield* ctx.publish({
       status: "ready",
       selectedAccountId: selection.accountId,
@@ -262,7 +306,7 @@ export const makeAwsSignInSteps = (ctx: AwsStepsContext): AwsSignInSteps => {
     const roles = yield* withToken(
       api.listAccountRoles({ region: setup.region, accessToken: token.accessToken, accountId }),
     );
-    yield* ctx.credentials.clear;
+    yield* ctx.credentials.clear(ctx.sessionId);
     yield* ctx.publish({
       status: "choosing-role",
       selectedAccountId: accountId,
@@ -276,7 +320,8 @@ export const makeAwsSignInSteps = (ctx: AwsStepsContext): AwsSignInSteps => {
     roleName: string,
   ) {
     const state = yield* ctx.state;
-    if (state.selectedAccountId !== accountId || !state.roles.includes(roleName))
+    const offered = state.selectedAccountId === accountId && state.roles.includes(roleName);
+    if (!offered && !isKnown((yield* ctx.document).profiles, { accountId, roleName }))
       return yield* new AwsFlowError({ problem: "unknown-selection" });
     return yield* activate(yield* requireToken, { accountId, roleName });
   });
@@ -301,7 +346,7 @@ export const makeAwsSignInSteps = (ctx: AwsStepsContext): AwsSignInSteps => {
 
   const signOut = Effect.gen(function* () {
     yield* revoke;
-    yield* ctx.credentials.clear;
+    yield* ctx.credentials.clear(ctx.sessionId);
     yield* ctx.update({ token: null, registration: null });
     yield* ctx.publish({
       status: "signed-out",

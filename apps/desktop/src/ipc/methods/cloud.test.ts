@@ -15,21 +15,27 @@ import * as Channels from "../channels.ts";
 import { controlAws, getAwsState, installCloudEvents, refreshAwsState } from "./cloud.ts";
 
 const state: DesktopAwsState = {
-  status: "signed-out",
-  setup: { startUrl: "https://corp.awsapps.com/start", region: "eu-west-1" },
+  status: "idle",
+  sessions: [
+    {
+      id: "corp",
+      setup: { startUrl: "https://corp.awsapps.com/start", region: "eu-west-1" },
+      status: "signed-out",
+      expiresAt: null,
+      profiles: [],
+      activeProfile: null,
+      problem: null,
+    },
+  ],
   importable: [],
-  deviceCode: null,
-  accounts: [],
-  selectedAccountId: null,
-  roles: [],
-  session: null,
+  flow: null,
   problem: null,
 };
 
 const cloudLayer = (overrides: Partial<DesktopAwsCloud.DesktopAwsCloud["Service"]> = {}) =>
   Layer.mock(DesktopAwsCloud.DesktopAwsCloud)({
     getState: Effect.succeed(state),
-    refresh: Effect.succeed({ ...state, status: "needs-setup" }),
+    refresh: Effect.succeed({ ...state, problem: "busy" }),
     control: () => Effect.succeed({ ...state, status: "signing-in" }),
     ...overrides,
   });
@@ -45,7 +51,7 @@ describe("AWS cloud IPC methods", () => {
     Effect.gen(function* () {
       assert.deepEqual(yield* refreshAwsState.handler(undefined), {
         ...state,
-        status: "needs-setup",
+        problem: "busy",
       });
     }).pipe(Effect.provide(cloudLayer())),
   );
@@ -53,7 +59,7 @@ describe("AWS cloud IPC methods", () => {
   it.effect("controlAws passes the action to the service and returns its state", () =>
     Effect.gen(function* () {
       const received: DesktopAwsAction[] = [];
-      const action: DesktopAwsAction = { action: "verify" };
+      const action: DesktopAwsAction = { action: "verify", sessionId: "corp" };
       const result = yield* controlAws.handler(action).pipe(
         Effect.provide(
           cloudLayer({

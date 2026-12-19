@@ -15,7 +15,8 @@ const ACCESS = "access-token-value-1234567890";
 const REFRESH = "refresh-token-value-abcdefghij";
 const CLIENT_SECRET = "client-secret-value-zzzzzzzz";
 
-const document: AwsSsoStore.AwsSsoStoredDocument = {
+const barte: AwsSsoStore.AwsSessionRecord = {
+  id: "barte",
   setup: { startUrl: "https://corp.awsapps.com/start", region: "us-east-1" },
   registration: {
     clientId: "client-id",
@@ -28,7 +29,21 @@ const document: AwsSsoStore.AwsSsoStoredDocument = {
     expiresAtMs: 1_000_000,
   },
   selection: { accountId: "111111111111", roleName: "Admin" },
+  profiles: [{ name: "work", accountId: "111111111111", roleName: "Admin" }],
 };
+const ahrena: AwsSsoStore.AwsSessionRecord = {
+  id: "ahrena",
+  setup: { startUrl: "https://ahrena.awsapps.com/start", region: "eu-west-1" },
+  registration: null,
+  token: {
+    accessToken: Redacted.make("second-access-token-0987654321"),
+    refreshToken: null,
+    expiresAtMs: 2_000_000,
+  },
+  selection: null,
+  profiles: [],
+};
+const document: AwsSsoStore.AwsSsoStoredDocument = { sessions: [barte, ahrena] };
 
 const decoder = new TextDecoder();
 
@@ -115,18 +130,34 @@ it.effect("#442/AC-2 writes the token only as safeStorage ciphertext", () => {
       assert.isFalse(write.path.includes(".aws"));
       assert.equal(write.mode, 0o600);
       assert.isTrue(write.text.startsWith("v10:"));
-      for (const secret of [ACCESS, REFRESH, CLIENT_SECRET, "corp.awsapps.com"]) {
+      for (const secret of [
+        ACCESS,
+        REFRESH,
+        CLIENT_SECRET,
+        "corp.awsapps.com",
+        "second-access-token",
+      ]) {
         assert.notInclude(write.text, secret);
       }
     }
     const loaded = yield* store.load;
     assert.isTrue(Option.isSome(loaded));
-    const value = Option.getOrThrow(loaded);
-    assert.equal(Redacted.value(value.token!.accessToken), ACCESS);
-    assert.equal(Redacted.value(value.token!.refreshToken!), REFRESH);
-    assert.equal(Redacted.value(value.registration!.clientSecret), CLIENT_SECRET);
-    assert.deepEqual(value.setup, document.setup);
-    assert.deepEqual(value.selection, document.selection);
+    const [first, second] = Option.getOrThrow(loaded).sessions;
+    assert.equal(first?.id, "barte");
+    assert.equal(Redacted.value(first?.token?.accessToken ?? Redacted.make("")), ACCESS);
+    assert.equal(Redacted.value(first?.token?.refreshToken ?? Redacted.make("")), REFRESH);
+    assert.equal(
+      Redacted.value(first?.registration?.clientSecret ?? Redacted.make("")),
+      CLIENT_SECRET,
+    );
+    assert.deepEqual(first?.setup, barte.setup);
+    assert.deepEqual(first?.selection, barte.selection);
+    assert.deepEqual(first?.profiles, barte.profiles);
+    assert.equal(second?.id, "ahrena");
+    assert.equal(
+      Redacted.value(second?.token?.accessToken ?? Redacted.make("")),
+      "second-access-token-0987654321",
+    );
   }).pipe(Effect.provide(fixture.layer));
 });
 
@@ -193,5 +224,20 @@ it.effect("#442/AC-4 keeps the platform error out of the store failure", () => {
     assert.equal(failure.platformReason, "PermissionDenied");
     assert.isFalse("cause" in failure);
     assert.notInclude(Cause.pretty(Cause.fail(failure)), ACCESS);
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.effect("#442/AC-2 saving without one session removes only that session from the blob", () => {
+  const fixture = setup();
+  return Effect.gen(function* () {
+    const store = yield* AwsSsoStore.AwsSsoStore;
+    yield* store.save(document);
+    yield* store.save({ sessions: [{ ...barte, token: null, registration: null }, ahrena] });
+    const loaded = Option.getOrThrow(yield* store.load);
+    assert.isNull(loaded.sessions[0]?.token);
+    assert.equal(
+      Redacted.value(loaded.sessions[1]?.token?.accessToken ?? Redacted.make("")),
+      "second-access-token-0987654321",
+    );
   }).pipe(Effect.provide(fixture.layer));
 });
