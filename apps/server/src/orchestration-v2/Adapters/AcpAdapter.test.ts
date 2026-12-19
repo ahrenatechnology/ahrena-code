@@ -57,7 +57,6 @@ import {
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import {
   t3AcpPromptWithInstructions,
-  t3PromptInstructionBlock,
   withSentPromptBlocks,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
@@ -3029,9 +3028,7 @@ describe("AcpAdapter", () => {
         providerThread: {
           ...acp.thread.currentProviderThread(),
           nativeMetadata: {
-            sentPromptBlockHashes: withSentPromptBlocks(undefined, [
-              t3PromptInstructionBlock(sentEnvelope)!,
-            ]),
+            sentPromptBlockHashes: withSentPromptBlocks(undefined, [sentEnvelope]),
           },
         },
       });
@@ -3075,10 +3072,7 @@ describe("AcpAdapter", () => {
             providerThread: {
               ...acp.thread.currentProviderThread(),
               nativeMetadata: {
-                sentPromptBlockHashes: withSentPromptBlocks(undefined, [
-                  t3PromptInstructionBlock(envelope)!,
-                  runtimeBlock,
-                ]),
+                sentPromptBlockHashes: withSentPromptBlocks(undefined, [envelope, runtimeBlock]),
               },
             },
           });
@@ -3103,17 +3097,22 @@ describe("AcpAdapter", () => {
       const live = yield* openAcpHarness({
         runtime: {
           onPrompt: Effect.fn("longEcho.onPrompt")(function* (p, _o, ctrl) {
-            const sentRuntime = p.prompt.flatMap((b) => (b.type === "text" ? [b.text] : [])).at(-1);
+            // The agent echoes the envelope and the runtime block it received as one message.
             yield* emit(ctrl, {
               sessionUpdate: "user_message",
               messageId: "user-1",
-              content: [{ type: "text", text: `${envelope}\n${sentRuntime}` }],
+              content: [
+                {
+                  type: "text",
+                  text: p.prompt.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n"),
+                },
+              ],
             });
             return END_TURN;
           }),
         },
       });
-      yield* live.thread.turn("go");
+      yield* live.thread.turn(prompt);
       const echoed = live.items().filter((i) => i.type === "user_message");
       assert.isAbove(echoed.length, 0);
       assert.isTrue(echoed.every((i) => i.text === prompt.slice(0, 65_536)));
@@ -3196,10 +3195,7 @@ describe("AcpAdapter", () => {
         const echoed = acp.items().filter((i) => i.type === "user_message");
         assert.isAbove(echoed.length, 0);
         assert.isTrue(echoed.every((i) => i.text === "Fix the build."));
-        assert.deepEqual(persistedHashes(thread), [
-          sha256(instructionBlockOf(blocks[0]!)),
-          sha256(blocks[1]!),
-        ]);
+        assert.deepEqual(persistedHashes(thread), [sha256(blocks[0]!), sha256(blocks[1]!)]);
       }).pipe(Effect.provide(layerTest)),
     );
 
@@ -3239,6 +3235,56 @@ describe("AcpAdapter", () => {
       }).pipe(Effect.provide(layerTest)),
     );
 
+    // Starts with a verbatim copy of the instruction block Ahrena sent earlier on the thread.
+    const lookalikeOf = (envelope: string, request: string) =>
+      `${instructionBlockOf(envelope)}\n\n<user_request>\n${request}\n</user_request>`;
+
+    it.effect("#472/AC-3 shows in full a later message that starts with a sent block, live", () =>
+      Effect.gen(function* () {
+        let turns = 0;
+        const acp = yield* openAcpHarness({
+          runtime: {
+            onPrompt: Effect.fn("laterEcho.onPrompt")(function* (p, _o, ctrl) {
+              turns += 1;
+              yield* emit(ctrl, {
+                sessionUpdate: "user_message",
+                messageId: `user-${turns}`,
+                content: [
+                  {
+                    type: "text" as const,
+                    // Not block-for-block, or the adapter takes it for the prompt's acknowledgement.
+                    text: `${p.prompt.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n")}\n`,
+                  },
+                ],
+              });
+              return END_TURN;
+            }),
+          },
+        });
+        yield* acp.thread.turn("Fix the build.");
+        const first = promptTextBlocks(acp.controller().prompts().at(-1)).map((b) => b.text);
+        const later = lookalikeOf(first[0]!, "hide me");
+        yield* acp.thread.turn(later);
+        // Nothing was wrapped for the second turn, so the echo is the lookalike itself.
+        assert.deepEqual(
+          promptTextBlocks(acp.controller().prompts().at(-1)).map((b) => b.text),
+          [later],
+        );
+        const echoed = acp.items().filter((i) => i.type === "user_message");
+        assert.isAtLeast(echoed.filter((i) => i.text.trim() === later).length, 1);
+      }).pipe(Effect.provide(layerTest)),
+    );
+
+    it.effect(
+      "#472/AC-3 shows in full a later message that starts with a sent block, on replay",
+      () =>
+        Effect.gen(function* () {
+          const { blocks, thread } = yield* sendTurn("Fix the build.");
+          const later = lookalikeOf(blocks[0]!, "hide me");
+          assert.deepEqual(yield* replayOnFreshAdapter(thread, [later]), [later]);
+        }).pipe(Effect.provide(layerTest)),
+    );
+
     it.effect("#472/AC-4 persists only the hashes of the blocks, never their text", () =>
       Effect.gen(function* () {
         const { acp, blocks } = yield* sendTurn("Fix the build.");
@@ -3253,7 +3299,7 @@ describe("AcpAdapter", () => {
           assert.notInclude(persisted, text);
         }
         const hashes = persistedHashes(acp.thread.currentProviderThread()) ?? [];
-        assert.deepEqual(hashes, [sha256(instructionBlockOf(blocks[0]!)), sha256(blocks[1]!)]);
+        assert.deepEqual(hashes, [sha256(blocks[0]!), sha256(blocks[1]!)]);
         assert.isTrue(hashes.every((hash) => /^[0-9a-f]{64}$/.test(hash)));
       }).pipe(Effect.provide(layerTest)),
     );

@@ -165,24 +165,19 @@ export function startsWithT3PromptInstructions(text: string): boolean {
   return /^<(?:ahrena|t3)_code(?:_orchestration)?_instructions>/.test(text);
 }
 
-// The envelope's instruction block is group 1; the request is group 2 or 3.
+// A whole envelope Ahrena built: the instruction block, then the request (group 1 or 2).
 const T3_SENT_ENVELOPE =
-  /^(<(?:ahrena|t3)_code(?:_orchestration)?_instructions>[\s\S]*?<\/(?:ahrena|t3)_code(?:_orchestration)?_instructions>)\s*<user_request>(?:\r?\n([\s\S]*)\r?\n|([\s\S]*))<\/user_request>(?=\s*$|\s*<runtime_info>)/;
+  /^<(?:ahrena|t3)_code(?:_orchestration)?_instructions>[\s\S]*?<\/(?:ahrena|t3)_code(?:_orchestration)?_instructions>\s*<user_request>(?:\r?\n([\s\S]*)\r?\n|([\s\S]*))<\/user_request>(?=\s*$|\s*<runtime_info>)/;
 
-/** Per thread, the hashes of the most recent distinct blocks Ahrena sent. Older blocks show in full. */
+/** Per thread, the hashes of the most recent distinct messages and blocks Ahrena sent. Older ones show in full. */
 export const SENT_PROMPT_BLOCK_HASH_LIMIT = 32;
 
-/** SHA-256 of a prompt block, so a thread can recognise a block it sent without keeping its text. */
+/** SHA-256 of a prompt Ahrena sent, so a thread can recognise it without keeping its text. */
 export function t3PromptBlockHash(block: string): string {
   return NodeCrypto.createHash("sha256").update(block.trim()).digest("hex");
 }
 
-/** The instruction block of an envelope Ahrena built, without the request it wraps. */
-export function t3PromptInstructionBlock(envelope: string): string | undefined {
-  return T3_SENT_ENVELOPE.exec(envelope)?.[1];
-}
-
-/** Adds the hashes of blocks just sent; returns `sent` itself when nothing is new. */
+/** Adds the hashes of content items just sent; returns `sent` itself when nothing is new. */
 export function withSentPromptBlocks(
   sent: ReadonlyArray<string> | undefined,
   blocks: ReadonlyArray<string>,
@@ -196,20 +191,35 @@ export function withSentPromptBlocks(
 }
 
 /**
- * Unwraps an envelope and drops a runtime block only when Ahrena sent that block on this thread,
- * matched by hash. Text that merely looks like one is shown in full, so it cannot hide content.
+ * Unwraps an envelope and drops a runtime block only when the echoed content is exactly what
+ * Ahrena sent on this thread: the whole envelope, with its request, or the whole runtime block,
+ * matched by hash. Anything else is shown in full, so text that starts like a sent block cannot
+ * hide content.
  */
 export function stripSentT3PromptInstructions(
   text: string,
   sent: ReadonlyArray<string> | undefined,
 ): string {
   if (sent === undefined || sent.length === 0) return text;
-  if (sent.includes(t3PromptBlockHash(text))) return "";
-  const match = T3_SENT_ENVELOPE.exec(text);
-  if (match === null || !sent.includes(t3PromptBlockHash(match[1]!))) return text;
-  const rest = text.slice(match[0].length);
-  if (rest.trim().length > 0 && !sent.includes(t3PromptBlockHash(rest))) return text;
-  return match[2] ?? match[3] ?? "";
+  const body = text.trim();
+  const envelope = T3_SENT_ENVELOPE.exec(body);
+  if (sent.includes(t3PromptBlockHash(body))) {
+    if (envelope !== null && envelope[0].length === body.length)
+      return envelope[1] ?? envelope[2] ?? "";
+    // A sent runtime block, echoed as its own item.
+    return startsWithT3PromptInstructions(body) ? text : "";
+  }
+  if (envelope === null) return text;
+  // An agent may echo the envelope and the runtime block together as one item.
+  const rest = body.slice(envelope[0].length);
+  if (
+    rest.trim().length === 0 ||
+    !sent.includes(t3PromptBlockHash(envelope[0])) ||
+    !sent.includes(t3PromptBlockHash(rest))
+  ) {
+    return text;
+  }
+  return envelope[1] ?? envelope[2] ?? "";
 }
 
 const orchestrationInstructions = (hasDeviceTools: boolean, hasBrowserTools: boolean) =>

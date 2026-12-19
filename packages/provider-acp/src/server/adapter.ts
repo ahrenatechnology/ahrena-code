@@ -151,7 +151,6 @@ import {
   startsWithT3PromptInstructions,
   stripSentT3PromptInstructions,
   t3AcpPromptWithInstructions,
-  t3PromptInstructionBlock,
   withSentPromptBlocks,
   type T3AcpInstructionState,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
@@ -12368,10 +12367,12 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           if (sendRuntimeInstructions) {
             prompt.push({ type: "text", text: runtimeInstructions });
           }
+          // Each content item exactly as sent: the whole envelope with its request, and the
+          // runtime block, so only those two are ever recognised again.
           const sentBlocks = [
-            ...(text === messageText ? [] : [t3PromptInstructionBlock(text)]),
+            ...(text === messageText ? [] : [promptText]),
             ...(sendRuntimeInstructions ? [runtimeInstructions] : []),
-          ].filter((block) => block !== undefined);
+          ];
           return {
             prompt,
             sentBlocks,
