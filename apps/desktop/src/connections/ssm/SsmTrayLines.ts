@@ -1,0 +1,108 @@
+import type { DesktopSsmConnectionView, DesktopSsmState } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { msg } from "gt-i18n";
+import { m } from "../../i18n/messages.ts";
+
+export interface SsmTrayLine {
+  readonly label: string;
+  readonly enabled: false;
+}
+
+const MINUTE = 60_000;
+
+/** "less than 1 min", "14 min", "9 h 50 min", "2 d 3 h". */
+export const span = (milliseconds: number): string => {
+  const minutes = Math.floor(Math.max(0, milliseconds) / MINUTE);
+  if (minutes < 1) return m(msg("less than 1 min"));
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const rest = minutes % 60;
+  if (days > 0) return `${days} d ${hours} h`;
+  if (hours > 0) return `${hours} h ${rest} min`;
+  return `${rest} min`;
+};
+
+/** A holder name as the menu shows it: never longer than 40 characters. */
+export const short = (name: string): string => (name.length > 40 ? `${name.slice(0, 40)}…` : name);
+
+const epoch = (iso: string): number => DateTime.toEpochMillis(DateTime.makeUnsafe(iso));
+
+const clock = (iso: string): string =>
+  DateTime.formatLocal(DateTime.makeUnsafe(iso), {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+
+const progress = (view: DesktopSsmConnectionView): string | null => {
+  const job = view.job;
+  if (job === null || job.state !== "running") return null;
+  if (job.step === "login") return m(msg("Signing in to AWS · waiting for the browser"));
+  if (job.step === "stop") return m(msg("Stopping the tunnel"));
+  if (job.step === "read") return m(msg("Reading the connection"));
+  return m(msg("Starting the tunnel"));
+};
+
+const status = (view: DesktopSsmConnectionView, now: number): string => {
+  const working = progress(view);
+  if (working !== null) return working;
+  if (view.state === "up" && view.since !== null) {
+    return m(
+      msg`Tunnel up for ${{ span: span(now - epoch(view.since)) }} · ${{ count: String(view.ports.length) }} ports`,
+    );
+  }
+  if (view.state === "stopped") return m(msg("Stopped by you"));
+  if (view.state === "starting") return m(msg("Starting the tunnel"));
+  if (view.state === "stopping") return m(msg("Stopping the tunnel"));
+  if (view.since !== null) return m(msg`No connection since ${{ time: clock(view.since) }}`);
+  return m(msg("No connection"));
+};
+
+const reason = (view: DesktopSsmConnectionView, now: number): string | null => {
+  const error = view.lastError;
+  if (view.state === "up") {
+    const silent = view.ports.some((port) => port.probe === "unanswered");
+    return silent ? m(msg("Tunnel up, the far side is not answering")) : null;
+  }
+  if (error === null || view.state === "stopped") return null;
+  switch (error.reason) {
+    case "sso-expired": {
+      const expiresAt = view.cloud.expiresAt;
+      return expiresAt === null
+        ? m(msg("Tunnel down: SSO expired"))
+        : m(msg`Tunnel down: SSO expired ${{ span: span(now - epoch(expiresAt)) }} ago`);
+    }
+    case "port-busy":
+      return error.holder === null
+        ? m(msg("Port busy on this Mac"))
+        : m(msg`Port busy on this Mac by ${{ holder: short(error.holder) }}`);
+    case "core-not-answering":
+      return m(msg("Tunnel up, the far side is not answering"));
+    case "ssm-agent-offline":
+      return m(msg`Tunnel down: SSM agent of ${{ name: short(view.config.label) }} is offline`);
+    case "host-unknown":
+      return m(msg("Tunnel down: host unknown in ~/.ssh/config"));
+    case "key-refused":
+      return m(msg("Tunnel down: SSH key refused"));
+    case "exit-code":
+      return error.exitCode === null
+        ? m(msg("Tunnel down: the start command did not finish"))
+        : m(msg`Tunnel down: the command exited with code ${{ code: String(error.exitCode) }}`);
+  }
+};
+
+/**
+ * One disabled line per connection and, when it has a reason, one more beneath it. The tray only
+ * reads: starting or stopping a tunnel needs the window.
+ */
+export const ssmTrayLines = (state: DesktopSsmState, now: number): SsmTrayLine[] =>
+  state.status === "disabled"
+    ? []
+    : state.connections.slice(0, 20).flatMap((view) => {
+        const why = reason(view, now);
+        const head: SsmTrayLine = {
+          label: `${short(view.config.label)}: ${status(view, now)}`,
+          enabled: false,
+        };
+        return why === null ? [head] : [head, { label: `  ${why}`, enabled: false }];
+      });

@@ -1,0 +1,193 @@
+import * as Schema from "effect/Schema";
+import { PortSchema } from "./baseSchemas.ts";
+import { DesktopAwsRegion, DesktopAwsSessionId } from "./desktopCloud.ts";
+
+export const DesktopSsmConnectionId = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,62}$/),
+);
+/** A managed node: an EC2 instance (`i-`) or a hybrid-activated machine (`mi-`). */
+export const DesktopSsmTargetId = Schema.String.check(Schema.isPattern(/^m?i-[0-9a-f]{8,17}$/));
+export const DesktopSsmLabel = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^[^\p{Cc}]+$/u),
+);
+/** A login name; never starts with a dash, so it can never read as an `ssh` option. */
+export const DesktopSsmSshUser = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_.-]{0,31}$/),
+);
+export const DesktopSsmIdentityFile = Schema.String.check(
+  Schema.isMaxLength(1024),
+  Schema.isPattern(/^\/[^\0\n\r]*$/),
+);
+
+export const DesktopSsmForward = Schema.Struct({
+  localPort: PortSchema,
+  remotePort: PortSchema,
+  label: Schema.optionalKey(DesktopSsmLabel),
+});
+export type DesktopSsmForward = typeof DesktopSsmForward.Type;
+
+const ConnectionBase = {
+  id: DesktopSsmConnectionId,
+  label: DesktopSsmLabel,
+  /** The AWS session whose credentials open the connection. */
+  sessionId: DesktopAwsSessionId,
+  region: DesktopAwsRegion,
+  targetId: DesktopSsmTargetId,
+};
+
+/**
+ * What the person configures. A `port-forward` has one port on the node; the Mac side takes a
+ * free port each time it opens. An `ssh-over-ssm` is an `ssh` session over `AWS-StartSSHSession`
+ * that holds the listed local-to-remote forwards.
+ */
+export const DesktopSsmConnectionConfig = Schema.Union([
+  Schema.Struct({
+    ...ConnectionBase,
+    kind: Schema.Literal("port-forward"),
+    remotePort: PortSchema,
+  }),
+  Schema.Struct({
+    ...ConnectionBase,
+    kind: Schema.Literal("ssh-over-ssm"),
+    sshUser: DesktopSsmSshUser,
+    identityFile: Schema.optionalKey(DesktopSsmIdentityFile),
+    forwards: Schema.Array(DesktopSsmForward).check(Schema.isMaxLength(64)),
+  }),
+]);
+export type DesktopSsmConnectionConfig = typeof DesktopSsmConnectionConfig.Type;
+
+/** The Console's closed list of reasons, in its order of precedence. */
+export const DesktopSsmReason = Schema.Literals([
+  "sso-expired",
+  "port-busy",
+  "core-not-answering",
+  "ssm-agent-offline",
+  "host-unknown",
+  "key-refused",
+  "exit-code",
+]);
+export type DesktopSsmReason = typeof DesktopSsmReason.Type;
+
+export const DesktopSsmConnectionState = Schema.Literals([
+  "up",
+  "down",
+  "starting",
+  "stopping",
+  "failing",
+  "stopped",
+]);
+export type DesktopSsmConnectionState = typeof DesktopSsmConnectionState.Type;
+
+/**
+ * What a probe of one local port found: `responding` (the tunnel holds it and the far side
+ * answers), `unanswered` (the tunnel holds it and the far side closes at once), `busy` (another
+ * process holds it) and `outside` (nothing listens on it).
+ */
+export const DesktopSsmPortProbe = Schema.Literals(["responding", "unanswered", "busy", "outside"]);
+export type DesktopSsmPortProbe = typeof DesktopSsmPortProbe.Type;
+
+export const DesktopSsmPortView = Schema.Struct({
+  localPort: Schema.NullOr(PortSchema),
+  remotePort: PortSchema,
+  label: Schema.NullOr(DesktopSsmLabel),
+  probe: DesktopSsmPortProbe,
+  /** The name of the process holding the port, for `busy`. */
+  holder: Schema.NullOr(Schema.String.check(Schema.isMaxLength(40))),
+});
+export type DesktopSsmPortView = typeof DesktopSsmPortView.Type;
+
+export const DesktopSsmCloudState = Schema.Literals([
+  "valid",
+  "expiring",
+  "expired",
+  "never",
+  "unknown",
+  "not-found",
+  "unavailable",
+]);
+export type DesktopSsmCloudState = typeof DesktopSsmCloudState.Type;
+
+export const DesktopSsmCloudLink = Schema.Struct({
+  sessionId: DesktopAwsSessionId,
+  state: DesktopSsmCloudState,
+  expiresAt: Schema.NullOr(Schema.String.check(Schema.isMaxLength(40))),
+});
+export type DesktopSsmCloudLink = typeof DesktopSsmCloudLink.Type;
+
+/** Only the code of a reason, when it has one. No line of any log is ever part of this. */
+export const DesktopSsmError = Schema.Struct({
+  reason: DesktopSsmReason,
+  at: Schema.String.check(Schema.isMaxLength(40)),
+  exitCode: Schema.NullOr(Schema.Int),
+  holder: Schema.NullOr(Schema.String.check(Schema.isMaxLength(40))),
+});
+export type DesktopSsmError = typeof DesktopSsmError.Type;
+
+export const DesktopSsmJobKind = Schema.Literals(["start", "stop", "reconnect", "login-and-start"]);
+export type DesktopSsmJobKind = typeof DesktopSsmJobKind.Type;
+export const DesktopSsmStep = Schema.Literals(["login", "stop", "start", "read"]);
+export type DesktopSsmStep = typeof DesktopSsmStep.Type;
+
+export const DesktopSsmJob = Schema.Struct({
+  kind: DesktopSsmJobKind,
+  steps: Schema.Array(DesktopSsmStep).check(Schema.isMaxLength(4)),
+  step: DesktopSsmStep,
+  state: Schema.Literals(["running", "succeeded", "failed", "timed-out", "canceled"]),
+  startedAt: Schema.String.check(Schema.isMaxLength(40)),
+  endedAt: Schema.NullOr(Schema.String.check(Schema.isMaxLength(40))),
+  stepStartedAt: Schema.String.check(Schema.isMaxLength(40)),
+  stepTimeoutSeconds: Schema.NullOr(Schema.Int),
+});
+export type DesktopSsmJob = typeof DesktopSsmJob.Type;
+
+export const DesktopSsmActions = Schema.Struct({
+  start: Schema.Boolean,
+  stop: Schema.Boolean,
+  reconnect: Schema.Boolean,
+  loginAndStart: Schema.Boolean,
+});
+export type DesktopSsmActions = typeof DesktopSsmActions.Type;
+
+export const DesktopSsmConnectionView = Schema.Struct({
+  config: DesktopSsmConnectionConfig,
+  state: DesktopSsmConnectionState,
+  since: Schema.NullOr(Schema.String.check(Schema.isMaxLength(40))),
+  ports: Schema.Array(DesktopSsmPortView).check(Schema.isMaxLength(64)),
+  cloud: DesktopSsmCloudLink,
+  lastError: Schema.NullOr(DesktopSsmError),
+  actions: DesktopSsmActions,
+  job: Schema.NullOr(DesktopSsmJob),
+});
+export type DesktopSsmConnectionView = typeof DesktopSsmConnectionView.Type;
+
+export const DesktopSsmProblem = Schema.Literals([
+  "unknown-connection",
+  "connection-exists",
+  "too-many-connections",
+  "port-conflict",
+  "unknown-session",
+  "busy",
+  "not-allowed",
+  "storage-unavailable",
+]);
+export type DesktopSsmProblem = typeof DesktopSsmProblem.Type;
+
+export const DesktopSsmState = Schema.Struct({
+  status: Schema.Literals(["disabled", "idle"]),
+  connections: Schema.Array(DesktopSsmConnectionView).check(Schema.isMaxLength(64)),
+  problem: Schema.NullOr(DesktopSsmProblem),
+});
+export type DesktopSsmState = typeof DesktopSsmState.Type;
+
+export const DesktopSsmAction = Schema.Union([
+  Schema.Struct({ action: Schema.Literal("save-connection"), config: DesktopSsmConnectionConfig }),
+  Schema.Struct({ action: Schema.Literal("remove-connection"), id: DesktopSsmConnectionId }),
+  Schema.Struct({ action: Schema.Literal("start"), id: DesktopSsmConnectionId }),
+  Schema.Struct({ action: Schema.Literal("stop"), id: DesktopSsmConnectionId }),
+  Schema.Struct({ action: Schema.Literal("reconnect"), id: DesktopSsmConnectionId }),
+  Schema.Struct({ action: Schema.Literal("login-and-start"), id: DesktopSsmConnectionId }),
+  Schema.Struct({ action: Schema.Literal("cancel"), id: DesktopSsmConnectionId }),
+]);
+export type DesktopSsmAction = typeof DesktopSsmAction.Type;
