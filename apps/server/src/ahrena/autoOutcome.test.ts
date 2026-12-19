@@ -231,15 +231,15 @@ describe("Auto answer turn guard", () => {
 });
 
 describe("Auto answer turn guard, built-in tools", () => {
-  // Bash is refused outright, even for a read; so is any built-in the guard does not list.
-  it.each([
-    ["Bash, even a plain read", "Bash", { command: "ls" }],
-    ["a tool nobody listed", "SomethingNew", {}],
-  ])("#232/AC-1 refuses %s", async (_shape, name, input) => {
-    const reason = await makeAutoAnswerGuard(CWD, noChildren)(name, input);
-    expect(reason).toBe(AUTO_ANSWER_REFUSAL);
-    expect(reason).toContain("delegate_task");
-  });
+  // Any built-in the guard does not list is refused; Bash is judged by its command, below.
+  it.each([["a tool nobody listed", "SomethingNew", {}]])(
+    "#232/AC-1 refuses %s",
+    async (_shape, name, input) => {
+      const reason = await makeAutoAnswerGuard(CWD, noChildren)(name, input);
+      expect(reason).toBe(AUTO_ANSWER_REFUSAL);
+      expect(reason).toContain("delegate_task");
+    },
+  );
 
   it("#232/AC-1 lets a read built-in run", async () => {
     expect(await makeAutoAnswerGuard(CWD, noChildren)("Read", { file_path: "/w/a.ts" })).toBeNull();
@@ -249,6 +249,33 @@ describe("Auto answer turn guard, built-in tools", () => {
     expect(
       await makeAutoAnswerGuard(CWD, noChildren)("mcp__ahrena-code__delegate_task", {}),
     ).toBeNull();
+  });
+});
+
+describe("Auto answer turn guard, Bash", () => {
+  const bash = (command: unknown) => makeAutoAnswerGuard(CWD, noChildren)("Bash", { command });
+
+  it.each(["gh issue list -R o/r --milestone X", "ls"])(
+    "#478/AC-1 lets the read-only command %j run",
+    async (command) => {
+      expect(await bash(command)).toBeNull();
+    },
+  );
+
+  it.each(["gh issue create", "ls > file", "echo $(rm -rf x)", "", undefined, 42])(
+    "#478/AC-2 refuses %j",
+    async (command) => {
+      expect(await bash(command)).toBe(AUTO_ANSWER_REFUSAL);
+    },
+  );
+
+  it("#478/AC-2 refuses a Bash call with no command", async () => {
+    expect(await makeAutoAnswerGuard(CWD, noChildren)("Bash", {})).toBe(AUTO_ANSWER_REFUSAL);
+  });
+
+  it("#478/AC-4 no longer says the shell is refused outright", () => {
+    expect(AUTO_ANSWER_REFUSAL).toContain("read-only shell lookups");
+    expect(AUTO_ANSWER_REFUSAL).toContain("delegate_task");
   });
 });
 
