@@ -1,4 +1,7 @@
+import * as AwsSsoApi from "./cloud/AwsSsoApi.ts";
+import * as AwsSsoStore from "./cloud/AwsSsoStore.ts";
 import * as DesktopAwsCloud from "./cloud/DesktopAwsCloud.ts";
+import * as DesktopAwsCredentials from "./cloud/DesktopAwsCredentials.ts";
 import * as DesktopVpn from "./connections/DesktopVpn.ts";
 import * as DesktopConnectionsTray from "./connections/DesktopConnectionsTray.ts";
 import * as MacPermissions from "./permissions/MacPermissions.ts";
@@ -214,7 +217,11 @@ const layerDesktopLocalEnvironmentAuth = DesktopLocalEnvironmentAuth.layer.pipe(
 );
 
 const layerDesktopApplication = Layer.mergeAll(
-  DesktopAwsCloud.layer,
+  DesktopAwsCloud.layer.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(AwsSsoApi.layer, AwsSsoStore.layer, DesktopAwsCredentials.layer),
+    ),
+  ),
   DesktopLifecycle.layer,
   layerDesktopAppActivation,
   DesktopWebLinks.layer,
