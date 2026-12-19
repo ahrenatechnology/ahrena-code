@@ -5,6 +5,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as Channels from "../ipc/channels.ts";
 import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -15,6 +16,8 @@ import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopVpn from "./DesktopVpn.ts";
+import * as DesktopSsm from "./ssm/DesktopSsm.ts";
+import { ssmTrayLines } from "./ssm/SsmTrayLines.ts";
 
 class ConnectionsTrayError extends Schema.TaggedError<ConnectionsTrayError>()(
   "ConnectionsTrayError",
@@ -34,6 +37,7 @@ const make = Effect.gen(function* () {
   const window = yield* DesktopWindow.DesktopWindow;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const vpn = yield* DesktopVpn.DesktopVpn;
+  const ssm = yield* DesktopSsm.DesktopSsm;
   let tray: Electron.Tray | null = null;
   const destroy = () => {
     tray?.destroy();
@@ -70,6 +74,7 @@ const make = Effect.gen(function* () {
     }
     if (!Electron.app.isReady()) return;
     const state = yield* vpn.getState;
+    const tunnels = ssmTrayLines(yield* ssm.getState, yield* Clock.currentTimeMillis);
     const icons = yield* assets.iconPaths;
     if (Option.isNone(icons.png)) return;
     const iconPath = icons.png.value;
@@ -153,6 +158,7 @@ const make = Effect.gen(function* () {
                   },
                 ]
               : []),
+            ...(tunnels.length > 0 ? [...tunnels, { type: "separator" as const }] : []),
             {
               label: m(msg("Check VPN status")),
               enabled: state.operation?.phase !== "running",
@@ -171,6 +177,7 @@ const make = Effect.gen(function* () {
       ),
     );
   });
+  yield* ssm.subscribe(() => configure);
   yield* vpn.changes.pipe(
     Stream.runForEach(() =>
       Effect.gen(function* () {

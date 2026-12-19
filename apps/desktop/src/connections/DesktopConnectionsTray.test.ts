@@ -1,5 +1,6 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
+  type DesktopSsmState,
   EnvironmentId,
   type DesktopVpnAction,
   type DesktopVpnState,
@@ -18,6 +19,7 @@ import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopVpn from "./DesktopVpn.ts";
+import * as DesktopSsm from "./ssm/DesktopSsm.ts";
 import * as DesktopConnectionsTray from "./DesktopConnectionsTray.ts";
 
 type Item = { label?: string; enabled?: boolean; click?: () => void; submenu?: Item[] };
@@ -45,6 +47,13 @@ vi.mock("electron", () => ({
     }
   },
 }));
+
+const noTunnels: DesktopSsmState = { status: "idle", connections: [], problem: null };
+const ssmMock = (state: DesktopSsmState) =>
+  Layer.mock(DesktopSsm.DesktopSsm, {
+    getState: Effect.succeed(state),
+    subscribe: () => Effect.void,
+  });
 
 it.effect(
   "controls the named environment VPN from the system menu and leaves it alone when Labs is disabled",
@@ -93,6 +102,7 @@ it.effect(
                 Option.some({ ...DEFAULT_CLIENT_SETTINGS, localVpnIntegrationEnabled: enabled }),
               ),
             }),
+            ssmMock(noTunnels),
             Layer.mock(DesktopVpn.DesktopVpn, {
               getState: Effect.sync(() => state),
               changes: Stream.fromSubscription(subscription),
@@ -181,6 +191,7 @@ it.effect("logs only named fields when the tray menu cannot be built", () =>
               localVpnIntegrationEnabled: true,
             }),
           }),
+          ssmMock(noTunnels),
           Layer.mock(DesktopVpn.DesktopVpn, {
             getState: Effect.succeed<DesktopVpnState>({
               status: "available",
@@ -210,5 +221,74 @@ it.effect("logs only named fields when the tray menu cannot be built", () =>
       message: ["Could not update connections tray.", { operation: "build-tray-menu" }],
     });
     assert.notMatch(logged[0] ?? "", /secret|stack|buildMenu|tray\.js/);
+  }),
+);
+
+it.effect("#444/AC-4 lists each SSM connection in the tray without a way to stop it", () =>
+  Effect.gen(function* () {
+    native.buildError = null;
+    const state: DesktopSsmState = {
+      status: "idle",
+      problem: null,
+      connections: [
+        {
+          config: {
+            id: "db",
+            label: "Database",
+            sessionId: "s1",
+            region: "us-east-1",
+            targetId: "i-0123456789abcdef0",
+            kind: "port-forward",
+            remotePort: 5432,
+          },
+          state: "stopped",
+          since: null,
+          ports: [],
+          cloud: { sessionId: "s1", state: "valid", expiresAt: null },
+          lastError: null,
+          actions: { start: true, stop: false, reconnect: false, loginAndStart: false },
+          job: null,
+        },
+      ],
+    } as DesktopSsmState;
+    const layer = DesktopConnectionsTray.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(DesktopAssets.DesktopAssets, {
+            iconPaths: Effect.succeed({
+              png: Option.some("fixture.png"),
+              ico: Option.none(),
+              icns: Option.none(),
+            }),
+          }),
+          Layer.mock(DesktopWindow.DesktopWindow, {}),
+          Layer.mock(ElectronWindow.ElectronWindow, { sendAll: () => Effect.void }),
+          Layer.mock(DesktopClientSettings.DesktopClientSettings, {
+            get: Effect.succeedSome({
+              ...DEFAULT_CLIENT_SETTINGS,
+              localVpnIntegrationEnabled: true,
+            }),
+          }),
+          ssmMock(state),
+          Layer.mock(DesktopVpn.DesktopVpn, {
+            getState: Effect.succeed<DesktopVpnState>({
+              status: "available",
+              checkedAt: null,
+              profiles: [],
+              environments: [],
+              bindings: [],
+            }),
+            changes: Stream.empty,
+          }),
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      yield* (yield* DesktopConnectionsTray.DesktopConnectionsTray).configure;
+      const line = native.menu.find((item) => item.label === "Database: Stopped by you");
+      assert.isDefined(line);
+      assert.isFalse(line?.enabled);
+      assert.isUndefined(line?.click);
+    }).pipe(Effect.provide(layer));
   }),
 );
