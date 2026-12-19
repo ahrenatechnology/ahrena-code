@@ -1,5 +1,7 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
+  type DesktopAwsAction,
+  type DesktopAwsSessionEntry,
   type DesktopBridge,
   type DesktopAwsState,
 } from "@t3tools/contracts";
@@ -15,35 +17,69 @@ vi.mock("../../hooks/useSettings", async (importOriginal) => ({
     select({ ...DEFAULT_CLIENT_SETTINGS, cloudConnectionsEnabled: true }),
 }));
 
-it("lists profiles without signing in, exposes cancellation, and receives account state", async () => {
-  const previous = window.desktopBridge;
-  let state: DesktopAwsState = {
-    status: "available",
-    profiles: [{ name: "atlas", state: "unchecked", accountId: null }],
-    activeProfile: null,
-    problem: null,
-  };
-  let listener: ((value: DesktopAwsState) => void) | undefined;
-  const refresh = vi.fn(async () => state);
-  const control = vi.fn(async (action: { profileName: string; action: string }) => {
-    state = {
-      ...state,
-      activeProfile: action.action === "cancel" ? null : "atlas",
+const entry = (
+  id: string,
+  overrides: Partial<DesktopAwsSessionEntry> = {},
+): DesktopAwsSessionEntry => ({
+  id,
+  setup: { startUrl: `https://${id}.awsapps.com/start`, region: "eu-west-1" },
+  status: "signed-out",
+  expiresAt: null,
+  profiles: [],
+  activeProfile: null,
+  problem: null,
+  ...overrides,
+});
+
+const base: DesktopAwsState = {
+  status: "idle",
+  sessions: [
+    entry("corp", {
+      status: "valid",
+      expiresAt: "2100-01-01T00:00:00.000Z",
       profiles: [
-        {
-          name: "atlas",
-          state: action.action === "cancel" ? "cancelled" : "signing-in",
-          accountId: null,
-        },
+        { name: "prod / Admin", accountId: "111111111111", roleName: "Admin" },
+        { name: "dev / Admin", accountId: "222222222222", roleName: "Admin" },
       ],
-    };
+    }),
+    entry("ahrena", {
+      status: "expired",
+      expiresAt: "2000-01-01T00:00:00.000Z",
+      profiles: [{ name: "ops / Admin", accountId: "333333333333", roleName: "Admin" }],
+    }),
+    entry("lab-finance"),
+  ],
+  importable: [],
+  flow: null,
+  problem: null,
+};
+
+it("lists every session and drives one sign-in inline under its row", async () => {
+  const previous = window.desktopBridge;
+  let state: DesktopAwsState = base;
+  let listener: ((value: DesktopAwsState) => void) | undefined;
+  const control = vi.fn(async (action: DesktopAwsAction) => {
+    if (action.action === "sign-in")
+      state = {
+        ...state,
+        status: "signing-in",
+        flow: {
+          sessionId: action.sessionId,
+          step: "device-code",
+          deviceCode: { userCode: "ABCD-EFGH", verificationUri: "https://device.sso.example" },
+          accounts: [],
+          selectedAccountId: null,
+          roles: [],
+        },
+      };
+    else if (action.action === "cancel") state = { ...base };
     listener?.(state);
     return state;
   });
   const unsubscribe = vi.fn();
   const bridge: Partial<DesktopBridge> = {
-    getAwsState: async () => ({ ...state, status: "unchecked", profiles: [] }),
-    refreshAwsState: refresh,
+    getAwsState: async () => state,
+    refreshAwsState: async () => state,
     controlAws: control,
     onAwsState: (callback: (value: DesktopAwsState) => void) => {
       listener = callback;
@@ -58,33 +94,54 @@ it("lists profiles without signing in, exposes cancellation, and receives accoun
     },
   };
   await using screen = await render(<AwsCloudSettings />);
-  await expect
-    .element(screen.getByRole("button", { name: "Check profiles", exact: true }))
-    .toBeVisible();
-  expect(refresh).not.toHaveBeenCalled();
+  await expect.element(screen.getByText("corp", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("ahrena", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("lab-finance", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("2 profiles", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("ops / Admin", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Valid", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Session expired", { exact: true })).toBeVisible();
   expect(control).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole("button", { name: "Check profiles", exact: true }));
-  await expect.element(screen.getByText("atlas", { exact: true })).toBeVisible();
-  expect(control).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole("button", { name: "Sign in", exact: true }));
-  expect(control).toHaveBeenLastCalledWith({ profileName: "atlas", action: "sign-in" });
+  await userEvent.click(screen.getByRole("button", { name: "Sign in to session", exact: true }));
+  expect(control).toHaveBeenLastCalledWith({ action: "sign-in", sessionId: "lab-finance" });
+  await expect.element(screen.getByText("ABCD-EFGH", { exact: true })).toBeVisible();
   await expect
-    .element(screen.getByText("Complete sign-in in your browser", { exact: true }))
-    .toBeVisible();
+    .element(screen.getByRole("button", { name: "Sign in to session again", exact: true }).first())
+    .toBeDisabled();
   await userEvent.click(screen.getByRole("button", { name: "Cancel", exact: true }));
-  expect(control).toHaveBeenLastCalledWith({ profileName: "atlas", action: "cancel" });
-  await userEvent.click(screen.getByRole("button", { name: "Check session", exact: true }));
-  expect(control).toHaveBeenLastCalledWith({ profileName: "atlas", action: "verify" });
-  await act(async () =>
-    listener?.({
-      ...state,
-      activeProfile: null,
-      profiles: [{ name: "atlas", state: "ready", accountId: "111111111111" }],
-    }),
-  );
-  await expect
-    .element(screen.getByText("Account verified at last check · 111111111111", { exact: true }))
-    .toBeVisible();
+  expect(control).toHaveBeenLastCalledWith({ action: "cancel", sessionId: "lab-finance" });
+  await act(async () => listener?.({ ...base, importable: [] }));
+  await userEvent.click(screen.getByRole("button", { name: "Sign out", exact: true }).first());
+  expect(control).toHaveBeenLastCalledWith({ action: "sign-out", sessionId: "corp" });
   await screen.unmount();
   expect(unsubscribe).toHaveBeenCalledTimes(1);
+});
+
+it("adds a session by name, start URL and region", async () => {
+  const previous = window.desktopBridge;
+  const control = vi.fn(async () => base);
+  window.desktopBridge = {
+    getAwsState: async () => base,
+    refreshAwsState: async () => base,
+    controlAws: control,
+    onAwsState: () => () => {},
+  } as unknown as DesktopBridge; // The panel reads only these four bridge members.
+  using _cleanup = {
+    [Symbol.dispose]: () => {
+      if (previous) window.desktopBridge = previous;
+      else delete window.desktopBridge;
+    },
+  };
+  await using screen = await render(<AwsCloudSettings />);
+  await userEvent.click(screen.getByRole("button", { name: "Add session", exact: true }));
+  await userEvent.fill(screen.getByLabelText("Session name"), "extra");
+  await userEvent.fill(screen.getByLabelText("Start URL"), "https://extra.awsapps.com/start");
+  await userEvent.fill(screen.getByLabelText("Region"), "us-east-1");
+  await userEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
+  expect(control).toHaveBeenLastCalledWith({
+    action: "add-session",
+    sessionId: "extra",
+    startUrl: "https://extra.awsapps.com/start",
+    region: "us-east-1",
+  });
 });

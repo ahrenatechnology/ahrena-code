@@ -35,6 +35,9 @@ catalog:
   "@alchemy.run/drizzle": 2.0.0-beta.85
   "@alchemy.run/planetscale": 2.0.0-beta.85
   "@alchemy.run/test": 2.0.0-beta.85
+  "@aws-sdk/client-sso": 3.1183.0
+  "@aws-sdk/client-sso-oidc": 3.1183.0
+  "@aws-sdk/client-sts": 3.1183.0
   "@clerk/backend": 3.36.0
   "@clerk/clerk-js": 6.50.1
   "@clerk/electron": 0.1.25
