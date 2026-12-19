@@ -3,6 +3,7 @@ import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 import {
   acceptedDelegationContext,
   acceptedFollowupContext,
+  AUTO_UNAPPLIED_PROPOSAL_CONTEXT,
   autoRecoveryText,
   splitTopics,
   TOPIC_DELEGATION_HANDOFF,
@@ -20104,20 +20105,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             task.childThreadId !== null &&
             ["running", "pending", "waiting"].includes(task.status),
         );
-        const requested = projection.subagents.find((task) => task.id === command.proposal.taskId);
-        const task = requested;
+        const task =
+          command.proposal.action === "answer" || command.proposal.action === "delegate"
+            ? undefined
+            : projection.subagents.find((item) => item.id === command.proposal.taskId);
+        const taskChild =
+          task?.childThreadId == null ? undefined : yield* findThread(task.childThreadId);
+        // A task is usable only when it is this thread's own framework specialist; anything
+        // else never gets acted on, and the proposal degrades to coordination below.
+        const specialist =
+          task &&
+          task.origin === "app_owned" &&
+          taskChild &&
+          taskChild.lineage.parentThreadId === command.threadId &&
+          FRAMEWORK_AGENTS.some((agent) => agent.id === taskChild.agentSelection?.id) &&
+          (command.proposal.action !== "continue" || taskChild.id === command.childThreadId)
+            ? { task, child: taskChild }
+            : undefined;
         const topics = splitTopics(command.proposal.topics);
         let interaction: NonNullable<OrchestrationV2Run["autoSpecialistInteraction"]>;
         let action: "answer" | "consult" | "continue" | "delegate" | "blocked" =
           command.proposal.action;
         let context: string;
-        if (action === "answer") {
-          if (command.proposal.taskId !== null || command.proposal.agentSelection !== null)
-            return yield* new OrchestratorDispatchError({
-              commandId: command.commandId,
-              commandType: command.type,
-              cause: "An Auto direct answer selects no specialist task.",
-            });
+        if (
+          action === "answer" &&
+          command.proposal.taskId === null &&
+          command.proposal.agentSelection === null
+        ) {
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context =
             "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears. A message in the user's name goes out only with their explicit ok.";
@@ -20130,8 +20144,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             topics,
             "resolved",
           );
-        } else if (action === "delegate") {
-          if (!command.proposal.agentSelection || command.childThreadId !== null)
+        } else if (action === "delegate" && command.proposal.agentSelection) {
+          if (command.childThreadId !== null)
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,
@@ -20165,22 +20179,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             kind: "handoff",
           };
           context = acceptedDelegationContext(command.proposal.agentSelection.id, topics);
-        } else {
-          const child =
-            task?.childThreadId == null ? undefined : yield* findThread(task.childThreadId);
-          if (
-            !task ||
-            task.origin !== "app_owned" ||
-            !child ||
-            child.lineage.parentThreadId !== command.threadId ||
-            !FRAMEWORK_AGENTS.some((agent) => agent.id === child.agentSelection?.id) ||
-            (action === "continue" && child.id !== command.childThreadId)
-          )
-            return yield* new OrchestratorDispatchError({
-              commandId: command.commandId,
-              commandType: command.type,
-              cause: "Auto coordination requires the request's canonical specialist task.",
-            });
+        } else if (specialist) {
+          const { task, child } = specialist;
           let permissionBlocked = false;
           if (action === "continue") {
             const controls = yield* projectionStore
@@ -20267,6 +20267,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               action === "blocked" ? "held" : "resolved",
             );
           }
+        } else {
+          // The router's proposal cannot be applied: the coordinator gets the request instead of
+          // the turn failing to start. Only the action and task id are logged, never the request.
+          yield* Effect.logWarning("Auto proposal could not be applied; coordinating instead", {
+            action: command.proposal.action,
+            taskId: command.proposal.taskId,
+          });
+          action = "answer";
+          interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
+          context = withRemainingTopics(AUTO_UNAPPLIED_PROPOSAL_CONTEXT, topics, "resolved");
         }
         yield* emit(
           events,
