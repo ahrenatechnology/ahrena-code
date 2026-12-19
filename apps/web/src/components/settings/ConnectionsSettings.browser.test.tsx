@@ -6,9 +6,10 @@ import "~/index.css";
 import { act, render } from "../../../test/render";
 import { ConnectionsSettings } from "./ConnectionsSettings";
 
-// Red on purpose until the contract layer wires the desktop VPN and AWS modules. Page-level, not a
+// Red on purpose until the contract layer wires the desktop VPN, AWS and SSM modules. Page-level, not a
 // scripts/scenarios test: the sections gate on window.desktopBridge, which scenarios cannot supply.
-// The pushed state shapes are the wireframe's assumptions A3 and A6, to be replaced by the real types.
+// The pushed state shapes are the wireframe's assumptions A3, A6 and A7, to be replaced by the real
+// types; the SSM bridge (getSsmState, controlSsm, onSsmState) is a placeholder because the SSM desktop module has not landed.
 vi.mock("../../hooks/useSettings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
   useClientSettings: (select: (settings: unknown) => unknown) =>
@@ -21,11 +22,12 @@ vi.mock("../../hooks/useSettings", async (importOriginal) => ({
 
 type Push = (state: unknown) => void;
 
-function installDesktop(input: { vpn?: unknown; aws?: unknown }) {
+function installDesktop(input: { vpn?: unknown; aws?: unknown; ssm?: unknown }) {
   const previous = window.desktopBridge;
-  const push: { vpn?: Push; aws?: Push } = {};
+  const push: { vpn?: Push; aws?: Push; ssm?: Push } = {};
   const controlVpn = vi.fn(async () => input.vpn);
   const controlAws = vi.fn(async () => input.aws);
+  const controlSsm = vi.fn(async () => input.ssm);
   const bridge = {
     getLocalEnvironmentEnabled: () => true,
     getVpnState: async () => input.vpn,
@@ -42,12 +44,20 @@ function installDesktop(input: { vpn?: unknown; aws?: unknown }) {
       push.aws = listener;
       return () => {};
     },
+    getSsmState: async () => input.ssm,
+    refreshSsmState: async () => input.ssm,
+    controlSsm,
+    onSsmState: (listener: Push) => {
+      push.ssm = listener;
+      return () => {};
+    },
   } as unknown as DesktopBridge;
   window.desktopBridge = bridge;
   return {
     push,
     controlVpn,
     controlAws,
+    controlSsm,
     [Symbol.dispose]: () => {
       if (previous) window.desktopBridge = previous;
       else delete window.desktopBridge;
@@ -188,4 +198,102 @@ it("signs an expired AWS session in again with the device code, then shows CONTA
   await expect.element(screen.getByText("Válida", { exact: true })).toBeVisible();
   await expect.element(screen.getByText(/acme-producao · AdministratorAccess/)).toBeVisible();
   await expect.element(screen.getByText(/expira às/)).toBeVisible();
+});
+
+const ssmConnection = (row: Record<string, unknown>) => ({
+  status: "available",
+  connections: [
+    {
+      id: "workstation",
+      name: "Workstation",
+      kind: "ssh-over-ssm",
+      session: "acme",
+      region: "sa-east-1",
+      machine: "i-0a1b2c3d4e5f67890",
+      user: "ubuntu",
+      forwards: [
+        { localPort: 14720, remotePort: 4720, label: "Ahrena Code" },
+        { localPort: 13000, remotePort: 3000, label: "catalogo" },
+      ],
+      since: "2026-12-19T06:11:00.000Z",
+      job: null,
+      lastError: null,
+      ...row,
+    },
+  ],
+});
+const ssmPorts = (state: "up" | "down") => [
+  { localPort: 14720, remotePort: 4720, state },
+  { localPort: 13000, remotePort: 3000, state },
+];
+
+it("shows SSO expirado and the main action for a down SSM connection, then Conectada with its forwarded ports after sign-in and start", async () => {
+  using desktop = installDesktop({
+    aws: awsState({ state: "expired", expiredAt: "2026-12-19T06:10:00.000Z" }),
+    ssm: ssmConnection({
+      state: "down",
+      ports: ssmPorts("down"),
+      cloud: { session: "acme", state: "expired", expiresAt: "2026-12-19T06:10:00.000Z" },
+      lastError: { reason: "sso-expired", at: "2026-12-19T06:11:00.000Z", exitCode: null },
+      actions: { start: true, stop: false, reconnect: true, loginAndStart: true },
+    }),
+  });
+  await using screen = await render(<ConnectionsSettings view="environments" />, {
+    locale: "pt-BR",
+  });
+
+  // State 24: the connection is down for the expired session, with the reason and the one main action.
+  await expect.element(screen.getByText("Workstation", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Sem conexão", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText(/SSO expirado/)).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Entrar na AWS e subir o túnel", exact: true }))
+    .toBeVisible();
+
+  // State 26b: the main action asks the desktop for the sign-in followed by the start, and nothing else.
+  await userEvent.click(
+    screen.getByRole("button", { name: "Entrar na AWS e subir o túnel", exact: true }),
+  );
+  expect(desktop.controlSsm).toHaveBeenCalledOnce();
+  expect(JSON.stringify(desktop.controlSsm.mock.calls[0])).toContain("workstation");
+  expect(JSON.stringify(desktop.controlSsm.mock.calls[0])).toContain("login-and-start");
+  await act(async () =>
+    desktop.push.ssm?.(
+      ssmConnection({
+        state: "starting",
+        ports: ssmPorts("down"),
+        job: { kind: "login-and-start", step: "login", state: "running" },
+      }),
+    ),
+  );
+  await expect.element(screen.getByText("Entrando na AWS…", { exact: true })).toBeVisible();
+
+  // State 23: after the sign-in and the start the connection is up and lists its forwarded ports.
+  await act(async () =>
+    desktop.push.aws?.(
+      awsState({
+        state: "valid",
+        account: { id: "123456789012", name: "acme-producao" },
+        role: "AdministratorAccess",
+        expiresAt: "2026-12-19T22:02:00.000Z",
+      }),
+    ),
+  );
+  await act(async () =>
+    desktop.push.ssm?.(
+      ssmConnection({
+        state: "up",
+        ports: ssmPorts("up"),
+        cloud: { session: "acme", state: "valid", expiresAt: "2026-12-19T22:02:00.000Z" },
+        actions: { start: false, stop: true, reconnect: true, loginAndStart: false },
+      }),
+    ),
+  );
+  await expect.element(screen.getByText("Conectada", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText(/túnel no ar há .* · 2 portas/)).toBeVisible();
+  await expect.element(screen.getByRole("row", { name: /14720.*4720.*Respondendo/ })).toBeVisible();
+  await expect.element(screen.getByRole("row", { name: /13000.*3000.*Respondendo/ })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Parar o túnel", exact: true }))
+    .toBeVisible();
 });
