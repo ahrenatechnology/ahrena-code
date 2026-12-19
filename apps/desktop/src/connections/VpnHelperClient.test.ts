@@ -191,8 +191,10 @@ describe("VpnHelperClient.layerFromEnvironment", () => {
     Effect.gen(function* () {
       const spawned: Spawned[] = [];
       const environment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+        // The client reads only path and resourcesPath, so the full Path service is not built.
         path: NodePath.posix as unknown as Path.Path,
         resourcesPath: "/Applications/Ahrena Code.app/Contents/Resources",
+        // The rest of the environment service is not read by the client under test.
       } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
       yield* Effect.gen(function* () {
         const client = yield* VpnHelperClient.VpnHelperClient;

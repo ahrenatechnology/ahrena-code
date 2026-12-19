@@ -163,7 +163,7 @@ describe("vpnTrayItems", () => {
     assert.equal(opened(), 1);
   });
 
-  it("ends with Open Connections… and none of the Tunnelblick-era items", () => {
+  it("ends with Open Connections… and no item of the old VPN client", () => {
     const { items, opened } = build(stateOf([profile({ phase: "disconnected" })]));
     const all = labels(items).join("|");
     assert.notMatch(all, /Check VPN status|Manage VPNs|connected at last check|Pending/);

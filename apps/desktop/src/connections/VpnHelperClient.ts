@@ -108,7 +108,10 @@ export const make = Effect.fn("VpnHelperClient.make")(function* (command: string
   return VpnHelperClient.of({ request });
 });
 
-export const layer = (command: string) => Layer.effect(VpnHelperClient, make(command));
+export const layer = (
+  command: string,
+): Layer.Layer<VpnHelperClient, never, ChildProcessSpawner.ChildProcessSpawner> =>
+  Layer.effect(VpnHelperClient, make(command));
 
 // The client is signed with the app and sits next to the helper in Contents/MacOS.
 export const layerFromEnvironment = Layer.unwrap(
