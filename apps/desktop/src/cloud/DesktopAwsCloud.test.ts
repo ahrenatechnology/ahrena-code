@@ -91,7 +91,7 @@ function setup(options: Options = {}) {
   const writes: string[] = [];
   const logs: string[] = [];
   const apiFail = (operation: string, reason: AwsSsoApi.AwsSsoApiError["reason"]) =>
-    Effect.fail(new AwsSsoApi.AwsSsoApiError({ operation, reason, cause: new Error(SECRET_KEY) }));
+    Effect.fail(new AwsSsoApi.AwsSsoApiError({ operation, reason, exceptionName: "SdkException" }));
   const record = (name: string, input: Record<string, unknown> = {}) => {
     calls.push(name);
     inputs.push({ name, input });

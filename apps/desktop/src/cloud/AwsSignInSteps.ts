@@ -36,6 +36,8 @@ export interface AwsStepsContext {
   readonly publish: (patch: Partial<DesktopAwsState>) => Effect.Effect<void>;
 }
 
+/** The `com` and `com.cn` partitions: where a verification page for an AWS sign-in may live. */
+const TRUSTED_HOST_SUFFIXES = ["com", "com.cn"];
 const EXPIRY_SKEW_MS = 60_000;
 const SLOW_DOWN_STEP_SECONDS = 5;
 
@@ -45,6 +47,17 @@ const DEAD_TOKEN_REASONS = new Set<AwsSsoApiError["reason"]>([
   "invalid-grant",
 ]);
 const REFUSED_GRANT_REASONS = new Set<AwsSsoApiError["reason"]>([...DEAD_TOKEN_REASONS, "denied"]);
+
+export const isTrustedVerificationUrl = (value: string, region: string): boolean => {
+  const url = URL.parse(value);
+  if (url === null || url.protocol !== "https:" || url.username !== "" || url.password !== "")
+    return false;
+  const { hostname } = url;
+  return (
+    TRUSTED_HOST_SUFFIXES.some((suffix) => hostname.endsWith(`.awsapps.${suffix}`)) ||
+    TRUSTED_HOST_SUFFIXES.some((suffix) => hostname === `device.sso.${region}.amazonaws.${suffix}`)
+  );
+};
 
 export const problemFor = (reason: AwsSsoApiError["reason"]): AwsFlowError["problem"] =>
   reason === "denied" ? "denied" : DEAD_TOKEN_REASONS.has(reason) ? "expired" : "failed";
@@ -165,6 +178,12 @@ export const makeAwsSignInSteps = (ctx: AwsStepsContext): AwsSignInSteps => {
     const authorization = yield* call(
       api.startDeviceAuthorization({ ...document.setup, registration: client }),
     );
+    const region = document.setup.region;
+    if (
+      !isTrustedVerificationUrl(authorization.verificationUri, region) ||
+      !isTrustedVerificationUrl(authorization.verificationUriComplete, region)
+    )
+      return yield* new AwsFlowError({ problem: "failed" });
     yield* ctx.publish({
       deviceCode: {
         userCode: authorization.userCode,

@@ -27,7 +27,8 @@ export interface AwsSsoStoredDocument {
 
 export class AwsSsoStoreError extends Schema.TaggedError<AwsSsoStoreError>()("AwsSsoStoreError", {
   reason: Schema.Literals(["unavailable", "io", "corrupt"]),
-  cause: Schema.optionalKey(Schema.Defect()),
+  /** The `_tag` of the platform failure behind an `io` reason; its message is never kept. */
+  platformReason: Schema.optionalKey(Schema.String),
 }) {
   override get message(): string {
     return `The AWS sign-in store could not be used (${this.reason}).`;
@@ -98,20 +99,34 @@ const conceal = (document: typeof PersistedDocument.Type): AwsSsoStoredDocument 
   selection: document.selection,
 });
 
+const WEAK_LINUX_BACKENDS: ReadonlySet<string> = new Set(["basic_text", "unknown", "not_used"]);
+
+const PlatformReasonShape = Schema.Struct({ reason: Schema.Struct({ _tag: Schema.String }) });
+const hasPlatformReason = Schema.is(PlatformReasonShape);
+const platformReasonOf = (error: unknown): { readonly platformReason?: string } =>
+  hasPlatformReason(error) ? { platformReason: error.reason._tag } : {};
+
 const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const safeStorage = yield* ElectronSafeStorage.ElectronSafeStorage;
   const target = environment.awsSsoPath;
   const temporary = `${target}.tmp`;
-  const io = (cause: unknown) => new AwsSsoStoreError({ reason: "io", cause });
-  const requireEncryption = safeStorage.isEncryptionAvailable.pipe(
-    Effect.orElseSucceed(() => false),
-    Effect.filterOrFail(
-      (available) => available,
-      () => new AwsSsoStoreError({ reason: "unavailable" }),
-    ),
-  );
+  const io = (error: unknown) => new AwsSsoStoreError({ reason: "io", ...platformReasonOf(error) });
+  // On Linux without a keyring Electron falls back to a hardcoded password (basic_text), which
+  // is obfuscation, not encryption. Only a real keyring backend counts as available.
+  const backendIsSafe = Effect.fnUntraced(function* () {
+    if (environment.platform !== "linux") return true;
+    const backend = yield* safeStorage.selectedStorageBackend;
+    return Option.isSome(backend) && !WEAK_LINUX_BACKENDS.has(backend.value);
+  });
+  const requireEncryption = Effect.gen(function* () {
+    const available = yield* safeStorage.isEncryptionAvailable.pipe(
+      Effect.orElseSucceed(() => false),
+    );
+    if (!available || !(yield* backendIsSafe()))
+      return yield* new AwsSsoStoreError({ reason: "unavailable" });
+  });
   const load = Effect.gen(function* () {
     const bytes = yield* fileSystem.readFile(target).pipe(
       Effect.asSome,

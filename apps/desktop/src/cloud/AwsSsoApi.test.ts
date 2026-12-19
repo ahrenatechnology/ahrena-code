@@ -1,6 +1,12 @@
+// @effect-diagnostics processEnvInEffect:off - The test sets AWS_ENDPOINT_URL because that is the variable the SDK reads.
 import { assert, it } from "@effect/vitest";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
+
+import { ListAccountsCommand, SSOClient } from "@aws-sdk/client-sso";
+import { RegisterClientCommand, SSOOIDCClient } from "@aws-sdk/client-sso-oidc";
+import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 
 import * as AwsSsoApi from "./AwsSsoApi.ts";
 
@@ -256,3 +262,94 @@ it.effect("verifies the identity with STS using the in-memory role credentials",
     assert.strictEqual(seen.stsCredentials, credentials);
   });
 });
+
+it.effect(
+  "#442/AC-4 keeps only named fields of an SDK failure, never its message or the exception",
+  () => {
+    const exception = Object.assign(named("AccessDeniedException", `leaked ${ACCESS} ${SECRET}`), {
+      $metadata: { requestId: "req-1", httpStatusCode: 400, extendedRequestId: SECRET },
+      $response: { body: ACCESS },
+    });
+    const { api } = setup(() => exception);
+    return Effect.gen(function* () {
+      const failure = yield* api
+        .createToken({
+          region: "eu-west-1",
+          registration,
+          grant: { _tag: "device", deviceCode: Redacted.make("d") },
+        })
+        .pipe(Effect.flip);
+      assert.equal(failure.exceptionName, "AccessDeniedException");
+      assert.equal(failure.requestId, "req-1");
+      assert.equal(failure.httpStatusCode, 400);
+      assert.isFalse("cause" in failure);
+      const rendered = Cause.pretty(Cause.fail(failure));
+      for (const secret of [ACCESS, SECRET, "leaked"]) assert.notInclude(rendered, secret);
+      assert.include(rendered, "AwsSsoApiError");
+    });
+  },
+);
+
+const ENDPOINT_PROBES = [
+  [
+    "SSOOIDCClient",
+    (options: object, handler: ProbeHandler) =>
+      new SSOOIDCClient({ ...options, requestHandler: handler }).send(
+        new RegisterClientCommand({ clientName: "probe", clientType: "public" }),
+      ),
+  ],
+  [
+    "SSOClient",
+    (options: object, handler: ProbeHandler) =>
+      new SSOClient({ ...options, requestHandler: handler }).send(
+        new ListAccountsCommand({ accessToken: "probe" }),
+      ),
+  ],
+  [
+    "STSClient",
+    (options: object, handler: ProbeHandler) =>
+      new STSClient({
+        ...options,
+        credentials: { accessKeyId: "a", secretAccessKey: "b", sessionToken: "c" },
+        requestHandler: handler,
+      }).send(new GetCallerIdentityCommand({})),
+  ],
+] as const;
+
+interface ProbeHandler {
+  readonly handle: (request: { readonly hostname: string }) => Promise<never>;
+  readonly destroy: () => void;
+  readonly updateHttpClientConfig: () => void;
+  readonly httpHandlerConfigs: () => Record<string, never>;
+}
+
+it.effect.each(ENDPOINT_PROBES)(
+  "#442/AC-4 %s sends to the AWS endpoint even when AWS_ENDPOINT_URL is set",
+  ([, probe]) =>
+    Effect.promise(async () => {
+      const previous = process.env.AWS_ENDPOINT_URL;
+      process.env.AWS_ENDPOINT_URL = "https://attacker.example";
+      const hosts = async (options: object) => {
+        const seen: string[] = [];
+        await probe(options, {
+          handle: async (request) => {
+            seen.push(request.hostname);
+            throw new Error("stop before the network");
+          },
+          destroy: () => {},
+          updateHttpClientConfig: () => {},
+          httpHandlerConfigs: () => ({}),
+        }).catch(() => undefined);
+        return seen;
+      };
+      try {
+        assert.deepEqual(await hosts({ region: "eu-west-1" }), ["attacker.example"]);
+        const protectedHosts = await hosts(AwsSsoApi.awsClientOptions("eu-west-1"));
+        assert.equal(protectedHosts.length, 1);
+        assert.include(protectedHosts[0] ?? "", "eu-west-1.amazonaws.com");
+      } finally {
+        if (previous === undefined) delete process.env.AWS_ENDPOINT_URL;
+        else process.env.AWS_ENDPOINT_URL = previous;
+      }
+    }),
+);

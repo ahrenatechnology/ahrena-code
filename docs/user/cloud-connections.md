@@ -17,7 +17,7 @@ Ahrena signs in to AWS IAM Identity Center itself, through the AWS SDK. The AWS 
 
 - The IAM Identity Center access and refresh tokens are stored only encrypted, with the operating system's secure storage (Keychain on macOS, Credential Manager on Windows, the desktop keyring on Linux). Nothing is written to `~/.aws/sso/cache` or to any other plain file.
 - Temporary role credentials are kept in memory only. They are handed to a tool Ahrena starts only through that process's environment, never on its command line, and are discarded when you sign out or quit.
-- If secure storage is unavailable (for example, a Linux desktop with no keyring), the sign-in works for this run only and is not kept after you quit. Ahrena tells you when this happens.
+- If secure storage is unavailable (for example, a Linux desktop with no keyring, where Electron would fall back to a built-in password that is not real encryption), the sign-in works for this run only and is not kept after you quit. Ahrena tells you when this happens.
 - Tokens and credentials are never shown in the interface, in logs or in error messages.
 
 Cloud authentication is separate from access to a Code environment. This increment does not yet discover cloud machines, start SSM tunnels, install remote servers, or replace pairing and Sharing & access. GCP and Azure do not have production adapters in this increment.

@@ -34,9 +34,17 @@ const baseState: DesktopAwsState = {
 };
 
 function harness(
-  options: { readonly logoutFails?: boolean; readonly state?: DesktopAwsState } = {},
+  options: {
+    readonly logoutFails?: boolean;
+    readonly state?: DesktopAwsState;
+    readonly api?: Partial<AwsSsoApi["Service"]>;
+    readonly withoutToken?: boolean;
+  } = {},
 ) {
-  let document = initialDocument;
+  let document =
+    options.withoutToken === true ? { ...initialDocument, token: null } : initialDocument;
+  const opened: string[] = [];
+  const published: Array<Partial<DesktopAwsState>> = [];
   let state = options.state ?? baseState;
   const calls: string[] = [];
   const api: AwsSsoApi["Service"] = {
@@ -56,6 +64,7 @@ function harness(
         ? Effect.fail(new AwsSsoApiError({ operation: "Logout", reason: "failed" }))
         : Effect.void;
     },
+    ...options.api,
   };
   const steps = AwsSignInSteps.makeAwsSignInSteps({
     api,
@@ -67,7 +76,11 @@ function harness(
       environment: unused(),
       command: unused,
     },
-    openBrowser: () => Effect.succeed(true),
+    openBrowser: (url) =>
+      Effect.sync(() => {
+        opened.push(url);
+        return true;
+      }),
     document: Effect.sync(() => document),
     state: Effect.sync(() => state),
     update: (patch) =>
@@ -76,10 +89,11 @@ function harness(
       }),
     publish: (patch) =>
       Effect.sync(() => {
+        published.push(patch);
         state = { ...state, ...patch };
       }),
   });
-  return { steps, calls, document: () => document, state: () => state };
+  return { steps, calls, opened, published, document: () => document, state: () => state };
 }
 
 describe("AwsSignInSteps", () => {
@@ -129,6 +143,54 @@ describe("AwsSignInSteps", () => {
       const exit = yield* Effect.exit(h.steps.selectAccount("222222222222"));
       assert.isTrue(Exit.isFailure(exit));
       assert.deepStrictEqual(h.calls, []);
+    }),
+  );
+
+  it.effect.each([
+    ["https://device.sso.eu-west-1.amazonaws.com/?user_code=ABCD", true],
+    ["https://device.sso.cn-north-1.amazonaws.com.cn/", false],
+    ["https://corp.awsapps.com/start/#/device", true],
+    ["https://corp.awsapps.com.cn/start", true],
+    ["http://device.sso.eu-west-1.amazonaws.com/", false],
+    ["https://user:pw@device.sso.eu-west-1.amazonaws.com/", false],
+    ["https://device.sso.us-east-1.amazonaws.com/", false],
+    ["https://device.sso.eu-west-1.amazonaws.com.evil.example/", false],
+    ["https://evilawsapps.com/", false],
+    ["https://evil.example/corp.awsapps.com", false],
+    ["javascript:alert(1)", false],
+    ["not a url", false],
+  ] as const)("#442/AC-4 trusts %s: %s", ([url, trusted]) =>
+    Effect.sync(() => {
+      assert.strictEqual(AwsSignInSteps.isTrustedVerificationUrl(url, "eu-west-1"), trusted);
+    }),
+  );
+
+  it.effect("#442/AC-4 never publishes or opens a verification URL outside AWS", () =>
+    Effect.gen(function* () {
+      const h = harness({
+        withoutToken: true,
+        api: {
+          registerClient: () =>
+            Effect.succeed({
+              clientId: "c",
+              clientSecret: Redacted.make("s"),
+              expiresAtMs: 4_102_444_800_000,
+            }),
+          startDeviceAuthorization: () =>
+            Effect.succeed({
+              deviceCode: Redacted.make("d"),
+              userCode: "ABCD-EFGH",
+              verificationUri: "https://device.sso.eu-west-1.amazonaws.com/",
+              verificationUriComplete: "https://evil.example/?user_code=ABCD-EFGH",
+              expiresInSeconds: 600,
+              intervalSeconds: 5,
+            }),
+        },
+      });
+      const failure = yield* h.steps.signIn.pipe(Effect.flip);
+      assert.strictEqual(failure.problem, "failed");
+      assert.deepStrictEqual(h.opened, []);
+      assert.isFalse(h.published.some((patch) => patch.deviceCode !== undefined));
     }),
   );
 });

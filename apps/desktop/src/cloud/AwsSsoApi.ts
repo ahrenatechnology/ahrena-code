@@ -99,7 +99,10 @@ export const AwsSsoApiFailureReason = Schema.Literals([
 export class AwsSsoApiError extends Schema.TaggedError<AwsSsoApiError>()("AwsSsoApiError", {
   operation: Schema.String,
   reason: AwsSsoApiFailureReason,
-  cause: Schema.optionalKey(Schema.Defect()),
+  /** Named fields of the SDK exception. Its message and the exception itself are never kept. */
+  exceptionName: Schema.optionalKey(Schema.String),
+  requestId: Schema.optionalKey(Schema.String),
+  httpStatusCode: Schema.optionalKey(Schema.Number),
 }) {
   override get message(): string {
     return `AWS ${this.operation} did not complete (${this.reason}).`;
@@ -244,6 +247,23 @@ const reasonOf = (cause: unknown): typeof AwsSsoApiFailureReason.Type => {
   return REASON_BY_EXCEPTION[name] ?? "failed";
 };
 
+const namedFields = (
+  thrown: unknown,
+): Pick<AwsSsoApiError, "exceptionName" | "requestId" | "httpStatusCode"> => {
+  if (!(thrown instanceof Error)) return {};
+  const metadata: { requestId?: unknown; httpStatusCode?: unknown } =
+    "$metadata" in thrown && typeof thrown.$metadata === "object" && thrown.$metadata !== null
+      ? thrown.$metadata
+      : {};
+  return {
+    exceptionName: thrown.name,
+    ...(typeof metadata.requestId === "string" ? { requestId: metadata.requestId } : {}),
+    ...(typeof metadata.httpStatusCode === "number"
+      ? { httpStatusCode: metadata.httpStatusCode }
+      : {}),
+  };
+};
+
 const REQUEST_TIMEOUT = "30 seconds";
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 const SCOPES = ["sso:account:access"];
@@ -252,7 +272,8 @@ export const makeAwsSsoApi = (clients: AwsSdkClientFactory): AwsSsoApi["Service"
   const call = <A>(operation: string, run: (call: Call) => Promise<A>) =>
     Effect.tryPromise({
       try: (abortSignal) => run({ abortSignal }),
-      catch: (cause) => new AwsSsoApiError({ operation, reason: reasonOf(cause), cause }),
+      catch: (thrown) =>
+        new AwsSsoApiError({ operation, reason: reasonOf(thrown), ...namedFields(thrown) }),
     }).pipe(
       Effect.timeoutOrElse({
         duration: REQUEST_TIMEOUT,
@@ -410,37 +431,52 @@ const withClient = <Client extends { readonly destroy: () => void }, A>(
   run: (client: Client) => Promise<A>,
 ): Promise<A> => run(client).finally(() => client.destroy());
 
-/** Real SDK clients. Credentials are passed explicitly: nothing reads `~/.aws` or its sso cache. */
+export interface AwsClientOptions {
+  readonly region: string;
+  readonly ignoreConfiguredEndpointUrls: true;
+}
+
+/**
+ * `ignoreConfiguredEndpointUrls` keeps AWS_ENDPOINT_URL and config-file endpoints from receiving
+ * the bearer token. The SDK still reads proxy variables, the FIPS and dual-stack switches, and
+ * `~/.aws/config` defaults; credentials are explicit and `~/.aws/sso/cache` is never read.
+ */
+export const awsClientOptions = (region: string): AwsClientOptions => ({
+  region,
+  ignoreConfiguredEndpointUrls: true,
+});
+
+/** Real SDK clients. */
 const sdkClients: AwsSdkClientFactory = {
   oidc: (region) => ({
     registerClient: (input, { abortSignal }) =>
-      withClient(new SSOOIDCClient({ region }), (client) =>
+      withClient(new SSOOIDCClient(awsClientOptions(region)), (client) =>
         client.send(new RegisterClientCommand(input), { abortSignal }),
       ),
     startDeviceAuthorization: (input, { abortSignal }) =>
-      withClient(new SSOOIDCClient({ region }), (client) =>
+      withClient(new SSOOIDCClient(awsClientOptions(region)), (client) =>
         client.send(new StartDeviceAuthorizationCommand(input), { abortSignal }),
       ),
     createToken: (input, { abortSignal }) =>
-      withClient(new SSOOIDCClient({ region }), (client) =>
+      withClient(new SSOOIDCClient(awsClientOptions(region)), (client) =>
         client.send(new CreateTokenCommand(input), { abortSignal }),
       ),
   }),
   portal: (region) => ({
     listAccounts: (input, { abortSignal }) =>
-      withClient(new SSOClient({ region }), (client) =>
+      withClient(new SSOClient(awsClientOptions(region)), (client) =>
         client.send(new ListAccountsCommand(input), { abortSignal }),
       ),
     listAccountRoles: (input, { abortSignal }) =>
-      withClient(new SSOClient({ region }), (client) =>
+      withClient(new SSOClient(awsClientOptions(region)), (client) =>
         client.send(new ListAccountRolesCommand(input), { abortSignal }),
       ),
     getRoleCredentials: (input, { abortSignal }) =>
-      withClient(new SSOClient({ region }), (client) =>
+      withClient(new SSOClient(awsClientOptions(region)), (client) =>
         client.send(new GetRoleCredentialsCommand(input), { abortSignal }),
       ),
     logout: (input, { abortSignal }) =>
-      withClient(new SSOClient({ region }), (client) =>
+      withClient(new SSOClient(awsClientOptions(region)), (client) =>
         client.send(new LogoutCommand(input), { abortSignal }),
       ),
   }),
@@ -448,7 +484,7 @@ const sdkClients: AwsSdkClientFactory = {
     getCallerIdentity: ({ abortSignal }) =>
       withClient(
         new STSClient({
-          region,
+          ...awsClientOptions(region),
           credentials: {
             accessKeyId: Redacted.value(credentials.accessKeyId),
             secretAccessKey: Redacted.value(credentials.secretAccessKey),

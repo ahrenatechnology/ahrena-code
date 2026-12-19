@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -31,11 +32,28 @@ const document: AwsSsoStore.AwsSsoStoredDocument = {
 
 const decoder = new TextDecoder();
 
-function setup(options: { encryption?: boolean } = {}) {
+function setup(
+  options: {
+    encryption?: boolean;
+    platform?: NodeJS.Platform;
+    backend?: Option.Option<string>;
+    failDirectory?: boolean;
+  } = {},
+) {
   const files = new Map<string, Uint8Array>();
   const writes: Array<{ path: string; text: string; mode: number | undefined }> = [];
   const fileSystem = FileSystem.layerNoop({
-    makeDirectory: () => Effect.void,
+    makeDirectory: () =>
+      options.failDirectory === true
+        ? Effect.fail(
+            PlatformError.systemError({
+              _tag: "PermissionDenied",
+              module: "FileSystem",
+              method: "makeDirectory",
+              description: `denied for ${ACCESS}`,
+            }),
+          )
+        : Effect.void,
     writeFile: (path, data, writeOptions) => {
       writes.push({ path, text: decoder.decode(data), mode: writeOptions?.mode });
       files.set(path, data);
@@ -74,10 +92,11 @@ function setup(options: { encryption?: boolean } = {}) {
         ? Effect.succeed(atob(text.slice(4).split("").reverse().join("")))
         : Effect.fail(new ElectronSafeStorage.ElectronSafeStorageDecryptError({ cause: "bad" }));
     },
-    selectedStorageBackend: Effect.succeedNone,
+    selectedStorageBackend: Effect.succeed(options.backend ?? Option.none()),
   });
   const environment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
     awsSsoPath: "/state/aws-sso.bin",
+    platform: options.platform ?? "darwin",
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]); // The service has dozens of members and the store reads only awsSsoPath.
   const layer = AwsSsoStore.layer.pipe(
     Layer.provide(Layer.mergeAll(fileSystem, safeStorage, environment)),
@@ -138,5 +157,41 @@ it.effect("reports a document that cannot be decrypted as corrupt, without its c
     const failure = yield* store.load.pipe(Effect.flip);
     assert.equal(failure.reason, "corrupt");
     assert.notInclude(failure.message, "garbage");
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.effect.each([
+  ["basic_text", Option.some("basic_text")],
+  ["an unknown backend", Option.some("unknown")],
+  ["no backend", Option.none<string>()],
+] as const)("#442/AC-2 refuses to persist on Linux when the keyring is %s", ([, backend]) => {
+  const fixture = setup({ platform: "linux", backend });
+  return Effect.gen(function* () {
+    const store = yield* AwsSsoStore.AwsSsoStore;
+    const failure = yield* store.save(document).pipe(Effect.flip);
+    assert.equal(failure.reason, "unavailable");
+    assert.equal(fixture.writes.length, 0);
+    assert.equal(fixture.files.size, 0);
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.effect("#442/AC-2 persists on Linux when a real keyring backs safeStorage", () => {
+  const fixture = setup({ platform: "linux", backend: Option.some("gnome_libsecret") });
+  return Effect.gen(function* () {
+    const store = yield* AwsSsoStore.AwsSsoStore;
+    yield* store.save(document);
+    assert.isAbove(fixture.writes.length, 0);
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.effect("#442/AC-4 keeps the platform error out of the store failure", () => {
+  const fixture = setup({ failDirectory: true });
+  return Effect.gen(function* () {
+    const store = yield* AwsSsoStore.AwsSsoStore;
+    const failure = yield* store.save(document).pipe(Effect.flip);
+    assert.equal(failure.reason, "io");
+    assert.equal(failure.platformReason, "PermissionDenied");
+    assert.isFalse("cause" in failure);
+    assert.notInclude(Cause.pretty(Cause.fail(failure)), ACCESS);
   }).pipe(Effect.provide(fixture.layer));
 });
