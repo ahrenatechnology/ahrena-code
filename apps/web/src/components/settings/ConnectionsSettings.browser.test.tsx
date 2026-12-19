@@ -21,6 +21,16 @@ vi.mock("../../hooks/useSettings", async (importOriginal) => ({
 }));
 
 type Push = (state: unknown) => void;
+type Placeholder<T = unknown> = () => Promise<T>;
+type PlaceholderKeys =
+  | "getVpnState"
+  | "refreshVpnState"
+  | "controlVpn"
+  | "onVpnState"
+  | "getAwsState"
+  | "refreshAwsState"
+  | "controlAws"
+  | "onAwsState";
 
 function installDesktop(input: { vpn?: unknown; aws?: unknown; ssm?: unknown }) {
   const previous = window.desktopBridge;
@@ -28,8 +38,23 @@ function installDesktop(input: { vpn?: unknown; aws?: unknown; ssm?: unknown }) 
   const controlVpn = vi.fn(async () => input.vpn);
   const controlAws = vi.fn(async () => input.aws);
   const controlSsm = vi.fn(async () => input.ssm);
-  const bridge = {
+  const bridge: Omit<Partial<DesktopBridge>, PlaceholderKeys> & {
+    getVpnState: Placeholder;
+    refreshVpnState: Placeholder;
+    controlVpn: typeof controlVpn;
+    onVpnState: (listener: Push) => () => void;
+    getAwsState: Placeholder;
+    refreshAwsState: Placeholder;
+    controlAws: typeof controlAws;
+    onAwsState: (listener: Push) => () => void;
+    getSsmState: Placeholder;
+    refreshSsmState: Placeholder;
+    controlSsm: typeof controlSsm;
+    onSsmState: (listener: Push) => () => void;
+  } = {
     getLocalEnvironmentEnabled: () => true,
+    getLocalEnvironmentBootstraps: () => [],
+    getClientSettings: async () => null,
     getVpnState: async () => input.vpn,
     refreshVpnState: async () => input.vpn,
     controlVpn,
@@ -51,8 +76,9 @@ function installDesktop(input: { vpn?: unknown; aws?: unknown; ssm?: unknown }) 
       push.ssm = listener;
       return () => {};
     },
-  } as unknown as DesktopBridge;
-  window.desktopBridge = bridge;
+  };
+  // The VPN and AWS states and the SSM methods are placeholders until the contract layer types them.
+  window.desktopBridge = bridge as DesktopBridge;
   return {
     push,
     controlVpn,
