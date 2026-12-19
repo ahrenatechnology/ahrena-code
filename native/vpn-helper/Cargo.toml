@@ -44,6 +44,9 @@ redundant_clone = "warn"
 dbg_macro = "deny"
 print_stdout = "deny"
 print_stderr = "deny"
+exhaustive_enums = "warn"
+exhaustive_structs = "warn"
+missing_panics_doc = "warn"
 
 [profile.release]
 codegen-units = 1

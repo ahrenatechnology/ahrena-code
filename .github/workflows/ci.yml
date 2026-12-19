@@ -652,17 +652,20 @@ jobs:
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
-          components: rustfmt
+          components: rustfmt, clippy
 
       - name: Check Rust formatting
         run: |
-          for crate in resource-monitor kde-snap-shot hyprland-snap-shot; do
+          for crate in resource-monitor kde-snap-shot hyprland-snap-shot vpn-helper; do
             cargo fmt --manifest-path "native/$crate/Cargo.toml" -- --check
           done
 
+      - name: Lint vpn-helper
+        run: cargo clippy --locked --all-targets --all-features --manifest-path native/vpn-helper/Cargo.toml -- -D warnings
+
       - name: Test Rust crates
         run: |
-          for crate in resource-monitor kde-snap-shot hyprland-snap-shot; do
+          for crate in resource-monitor kde-snap-shot hyprland-snap-shot vpn-helper; do
             cargo test --locked --manifest-path "native/$crate/Cargo.toml"
           done
 
