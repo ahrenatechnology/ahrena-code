@@ -9,6 +9,13 @@ pub const WORK_ROOT: &str = "/var/run/technology.ahrena.code.vpn-helper";
 /// Mode of the socket: any local user may connect, the peer check decides.
 pub const SOCKET_MODE: u32 = 0o666;
 
+/// Root-owned directory the verified engine is copied to and run from. The
+/// copy in the app bundle belongs to the installing user, so it is never run.
+pub const ENGINE_INSTALL_DIR: &str = "/Library/Application Support/technology.ahrena.code/vpn";
+/// Code-signing identifier the bundled engine must carry. The final value is
+/// set when the engine is packaged (#440).
+pub const DEFAULT_ENGINE_IDENTIFIER: &str = "technology.ahrena.code.openvpn";
+
 /// The team id baked in at build time, or `""` when none was given.
 pub fn built_team_id() -> &'static str {
     env!("AHRENA_VPN_HELPER_TEAM_ID_BUILT")
@@ -30,6 +37,9 @@ mod tests {
     #[test]
     fn the_built_team_id_is_empty_or_well_formed() {
         let id = built_team_id();
-        assert!(id.is_empty() || crate::peer::requirement_for_team(id).is_ok());
+        assert!(
+            id.is_empty()
+                || crate::peer::requirement_for(id, crate::peer::CLIENT_IDENTIFIER).is_ok()
+        );
     }
 }

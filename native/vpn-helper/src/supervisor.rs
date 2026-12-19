@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 
 use thiserror::Error;
 
-use crate::engine_path::EnginePath;
+use crate::engine_install::EngineGuard;
+use crate::engine_path::EngineError;
 use crate::log::Logger;
 use crate::management::PendingChallenge;
 use crate::management::{
@@ -40,7 +41,7 @@ const READ_TIMEOUT: Duration = Duration::from_millis(200);
 pub struct SupervisorConfig {
     /// The one executable that may be started. Fixed by the helper, never
     /// taken from a request.
-    pub engine: EnginePath,
+    pub engine: EngineGuard,
     pub work_root: PathBuf,
     /// How long the engine has to connect to the management socket.
     pub connect_timeout: Duration,
@@ -63,6 +64,8 @@ pub enum SupervisorError {
     InvalidAnswer(#[from] AnswerError),
     #[error("work directory: {0}")]
     WorkDir(#[from] WorkDirError),
+    #[error("the engine failed its checks: {0}")]
+    Engine(#[from] EngineError),
     #[error("the engine could not be started ({0:?})")]
     EngineStart(io::ErrorKind),
     #[error("could not reach the engine ({0:?})")]
@@ -131,7 +134,7 @@ struct Launched {
 
 impl SupervisorConfig {
     pub fn new(
-        engine: EnginePath,
+        engine: EngineGuard,
         work_root: PathBuf,
         connect_timeout: Duration,
         stop_grace: Duration,
@@ -199,6 +202,9 @@ impl Supervisor {
         profile: &crate::sanitizer::SanitizedProfile,
     ) -> Result<Launched, SupervisorError> {
         let config = &self.shared.config;
+        // Checked again before every start, not only once at startup: the
+        // path returned is the only one this helper ever executes.
+        let engine = config.engine.prepare()?;
         let dir = SessionDir::create(&config.work_root)?;
         let profile_path = dir.write_profile(profile)?;
         let socket = dir.management_socket_path();
@@ -207,7 +213,7 @@ impl Supervisor {
         listener
             .set_nonblocking(true)
             .map_err(|e| SupervisorError::Management(e.kind()))?;
-        let mut child = spawn_engine(config.engine.as_path(), &profile_path, &socket)
+        let mut child = spawn_engine(engine.as_path(), &profile_path, &socket)
             .map_err(|e| SupervisorError::EngineStart(e.kind()))?;
         let output = pipe_output(&mut child, &self.shared.logger);
         self.shared.logger.info("engine started");
@@ -263,7 +269,13 @@ impl Supervisor {
 /// The engine's arguments. The profile and the management socket are the
 /// helper's own paths; nothing here comes from a request.
 pub fn engine_args(profile: &Path, socket: &Path) -> Vec<OsString> {
-    let mut args: Vec<OsString> = vec!["--config".into(), profile.into()];
+    // `--verb 3` comes after `--config`, so it wins over whatever the profile set.
+    let mut args: Vec<OsString> = vec![
+        "--config".into(),
+        profile.into(),
+        "--verb".into(),
+        "3".into(),
+    ];
     args.extend(["--management".into(), socket.into(), "unix".into()]);
     args.extend(
         [
@@ -561,6 +573,8 @@ mod tests {
             [
                 "--config",
                 "/w/s1-1/profile.ovpn",
+                "--verb",
+                "3",
                 "--management",
                 "/w/s1-1/m.sock",
                 "unix",

@@ -202,6 +202,38 @@ fn a_dynamic_challenge_response_over_16_kib_is_refused() {
     wait_for(&env.supervisor, State::Idle);
 }
 
+#[test]
+fn a_signature_that_stops_verifying_between_starts_blocks_the_second_engine() {
+    let env = env();
+    env.supervisor.start(&profile("hold.test")).expect("start");
+    wait_for_log(&env.sink, "fake-engine: exe=");
+    env.supervisor.stop().expect("stop");
+    wait_for(&env.supervisor, State::Idle);
+    let before = env
+        .sink
+        .lines()
+        .iter()
+        .filter(|l| l.contains("fake-engine: exe="))
+        .count();
+    env.signature
+        .reject
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let error = env
+        .supervisor
+        .start(&profile("hold.test"))
+        .expect_err("refused");
+    assert!(matches!(error, SupervisorError::Engine(_)), "{error:?}");
+    assert_eq!(env.supervisor.status().state, State::Idle);
+    assert!(session_dirs(&env.work_root).is_empty());
+    let after = env
+        .sink
+        .lines()
+        .iter()
+        .filter(|l| l.contains("fake-engine: exe="))
+        .count();
+    assert_eq!(before, after, "no second engine may run");
+}
+
 fn assert_no_secret_in_logs(env: &common::Env, secrets: &[&str]) {
     use base64::Engine as _;
     let encode = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
@@ -280,7 +312,7 @@ fn an_engine_that_cannot_be_executed_fails_the_start_and_leaves_nothing_behind()
     std::fs::write(&bogus, b"#!/nonexistent/interpreter\n").expect("write");
     std::fs::set_permissions(&bogus, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     let config = ahrena_vpn_helper::supervisor::SupervisorConfig::new(
-        ahrena_vpn_helper::engine_path::check_engine_file(&bogus).expect("engine file"),
+        common::guard_for(&bogus, &env._tmp.path().join("installed-bogus")).0,
         env.work_root.clone(),
         Duration::from_secs(5),
         Duration::from_secs(1),

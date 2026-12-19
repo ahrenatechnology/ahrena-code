@@ -6,7 +6,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ahrena_vpn_helper::log::Logger;
-use ahrena_vpn_helper::peer::{CodeSignature, PeerError, PeerPolicy, PeerToken};
+use ahrena_vpn_helper::peer::{
+    CLIENT_IDENTIFIER, CS_RUNTIME, CodeSignature, PeerError, PeerPolicy, PeerToken, SigningInfo,
+};
 use ahrena_vpn_helper::redact::SecretRegistry;
 use ahrena_vpn_helper::server::Server;
 use ahrena_vpn_helper::supervisor::Supervisor;
@@ -17,7 +19,13 @@ struct Fixed(bool);
 
 impl CodeSignature for Fixed {
     fn peer_token(&self, _: &UnixStream) -> Result<PeerToken, PeerError> {
-        Ok(PeerToken::new([0; 8]))
+        Ok(PeerToken::new([501, 501, 20, 501, 20, 1, 1, 1]))
+    }
+    fn signing_info(&self, _: &PeerToken) -> Result<SigningInfo, PeerError> {
+        Ok(SigningInfo::new(CS_RUNTIME, vec![]))
+    }
+    fn console_user_uid(&self) -> Result<u32, PeerError> {
+        Ok(501)
     }
     fn satisfies(&self, _: &PeerToken, _: &str) -> Result<bool, PeerError> {
         Ok(self.0)
@@ -36,7 +44,8 @@ fn harness(signed: bool) -> Harness {
     let socket = env._tmp.path().join("helper.sock");
     let listener = UnixListener::bind(&socket).expect("bind");
     let supervisor = Arc::new(common::env_in(&env));
-    let policy = PeerPolicy::for_team("ABCDE12345", Box::new(Fixed(signed))).expect("policy");
+    let policy = PeerPolicy::for_team("ABCDE12345", CLIENT_IDENTIFIER, Box::new(Fixed(signed)))
+        .expect("policy");
     let logger = Logger::new(env.sink.clone(), SecretRegistry::default());
     let server = Arc::new(Server::new(
         listener,

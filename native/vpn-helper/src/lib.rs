@@ -2,6 +2,9 @@
 //! See the crate README for the protocol and the trust model.
 
 pub mod config;
+pub mod engine_install;
+#[cfg(target_os = "macos")]
+mod engine_macos;
 pub mod engine_path;
 pub mod log;
 pub mod management;
@@ -12,6 +15,8 @@ pub mod platform;
 pub mod protocol;
 pub mod redact;
 pub mod sanitizer;
+#[cfg(target_os = "macos")]
+mod security_macos;
 pub mod server;
 pub mod supervisor;
 pub mod workdir;

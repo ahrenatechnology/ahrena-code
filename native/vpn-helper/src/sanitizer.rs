@@ -189,14 +189,16 @@ fn read_directive(raw: &str, line: usize, out: &mut Output) -> Result<(), Saniti
     let Some((first, args)) = tokens.split_first() else {
         return Ok(());
     };
-    let name = first
-        .strip_prefix("--")
-        .unwrap_or(first)
-        .to_ascii_lowercase();
+    let name = first.strip_prefix("--").unwrap_or(first).to_owned();
     if name == "</connection>" || name == "<connection>" {
         return Err(malformed(line, "unexpected connection tag"));
     }
-    if let Err(reason) = check_directive(&name, args) {
+    let checked = if is_directive_name(&name) {
+        check_directive(&name, args)
+    } else {
+        Err("name is outside the directive alphabet")
+    };
+    if let Err(reason) = checked {
         return Err(SanitizeError::Rejected {
             line,
             directive: printable(&name),
@@ -850,6 +852,7 @@ mod tests {
     #[test]
     fn bypass_a_name_token_outside_the_directive_alphabet_is_refused() {
         for name in [
+            "Client",
             "Up",
             "UP",
             "-up",

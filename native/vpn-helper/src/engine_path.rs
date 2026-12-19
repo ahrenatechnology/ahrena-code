@@ -21,6 +21,14 @@ pub enum EngineError {
     Symlink,
     #[error("bundled engine is writable by group or others")]
     Writable,
+    #[error("the installed engine or one of its directories is not owned by root")]
+    NotOwned,
+    #[error("the installed engine or one of its directories can be written by others")]
+    UnsafeAncestor,
+    #[error("the engine's code signature is not valid for this team")]
+    SignatureInvalid,
+    #[error("could not install the engine ({0:?})")]
+    Install(std::io::ErrorKind),
 }
 
 /// The one executable the helper may start.
@@ -28,6 +36,11 @@ pub enum EngineError {
 pub struct EnginePath(PathBuf);
 
 impl EnginePath {
+    /// A path the engine guard has already checked.
+    pub(crate) fn from_checked(path: PathBuf) -> Self {
+        Self(path)
+    }
+
     pub fn as_path(&self) -> &Path {
         &self.0
     }
