@@ -10,7 +10,8 @@ pub trait LogSink: Send + Sync {
     fn write_line(&self, line: &str);
 }
 
-/// The production sink: standard error, which launchd collects.
+/// The production sink: standard error, which the launchd plist
+/// sends to /Library/Logs/technology.ahrena.code.vpn-helper.log.
 #[non_exhaustive]
 pub struct StderrSink;
 

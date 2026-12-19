@@ -15,15 +15,15 @@ scope.
 
 ## Trust model
 
-| Step | What the helper does |
-|---|---|
-| Accept | Reads the peer's audit token (`LOCAL_PEERTOKEN`) and asks the Security framework whether that code satisfies the requirement below. Nothing is read from the peer before every check passes. Any error, including a check that cannot run, refuses. |
-| Hardened client | The peer's signature must carry the hardened runtime flag (`CS_RUNTIME`, 0x10000) and neither `com.apple.security.cs.disable-library-validation` nor `com.apple.security.cs.allow-dyld-environment-variables`. |
-| Console user | The peer's effective uid (from the audit token) must equal the uid of the user logged in at the console (`SCDynamicStoreCopyConsoleUser`). No console user, or root at the console, refuses. |
-| Engine | The bundled engine (`<bundle>/Contents/Resources/vpn/openvpn`, derived from the helper's own path) belongs to whoever installed the app, so it is **never executed**. See "Engine integrity". There is no field in the protocol for a program or a path. The engine runs with a cleared environment, `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, `/` as its directory and stdin closed, and always with `--verb 3` after `--config`, so a profile cannot raise the log level. |
-| Profile | Parsed and re-serialised by `sanitizer`; see below. Written to `<work root>/s<pid>-<n>/profile.ovpn`, mode 0600, in a 0700 directory under a 0700 work root (`/var/run/technology.ahrena.code.vpn-helper`) owned by the helper's user (root). Opened with `O_NOFOLLOW`, never overwritten. `persist-key` is added. |
-| Cleanup | The profile is deleted when the engine reports `CONNECTED`, and again when the session ends however it ends, including a failed start. The session directory is removed with it. Leftovers from a crashed run are removed at startup. |
-| Secrets | Passwords, OTPs, challenge responses and key material live in memory only. Every log line passes through `redact`: registered secrets (and their escaped and base64 forms), PEM blocks, management `username`/`password` commands and `CRV1:`/`SCRV1:` tokens are replaced. Requests are never logged, only their type. |
+| Step            | What the helper does                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Accept          | Reads the peer's audit token (`LOCAL_PEERTOKEN`) and asks the Security framework whether that code satisfies the requirement below. Nothing is read from the peer before every check passes. Any error, including a check that cannot run, refuses.                                                                                                                                                                                                                     |
+| Hardened client | The peer's signature must carry the hardened runtime flag (`CS_RUNTIME`, 0x10000) and neither `com.apple.security.cs.disable-library-validation` nor `com.apple.security.cs.allow-dyld-environment-variables`.                                                                                                                                                                                                                                                          |
+| Console user    | The peer's effective uid (from the audit token) must equal the uid of the user logged in at the console (`SCDynamicStoreCopyConsoleUser`). No console user, or root at the console, refuses.                                                                                                                                                                                                                                                                            |
+| Engine          | The bundled engine (`<bundle>/Contents/Resources/vpn/openvpn`, derived from the helper's own path) belongs to whoever installed the app, so it is **never executed**. See "Engine integrity". There is no field in the protocol for a program or a path. The engine runs with a cleared environment, `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, `/` as its directory and stdin closed, and always with `--verb 3` after `--config`, so a profile cannot raise the log level. |
+| Profile         | Parsed and re-serialised by `sanitizer`; see below. Written to `<work root>/s<pid>-<n>/profile.ovpn`, mode 0600, in a 0700 directory under a 0700 work root (`/var/run/technology.ahrena.code.vpn-helper`) owned by the helper's user (root). Opened with `O_NOFOLLOW`, never overwritten. `persist-key` is added.                                                                                                                                                      |
+| Cleanup         | The profile is deleted when the engine reports `CONNECTED`, and again when the session ends however it ends, including a failed start. The session directory is removed with it. Leftovers from a crashed run are removed at startup.                                                                                                                                                                                                                                   |
+| Secrets         | Passwords, OTPs, challenge responses and key material live in memory only. Every log line passes through `redact`: registered secrets (and their escaped and base64 forms), PEM blocks, management `username`/`password` commands and `CRV1:`/`SCRV1:` tokens are replaced. Requests are never logged, only their type.                                                                                                                                                 |
 
 ### Who may connect: the dedicated client
 
@@ -181,7 +181,7 @@ whole profile is refused on the first line that fails.
   `key`, `dh`, `pkcs12`, `tls-auth`, `tls-crypt`, `tls-crypt-v2`, `crl-verify`,
   `extra-certs`, `secret`, `peer-fingerprint`, `auth-user-pass`,
   `http-proxy-user-pass`) and pass through untouched. Because OpenVPN closes a
-  block at a body line that merely *starts* with the close tag, a body line
+  block at a body line that merely _starts_ with the close tag, a body line
   whose left-trimmed text starts with `</` must be exactly the matching close
   tag; `</ca>x` is refused. `<connection>` blocks are parsed like the rest.
 
@@ -206,12 +206,12 @@ Newline-delimited JSON on `/var/run/technology.ahrena.code.vpn-helper.sock`
 (mode 0666; the signature check is the gate). One response per request. A
 request line is at most 1 MiB + 4 KiB. Unknown fields are refused.
 
-| Request | Response |
-|---|---|
-| `{"type":"start","profile":"<ovpn text>"}` | `{"type":"ok"}` or an error |
-| `{"type":"stop"}` | `{"type":"ok"}`; poll `status` until `idle` |
-| `{"type":"status"}` | `{"type":"status","state":..,"prompt":..,"failure":..,"federated":..}` |
-| `{"type":"answer","prompt":"auth"\|"private_key"\|"dynamic_challenge","username":..,"password":..,"challenge_response":..}` | `{"type":"ok"}` or an error |
+| Request                                                                                                                     | Response                                                               |
+| --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `{"type":"start","profile":"<ovpn text>"}`                                                                                  | `{"type":"ok"}` or an error                                            |
+| `{"type":"stop"}`                                                                                                           | `{"type":"ok"}`; poll `status` until `idle`                            |
+| `{"type":"status"}`                                                                                                         | `{"type":"status","state":..,"prompt":..,"failure":..,"federated":..}` |
+| `{"type":"answer","prompt":"auth"\|"private_key"\|"dynamic_challenge","username":..,"password":..,"challenge_response":..}` | `{"type":"ok"}` or an error                                            |
 
 `state` is `idle`, `starting`, `connecting`, `awaiting_input`, `connected`,
 `stopping` or `failed` (`failure` then holds a reason). When the engine asks
@@ -243,19 +243,19 @@ answer cannot add a management command.
 
 ## Layout
 
-| File | Concern |
-|---|---|
-| `src/sanitizer.rs` | profile allowlist and re-serialisation |
-| `src/redact.rs`, `src/log.rs` | scrubbing and the log sink |
-| `src/workdir.rs` | private directory and profile file |
+| File                                                                 | Concern                                                                                                                      |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `src/sanitizer.rs`                                                   | profile allowlist and re-serialisation                                                                                       |
+| `src/redact.rs`, `src/log.rs`                                        | scrubbing and the log sink                                                                                                   |
+| `src/workdir.rs`                                                     | private directory and profile file                                                                                           |
 | `src/engine_path.rs`, `src/engine_install.rs`, `src/engine_macos.rs` | bundled engine location; verified root-owned copy and the checks before every start; the static signature check (macOS only) |
-| `src/peer.rs`, `src/peer_macos.rs`, `src/security_macos.rs` | peer policy (portable) and the Security and SystemConfiguration calls (macOS only) |
-| `src/client.rs`, `src/client_bin.rs` | the dedicated `vpn-helper-client` forwarding loop and its binary |
-| `src/protocol.rs`, `src/management.rs` | socket protocol; engine management protocol |
-| `src/supervisor.rs` | session lifecycle |
-| `src/server.rs`, `src/main.rs` | socket server and daemon entry point |
-| `launchd/` | launchd plist template (not wired into packaging) |
-| `tests/support/fake_engine.rs` | test-only stand-in for the engine (`fake-engine` feature) |
+| `src/peer.rs`, `src/peer_macos.rs`, `src/security_macos.rs`          | peer policy (portable) and the Security and SystemConfiguration calls (macOS only)                                           |
+| `src/client.rs`, `src/client_bin.rs`                                 | the dedicated `vpn-helper-client` forwarding loop and its binary                                                             |
+| `src/protocol.rs`, `src/management.rs`                               | socket protocol; engine management protocol                                                                                  |
+| `src/supervisor.rs`                                                  | session lifecycle                                                                                                            |
+| `src/server.rs`, `src/main.rs`                                       | socket server and daemon entry point                                                                                         |
+| `launchd/`                                                           | launchd plist template (not wired into packaging)                                                                            |
+| `tests/support/fake_engine.rs`                                       | test-only stand-in for the engine (`fake-engine` feature)                                                                    |
 
 ## Develop
 

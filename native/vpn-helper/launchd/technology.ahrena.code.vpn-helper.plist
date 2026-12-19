@@ -22,5 +22,8 @@
   <true/>
   <key>KeepAlive</key>
   <true/>
+  <!-- launchd sends a daemon's stderr to /dev/null unless this is set. -->
+  <key>StandardErrorPath</key>
+  <string>/Library/Logs/technology.ahrena.code.vpn-helper.log</string>
 </dict>
 </plist>

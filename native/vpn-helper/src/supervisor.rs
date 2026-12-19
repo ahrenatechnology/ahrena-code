@@ -399,6 +399,9 @@ fn drive(shared: &Shared, launched: &mut Launched) -> Result<(), String> {
     let mut writer = stream
         .try_clone()
         .map_err(|_unusable| "could not use the management connection".to_owned())?;
+    writer
+        .set_write_timeout(Some(Duration::from_secs(5)))
+        .map_err(|_unusable| "could not use the management connection".to_owned())?;
     let _ = send_commands(&mut writer, &STARTUP_COMMANDS.map(str::to_owned));
     {
         let mut session = shared.lock();

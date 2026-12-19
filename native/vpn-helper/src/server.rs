@@ -192,7 +192,8 @@ impl Server {
         };
         result.unwrap_or_else(|error| {
             let (code, message) = describe(&error);
-            self.logger.info(&format!("request failed: {code:?}"));
+            self.logger
+                .info(&format!("request failed: {code:?}: {error}"));
             Response::error(code, &message)
         })
     }
