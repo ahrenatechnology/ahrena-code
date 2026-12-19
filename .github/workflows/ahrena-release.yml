@@ -101,7 +101,43 @@ jobs:
           curl --fail --silent --show-error https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
           security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$HOME/Library/Keychains/login.keychain-db"
       - uses: ./.github/actions/setup-ci-deps
+      # Keyed by the pinned checksums: changing pins.json or a patch is the only way to miss.
+      - name: Cache pinned VPN engine sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/vpn-engine/.cache/${{ matrix.arch }}
+          key: vpn-engine-sources-${{ matrix.arch }}-${{ hashFiles('native/vpn-engine/pins.json') }}
+      - name: Build and sign the VPN engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/vpn-engine.keychain-db"
+          keychain_password="$(uuidgen)"
+          printf '%s' "$CSC_LINK" | base64 -D > "$RUNNER_TEMP/vpn-engine-signing.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/vpn-engine-signing.p12" -k "$keychain" -P "$CSC_KEY_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/vpn-engine-signing.p12"
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')"
+          [[ -n "$identity" ]] || { echo "::error::No Developer ID Application identity in CSC_LINK"; exit 1; }
+          native/vpn-engine/build.sh --arch "${{ matrix.arch }}" --sign-identity "$identity" --keychain "$keychain"
+          cat "native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env"
+          # Later steps (the helper build, the packager) read the per-arch engine cdhash.
+          cat "native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env" >> "$GITHUB_ENV"
+      - name: Require the helper cdhashes
+        run: |
+          # The helper (#441) is built after the engine and pins both cdhashes at build time.
+          # A team-signed helper without them fails, so the release stops before packaging.
+          if [[ -d native/vpn-helper ]]; then
+            : "${AHRENA_VPN_ENGINE_CDHASH:?engine cdhash missing}"
+            : "${AHRENA_VPN_CLIENT_CDHASH:?AHRENA_VPN_CLIENT_CDHASH must be set by the helper build step}"
+          fi
       - name: Build signed candidate with upstream packager
+        env:
+          AHRENA_REQUIRE_VPN_ENGINE: "true"
         run: |
           node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch "${{ matrix.arch }}" --build-version "$RELEASE_VERSION" --signed --keep-stage --output-dir release-candidate
       - name: Verify signature and notarization
@@ -110,6 +146,23 @@ jobs:
           codesign --verify --deep --strict "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
           spctl --assess --type execute --verbose "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
           xcrun stapler validate "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
+      - name: Verify the VPN engine in the candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
+          set -a; source "native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env"; set +a
+          check() { # binary identifier expected-cdhash
+            codesign --verify --strict "$1"
+            details="$(codesign -dvvv "$1" 2>&1)"
+            grep -q "^Identifier=$2$" <<<"$details" || { echo "::error::$1 is not signed as $2"; exit 1; }
+            grep -Eq "flags=0x[0-9a-f]+\(.*runtime" <<<"$details" || { echo "::error::$1 lacks the hardened runtime"; exit 1; }
+            [[ "$(sed -n 's/^CDHash=//p' <<<"$details")" == "$3" ]] || { echo "::error::$1 cdhash differs from the published one"; exit 1; }
+            if codesign -d --entitlements - "$1" 2>&1 | grep -q "<key>"; then echo "::error::$1 carries entitlements"; exit 1; fi
+            if otool -L "$1" | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/Library/)'; then echo "::error::$1 links a non-system library"; exit 1; fi
+          }
+          check "$app/Contents/Resources/vpn/openvpn" technology.ahrena.code.openvpn "$AHRENA_VPN_ENGINE_CDHASH"
+          check "$app/Contents/Resources/ssm/session-manager-plugin" technology.ahrena.code.ssm-plugin "$AHRENA_SSM_PLUGIN_CDHASH"
       - name: Notarize and staple the distribution image
         run: |
           for image in release-candidate/*.dmg; do
@@ -131,6 +184,19 @@ jobs:
             release-candidate/latest*.yml
             release-candidate/RELEASE_MANIFEST.json
             release-candidate/SHA256SUMS
+          if-no-files-found: error
+      # The helper (#441) is built after the engine and reads AHRENA_VPN_ENGINE_CDHASH from this file.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ahrena-code-vpn-engine-cdhash-${{ matrix.arch }}
+          path: native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env
+          if-no-files-found: error
+      # GPL source offer: the exact OpenVPN, OpenSSL and plugin tarballs plus our patches, once per release.
+      - if: matrix.arch == 'arm64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ahrena-code-engine-sources
+          path: native/vpn-engine/dist/sources
           if-no-files-found: error
 
   desktop:
@@ -236,6 +302,10 @@ jobs:
         with:
           pattern: ahrena-code-*-candidate
           path: downloaded-candidates
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ahrena-code-engine-sources
+          path: engine-sources
       - name: Verify provenance and assemble updater feeds
         run: node .github/scripts/ahrena-release-promotion.cjs downloaded-candidates release-assets
       - name: Revalidate the approved source before publication
@@ -248,6 +318,10 @@ jobs:
         run: |
           gh release create "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "Ahrena Code $RELEASE_VERSION" --generate-notes
           gh release upload "v$RELEASE_VERSION" release-assets/* --repo "$GITHUB_REPOSITORY"
+          # GPLv2 corresponding source for the bundled OpenVPN: exact tarballs, patches and their checksums.
+          (cd engine-sources && sha256sum --check SHA256SUMS)
+          tar -C engine-sources -czf "engine-sources-$RELEASE_VERSION.tar.gz" .
+          gh release upload "v$RELEASE_VERSION" "engine-sources-$RELEASE_VERSION.tar.gz" --repo "$GITHUB_REPOSITORY"
       - name: Verify uploaded bytes before making the release visible
         run: |
           verify_dir="$RUNNER_TEMP/release-upload-verification"
