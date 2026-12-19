@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Pure synchronous hashing of prompt blocks; no runtime dependency.
+import * as NodeCrypto from "node:crypto";
+
 import type { ProviderInteractionMode } from "@t3tools/contracts";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 
@@ -157,23 +160,66 @@ export function t3AcpPromptWithInstructions(input: {
   return `<ahrena_code_instructions>\n${instructions.join("\n\n")}\n</ahrena_code_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
 }
 
-const T3_PROMPT_INSTRUCTIONS_ENVELOPE =
-  /^<(?:ahrena|t3)_code(?:_orchestration)?_instructions>[\s\S]*?<\/(?:ahrena|t3)_code(?:_orchestration)?_instructions>\s*<user_request>(?:\r?\n([\s\S]*)\r?\n|([\s\S]*))<\/user_request>(?=\s*$|\s*<runtime_info>)/;
-// buildRuntimeInstructions' block always opens with this and is always the prompt's last block.
-const T3_RUNTIME_INSTRUCTIONS =
-  /^\s*<runtime_info>In case you're asked: you are running in (?:Ahrena|T3) Code/;
-
 /** Whether text opens like T3's prompt envelope, before its end has been seen. */
 export function startsWithT3PromptInstructions(text: string): boolean {
   return /^<(?:ahrena|t3)_code(?:_orchestration)?_instructions>/.test(text);
 }
 
-/** Unwraps T3's prompt envelope and drops its runtime block when a provider echoes or replays a user prompt. */
-export function stripT3PromptInstructions(text: string): string {
-  if (T3_RUNTIME_INSTRUCTIONS.test(text)) return "";
-  const match = T3_PROMPT_INSTRUCTIONS_ENVELOPE.exec(text);
-  if (match === null) return text;
-  return match[1] ?? match[2] ?? "";
+// A whole envelope Ahrena built: the instruction block, then the request (group 1 or 2).
+const T3_SENT_ENVELOPE =
+  /^<(?:ahrena|t3)_code(?:_orchestration)?_instructions>[\s\S]*?<\/(?:ahrena|t3)_code(?:_orchestration)?_instructions>\s*<user_request>(?:\r?\n([\s\S]*)\r?\n|([\s\S]*))<\/user_request>(?=\s*$|\s*<runtime_info>)/;
+
+/** Per thread, the hashes of the most recent distinct messages and blocks Ahrena sent. Older ones show in full. */
+export const SENT_PROMPT_BLOCK_HASH_LIMIT = 32;
+
+/** SHA-256 of a prompt Ahrena sent, so a thread can recognise it without keeping its text. */
+export function t3PromptBlockHash(block: string): string {
+  return NodeCrypto.createHash("sha256").update(block.trim()).digest("hex");
+}
+
+/** Adds the hashes of content items just sent; returns `sent` itself when nothing is new. */
+export function withSentPromptBlocks(
+  sent: ReadonlyArray<string> | undefined,
+  blocks: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  const known = sent ?? [];
+  const added = blocks.map(t3PromptBlockHash).filter((hash, i, all) => {
+    return !known.includes(hash) && all.indexOf(hash) === i;
+  });
+  if (added.length === 0) return known;
+  return [...known, ...added].slice(-SENT_PROMPT_BLOCK_HASH_LIMIT);
+}
+
+/**
+ * Unwraps an envelope and drops a runtime block only when the echoed content is exactly what
+ * Ahrena sent on this thread: the whole envelope, with its request, or the whole runtime block,
+ * matched by hash. Anything else is shown in full, so text that starts like a sent block cannot
+ * hide content.
+ */
+export function stripSentT3PromptInstructions(
+  text: string,
+  sent: ReadonlyArray<string> | undefined,
+): string {
+  if (sent === undefined || sent.length === 0) return text;
+  const body = text.trim();
+  const envelope = T3_SENT_ENVELOPE.exec(body);
+  if (sent.includes(t3PromptBlockHash(body))) {
+    if (envelope !== null && envelope[0].length === body.length)
+      return envelope[1] ?? envelope[2] ?? "";
+    // A sent runtime block, echoed as its own item.
+    return startsWithT3PromptInstructions(body) ? text : "";
+  }
+  if (envelope === null) return text;
+  // An agent may echo the envelope and the runtime block together as one item.
+  const rest = body.slice(envelope[0].length);
+  if (
+    rest.trim().length === 0 ||
+    !sent.includes(t3PromptBlockHash(envelope[0])) ||
+    !sent.includes(t3PromptBlockHash(rest))
+  ) {
+    return text;
+  }
+  return envelope[1] ?? envelope[2] ?? "";
 }
 
 const orchestrationInstructions = (hasDeviceTools: boolean, hasBrowserTools: boolean) =>
