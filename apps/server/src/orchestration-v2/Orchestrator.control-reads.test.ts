@@ -4507,6 +4507,7 @@ it.effect.each([
   "planner-missing-worktree",
   "queued-intake",
   "steer-restart",
+  "steer-compact",
   "delegate-next",
   "delegate-parallel",
   "delegate-topics",
@@ -4560,16 +4561,18 @@ it.effect.each([
       threadId,
       messageId: MessageId.make("runtime:first"),
       text:
-        scenario === "consult-empty-topics"
-          ? CONTINUE_TOPICS_MESSAGE
-          : scenario === "consult-empty"
-            ? "Which agents are available?"
-            : scenario === "answer-direct" || scenario === "answer-with-topics"
-              ? "What does useMemo do?"
-              : scenario === "delegate-topics"
-                ? AUTO_TOPICS_MESSAGE
-                : "Investigate an API failure",
-      attachments,
+        scenario === "steer-compact"
+          ? "/compact"
+          : scenario === "consult-empty-topics"
+            ? CONTINUE_TOPICS_MESSAGE
+            : scenario === "consult-empty"
+              ? "Which agents are available?"
+              : scenario === "answer-direct" || scenario === "answer-with-topics"
+                ? "What does useMemo do?"
+                : scenario === "delegate-topics"
+                  ? AUTO_TOPICS_MESSAGE
+                  : "Investigate an API failure",
+      attachments: scenario === "steer-compact" ? [] : attachments,
       createdBy: "user",
       creationSource: "web",
       dispatchMode: { type: "start_immediately" },
@@ -4925,6 +4928,31 @@ it.effect.each([
         firstReceipt.runtimeDecision?.context,
         acceptedDelegationContext(ATHENA_FRAMEWORK_AGENT.id),
         "#298/AC-3 context as before",
+      );
+      return;
+    }
+    if (scenario === "steer-compact") {
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("runtime:steer"),
+        threadId,
+        messageId: MessageId.make("runtime:steer"),
+        text: "A separate request",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "steer_active", targetRunId: first.id },
+      });
+      const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+      assert.notEqual(
+        runs.find((item) => item.id === first.id)!.status,
+        "interrupted",
+        "#429 a native maintenance command is not stopped by a steer",
+      );
+      assert.equal(
+        runs.find((item) => item.userMessageId === MessageId.make("runtime:steer"))!.status,
+        "queued",
+        "#429 the send waits behind the maintenance command",
       );
       return;
     }

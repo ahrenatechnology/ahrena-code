@@ -269,6 +269,35 @@ describe("thread workflows", () => {
   );
 
   it.each([
+    ["Auto", { id: "ahrena:auto" }],
+    ["no agent selection", null],
+  ] as const)("#429 the composer does not steer a running /compact on %s", (_, agentSelection) => {
+    const state = deriveThreadQueueWorkflowState({
+      thread: { id: "thread", activeProviderThreadId: "provider-thread", agentSelection },
+      turnItems: [],
+      runs: [
+        {
+          id: "active",
+          ordinal: 1,
+          status: "running",
+          userMessageId: "first",
+          activeAttemptId: "attempt",
+        },
+      ],
+      messages: [{ id: "first", role: "user", text: "/compact", attachments: [] }],
+      providerTurns: [{ id: "turn", runAttemptId: "attempt", status: "running" }],
+      providerThreads: [
+        { id: "provider-thread", appThreadId: "thread", providerSessionId: "session" },
+      ],
+      providerSessions: [
+        { id: "session", status: "running", capabilities: capabilities({ steer: true }) },
+      ],
+    } as never);
+
+    expect(state.canSteerFromComposer).toBe(false);
+  });
+
+  it.each([
     ["a message before Stop", "Follow up", false, false],
     ["a message once Stop reaches the run", "Follow up", true, true],
   ] as const)("gates promoting %s", (_, text, stopped, blocked) => {

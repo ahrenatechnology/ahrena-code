@@ -230,8 +230,7 @@ export function deriveThreadQueueWorkflowState(
     };
   });
 
-  const canSteerActiveRun =
-    promoteSkipsCompaction ||
+  const canSteerLiveTurn =
     ((activeRun?.status === "preparing" || activeRun?.status === "starting") &&
       (capabilities === undefined || canSteer)) ||
     (hasSteerableProviderTurn && canSteer);
@@ -244,8 +243,9 @@ export function deriveThreadQueueWorkflowState(
       activeRun === null &&
       projection.thread.archivedAt == null &&
       projection.thread.deletedAt == null,
-    canPromoteToSteer: !isAutoThread && canSteerActiveRun,
-    canSteerFromComposer: canSteerActiveRun,
+    canPromoteToSteer: !isAutoThread && (promoteSkipsCompaction || canSteerLiveTurn),
+    // A running /compact or /logout takes no steer, so the composer queues behind it.
+    canSteerFromComposer: !promoteSkipsCompaction && canSteerLiveTurn,
     promoteSkipsCompaction,
   };
 }
