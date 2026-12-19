@@ -6173,3 +6173,163 @@ it.effect(
     }).pipe(Effect.provide(layer));
   },
 );
+
+it.effect.each([
+  "consult-unknown-task",
+  "consult-null-while-active",
+  "continue-unknown-task",
+  "answer-names-task",
+  "answer-names-agent",
+  "delegate-without-agent",
+  "consult-foreign-parent",
+] as const)("Auto runtime degrades a proposal it cannot apply to coordination: %s", (scenario) => {
+  const warnings: Array<unknown> = [];
+  return Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const createAutoRun = (threadId: ThreadId, label: string) =>
+      Effect.gen(function* () {
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`${label}:create`),
+          threadId,
+          projectId: ProjectId.make("project:fallback"),
+          title: "Auto request",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          agentSelection: DEFAULT_FRAMEWORK_AGENT,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${label}:first`),
+          threadId,
+          messageId: MessageId.make(`${label}:first`),
+          text: "SECRET-REQUEST-TEXT status?",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "start_immediately" },
+        });
+        return (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+      });
+    const threadId = ThreadId.make(`fallback-${scenario}`);
+    const run = yield* createAutoRun(threadId, `fallback-${scenario}`);
+    const delegate = (parentThread: ThreadId, parentRun: typeof run, id: string) =>
+      orchestrator.dispatch({
+        type: "delegated_task.request",
+        commandId: CommandId.make(id),
+        parentThreadId: parentThread,
+        parentRunId: parentRun.id,
+        parentNodeId: parentRun.rootNodeId!,
+        task: "Investigate the API",
+        handoff: "Read only",
+        agentSelection: ATHENA_FRAMEWORK_AGENT,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+    let seededTasks = 0;
+    let taskId: NodeId | null = NodeId.make("node:delegated-task:does-not-exist");
+    if (scenario === "consult-null-while-active") {
+      yield* delegate(threadId, run, `fallback-${scenario}:active`);
+      seededTasks = 1;
+      taskId = null;
+    }
+    if (scenario === "consult-foreign-parent") {
+      const otherThread = ThreadId.make("fallback-other-parent");
+      const otherRun = yield* createAutoRun(otherThread, "fallback-other");
+      yield* delegate(otherThread, otherRun, "fallback-other:delegate");
+      const foreign = (yield* projections.getThreadRecords(otherThread, ["subagents"]))
+        .subagents[0]!;
+      taskId = NodeId.make("node:delegated-task:foreign");
+      yield* projections.apply({
+        id: EventId.make("fallback-foreign-task"),
+        type: "subagent.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...foreign,
+          id: taskId,
+          threadId,
+          runId: run.id,
+          parentNodeId: run.rootNodeId!,
+        },
+      });
+      seededTasks = 1;
+    }
+    if (scenario === "answer-names-task" || scenario === "delegate-without-agent")
+      taskId = scenario === "answer-names-task" ? NodeId.make("node:delegated-task:x") : null;
+    const action = scenario.startsWith("answer")
+      ? ("answer" as const)
+      : scenario.startsWith("continue")
+        ? ("continue" as const)
+        : scenario.startsWith("delegate")
+          ? ("delegate" as const)
+          : ("consult" as const);
+    yield* orchestrator.dispatch({
+      type: "auto.request.resolve",
+      commandId: CommandId.make(`auto-route:${run.id}`),
+      threadId,
+      runId: run.id,
+      attemptId: run.activeAttemptId!,
+      childThreadId: null,
+      proposal: {
+        action,
+        taskId,
+        agentSelection: scenario === "answer-names-agent" ? ATHENA_FRAMEWORK_AGENT : null,
+        handoff: "Check the status.",
+      },
+    });
+    const saved = (yield* projections.getRun(threadId, run.id))!.autoSpecialistInteraction!;
+    assert.equal(
+      saved.resolution,
+      "coordination",
+      "#475/AC-1 the unusable proposal is recorded as coordination",
+    );
+    assert.equal(saved.taskId, run.rootNodeId, "#475/AC-1 no task is selected");
+    assert.equal(saved.kind, "status");
+    assert.equal(
+      saved.runtimeDecision?.action,
+      "answer",
+      "#475/AC-1 the fallback is recorded as a direct answer",
+    );
+    assert.include(
+      saved.runtimeDecision?.context,
+      "could not be applied",
+      "#475/AC-1 the coordinator is told the task selection failed",
+    );
+    assert.include(saved.runtimeDecision?.context, "task_status");
+    assert.include(saved.runtimeDecision?.context, "delegate_task");
+    assert.lengthOf(
+      (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents,
+      seededTasks,
+      "#475/AC-4 a proposal that failed validation acts on nothing",
+    );
+    const logged = JSON.stringify(warnings);
+    assert.include(logged, action, "#475/AC-3 the warning names the action");
+    if (taskId !== null) assert.include(logged, taskId, "#475/AC-3 the warning names the task id");
+    assert.notInclude(logged, "SECRET-REQUEST-TEXT", "#475/AC-3 no request text is logged");
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        layerTest,
+        Logger.layer(
+          [
+            Logger.make(({ logLevel, message }) => {
+              if (logLevel === "Warn") warnings.push(message);
+            }),
+          ],
+          { mergeWithExisting: false },
+        ),
+      ),
+    ),
+  );
+});
