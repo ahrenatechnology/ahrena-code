@@ -69,8 +69,15 @@ require_pin() { # variable name
   [[ -n "${value//[[:space:]]/}" ]] || { echo "::error::$1 must be set and non-blank to build the helper" >&2; exit 1; }
 }
 
+# native/vpn-helper/rust-toolchain.toml pins the compiler; rustup installs it on the first cargo or
+# rustc run inside this directory, which is `fetch`, before any signing material exists.
+print_toolchain() {
+  (cd "$here" && rustc -Vv)
+}
+
 fetch() {
   (cd "$here" && cargo fetch --locked)
+  print_toolchain
 }
 
 build() {
@@ -79,6 +86,7 @@ build() {
   local team="${APPLE_TEAM_ID:-${T3CODE_APPLE_TEAM_ID:-}}"
   [[ -n "${team//[[:space:]]/}" ]] || { echo "::error::APPLE_TEAM_ID or T3CODE_APPLE_TEAM_ID must be set to build the helper" >&2; exit 1; }
   rm -rf "$work" "$out"; mkdir -p "$work" "$out"
+  print_toolchain
 
   # 1. The client, built as a development build: no team id, so no pins. `env -u` also drops the
   #    job-wide T3CODE_APPLE_TEAM_ID, which build.rs would otherwise read as a team id.
