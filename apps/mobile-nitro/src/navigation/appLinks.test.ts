@@ -63,6 +63,14 @@ describe("parseAppLink", () => {
       kind: "settings",
       screen: { name: "NavigationTabs" },
     });
+    expect(parseAppLink("t3code://settings/navigation-tabs")).toEqual({
+      kind: "settings",
+      screen: { name: "NavigationTabs" },
+    });
+    expect(parseAppLink("t3code://settings/organization")).toEqual({
+      kind: "settings",
+      screen: { name: "General" },
+    });
     expect(parseAppLink("ahrenanitro://settings/diagnostics")).toEqual({
       kind: "settings",
       screen: { name: "Diagnostics" },
@@ -199,6 +207,7 @@ describe("parseAppLink", () => {
     expect(parseAppLink("ahrenanitro://unknown/env/run")).toBeNull();
     expect(parseAppLink("ahrenanitro://workflows/env")).toBeNull();
     expect(parseAppLink("ahrenanitro://pull-requests/env/proj/repo/abc")).toBeNull();
+    expect(parseAppLink("t3code://settings/constructor")).toBeNull();
   });
 });
 

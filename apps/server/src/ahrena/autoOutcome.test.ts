@@ -66,8 +66,8 @@ describe("Auto coordination tools", () => {
     "ahrena_thread_send",
     "ahrena_thread_wait",
     "ahrena_background_wait",
-    "t3_thread_read",
-    "t3_thread_send",
+    "ahrena_thread_read",
+    "ahrena_thread_send",
   ])("keeps the app's own %s tool as coordination in every provider's naming", (name) => {
     for (const toolName of [
       name,

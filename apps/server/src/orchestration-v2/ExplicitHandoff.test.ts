@@ -7,7 +7,7 @@ import {
 import { composeFirstMessage } from "../issue/startDevelopment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { DEFAULT_FRAMEWORK_AGENT, ATHENA_FRAMEWORK_AGENT } from "@t3tools/contracts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import { ProviderDriverKind } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
@@ -370,7 +370,7 @@ function testLayer(name: string) {
       {
         instanceId: ProviderInstanceId.make("codex"),
         driver: ProviderDriverKind.make("codex"),
-        getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+        getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
         planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
         openSession: () => Effect.die("Provider execution is paused for inspection"),
       },

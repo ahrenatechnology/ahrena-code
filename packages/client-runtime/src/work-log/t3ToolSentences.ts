@@ -1991,4 +1991,38 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
         )}`,
     },
   ],
+  [
+    "Write\nWriting\nWrote\nT3 feedback",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Writing Ahrena Code feedback",
+            completed: "Wrote Ahrena Code feedback",
+            failed: "Failed to write Ahrena Code feedback",
+            declined: "Declined to write Ahrena Code feedback",
+            stopped: "Stopped writing Ahrena Code feedback",
+            other: "Writing Ahrena Code feedback",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Search\nSearching\nSearched\nT3 tools",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Searching Ahrena Code tools",
+            completed: "Searched Ahrena Code tools",
+            failed: "Failed to search Ahrena Code tools",
+            declined: "Declined to search Ahrena Code tools",
+            stopped: "Stopped searching Ahrena Code tools",
+            other: "Searching Ahrena Code tools",
+          },
+        )}`,
+    },
+  ],
 ]);
