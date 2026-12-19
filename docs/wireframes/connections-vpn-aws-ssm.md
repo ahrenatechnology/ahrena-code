@@ -1,11 +1,11 @@
 # Wireframe: Connections screen for VPN, AWS and SSM (Settings > Connections, and the macOS tray menu)
 
 Issue: #445 (layer: wireframe), sub-issue of #439. Criterion served: #445/AC-1, "a wireframe covering every state is approved by the product owner before code". It also fixes the strings #445/AC-3 puts in the i18n catalogs (see [Copy](#copy)).
-Status: **awaiting approval** by the design owner (Fernando). No approval is recorded in this file yet.
+Status: **approved for VPN and AWS** by the design owner (Fernando) on 2026-12-19, with the AWS section as a table of SSO sessions and the "Aguardando login no navegador" state for #447 added; see [Approval](#approval). **The SSM section is not approved: it is under revision and follows #444** (the owner asked that the tunnel follow the Ahrena Console's implementation; [scope change](https://github.com/ahrenatechnology/ahrena-code/issues/444#issuecomment-7863549987)). It is kept below as drawn, for reference only, and binds nothing.
 
 This wireframe fixes structure, states and flow. Colour, type and motion stay the app's own. The review images were rendered from the real `SettingsSection`, `SettingsRow`, `Button`, `Badge`, `Select`, `Input`, `Alert`, `Dialog`, `AlertDialog`, `Spinner` and `WorkspacePageContainer` components and the `index.css` tokens, not drawn by hand (see [Design system mapping](#design-system-mapping)). The images are PR evidence and are not committed (AGENTS.md). UI text is pt-BR (what the person reads); identifiers and this prose are English.
 
-The desktop contracts (#442 AWS, #443 VPN, #444 SSM) are being built in parallel and are not final. This wireframe invents no wire type. Where a state depends on data a contract has not fixed, it is drawn with an example and listed in [Assumptions about the contracts](#assumptions-about-the-contracts) or in [Design questions](#design-questions-for-the-owner). Every name, IP, account id, code and port in the images is an example.
+The desktop contracts (#442 AWS, #443 VPN, #444 SSM) are being built in parallel and are not final. This wireframe invents no wire type. Where a state depends on data a contract has not fixed, it is drawn with an example and listed in [Assumptions about the contracts](#assumptions-about-the-contracts). Every name, IP, account id, code and port in the images is an example.
 
 ## Where it lives
 
@@ -20,14 +20,14 @@ The page today holds `This app`, `Environments`, the linked environments, then `
 ├─ Linked environments            (unchanged)
 ├─ VPN        id="connections-vpn"   NEW content, replaces LocalVpnSettings     gated by useLocalVpnAvailable
 ├─ AWS        id="connections-aws"   NEW content, replaces AwsCloudSettings     gated by useAwsCloudAvailable
-├─ SSM        id="connections-ssm"   NEW                                        gated by useAwsCloudAvailable
+├─ SSM        id="connections-ssm"   NEW, UNDER REVISION, follows #444              gated by useAwsCloudAvailable
 ├─ Load balancing                 (unchanged)
 └─ Pull request routing           (unchanged)
 ```
 
-Flags: the VPN section shows when the VPN Labs flag is on, AWS and SSM when the cloud connections flag is on. With only one flag on, only its sections render, and the shortcut still shows (as today). The three sections have stable ids so the sidebar shortcut can land on one (Question 1).
+Flags: the VPN section shows when the VPN Labs flag is on, AWS and SSM when the cloud connections flag is on. With only one flag on, only its sections render, and the shortcut still shows (as today). The three sections have stable ids so the sidebar shortcut can land on one: it opens the page scrolled to the first available section (answer 1).
 
-Review image of the three sections together, VPN connected, AWS with a valid and an expired session, two SSM tunnels open: [`00-page-overview.png`]. The AWS section follows the owner's feedback on the first round: a table with one row per SSO session, as in the Ahrena Console, so which sessions are signed in is visible at a glance (see [AWS](#aws-1)).
+Review image of the three sections together, VPN connected, AWS with a valid and an expired session, two SSM tunnels open: [`00-page-overview.png`]. **The SSM block in that image is under revision and follows #444; only the VPN and AWS blocks are approved.** The AWS section follows the owner's feedback on the first round: a table with one row per SSO session, as in the Ahrena Console, so which sessions are signed in is visible at a glance (see [AWS](#aws-1)).
 
 ## What today's design keeps, replaces and removes
 
@@ -60,7 +60,9 @@ Review image of the three sections together, VPN connected, AWS with a valid and
 
 ### SSM
 
-There is no SSM UI on main at 9d0908e: #196's discovery rows and pairing hand-off are not merged. This section is where #444 lands them: it keeps #196's bounded read-only node discovery, explicit remote port, verification of the Code descriptor and the existing pairing dialog, and drops its "one tunnel at a time" rule (Question 3).
+> **Under revision, follows #444.** Not approved as drawn. The owner asked that the SSM tunnel follow the Ahrena Console's implementation, and #444 was re-specified ([comment](https://github.com/ahrenatechnology/ahrena-code/issues/444#issuecomment-7863549987)): the states, the action set per state and the reason list come from the Console's connection card and tray. This section, States 22 to 29, the SSM tray lines and the SSM parts of the overview, flow, copy and assumptions below stay as first drawn until a revision round realigns them. They bind no later layer.
+
+There is no SSM UI on main at 9d0908e: #196's discovery rows and pairing hand-off are not merged. This section is where #444 lands them: it keeps #196's bounded read-only node discovery, explicit remote port, verification of the Code descriptor and the existing pairing dialog, and drops its "one tunnel at a time" rule (answer 3, itself subject to the revision).
 
 ## Structure
 
@@ -117,8 +119,12 @@ Review images are named in brackets. Numbering is stable; the copy for each is i
 2. **Importing** [`02-vpn-importing.png`]. Row `Importando perfil` with a spinner and the file name; the import button is disabled. There is no cancel: the file is read locally and the state exists so a slow disk or a large file does not look frozen (decision 4).
 3. **Invalid profile** [`03-vpn-invalid-profile.png`]. The failed file is not added to the list. The row names the file and shows an error `Alert` with the reason and what to do; control `Escolher outro arquivo` opens the file picker again. Profiles already imported stay listed under it, untouched. The reason is one of a closed list the UI maps to copy (Copy, "Invalid-profile reasons"); the engine's raw message is never shown, because it can carry paths (Assumption A1).
 4. **Profile listed, idle** [`04-vpn-profile-idle.png`]. Row with the profile name, badge `Desconectado`, file name and import date; control `Conectar` and a `⋯` menu with `Remover perfil`. Under the profile rows, one environment-link row per known environment, kept from today (`Select` of profile, `Sem VPN`). The header button `Importar perfil` is back. If another profile is connected, `Conectar` is disabled with the tooltip `Desconecte <nome> primeiro.` (decision 6).
-5. **Credentials prompt** [`05-vpn-credentials-prompt.png`]. `Conectar` on a profile that needs credentials opens a `Dialog` (the pattern of `SshPasswordPromptDialog`): `Nome de usuário`, `Senha` and, when the profile asks for it, `Código de verificação`. The text says they go to the VPN engine, stay in memory until disconnect and are never written to disk. `Cancelar` closes with nothing sent; `Conectar` submits. A profile that needs no credentials skips this state and goes straight to connecting. The OTP field is a separate field (Question 4).
+5. **Credentials prompt** [`05-vpn-credentials-prompt.png`]. `Conectar` on a profile that needs credentials opens a `Dialog` (the pattern of `SshPasswordPromptDialog`): `Nome de usuário`, `Senha` and, when the profile asks for it, `Código de verificação`. The text says they go to the VPN engine, stay in memory until disconnect and are never written to disk. `Cancelar` closes with nothing sent; `Conectar` submits. A profile that needs no credentials skips this state and goes straight to connecting. The OTP field is a separate field (answer 4). A profile that signs in through the browser (State 6b) never opens this dialog.
 6. **Connecting** [`06-vpn-connecting.png`]. Badge `Conectando`, spinner, one-line detail, control `Cancelar` (today's cancel-while-connecting, kept). Other profiles' `Conectar` stay disabled.
+   6b. **Waiting for browser sign-in** (federated profile, #447; added at the owner's request; no image of its own, it is State 6's row with another badge and detail). `Conectar` on a profile with `auth-federate` (AWS Client VPN with SAML) skips State 5: the placeholder credentials the engine sends are the app's, not the person's, so no dialog opens. The app opens the identity provider's page in the browser and the row waits: badge `Aguardando login no navegador` with a spinner, a detail line saying to finish signing in on the page that opened, and `Cancelar` (the only control; other profiles' `Conectar` stay disabled, as in State 6). When the page confirms, the row goes to State 7. Leaving it without a connection returns to State 4 (`Desconectado`), never to `Erro`, with a clear status (#447/AC-5):
+   - **Cancelled by the person** (`Cancelar`): back to State 4 with nothing else shown; they chose it.
+   - **Failed or not finished** (the sign-in was refused, the page was closed, the wait timed out, the app could not open or accept the answer): back to State 4 with a warning `Alert` in the row, `O login no navegador não foi concluído`, saying nothing was connected and to press `Conectar` to try again. The reason is one of a closed list the UI maps to copy; the response, the challenge state and the placeholder credentials are never shown (#447/AC-3).
+   - **Re-authentication on reconnect** (#447/AC-5): when State 8 needs a new sign-in, the row passes through this state again (`Aguardando login no navegador`, with `Cancelar`); the person is not signed in silently. `Cancelar` or a failed sign-in there ends the attempts and returns to State 4 with the same warning.
 7. **Connected** [`07-vpn-connected.png`]. Badge `Conectado`; detail `IP 10.8.0.14 · conectado desde as 14:02 (há 12 min)`; control `Desconectar`. The duration updates once a minute.
 8. **Reconnecting** [`08-vpn-reconnecting.png`]. Badge `Reconectando`, spinner, detail with the time the link dropped and the attempt `2 de 5` (the numbers are examples, Assumption A3); control `Desconectar` stops the attempts and returns to idle. It ends in State 7 (quietly, only the badge changes) or State 9.
 9. **Error, connection lost** [`09-vpn-error-connection-lost.png`]. Reached from State 8 when the attempts run out. Badge `Erro`, error `Alert` `A conexão caiu e não voltou` with what to check; control `Tentar novamente` (goes to State 6, or State 5 if the profile needs credentials) and the `⋯` menu.
@@ -143,7 +149,9 @@ The section is a `Table` with one row per SSO session. Columns: `NUVEM` (`AWS`, 
 20. **Signed out** [`27-aws-signed-out.png`]. After `Sair`, and after a sign-out from the tray: the row stays, with the pill `Sem sessão` (neutral), `—` as the account and role, and `Entrar` (primary). A toast `Você saiu da AWS` confirms. The start URL and region are kept because they are the organisation's, not secrets, and retyping them after every sign-out is friction; signing out is not un-configuring (decision 7). Account and role are not kept: the next sign-in picks them again. `Remover sessão` in the `⋯` menu is the way to forget the URL and region.
 21. **Error** [`28-aws-error-code-expired.png`]. Sign-in failed: code expired, access denied in the browser, no network, or AWS refused the URL. The pill is `Erro` in red, the action `Entrar`, and an error `Alert` with the cause opens below the row, with `Gerar novo código` (back to State 15). The image shows the expired code; the other causes are in the Copy table.
 
-### SSM
+### SSM (under revision, follows #444; not approved)
+
+States 22 to 29 are the first drawing, kept for reference. #444 was re-specified to follow the Ahrena Console's connection card and tray; a revision round replaces this block. Do not build from it.
 
 22. **Needs AWS** [`30-ssm-needs-aws.png`]. Without a valid session, one row: `O SSM precisa de uma sessão da AWS`, with `Ir para AWS` (scrolls to the AWS section, `scrollToSettingsTarget`). When the session expired: [`30b-ssm-needs-aws-expired.png`], `A sessão da AWS expirou`, same action.
 23. **Loading nodes** [`31-ssm-loading-nodes.png`]. One row with a spinner while the discovery runs. The section header keeps the region and the refresh button.
@@ -168,22 +176,25 @@ VPN: <status>                                header, disabled
 [<perfil> — <estado>]  ›                     one per profile, submenu:
       IP <ip> · desde as <hora>              disabled, connected only
       [Conectar… | Desconectar]
-AWS: <status>                                header, disabled
+AWS: <status>                                header, disabled (one line, whichever session is the most relevant)
   <conta> · <papel>                          disabled, signed in only
   Expira às <hora>                           disabled, signed in only
   [Entrar na AWS… | Entrar de novo…]         signed out or expired only
-Túneis SSM: <n aberto(s) | nenhum aberto>    header, disabled
-[<nó> — porta local <porta>]  ›              one per tunnel, submenu: [Fechar túnel] (lost: [Reabrir], [Fechar])
+Túneis SSM: <n aberto(s) | nenhum aberto>    header, disabled        (UNDER REVISION, follows #444)
+[<nó> — porta local <porta>]  ›              one per tunnel, submenu: [Fechar túnel] (lost: [Reabrir], [Fechar])   (UNDER REVISION, follows #444)
 ────────────────
 [Abrir Conexões…]                            NEW: opens /settings/connections
 ────────────────
 [Sair do Ahrena Code]                        (kept)
 ```
 
-30. **VPN disconnected, no AWS session** [`40-tray-vpn-disconnected.png`]. Profile `empresa-prod — Desconectado` with `Conectar…`; `AWS: sem sessão` with `Entrar na AWS…`; `Túneis SSM: nenhum aberto`.
-31. **VPN connected, AWS signed in, one tunnel open** [`41-tray-vpn-connected-tunnel-open.png`]. Profile checked and connected with its IP and since-time and `Desconectar`; the AWS account, role and expiry; the open tunnel with `Fechar túnel`.
-32. **Needs attention** [`42-tray-needs-attention.png`]. VPN reconnecting (`Desconectar` only), AWS expired (`Entrar de novo…`), a lost tunnel (`Reabrir`, `Fechar`).
+The SSM lines in States 30 to 32 (`Túneis SSM`, the tunnel items and their submenus) are under revision and follow #444; the VPN and AWS lines are approved.
+
+30. **VPN disconnected, no AWS session** [`40-tray-vpn-disconnected.png`]. Profile `empresa-prod — Desconectado` with `Conectar…`; `AWS: sem sessão` with `Entrar na AWS…`; `Túneis SSM: nenhum aberto` (SSM line under revision).
+31. **VPN connected, AWS signed in, one tunnel open** [`41-tray-vpn-connected-tunnel-open.png`]. Profile checked and connected with its IP and since-time and `Desconectar`; the AWS account, role and expiry; the open tunnel with `Fechar túnel` (SSM lines under revision).
+32. **Needs attention** [`42-tray-needs-attention.png`]. VPN reconnecting (`Desconectar` only), AWS expired (`Entrar de novo…`), a lost tunnel (`Reabrir`, `Fechar`; SSM lines under revision).
 33. **Helper not approved** [`43-tray-helper-not-approved.png`]. The VPN header says `aprovação pendente no macOS`, with `Abrir Ajustes do Sistema…`; the profile's submenu is disabled.
+34. **Federated profile waiting for browser sign-in** (#447, no image of its own). The VPN header says `VPN: aguardando login no navegador`; the profile's item reads `empresa-prod — Aguardando login`, with a submenu holding only `Cancelar` (a plain action that needs no input, so it runs from the menu). `Conectar…` on a federated profile ends with `…` and does not ask for credentials: it starts the sign-in in the browser and shows this state.
 
 Tray rules: an item that needs more input than the menu can take (credentials, the AWS device code, sign-in) ends with `…` (the macOS convention) and opens the app on `/settings/connections` at that dialog or section instead of acting blind. Plain actions that need nothing (`Desconectar`, `Fechar túnel`, `Reabrir`) run from the menu. Status lines are disabled, as the current tray's `VPNs: N connected` line is. The tray exists when either flag is on, the same rule as the sidebar shortcut (decision 15).
 
@@ -200,12 +211,17 @@ VPN
   idle (4) -> Conectar
        helper not approved (12) -> Abrir Ajustes do Sistema -> approve in macOS -> idle (4)   [re-checks on focus]
        needs credentials -> credentials prompt (5) -> Conectar | Cancelar -> idle (4)
+       federated profile (auth-federate) -> connecting (6) -> waiting for browser sign-in (6b)
+            -> sign-in done -> connected (7)
+            -> Cancelar -> idle (4)
+            -> refused / page closed / timed out -> idle (4) with the warning "O login no navegador não foi concluído"
        no credentials / sent -> connecting (6)
             -> connected (7)
             -> error: credentials refused (10) -> Informar credenciais -> (5)
             -> error: unreachable / engine (10) -> Tentar novamente -> (6)
             -> Cancelar -> idle (4)
   connected (7) -> link drops -> reconnecting (8) -> connected (7)
+                                                  -> federated profile needs a new sign-in -> waiting for browser sign-in (6b) -> connected (7) | idle (4) with the warning
                                                   -> attempts run out -> error (9) -> Tentar novamente -> (6)
                                                   -> Desconectar -> idle (4)
   connected (7) -> Desconectar -> idle (4)
@@ -228,7 +244,7 @@ AWS
        none open -> Sem sessão (20)
   Sem sessão (20) -> Entrar -> (15) | ⋯ Remover sessão -> row gone, back to (14) when it was the last
 
-SSM
+SSM   (UNDER REVISION, follows #444; not approved)
   no valid AWS session -> needs AWS (22) -> Ir para AWS -> AWS section
   a valid AWS session -> loading (23) -> node list (24) | no nodes (28) | error (29) -> Tentar novamente -> (23)
   node (24) -> Abrir túnel -> opening (25) -> open (26) + pairing dialog
@@ -285,6 +301,9 @@ English source is the string passed to `gt` / `msg` (`en.json`); pt-BR is what t
 | State 5 buttons                             | `Cancel` / `Connect`                                                                                                                                                                       | `Cancelar` / `Conectar`                                                                                                                                                                           |
 | State 6 badge, detail                       | `Connecting` / `Authenticating and setting up routes. This takes a few seconds.`                                                                                                           | `Conectando` / `Autenticando e configurando as rotas. Isso leva alguns segundos.`                                                                                                                 |
 | State 6 button                              | `Cancel`                                                                                                                                                                                   | `Cancelar`                                                                                                                                                                                        |
+| State 6b badge, detail (#447)               | `Waiting for browser sign-in` / `Finish signing in on the page that opened in your browser. The connection continues when you are done.`                                                   | `Aguardando login no navegador` / `Conclua o login na página que abriu no navegador. A conexão continua quando você terminar.`                                                                    |
+| State 6b button                             | `Cancel`                                                                                                                                                                                   | `Cancelar`                                                                                                                                                                                        |
+| State 6b alert, not finished (#447/AC-5)    | `The browser sign-in was not completed` / `Nothing was connected. Press Connect to try again.`                                                                                             | `O login no navegador não foi concluído` / `Nada foi conectado. Pressione Conectar para tentar de novo.`                                                                                          |
 | State 7 badge, detail                       | `Connected` / `IP {ip} · connected since {time} ({duration} ago)`                                                                                                                          | `Conectado` / `IP {ip} · conectado desde as {time} (há {duration})`                                                                                                                               |
 | State 7 button                              | `Disconnect`                                                                                                                                                                               | `Desconectar`                                                                                                                                                                                     |
 | Disconnecting badge                         | `Disconnecting`                                                                                                                                                                            | `Desconectando`                                                                                                                                                                                   |
@@ -336,7 +355,9 @@ English source is the string passed to `gt` / `msg` (`en.json`); pt-BR is what t
 | State 21: AWS refused the URL   | `AWS did not recognize this start URL or region` / `Check both with whoever manages your AWS access.`                                                                 | `A AWS não reconheceu esta URL de início ou região` / `Confira os dois com quem cuida do seu acesso à AWS.`                                                  |
 | State 21 button                 | `Generate new code`                                                                                                                                                   | `Gerar novo código`                                                                                                                                          |
 
-### SSM
+### SSM (under revision, follows #444; not approved)
+
+These strings are the first drawing's. The revision replaces them; do not put them in the catalogs yet.
 
 | Where                                 | English source (`gt`)                                                                                                                               | pt-BR                                                                                                                                           |
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -364,22 +385,23 @@ English source is the string passed to `gt` / `msg` (`en.json`); pt-BR is what t
 
 ### Tray (`msg` in `apps/desktop/src/i18n/messages.ts`)
 
-| Where           | English source (`msg`)                                                                                                            | pt-BR                                                                                             |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Kept            | `Environments` / `Sharing & access` / `Quit Ahrena Code`                                                                          | `Ambientes` / `Compartilhamento` / `Sair do Ahrena Code`                                          |
-| VPN headers     | `VPN: disconnected` / `VPN: connected` / `VPN: reconnecting` / `VPN: approval pending in macOS`                                   | `VPN: desconectada` / `VPN: conectada` / `VPN: reconectando` / `VPN: aprovação pendente no macOS` |
-| Profile item    | `{profile} — {state}`                                                                                                             | `{profile} — {state}` (`Desconectado`, `Conectado`, `Reconectando`)                               |
-| Submenu lines   | `IP {ip} · since {time}`                                                                                                          | `IP {ip} · desde as {time}`                                                                       |
-| Submenu actions | `Connect…` / `Disconnect`                                                                                                         | `Conectar…` / `Desconectar`                                                                       |
-| Helper item     | `Open System Settings…`                                                                                                           | `Abrir Ajustes do Sistema…`                                                                       |
-| AWS headers     | `AWS: no session` / `AWS: session active` / `AWS: session expired`                                                                | `AWS: sem sessão` / `AWS: sessão ativa` / `AWS: sessão expirada`                                  |
-| AWS lines       | `{account} · {role}` / `Expires at {time}`                                                                                        | `{account} · {papel}` / `Expira às {time}`                                                        |
-| AWS actions     | `Sign in to AWS…` / `Sign in again…`                                                                                              | `Entrar na AWS…` / `Entrar de novo…`                                                              |
-| SSM headers     | `SSM tunnels: none open` / `SSM tunnels: {n} open` / `SSM tunnels: {n} lost`                                                      | `Túneis SSM: nenhum aberto` / `Túneis SSM: {n} aberto(s)` / `Túneis SSM: {n} perdido(s)`          |
-| Tunnel item     | `{node} — local port {port}` / `{node} — lost`                                                                                    | `{node} — porta local {port}` / `{node} — perdido`                                                |
-| Tunnel actions  | `Close tunnel` / `Reopen` / `Close`                                                                                               | `Fechar túnel` / `Reabrir` / `Fechar`                                                             |
-| New item        | `Open Connections…`                                                                                                               | `Abrir Conexões…`                                                                                 |
-| Removed         | `Check VPN status`, `Manage VPNs…`, `VPNs: {count} connected at last check`, `Pending`, `Connecting or unknown`, `No environment` | removed with the Tunnelblick tray code                                                            |
+| Where                                      | English source (`msg`)                                                                                                            | pt-BR                                                                                             |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Kept                                       | `Environments` / `Sharing & access` / `Quit Ahrena Code`                                                                          | `Ambientes` / `Compartilhamento` / `Sair do Ahrena Code`                                          |
+| VPN headers                                | `VPN: disconnected` / `VPN: connected` / `VPN: reconnecting` / `VPN: approval pending in macOS`                                   | `VPN: desconectada` / `VPN: conectada` / `VPN: reconectando` / `VPN: aprovação pendente no macOS` |
+| Profile item                               | `{profile} — {state}`                                                                                                             | `{profile} — {state}` (`Desconectado`, `Conectado`, `Reconectando`)                               |
+| Submenu lines                              | `IP {ip} · since {time}`                                                                                                          | `IP {ip} · desde as {time}`                                                                       |
+| Submenu actions                            | `Connect…` / `Disconnect`                                                                                                         | `Conectar…` / `Desconectar`                                                                       |
+| Helper item                                | `Open System Settings…`                                                                                                           | `Abrir Ajustes do Sistema…`                                                                       |
+| AWS headers                                | `AWS: no session` / `AWS: session active` / `AWS: session expired`                                                                | `AWS: sem sessão` / `AWS: sessão ativa` / `AWS: sessão expirada`                                  |
+| AWS lines                                  | `{account} · {role}` / `Expires at {time}`                                                                                        | `{account} · {papel}` / `Expira às {time}`                                                        |
+| AWS actions                                | `Sign in to AWS…` / `Sign in again…`                                                                                              | `Entrar na AWS…` / `Entrar de novo…`                                                              |
+| VPN, federated (#447)                      | `VPN: waiting for browser sign-in` / `{profile} — Waiting for sign-in` / `Cancel`                                                 | `VPN: aguardando login no navegador` / `{profile} — Aguardando login` / `Cancelar`                |
+| SSM headers (under revision, follows #444) | `SSM tunnels: none open` / `SSM tunnels: {n} open` / `SSM tunnels: {n} lost`                                                      | `Túneis SSM: nenhum aberto` / `Túneis SSM: {n} aberto(s)` / `Túneis SSM: {n} perdido(s)`          |
+| Tunnel item (under revision)               | `{node} — local port {port}` / `{node} — lost`                                                                                    | `{node} — porta local {port}` / `{node} — perdido`                                                |
+| Tunnel actions (under revision)            | `Close tunnel` / `Reopen` / `Close`                                                                                               | `Fechar túnel` / `Reabrir` / `Fechar`                                                             |
+| New item                                   | `Open Connections…`                                                                                                               | `Abrir Conexões…`                                                                                 |
+| Removed                                    | `Check VPN status`, `Manage VPNs…`, `VPNs: {count} connected at last check`, `Pending`, `Connecting or unknown`, `No environment` | removed with the Tunnelblick tray code                                                            |
 
 ## Assumptions about the contracts
 
@@ -388,10 +410,11 @@ Drawn as examples; each is for the contract owner to confirm or change, and the 
 - **A1, #443, invalid profile.** The import result names a reason from a closed list (no server, not a profile, too large, external files, runs commands, duplicate), with the offending directive name where it applies, and never the engine's raw message (it can carry paths). The list in Copy is the one drawn.
 - **A2, #443, credentials.** The profile is known, after import, to need a username and password, and whether it asks for a verification code; the credentials prompt opens on `Conectar`, not at import. A code the server asks for only after the first answer (a dynamic challenge) re-opens the same dialog with only the code field, during State 6.
 - **A3, #443, connection state.** The state carries a phase (connecting, connected, reconnecting, disconnecting, error), the assigned IP, when it connected, the reconnect attempt and its limit (`2 de 5` is an example), and an error cause from a closed list (credentials refused, server unreachable, connection lost, engine did not start). Connect does not require an environment link, unlike today's `missing-environment`; the link stays as information and for the environment rows.
+- **A3b, #443/#447, federated state.** The profile is known, after import, to be federated (`auth-federate`) and the connection state has a phase "waiting for browser sign-in" between connecting and connected, also entered on a reconnect that needs a new sign-in. A sign-in that does not finish ends in disconnected with a cause from a closed list (cancelled, refused or closed, timed out, could not open or accept the answer), and carries nothing of the SAML response, the challenge state or the placeholder credentials. The cause list and the wait's timeout are #447's to fix.
 - **A4, #441, helper.** The helper approval is a readable state (approved or not) pushed on change, and the app can open System Settings at the Login Items & Extensions pane.
 - **A5, #442/#444, expiry.** An SSM tunnel already open keeps running after the AWS session expires and is not closed by the expiry itself; only sign-out closes it. If #444 finds the plugin session dies with the credentials, State 18's alert and the SSM copy drop that sentence.
 - **A6, #442, AWS state.** The contract holds a list of SSO sessions, not one. Per session: name (from the start URL), start URL, region, and a state: no session, signing in (user code, verification address, expiry time), choosing (lists of accounts and roles), valid (account name and id, role, expiry), expired, error with a cause from a closed list (code expired, denied, network, URL or region refused). The start URL and region survive sign-out; sign-out revokes the session on AWS's side and removes the stored token. This replaces the single-session shape drawn in the first round, after the owner asked for the Ahrena Console table. The sign-in is the SDK's (no AWS CLI), as the footer says.
-- **A7, #444, SSM.** Discovery takes a session, a region and returns, per node, name, instance id, platform and ping status; each node has a tunnel state (idle, opening, open with a local port, lost, closing) and a pairing state; the remote port is an input.
+- **A7, #444, SSM (under revision, follows #444; superseded by the re-specified issue).** Discovery takes a session, a region and returns, per node, name, instance id, platform and ping status; each node has a tunnel state (idle, opening, open with a local port, lost, closing) and a pairing state; the remote port is an input.
 - **A8, tray.** AWS and SSM changes are pushed to the tray the way `vpn.changes` is today, so the menu is rebuilt on each change. A new menu action opens `/settings/connections`, like the existing `open-environments`.
 
 ## Design decisions
@@ -410,24 +433,14 @@ Small calls made here, with the reason. Change any of them by saying so at appro
 10. **No default region at sign-in.** It is the organisation's Identity Center region; a wrong default fails later with an unclear error.
 11. **No pre-expiry warning in phase 1.** The row shows the time left; State 18 appears when it passes. A banner before expiry can be added later without changing the states.
 12. **Sign-out confirms only when tunnels opened with that session are open, and then closes them.** Signing out means no more AWS access from the app; leaving a tunnel that was opened with that session running contradicts it. The servers on the nodes are untouched.
-13. **SSM has its own region `Select`, preselected to the sign-in region.** The Identity Center region is where identity lives, not necessarily where the nodes run.
-14. **No automatic reconnect of an SSM tunnel**; `Reabrir` is manual. #196 refuses it, and a silent retry against a possibly expired session helps nobody.
+13. **(SSM, under revision, follows #444.) SSM has its own region `Select`, preselected to the sign-in region.** The Identity Center region is where identity lives, not necessarily where the nodes run.
+14. **(SSM, under revision, follows #444.) No automatic reconnect of an SSM tunnel**; `Reabrir` is manual. #196 refuses it, and a silent retry against a possibly expired session helps nobody.
 15. **The tray exists when either flag is on**, the same rule as the shortcut. Items that need input end with `…` and open the app there; plain actions run from the menu.
 16. **New strings say `Entrar`, not `Login`.** The catalog's `Sign in` → `Login` stays for old strings, which are removed with their components.
 17. **The shortcut gets no status badge.** The tray carries the at-a-glance status; a badge can be added later.
 18. **AWS is a table with one row per SSO session** (owner feedback on the first round: "deveria mostrar qual eu to logado; uma visão mais simples como a do Ahrena Console"). `ESTADO` carries signed-in or not, the account and role in use sit in the row, and the device code and account pick open inline below the row. SSM therefore gets a session `Select` in its header. Whether the contract keeps several sessions is Assumption A6.
-19. **The tray stays as drawn** (one AWS status line, for the session SSM uses). A line per session can be added without changing the other states.
+19. **The tray stays as drawn** (one AWS status line; recorded as the tech lead's decision (c), see [Approval](#approval)). A line per session can be added without changing the other states.
 20. **Light theme drawn; dark inherits the tokens.** No colour is specific to a state beyond the existing `Badge` and `Alert` variants.
-
-## Design questions for the owner
-
-Real product choices. Each has a recommendation; none is settled until the owner answers.
-
-1. **How does the shortcut land on the page?** The three sections sit below Environments and the linked environments, so from the shortcut they are a scroll away. Options: (a) shortcut unchanged, the person scrolls; (b) the shortcut opens `/settings/connections` scrolled to the first available section (`#connections-vpn`, else AWS, else SSM), with no highlight pulse; (c) a separate route with only the three sections. **Recommend (b)**: it uses the hash targets Settings already has, keeps one page and makes the shortcut mean "the connections", not "the environments".
-2. **Should the app remember the VPN username between connections?** **Recommend no, in phase 1**: AC-5 of #439 forbids plain-text credentials on disk, and a remembered username is the first step toward a remembered password. Revisit when encrypted storage for VPN data exists. The cost is typing the username on each connect.
-3. **Several SSM tunnels at once, or one?** #196's PR says one at a time; the scenario and the tray speak of "the open tunnels". **Recommend several, one per node**: each tunnel has its own local port, and one-at-a-time forces closing a staging tunnel to look at production. If #444 keeps one, the other nodes' `Abrir túnel` is disabled with `Feche o túnel de {node} para abrir outro.`
-4. **Is the verification code a separate field or typed after the password?** **Recommend a separate field**, shown only when the profile asks for it (State 5): the person is not asked to know a concatenation format, and the password never carries the code. #443 confirms what OpenVPN profiles can express.
-5. **May the app import profiles that run commands on this computer?** The helper runs privileged, and an `up` or `plugin` directive in a profile would run code as root. **Recommend reject, with the reason drawn in State 3.** The cost is that a few corporate profiles will not import until their administrator removes the directive.
 
 ## Design system mapping
 
@@ -458,4 +471,35 @@ Docs to update when the implementation lands: `docs/user/cloud-connections.md` d
 
 ## Approval
 
-Awaiting approval by the design owner (Fernando). Not approved. When the owner answers, this section records who approved, when, and the decisions and answers that bind the later layers; only then is the end-to-end skeleton written red against it.
+**Approved for VPN and AWS.** The design owner, Fernando (GitHub `fernandoseguim`), approved this wireframe on 2026-12-19 in [#445, comment 7863463688](https://github.com/ahrenatechnology/ahrena-code/issues/445#issuecomment-7863463688), with these changes, all drawn above:
+
+- The AWS section is a table with one row per SSO session (`SESSÃO`, the account and role column, `ESTADO` `Válida`/`Expirada`, `Entrar` / `Entrar de novo`), modelled on the Ahrena Console, so which sessions are signed in reads at a glance (commit 8b9206b59).
+- The "Aguardando login no navegador" state for #447 is added (State 6b, the tray's State 34, the flow, the Copy tables and Assumption A3b).
+
+This approval is recorded from the owner's comment as passed in by the caller of this layer; this file does not approve itself.
+
+### Not approved: SSM
+
+**The SSM section is under revision and follows #444.** The owner asked that the SSM tunnel follow the Ahrena Console's implementation, and #444 was re-specified in [#444, comment 7863549987](https://github.com/ahrenatechnology/ahrena-code/issues/444#issuecomment-7863549987). States 22 to 29, the SSM tray lines, the SSM parts of the overview image, flow, Copy and Assumption A7 are the first drawing, kept for reference, and bind nothing. A revision round realigns them to the Console's connection card and tray, and the owner approves that separately before the components of the SSM section are built. The sections above (VPN, AWS, the VPN and AWS tray lines) do not wait for it.
+
+### Answers recorded (the five design questions)
+
+Decided by the owner in the approval comment. They replace the "Design questions for the owner" this file carried and bind the later layers.
+
+1. **The shortcut opens the page scrolled to the first available section** (`#connections-vpn`, else `#connections-aws`, else `#connections-ssm`), with no highlight pulse. The shortcut itself keeps showing under the same flags.
+2. **The VPN user name is not remembered** between connections. The dialog's field starts empty (State 10 keeps it only within the open dialog).
+3. **Several SSM tunnels can be open, one per node.** Recorded as answered; it belongs to the SSM section, so it is subject to the #444 revision above.
+4. **The OTP has its own field** in the credentials dialog (State 5), shown only when the profile asks for it.
+5. **A profile with `up` or `plugin` directives is refused with the reason** (State 3, "runs commands"). A profile with `auth-federate` is not refused: it imports as federated (#447/AC-1).
+
+### Decisions by the tech lead (Athena)
+
+Settled while applying the approval, recorded as the tech lead's, not the owner's:
+
+- (a) **The AWS session `Select` stays in the SSM header** (design decision 18). It goes with the SSM section, so it is carried into the revision rather than fixed now.
+- (b) **The AWS column is `CONTA E PAPEL`.** The owner's comment said `PERFIS`; the SDK sign-in flow has an account and a role and no CLI profiles, so `CONTA E PAPEL` is the column that matches what the row shows.
+- (c) **The tray keeps one AWS status line** (design decision 19).
+
+### What the end-to-end skeleton asserts
+
+Written red against the approved VPN and AWS behaviour only, in `apps/web/src/components/settings/ConnectionsSettings.browser.test.tsx`: States 4 to 7 for VPN (the credentials, `Conectando`, then `Conectado` with the IP, the since-time and `Desconectar`), and States 18, 15, 16 and 17 for AWS (`Expirada`, `Entrar`, `Aguardando você` with the device code, `Copiar código` and `Abrir navegador`, then `CONTA E PAPEL`, `Válida` and the expiry). It is a page-level browser test with a stubbed desktop bridge, not a `scripts/scenarios` test: both sections gate on `window.desktopBridge`, the app's boot reads the whole bridge, and `docs/internals/15_testing.md` says scenarios cannot cover the desktop shell and IPC. SSM and the federated State 6b are not asserted: SSM waits for its revision, and State 6b is asserted at the state layer of #447.
