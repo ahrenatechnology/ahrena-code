@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Template for the helper's launchd daemon. Packaging (#440) copies it to
+  Ahrena Code.app/Contents/Library/LaunchDaemons/ and the app registers it
+  with SMAppService.daemon(plistName:). The Label must equal the file name
+  without ".plist" and `LAUNCHD_LABEL` in src/config.rs.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>technology.ahrena.code.vpn-helper</string>
+  <!-- Relative to the app bundle. The engine is found from this location:
+       Contents/MacOS/ahrena-vpn-helper -> Contents/Resources/vpn/openvpn. -->
+  <key>BundleProgram</key>
+  <string>Contents/MacOS/ahrena-vpn-helper</string>
+  <key>AssociatedBundleIdentifiers</key>
+  <array>
+    <string>technology.ahrena.code</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+</dict>
+</plist>

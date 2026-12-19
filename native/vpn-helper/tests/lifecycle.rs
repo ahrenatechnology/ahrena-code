@@ -1,0 +1,248 @@
+mod common;
+
+use std::os::unix::fs::PermissionsExt;
+use std::time::Duration;
+
+use ahrena_vpn_helper::protocol::{PromptKind, State};
+use ahrena_vpn_helper::supervisor::SupervisorError;
+use common::{env, env_with, profile, session_dirs, wait_for, wait_for_log};
+
+fn mode(path: &std::path::Path) -> u32 {
+    std::fs::metadata(path)
+        .expect("metadata")
+        .permissions()
+        .mode()
+        & 0o7777
+}
+
+#[test]
+fn connects_and_deletes_the_profile_once_the_engine_reports_connected() {
+    let env = env();
+    env.supervisor
+        .start(&profile("connect.test"))
+        .expect("start");
+    wait_for(&env.supervisor, State::Connected);
+    let dirs = session_dirs(&env.work_root);
+    assert_eq!(dirs.len(), 1);
+    assert!(
+        !dirs[0].join("profile.ovpn").exists(),
+        "profile must be gone after connect"
+    );
+    env.supervisor.stop().expect("stop");
+    wait_for(&env.supervisor, State::Idle);
+    assert!(session_dirs(&env.work_root).is_empty());
+}
+
+#[test]
+fn the_profile_is_private_and_has_persist_key_while_the_engine_reads_it() {
+    let env = env();
+    env.supervisor.start(&profile("hold.test")).expect("start");
+    wait_for_log(&env.sink, "config mode=600 dir_mode=700");
+    wait_for_log(&env.sink, "config| persist-key");
+    let dirs = session_dirs(&env.work_root);
+    assert_eq!(mode(&env.work_root), 0o700);
+    assert_eq!(mode(&dirs[0]), 0o700);
+    assert_eq!(mode(&dirs[0].join("profile.ovpn")), 0o600);
+    env.supervisor.stop().expect("stop");
+    wait_for(&env.supervisor, State::Idle);
+}
+
+#[test]
+fn a_failed_start_leaves_no_profile_behind() {
+    let env = env();
+    env.supervisor.start(&profile("fail.test")).expect("start");
+    let status = wait_for(&env.supervisor, State::Failed);
+    assert!(status.failure.is_some());
+    assert!(session_dirs(&env.work_root).is_empty());
+}
+
+#[test]
+fn an_engine_that_never_connects_is_stopped_and_cleaned_up() {
+    let env = env_with(Duration::from_millis(400));
+    env.supervisor
+        .start(&profile("silent.test"))
+        .expect("start");
+    wait_for(&env.supervisor, State::Failed);
+    assert!(session_dirs(&env.work_root).is_empty());
+}
+
+#[test]
+fn a_profile_with_a_denied_directive_never_reaches_the_engine() {
+    let env = env();
+    let evil = format!("{}up /bin/sh\n", profile("connect.test"));
+    let err = env.supervisor.start(&evil).expect_err("rejected");
+    assert!(matches!(err, SupervisorError::InvalidProfile(_)));
+    assert_eq!(env.supervisor.status().state, State::Idle);
+    assert!(session_dirs(&env.work_root).is_empty());
+    assert!(env.sink.lines().iter().all(|l| !l.contains("fake-engine")));
+}
+
+#[test]
+fn only_the_configured_engine_is_executed_with_a_cleared_environment() {
+    let env = env();
+    env.supervisor.start(&profile("hold.test")).expect("start");
+    wait_for_log(&env.sink, "fake-engine: exe=");
+    let line = env
+        .sink
+        .lines()
+        .into_iter()
+        .find(|l| l.contains("fake-engine: exe="))
+        .expect("line");
+    assert!(
+        line.ends_with(&format!("exe={}", env.engine.display())),
+        "{line}"
+    );
+    wait_for_log(&env.sink, "env_vars=1");
+    env.supervisor.stop().expect("stop");
+    wait_for(&env.supervisor, State::Idle);
+}
+
+#[test]
+fn credentials_are_answered_in_memory_and_never_logged() {
+    let env = env();
+    env.supervisor.start(&profile("auth.test")).expect("start");
+    let status = wait_for(&env.supervisor, State::AwaitingInput);
+    let prompt = status.prompt.expect("prompt");
+    assert_eq!(prompt.kind, PromptKind::Auth);
+    assert_eq!(prompt.challenge, None);
+    env.supervisor
+        .answer(
+            PromptKind::Auth,
+            Some("alice-login"),
+            Some("Tr0ub4dor&3"),
+            None,
+        )
+        .expect("answer");
+    wait_for(&env.supervisor, State::Connected);
+    wait_for_log(&env.sink, "fake-engine: received password");
+    assert_no_secret_in_logs(&env, &["alice-login", "Tr0ub4dor&3"]);
+    assert!(
+        env.sink.lines().iter().any(|l| l.contains("[REDACTED]")),
+        "the engine did echo them"
+    );
+    env.supervisor.stop().expect("stop");
+    wait_for(&env.supervisor, State::Idle);
+}
+
+#[test]
+fn a_static_challenge_is_answered_and_the_otp_never_logged() {
+    let env = env();
+    env.supervisor
+        .start(&profile("challenge.test"))
+        .expect("start");
+    let prompt = wait_for(&env.supervisor, State::AwaitingInput)
+        .prompt
+        .expect("prompt");
+    assert_eq!(prompt.challenge.as_deref(), Some("Enter code"));
+    assert!(prompt.echo);
+    env.supervisor
+        .answer(
+            PromptKind::Auth,
+            Some("alice-login"),
+            Some("Tr0ub4dor&3"),
+            Some("493021"),
+        )
+        .expect("answer");
+    wait_for(&env.supervisor, State::Connected);
+    wait_for_log(&env.sink, "fake-engine: received password");
+    assert_no_secret_in_logs(&env, &["493021", "alice-login", "Tr0ub4dor&3"]);
+    env.supervisor.stop().expect("stop");
+    wait_for(&env.supervisor, State::Idle);
+}
+
+fn assert_no_secret_in_logs(env: &common::Env, secrets: &[&str]) {
+    use base64::Engine as _;
+    let encode = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
+    for line in env.sink.lines() {
+        for secret in secrets {
+            assert!(!line.contains(secret), "secret leaked in: {line}");
+            assert!(
+                !line.contains(&encode(secret)),
+                "encoded secret leaked in: {line}"
+            );
+        }
+        assert!(
+            !line.contains("MIIEvQIBADAN"),
+            "key material leaked in: {line}"
+        );
+        assert!(!line.contains("PRIVATE KEY"), "key block leaked in: {line}");
+    }
+}
+
+#[test]
+fn rejects_answers_that_do_not_fit_the_prompt_or_try_to_inject() {
+    let env = env();
+    assert!(matches!(
+        env.supervisor
+            .answer(PromptKind::Auth, Some("u"), Some("p"), None),
+        Err(SupervisorError::NoPrompt)
+    ));
+    env.supervisor.start(&profile("auth.test")).expect("start");
+    wait_for(&env.supervisor, State::AwaitingInput);
+    assert!(matches!(
+        env.supervisor
+            .answer(PromptKind::PrivateKey, None, Some("p"), None),
+        Err(SupervisorError::NoPrompt)
+    ));
+    assert!(matches!(
+        env.supervisor
+            .answer(PromptKind::Auth, Some("u"), Some("p\nsignal SIGTERM"), None),
+        Err(SupervisorError::InvalidAnswer(_))
+    ));
+    assert_eq!(env.supervisor.status().state, State::AwaitingInput);
+    env.supervisor.stop().expect("stop");
+    wait_for(&env.supervisor, State::Idle);
+}
+
+#[test]
+fn start_while_running_is_busy_and_stop_while_idle_is_not_running() {
+    let env = env();
+    assert!(matches!(
+        env.supervisor.stop(),
+        Err(SupervisorError::NotRunning)
+    ));
+    env.supervisor.start(&profile("hold.test")).expect("start");
+    assert!(matches!(
+        env.supervisor.start(&profile("hold.test")),
+        Err(SupervisorError::Busy)
+    ));
+    env.supervisor.stop().expect("stop");
+    wait_for(&env.supervisor, State::Idle);
+}
+
+#[test]
+fn stale_sessions_from_a_previous_run_are_removed_at_startup() {
+    let env = env();
+    let stale = env.work_root.join("s1-1");
+    std::fs::create_dir_all(&stale).expect("mkdir");
+    std::fs::write(stale.join("profile.ovpn"), "leftover").expect("write");
+    let again = common::env_in(&env);
+    drop(again);
+    assert!(session_dirs(&env.work_root).is_empty());
+}
+
+#[test]
+fn an_engine_that_cannot_be_executed_fails_the_start_and_leaves_nothing_behind() {
+    let env = env();
+    let bogus = env._tmp.path().join("not-an-engine");
+    std::fs::write(&bogus, b"#!/nonexistent/interpreter\n").expect("write");
+    std::fs::set_permissions(&bogus, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let config = ahrena_vpn_helper::supervisor::SupervisorConfig::new(
+        ahrena_vpn_helper::engine_path::check_engine_file(&bogus).expect("engine file"),
+        env.work_root.clone(),
+        Duration::from_secs(5),
+        Duration::from_secs(1),
+    );
+    let logger = ahrena_vpn_helper::log::Logger::new(
+        env.sink.clone(),
+        ahrena_vpn_helper::redact::SecretRegistry::default(),
+    );
+    let supervisor =
+        ahrena_vpn_helper::supervisor::Supervisor::new(config, logger).expect("supervisor");
+    let err = supervisor
+        .start(&profile("connect.test"))
+        .expect_err("cannot exec");
+    assert!(matches!(err, SupervisorError::EngineStart(_)), "{err:?}");
+    assert_eq!(supervisor.status().state, State::Idle);
+    assert!(session_dirs(&env.work_root).is_empty());
+}

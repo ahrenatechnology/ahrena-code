@@ -1,0 +1,567 @@
+//! The engine's lifecycle: start, answer prompts, report status, stop.
+//!
+//! One session at a time. A monitor thread owns the engine process and its
+//! management connection; callers only read and change the shared state.
+
+use std::ffi::OsString;
+use std::io::{self, BufRead, BufReader, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use thiserror::Error;
+
+use crate::engine_path::EnginePath;
+use crate::log::Logger;
+use crate::management::{
+    AnswerError, EngineState, Event, STARTUP_COMMANDS, answer_commands, parse_line,
+};
+use crate::protocol::{Prompt, PromptKind, State, StatusReport};
+use crate::sanitizer::{SanitizeError, sanitize};
+use crate::workdir::{SessionDir, WorkDirError, clear_stale};
+
+/// What the engine runs with: no inherited environment beyond this.
+const ENGINE_PATH_ENV: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+const MAX_ENGINE_LINE_BYTES: usize = 8 * 1024;
+const POLL_INTERVAL: Duration = Duration::from_millis(20);
+const READ_TIMEOUT: Duration = Duration::from_millis(200);
+
+#[non_exhaustive]
+pub struct SupervisorConfig {
+    /// The one executable that may be started. Fixed by the helper, never
+    /// taken from a request.
+    pub engine: EnginePath,
+    pub work_root: PathBuf,
+    /// How long the engine has to connect to the management socket.
+    pub connect_timeout: Duration,
+    /// How long the engine has to exit after a stop before it is killed.
+    pub stop_grace: Duration,
+}
+
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum SupervisorError {
+    #[error("profile refused: {0}")]
+    InvalidProfile(#[from] SanitizeError),
+    #[error("a session is already running")]
+    Busy,
+    #[error("no session is running")]
+    NotRunning,
+    #[error("the engine is not waiting for that answer")]
+    NoPrompt,
+    #[error("answer refused: {0}")]
+    InvalidAnswer(#[from] AnswerError),
+    #[error("work directory: {0}")]
+    WorkDir(#[from] WorkDirError),
+    #[error("the engine could not be started ({0:?})")]
+    EngineStart(io::ErrorKind),
+    #[error("could not reach the engine ({0:?})")]
+    Management(io::ErrorKind),
+}
+
+#[derive(Debug)]
+struct Session {
+    phase: State,
+    prompt: Option<Prompt>,
+    failure: Option<String>,
+    writer: Option<UnixStream>,
+    stop_requested: bool,
+}
+
+impl Session {
+    fn idle() -> Self {
+        Self {
+            phase: State::Idle,
+            prompt: None,
+            failure: None,
+            writer: None,
+            stop_requested: false,
+        }
+    }
+
+    fn report(&self) -> StatusReport {
+        StatusReport {
+            state: self.phase,
+            prompt: self.prompt.clone(),
+            failure: self.failure.clone(),
+        }
+    }
+}
+
+struct Shared {
+    config: SupervisorConfig,
+    logger: Logger,
+    session: Mutex<Session>,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, Session> {
+        self.session.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+pub struct Supervisor {
+    shared: Arc<Shared>,
+}
+
+/// Everything a started session holds, handed to its monitor thread.
+struct Launched {
+    child: Child,
+    listener: UnixListener,
+    dir: SessionDir,
+    output: Vec<JoinHandle<()>>,
+}
+
+impl SupervisorConfig {
+    pub fn new(
+        engine: EnginePath,
+        work_root: PathBuf,
+        connect_timeout: Duration,
+        stop_grace: Duration,
+    ) -> Self {
+        Self {
+            engine,
+            work_root,
+            connect_timeout,
+            stop_grace,
+        }
+    }
+}
+
+impl Supervisor {
+    /// Build a supervisor and remove sessions a previous run left behind.
+    pub fn new(config: SupervisorConfig, logger: Logger) -> io::Result<Self> {
+        clear_stale(&config.work_root)?;
+        Ok(Self {
+            shared: Arc::new(Shared {
+                config,
+                logger,
+                session: Mutex::new(Session::idle()),
+            }),
+        })
+    }
+
+    pub fn status(&self) -> StatusReport {
+        self.shared.lock().report()
+    }
+
+    /// Vet `profile`, write it privately and start the bundled engine on it.
+    pub fn start(&self, profile: &str) -> Result<(), SupervisorError> {
+        let sanitized = sanitize(profile)?;
+        self.claim()?;
+        match self.launch(&sanitized) {
+            Ok(launched) => {
+                let shared = Arc::clone(&self.shared);
+                thread::spawn(move || run_session(&shared, launched));
+                Ok(())
+            }
+            Err(error) => {
+                *self.shared.lock() = Session::idle();
+                self.shared.logger.secrets().clear();
+                self.shared
+                    .logger
+                    .info("start failed before the engine ran");
+                Err(error)
+            }
+        }
+    }
+
+    fn claim(&self) -> Result<(), SupervisorError> {
+        let mut session = self.shared.lock();
+        if !matches!(session.phase, State::Idle | State::Failed) {
+            return Err(SupervisorError::Busy);
+        }
+        *session = Session::idle();
+        session.phase = State::Starting;
+        Ok(())
+    }
+
+    fn launch(
+        &self,
+        profile: &crate::sanitizer::SanitizedProfile,
+    ) -> Result<Launched, SupervisorError> {
+        let config = &self.shared.config;
+        let dir = SessionDir::create(&config.work_root)?;
+        let profile_path = dir.write_profile(profile)?;
+        let socket = dir.management_socket_path();
+        let listener =
+            UnixListener::bind(&socket).map_err(|e| SupervisorError::Management(e.kind()))?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|e| SupervisorError::Management(e.kind()))?;
+        let mut child = spawn_engine(config.engine.as_path(), &profile_path, &socket)
+            .map_err(|e| SupervisorError::EngineStart(e.kind()))?;
+        let output = pipe_output(&mut child, &self.shared.logger);
+        self.shared.logger.info("engine started");
+        Ok(Launched {
+            child,
+            listener,
+            dir,
+            output,
+        })
+    }
+
+    /// Ask the engine to stop. The state moves to `idle` once it has exited.
+    pub fn stop(&self) -> Result<(), SupervisorError> {
+        let mut session = self.shared.lock();
+        if matches!(session.phase, State::Idle | State::Failed) {
+            return Err(SupervisorError::NotRunning);
+        }
+        session.stop_requested = true;
+        session.phase = State::Stopping;
+        session.prompt = None;
+        Ok(())
+    }
+
+    /// Answer the prompt `status` reported, in memory only.
+    pub fn answer(
+        &self,
+        kind: PromptKind,
+        username: Option<&str>,
+        password: Option<&str>,
+        challenge_response: Option<&str>,
+    ) -> Result<(), SupervisorError> {
+        let mut session = self.shared.lock();
+        let prompt = match (&session.prompt, session.phase) {
+            (Some(p), State::AwaitingInput) if p.kind == kind => p.clone(),
+            _ => return Err(SupervisorError::NoPrompt),
+        };
+        let commands = answer_commands(&prompt, username, password, challenge_response)?;
+        let secrets = self.shared.logger.secrets();
+        for value in [username, password, challenge_response]
+            .into_iter()
+            .flatten()
+        {
+            secrets.register(value);
+        }
+        let writer = session.writer.as_mut().ok_or(SupervisorError::NotRunning)?;
+        send_commands(writer, &commands).map_err(|e| SupervisorError::Management(e.kind()))?;
+        session.prompt = None;
+        session.phase = State::Connecting;
+        Ok(())
+    }
+}
+
+/// The engine's arguments. The profile and the management socket are the
+/// helper's own paths; nothing here comes from a request.
+pub fn engine_args(profile: &Path, socket: &Path) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec!["--config".into(), profile.into()];
+    args.extend(["--management".into(), socket.into(), "unix".into()]);
+    args.extend(
+        [
+            "--management-client",
+            "--management-hold",
+            "--management-query-passwords",
+            "--script-security",
+            "1",
+        ]
+        .map(OsString::from),
+    );
+    args
+}
+
+fn spawn_engine(engine: &Path, profile: &Path, socket: &Path) -> io::Result<Child> {
+    Command::new(engine)
+        .args(engine_args(profile, socket))
+        .env_clear()
+        .env("PATH", ENGINE_PATH_ENV)
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+}
+
+/// Send the engine's stdout and stderr to the log, scrubbed.
+fn pipe_output(child: &mut Child, logger: &Logger) -> Vec<JoinHandle<()>> {
+    let mut handles = Vec::new();
+    if let Some(out) = child.stdout.take() {
+        handles.push(log_stream(out, logger.clone()));
+    }
+    if let Some(err) = child.stderr.take() {
+        handles.push(log_stream(err, logger.clone()));
+    }
+    handles
+}
+
+fn log_stream(stream: impl io::Read + Send + 'static, logger: Logger) -> JoinHandle<()> {
+    thread::spawn(move || {
+        let mut reader = BufReader::new(stream);
+        let mut scrubber = logger.scrubber();
+        let mut line = Vec::new();
+        while let Ok(true) = read_line_bounded(&mut reader, &mut line, MAX_ENGINE_LINE_BYTES) {
+            logger.engine_line(&mut scrubber, &String::from_utf8_lossy(&line));
+            line.clear();
+        }
+    })
+}
+
+fn send_commands(writer: &mut UnixStream, commands: &[String]) -> io::Result<()> {
+    for command in commands {
+        writer.write_all(command.as_bytes())?;
+        writer.write_all(b"\n")?;
+    }
+    writer.flush()
+}
+
+/// Append the next line to `line`, dropping bytes past `limit`. `Ok(false)`
+/// is the end of the stream. A timeout returns an error and leaves the
+/// partial line in `line`, so the caller can retry.
+fn read_line_bounded(
+    reader: &mut impl BufRead,
+    line: &mut Vec<u8>,
+    limit: usize,
+) -> io::Result<bool> {
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            return Ok(!line.is_empty());
+        }
+        let newline = available.iter().position(|&b| b == b'\n');
+        let end = newline.unwrap_or(available.len());
+        let room = limit.saturating_sub(line.len());
+        line.extend_from_slice(&available[..end.min(room)]);
+        reader.consume(newline.map_or(end, |i| i + 1));
+        if newline.is_some() {
+            return Ok(true);
+        }
+    }
+}
+
+fn run_session(shared: &Shared, mut launched: Launched) {
+    let outcome = drive(shared, &mut launched);
+    if launched.child.try_wait().ok().flatten().is_none() {
+        let _ = launched.child.kill();
+    }
+    let status = launched.child.wait();
+    for handle in launched.output.drain(..) {
+        let _ = handle.join();
+    }
+    // Whatever happened, the profile does not outlive the session.
+    let _ = launched.dir.remove_profile();
+    drop(launched.dir);
+    // Secrets go before the state does: once the state is idle, a new
+    // session may start and register its own.
+    shared.logger.info("session ended");
+    shared.logger.secrets().clear();
+    let mut session = shared.lock();
+    let stopped = session.stop_requested;
+    *session = Session::idle();
+    if !stopped && let Err(reason) = outcome {
+        session.phase = State::Failed;
+        session.failure = Some(reason);
+    } else if !stopped && matches!(status, Ok(s) if !s.success()) {
+        session.phase = State::Failed;
+        session.failure = Some("the engine exited with an error".to_owned());
+    }
+}
+
+/// Wait for the engine's management connection, then follow it until the
+/// engine goes away. `Err` carries the user-facing reason for a failure.
+fn drive(shared: &Shared, launched: &mut Launched) -> Result<(), String> {
+    let stream = accept_management(shared, launched)?;
+    let mut writer = stream
+        .try_clone()
+        .map_err(|_unusable| "could not use the management connection".to_owned())?;
+    let _ = send_commands(&mut writer, &STARTUP_COMMANDS.map(str::to_owned));
+    {
+        let mut session = shared.lock();
+        session.writer = Some(writer);
+        if session.phase == State::Starting {
+            session.phase = State::Connecting;
+        }
+    }
+    follow_management(shared, launched, stream)
+}
+
+fn accept_management(shared: &Shared, launched: &mut Launched) -> Result<UnixStream, String> {
+    let deadline = Instant::now() + shared.config.connect_timeout;
+    loop {
+        match launched.listener.accept() {
+            Ok((stream, _)) => {
+                stream
+                    .set_nonblocking(false)
+                    .map_err(|_unusable| "could not use the management connection".to_owned())?;
+                return Ok(stream);
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+            Err(_) => return Err("could not accept the engine".to_owned()),
+        }
+        if shared.lock().stop_requested {
+            return Err("stopped".to_owned());
+        }
+        if matches!(launched.child.try_wait(), Ok(Some(_))) {
+            return Err("the engine exited before it was ready".to_owned());
+        }
+        if Instant::now() >= deadline {
+            return Err("the engine did not become ready in time".to_owned());
+        }
+        thread::sleep(POLL_INTERVAL);
+    }
+}
+
+fn follow_management(
+    shared: &Shared,
+    launched: &mut Launched,
+    stream: UnixStream,
+) -> Result<(), String> {
+    stream
+        .set_read_timeout(Some(READ_TIMEOUT))
+        .map_err(|_unusable| "could not use the management connection".to_owned())?;
+    let mut reader = BufReader::new(stream);
+    let mut line = Vec::new();
+    let mut stop_sent: Option<Instant> = None;
+    loop {
+        match read_line_bounded(&mut reader, &mut line, MAX_ENGINE_LINE_BYTES) {
+            Ok(false) => return Ok(()),
+            Ok(true) => {
+                handle_line(shared, launched, &String::from_utf8_lossy(&line));
+                line.clear();
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) => {}
+            Err(_) => return Ok(()),
+        }
+        enforce_stop(shared, launched, &mut stop_sent);
+    }
+}
+
+/// Once a stop is requested: ask nicely through management, then kill.
+fn enforce_stop(shared: &Shared, launched: &mut Launched, sent: &mut Option<Instant>) {
+    let mut session = shared.lock();
+    if !session.stop_requested {
+        return;
+    }
+    match *sent {
+        None => {
+            let asked = session
+                .writer
+                .as_mut()
+                .is_some_and(|w| send_commands(w, &["signal SIGTERM".to_owned()]).is_ok());
+            if !asked {
+                let _ = launched.child.kill();
+            }
+            *sent = Some(Instant::now());
+        }
+        Some(at) if at.elapsed() >= shared.config.stop_grace => {
+            let _ = launched.child.kill();
+        }
+        Some(_) => {}
+    }
+}
+
+fn handle_line(shared: &Shared, launched: &Launched, line: &str) {
+    match parse_line(line) {
+        Event::Prompt(prompt) => {
+            shared.logger.info("engine is asking for credentials");
+            let mut session = shared.lock();
+            if session.phase != State::Stopping {
+                session.phase = State::AwaitingInput;
+                session.prompt = Some(prompt);
+            }
+        }
+        Event::State(EngineState::Connected) => on_connected(shared, launched),
+        Event::State(EngineState::Other) => {
+            let mut session = shared.lock();
+            if matches!(session.phase, State::Connected | State::Starting) {
+                session.phase = State::Connecting;
+            }
+        }
+        Event::AuthFailed => set_failure(shared, "authentication failed"),
+        Event::Fatal => set_failure(shared, "the engine reported a fatal error"),
+        Event::State(EngineState::Exiting) | Event::HoldWaiting | Event::Other => {}
+    }
+}
+
+fn set_failure(shared: &Shared, reason: &str) {
+    shared.logger.info(reason);
+    shared.lock().failure = Some(reason.to_owned());
+}
+
+/// The engine is up: the profile has done its job, so delete it.
+fn on_connected(shared: &Shared, launched: &Launched) {
+    if launched.dir.remove_profile().is_err() {
+        shared.logger.info("could not delete the temporary profile");
+    }
+    let mut session = shared.lock();
+    if session.phase != State::Stopping {
+        session.phase = State::Connected;
+        session.prompt = None;
+        session.failure = None;
+    }
+    drop(session);
+    shared.logger.info("engine connected");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn engine_args_hold_only_the_helpers_own_paths_and_fixed_flags() {
+        let args = engine_args(
+            Path::new("/w/s1-1/profile.ovpn"),
+            Path::new("/w/s1-1/m.sock"),
+        );
+        let args: Vec<_> = args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            [
+                "--config",
+                "/w/s1-1/profile.ovpn",
+                "--management",
+                "/w/s1-1/m.sock",
+                "unix",
+                "--management-client",
+                "--management-hold",
+                "--management-query-passwords",
+                "--script-security",
+                "1",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_line_longer_than_the_limit_is_cut_not_buffered() {
+        let mut reader = Cursor::new(
+            b"abcdefghij
+next
+"
+            .to_vec(),
+        );
+        let mut line = Vec::new();
+        assert!(read_line_bounded(&mut reader, &mut line, 4).expect("read"));
+        assert_eq!(line, b"abcd");
+        line.clear();
+        assert!(read_line_bounded(&mut reader, &mut line, 4).expect("read"));
+        assert_eq!(line, b"next");
+        line.clear();
+        assert!(!read_line_bounded(&mut reader, &mut line, 4).expect("read"));
+    }
+
+    #[test]
+    fn a_final_line_without_a_newline_is_still_returned() {
+        let mut reader = Cursor::new(b"tail".to_vec());
+        let mut line = Vec::new();
+        assert!(read_line_bounded(&mut reader, &mut line, 100).expect("read"));
+        assert_eq!(line, b"tail");
+    }
+
+    #[test]
+    fn invalid_utf8_from_the_engine_is_replaced_not_fatal() {
+        let mut reader = Cursor::new(vec![b'o', b'k', 0xff, b'\n']);
+        let mut line = Vec::new();
+        assert!(read_line_bounded(&mut reader, &mut line, 100).expect("read"));
+        assert_eq!(String::from_utf8_lossy(&line), "ok\u{fffd}");
+    }
+}

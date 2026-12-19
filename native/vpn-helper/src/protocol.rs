@@ -1,0 +1,287 @@
+//! The helper's local socket protocol: one JSON object per line.
+//!
+//! The client sends a request, the helper answers with exactly one response.
+//! Prompts raised by the engine are not pushed: the client polls `status`
+//! and answers the `prompt` it finds there.
+
+use std::io::{self, BufRead, Read, Write};
+
+use secrecy::SecretString;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::sanitizer::MAX_PROFILE_BYTES;
+
+/// Longest request line: a profile with every byte escaped, plus the envelope.
+pub const MAX_REQUEST_BYTES: usize = MAX_PROFILE_BYTES * 2 + 4096;
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum Request {
+    /// Start the bundled engine with this profile text. There is no field
+    /// for a program or a path: the engine location is fixed by the helper.
+    Start {
+        profile: SecretString,
+    },
+    Stop {},
+    Status {},
+    /// Answer the prompt that `status` reported.
+    Answer {
+        prompt: PromptKind,
+        #[serde(default)]
+        username: Option<SecretString>,
+        #[serde(default)]
+        password: Option<SecretString>,
+        #[serde(default)]
+        challenge_response: Option<SecretString>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum PromptKind {
+    Auth,
+    PrivateKey,
+}
+
+/// A question the engine is waiting on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
+pub struct Prompt {
+    pub kind: PromptKind,
+    /// Text of a static challenge (an OTP prompt), when there is one.
+    pub challenge: Option<String>,
+    /// Whether the challenge answer may be shown while typed.
+    pub echo: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum State {
+    Idle,
+    Starting,
+    AwaitingInput,
+    Connecting,
+    Connected,
+    Failed,
+    Stopping,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
+pub struct StatusReport {
+    pub state: State,
+    pub prompt: Option<Prompt>,
+    pub failure: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ErrorCode {
+    Unauthorized,
+    BadRequest,
+    InvalidProfile,
+    Busy,
+    NotRunning,
+    NoPrompt,
+    InvalidAnswer,
+    EngineUnavailable,
+    Internal,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Response {
+    Ok,
+    Status(StatusReport),
+    Error { code: ErrorCode, message: String },
+}
+
+impl Response {
+    pub fn error(code: ErrorCode, message: &str) -> Self {
+        Self::Error {
+            code,
+            message: message.to_owned(),
+        }
+    }
+}
+
+/// Why a request line could not be read. Never carries the line.
+#[derive(Debug, Error, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ProtocolError {
+    #[error("request is not valid UTF-8")]
+    NotUtf8,
+    #[error("request line is too long")]
+    TooLong,
+    #[error("malformed request")]
+    Malformed,
+    #[error("connection failed: {0}")]
+    Io(io::ErrorKind),
+}
+
+/// Read the next request. `Ok(None)` is a clean end of the stream.
+pub fn read_request(reader: &mut impl BufRead) -> Result<Option<Request>, ProtocolError> {
+    let mut line = Vec::new();
+    let limit = (MAX_REQUEST_BYTES + 1) as u64;
+    let read = reader
+        .by_ref()
+        .take(limit)
+        .read_until(b'\n', &mut line)
+        .map_err(|e| ProtocolError::Io(e.kind()))?;
+    if read == 0 {
+        return Ok(None);
+    }
+    if line.last() != Some(&b'\n') && line.len() > MAX_REQUEST_BYTES {
+        return Err(ProtocolError::TooLong);
+    }
+    let text = std::str::from_utf8(&line).map_err(|_not_utf8| ProtocolError::NotUtf8)?;
+    // The serde message can quote the offending value, so it is dropped.
+    serde_json::from_str(text.trim_end())
+        .map(Some)
+        .map_err(|_dropped_to_avoid_quoting_input| ProtocolError::Malformed)
+}
+
+pub fn write_response(writer: &mut impl Write, response: &Response) -> io::Result<()> {
+    let mut line = serde_json::to_vec(response).map_err(io::Error::other)?;
+    line.push(b'\n');
+    writer.write_all(&line)?;
+    writer.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use secrecy::ExposeSecret;
+
+    fn parse(line: &str) -> Result<Request, ProtocolError> {
+        read_request(&mut std::io::Cursor::new(format!("{line}\n").into_bytes()))
+            .map(|r| r.expect("a request"))
+    }
+
+    #[test]
+    fn parses_start_stop_status_and_answer() {
+        let Request::Start { profile } =
+            parse(r#"{"type":"start","profile":"client\n"}"#).expect("start")
+        else {
+            panic!("expected start");
+        };
+        assert_eq!(profile.expose_secret(), "client\n");
+        assert!(matches!(parse(r#"{"type":"stop"}"#), Ok(Request::Stop {})));
+        assert!(matches!(
+            parse(r#"{"type":"status"}"#),
+            Ok(Request::Status {})
+        ));
+        let Request::Answer { prompt, username, password, challenge_response } = parse(
+            r#"{"type":"answer","prompt":"auth","username":"u","password":"p","challenge_response":"123456"}"#,
+        )
+        .expect("answer") else {
+            panic!("expected answer");
+        };
+        assert_eq!(prompt, PromptKind::Auth);
+        assert_eq!(username.expect("user").expose_secret(), "u");
+        assert_eq!(password.expect("password").expose_secret(), "p");
+        assert_eq!(
+            challenge_response.expect("response").expose_secret(),
+            "123456"
+        );
+    }
+
+    #[test]
+    fn a_caller_cannot_name_a_program_or_path() {
+        for line in [
+            r#"{"type":"start","profile":"client\n","engine":"/bin/sh"}"#,
+            r#"{"type":"start","profile":"client\n","path":"/bin/sh"}"#,
+            r#"{"type":"start","profile":"client\n","args":["--up","/bin/sh"]}"#,
+            r#"{"type":"stop","engine":"/bin/sh"}"#,
+            r#"{"type":"exec","program":"/bin/sh"}"#,
+        ] {
+            assert!(
+                matches!(parse(line), Err(ProtocolError::Malformed)),
+                "{line} must be refused"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_bad_input_without_echoing_it() {
+        let err =
+            parse(r#"{"type":"answer","prompt":"auth","password":12345}"#).expect_err("type error");
+        assert_eq!(err, ProtocolError::Malformed);
+        assert!(!err.to_string().contains("12345"));
+        assert_eq!(
+            parse("not json at all").expect_err("not json"),
+            ProtocolError::Malformed
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_utf8_and_oversized_lines() {
+        let mut bytes = br#"{"type":"stop"}"#.to_vec();
+        bytes.insert(5, 0xff);
+        bytes.push(b'\n');
+        let err = read_request(&mut std::io::Cursor::new(bytes)).expect_err("not utf-8");
+        assert_eq!(err, ProtocolError::NotUtf8);
+        let long = vec![b'a'; MAX_REQUEST_BYTES + 10];
+        let err = read_request(&mut std::io::Cursor::new(long)).expect_err("too long");
+        assert_eq!(err, ProtocolError::TooLong);
+    }
+
+    #[test]
+    fn end_of_stream_is_not_an_error() {
+        let none = read_request(&mut std::io::Cursor::new(Vec::new())).expect("eof is fine");
+        assert!(none.is_none());
+    }
+
+    #[test]
+    fn debug_output_of_a_request_hides_secrets() {
+        let request = parse(
+            r#"{"type":"answer","prompt":"auth","username":"alice-user","password":"s3cret-pw"}"#,
+        )
+        .expect("answer");
+        let shown = format!("{request:?}");
+        assert!(!shown.contains("alice-user") && !shown.contains("s3cret-pw"));
+        let start =
+            parse(r#"{"type":"start","profile":"<key>\nPRIVATEBYTES\n</key>\n"}"#).expect("start");
+        assert!(!format!("{start:?}").contains("PRIVATEBYTES"));
+    }
+
+    #[test]
+    fn writes_one_json_object_per_line() {
+        let mut out = Vec::new();
+        write_response(
+            &mut out,
+            &Response::Status(StatusReport {
+                state: State::AwaitingInput,
+                prompt: Some(Prompt {
+                    kind: PromptKind::Auth,
+                    challenge: Some("Code?".into()),
+                    echo: false,
+                }),
+                failure: None,
+            }),
+        )
+        .expect("write");
+        let text = String::from_utf8(out).expect("utf8");
+        assert!(text.ends_with('\n') && text.matches('\n').count() == 1);
+        assert_eq!(
+            text.trim_end(),
+            r#"{"type":"status","state":"awaiting_input","prompt":{"kind":"auth","challenge":"Code?","echo":false},"failure":null}"#
+        );
+        let mut err = Vec::new();
+        write_response(
+            &mut err,
+            &Response::error(ErrorCode::Unauthorized, "refused"),
+        )
+        .expect("write");
+        assert_eq!(
+            String::from_utf8(err).expect("utf8").trim_end(),
+            r#"{"type":"error","code":"unauthorized","message":"refused"}"#
+        );
+    }
+}
