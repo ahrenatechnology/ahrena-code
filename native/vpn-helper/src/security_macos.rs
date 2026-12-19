@@ -143,3 +143,14 @@ pub(crate) fn code_info(code: &CFType) -> Result<CodeInfo, String> {
         cdhash,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_valid_requirement_builds_and_an_invalid_one_is_an_error() {
+        assert!(create_requirement("anchor apple").is_ok());
+        assert!(create_requirement("this is not a requirement").is_err());
+    }
+}

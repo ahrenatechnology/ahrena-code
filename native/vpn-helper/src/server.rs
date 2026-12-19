@@ -127,9 +127,9 @@ fn describe(error: &SupervisorError) -> (ErrorCode, String) {
         SupervisorError::NotRunning => ErrorCode::NotRunning,
         SupervisorError::NoPrompt => ErrorCode::NoPrompt,
         SupervisorError::InvalidAnswer(_) => ErrorCode::InvalidAnswer,
-        SupervisorError::EngineStart(_) | SupervisorError::Management(_) => {
-            ErrorCode::EngineUnavailable
-        }
+        SupervisorError::EngineStart(_)
+        | SupervisorError::Engine(_)
+        | SupervisorError::Management(_) => ErrorCode::EngineUnavailable,
         _ => ErrorCode::Internal,
     };
     (code, error.to_string())
@@ -152,6 +152,10 @@ mod tests {
             ),
             (
                 SupervisorError::EngineStart(std::io::ErrorKind::NotFound),
+                ErrorCode::EngineUnavailable,
+            ),
+            (
+                SupervisorError::Engine(crate::engine_path::EngineError::SignatureInvalid),
                 ErrorCode::EngineUnavailable,
             ),
             (

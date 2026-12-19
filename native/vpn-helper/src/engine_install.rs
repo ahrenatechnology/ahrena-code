@@ -21,7 +21,14 @@ const FILE_MODE: u32 = 0o755;
 
 /// Identifies one exact build of the engine: its code directory hash.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct EngineIdentity(pub Vec<u8>);
+
+impl EngineIdentity {
+    pub fn new(cdhash: Vec<u8>) -> Self {
+        Self(cdhash)
+    }
+}
 
 /// Checks a file's code signature against the team and the engine's
 /// identifier. The real check is on the Security framework.
@@ -243,7 +250,7 @@ mod tests {
             let bytes = fs::read(path).map_err(|e| EngineError::Install(e.kind()))?;
             let mut hasher = DefaultHasher::new();
             bytes.hash(&mut hasher);
-            Ok(EngineIdentity(hasher.finish().to_be_bytes().to_vec()))
+            Ok(EngineIdentity::new(hasher.finish().to_be_bytes().to_vec()))
         }
     }
 

@@ -17,6 +17,11 @@ path = "src/lib.rs"
 name = "ahrena-vpn-helper"
 path = "src/main.rs"
 
+# The one program the helper accepts as a caller. See `src/client_bin.rs`.
+[[bin]]
+name = "vpn-helper-client"
+path = "src/client_bin.rs"
+
 # Test-only stand-in for the OpenVPN engine. Built only when the
 # `fake-engine` feature is on, which the crate's own dev-dependency turns on
 # for `cargo test`. It is never part of a release build.

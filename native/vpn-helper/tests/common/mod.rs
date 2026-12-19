@@ -31,7 +31,7 @@ impl EngineSignature for Shared {
         let sum = bytes.iter().fold(0u64, |acc, b| {
             acc.wrapping_mul(31).wrapping_add(u64::from(*b))
         });
-        Ok(EngineIdentity(sum.to_be_bytes().to_vec()))
+        Ok(EngineIdentity::new(sum.to_be_bytes().to_vec()))
     }
 }
 

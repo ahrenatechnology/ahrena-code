@@ -53,7 +53,7 @@ impl EngineSignature for StaticCodeSignature {
             return Err(EngineError::SignatureInvalid);
         }
         let info = code_info(&code).map_err(|_unreadable| EngineError::SignatureInvalid)?;
-        Ok(EngineIdentity(info.cdhash))
+        Ok(EngineIdentity::new(info.cdhash))
     }
 }
 
