@@ -862,6 +862,70 @@ describe("AcpAdapter", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect.each([
+    {
+      criterion: "#471/AC-1",
+      case: "keeps the full text of a native subagent prompt that looks like an Ahrena envelope",
+      text: "<ahrena_code_instructions>\nUse the repo rules.\n</ahrena_code_instructions>\n\n<user_request>\nFind the flaky test\n</user_request>",
+    },
+    {
+      criterion: "#471/AC-2",
+      case: "shows a native subagent prompt without an envelope unchanged",
+      text: "Find the flaky test",
+    },
+  ])("$criterion $case", ({ text }) =>
+    Effect.gen(function* () {
+      const childSessionId = "mock-child-session-prompt";
+      const acp = yield* openAcpHarness({
+        flavor: {
+          extractSubagentUpdate: (t) =>
+            t.toolCallId === "tool-call-prompt-subagent"
+              ? {
+                  nativeTaskId: "task-prompt",
+                  prompt: "child work",
+                  title: "child work",
+                  model: null,
+                  status: t.status === "completed" ? "completed" : "running",
+                  childSessionId,
+                  result: null,
+                  suppressNormalTool: true,
+                }
+              : undefined,
+          readSubagentTranscript: () =>
+            Effect.succeed({
+              entries: [{ kind: "user_message" as const, itemId: "prompt-1", text }],
+            }),
+        },
+        runtime: {
+          onPrompt: Effect.fn("subagentPrompt.onPrompt")(function* (_p, _o, ctrl) {
+            yield* emit(
+              ctrl,
+              u.tcu("tool-call-prompt-subagent", {
+                title: "Subagent",
+                kind: "other",
+                status: "in_progress",
+                rawInput: {},
+              }),
+            );
+            return END_TURN;
+          }),
+        },
+      });
+      yield* acp.thread.startTurn("run");
+      const shown = yield* acp.harness.awaitEventOf(
+        "turn_item.updated",
+        (e) =>
+          e.turnItem.type === "user_message" &&
+          e.turnItem.nativeItemRef?.nativeId?.endsWith(":transcript:prompt-1") === true,
+      );
+      if (shown.turnItem.type !== "user_message") return assert.fail("expected a user message");
+      assert.equal(shown.turnItem.text, text);
+
+      yield* acp.controller().emitSessionUpdate(u.done("tool-call-prompt-subagent"));
+      yield* acp.harness.awaitEventOf("subagent.updated", (e) => e.subagent.status === "completed");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("projects Mistral retry notices and their failed outcome", () =>
     Effect.gen(function* () {
       const acp = yield* openAcpHarness({
