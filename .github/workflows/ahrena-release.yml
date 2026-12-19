@@ -200,6 +200,11 @@ jobs:
         run: |
           curl --fail --silent --show-error https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
           security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$HOME/Library/Keychains/login.keychain-db"
+      # The helper's crates are downloaded here, before the signing keychain exists, so the build
+      # that runs next with the keychain unlocked is offline and compiles only what was fetched.
+      - name: Fetch the VPN helper crates
+        shell: bash
+        run: native/vpn-helper/build-release.sh fetch --arch "${{ matrix.arch }}"
       - name: Sign the VPN engine
         shell: bash
         env:
@@ -228,11 +233,27 @@ jobs:
           # Only codesign and the cdhash export run here, on binaries the build job produced.
           native/vpn-engine/build.sh --arch "${{ matrix.arch }}" --sign-only --sign-identity "$identity" --keychain "$keychain"
           cat "native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env"
-          # Later steps (the packager, and the helper build #443 adds) read the per-arch engine cdhash.
+          # Later steps (the helper build and the packager) read the per-arch engine cdhash.
           cat "native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env" >> "$GITHUB_ENV"
+      # The helper pins the signed engine's cdhash, so it is built here and not in the vpn-engine
+      # job. This step has no signing secret in its environment: the identity sits in the keychain
+      # the previous step made, the crates were fetched before it, and codesign is the only user.
+      - name: Build and sign the VPN helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/vpn-engine.keychain-db"
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')"
+          [[ -n "$identity" ]] || { echo "::error::No Developer ID Application identity in the signing keychain"; exit 1; }
+          # AHRENA_VPN_ENGINE_CDHASH and T3CODE_APPLE_TEAM_ID come from GITHUB_ENV.
+          native/vpn-helper/build-release.sh build --arch "${{ matrix.arch }}" --sign-identity "$identity" --keychain "$keychain"
+          cat "native/vpn-helper/dist/${{ matrix.arch }}/helper-cdhash.env"
+          # The packager checks the signed client against this pin.
+          grep '^AHRENA_VPN_CLIENT_CDHASH=' "native/vpn-helper/dist/${{ matrix.arch }}/helper-cdhash.env" >> "$GITHUB_ENV"
       - name: Build signed candidate with upstream packager
         env:
           AHRENA_REQUIRE_VPN_ENGINE: "true"
+          AHRENA_REQUIRE_VPN_HELPER: "true"
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
@@ -253,21 +274,27 @@ jobs:
           set -a; source "native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env"; set +a
           native/vpn-engine/verify-binary.sh "$app/Contents/Resources/vpn/openvpn" technology.ahrena.code.openvpn "$AHRENA_VPN_ENGINE_CDHASH"
           native/vpn-engine/verify-binary.sh "$app/Contents/Resources/ssm/session-manager-plugin" technology.ahrena.code.ssm-plugin "$AHRENA_SSM_PLUGIN_CDHASH"
-          # Packaging the helper into the app and setting its cdhash pins is #443 (the app's VPN
-          # module); #440 only bundles the engine. Key the guard on the built candidate, not on an
-          # opt-in variable, so it fails closed: once the bundle carries the helper (a launchd plist
-          # under Contents/Library/LaunchDaemons or a vpn-helper binary anywhere in it), both pins
-          # must be set and non-blank.
+          set -a; source "native/vpn-helper/dist/${{ matrix.arch }}/helper-cdhash.env"; set +a
+          native/vpn-engine/verify-binary.sh "$app/Contents/MacOS/ahrena-vpn-helper" technology.ahrena.code.vpn-helper "$AHRENA_VPN_HELPER_CDHASH"
+          native/vpn-engine/verify-binary.sh "$app/Contents/MacOS/vpn-helper-client" technology.ahrena.code.vpn-client "$AHRENA_VPN_CLIENT_CDHASH"
+          # The plist launchd reads must be in the app and must point at the helper's packaged place.
+          plist="$app/Contents/Library/LaunchDaemons/technology.ahrena.code.vpn-helper.plist"
+          [[ -f "$plist" ]] || { echo "::error::The candidate has no VPN helper launchd plist"; exit 1; }
+          [[ "$(plutil -extract BundleProgram raw "$plist")" == "Contents/MacOS/ahrena-vpn-helper" ]] || { echo "::error::The helper plist BundleProgram does not name Contents/MacOS/ahrena-vpn-helper"; exit 1; }
+          # Fail closed: key the pin check on what the built candidate carries, not on an opt-in
+          # variable. A plist under LaunchDaemons or any vpn-helper binary in the bundle means both
+          # pins must be set and non-blank.
           helper_found=""
           if compgen -G "$app/Contents/Library/LaunchDaemons/*.plist" >/dev/null; then
             helper_found="a LaunchDaemons plist"
-          elif [[ -n "$(find "$app" -name 'vpn-helper*' -print -quit)" ]]; then
+          elif [[ -n "$(find "$app" -name '*vpn-helper*' -print -quit)" ]]; then
             helper_found="a vpn-helper binary"
           fi
           if [[ -n "$helper_found" ]]; then
             echo "The candidate carries the VPN helper ($helper_found); requiring both cdhash pins."
             for pin in AHRENA_VPN_ENGINE_CDHASH AHRENA_VPN_CLIENT_CDHASH; do
-              [[ -n "${!pin//[[:space:]]/}" ]] || { echo "::error::$pin must be set and non-blank when the app bundles the VPN helper"; exit 1; }
+              value="${!pin:-}"
+              [[ -n "${value//[[:space:]]/}" ]] || { echo "::error::$pin must be set and non-blank when the app bundles the VPN helper"; exit 1; }
             done
           fi
       - name: Notarize and staple the distribution image
@@ -296,7 +323,7 @@ jobs:
             release-candidate/RELEASE_MANIFEST.json
             release-candidate/SHA256SUMS
           if-no-files-found: error
-      # The helper (packaged by #443) is built after the engine and reads AHRENA_VPN_ENGINE_CDHASH from this file.
+      # The engine cdhash the helper build pinned, kept next to the candidate for the release record.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ahrena-code-vpn-engine-cdhash-${{ matrix.arch }}
