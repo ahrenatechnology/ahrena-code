@@ -380,3 +380,38 @@ test("PR metadata publication rejects unrelated runs and stale or foreign PR hea
     });
   }
 });
+
+const releaseJobs = jobs("workflows/ahrena-release.yml");
+const compilesThirdPartyCode = (block) =>
+  /\bcargo\b|build-release\.sh (?:fetch|build-)|native\/vpn-engine\/build\.sh(?! --arch "\$\{\{ matrix\.arch \}\}" --sign-only)/.test(
+    block,
+  );
+
+test("the release candidate compiles third-party code only in jobs with no environment and no secrets (#443)", () => {
+  const compiling = Object.entries(releaseJobs).filter(([, block]) =>
+    compilesThirdPartyCode(block),
+  );
+  const names = compiling.map(([name]) => name);
+  for (const name of ["vpn-engine", "vpn-client", "vpn-helper"])
+    assert.ok(names.includes(name), name);
+  for (const [name, block] of compiling) {
+    assert.doesNotMatch(block, /^ {4}environment:|secrets\./m, name);
+    if (name !== "desktop") assert.match(block, /^ {4}permissions:\n {6}contents: read\n/m, name);
+  }
+});
+
+test("the jobs that hold the signing identity run codesign on checked artifacts and compile nothing (#443)", () => {
+  for (const name of ["vpn-sign", "macos"]) {
+    assert.ok(releaseJobs[name], name);
+    assert.match(releaseJobs[name], /^ {4}environment: release$/m, name);
+    assert.ok(!compilesThirdPartyCode(releaseJobs[name]), `${name} compiles fetched code`);
+  }
+  assert.doesNotMatch(read("workflows/ahrena-release.yml"), /codesign is the only user/);
+});
+
+test("the helper is built from the cdhashes the signing job published, never from the macos job (#443)", () => {
+  const helper = releaseJobs["vpn-helper"];
+  assert.match(helper, /^ {4}needs: \[preflight, vpn-sign\]$/m);
+  assert.match(helper, /needs\.vpn-sign\.outputs\./);
+  assert.match(releaseJobs.macos, /^ {4}needs: \[preflight, vpn-sign, vpn-helper\]$/m);
+});
