@@ -27,6 +27,7 @@ const registration = (status: ElectronLoginItems.LoginItemStatus) =>
           daemonStatus: () => Effect.succeed(status),
           registerDaemon: () => Effect.succeed("enabled" as const),
         }),
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- helper registration only needs the shell to open System Settings; the other shell calls are unused here.
         Layer.succeed(ElectronShell.ElectronShell, {
           openExternal: () => Effect.succeed(true),
           openSystemSettings: () => Effect.succeed(true),

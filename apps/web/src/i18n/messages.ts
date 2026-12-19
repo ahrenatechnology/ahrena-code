@@ -1,6 +1,4 @@
-import { getCurrentMessages, mFallback, type M, type Msg } from "gt-react";
-
-import { DEFAULT_LOCALE } from "./locales";
+import { getMessages, mSource, onLocaleChange, type M, type Msg } from "gt-react";
 
 export type MessageResolver = M;
 
@@ -9,22 +7,23 @@ export type Unresolved<T> = T extends unknown
   ? Omit<T, "label"> & { readonly label: string | Msg }
   : never;
 
-let activeLocale = DEFAULT_LOCALE;
+let resolver: M = mSource;
 
-/** The runtime calls this once the locale's catalog is loaded, before React renders it. */
-export function setActiveLocale(locale: string): void {
-  activeLocale = locale;
+function refreshResolver(): void {
+  void getMessages().then((next) => {
+    resolver = next;
+  });
 }
 
-/** The UI language for Intl formatting outside React; components use GT's `useLocale()`. */
-export function getActiveLocale(): string {
-  return activeLocale;
+/** Keeps `m` on the language on screen; the app calls this once at start. Returns the stop. */
+export function startMessageResolver(): () => void {
+  refreshResolver();
+  return onLocaleChange(refreshResolver);
 }
 
 /**
  * Resolves a `msg()` message in the language on screen, at call time. For code outside React
- * (toasts, stores, announcements). Components use `useMessages()` so they re-render on a switch;
- * text set outside React is set again in a GT `onCurrentMessagesChange()` listener.
- * English when no I18nProvider is mounted, which is also all a unit test without one gets.
+ * (toasts, stores, plans). Components use `useMessages()` so they re-render on a switch.
+ * The source language until `startMessageResolver` has run, which is all a unit test gets.
  */
-export const m = ((message, values) => (getCurrentMessages() ?? mFallback)(message, values)) as M;
+export const m = ((message, values) => resolver(message, values)) as M;
