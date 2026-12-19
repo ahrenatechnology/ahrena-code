@@ -26,6 +26,12 @@ describe("signAppKeepingVpnEngine", () => {
     expect(ignore(`${app}/Contents/Resources/ssm/session-manager-plugin`)).toBe(true);
   });
 
+  it("#443/AC-1 leaves the pre-signed helper and client out of the stock signing", async () => {
+    const ignore = await ignoreSeenBySigner();
+    expect(ignore(`${app}/Contents/MacOS/ahrena-vpn-helper`)).toBe(true);
+    expect(ignore(`${app}/Contents/MacOS/vpn-helper-client`)).toBe(true);
+  });
+
   it("still signs every other file", async () => {
     const ignore = await ignoreSeenBySigner();
     expect(ignore(`${app}/Contents/MacOS/Ahrena Code`)).toBe(false);
