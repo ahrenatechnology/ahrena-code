@@ -29,7 +29,15 @@ vi.mock("../../hooks/useSettings", async (importOriginal) => ({
 
 type Push = (state: unknown) => void;
 type Placeholder<T = unknown> = () => Promise<T>;
-type PlaceholderKeys = "getVpnState" | "refreshVpnState" | "controlVpn" | "onVpnState";
+type PlaceholderKeys =
+  | "getVpnState"
+  | "refreshVpnState"
+  | "controlVpn"
+  | "onVpnState"
+  | "getSsmState"
+  | "refreshSsmState"
+  | "controlSsm"
+  | "onSsmState";
 
 const idleAws: DesktopAwsState = {
   status: "idle",
