@@ -36,6 +36,7 @@ const input = (config: DesktopSsmConnectionConfig, localPort: number | null): Tu
   config,
   localPort,
   session,
+  proxyPath: "/Users/dev/.ahrena-code/bin/ahrena-ssm-proxy",
   pluginPath: "/Applications/Ahrena Code.app/Contents/Resources/ssm/session-manager-plugin",
   sshPath: "/usr/bin/ssh",
   knownHostsPath: "/state/ssm_known_hosts",
@@ -95,17 +96,21 @@ describe("#444/AC-2 what the tunnel command carries", () => {
     assert.notInclude(spec.args, "-i");
   });
 
-  it("#444/AC-2 the ssh session token and the plugin path travel in the environment, never in an argument", () => {
+  it("#444/AC-2 ssh runs the ssm-proxy command and holds no credential and no session", () => {
     const spec = buildTunnel(input(sshConfig, null));
     const proxy = spec.args.find((arg) => arg.startsWith("ProxyCommand=")) ?? "";
-    assert.include(proxy, '"$AHRENA_SSM_SESSION"');
-    assert.include(proxy, '"$AHRENA_SSM_PLUGIN"');
-    assert.notInclude(JSON.stringify(spec.args), TOKEN);
-    assert.notInclude(JSON.stringify(spec.args), "session-manager-plugin");
-    const env = spec.env["AHRENA_SSM_SESSION"];
-    assert.isTrue(typeof env === "object" && Redacted.isRedacted(env));
+    assert.equal(
+      proxy,
+      "ProxyCommand='/Users/dev/.ahrena-code/bin/ahrena-ssm-proxy' %h %p acme sa-east-1",
+    );
+    assert.deepEqual(spec.env, {});
+    assert.equal(spec.inheritEnv, "without-aws");
     assert.notInclude(JSON.stringify(spec), TOKEN);
-    assert.equal(spec.env["AHRENA_SSM_REGION"], "sa-east-1");
+    assert.notInclude(JSON.stringify(spec), "AHRENA_SSM");
+  });
+
+  it("#444/AC-2 the plugin of a port-forward keeps the AWS variables it is given", () => {
+    assert.equal(buildTunnel(input(forwardConfig, 51234)).inheritEnv, "all");
   });
 
   it("#444/AC-6 an identity file adds -i and IdentitiesOnly", () => {

@@ -1,6 +1,8 @@
 import type { DesktopSsmConnectionConfig } from "@t3tools/contracts";
 import * as Redacted from "effect/Redacted";
 
+import { proxyCommandOf } from "./proxy/SsmProxyLauncher.ts";
+
 export interface SsmSessionPayload {
   readonly sessionId: string;
   readonly tokenValue: Redacted.Redacted<string>;
@@ -14,7 +16,10 @@ export interface TunnelSpecInput {
   readonly config: DesktopSsmConnectionConfig;
   /** The free port the Mac side of a `port-forward` listens on; unused by `ssh-over-ssm`. */
   readonly localPort: number | null;
-  readonly session: SsmSessionPayload;
+  /** A `port-forward` opens its session here; an `ssh-over-ssm` opens its own through the proxy. */
+  readonly session: SsmSessionPayload | null;
+  /** The stable `ssm-proxy` launcher an ssh `ProxyCommand` runs. */
+  readonly proxyPath: string;
   readonly pluginPath: string;
   readonly sshPath: string;
   readonly knownHostsPath: string;
@@ -25,10 +30,9 @@ export interface TunnelSpec {
   /** Variables for the child, besides the credentials the provider adds. */
   readonly env: Readonly<Record<string, Redacted.Redacted<string> | string>>;
   readonly localPorts: ReadonlyArray<number>;
+  /** `without-aws`: the child gets the app's environment minus every `AWS_*` variable. */
+  readonly inheritEnv: "all" | "without-aws";
 }
-
-const PROXY_COMMAND =
-  'exec "$AHRENA_SSM_PLUGIN" "$AHRENA_SSM_SESSION" "$AHRENA_SSM_REGION" StartSession "" "$AHRENA_SSM_PARAMS" "$AHRENA_SSM_ENDPOINT"';
 
 const endpointOf = (region: string) => `https://ssm.${region}.amazonaws.com`;
 
@@ -46,15 +50,6 @@ export function sessionRequest(
       localPortNumber: [String(localPort ?? 0)],
     },
   };
-}
-
-function parametersJson(config: DesktopSsmConnectionConfig, localPort: number | null): string {
-  const request = sessionRequest(config, localPort);
-  return JSON.stringify({
-    Target: config.targetId,
-    DocumentName: request.documentName,
-    Parameters: request.parameters,
-  });
 }
 
 export interface PluginArgumentsInput {
@@ -88,28 +83,27 @@ export function pluginArguments(input: PluginArgumentsInput): ReadonlyArray<stri
 
 export function buildTunnel(input: TunnelSpecInput): TunnelSpec {
   const { config, session } = input;
-  const params = parametersJson(config, input.localPort);
-  const endpoint = endpointOf(config.region);
   if (config.kind === "port-forward") {
-    const response = JSON.stringify({
-      SessionId: session.sessionId,
-      TokenValue: Redacted.value(session.tokenValue),
-      StreamUrl: session.streamUrl,
-    });
+    if (session === null) throw new Error("A port-forward needs the session it opens.");
+    const request = sessionRequest(config, input.localPort);
     return {
       command: input.pluginPath,
-      args: [response, config.region, "StartSession", "", params, endpoint],
+      args: pluginArguments({
+        session: {
+          SessionId: session.sessionId,
+          TokenValue: Redacted.value(session.tokenValue),
+          StreamUrl: session.streamUrl,
+        },
+        region: config.region,
+        targetId: config.targetId,
+        documentName: request.documentName,
+        parameters: request.parameters,
+      }),
       env: {},
       localPorts: input.localPort === null ? [] : [input.localPort],
+      inheritEnv: "all",
     };
   }
-  const response = Redacted.make(
-    JSON.stringify({
-      SessionId: session.sessionId,
-      TokenValue: Redacted.value(session.tokenValue),
-      StreamUrl: session.streamUrl,
-    }),
-  );
   const identity =
     config.identityFile === undefined
       ? []
@@ -132,7 +126,7 @@ export function buildTunnel(input: TunnelSpecInput): TunnelSpec {
     "-o",
     `UserKnownHostsFile=${input.knownHostsPath}`,
     "-o",
-    `ProxyCommand=${PROXY_COMMAND}`,
+    `ProxyCommand=${proxyCommandOf(input.proxyPath, config.sessionId, config.region)}`,
     ...identity,
     ...config.forwards.flatMap((forward) => [
       "-L",
@@ -145,13 +139,8 @@ export function buildTunnel(input: TunnelSpecInput): TunnelSpec {
   return {
     command: input.sshPath,
     args,
-    env: {
-      AHRENA_SSM_PLUGIN: input.pluginPath,
-      AHRENA_SSM_SESSION: response,
-      AHRENA_SSM_REGION: config.region,
-      AHRENA_SSM_PARAMS: params,
-      AHRENA_SSM_ENDPOINT: endpoint,
-    },
+    env: {},
     localPorts: config.forwards.map((forward) => forward.localPort),
+    inheritEnv: "without-aws",
   };
 }

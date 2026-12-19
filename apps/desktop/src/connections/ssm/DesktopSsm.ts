@@ -20,6 +20,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
+import * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -37,7 +39,9 @@ import {
   type Failure,
   type Memo,
 } from "./SsmConnectionState.ts";
+import { type SsmProxyRequest, type SsmProxyResponse } from "./proxy/SsmProxyProtocol.ts";
 import { ssmPluginPath } from "./SsmPluginPath.ts";
+import { proxyLauncherPath } from "./proxy/SsmProxyLauncher.ts";
 import { SsmPortProbe, type SsmPortOutcome } from "./SsmPortProbe.ts";
 import { SsmStartSession, type SsmStartSessionError } from "./SsmStartSession.ts";
 import { runTunnelProcess } from "./SsmTunnelProcess.ts";
@@ -52,6 +56,8 @@ export class DesktopSsm extends Context.Service<
     readonly control: (action: DesktopSsmAction) => Effect.Effect<DesktopSsmState>;
     /** Bytes of tunnel output held in memory: zero unless a tunnel is running. */
     readonly heldOutputBytes: Effect.Effect<number>;
+    /** Opens one SSH session for the `ssm-proxy` command, signing in first when the session ended. */
+    readonly grant: (request: SsmProxyRequest) => Effect.Effect<SsmProxyResponse>;
     /** Reads the Labs flag again: switched off, every owned tunnel is stopped. */
     readonly configure: Effect.Effect<void>;
     readonly subscribe: (
@@ -307,18 +313,23 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       config.kind === "port-forward"
         ? yield* portProbe.freePort.pipe(Effect.catch(() => failStart(runtime, "exit-code")))
         : null;
-    const session = yield* startSession
-      .start({
-        region: config.region,
-        targetId: config.targetId,
-        request: sessionRequest(config, localPort),
-        environment: env,
-      })
-      .pipe(Effect.catch((error) => failStart(runtime, startFailureReason(error))));
+    // An ssh session opens its own session through the ssm-proxy command, so ssh holds none.
+    const session =
+      config.kind === "ssh-over-ssm"
+        ? null
+        : yield* startSession
+            .start({
+              region: config.region,
+              targetId: config.targetId,
+              request: sessionRequest(config, localPort),
+              environment: env,
+            })
+            .pipe(Effect.catch((error) => failStart(runtime, startFailureReason(error))));
     const spec = buildTunnel({
       config,
       localPort,
       session,
+      proxyPath: proxyLauncherPath(environment),
       pluginPath: ssmPluginPath(environment),
       sshPath: options.sshPath,
       knownHostsPath: path.join(environment.stateDir, "ssm_known_hosts"),
@@ -331,7 +342,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     runtime.tunnelSince = isoOf(yield* Clock.currentTimeMillis);
     runtime.tunnel = yield* runTunnelProcess({
       spec,
-      credentials: env,
+      credentials: config.kind === "ssh-over-ssm" ? {} : env,
       onOutput: (chunk) => appendOutput(runtime, chunk),
     }).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -387,10 +398,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     runtime.failure = null;
   });
 
-  const loginStep = Effect.fn("DesktopSsm.loginStep")(function* (
-    config: DesktopSsmConnectionConfig,
-  ) {
-    const sessionId = config.sessionId;
+  const signIn = Effect.fn("DesktopSsm.signIn")(function* (sessionId: string) {
     const wait = Effect.scoped(
       Effect.gen(function* () {
         const states = yield* PubSub.subscribe(awsStates);
@@ -407,18 +415,86 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
                 Stream.runHead,
                 Effect.map(Option.getOrElse(() => "failed" as const)),
               );
-        if (verdict !== "valid") return yield* new SsmJobFailure({ state: "failed" });
+        return verdict === "valid" ? ("valid" as const) : ("failed" as const);
       }),
     );
-    yield* wait.pipe(
+    return yield* wait.pipe(
       Effect.timeoutOrElse({
         duration: LOGIN_TIMEOUT,
         orElse: () =>
-          cloud
-            .control({ action: "cancel", sessionId })
-            .pipe(Effect.andThen(Effect.fail(new SsmJobFailure({ state: "timed-out" })))),
+          cloud.control({ action: "cancel", sessionId }).pipe(Effect.as("timed-out" as const)),
       }),
     );
+  });
+
+  const loginStep = Effect.fn("DesktopSsm.loginStep")(function* (
+    config: DesktopSsmConnectionConfig,
+  ) {
+    const outcome = yield* signIn(config.sessionId);
+    if (outcome !== "valid")
+      return yield* new SsmJobFailure({ state: outcome === "timed-out" ? "timed-out" : "failed" });
+  });
+
+  const refuse = (
+    reason: Extract<SsmProxyResponse, { ok: false }>["reason"],
+  ): SsmProxyResponse => ({
+    ok: false,
+    reason,
+  });
+
+  const grant = Effect.fn("DesktopSsm.grant")(function* (
+    request: SsmProxyRequest,
+  ): Effect.fn.Return<SsmProxyResponse> {
+    if (!(yield* enabled)) return refuse("disabled");
+    const known = (yield* cloud.getState).sessions.some(
+      (candidate) => candidate.id === request.sessionId,
+    );
+    if (!known) return refuse("unknown-session");
+    const valid = (state: DesktopAwsState) => {
+      const entry = state.sessions.find((candidate) => candidate.id === request.sessionId);
+      return entry?.status === "valid" ? (entry.activeProfile ?? null) : null;
+    };
+    let profile = valid(yield* cloud.getState);
+    if (profile === null) {
+      const outcome = yield* signIn(request.sessionId);
+      if (outcome === "timed-out") return refuse("sign-in-timed-out");
+      if (outcome !== "valid") return refuse("sign-in-failed");
+      profile = valid(yield* cloud.getState);
+      if (profile === null) return refuse("sign-in-failed");
+    }
+    const env = yield* credentials
+      .environment({ sessionId: request.sessionId, ...profile })
+      .pipe(Effect.option);
+    if (Option.isNone(env)) return refuse("sign-in-failed");
+    const outcome = yield* startSession
+      .start({
+        region: request.region,
+        targetId: request.targetId,
+        request: {
+          documentName: "AWS-StartSSHSession",
+          parameters: { portNumber: [String(request.port)] },
+        },
+        environment: env.value,
+      })
+      .pipe(Effect.result);
+    if (Result.isFailure(outcome)) {
+      const reason = outcome.failure.reason;
+      return refuse(reason === "expired" ? "sign-in-failed" : reason);
+    }
+    const plain: Record<string, string> = {};
+    for (const [name, value] of Object.entries(env.value)) {
+      if (!name.startsWith("AWS_")) continue;
+      plain[name] = typeof value === "string" ? value : Redacted.value(value);
+    }
+    return {
+      ok: true,
+      session: {
+        SessionId: outcome.success.sessionId,
+        TokenValue: Redacted.value(outcome.success.tokenValue),
+        StreamUrl: outcome.success.streamUrl,
+      },
+      env: plain,
+    };
   });
 
   const runStep = (step: DesktopSsmStep, config: DesktopSsmConnectionConfig, runtime: Runtime) => {
@@ -614,7 +690,15 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   const heldOutputBytes = Effect.sync(() =>
     [...runtimes.values()].reduce((total, runtime) => total + runtime.outputBytes, 0),
   );
-  return DesktopSsm.of({ getState, refresh, control, configure, subscribe, heldOutputBytes });
+  return DesktopSsm.of({
+    getState,
+    refresh,
+    control,
+    grant,
+    configure,
+    subscribe,
+    heldOutputBytes,
+  });
 });
 
 export const layer = Layer.effect(DesktopSsm, make({ sshPath: "/usr/bin/ssh" }));

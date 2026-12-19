@@ -24,6 +24,14 @@ export interface RunTunnelInput {
   readonly onOutput: (chunk: Uint8Array) => void;
 }
 
+/** The app's own environment, read outside the Effect code, without any `AWS_*` variable. */
+const environmentWithoutAws = (): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(process.env).flatMap(([name, value]) =>
+      value === undefined || name.startsWith("AWS_") ? [] : [[name, value] as const],
+    ),
+  );
+
 /**
  * Runs the tunnel command until it exits and returns its exit code. The child leads its own
  * process group, so interrupting this effect, or closing the scope it runs in, signals the whole
@@ -38,8 +46,11 @@ export const runTunnelProcess = (
       const child = yield* spawner.spawn(
         ChildProcess.make(input.spec.command, input.spec.args, {
           stdin: "ignore",
-          env: { ...input.credentials, ...input.spec.env },
-          extendEnv: true,
+          env:
+            input.spec.inheritEnv === "without-aws"
+              ? { ...environmentWithoutAws(), ...input.spec.env }
+              : { ...input.credentials, ...input.spec.env },
+          extendEnv: input.spec.inheritEnv !== "without-aws",
           killSignal: "SIGTERM",
           forceKillAfter: "3 seconds",
         }),
