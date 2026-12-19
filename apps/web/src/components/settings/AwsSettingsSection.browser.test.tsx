@@ -244,6 +244,16 @@ describe("AwsSettingsSection account and role (state 16)", () => {
     expect(actions.onChooseAccountAndRole).not.toHaveBeenCalled();
   });
 
+  it("ties the Conta and Papel labels to their selects, so clicking the label opens the list", async () => {
+    const { screen } = await renderAws(choosing(["AdministratorAccess", "ReadOnlyAccess"]));
+    await using _screen = screen;
+    await userEvent.click(page.getByText("Conta", { exact: true }));
+    await expect.element(page.getByRole("option", { name: "acme-producao" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(page.getByText("Papel", { exact: true }));
+    await expect.element(page.getByRole("option", { name: "ReadOnlyAccess" })).toBeVisible();
+  });
+
   it("keeps Continuar off while the roles of the account are loading", async () => {
     const { screen } = await renderAws(choosing(null));
     await using _screen = screen;

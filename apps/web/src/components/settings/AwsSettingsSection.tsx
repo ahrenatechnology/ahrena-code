@@ -178,7 +178,7 @@ function SessionRow({
           </span>
         </TableCell>
         <TableCell className="whitespace-normal">
-          <p className="font-medium">{session.name}</p>
+          <p className="font-mono font-medium">{session.name}</p>
           <p className="text-xs text-muted-foreground">{session.region}</p>
         </TableCell>
         <TableCell className="whitespace-normal">
@@ -220,7 +220,7 @@ function SessionRow({
       </TableRow>
       {hasAlertRow ? (
         <TableRow>
-          <TableCell colSpan={COLUMN_COUNT}>
+          <TableCell colSpan={COLUMN_COUNT} className="whitespace-normal">
             <SessionAlert session={session} actions={actions} />
           </TableCell>
         </TableRow>

@@ -1,8 +1,9 @@
 import { CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
-import { useState, type ReactElement } from "react";
+import { useId, useState, type ReactElement } from "react";
 
 import { Button } from "../ui/button";
+import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
 import type { AwsSessionState, AwsSignInPanelActions } from "./connectionsView";
@@ -93,6 +94,8 @@ function AccountAndRoleStep({
   readonly onCancel: (() => void) | undefined;
 }): ReactElement {
   const gt = useGT();
+  const accountFieldId = useId();
+  const roleFieldId = useId();
   const [pickedAccount, setPickedAccount] = useState<string | null>(null);
   const [role, setRole] = useState<string | null>(null);
   const accountId = pickedAccount ?? state.selectedAccountId;
@@ -102,9 +105,9 @@ function AccountAndRoleStep({
     <div className="space-y-3 py-1">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-sm font-medium">
+          <Label htmlFor={accountFieldId}>
             <T>Account</T>
-          </p>
+          </Label>
           <p className="text-xs text-muted-foreground">
             <T>Accounts you can use in this portal.</T>
           </p>
@@ -124,7 +127,7 @@ function AccountAndRoleStep({
               actions.onSelectAccount(sessionName, value);
             }}
           >
-            <SelectTrigger size="sm" aria-label={gt`Account`}>
+            <SelectTrigger id={accountFieldId} size="sm" aria-label={gt`Account`}>
               <SelectValue>{accountName ?? ""}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
@@ -139,9 +142,9 @@ function AccountAndRoleStep({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-sm font-medium">
+          <Label htmlFor={roleFieldId}>
             <T>Role</T>
-          </p>
+          </Label>
           <p className="text-xs text-muted-foreground">
             <T>What Ahrena Code can do in that account.</T>
           </p>
@@ -158,7 +161,7 @@ function AccountAndRoleStep({
               if (value !== null) setRole(value);
             }}
           >
-            <SelectTrigger size="sm" aria-label={gt`Role`}>
+            <SelectTrigger id={roleFieldId} size="sm" aria-label={gt`Role`}>
               <SelectValue>{role ?? ""}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
