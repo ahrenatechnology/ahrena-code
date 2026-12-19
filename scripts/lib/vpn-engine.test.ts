@@ -458,6 +458,68 @@ it.layer(NodeServices.layer)("engine-archive.sh", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("#440/AC-2 refuses a hardlink that reuses an allowed name", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      makeDist(dir);
+      NodeChildProcess.execFileSync("sh", [
+        "-c",
+        `rm ${dir}/dist/ssm/session-manager-plugin && ln ${dir}/dist/vpn/openvpn ${dir}/dist/ssm/session-manager-plugin && tar -C ${dir}/dist -cf ${dir}/hard.tar vpn ssm`,
+      ]);
+      const hash = NodeCrypto.createHash("sha256")
+        .update(NodeFS.readFileSync(`${dir}/hard.tar`))
+        .digest("hex");
+      const result = run("unpack", `${dir}/hard.tar`, hash, `${dir}/out`);
+      assert.notStrictEqual(result.status, 0);
+      assert.include(result.stderr, "unexpected");
+      assert.isFalse(yield* fs.exists(`${dir}/out`));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("#440/AC-2 refuses an mtree archive that names a file on the signing machine", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      yield* fs.writeFileString(`${dir}/secret`, "key material");
+      // bsdtar auto-detects mtree, and `contents=` copies a file from the extracting machine.
+      yield* fs.writeFileString(
+        `${dir}/engine.mtree`,
+        `#mtree\n./vpn type=dir\n./vpn/openvpn type=file contents=${dir}/secret\n`,
+      );
+      const hash = NodeCrypto.createHash("sha256")
+        .update(NodeFS.readFileSync(`${dir}/engine.mtree`))
+        .digest("hex");
+      const result = run("unpack", `${dir}/engine.mtree`, hash, `${dir}/out`);
+      assert.notStrictEqual(result.status, 0);
+      assert.include(result.stderr, "ustar");
+      assert.isFalse(yield* fs.exists(`${dir}/out`));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("#440/AC-2 refuses a compressed archive", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      makeDist(dir);
+      NodeChildProcess.execFileSync("tar", [
+        "-C",
+        `${dir}/dist`,
+        "-czf",
+        `${dir}/engine.tgz`,
+        "vpn",
+        "ssm",
+      ]);
+      const hash = NodeCrypto.createHash("sha256")
+        .update(NodeFS.readFileSync(`${dir}/engine.tgz`))
+        .digest("hex");
+      const result = run("unpack", `${dir}/engine.tgz`, hash, `${dir}/out`);
+      assert.notStrictEqual(result.status, 0);
+      assert.include(result.stderr, "ustar");
+      assert.isFalse(yield* fs.exists(`${dir}/out`));
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("#440/AC-2 refuses entries other than the two binaries, and links", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
