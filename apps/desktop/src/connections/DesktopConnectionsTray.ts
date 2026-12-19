@@ -68,13 +68,17 @@ const make = Effect.gen(function* () {
   };
   const configure = Effect.gen(function* () {
     const value = yield* settings.get.pipe(Effect.orElseSucceed(() => Option.none()));
-    if (Option.isNone(value) || !value.value.localVpnIntegrationEnabled) {
+    const vpnOn = Option.isSome(value) && value.value.localVpnIntegrationEnabled;
+    const cloudOn = Option.isSome(value) && value.value.cloudConnectionsEnabled;
+    if (!vpnOn && !cloudOn) {
       destroy();
       return;
     }
     if (!Electron.app.isReady()) return;
     const state = yield* vpn.getState;
-    const tunnels = ssmTrayLines(yield* ssm.getState, yield* Clock.currentTimeMillis);
+    const tunnels = cloudOn
+      ? ssmTrayLines(yield* ssm.getState, yield* Clock.currentTimeMillis)
+      : [];
     const icons = yield* assets.iconPaths;
     if (Option.isNone(icons.png)) return;
     const iconPath = icons.png.value;
@@ -91,80 +95,84 @@ const make = Effect.gen(function* () {
             { label: m(msg("Environments")), click: navigate("open-environments") },
             { label: m(msg("Sharing & access")), click: navigate("open-sharing-access") },
             { type: "separator" },
-            {
-              label:
-                state.status === "available"
-                  ? m(
-                      msg`VPNs: ${{ count: state.profiles.filter((profile) => profile.state === "connected").length }} connected at last check`,
-                    )
-                  : m(msg("VPNs: check in Settings")),
-              enabled: false,
-            },
-            ...state.profiles.slice(0, 20).map((profile) => {
-              const linked =
-                state.bindings
-                  ?.filter((binding) => binding.profileName === profile.name)
-                  .flatMap(
-                    (binding) =>
-                      state.environments?.filter(
-                        (environment) => environment.environmentId === binding.environmentId,
-                      ) ?? [],
-                  ) ?? [];
-              const active = state.operation?.phase === "running";
-              const status =
-                state.operation?.profileName === profile.name
-                  ? m(msg("Pending"))
-                  : profile.state === "connected"
-                    ? m(msg("Connected"))
-                    : profile.state === "disconnected"
-                      ? m(msg("Off"))
-                      : m(msg("Connecting or unknown"));
-              return {
-                label: `${profile.name}: ${linked.map((environment) => environment.label).join(", ") || m(msg("No environment"))}`,
-                submenu: [
-                  { label: status, enabled: false },
-                  {
-                    label: m(msg("Connect")),
-                    enabled:
-                      !active &&
-                      !state.operation &&
-                      linked.length > 0 &&
-                      profile.state === "disconnected",
-                    click: act({ profileName: profile.name, action: "connect" }),
-                  },
-                  {
-                    label: m(msg("Disconnect")),
-                    enabled:
-                      (!active ||
-                        (state.operation?.profileName === profile.name &&
-                          state.operation.action === "connect")) &&
-                      (profile.state !== "disconnected" ||
-                        state.operation?.profileName === profile.name),
-                    click: act({ profileName: profile.name, action: "disconnect" }),
-                  },
-                ],
-              };
-            }),
-            ...(state.problem
+            ...(vpnOn
               ? [
                   {
                     label:
-                      state.problem === "other-vpn-active"
-                        ? m(msg("Disconnect the other VPN first"))
-                        : state.problem === "not-confirmed"
-                          ? m(msg("State not confirmed. Check again."))
-                          : m(msg("VPN action needs attention. Open Environments.")),
+                      state.status === "available"
+                        ? m(
+                            msg`VPNs: ${{ count: state.profiles.filter((profile) => profile.state === "connected").length }} connected at last check`,
+                          )
+                        : m(msg("VPNs: check in Settings")),
                     enabled: false,
                   },
+                  ...state.profiles.slice(0, 20).map((profile) => {
+                    const linked =
+                      state.bindings
+                        ?.filter((binding) => binding.profileName === profile.name)
+                        .flatMap(
+                          (binding) =>
+                            state.environments?.filter(
+                              (environment) => environment.environmentId === binding.environmentId,
+                            ) ?? [],
+                        ) ?? [];
+                    const active = state.operation?.phase === "running";
+                    const status =
+                      state.operation?.profileName === profile.name
+                        ? m(msg("Pending"))
+                        : profile.state === "connected"
+                          ? m(msg("Connected"))
+                          : profile.state === "disconnected"
+                            ? m(msg("Off"))
+                            : m(msg("Connecting or unknown"));
+                    return {
+                      label: `${profile.name}: ${linked.map((environment) => environment.label).join(", ") || m(msg("No environment"))}`,
+                      submenu: [
+                        { label: status, enabled: false },
+                        {
+                          label: m(msg("Connect")),
+                          enabled:
+                            !active &&
+                            !state.operation &&
+                            linked.length > 0 &&
+                            profile.state === "disconnected",
+                          click: act({ profileName: profile.name, action: "connect" }),
+                        },
+                        {
+                          label: m(msg("Disconnect")),
+                          enabled:
+                            (!active ||
+                              (state.operation?.profileName === profile.name &&
+                                state.operation.action === "connect")) &&
+                            (profile.state !== "disconnected" ||
+                              state.operation?.profileName === profile.name),
+                          click: act({ profileName: profile.name, action: "disconnect" }),
+                        },
+                      ],
+                    };
+                  }),
+                  ...(state.problem
+                    ? [
+                        {
+                          label:
+                            state.problem === "other-vpn-active"
+                              ? m(msg("Disconnect the other VPN first"))
+                              : state.problem === "not-confirmed"
+                                ? m(msg("State not confirmed. Check again."))
+                                : m(msg("VPN action needs attention. Open Environments.")),
+                          enabled: false,
+                        },
+                      ]
+                    : []),
+                  {
+                    label: m(msg("Check VPN status")),
+                    enabled: state.operation?.phase !== "running",
+                    click: check,
+                  },
+                  { label: m(msg("Manage VPNs…")), click: navigate("open-environments") },
                 ]
               : []),
             ...(tunnels.length > 0 ? [...tunnels, { type: "separator" as const }] : []),
-            {
-              label: m(msg("Check VPN status")),
-              enabled: state.operation?.phase !== "running",
-              click: check,
-            },
-            { label: m(msg("Manage VPNs…")), click: navigate("open-environments") },
             { type: "separator" },
             { role: "quit", label: m(msg("Quit Ahrena Code")) },
           ]),

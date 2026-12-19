@@ -22,7 +22,13 @@ import * as DesktopVpn from "./DesktopVpn.ts";
 import * as DesktopSsm from "./ssm/DesktopSsm.ts";
 import * as DesktopConnectionsTray from "./DesktopConnectionsTray.ts";
 
-type Item = { label?: string; enabled?: boolean; click?: () => void; submenu?: Item[] };
+type Item = {
+  type?: string;
+  label?: string;
+  enabled?: boolean;
+  click?: () => void;
+  submenu?: Item[];
+};
 const native = vi.hoisted(() => ({
   menu: [] as Item[],
   destroy: vi.fn(),
@@ -224,33 +230,39 @@ it.effect("logs only named fields when the tray menu cannot be built", () =>
   }),
 );
 
-it.effect("#444/AC-4 lists each SSM connection in the tray without a way to stop it", () =>
+const databaseState = (): DesktopSsmState =>
+  ({
+    status: "idle",
+    problem: null,
+    connections: [
+      {
+        config: {
+          id: "db",
+          label: "Database",
+          sessionId: "s1",
+          region: "us-east-1",
+          targetId: "i-0123456789abcdef0",
+          kind: "port-forward",
+          remotePort: 5432,
+        },
+        state: "stopped",
+        since: null,
+        ports: [],
+        cloud: { sessionId: "s1", state: "valid", expiresAt: null },
+        lastError: null,
+        actions: { start: true, stop: false, reconnect: false, loginAndStart: false },
+        job: null,
+      },
+    ],
+  }) as DesktopSsmState;
+
+const menuFor = (
+  flags: { readonly vpn: boolean; readonly cloud: boolean },
+  ssmState: DesktopSsmState,
+) =>
   Effect.gen(function* () {
     native.buildError = null;
-    const state: DesktopSsmState = {
-      status: "idle",
-      problem: null,
-      connections: [
-        {
-          config: {
-            id: "db",
-            label: "Database",
-            sessionId: "s1",
-            region: "us-east-1",
-            targetId: "i-0123456789abcdef0",
-            kind: "port-forward",
-            remotePort: 5432,
-          },
-          state: "stopped",
-          since: null,
-          ports: [],
-          cloud: { sessionId: "s1", state: "valid", expiresAt: null },
-          lastError: null,
-          actions: { start: true, stop: false, reconnect: false, loginAndStart: false },
-          job: null,
-        },
-      ],
-    } as DesktopSsmState;
+    native.menu = [];
     const layer = DesktopConnectionsTray.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
@@ -266,10 +278,11 @@ it.effect("#444/AC-4 lists each SSM connection in the tray without a way to stop
           Layer.mock(DesktopClientSettings.DesktopClientSettings, {
             get: Effect.succeedSome({
               ...DEFAULT_CLIENT_SETTINGS,
-              localVpnIntegrationEnabled: true,
+              localVpnIntegrationEnabled: flags.vpn,
+              cloudConnectionsEnabled: flags.cloud,
             }),
           }),
-          ssmMock(state),
+          ssmMock(ssmState),
           Layer.mock(DesktopVpn.DesktopVpn, {
             getState: Effect.succeed<DesktopVpnState>({
               status: "available",
@@ -283,12 +296,47 @@ it.effect("#444/AC-4 lists each SSM connection in the tray without a way to stop
         ),
       ),
     );
-    yield* Effect.gen(function* () {
+    return yield* Effect.gen(function* () {
       yield* (yield* DesktopConnectionsTray.DesktopConnectionsTray).configure;
-      const line = native.menu.find((item) => item.label === "Database: Stopped by you");
-      assert.isDefined(line);
-      assert.isFalse(line?.enabled);
-      assert.isUndefined(line?.click);
+      return native.menu.map((item) => item.label ?? item.type ?? "");
     }).pipe(Effect.provide(layer));
+  });
+
+const VPN_LABELS = ["Check VPN status", "Manage VPNs…"];
+
+it.effect("#444/AC-4 lists each SSM connection in the tray without a way to stop it", () =>
+  Effect.gen(function* () {
+    native.buildError = null;
+    const labels = yield* menuFor({ vpn: true, cloud: true }, databaseState());
+    assert.include(labels, "Database: Stopped by you");
+    const line = native.menu.find((item) => item.label === "Database: Stopped by you");
+    assert.isFalse(line?.enabled);
+    assert.isUndefined(line?.click);
+  }),
+);
+
+it.effect("#444/AC-4 an SSM-only user gets the tray with the tunnels and no VPN items", () =>
+  Effect.gen(function* () {
+    const labels = yield* menuFor({ vpn: false, cloud: true }, databaseState());
+    assert.include(labels, "Database: Stopped by you");
+    assert.include(labels, "Environments");
+    for (const vpnLabel of VPN_LABELS) assert.notInclude(labels, vpnLabel);
+    assert.isFalse(labels.some((label) => label.startsWith("VPNs:")));
+  }),
+);
+
+it.effect("#444/AC-4 a VPN-only user gets the VPN items and no tunnel lines", () =>
+  Effect.gen(function* () {
+    const labels = yield* menuFor({ vpn: true, cloud: false }, databaseState());
+    for (const vpnLabel of VPN_LABELS) assert.include(labels, vpnLabel);
+    assert.isFalse(labels.some((label) => label.startsWith("Database")));
+  }),
+);
+
+it.effect("#444/AC-4 with both flags off there is no tray", () =>
+  Effect.gen(function* () {
+    native.destroy.mockClear();
+    const labels = yield* menuFor({ vpn: false, cloud: false }, databaseState());
+    assert.deepEqual(labels, []);
   }),
 );

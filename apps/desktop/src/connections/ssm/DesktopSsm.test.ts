@@ -430,6 +430,7 @@ describe("#444/AC-4 a tunnel that ends on its own", () => {
             { reason: "sso-expired", exitCode: 3 },
           );
           assert.notInclude(JSON.stringify(shown), "Token has expired");
+          assert.equal(yield* ssm.heldOutputBytes, 0);
         }),
       ),
   );

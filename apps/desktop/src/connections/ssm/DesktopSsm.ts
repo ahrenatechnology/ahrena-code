@@ -50,6 +50,8 @@ export class DesktopSsm extends Context.Service<
     /** Probes the forwarded ports, then answers like `getState`. */
     readonly refresh: Effect.Effect<DesktopSsmState>;
     readonly control: (action: DesktopSsmAction) => Effect.Effect<DesktopSsmState>;
+    /** Bytes of tunnel output held in memory: zero unless a tunnel is running. */
+    readonly heldOutputBytes: Effect.Effect<number>;
     /** Reads the Labs flag again: switched off, every owned tunnel is stopped. */
     readonly configure: Effect.Effect<void>;
     readonly subscribe: (
@@ -276,6 +278,8 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
           exitCode: Exit.isSuccess(exit) ? exit.value : null,
         };
       }
+      runtime.output = [];
+      runtime.outputBytes = 0;
       yield* notify;
     });
 
@@ -607,7 +611,10 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     return [...runtimes.values()].some((runtime) => runtime.tunnel !== null);
   }
 
-  return DesktopSsm.of({ getState, refresh, control, configure, subscribe });
+  const heldOutputBytes = Effect.sync(() =>
+    [...runtimes.values()].reduce((total, runtime) => total + runtime.outputBytes, 0),
+  );
+  return DesktopSsm.of({ getState, refresh, control, configure, subscribe, heldOutputBytes });
 });
 
 export const layer = Layer.effect(DesktopSsm, make({ sshPath: "/usr/bin/ssh" }));
