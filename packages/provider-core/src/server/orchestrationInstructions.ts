@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Pure synchronous hashing of prompt blocks; no runtime dependency.
+import * as NodeCrypto from "node:crypto";
+
 import type { ProviderInteractionMode } from "@t3tools/contracts";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 
@@ -157,23 +160,56 @@ export function t3AcpPromptWithInstructions(input: {
   return `<ahrena_code_instructions>\n${instructions.join("\n\n")}\n</ahrena_code_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
 }
 
-const T3_PROMPT_INSTRUCTIONS_ENVELOPE =
-  /^<(?:ahrena|t3)_code(?:_orchestration)?_instructions>[\s\S]*?<\/(?:ahrena|t3)_code(?:_orchestration)?_instructions>\s*<user_request>(?:\r?\n([\s\S]*)\r?\n|([\s\S]*))<\/user_request>(?=\s*$|\s*<runtime_info>)/;
-// buildRuntimeInstructions' block always opens with this and is always the prompt's last block.
-const T3_RUNTIME_INSTRUCTIONS =
-  /^\s*<runtime_info>In case you're asked: you are running in (?:Ahrena|T3) Code/;
-
 /** Whether text opens like T3's prompt envelope, before its end has been seen. */
 export function startsWithT3PromptInstructions(text: string): boolean {
   return /^<(?:ahrena|t3)_code(?:_orchestration)?_instructions>/.test(text);
 }
 
-/** Unwraps T3's prompt envelope and drops its runtime block when a provider echoes or replays a user prompt. */
-export function stripT3PromptInstructions(text: string): string {
-  if (T3_RUNTIME_INSTRUCTIONS.test(text)) return "";
-  const match = T3_PROMPT_INSTRUCTIONS_ENVELOPE.exec(text);
-  if (match === null) return text;
-  return match[1] ?? match[2] ?? "";
+// The envelope's instruction block is group 1; the request is group 2 or 3.
+const T3_SENT_ENVELOPE =
+  /^(<(?:ahrena|t3)_code(?:_orchestration)?_instructions>[\s\S]*?<\/(?:ahrena|t3)_code(?:_orchestration)?_instructions>)\s*<user_request>(?:\r?\n([\s\S]*)\r?\n|([\s\S]*))<\/user_request>(?=\s*$|\s*<runtime_info>)/;
+
+/** Per thread, the hashes of the most recent distinct blocks Ahrena sent. Older blocks show in full. */
+export const SENT_PROMPT_BLOCK_HASH_LIMIT = 32;
+
+/** SHA-256 of a prompt block, so a thread can recognise a block it sent without keeping its text. */
+export function t3PromptBlockHash(block: string): string {
+  return NodeCrypto.createHash("sha256").update(block.trim()).digest("hex");
+}
+
+/** The instruction block of an envelope Ahrena built, without the request it wraps. */
+export function t3PromptInstructionBlock(envelope: string): string | undefined {
+  return T3_SENT_ENVELOPE.exec(envelope)?.[1];
+}
+
+/** Adds the hashes of blocks just sent; returns `sent` itself when nothing is new. */
+export function withSentPromptBlocks(
+  sent: ReadonlyArray<string> | undefined,
+  blocks: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  const known = sent ?? [];
+  const added = blocks.map(t3PromptBlockHash).filter((hash, i, all) => {
+    return !known.includes(hash) && all.indexOf(hash) === i;
+  });
+  if (added.length === 0) return known;
+  return [...known, ...added].slice(-SENT_PROMPT_BLOCK_HASH_LIMIT);
+}
+
+/**
+ * Unwraps an envelope and drops a runtime block only when Ahrena sent that block on this thread,
+ * matched by hash. Text that merely looks like one is shown in full, so it cannot hide content.
+ */
+export function stripSentT3PromptInstructions(
+  text: string,
+  sent: ReadonlyArray<string> | undefined,
+): string {
+  if (sent === undefined || sent.length === 0) return text;
+  if (sent.includes(t3PromptBlockHash(text))) return "";
+  const match = T3_SENT_ENVELOPE.exec(text);
+  if (match === null || !sent.includes(t3PromptBlockHash(match[1]!))) return text;
+  const rest = text.slice(match[0].length);
+  if (rest.trim().length > 0 && !sent.includes(t3PromptBlockHash(rest))) return text;
+  return match[2] ?? match[3] ?? "";
 }
 
 const orchestrationInstructions = (hasDeviceTools: boolean, hasBrowserTools: boolean) =>
