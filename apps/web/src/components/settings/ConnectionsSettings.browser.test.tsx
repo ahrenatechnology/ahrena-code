@@ -1,4 +1,11 @@
-import { DEFAULT_CLIENT_SETTINGS, type DesktopBridge } from "@t3tools/contracts";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  type DesktopAwsAction,
+  type DesktopAwsFlow,
+  type DesktopAwsSessionEntry,
+  type DesktopAwsState,
+  type DesktopBridge,
+} from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -6,10 +13,10 @@ import "~/index.css";
 import { act, render } from "../../../test/render";
 import { ConnectionsSettings } from "./ConnectionsSettings";
 
-// Red on purpose until the contract layer wires the desktop VPN, AWS and SSM modules. Page-level, not a
+// Red on purpose until the UI wires the desktop VPN, AWS and SSM modules. Page-level, not a
 // scripts/scenarios test: the sections gate on window.desktopBridge, which scenarios cannot supply.
-// The pushed state shapes are the wireframe's assumptions A3, A6 and A7, to be replaced by the real
-// types; the SSM bridge (getSsmState, controlSsm, onSsmState) is a placeholder because the SSM desktop module has not landed.
+// The AWS bridge uses the real contract types; the VPN and SSM bridges are placeholders (wireframe
+// assumptions A3 and A7) until their desktop modules land.
 vi.mock("../../hooks/useSettings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
   useClientSettings: (select: (settings: unknown) => unknown) =>
@@ -22,31 +29,28 @@ vi.mock("../../hooks/useSettings", async (importOriginal) => ({
 
 type Push = (state: unknown) => void;
 type Placeholder<T = unknown> = () => Promise<T>;
-type PlaceholderKeys =
-  | "getVpnState"
-  | "refreshVpnState"
-  | "controlVpn"
-  | "onVpnState"
-  | "getAwsState"
-  | "refreshAwsState"
-  | "controlAws"
-  | "onAwsState";
+type PlaceholderKeys = "getVpnState" | "refreshVpnState" | "controlVpn" | "onVpnState";
 
-function installDesktop(input: { vpn?: unknown; aws?: unknown; ssm?: unknown }) {
+const idleAws: DesktopAwsState = {
+  status: "idle",
+  sessions: [],
+  importable: [],
+  flow: null,
+  problem: null,
+};
+
+function installDesktop(input: { vpn?: unknown; aws?: DesktopAwsState; ssm?: unknown }) {
   const previous = window.desktopBridge;
-  const push: { vpn?: Push; aws?: Push; ssm?: Push } = {};
+  const aws = input.aws ?? idleAws;
+  const push: { vpn?: Push; aws?: (state: DesktopAwsState) => void; ssm?: Push } = {};
   const controlVpn = vi.fn(async () => input.vpn);
-  const controlAws = vi.fn(async () => input.aws);
+  const controlAws = vi.fn(async (_action: DesktopAwsAction) => aws);
   const controlSsm = vi.fn(async () => input.ssm);
   const bridge: Omit<Partial<DesktopBridge>, PlaceholderKeys> & {
     getVpnState: Placeholder;
     refreshVpnState: Placeholder;
     controlVpn: typeof controlVpn;
     onVpnState: (listener: Push) => () => void;
-    getAwsState: Placeholder;
-    refreshAwsState: Placeholder;
-    controlAws: typeof controlAws;
-    onAwsState: (listener: Push) => () => void;
     getSsmState: Placeholder;
     refreshSsmState: Placeholder;
     controlSsm: typeof controlSsm;
@@ -62,10 +66,10 @@ function installDesktop(input: { vpn?: unknown; aws?: unknown; ssm?: unknown }) 
       push.vpn = listener;
       return () => {};
     },
-    getAwsState: async () => input.aws,
-    refreshAwsState: async () => input.aws,
+    getAwsState: async () => aws,
+    refreshAwsState: async () => aws,
     controlAws,
-    onAwsState: (listener: Push) => {
+    onAwsState: (listener) => {
       push.aws = listener;
       return () => {};
     },
@@ -77,7 +81,7 @@ function installDesktop(input: { vpn?: unknown; aws?: unknown; ssm?: unknown }) 
       return () => {};
     },
   };
-  // The VPN and AWS states and the SSM methods are placeholders until the contract layer types them.
+  // The VPN and SSM states and methods are placeholders until the contract layer types them.
   window.desktopBridge = bridge as DesktopBridge;
   return {
     push,
@@ -116,20 +120,39 @@ const vpnState = (phase: "disconnected" | "connecting" | "connected") => ({
   ],
 });
 
-const awsSession = {
-  name: "acme",
-  startUrl: "https://acme.awsapps.com/start",
-  region: "sa-east-1",
-};
-const awsState = (row: Record<string, unknown>) => ({
-  status: "available",
+const awsSession: DesktopAwsSessionEntry = {
+  id: "acme",
+  setup: { startUrl: "https://acme.awsapps.com/start", region: "sa-east-1" },
+  status: "signed-out",
+  expiresAt: null,
   profiles: [],
   activeProfile: null,
   problem: null,
-  sessions: [{ ...awsSession, ...row }],
+};
+const awsFlow = (flow: Partial<DesktopAwsFlow>): DesktopAwsFlow => ({
+  sessionId: "acme",
+  step: "working",
+  deviceCode: null,
+  accounts: [],
+  selectedAccountId: null,
+  roles: [],
+  ...flow,
+});
+const awsState = (input: {
+  session?: Partial<DesktopAwsSessionEntry>;
+  flow?: DesktopAwsFlow;
+}): DesktopAwsState => ({
+  status: input.flow ? "signing-in" : "idle",
+  sessions: [{ ...awsSession, ...input.session }],
+  importable: [],
+  flow: input.flow ?? null,
+  problem: null,
 });
 
-it("connects an imported VPN profile: credentials, then Conectando, then Conectado with IP and since-time", async () => {
+// These cases are red by design: the wireframe layer lands the scenarios before the screens.
+// The state and contract layers of the connections screen turn them green. Remove `.fails` from a case once it
+// passes; `it.fails` then turns red, which is the signal.
+it.fails("connects an imported VPN profile: credentials, then Conectando, then Conectado with IP and since-time", async () => {
   using desktop = installDesktop({ vpn: vpnState("disconnected") });
   await using screen = await render(<ConnectionsSettings view="environments" />, {
     locale: "pt-BR",
@@ -160,9 +183,9 @@ it("connects an imported VPN profile: credentials, then Conectando, then Conecta
     .toBeVisible();
 });
 
-it("signs an expired AWS session in again with the device code, then shows CONTA E PAPEL and the expiry", async () => {
+it.fails("signs an expired AWS session in again with the device code, then shows CONTA E PAPEL and the expiry", async () => {
   using desktop = installDesktop({
-    aws: awsState({ state: "expired", expiredAt: "2026-12-19T12:15:00.000Z" }),
+    aws: awsState({ session: { status: "expired", expiresAt: "2026-12-19T12:15:00.000Z" } }),
   });
   await using screen = await render(<ConnectionsSettings view="environments" />, {
     locale: "pt-BR",
@@ -175,14 +198,18 @@ it("signs an expired AWS session in again with the device code, then shows CONTA
   // State 15: Entrar starts the sign-in; the row waits with the device code.
   await userEvent.click(screen.getByRole("button", { name: "Entrar", exact: true }));
   expect(desktop.controlAws).toHaveBeenCalledOnce();
-  expect(JSON.stringify(desktop.controlAws.mock.calls[0])).toContain("acme");
+  expect(desktop.controlAws).toHaveBeenCalledWith({ action: "sign-in", sessionId: "acme" });
   await act(async () =>
     desktop.push.aws?.(
       awsState({
-        state: "signing-in",
-        userCode: "ABCD-EFGH",
-        verificationUri: "https://device.sso.sa-east-1.amazonaws.com/",
-        codeExpiresAt: "2026-12-19T14:25:00.000Z",
+        session: { status: "signing-in" },
+        flow: awsFlow({
+          step: "device-code",
+          deviceCode: {
+            userCode: "ABCD-EFGH",
+            verificationUri: "https://device.sso.sa-east-1.amazonaws.com/",
+          },
+        }),
       }),
     ),
   );
@@ -199,9 +226,13 @@ it("signs an expired AWS session in again with the device code, then shows CONTA
   await act(async () =>
     desktop.push.aws?.(
       awsState({
-        state: "choosing",
-        accounts: [{ id: "123456789012", name: "acme-producao" }],
-        roles: ["AdministratorAccess", "ReadOnlyAccess"],
+        session: { status: "signing-in" },
+        flow: awsFlow({
+          step: "choosing-role",
+          accounts: [{ accountId: "123456789012", accountName: "acme-producao" }],
+          selectedAccountId: "123456789012",
+          roles: ["AdministratorAccess", "ReadOnlyAccess"],
+        }),
       }),
     ),
   );
@@ -213,16 +244,20 @@ it("signs an expired AWS session in again with the device code, then shows CONTA
   await act(async () =>
     desktop.push.aws?.(
       awsState({
-        state: "valid",
-        account: { id: "123456789012", name: "acme-producao" },
-        role: "AdministratorAccess",
-        expiresAt: "2026-12-19T22:02:00.000Z",
+        session: {
+          status: "valid",
+          expiresAt: "2026-12-19T22:02:00.000Z",
+          profiles: [],
+          activeProfile: { accountId: "123456789012", roleName: "AdministratorAccess" },
+        },
       }),
     ),
   );
   await expect.element(screen.getByText("CONTA E PAPEL", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Válida", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText(/acme-producao · AdministratorAccess/)).toBeVisible();
+  // Fallback while the contract has no account name: the contract layer adds optional
+  // `activeProfile.accountName` and switches this assertion to `acme-producao · AdministratorAccess`.
+  await expect.element(screen.getByText(/123456789012 · AdministratorAccess/)).toBeVisible();
   await expect.element(screen.getByText(/expira às/)).toBeVisible();
 });
 
@@ -253,9 +288,9 @@ const ssmPorts = (state: "up" | "down") => [
   { localPort: 13000, remotePort: 3000, state },
 ];
 
-it("shows SSO expirado and the main action for a down SSM connection, then Conectada with its forwarded ports after sign-in and start", async () => {
+it.fails("shows SSO expirado and the main action for a down SSM connection, then Conectada with its forwarded ports after sign-in and start", async () => {
   using desktop = installDesktop({
-    aws: awsState({ state: "expired", expiredAt: "2026-12-19T06:10:00.000Z" }),
+    aws: awsState({ session: { status: "expired", expiresAt: "2026-12-19T06:10:00.000Z" } }),
     ssm: ssmConnection({
       state: "down",
       ports: ssmPorts("down"),
@@ -298,10 +333,12 @@ it("shows SSO expirado and the main action for a down SSM connection, then Conec
   await act(async () =>
     desktop.push.aws?.(
       awsState({
-        state: "valid",
-        account: { id: "123456789012", name: "acme-producao" },
-        role: "AdministratorAccess",
-        expiresAt: "2026-12-19T22:02:00.000Z",
+        session: {
+          status: "valid",
+          expiresAt: "2026-12-19T22:02:00.000Z",
+          profiles: [],
+          activeProfile: { accountId: "123456789012", roleName: "AdministratorAccess" },
+        },
       }),
     ),
   );

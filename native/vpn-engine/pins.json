@@ -1,0 +1,31 @@
+{
+  "minMacosVersion": "12.0",
+  "openvpn": {
+    "version": "2.6.24",
+    "url": "https://build.openvpn.net/downloads/releases/openvpn-2.6.24.tar.gz",
+    "sha256": "159bd402bac1dfba4aafb021bf788be6a18b2238d1214d60fdc6713a72cf1f32",
+    "signingKeyFingerprint": "F554A3687412CFFEBDEFE0A312F5F7B42F2B01E7"
+  },
+  "openssl": {
+    "version": "3.5.10",
+    "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+    "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
+  },
+  "ssmPlugin": {
+    "version": "1.2.936.0",
+    "repository": "https://github.com/aws/session-manager-plugin.git",
+    "tag": "1.2.936.0",
+    "commit": "51c5a46755fc4c41e13e7fe30e0cc94008973c24"
+  },
+  "go": {
+    "version": "1.27.5",
+    "arm64": {
+      "url": "https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz",
+      "sha256": "fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0"
+    },
+    "x64": {
+      "url": "https://go.dev/dl/go1.27.5.darwin-amd64.tar.gz",
+      "sha256": "830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597"
+    }
+  }
+}
