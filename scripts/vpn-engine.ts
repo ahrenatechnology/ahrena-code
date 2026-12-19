@@ -3,12 +3,36 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
+import type * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
+import type { ChildProcessSpawner } from "effect/process";
 
-import { VpnEngineArch, fetchVpnEngineSources } from "./lib/vpn-engine.ts";
+import {
+  VpnEngineArch,
+  fetchVpnEngineSources,
+  type VpnEngineChecksumError,
+  type VpnEngineDownloadError,
+  type VpnEngineGitError,
+  type VpnEngineSignatureError,
+} from "./lib/vpn-engine.ts";
 
-export const makeVpnEngineCommand = (fetchSources: typeof fetchVpnEngineSources) =>
+export const makeVpnEngineCommand = (
+  fetchSources: typeof fetchVpnEngineSources,
+): Command.Command<
+  "vpn-engine",
+  {},
+  {},
+  | PlatformError.PlatformError
+  | Schema.SchemaError
+  | VpnEngineChecksumError
+  | VpnEngineDownloadError
+  | VpnEngineGitError
+  | VpnEngineSignatureError,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+> =>
   Command.make("vpn-engine").pipe(
     Command.withSubcommands([
       Command.make(
