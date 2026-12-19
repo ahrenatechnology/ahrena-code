@@ -57,6 +57,35 @@ function parametersJson(config: DesktopSsmConnectionConfig, localPort: number | 
   });
 }
 
+export interface PluginArgumentsInput {
+  readonly session: {
+    readonly SessionId: string;
+    readonly TokenValue: string;
+    readonly StreamUrl: string;
+  };
+  readonly region: string;
+  readonly targetId: string;
+  readonly documentName: string;
+  readonly parameters: Readonly<Record<string, ReadonlyArray<string>>>;
+}
+
+/** The argv `session-manager-plugin` takes: the StartSession reply, then what asked for it. */
+export function pluginArguments(input: PluginArgumentsInput): ReadonlyArray<string> {
+  const params = JSON.stringify({
+    Target: input.targetId,
+    DocumentName: input.documentName,
+    Parameters: input.parameters,
+  });
+  return [
+    JSON.stringify(input.session),
+    input.region,
+    "StartSession",
+    "",
+    params,
+    endpointOf(input.region),
+  ];
+}
+
 export function buildTunnel(input: TunnelSpecInput): TunnelSpec {
   const { config, session } = input;
   const params = parametersJson(config, input.localPort);
