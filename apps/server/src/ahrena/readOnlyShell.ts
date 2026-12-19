@@ -1,13 +1,13 @@
-// A conservative classifier for a Bash `command` string: true only when every simple command in
-// the line is clearly read-only. It is a hand-written tokenizer plus an allow list, not a shell
-// parser, so anything it does not understand (an expansion, a redirection, a group, an unknown
-// command or flag) is "not read-only". The only caller is the guard of a turn recorded as `answer`.
+// True only when every simple command of a Bash line is clearly read-only: a tokenizer plus an
+// allow list, not a shell parser. Outside quotes it refuses substitution, redirection, groups,
+// escapes and brace or glob characters, which the shell would expand into options after the check.
+// The only caller is the guard of a turn recorded as `answer`.
 
 type Words = ReadonlyArray<string>;
 
-// Characters that start an expansion, a redirection, a group or an escape. A line holding one
-// outside single quotes is refused rather than parsed.
-const UNSUPPORTED_CHARS = /[\n\r\v\f\\$`<>()]/;
+// Characters that start an expansion, a redirection, a group, an escape, or a brace or glob
+// expansion. A line holding one outside quotes is refused rather than parsed.
+const UNSUPPORTED_CHARS = /[\n\r\v\f\\$`<>(){}*?[]/;
 const UNSAFE_IN_DOUBLE_QUOTES = /[\\$`]/;
 
 interface Scan {
@@ -35,7 +35,6 @@ function appendToWord(scan: Scan, text: string): void {
   scan.word = (scan.word ?? "") + text;
 }
 
-// Reads a quoted run starting at `index`; returns the index after the closing quote, or null.
 function readQuoted(scan: Scan, command: string, index: number, quote: string): number | null {
   const end = command.indexOf(quote, index + 1);
   if (end === -1) return null;
@@ -57,7 +56,6 @@ function readSeparator(scan: Scan, command: string, index: number): number | nul
   return endSegment(scan) ? index + width : null;
 }
 
-// Consumes the character at `index`; returns the next index, or null when the line is refused.
 function step(scan: Scan, command: string, index: number): number | null {
   const ch = command.charAt(index);
   if (ch === " " || ch === "\t") {
@@ -78,7 +76,6 @@ function splitSegments(command: string): ReadonlyArray<Words> | null {
   return index !== null && endSegment(scan) ? scan.segments : null;
 }
 
-// `--name=value` is judged by `--name`.
 const optionName = (arg: string): string => {
   const equals = arg.indexOf("=");
   return arg.startsWith("--") && equals !== -1 ? arg.slice(0, equals) : arg;
@@ -117,7 +114,25 @@ const GH_READS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
 ]);
 
 const GH_OPENS_OR_WAITS = new Set(["--web", "--watch"]);
+const GH_REPO_VALUE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const GH_API_BODY_OPTIONS = new Set(["--field", "--raw-field", "--input"]);
+
+// `--hostname` and `HOST/OWNER/REPO` send the request, and the token, to another host; so does an
+// absolute URL as an endpoint.
+function repoValueAt(args: Words, index: number): string | undefined {
+  const arg = args[index] ?? "";
+  if (arg === "-R" || arg === "--repo") return args[index + 1];
+  if (/^-R./.test(arg)) return arg.slice(2);
+  return optionName(arg) === "--repo" ? arg.slice(arg.indexOf("=") + 1) : undefined;
+}
+
+function ghTargetsOtherHost(args: Words): boolean {
+  return args.some((arg, index) => {
+    if (arg.startsWith("--host") || arg.includes("://")) return true;
+    const repo = repoValueAt(args, index);
+    return repo !== undefined && !GH_REPO_VALUE.test(repo);
+  });
+}
 
 function ghFlagsAreSafe(flags: Words): boolean {
   return !flags.some(
@@ -125,7 +140,6 @@ function ghFlagsAreSafe(flags: Words): boolean {
   );
 }
 
-// The HTTP method an api call names, or null when it names none; "" when the value is missing.
 function ghApiMethod(args: Words): string | null {
   for (const [index, arg] of args.entries()) {
     if (optionName(arg) === "--method")
@@ -151,6 +165,7 @@ function isReadOnlyGhApi(args: Words): boolean {
 }
 
 function isReadOnlyGh(args: Words): boolean {
+  if (ghTargetsOtherHost(args)) return false;
   const rest = dropValuedOptions(
     args.filter((arg) => !/^-R./.test(arg)),
     GH_REPO,
@@ -202,20 +217,27 @@ const RG_RUNS_PROGRAMS = new Set(["--pre", "--pre-glob", "--hostname-bin"]);
 const isTailFollow = (arg: string): boolean =>
   arg === "--follow" || optionName(arg) === "--follow" || /^-[A-Za-z]*[fF]/.test(arg);
 
-// Services whose `get-*` operation writes a file, or returns a credential or secret.
+// Operations that write a file or return a credential are named by a word of the operation.
+const AWS_REFUSED_SEGMENTS = new Set([
+  "token",
+  "credential",
+  "credentials",
+  "password",
+  "secret",
+  "login",
+  "access",
+  "key",
+  "keys",
+]);
 const AWS_REFUSED_OPERATIONS = new Set([
   "get-object",
   "get-export",
   "get-sdk",
   "get-job-output",
-  "get-secret-value",
   "get-password-data",
-  "get-login-password",
-  "get-authorization-token",
-  "get-session-token",
-  "get-federation-token",
-  "get-cluster-credentials",
-  "get-credentials-for-identity",
+  "get-media",
+  "get-media-for-fragment-list",
+  "get-clip",
 ]);
 const AWS_REFUSED_OPTIONS = new Set([
   "--outfile",
@@ -225,15 +247,45 @@ const AWS_REFUSED_OPTIONS = new Set([
   "--with-decryption",
   "--debug",
 ]);
-const AWS_GLOBAL_VALUED = new Set(["--region", "--profile"]);
+const AWS_FLAGS_WITHOUT_VALUE = new Set([
+  "--no-paginate",
+  "--no-sign-request",
+  "--no-cli-pager",
+  "--no-verify-ssl",
+  "--no-cli-auto-prompt",
+  "--cli-auto-prompt",
+]);
 const AWS_READ_OPERATION = /^(describe|list|get)-[a-z0-9-]+$/;
+
+// The words that are not options or option values. An output file is always positional, so a
+// command with more than the service and the operation is refused; null when a word is a short flag.
+function awsPositionals(args: Words): ReadonlyArray<string> | null {
+  const positionals: Array<string> = [];
+  let takesValue = false;
+  for (const arg of args) {
+    if (arg.startsWith("--")) {
+      takesValue = !arg.includes("=") && !AWS_FLAGS_WITHOUT_VALUE.has(arg);
+    } else if (takesValue) {
+      takesValue = false;
+    } else if (arg.startsWith("-")) {
+      return null;
+    } else {
+      positionals.push(arg);
+    }
+  }
+  return positionals;
+}
 
 function isReadOnlyAws(args: Words): boolean {
   if (args.some((arg) => isLongOption(arg, AWS_REFUSED_OPTIONS))) return false;
-  const rest = dropValuedOptions(args, AWS_GLOBAL_VALUED);
-  const [service, operation] = rest ?? [];
-  if (service === undefined || operation === undefined || service.startsWith("-")) return false;
-  return AWS_READ_OPERATION.test(operation) && !AWS_REFUSED_OPERATIONS.has(operation);
+  const positionals = awsPositionals(args);
+  if (positionals?.length !== 2) return false;
+  const operation = positionals[1] ?? "";
+  return (
+    AWS_READ_OPERATION.test(operation) &&
+    !AWS_REFUSED_OPERATIONS.has(operation) &&
+    !operation.split("-").some((segment) => AWS_REFUSED_SEGMENTS.has(segment))
+  );
 }
 
 const always = (): boolean => true;
