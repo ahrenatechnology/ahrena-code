@@ -84,6 +84,15 @@ const optionName = (arg: string): string => {
 const isLongOption = (arg: string, names: ReadonlySet<string>): boolean =>
   names.has(optionName(arg));
 
+// True when `arg` is `--name`, with or without `=value`, and `name` is the whole of one of `names`
+// or a prefix of it. getopt_long, argparse and git's parser accept any unambiguous prefix of a long
+// option, so a refusal by exact name is not enough for those tools.
+function abbreviatesLongOption(arg: string, names: ReadonlyArray<string>): boolean {
+  if (!arg.startsWith("--")) return false;
+  const name = optionName(arg).slice(2);
+  return name !== "" && names.some((full) => full.slice(2).startsWith(name));
+}
+
 // A short-flag cluster such as `-fw`, but not a value such as `-label:wip`.
 const isShortCluster = (arg: string): boolean => /^-[A-Za-z]+$/.test(arg);
 
@@ -140,14 +149,17 @@ function ghFlagsAreSafe(flags: Words): boolean {
   );
 }
 
-function ghApiMethod(args: Words): string | null {
+// Every method the line sets, in every spelling: gh keeps the last one, so each must be a GET.
+function ghApiMethods(args: Words): ReadonlyArray<string> {
+  const methods: Array<string> = [];
   for (const [index, arg] of args.entries()) {
-    if (optionName(arg) === "--method")
-      return arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : (args[index + 1] ?? "");
     const short = /^-([A-Za-z]*)X(.*)$/.exec(arg);
-    if (short !== null) return short[2] !== "" ? (short[2] ?? "") : (args[index + 1] ?? "");
+    if (abbreviatesLongOption(arg, ["--method"]))
+      methods.push(arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : (args[index + 1] ?? ""));
+    else if (short !== null)
+      methods.push(short[2] !== "" ? (short[2] ?? "") : (args[index + 1] ?? ""));
   }
-  return null;
+  return methods;
 }
 
 // `gh api` is a GET unless a method, a field or an input body says otherwise. GraphQL goes over
@@ -160,8 +172,7 @@ function isReadOnlyGhApi(args: Words): boolean {
       isLongOption(arg, GH_API_BODY_OPTIONS) ||
       (arg.startsWith("-") && /^-[A-Za-z]*[fF]/.test(arg)),
   );
-  const method = ghApiMethod(args);
-  return !body && (method === null || method.toUpperCase() === "GET");
+  return !body && ghApiMethods(args).every((method) => method.toUpperCase() === "GET");
 }
 
 function isReadOnlyGh(args: Words): boolean {
@@ -178,14 +189,12 @@ function isReadOnlyGh(args: Words): boolean {
 }
 
 const GIT_READS = new Set(["log", "show", "status", "diff", "ls-files", "rev-parse"]);
-const GIT_FORBIDDEN_LONG = ["output", "ext-diff", "textconv"];
+const GIT_FORBIDDEN_LONG = ["--output", "--ext-diff", "--textconv"];
 
 // Git accepts any unambiguous prefix of a long option, so `--out` is `--output`.
 function isForbiddenGitOption(arg: string): boolean {
   if (arg.startsWith("-O")) return true;
-  if (!arg.startsWith("--") || arg === "--") return false;
-  const name = optionName(arg).slice(2);
-  return name !== "" && GIT_FORBIDDEN_LONG.some((forbidden) => forbidden.startsWith(name));
+  return abbreviatesLongOption(arg, GIT_FORBIDDEN_LONG);
 }
 
 function isReadOnlyGit(args: Words): boolean {
@@ -214,8 +223,10 @@ const FIND_WRITES = new Set([
 // `--pre` and `--hostname-bin` run a program of the caller's choosing.
 const RG_RUNS_PROGRAMS = new Set(["--pre", "--pre-glob", "--hostname-bin"]);
 
+// GNU tail accepts `--f` and `--fo=name` for `--follow`; `-F` is `--follow=name --retry`.
+const TAIL_FOLLOW_LONG = ["--follow", "--retry"];
 const isTailFollow = (arg: string): boolean =>
-  arg === "--follow" || optionName(arg) === "--follow" || /^-[A-Za-z]*[fF]/.test(arg);
+  abbreviatesLongOption(arg, TAIL_FOLLOW_LONG) || /^-[A-Za-z]*[fF]/.test(arg);
 
 // Operations that write a file or return a credential are named by a word of the operation.
 const AWS_REFUSED_SEGMENTS = new Set([
@@ -258,12 +269,18 @@ const AWS_FLAGS_WITHOUT_VALUE = new Set([
 const AWS_READ_OPERATION = /^(describe|list|get)-[a-z0-9-]+$/;
 
 // The words that are not options or option values. An output file is always positional, so a
-// command with more than the service and the operation is refused; null when a word is a short flag.
+// command with more than the service and the operation is refused; null when a word is a short flag
+// or an abbreviation of a flag with no value, which would leave the next word's role unknown.
 function awsPositionals(args: Words): ReadonlyArray<string> | null {
   const positionals: Array<string> = [];
   let takesValue = false;
   for (const arg of args) {
     if (arg.startsWith("--")) {
+      if (
+        !AWS_FLAGS_WITHOUT_VALUE.has(optionName(arg)) &&
+        abbreviatesLongOption(arg, [...AWS_FLAGS_WITHOUT_VALUE])
+      )
+        return null;
       takesValue = !arg.includes("=") && !AWS_FLAGS_WITHOUT_VALUE.has(arg);
     } else if (takesValue) {
       takesValue = false;
@@ -277,7 +294,7 @@ function awsPositionals(args: Words): ReadonlyArray<string> | null {
 }
 
 function isReadOnlyAws(args: Words): boolean {
-  if (args.some((arg) => isLongOption(arg, AWS_REFUSED_OPTIONS))) return false;
+  if (args.some((arg) => abbreviatesLongOption(arg, [...AWS_REFUSED_OPTIONS]))) return false;
   const positionals = awsPositionals(args);
   if (positionals?.length !== 2) return false;
   const operation = positionals[1] ?? "";
