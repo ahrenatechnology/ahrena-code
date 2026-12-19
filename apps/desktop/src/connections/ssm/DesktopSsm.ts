@@ -1,0 +1,613 @@
+import type {
+  DesktopAwsState,
+  DesktopSsmAction,
+  DesktopSsmConnectionConfig,
+  DesktopSsmConnectionView,
+  DesktopSsmJob,
+  DesktopSsmJobKind,
+  DesktopSsmPortView,
+  DesktopSsmProblem,
+  DesktopSsmState,
+  DesktopSsmStep,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
+import { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
+import { DesktopAwsCredentials } from "../../cloud/DesktopAwsCredentials.ts";
+import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
+import { cloudLookup, signInVerdict } from "./SsmCloudLink.ts";
+import { SsmConnectionStore } from "./SsmConnectionStore.ts";
+import {
+  deriveConnection,
+  reasonFromBytes,
+  type Failure,
+  type Memo,
+} from "./SsmConnectionState.ts";
+import { ssmPluginPath } from "./SsmPluginPath.ts";
+import { SsmPortProbe, type SsmPortOutcome } from "./SsmPortProbe.ts";
+import { SsmStartSession, type SsmStartSessionError } from "./SsmStartSession.ts";
+import { runTunnelProcess } from "./SsmTunnelProcess.ts";
+import { buildTunnel, sessionRequest } from "./SsmTunnelSpec.ts";
+
+export class DesktopSsm extends Context.Service<
+  DesktopSsm,
+  {
+    readonly getState: Effect.Effect<DesktopSsmState>;
+    /** Probes the forwarded ports, then answers like `getState`. */
+    readonly refresh: Effect.Effect<DesktopSsmState>;
+    readonly control: (action: DesktopSsmAction) => Effect.Effect<DesktopSsmState>;
+    /** Reads the Labs flag again: switched off, every owned tunnel is stopped. */
+    readonly configure: Effect.Effect<void>;
+    readonly subscribe: (
+      listener: (state: DesktopSsmState) => Effect.Effect<void>,
+    ) => Effect.Effect<void>;
+  }
+>()("@t3tools/desktop/connections/ssm/DesktopSsm") {}
+
+export interface DesktopSsmOptions {
+  /** The absolute path of the `ssh` that carries an `ssh-over-ssm` connection. */
+  readonly sshPath: string;
+}
+
+export type DesktopSsmRequirements =
+  | DesktopAwsCloud
+  | DesktopAwsCredentials
+  | SsmStartSession
+  | SsmPortProbe
+  | SsmConnectionStore
+  | ChildProcessSpawner.ChildProcessSpawner
+  | DesktopEnvironment.DesktopEnvironment
+  | DesktopClientSettings.DesktopClientSettings
+  | Scope.Scope;
+
+class SsmJobFailure extends Schema.TaggedError<SsmJobFailure>()("SsmJobFailure", {
+  state: Schema.Literals(["failed", "timed-out"]),
+}) {}
+
+const MAX_CONNECTIONS = 64;
+const LOGIN_TIMEOUT = "300 seconds";
+const READY_TIMEOUT = "60 seconds";
+const NO_PORTS_SETTLE = "3 seconds";
+const PROBE_EVERY = "10 seconds";
+const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
+
+const JOBS: Readonly<Record<DesktopSsmJobKind, readonly [DesktopSsmStep, ...DesktopSsmStep[]]>> = {
+  start: ["start", "read"],
+  stop: ["stop"],
+  reconnect: ["stop", "start", "read"],
+  "login-and-start": ["login", "start", "read"],
+};
+const STEP_TIMEOUT_SECONDS: Readonly<Record<DesktopSsmStep, number | null>> = {
+  login: 300,
+  stop: null,
+  start: null,
+  read: 60,
+};
+
+const DISABLED: DesktopSsmState = { status: "disabled", connections: [], problem: null };
+
+const isoOf = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
+
+/** What one connection keeps between two reads of its state. */
+interface Runtime {
+  job: DesktopSsmJob | null;
+  jobFiber: Fiber.Fiber<unknown, unknown> | null;
+  tunnel: Fiber.Fiber<unknown, unknown> | null;
+  tunnelSince: string | null;
+  stopping: boolean;
+  localPorts: ReadonlyArray<number>;
+  probes: ReadonlyMap<number, SsmPortOutcome>;
+  stoppedAt: string | null;
+  failure: Failure | null;
+  memo: Memo | null;
+  /** The tail of what the current or last run wrote. It is read for a reason code and dropped. */
+  output: Uint8Array[];
+  outputBytes: number;
+}
+
+const freshRuntime = (): Runtime => ({
+  job: null,
+  jobFiber: null,
+  tunnel: null,
+  tunnelSince: null,
+  stopping: false,
+  localPorts: [],
+  probes: new Map(),
+  stoppedAt: null,
+  failure: null,
+  memo: null,
+  output: [],
+  outputBytes: 0,
+});
+
+const appendOutput = (runtime: Runtime, chunk: Uint8Array) => {
+  runtime.output.push(chunk);
+  runtime.outputBytes += chunk.length;
+  while (runtime.outputBytes > MAX_OUTPUT_BYTES && runtime.output.length > 1) {
+    runtime.outputBytes -= runtime.output.shift()?.length ?? 0;
+  }
+};
+
+const outputBytes = (runtime: Runtime): Uint8Array => {
+  const joined = new Uint8Array(runtime.outputBytes);
+  let offset = 0;
+  for (const chunk of runtime.output) {
+    joined.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return joined;
+};
+
+const portViews = (
+  config: DesktopSsmConnectionConfig,
+  runtime: Runtime,
+): ReadonlyArray<DesktopSsmPortView> => {
+  const view = (localPort: number | null, remotePort: number, label: string | null) => {
+    const outcome = localPort === null ? undefined : runtime.probes.get(localPort);
+    return {
+      localPort,
+      remotePort,
+      label,
+      probe: outcome?.probe ?? "outside",
+      holder: outcome?.holder ?? null,
+    } as const;
+  };
+  if (config.kind === "ssh-over-ssm") {
+    return config.forwards.map((f) => view(f.localPort, f.remotePort, f.label ?? null));
+  }
+  return [view(runtime.localPorts[0] ?? null, config.remotePort, null)];
+};
+
+const startFailureReason = (error: SsmStartSessionError): Failure["reason"] =>
+  error.reason === "target-offline"
+    ? "ssm-agent-offline"
+    : error.reason === "failed"
+      ? "exit-code"
+      : "sso-expired";
+
+const localPortsOf = (config: DesktopSsmConnectionConfig): ReadonlyArray<number> =>
+  config.kind === "ssh-over-ssm" ? config.forwards.map((forward) => forward.localPort) : [];
+
+const hasPortConflict = (
+  config: DesktopSsmConnectionConfig,
+  others: Iterable<DesktopSsmConnectionConfig>,
+): boolean => {
+  const taken = new Set<number>();
+  for (const other of others) for (const port of localPortsOf(other)) taken.add(port);
+  const own = localPortsOf(config);
+  return new Set(own).size !== own.length || own.some((port) => taken.has(port));
+};
+
+export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmOptions) {
+  const scope = yield* Scope.Scope;
+  const cloud = yield* DesktopAwsCloud;
+  const credentials = yield* DesktopAwsCredentials;
+  const startSession = yield* SsmStartSession;
+  const portProbe = yield* SsmPortProbe;
+  const store = yield* SsmConnectionStore;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const settings = yield* DesktopClientSettings.DesktopClientSettings;
+  const path = yield* Path.Path;
+  const changes = yield* PubSub.sliding<void>(1);
+  const awsStates = yield* PubSub.unbounded<DesktopAwsState>();
+  const connections = new Map<string, DesktopSsmConnectionConfig>();
+  const runtimes = new Map<string, Runtime>();
+  let problem: DesktopSsmProblem | null = null;
+
+  const notify = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
+  const runtimeOf = (id: string): Runtime => {
+    const known = runtimes.get(id);
+    if (known !== undefined) return known;
+    const created = freshRuntime();
+    runtimes.set(id, created);
+    return created;
+  };
+  const enabled = settings.get.pipe(
+    Effect.map((value) => Option.isSome(value) && value.value.cloudConnectionsEnabled),
+    Effect.orElseSucceed(() => false),
+  );
+
+  const viewOf = (config: DesktopSsmConnectionConfig, aws: DesktopAwsState, now: number) => {
+    const runtime = runtimeOf(config.id);
+    const { view, memo } = deriveConnection({
+      config,
+      job: runtime.job,
+      jobAlive: runtime.jobFiber !== null,
+      stoppedAt: runtime.stoppedAt,
+      failure: runtime.failure,
+      tunnel: { alive: runtime.tunnel !== null, since: runtime.tunnelSince },
+      ports: portViews(config, runtime),
+      cloud: cloudLookup(aws, config.sessionId, now),
+      now,
+      memo: runtime.memo,
+    });
+    runtime.memo = memo;
+    return view;
+  };
+
+  const getState: Effect.Effect<DesktopSsmState> = Effect.gen(function* () {
+    if (!(yield* enabled)) return DISABLED;
+    const aws = yield* cloud.getState;
+    const now = yield* Clock.currentTimeMillis;
+    const views = [...connections.values()].map((config) => viewOf(config, aws, now));
+    return { status: "idle", connections: views, problem };
+  });
+  const viewNow = (id: string) =>
+    getState.pipe(
+      Effect.map((state) => state.connections.find((candidate) => candidate.config.id === id)),
+    );
+
+  /** Ends the owned process tree and waits until it is gone. */
+  const stopTunnel = (runtime: Runtime) =>
+    Effect.suspend(() => {
+      const fiber = runtime.tunnel;
+      if (fiber === null) return Effect.void;
+      runtime.stopping = true;
+      return Fiber.interrupt(fiber);
+    });
+
+  const onTunnelExit = (runtime: Runtime) => (exit: Exit.Exit<number, unknown>) =>
+    Effect.gen(function* () {
+      const at = isoOf(yield* Clock.currentTimeMillis);
+      const unexpected = !runtime.stopping;
+      runtime.tunnel = null;
+      runtime.tunnelSince = null;
+      runtime.stopping = false;
+      runtime.probes = new Map();
+      if (unexpected) {
+        runtime.failure = {
+          reason: reasonFromBytes(outputBytes(runtime), 0),
+          at,
+          exitCode: Exit.isSuccess(exit) ? exit.value : null,
+        };
+      }
+      yield* notify;
+    });
+
+  const failStart = Effect.fn("DesktopSsm.failStart")(function* (
+    runtime: Runtime,
+    reason: Failure["reason"],
+  ) {
+    const at = isoOf(yield* Clock.currentTimeMillis);
+    runtime.failure = { reason, at, exitCode: null };
+    return yield* new SsmJobFailure({ state: "failed" });
+  });
+
+  const startStep = Effect.fn("DesktopSsm.startStep")(function* (
+    config: DesktopSsmConnectionConfig,
+    runtime: Runtime,
+  ) {
+    const aws = yield* cloud.getState;
+    const entry = aws.sessions.find((candidate) => candidate.id === config.sessionId);
+    const profile = entry?.status === "valid" ? entry.activeProfile : null;
+    if (profile === null || profile === undefined) return yield* failStart(runtime, "sso-expired");
+    const env = yield* credentials
+      .environment({ sessionId: config.sessionId, ...profile })
+      .pipe(Effect.catch(() => failStart(runtime, "sso-expired")));
+    const localPort =
+      config.kind === "port-forward"
+        ? yield* portProbe.freePort.pipe(Effect.catch(() => failStart(runtime, "exit-code")))
+        : null;
+    const session = yield* startSession
+      .start({
+        region: config.region,
+        targetId: config.targetId,
+        request: sessionRequest(config, localPort),
+        environment: env,
+      })
+      .pipe(Effect.catch((error) => failStart(runtime, startFailureReason(error))));
+    const spec = buildTunnel({
+      config,
+      localPort,
+      session,
+      pluginPath: ssmPluginPath(environment),
+      sshPath: options.sshPath,
+      knownHostsPath: path.join(environment.stateDir, "ssm_known_hosts"),
+    });
+    runtime.output = [];
+    runtime.outputBytes = 0;
+    runtime.stoppedAt = null;
+    runtime.failure = null;
+    runtime.localPorts = spec.localPorts;
+    runtime.tunnelSince = isoOf(yield* Clock.currentTimeMillis);
+    runtime.tunnel = yield* runTunnelProcess({
+      spec,
+      credentials: env,
+      onOutput: (chunk) => appendOutput(runtime, chunk),
+    }).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.onExit(onTunnelExit(runtime)),
+      Effect.forkIn(scope),
+    );
+  });
+
+  const probePorts = Effect.fn("DesktopSsm.probePorts")(function* (runtime: Runtime) {
+    const owned = runtime.tunnel !== null;
+    const entries = yield* Effect.forEach(
+      runtime.localPorts,
+      (port) =>
+        portProbe.probe(port, owned).pipe(Effect.map((outcome) => [port, outcome] as const)),
+      { concurrency: "unbounded" },
+    );
+    runtime.probes = new Map(entries);
+    return entries.some(([, outcome]) => outcome.probe === "responding");
+  });
+
+  const readStep = (runtime: Runtime) => {
+    const settle = Effect.gen(function* () {
+      if (runtime.localPorts.length === 0) {
+        yield* Effect.sleep(NO_PORTS_SETTLE);
+        return runtime.tunnel !== null;
+      }
+      while (runtime.tunnel !== null) {
+        if (yield* probePorts(runtime)) return true;
+        yield* Effect.sleep("500 millis");
+      }
+      return false;
+    });
+    return settle.pipe(
+      Effect.timeoutOrElse({
+        duration: READY_TIMEOUT,
+        orElse: () =>
+          Effect.sync(() => {
+            if (runtime.failure === null) {
+              runtime.failure = { reason: "exit-code", at: isoOf(0), exitCode: null };
+            }
+            return false;
+          }),
+      }),
+      Effect.flatMap((ready) =>
+        ready ? Effect.void : Effect.fail(new SsmJobFailure({ state: "failed" })),
+      ),
+    );
+  };
+
+  const stopStep = Effect.fn("DesktopSsm.stopStep")(function* (runtime: Runtime) {
+    yield* stopTunnel(runtime);
+    runtime.stoppedAt = isoOf(yield* Clock.currentTimeMillis);
+    runtime.failure = null;
+  });
+
+  const loginStep = Effect.fn("DesktopSsm.loginStep")(function* (
+    config: DesktopSsmConnectionConfig,
+  ) {
+    const sessionId = config.sessionId;
+    const wait = Effect.scoped(
+      Effect.gen(function* () {
+        const states = yield* PubSub.subscribe(awsStates);
+        const first = signInVerdict(
+          yield* cloud.control({ action: "sign-in", sessionId }),
+          sessionId,
+        );
+        const verdict =
+          first !== "pending"
+            ? first
+            : yield* Stream.fromSubscription(states).pipe(
+                Stream.map((state) => signInVerdict(state, sessionId)),
+                Stream.filter((next) => next !== "pending"),
+                Stream.runHead,
+                Effect.map(Option.getOrElse(() => "failed" as const)),
+              );
+        if (verdict !== "valid") return yield* new SsmJobFailure({ state: "failed" });
+      }),
+    );
+    yield* wait.pipe(
+      Effect.timeoutOrElse({
+        duration: LOGIN_TIMEOUT,
+        orElse: () =>
+          cloud
+            .control({ action: "cancel", sessionId })
+            .pipe(Effect.andThen(Effect.fail(new SsmJobFailure({ state: "timed-out" })))),
+      }),
+    );
+  });
+
+  const runStep = (step: DesktopSsmStep, config: DesktopSsmConnectionConfig, runtime: Runtime) => {
+    if (step === "login") return loginStep(config);
+    if (step === "stop") return stopStep(runtime);
+    return step === "start" ? startStep(config, runtime) : readStep(runtime);
+  };
+
+  const enterStep = Effect.fn("DesktopSsm.enterStep")(function* (
+    runtime: Runtime,
+    step: DesktopSsmStep,
+  ) {
+    const at = isoOf(yield* Clock.currentTimeMillis);
+    if (runtime.job !== null) {
+      runtime.job = {
+        ...runtime.job,
+        step,
+        stepStartedAt: at,
+        stepTimeoutSeconds: STEP_TIMEOUT_SECONDS[step],
+      };
+    }
+    yield* notify;
+  });
+
+  const finishJob =
+    (kind: DesktopSsmJobKind, runtime: Runtime) =>
+    (exit: Exit.Exit<"succeeded" | "failed" | "timed-out">) =>
+      Effect.gen(function* () {
+        const state = Exit.isSuccess(exit) ? exit.value : "canceled";
+        if (state !== "succeeded" && kind !== "stop") yield* stopTunnel(runtime);
+        const at = isoOf(yield* Clock.currentTimeMillis);
+        if (runtime.job !== null) runtime.job = { ...runtime.job, state, endedAt: at };
+        runtime.jobFiber = null;
+        yield* notify;
+      });
+
+  const jobBody = Effect.fn("DesktopSsm.jobBody")(function* (
+    kind: DesktopSsmJobKind,
+    config: DesktopSsmConnectionConfig,
+    runtime: Runtime,
+  ) {
+    return yield* Effect.gen(function* () {
+      for (const step of JOBS[kind]) {
+        yield* enterStep(runtime, step);
+        yield* runStep(step, config, runtime);
+      }
+      return "succeeded" as const;
+    }).pipe(
+      Effect.catchTags({ SsmJobFailure: (failure) => Effect.succeed(failure.state) }),
+      Effect.onExit(finishJob(kind, runtime)),
+    );
+  });
+
+  const setProblem = (next: DesktopSsmProblem) => Effect.sync(() => void (problem = next));
+
+  const allowed = (kind: DesktopSsmJobKind, view: DesktopSsmConnectionView): boolean => {
+    if (kind === "start") return view.actions.start;
+    if (kind === "stop") return view.actions.stop;
+    return kind === "reconnect" ? view.actions.reconnect : view.actions.loginAndStart;
+  };
+
+  const runJob = Effect.fn("DesktopSsm.runJob")(function* (kind: DesktopSsmJobKind, id: string) {
+    const config = connections.get(id);
+    const view = yield* viewNow(id);
+    if (config === undefined || view === undefined) return yield* setProblem("unknown-connection");
+    const runtime = runtimeOf(id);
+    if (runtime.jobFiber !== null) return yield* setProblem("busy");
+    if (!allowed(kind, view)) return yield* setProblem("not-allowed");
+    const startedAt = isoOf(yield* Clock.currentTimeMillis);
+    const [first] = JOBS[kind];
+    runtime.job = {
+      kind,
+      steps: JOBS[kind],
+      step: first,
+      state: "running",
+      startedAt,
+      endedAt: null,
+      stepStartedAt: startedAt,
+      stepTimeoutSeconds: STEP_TIMEOUT_SECONDS[first],
+    };
+    runtime.jobFiber = yield* jobBody(kind, config, runtime).pipe(Effect.forkIn(scope));
+    yield* Effect.yieldNow;
+  });
+
+  const cancelJob = Effect.fn("DesktopSsm.cancelJob")(function* (id: string) {
+    const config = connections.get(id);
+    const runtime = runtimeOf(id);
+    const fiber = runtime.jobFiber;
+    if (config === undefined || fiber === null) return yield* setProblem("not-allowed");
+    if (runtime.job?.step === "login") {
+      yield* cloud.control({ action: "cancel", sessionId: config.sessionId });
+    }
+    yield* Fiber.interrupt(fiber);
+  });
+
+  const stopOne = Effect.fn("DesktopSsm.stopOne")(function* (id: string) {
+    const runtime = runtimeOf(id);
+    if (runtime.jobFiber !== null) yield* Fiber.interrupt(runtime.jobFiber);
+    yield* stopTunnel(runtime);
+  });
+
+  const stopAll = Effect.suspend(() =>
+    Effect.forEach([...connections.keys()], stopOne, { discard: true }).pipe(
+      Effect.andThen(notify),
+    ),
+  );
+
+  const persist = (next: ReadonlyArray<DesktopSsmConnectionConfig>) =>
+    store.save(next).pipe(
+      Effect.as(true),
+      Effect.catch(() => setProblem("storage-unavailable").pipe(Effect.as(false))),
+    );
+
+  const saveConnection = Effect.fn("DesktopSsm.saveConnection")(function* (
+    config: DesktopSsmConnectionConfig,
+  ) {
+    const aws = yield* cloud.getState;
+    if (connections.has(config.id)) return yield* setProblem("connection-exists");
+    if (connections.size >= MAX_CONNECTIONS) return yield* setProblem("too-many-connections");
+    if (!aws.sessions.some((entry) => entry.id === config.sessionId))
+      return yield* setProblem("unknown-session");
+    if (hasPortConflict(config, connections.values())) return yield* setProblem("port-conflict");
+    if (yield* persist([...connections.values(), config])) connections.set(config.id, config);
+  });
+
+  const removeConnection = Effect.fn("DesktopSsm.removeConnection")(function* (id: string) {
+    if (!connections.has(id)) return yield* setProblem("unknown-connection");
+    yield* stopOne(id);
+    const rest = [...connections.values()].filter((config) => config.id !== id);
+    if (!(yield* persist(rest))) return;
+    connections.delete(id);
+    runtimes.delete(id);
+  });
+
+  const dispatch = (action: DesktopSsmAction) => {
+    switch (action.action) {
+      case "save-connection":
+        return saveConnection(action.config);
+      case "remove-connection":
+        return removeConnection(action.id);
+      case "cancel":
+        return cancelJob(action.id);
+      default:
+        return runJob(action.action, action.id);
+    }
+  };
+
+  const control = Effect.fn("DesktopSsm.control")(function* (action: DesktopSsmAction) {
+    if (!(yield* enabled)) return DISABLED;
+    problem = null;
+    yield* dispatch(action);
+    yield* notify;
+    return yield* getState;
+  });
+
+  const refresh = Effect.gen(function* () {
+    if (!(yield* enabled)) return DISABLED;
+    yield* Effect.forEach([...runtimes.values()], probePorts, { discard: true });
+    yield* notify;
+    return yield* getState;
+  });
+
+  const configure = Effect.gen(function* () {
+    if (!(yield* enabled)) yield* stopAll;
+  });
+
+  const subscribe = Effect.fn("DesktopSsm.subscribe")(function* (
+    listener: (state: DesktopSsmState) => Effect.Effect<void>,
+  ) {
+    const subscription = yield* PubSub.subscribe(changes).pipe(
+      Effect.provideService(Scope.Scope, scope),
+    );
+    yield* Stream.fromSubscription(subscription).pipe(
+      Stream.runForEach(() => getState.pipe(Effect.flatMap(listener))),
+      Effect.forkIn(scope),
+    );
+  });
+
+  const saved = yield* store.load.pipe(Effect.orElseSucceed(() => []));
+  for (const config of saved) connections.set(config.id, config);
+  yield* cloud.subscribe((state) => PubSub.publish(awsStates, state).pipe(Effect.andThen(notify)));
+  yield* Scope.addFinalizer(scope, stopAll);
+  yield* Effect.forever(
+    Effect.sleep(PROBE_EVERY).pipe(
+      Effect.andThen(Effect.suspend(() => (hasLiveTunnel() ? refresh : Effect.void))),
+    ),
+  ).pipe(Effect.forkIn(scope));
+
+  function hasLiveTunnel(): boolean {
+    return [...runtimes.values()].some((runtime) => runtime.tunnel !== null);
+  }
+
+  return DesktopSsm.of({ getState, refresh, control, configure, subscribe });
+});
+
+export const layer = Layer.effect(DesktopSsm, make({ sshPath: "/usr/bin/ssh" }));
