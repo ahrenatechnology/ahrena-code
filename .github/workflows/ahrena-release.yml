@@ -81,7 +81,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          command -v gpg >/dev/null || brew install gnupg
+          command -v gpg >/dev/null || { echo "::error::gpg is required to verify the OpenVPN signature"; exit 1; }
           node scripts/vpn-engine.ts fetch --arch "${{ matrix.arch }}" --dir "native/vpn-engine/.cache/${{ matrix.arch }}"
       # Saved right after the fetch, before any build step runs.
       - name: Save pinned VPN engine sources

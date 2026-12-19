@@ -170,6 +170,10 @@ const download = Effect.fn("vpnEngine.download")(function* (url: string, destina
     "--location",
     "--retry",
     "3",
+    "--connect-timeout",
+    "30",
+    "--max-time",
+    "900",
     "--output",
     destination,
     url,
@@ -259,7 +263,23 @@ export const fetchGitCommitArchive = Effect.fn("vpnEngine.fetchGitCommitArchive"
     const archive = path.join(work, "source.tar.gz");
     const steps: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
       ["init", ["init", "--quiet", repo]],
-      ["fetch", ["-C", repo, "fetch", "--quiet", "--depth", "1", input.repository, input.commit]],
+      [
+        "fetch",
+        [
+          "-C",
+          repo,
+          "-c",
+          "http.lowSpeedLimit=1000",
+          "-c",
+          "http.lowSpeedTime=60",
+          "fetch",
+          "--quiet",
+          "--depth",
+          "1",
+          input.repository,
+          input.commit,
+        ],
+      ],
       ["verify", ["-C", repo, "cat-file", "-e", `${input.commit}^{commit}`]],
       [
         "archive",

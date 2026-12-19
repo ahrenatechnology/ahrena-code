@@ -45,7 +45,7 @@ take_pinned openvpn "$openvpn_version"
 take_pinned openssl "$openssl_version"
 
 git init --quiet "$stage/ssm-repo"
-git -C "$stage/ssm-repo" fetch --quiet --depth 1 "$ssm_repository" "$ssm_commit"
+git -C "$stage/ssm-repo" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --quiet --depth 1 "$ssm_repository" "$ssm_commit"
 git -C "$stage/ssm-repo" cat-file -e "$ssm_commit^{commit}" || fail "the plugin commit is not in its repository"
 git -C "$stage/ssm-repo" archive --format=tar.gz --prefix="session-manager-plugin-$ssm_version/" \
   --output "$stage/session-manager-plugin-$ssm_version.tar.gz" "$ssm_commit"

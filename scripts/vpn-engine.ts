@@ -8,24 +8,29 @@ import { Command, Flag } from "effect/cli";
 
 import { VpnEngineArch, fetchVpnEngineSources } from "./lib/vpn-engine.ts";
 
-const fetchCommand = Command.make(
-  "fetch",
-  {
-    arch: Flag.Literals("arch", VpnEngineArch.literals),
-    directory: Flag.String("dir"),
-  },
-  ({ arch, directory }) =>
-    Effect.gen(function* () {
-      const path = yield* Path.Path;
-      const repoRoot = path.resolve(import.meta.dirname, "..");
-      yield* fetchVpnEngineSources({ repoRoot, arch, directory: path.resolve(directory) });
-    }),
-);
+export const makeVpnEngineCommand = (fetchSources: typeof fetchVpnEngineSources) =>
+  Command.make("vpn-engine").pipe(
+    Command.withSubcommands([
+      Command.make(
+        "fetch",
+        {
+          arch: Flag.Literals("arch", VpnEngineArch.literals),
+          directory: Flag.String("dir"),
+        },
+        ({ arch, directory }) =>
+          Effect.gen(function* () {
+            const path = yield* Path.Path;
+            const repoRoot = path.resolve(import.meta.dirname, "..");
+            yield* fetchSources({ repoRoot, arch, directory: path.resolve(directory) });
+          }),
+      ),
+    ]),
+  );
 
-const command = Command.make("vpn-engine").pipe(Command.withSubcommands([fetchCommand]));
+export const vpnEngineCommand = makeVpnEngineCommand(fetchVpnEngineSources);
 
 if (import.meta.main) {
-  Command.run(command, { version: "0.0.0" }).pipe(
+  Command.run(vpnEngineCommand, { version: "0.0.0" }).pipe(
     Effect.provide(NodeServices.layer),
     NodeRuntime.runMain,
   );
