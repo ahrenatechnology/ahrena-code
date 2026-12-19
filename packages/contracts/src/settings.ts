@@ -1505,6 +1505,11 @@ export const CloudSpeechCredentials = Schema.Struct({
 
 import { FrameworkAgentSelection } from "./frameworkAgents.ts";
 
+export const DEFAULT_AUTO_DISPLAY_NAME = "Ahrena Auto";
+const AUTO_DISPLAY_NAME_MAX_LENGTH = 40;
+
+const AutoDisplayName = TrimmedString.check(Schema.isMaxLength(AUTO_DISPLAY_NAME_MAX_LENGTH));
+
 export const ServerSettings = Schema.Struct({
   // Keep existing installations enabled; disabling only gates new actions, never stored work.
   frameworkAgentCatalogEnabled: Schema.Boolean.pipe(
@@ -1512,6 +1517,7 @@ export const ServerSettings = Schema.Struct({
   ),
   frameworkAutoEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   autoPersona: AutoPersona.pipe(Schema.withDecodingDefault(Effect.succeed("neutral" as const))),
+  autoDisplayName: AutoDisplayName.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   explicitHandoffEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 
   chatGroupSync: ChatGroupSyncState.pipe(
@@ -2336,6 +2342,7 @@ export const ServerSettingsPatch = Schema.Struct({
   frameworkAgentCatalogEnabled: Schema.optionalKey(Schema.Boolean),
   frameworkAutoEnabled: Schema.optionalKey(Schema.Boolean),
   autoPersona: Schema.optionalKey(AutoPersona),
+  autoDisplayName: Schema.optionalKey(AutoDisplayName),
   explicitHandoffEnabled: Schema.optionalKey(Schema.Boolean),
 
   frameworkAgentDefaults: Schema.optionalKey(
@@ -2586,6 +2593,10 @@ function carriesProjectScripts(patch: ServerSettingsPatch): boolean {
       (overrides) => overrides?.defaultProjectScripts !== undefined,
     )
   );
+}
+
+export function resolveAutoDisplayName(settings: Pick<ServerSettings, "autoDisplayName">): string {
+  return settings.autoDisplayName.trim() || DEFAULT_AUTO_DISPLAY_NAME;
 }
 
 export function requiredScopesForServerSettingsPatch(

@@ -108,6 +108,7 @@ const makeTestLayer = (
   wrapProjectionStore?: (
     store: ProjectionStore.ProjectionStoreV2Shape,
   ) => ProjectionStore.ProjectionStoreV2Shape,
+  serverSettings?: Layer.Layer<ServerSettings.ServerSettingsService>,
 ) =>
   Layer.mergeAll(
     layerDatabase,
@@ -120,10 +121,17 @@ const makeTestLayer = (
         databaseLayer: layerDatabase,
         runEffectWorker: false,
         ...(wrapProjectionStore ? { wrapProjectionStore } : {}),
+        ...(serverSettings ? { serverSettings } : {}),
       },
     ),
   );
 const layerTest = makeTestLayer();
+const layerNamedAutoTest = makeTestLayer(
+  undefined,
+  ServerSettings.layerTest({ responseStreamingMode: "turn", autoDisplayName: "Ari" }).pipe(
+    Layer.orDie,
+  ),
+);
 
 it.effect.each(
   (["provider.switch", "thread.model-selection.set"] as const).flatMap((type) =>
@@ -3165,6 +3173,138 @@ it.effect(
         ),
       );
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "#459/AC-3 names Auto in the agent-selection notice after the configured display name",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("thread:named-auto-selection");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("named-auto-selection:create"),
+        threadId,
+        projectId: ProjectId.make("project:named-auto"),
+        title: "Named Auto",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("named-auto-selection:start"),
+        threadId,
+        messageId: MessageId.make("named-auto-selection:user"),
+        text: "Start a run",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const now = yield* DateTime.now;
+      const run = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+      yield* projections.apply({
+        id: EventId.make("named-auto-selection:completed"),
+        type: "run.updated",
+        threadId,
+        occurredAt: now,
+        payload: { ...run, status: "completed", completedAt: now },
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("named-auto-selection:select-auto"),
+        threadId,
+        agentSelection: DEFAULT_FRAMEWORK_AGENT,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("named-auto-selection:select-athena"),
+        threadId,
+        agentSelection: ATHENA_FRAMEWORK_AGENT,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("named-auto-selection:back-to-auto"),
+        threadId,
+        agentSelection: DEFAULT_FRAMEWORK_AGENT,
+      });
+      const messages = (yield* projections.getThreadRecords(threadId, ["turnItems"])).turnItems
+        .filter((item) => item.type === "system_notice" && item.title === "Agent changed")
+        .map((item) => (item.type === "system_notice" ? item.message : ""));
+      assert.lengthOf(messages, 3);
+      assert.isTrue(messages[0]!.startsWith("Ahrena → Ari."));
+      assert.isTrue(messages[1]!.startsWith("Ari → "));
+      assert.isTrue(messages[2]!.includes(" → Ari."));
+      assert.isFalse(messages.some((message) => message.includes("Ahrena Auto")));
+    }).pipe(Effect.provide(layerNamedAutoTest)),
+);
+
+it.effect("#459/AC-3 titles a delegation and its notice after the configured display name", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const parentThreadId = ThreadId.make("thread:named-auto-delegation");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("named-auto-delegation:create"),
+      threadId: parentThreadId,
+      projectId: ProjectId.make("project:named-auto"),
+      title: "Named Auto",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      agentSelection: DEFAULT_FRAMEWORK_AGENT,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("named-auto-delegation:start"),
+      threadId: parentThreadId,
+      messageId: MessageId.make("named-auto-delegation:user"),
+      text: "Plan and implement the agreed feature",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const run = (yield* projections.getThreadProjection(parentThreadId)).runs[0]!;
+    yield* orchestrator.dispatch({
+      type: "delegated_task.request",
+      commandId: CommandId.make("named-auto-delegation:delegate"),
+      parentThreadId,
+      parentRunId: run.id,
+      parentNodeId: run.rootNodeId!,
+      task: "Plan the implementation",
+      handoff: "Keep the accepted API and acceptance criteria.",
+      agentSelection: ATHENA_FRAMEWORK_AGENT,
+      title: "Plan",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    const projection = yield* projections.getThreadProjection(parentThreadId);
+    assert.isTrue(projection.turnItems.some((item) => item.title?.includes("Ari → athena")));
+    assert.isTrue(
+      projection.turnItems.some(
+        (item) =>
+          item.type === "system_notice" &&
+          item.title === "Ari · specialist selected" &&
+          item.message.startsWith("Ari → "),
+      ),
+    );
+    assert.isFalse(projection.turnItems.some((item) => item.title?.includes("Ahrena Auto")));
+  }).pipe(Effect.provide(layerNamedAutoTest)),
 );
 
 it.effect(
