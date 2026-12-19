@@ -67,6 +67,7 @@ const specOf = (plugin: string, record: string, args: ReadonlyArray<string>) => 
   args,
   env: { FAKE_RECORD: record, PATH: "" },
   localPorts: [],
+  inheritEnv: "all" as const,
 });
 const credentials = { AWS_SECRET_ACCESS_KEY: Redacted.make(SECRET) };
 const readRecord = (path: string): Record =>

@@ -134,6 +134,7 @@ export default defineConfig({
         "src/snapShot/GlobalShiftShortcutWorker.ts",
         "src/snapShot/RegionSnapShotWorker.ts",
         "src/snapShot/SnapShotAccessibilityWorker.ts",
+        "src/connections/ssm/proxy/SsmProxyMain.ts",
       ],
       clean: false,
       deps: {
