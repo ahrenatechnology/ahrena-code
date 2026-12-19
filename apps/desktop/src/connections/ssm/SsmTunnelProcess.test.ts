@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the fake plugin is a real executable and its processes are real
+// oxlint-disable effecttsgo/node-builtin-import -- the fake plugin is a real executable and its processes are real
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

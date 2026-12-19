@@ -65,6 +65,7 @@ export const makeSsmConnectionStore = Effect.fn("SsmConnectionStore.make")(funct
       );
     if (text === null) return [] as ReadonlyArray<DesktopSsmConnectionConfig>;
     const document = yield* decodeDocument(text).pipe(
+      // oxlint-disable-next-line t3code/require-error-cause -- a decode failure echoes the stored document, so only the reason is kept
       Effect.mapError(() => new SsmConnectionStoreError({ reason: "corrupt" })),
     );
     return document.connections;
@@ -73,6 +74,7 @@ export const makeSsmConnectionStore = Effect.fn("SsmConnectionStore.make")(funct
     connections: ReadonlyArray<DesktopSsmConnectionConfig>,
   ) {
     const json = yield* encodeDocument({ version: 1, connections }).pipe(
+      // oxlint-disable-next-line t3code/require-error-cause -- an encode failure echoes the connections being saved, so only the reason is kept
       Effect.mapError(() => new SsmConnectionStoreError({ reason: "corrupt" })),
     );
     yield* fileSystem.makeDirectory(directory, { recursive: true }).pipe(Effect.mapError(io));

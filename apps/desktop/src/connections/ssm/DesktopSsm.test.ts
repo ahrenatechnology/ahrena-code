@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the fake plugin is a real executable and its processes are real
+// oxlint-disable effecttsgo/node-builtin-import -- the fake plugin is a real executable and its processes are real
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -170,6 +170,7 @@ function setup(options: Options = {}) {
         }),
     }),
   );
+  // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real credentials service reads the AWS config files; the test supplies fixed profiles
   const credentials = Layer.mock(DesktopAwsCredentials, {
     environment: () =>
       Effect.succeed({
@@ -225,6 +226,7 @@ function setup(options: Options = {}) {
     processArch: "arm64",
     stateDir: directory,
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]); // The service has dozens of members and the SSM service reads only these.
+  // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real settings service is backed by the desktop store; the test supplies a fixed flag
   const settings = Layer.mock(DesktopClientSettings.DesktopClientSettings, {
     get: Effect.sync(() =>
       Option.some({ ...DEFAULT_CLIENT_SETTINGS, cloudConnectionsEnabled: enabled }),

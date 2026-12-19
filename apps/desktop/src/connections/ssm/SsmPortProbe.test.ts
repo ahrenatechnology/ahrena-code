@@ -1,4 +1,4 @@
-import * as NodeNet from "node:net"; // @effect-diagnostics nodeBuiltinImport:off - the probe is tested against real loopback sockets
+import * as NodeNet from "node:net";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 

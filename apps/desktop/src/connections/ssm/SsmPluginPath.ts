@@ -1,4 +1,5 @@
-import * as NodePath from "node:path"; // @effect-diagnostics nodeBuiltinImport:off - pure path joining of a bundled binary
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- pure path joining of a bundled binary
+import * as NodePath from "node:path";
 
 export interface SsmPluginLocation {
   readonly isPackaged: boolean;
