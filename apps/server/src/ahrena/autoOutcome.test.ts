@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A real temp directory with a symlink, which the guard reads synchronously.
+// oxlint-disable effecttsgo/node-builtin-import -- A real temp directory with a symlink, which the guard reads synchronously.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -5,10 +5,7 @@ import {
   type ProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 
-import {
-  resolveSidebarProjectScopeKeys,
-  type SidebarProjectSnapshot,
-} from "../sidebarProjectGrouping";
+import { resolveSidebarProjectScope, type SidebarProjectSnapshot } from "../sidebarProjectGrouping";
 import { useAllEnvironmentProjectSnapshotsReady } from "../state/entities";
 import { environmentProjects } from "../state/projects";
 import { useUiStateStore } from "../uiStateStore";
@@ -28,18 +25,14 @@ export function resolveChosenProjectScope(input: {
   readonly canClearMissingScope: boolean;
 }): ChosenProjectScope {
   const scopeGroups = pickableProjectGroups(input.projectGroups);
-  const archivedProjectKeys = new Set(
-    input.projectGroups.filter((project) => project.archived).map((project) => project.projectKey),
-  );
-  const chosenProjectScopeKeys = resolveSidebarProjectScopeKeys({
+  const { projectScopeKeys, projectGroups } = resolveSidebarProjectScope({
     groups: input.projectGroups,
     keys: input.persistedKeys,
     settings: input.settings,
     canClearMissingScope: input.canClearMissingScope,
-  }).filter((key) => !archivedProjectKeys.has(key));
-  const chosenProjectGroups = scopeGroups.filter((project) =>
-    chosenProjectScopeKeys.includes(project.projectKey),
-  );
+  });
+  const chosenProjectScopeKeys = projectScopeKeys;
+  const chosenProjectGroups = projectGroups;
   return { scopeGroups, chosenProjectScopeKeys, chosenProjectGroups };
 }
 

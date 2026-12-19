@@ -5,9 +5,11 @@ import { MessagesSquareIcon } from "lucide-react";
 import { useGT } from "gt-react";
 
 import { useSideThreadTrigger } from "~/hooks/useSideThreadTrigger";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { openSideThread, resolveThreadOpenRoute } from "~/lib/sideChatPane";
+import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { useProject, useThreadShell } from "~/state/entities";
+import { useProject, useQuietThreadShell } from "~/state/entities";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentQuery } from "~/state/query";
 import { ContextChip, ContextChipLabel } from "./ContextChip";
@@ -25,7 +27,7 @@ export function ThreadContextChip(props: {
 }) {
   const gt = useGT();
   const { environmentId, threadId } = props.record;
-  const shell = useThreadShell({ environmentId, threadId });
+  const shell = useQuietThreadShell({ environmentId, threadId });
   const lookup = useEnvironmentQuery(
     shell === null && props.projectId === undefined
       ? orchestrationEnvironment.threadLinkMetadata({
@@ -41,6 +43,7 @@ export function ThreadContextChip(props: {
   const navigate = useNavigate();
   const trigger = useSideThreadTrigger();
   const panelRef = props.panelRef ?? null;
+  const view = useOwnerWindow();
   const openProps =
     panelRef === null
       ? null
@@ -52,7 +55,9 @@ export function ThreadContextChip(props: {
             navigate: (threadRef) =>
               void navigate({
                 to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams(resolveThreadOpenRoute(threadRef, shell)),
+                params: buildThreadRouteParams(
+                  resolveThreadOpenRoute(threadRef, shell, view !== window),
+                ),
               }),
           }),
         );
@@ -82,7 +87,7 @@ export function ThreadContextChip(props: {
                   void navigate({
                     to: "/$environmentId/$threadId",
                     params: buildThreadRouteParams(
-                      resolveThreadOpenRoute({ environmentId, threadId }, shell),
+                      resolveThreadOpenRoute({ environmentId, threadId }, shell, view !== window),
                     ),
                   });
                 }}
@@ -98,7 +103,7 @@ export function ThreadContextChip(props: {
             ) : (
               <MessagesSquareIcon />
             )}
-            <ContextChipLabel>{title}</ContextChipLabel>
+            <ContextChipLabel dir={textDirection(title)}>{title}</ContextChipLabel>
           </ContextChip>
         }
       />

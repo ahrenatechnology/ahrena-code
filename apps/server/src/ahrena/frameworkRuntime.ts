@@ -1,5 +1,5 @@
 import { autoInstructions } from "./autoInstructions.ts";
-// @effect-diagnostics nodeBuiltinImport:off -- Node-only immutable archive installer; callers own the Effect lifecycle.
+// oxlint-disable effecttsgo/node-builtin-import -- Node-only immutable archive installer; callers own the Effect lifecycle.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

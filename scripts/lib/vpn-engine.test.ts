@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the tests hash fixture bytes with node:crypto.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests hash fixture bytes with node:crypto.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

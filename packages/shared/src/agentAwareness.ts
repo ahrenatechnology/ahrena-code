@@ -67,7 +67,9 @@ export function subagentUserWait(
     request !== null &&
     request.kind !== "auth_refresh" &&
     // The activity run stays set when a follow-up is queued behind a blocked run.
-    thread.activityRunStatus != null
+    // A link card still asks the user after the run that posted it ends; a plain question does not.
+    (thread.activityRunStatus != null ||
+      (request.kind === "user_input" && request.userOnly === true))
   ) {
     return { id: request.id, waitsForInput: request.kind === "user_input" };
   }
@@ -127,6 +129,7 @@ export interface ProjectThreadAwarenessV2Input {
     | "id"
     | "lineage"
     | "latestRunBackgroundWake"
+    | "latestRunQuiet"
     | "latestRunStopRequested"
     | "modelSelection"
     | "pendingBackgroundTasks"
@@ -150,7 +153,13 @@ export function projectThreadAwarenessV2(
   if (phase === null) {
     return null;
   }
-  if (phase === "completed" && thread.latestRunStopRequested === true) return null;
+  // A stopped run, or a scheduled check that said nothing, has no result to announce.
+  if (
+    phase === "completed" &&
+    (thread.latestRunStopRequested === true || thread.latestRunQuiet === true)
+  ) {
+    return null;
+  }
   // Like a local subagent's, a linked environment's task outcome reaches the user through its parent.
   if (thread.delegatedFrom != null && (phase === "completed" || phase === "failed")) {
     return null;
