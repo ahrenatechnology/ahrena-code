@@ -1,7 +1,7 @@
 import { part, plural, useGT } from "gt-react";
 import { HashIcon, TagIcon, XIcon } from "lucide-react";
 
-import type { TagCount } from "./sidebar/ThreadTagIndex";
+import type { TagCount } from "@t3tools/client-runtime/state/thread-tags";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import {

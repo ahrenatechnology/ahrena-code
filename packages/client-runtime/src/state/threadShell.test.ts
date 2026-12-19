@@ -1127,6 +1127,54 @@ describe("v2 thread shell lists", () => {
     }
   });
 
+  it("carries a chat's tags on its shell and holds the quiet shell through ticks that leave them", () => {
+    const harness = makeHarness();
+    const runId = RunId.make("tagged-run");
+    const running: OrchestrationV2ThreadShell = {
+      ...v2ThreadShell,
+      latestRunId: runId,
+      activeRunId: runId,
+      status: "running",
+      itemCount: 1,
+      visibleItemCount: 1,
+      tags: ["cliente-x"],
+    };
+    expect(presentThreadShell(environmentId, v2ThreadShell).tags).toBe(
+      presentThreadShell(remoteEnvironmentId, v2ThreadShell).tags,
+    );
+    expect(presentThreadShell(environmentId, v2ThreadShell).tags).toEqual([]);
+    const setThread = (thread: OrchestrationV2ThreadShell, sequence: number) =>
+      harness.registry.set(harness.snapshotAtom(environmentId), {
+        ...v2ShellSnapshot,
+        snapshotSequence: sequence,
+        threads: [thread],
+      });
+    setThread(running, 1);
+    const quietAtom = harness.threads.quietThreadShellAtom({
+      environmentId,
+      threadId: v2ThreadShell.id,
+    });
+    const dispose = harness.registry.mount(quietAtom);
+    try {
+      const first = harness.registry.get(quietAtom);
+      expect(first?.tags).toEqual(["cliente-x"]);
+      setThread({ ...running, updatedAt: DateTime.add(v2Now, { seconds: 1 }), itemCount: 4 }, 2);
+      expect(harness.registry.get(quietAtom)).toBe(first);
+      setThread({ ...running, tags: ["cliente-x", "urgente"] }, 3);
+      expect(harness.registry.get(quietAtom)?.tags).toEqual(["cliente-x", "urgente"]);
+      const { tags: _removed, ...untagged } = running;
+      const afterRemoval = applyShellStreamEvent(
+        { ...v2ShellSnapshot, snapshotSequence: 3, threads: [{ ...running, tags: ["urgente"] }] },
+        { kind: "thread.updated", sequence: 4, location: "active", thread: untagged },
+      );
+      setThread(afterRemoval.threads[0]!, 4);
+      expect(harness.registry.get(quietAtom)?.tags).toEqual([]);
+    } finally {
+      dispose();
+      harness.registry.dispose();
+    }
+  });
+
   it("starts a picker's own quiet list from current timestamps, then holds it through ticks", () => {
     const harness = makeHarness();
     const scheduled: Array<() => void> = [];

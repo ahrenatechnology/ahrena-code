@@ -36,7 +36,7 @@ test(
       await screen.getByRole("menuitem", "Tags…", { exact: true }).tap();
     };
     const chip = screen.getByRole("button", "Show chats tagged cliente-x", { exact: true });
-    const search = screen.getByRole("textbox", "Search threads");
+    const search = screen.getByRole("combobox", "Search threads");
 
     await openTags("Review the checkout");
     await screen.getByRole("textbox", "Add a tag").fill("cliente-x");

@@ -76,6 +76,13 @@ import {
   threadSearchSubject,
   type ShownOrder,
 } from "@t3tools/client-runtime/state/thread-search";
+import {
+  type TagCount,
+  countThreadTags,
+  parseThreadTagQuery,
+  tagsNear,
+  threadsWithTag,
+} from "@t3tools/client-runtime/state/thread-tags";
 import { foldSearchQuery, rankMessageMatches } from "@t3tools/shared/paletteSearch";
 import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
 import {
@@ -134,6 +141,7 @@ import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
+import { ThreadTagSearchEmpty } from "./sidebar/ThreadTagIndex";
 import {
   isSubfolderOfRepositoryGroup,
   selectProjectGroupingSettings,
@@ -434,6 +442,7 @@ function SidebarSortableContext({
 
 const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Map();
 const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
+const EMPTY_TAG_COUNTS: readonly TagCount[] = [];
 const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
 const REVEAL_ROW_CLASS_NAME =
@@ -1429,7 +1438,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }),
         )
       : undefined;
-  const threadSearch = useThreadSearch(connectedEnvironmentIds, threadSearchQuery, {
+  // A `#tag` search lists chats by their tags; it never runs the text or content search.
+  const tagSearch = parseThreadTagQuery(threadSearchQuery);
+  const textSearchQuery = tagSearch === null ? threadSearchQuery : "";
+  const threadSearch = useThreadSearch(connectedEnvironmentIds, textSearchQuery, {
     ...(scopedProjectGroups.length === 0
       ? {}
       : { projectIdsByEnvironment: groupProjectIdsByEnvironment(scopedProjectRefs) }),
@@ -1685,14 +1697,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   if (messageOrder !== shownMessageOrder) setShownMessageOrder(messageOrder);
   const { titleMatches: threadTitleResults, contentMatches: threadContentResults } =
-    searchThreadList(searchCandidates, threadSearchQuery, new Set(messageOrder.keys), undefined, {
-      projectTitleOf: searchProjectTitleOf,
-      ...(searchEnvironmentLabelOf === undefined
-        ? {}
-        : { environmentLabelOf: searchEnvironmentLabelOf }),
-      // Keep the unvirtualized sidebar search list bounded when a query matches a large project name.
-      titleLimit: 50,
-    });
+    tagSearch === null
+      ? searchThreadList(
+          searchCandidates,
+          threadSearchQuery,
+          new Set(messageOrder.keys),
+          undefined,
+          {
+            projectTitleOf: searchProjectTitleOf,
+            ...(searchEnvironmentLabelOf === undefined
+              ? {}
+              : { environmentLabelOf: searchEnvironmentLabelOf }),
+            // Keep the unvirtualized sidebar search list bounded when a query matches a large project name.
+            titleLimit: 50,
+          },
+        )
+      : {
+          titleMatches: threadsWithTag(searchCandidates, tagSearch.tag),
+          contentMatches: EMPTY_THREADS,
+        };
+  // Counted only while a tag search is open, over the chats the sidebar already lists.
+  const tagSearchTags =
+    tagSearch === null ? EMPTY_TAG_COUNTS : countThreadTags(unfilteredSearchCandidates);
   const threadSearchResults = [...threadTitleResults, ...threadContentResults].filter(
     (thread) =>
       !chatGroupsEnabled ||
@@ -1851,6 +1877,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setIsKeyboardSearchHighlight(false);
     setSearchHighlightKey(null);
   };
+  const selectTag = useStableCallback((tag: string) => {
+    changeThreadSearch(`#${tag}`);
+    threadSearchInputRef.current?.focus();
+  });
   const clearThreadSearch = () => {
     useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     changeThreadSearch("");
@@ -4121,7 +4151,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             }),
                           ) ?? null
                         }
-                        searchQuery={threadSearchQuery}
+                        searchQuery={textSearchQuery}
+                        matchedTag={tagSearch?.tag ?? null}
                         searchMatchQuery={threadSearch.query}
                         onHighlight={() => {
                           if (activeSearchResultIndex === index) return;
@@ -4135,6 +4166,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   })}
                 </ul>
               </DndContext>
+            ) : tagSearch !== null ? (
+              <ThreadTagSearchEmpty
+                tag={tagSearch.tag}
+                tags={tagsNear(tagSearchTags, tagSearch.tag)}
+                onSelectTag={selectTag}
+              />
             ) : (
               <p
                 role="status"
@@ -4276,10 +4313,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           thread={thread}
                           variant={rowVariant}
                           organizationStatus={chatGroupsEnabled}
+                          onSelectTag={selectTag}
                           search={
                             isSearchingThreads
                               ? {
-                                  query: threadSearchQuery,
+                                  query: textSearchQuery,
+                                  matchedTag: tagSearch?.tag ?? null,
                                   resultId: threadSearchResultId(
                                     threadSearchResultKeys.indexOf(threadKey),
                                   ),
@@ -4464,14 +4503,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       }
                       if (visibleChatOrganization.length === 0)
                         items.push(
-                          <li
-                            key="empty-chat-filter"
-                            className="list-none px-3 py-6 text-xs text-muted-foreground"
-                          >
-                            {isSearchingThreads
-                              ? gt`No threads found`
-                              : gt`No threads match this status`}
-                          </li>,
+                          tagSearch !== null ? (
+                            <li key="empty-chat-filter" className="list-none">
+                              <ThreadTagSearchEmpty
+                                tag={tagSearch.tag}
+                                tags={tagsNear(tagSearchTags, tagSearch.tag)}
+                                onSelectTag={selectTag}
+                              />
+                            </li>
+                          ) : (
+                            <li
+                              key="empty-chat-filter"
+                              className="list-none px-3 py-6 text-xs text-muted-foreground"
+                            >
+                              {isSearchingThreads
+                                ? gt`No threads found`
+                                : gt`No threads match this status`}
+                            </li>
+                          ),
                         );
                       return items;
                     }

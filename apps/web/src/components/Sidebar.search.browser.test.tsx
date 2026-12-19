@@ -31,8 +31,8 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-const first = threadWithHistory("search-first", 1);
-const second = threadWithHistory("search-second", 1);
+const first = { ...threadWithHistory("search-first", 1), tags: ["cliente-x"] };
+const second = { ...threadWithHistory("search-second", 1), tags: ["cliente-xy"] };
 const storageKey = "t3code:thread-search-history:v1";
 
 // Mounts the whole app on the second thread with `history` as the saved recent searches.
@@ -85,6 +85,37 @@ it("keeps the search query and results after opening a result", async () => {
   });
   await expect.element(search).toHaveValue("search-");
   await expect.element(results.getByRole("option")).toHaveLength(2);
+});
+
+it("lists the chats with exactly the tag for #tag, without opening one", async () => {
+  const { app, router, search, results } = await openSearchApp();
+  await using _app = app;
+  const path = router.state.location.pathname;
+  await page.getByRole("button", { name: "Show chats tagged cliente-x", exact: true }).click();
+  await expect.element(search).toHaveValue("#cliente-x");
+  await expect.element(search).toHaveFocus();
+  await expect.element(results.getByRole("option")).toHaveLength(1);
+  await expect
+    .element(results.getByRole("option", { name: new RegExp(first.title) }))
+    .toBeVisible();
+  expect(router.state.location.pathname).toBe(path);
+
+  await userEvent.fill(search, "#nao-existe");
+  await expect
+    .element(page.getByRole("status").filter({ hasText: /No chats tagged #nao-existe/ }))
+    .toBeVisible();
+  await expect.element(page.getByRole("status").filter({ hasText: /Tags in use/ })).toBeVisible();
+
+  await userEvent.fill(search, "#");
+  await expect
+    .element(page.getByRole("status").filter({ hasText: /Pick a tag to list its chats/ }))
+    .toBeVisible();
+
+  await userEvent.fill(search, "search-");
+  await expect.element(results.getByRole("option")).toHaveLength(2);
+  await userEvent.fill(search, "#cliente-x");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(search).toHaveValue("");
 });
 
 it("reopens and clears recent searches", async () => {

@@ -1,11 +1,7 @@
+import type { TagCount } from "@t3tools/client-runtime/state/thread-tags";
 import { T, useGT, Var } from "gt-react";
 
 import { Badge } from "../ui/badge";
-
-export interface TagCount {
-  readonly tag: string;
-  readonly count: number;
-}
 
 /** The tags in use, each a chip that fills the search. With none, says how to add one. */
 export function ThreadTagIndex(props: {

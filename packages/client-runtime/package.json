@@ -540,6 +540,10 @@
       "types": "./src/state/threadList.ts",
       "default": "./src/state/threadList.ts"
     },
+    "./state/thread-tags": {
+      "types": "./src/state/threadTags.ts",
+      "default": "./src/state/threadTags.ts"
+    },
     "./state/thread-selection": {
       "types": "./src/state/threadSelection.ts",
       "default": "./src/state/threadSelection.ts"
