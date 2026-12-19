@@ -67,7 +67,7 @@ export const federatedUnavailableLayer = Layer.succeed(VpnFederatedSignIn, {
   run: Effect.fn("VpnFederatedSignIn.run")(() => Effect.fail(new VpnFederatedUnavailable())),
 });
 
-export const VPN_HELPER_SERVICE_NAME = "technology.ahrena.code.vpn-helper.plist";
+const VPN_HELPER_SERVICE_NAME = "technology.ahrena.code.vpn-helper.plist";
 
 /** Whether macOS has approved the privileged helper, and how the person is asked to. */
 export class VpnHelperRegistration extends Context.Service<

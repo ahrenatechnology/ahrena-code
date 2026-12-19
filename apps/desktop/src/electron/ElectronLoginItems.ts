@@ -33,6 +33,7 @@ const readStatus = (serviceName: string): LoginItemStatus => {
   }
 };
 
+/** @public */
 export const make = ElectronLoginItems.of({
   daemonStatus: Effect.fn("ElectronLoginItems.daemonStatus")(function* (serviceName) {
     return yield* Effect.sync(() => readStatus(serviceName));

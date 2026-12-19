@@ -56,6 +56,7 @@ const isClientError = Schema.is(VpnHelperClientError);
 // One client process per request: the request goes in on stdin, one response line comes out.
 // The client takes no arguments and reads no environment, so nothing a person typed is ever
 // on a command line or in an environment variable.
+/** @public */
 export const make = Effect.fn("VpnHelperClient.make")(function* (command: string) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const request = Effect.fn("VpnHelperClient.request")(
