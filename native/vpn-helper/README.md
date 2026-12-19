@@ -9,9 +9,9 @@ The helper runs only a verified, root-owned copy of the engine that ships next
 to it, only for the app's dedicated client binary, and only on a profile it has
 vetted.
 
-Issue #441, part of epic #439. Packaging the helper and the engine into the app
-is #440; the SAML sign-in flow in the app is #447. Windows and Linux are out of
-scope.
+Issue #441, part of epic #439. Packaging the helper into the app and setting
+the pins is #443; bundling the engine is #440; the SAML sign-in flow in the app
+is #447. Windows and Linux are out of scope.
 
 ## Trust model
 
@@ -48,7 +48,7 @@ The two `exists` clauses require an Apple Developer ID Application certificate
 chain, so a certificate from a different Apple program with the same team id
 does not pass.
 
-**Signing the client** (part of packaging, #440): sign it with the team's
+**Signing the client** (part of packaging, #443): sign it with the team's
 Developer ID Application identity, `--options runtime` (hardened runtime) and
 **no entitlements**, with identifier `technology.ahrena.code.vpn-client`. The
 helper refuses a client without the runtime flag or with either injection
@@ -74,7 +74,7 @@ helper's trust model.
 **Pinning.** At build time `AHRENA_VPN_CLIENT_CDHASH` and
 `AHRENA_VPN_ENGINE_CDHASH` (hex code directory hashes, comma- or
 space-separated: one per architecture or per accepted build) narrow "signed by
-the team with this identifier" to those exact builds. Packaging (#440) sets
+the team with this identifier" to those exact builds. Packaging (#443) sets
 them. Pinning does not fail open: a build that has a team id (a release
 build) stops at compile time, through `build.rs`, unless both variables are
 set and non-blank, and the helper also refuses to start at runtime if it finds
