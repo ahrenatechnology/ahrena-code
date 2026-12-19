@@ -3,6 +3,10 @@ import * as AwsSsoStore from "./cloud/AwsSsoStore.ts";
 import * as DesktopAwsCloud from "./cloud/DesktopAwsCloud.ts";
 import * as DesktopAwsCredentials from "./cloud/DesktopAwsCredentials.ts";
 import * as DesktopVpn from "./connections/DesktopVpn.ts";
+import * as VpnHelperClient from "./connections/VpnHelperClient.ts";
+import * as VpnPorts from "./connections/VpnPorts.ts";
+import * as VpnProfileDialogs from "./connections/VpnProfileDialogs.ts";
+import * as VpnProfileStore from "./connections/VpnProfileStore.ts";
 import * as DesktopConnectionsTray from "./connections/DesktopConnectionsTray.ts";
 import * as MacPermissions from "./permissions/MacPermissions.ts";
 import { handleStdioError } from "./app/stdioErrors.ts";
@@ -34,6 +38,7 @@ import * as ElectronDialog from "./electron/ElectronDialog.ts";
 import * as ElectronMenu from "./electron/ElectronMenu.ts";
 import * as ElectronPowerMonitor from "./electron/ElectronPowerMonitor.ts";
 import * as ElectronProtocol from "./electron/ElectronProtocol.ts";
+import * as ElectronLoginItems from "./electron/ElectronLoginItems.ts";
 import * as ElectronSafeStorage from "./electron/ElectronSafeStorage.ts";
 import * as ElectronShell from "./electron/ElectronShell.ts";
 import * as ElectronTheme from "./electron/ElectronTheme.ts";
@@ -141,6 +146,7 @@ const layerDesktopSshEnvironment = Layer.unwrap(
 const layerElectron = Layer.mergeAll(
   ElectronApp.layer,
   ElectronDialog.layer,
+  ElectronLoginItems.layer,
   ElectronMenu.layer,
   ElectronPowerMonitor.layer,
   ElectronProtocol.layer,
@@ -219,6 +225,23 @@ const layerDesktopLocalEnvironmentAuth = DesktopLocalEnvironmentAuth.layer.pipe(
   Layer.provideMerge(layerDesktopBackend),
 );
 
+// The privileged helper is reached through its client binary; the sign-in of a federated profile
+// is not built yet and stays unavailable.
+const layerDesktopVpn = DesktopVpn.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      VpnProfileStore.layer,
+      VpnHelperClient.layerFromEnvironment,
+      VpnPorts.tunnelProbeLayer,
+      VpnPorts.federatedUnavailableLayer,
+      VpnPorts.helperRegistrationLayer,
+      VpnProfileDialogs.profileFilesLayer,
+      VpnProfileDialogs.confirmationsLayer,
+    ),
+  ),
+  Layer.provide(layerDesktopFoundation),
+);
+
 const layerDesktopApplication = Layer.mergeAll(
   DesktopAwsCloud.layer.pipe(
     Layer.provideMerge(
@@ -229,9 +252,7 @@ const layerDesktopApplication = Layer.mergeAll(
   layerDesktopAppActivation,
   DesktopWebLinks.layer,
   DesktopApplicationMenu.layer,
-  DesktopConnectionsTray.layer.pipe(
-    Layer.provideMerge(DesktopVpn.layer.pipe(Layer.provide(layerDesktopFoundation))),
-  ),
+  DesktopConnectionsTray.layer.pipe(Layer.provideMerge(layerDesktopVpn)),
   DesktopLinuxUrlHandler.layer,
   DesktopCliCommand.layer,
 ).pipe(

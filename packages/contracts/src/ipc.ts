@@ -1137,7 +1137,6 @@ export interface DesktopBridge {
   onVpnState?: (listener: (state: DesktopVpnState) => void) => () => void;
   getVpnState?: () => Promise<DesktopVpnState>;
   refreshVpnState?: () => Promise<DesktopVpnState>;
-  openVpnClient?: () => Promise<void>;
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
   chooseCustomFrontend?: () => Promise<void>;

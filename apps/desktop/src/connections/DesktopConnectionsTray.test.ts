@@ -1,6 +1,5 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
-  EnvironmentId,
   type DesktopVpnAction,
   type DesktopVpnState,
 } from "@t3tools/contracts";
@@ -46,21 +45,41 @@ vi.mock("electron", () => ({
   },
 }));
 
+const readyState = (
+  connection: DesktopVpnState["profiles"][number]["connection"],
+  overrides: Partial<DesktopVpnState["profiles"][number]> = {},
+): DesktopVpnState => ({
+  status: "ready",
+  helper: "approved",
+  profiles: [
+    {
+      id: "atlas",
+      name: "Atlas",
+      fileName: "atlas.ovpn",
+      importedAt: "2026-12-19T08:00:00.000Z",
+      federated: false,
+      needsCredentials: false,
+      credentials: "ask",
+      credentialsStored: false,
+      connection,
+      ...overrides,
+    },
+  ],
+  importRefusal: null,
+  problem: null,
+  environments: [],
+  bindings: [],
+});
+
 it.effect(
-  "controls the named environment VPN from the system menu and leaves it alone when Labs is disabled",
+  "keeps the tray while Labs is on, even with no window, controls the VPN from it and drops it when Labs is off",
   () =>
     Effect.gen(function* () {
       native.destroy.mockClear();
-      const id = EnvironmentId.make("vpn-test");
       let enabled = DEFAULT_CLIENT_SETTINGS.localVpnIntegrationEnabled;
-      let state: DesktopVpnState = {
-        status: "available",
-        checkedAt: null,
-        profiles: [{ name: "Atlas", state: "disconnected" }],
-        environments: [{ environmentId: id, label: "Existing workstation" }],
-        bindings: [{ environmentId: id, profileName: "Atlas" }],
-      };
+      let state = readyState({ phase: "disconnected" }, { federated: true });
       const actions: DesktopVpnAction[] = [];
+      const pushed: DesktopVpnState[] = [];
       const connected = yield* Deferred.make<void>();
       const disconnected = yield* Deferred.make<void>();
       const changes = yield* PubSub.unbounded<void>();
@@ -80,10 +99,12 @@ it.effect(
               sendAll: (channel, value) =>
                 Effect.gen(function* () {
                   assert.equal(channel, "desktop:vpn:state");
+                  const pushedState = value as DesktopVpnState;
+                  pushed.push(pushedState);
                   yield* Deferred.succeed(
-                    (value as DesktopVpnState).profiles[0]?.state === "connected"
-                      ? connected
-                      : disconnected,
+                    pushedState.profiles[0]?.connection.phase === "disconnected"
+                      ? disconnected
+                      : connected,
                     undefined,
                   );
                 }),
@@ -99,15 +120,12 @@ it.effect(
               control: (action) =>
                 Effect.gen(function* () {
                   actions.push(action);
-                  state = {
-                    ...state,
-                    profiles: [
-                      {
-                        name: "Atlas",
-                        state: action.action === "connect" ? "connected" : "disconnected",
-                      },
-                    ],
-                  };
+                  state = readyState(
+                    action.action === "connect"
+                      ? { phase: "awaiting-browser" }
+                      : { phase: "disconnected" },
+                    { federated: true },
+                  );
                   yield* PubSub.publish(changes, undefined);
                   return state;
                 }),
@@ -122,33 +140,32 @@ it.effect(
         assert.equal(native.destroy.mock.calls.length, 0);
         enabled = true;
         yield* tray.configure;
-        const menu = native.menu.find(
-          (item) => item.label === "Atlas: Existing workstation",
-        )?.submenu;
-        assert.isDefined(menu);
-        const connect = menu?.find((item) => item.label === "Connect");
-        assert.isTrue(connect?.enabled);
+        const connect = native.menu
+          .find((item) => item.label === "Atlas: Disconnected")
+          ?.submenu?.find((item) => item.label === "Connect…");
+        assert.isDefined(connect);
         connect?.click?.();
         yield* Deferred.await(connected);
-        state = {
-          ...state,
-          operation: { profileName: "Atlas", action: "connect", phase: "running" },
-          profiles: [{ name: "Atlas", state: "connecting" }],
-        };
-        yield* tray.configure;
-        const disconnect = native.menu
-          .find((item) => item.label === "Atlas: Existing workstation")
-          ?.submenu?.find((item) => item.label === "Disconnect");
-        assert.isTrue(disconnect?.enabled);
-        disconnect?.click?.();
+        const waiting = native.menu.find((item) => item.label === "Atlas: Waiting for sign-in");
+        assert.isDefined(waiting);
+        assert.equal(
+          native.menu.some((item) => item.label === "VPN: waiting for browser sign-in"),
+          true,
+        );
+        waiting?.submenu?.find((item) => item.label === "Cancel")?.click?.();
         yield* Deferred.await(disconnected);
+        assert.equal(
+          native.menu.some((item) => item.label === "Open Connections…"),
+          true,
+        );
         enabled = false;
         yield* tray.configure;
         assert.equal(native.destroy.mock.calls.length, 1);
         assert.deepEqual(actions, [
-          { profileName: "Atlas", action: "connect" },
-          { profileName: "Atlas", action: "disconnect" },
+          { action: "connect", profileId: "atlas" },
+          { action: "disconnect", profileId: "atlas" },
         ]);
+        assert.equal(pushed.length >= 2, true);
       }).pipe(Effect.provide(layer));
     }),
 );
@@ -183,9 +200,11 @@ it.effect("logs only named fields when the tray menu cannot be built", () =>
           }),
           Layer.mock(DesktopVpn.DesktopVpn, {
             getState: Effect.succeed<DesktopVpnState>({
-              status: "available",
-              checkedAt: null,
+              status: "ready",
+              helper: "approved",
               profiles: [],
+              importRefusal: null,
+              problem: null,
               environments: [],
               bindings: [],
             }),
