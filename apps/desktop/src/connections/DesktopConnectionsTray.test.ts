@@ -1,5 +1,6 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
+  type DesktopSsmState,
   type DesktopVpnAction,
   type DesktopVpnState,
 } from "@t3tools/contracts";
@@ -17,9 +18,16 @@ import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopVpn from "./DesktopVpn.ts";
+import * as DesktopSsm from "./ssm/DesktopSsm.ts";
 import * as DesktopConnectionsTray from "./DesktopConnectionsTray.ts";
 
-type Item = { label?: string; enabled?: boolean; click?: () => void; submenu?: Item[] };
+type Item = {
+  type?: string;
+  label?: string;
+  enabled?: boolean;
+  click?: () => void;
+  submenu?: Item[];
+};
 const native = vi.hoisted(() => ({
   menu: [] as Item[],
   destroy: vi.fn(),
@@ -71,6 +79,13 @@ const readyState = (
   bindings: [],
 });
 
+const noTunnels: DesktopSsmState = { status: "idle", connections: [], problem: null };
+const ssmMock = (state: DesktopSsmState) =>
+  Layer.mock(DesktopSsm.DesktopSsm, {
+    getState: Effect.succeed(state),
+    subscribe: () => Effect.void,
+  });
+
 it.effect(
   "keeps the tray while Labs is on, even with no window, controls the VPN from it and drops it when Labs is off",
   () =>
@@ -114,6 +129,7 @@ it.effect(
                 Option.some({ ...DEFAULT_CLIENT_SETTINGS, localVpnIntegrationEnabled: enabled }),
               ),
             }),
+            ssmMock(noTunnels),
             Layer.mock(DesktopVpn.DesktopVpn, {
               getState: Effect.sync(() => state),
               changes: Stream.fromSubscription(subscription),
@@ -198,6 +214,7 @@ it.effect("logs only named fields when the tray menu cannot be built", () =>
               localVpnIntegrationEnabled: true,
             }),
           }),
+          ssmMock(noTunnels),
           Layer.mock(DesktopVpn.DesktopVpn, {
             getState: Effect.succeed<DesktopVpnState>({
               status: "ready",
@@ -229,5 +246,126 @@ it.effect("logs only named fields when the tray menu cannot be built", () =>
       message: ["Could not update connections tray.", { operation: "build-tray-menu" }],
     });
     assert.notMatch(logged[0] ?? "", /secret|stack|buildMenu|tray\.js/);
+  }),
+);
+
+const databaseState = (): DesktopSsmState =>
+  ({
+    status: "idle",
+    problem: null,
+    connections: [
+      {
+        config: {
+          id: "db",
+          label: "Database",
+          sessionId: "s1",
+          region: "us-east-1",
+          targetId: "i-0123456789abcdef0",
+          kind: "port-forward",
+          remotePort: 5432,
+        },
+        state: "stopped",
+        since: null,
+        ports: [],
+        cloud: { sessionId: "s1", state: "valid", expiresAt: null },
+        lastError: null,
+        actions: { start: true, stop: false, reconnect: false, loginAndStart: false },
+        job: null,
+      },
+    ],
+  }) as DesktopSsmState;
+
+const menuFor = (
+  flags: { readonly vpn: boolean; readonly cloud: boolean },
+  ssmState: DesktopSsmState,
+) =>
+  Effect.gen(function* () {
+    native.buildError = null;
+    native.menu = [];
+    const layer = DesktopConnectionsTray.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(DesktopAssets.DesktopAssets, {
+            iconPaths: Effect.succeed({
+              png: Option.some("fixture.png"),
+              ico: Option.none(),
+              icns: Option.none(),
+            }),
+          }),
+          Layer.mock(DesktopWindow.DesktopWindow, {}),
+          Layer.mock(ElectronWindow.ElectronWindow, { sendAll: () => Effect.void }),
+          Layer.mock(DesktopClientSettings.DesktopClientSettings, {
+            get: Effect.succeedSome({
+              ...DEFAULT_CLIENT_SETTINGS,
+              localVpnIntegrationEnabled: flags.vpn,
+              cloudConnectionsEnabled: flags.cloud,
+            }),
+          }),
+          ssmMock(ssmState),
+          Layer.mock(DesktopVpn.DesktopVpn, {
+            getState: Effect.succeed(readyState({ phase: "disconnected" })),
+            changes: Stream.empty,
+          }),
+        ),
+      ),
+    );
+    return yield* Effect.gen(function* () {
+      yield* (yield* DesktopConnectionsTray.DesktopConnectionsTray).configure;
+      return native.menu.map((item) => item.label ?? item.type ?? "");
+    }).pipe(Effect.provide(layer));
+  });
+
+const VPN_LABELS = ["VPN: disconnected", "Atlas: Disconnected", "Open Connections…"];
+
+it.effect("#444/AC-4 lists each SSM connection in the tray without a way to stop it", () =>
+  Effect.gen(function* () {
+    native.buildError = null;
+    const labels = yield* menuFor({ vpn: true, cloud: true }, databaseState());
+    assert.include(labels, "Database: Stopped by you");
+    const line = native.menu.find((item) => item.label === "Database: Stopped by you");
+    assert.isFalse(line?.enabled);
+    assert.isUndefined(line?.click);
+  }),
+);
+
+it.effect(
+  "#444/AC-4 a user with the VPN and the SSM flags on sees both sets of lines in one tray",
+  () =>
+    Effect.gen(function* () {
+      const labels = yield* menuFor({ vpn: true, cloud: true }, databaseState());
+      for (const vpnLabel of VPN_LABELS) assert.include(labels, vpnLabel);
+      assert.include(labels, "Database: Stopped by you");
+      assert.include(labels, "Environments");
+      assert.include(labels, "Quit Ahrena Code");
+      assert.isBelow(
+        labels.indexOf("VPN: disconnected"),
+        labels.indexOf("Database: Stopped by you"),
+      );
+    }),
+);
+
+it.effect("#444/AC-4 an SSM-only user gets the tray with the tunnels and no VPN items", () =>
+  Effect.gen(function* () {
+    const labels = yield* menuFor({ vpn: false, cloud: true }, databaseState());
+    assert.include(labels, "Database: Stopped by you");
+    assert.include(labels, "Environments");
+    for (const vpnLabel of VPN_LABELS) assert.notInclude(labels, vpnLabel);
+    assert.isFalse(labels.some((label) => label.startsWith("VPN")));
+  }),
+);
+
+it.effect("#444/AC-4 a VPN-only user gets the VPN items and no tunnel lines", () =>
+  Effect.gen(function* () {
+    const labels = yield* menuFor({ vpn: true, cloud: false }, databaseState());
+    for (const vpnLabel of VPN_LABELS) assert.include(labels, vpnLabel);
+    assert.isFalse(labels.some((label) => label.startsWith("Database")));
+  }),
+);
+
+it.effect("#444/AC-4 with both flags off there is no tray", () =>
+  Effect.gen(function* () {
+    native.destroy.mockClear();
+    const labels = yield* menuFor({ vpn: false, cloud: false }, databaseState());
+    assert.deepEqual(labels, []);
   }),
 );
