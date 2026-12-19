@@ -20271,9 +20271,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // The router's proposal cannot be applied: the coordinator gets the request instead of
           // the turn failing to start. Only the action and task id are logged, never the request.
           yield* Effect.logWarning("Auto proposal could not be applied; coordinating instead", {
-            action,
+            action: command.proposal.action,
             taskId: command.proposal.taskId,
           });
+          action = "answer";
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context = withRemainingTopics(AUTO_UNAPPLIED_PROPOSAL_CONTEXT, topics, "resolved");
         }

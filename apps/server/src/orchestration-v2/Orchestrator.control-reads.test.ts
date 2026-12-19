@@ -6296,7 +6296,11 @@ it.effect.each([
     );
     assert.equal(saved.taskId, run.rootNodeId, "#475/AC-1 no task is selected");
     assert.equal(saved.kind, "status");
-    assert.equal(saved.runtimeDecision?.action, action);
+    assert.equal(
+      saved.runtimeDecision?.action,
+      "answer",
+      "#475/AC-1 the fallback is recorded as a direct answer",
+    );
     assert.include(
       saved.runtimeDecision?.context,
       "could not be applied",
