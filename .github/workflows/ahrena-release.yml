@@ -70,6 +70,53 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-ci-deps
+      # The engine is fetched and built from third-party source before the signing material is
+      # written to the runner (AuthKey.p8, the provisioning profile, the keychain) and with the
+      # release secrets blanked, so nothing it runs can read them. Signing is a later step.
+      # Keyed by the pinned versions and checksums; the fetch re-verifies whatever the cache returns.
+      - name: Restore pinned VPN engine sources
+        id: vpn_engine_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            native/vpn-engine/.cache/${{ matrix.arch }}
+            !native/vpn-engine/.cache/${{ matrix.arch }}/ssm-plugin.tar.gz
+          key: vpn-engine-sources-${{ matrix.arch }}-${{ hashFiles('native/vpn-engine/pins.json', 'native/vpn-engine/keys/openvpn-release.asc') }}
+      - name: Fetch and verify the pinned VPN engine sources
+        shell: bash
+        env:
+          CSC_LINK: ""
+          CSC_KEY_PASSWORD: ""
+          APPLE_API_KEY: ""
+          APPLE_API_KEY_ID: ""
+          APPLE_API_ISSUER: ""
+          MACOS_PROVISIONING_PROFILE: ""
+        run: |
+          set -euo pipefail
+          command -v gpg >/dev/null || brew install gnupg
+          node scripts/vpn-engine.ts fetch --arch "${{ matrix.arch }}" --dir "native/vpn-engine/.cache/${{ matrix.arch }}"
+      # Saved right after the fetch, before any build step runs.
+      - name: Save pinned VPN engine sources
+        if: steps.vpn_engine_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            native/vpn-engine/.cache/${{ matrix.arch }}
+            !native/vpn-engine/.cache/${{ matrix.arch }}/ssm-plugin.tar.gz
+          key: ${{ steps.vpn_engine_cache.outputs.cache-primary-key }}
+      - name: Build the VPN engine
+        shell: bash
+        env:
+          CSC_LINK: ""
+          CSC_KEY_PASSWORD: ""
+          APPLE_API_KEY: ""
+          APPLE_API_KEY_ID: ""
+          APPLE_API_ISSUER: ""
+          MACOS_PROVISIONING_PROFILE: ""
+        run: |
+          set -euo pipefail
+          native/vpn-engine/build.sh --arch "${{ matrix.arch }}" --no-fetch
       - name: Validate release prerequisites
         shell: bash
         run: |
@@ -100,14 +147,7 @@ jobs:
         run: |
           curl --fail --silent --show-error https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
           security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$HOME/Library/Keychains/login.keychain-db"
-      - uses: ./.github/actions/setup-ci-deps
-      # Keyed by the pinned checksums: changing pins.json or a patch is the only way to miss.
-      - name: Cache pinned VPN engine sources
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: native/vpn-engine/.cache/${{ matrix.arch }}
-          key: vpn-engine-sources-${{ matrix.arch }}-${{ hashFiles('native/vpn-engine/pins.json') }}
-      - name: Build and sign the VPN engine
+      - name: Sign the VPN engine
         shell: bash
         run: |
           set -euo pipefail
@@ -123,7 +163,8 @@ jobs:
           rm -f "$RUNNER_TEMP/vpn-engine-signing.p12"
           identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')"
           [[ -n "$identity" ]] || { echo "::error::No Developer ID Application identity in CSC_LINK"; exit 1; }
-          native/vpn-engine/build.sh --arch "${{ matrix.arch }}" --sign-identity "$identity" --keychain "$keychain"
+          # Only codesign and the cdhash export run here: the binaries were built in an earlier step.
+          native/vpn-engine/build.sh --arch "${{ matrix.arch }}" --sign-only --sign-identity "$identity" --keychain "$keychain"
           cat "native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env"
           # Later steps (the helper build, the packager) read the per-arch engine cdhash.
           cat "native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env" >> "$GITHUB_ENV"
@@ -152,17 +193,8 @@ jobs:
           set -euo pipefail
           app="$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
           set -a; source "native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env"; set +a
-          check() { # binary identifier expected-cdhash
-            codesign --verify --strict "$1"
-            details="$(codesign -dvvv "$1" 2>&1)"
-            grep -q "^Identifier=$2$" <<<"$details" || { echo "::error::$1 is not signed as $2"; exit 1; }
-            grep -Eq "flags=0x[0-9a-f]+\(.*runtime" <<<"$details" || { echo "::error::$1 lacks the hardened runtime"; exit 1; }
-            [[ "$(sed -n 's/^CDHash=//p' <<<"$details")" == "$3" ]] || { echo "::error::$1 cdhash differs from the published one"; exit 1; }
-            if codesign -d --entitlements - "$1" 2>&1 | grep -q "<key>"; then echo "::error::$1 carries entitlements"; exit 1; fi
-            if otool -L "$1" | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/Library/)'; then echo "::error::$1 links a non-system library"; exit 1; fi
-          }
-          check "$app/Contents/Resources/vpn/openvpn" technology.ahrena.code.openvpn "$AHRENA_VPN_ENGINE_CDHASH"
-          check "$app/Contents/Resources/ssm/session-manager-plugin" technology.ahrena.code.ssm-plugin "$AHRENA_SSM_PLUGIN_CDHASH"
+          native/vpn-engine/verify-binary.sh "$app/Contents/Resources/vpn/openvpn" technology.ahrena.code.openvpn "$AHRENA_VPN_ENGINE_CDHASH"
+          native/vpn-engine/verify-binary.sh "$app/Contents/Resources/ssm/session-manager-plugin" technology.ahrena.code.ssm-plugin "$AHRENA_SSM_PLUGIN_CDHASH"
       - name: Notarize and staple the distribution image
         run: |
           for image in release-candidate/*.dmg; do
@@ -174,7 +206,7 @@ jobs:
       - name: Record artifact checksums
         run: |
           node .github/scripts/ahrena-release.cjs release-candidate mac "${{ matrix.arch }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ahrena-code-macos-${{ matrix.arch }}-candidate
           path: |
@@ -261,7 +293,7 @@ jobs:
         run: |
           node .github/scripts/ahrena-release.cjs release-candidate "${{ matrix.platform }}" "${{ matrix.arch }}"
           if [[ -d release-cli ]]; then node .github/scripts/ahrena-release.cjs release-cli linux "${{ matrix.arch }}"; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ahrena-code-${{ matrix.platform }}-${{ matrix.arch }}-candidate
           path: |
@@ -336,7 +368,7 @@ jobs:
           test "$actual_sha" = "$GITHUB_SHA"
           gh release view "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,tagName > published-release.json
           node --input-type=module -e 'import fs from "node:fs"; const release = JSON.parse(fs.readFileSync("published-release.json")); if (release.isDraft || release.isPrerelease || release.tagName !== "v" + process.env.RELEASE_VERSION) throw new Error("Published release metadata differs from the approved cut");'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ahrena-code-published-release-evidence
           path: |
