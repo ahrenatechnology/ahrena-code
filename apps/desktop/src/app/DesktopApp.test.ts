@@ -1,4 +1,5 @@
 import * as DesktopAwsCloud from "../cloud/DesktopAwsCloud.ts";
+import * as DesktopSsm from "../connections/ssm/DesktopSsm.ts";
 import * as DesktopVpn from "../connections/DesktopVpn.ts";
 import * as DesktopConnectionsTray from "../connections/DesktopConnectionsTray.ts";
 import { assert, it } from "@effect/vitest";
@@ -219,6 +220,10 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           Layer.mock(DesktopIpc.DesktopIpc, {}),
           Layer.mock(DesktopVpn.DesktopVpn, {}),
           Layer.mock(DesktopAwsCloud.DesktopAwsCloud, {
+            subscribe: () => Effect.void,
+            configure: Effect.void,
+          }),
+          Layer.mock(DesktopSsm.DesktopSsm, {
             subscribe: () => Effect.void,
             configure: Effect.void,
           }),
