@@ -124,7 +124,14 @@ const make = Effect.gen(function* () {
   );
   const snapshot: Effect.Effect<DesktopVpnState> = Effect.gen(function* () {
     const blocked = yield* gate;
-    const base = { helper: "unknown", profiles: [], importRefusal: null, problem: null, environments: [], bindings: [] } as const;
+    const base = {
+      helper: "unknown",
+      profiles: [],
+      importRefusal: null,
+      problem: null,
+      environments: [],
+      bindings: [],
+    } as const;
     if (blocked !== null) return { ...base, status: blocked };
     if (memory.helper === "unknown") memory.helper = yield* registration.status;
     const document = yield* profiles.load;
@@ -146,7 +153,8 @@ const make = Effect.gen(function* () {
     yield* mutex.withPermits(1)(
       Effect.gen(function* () {
         memory.problem = null;
-        if ((yield* gate) === null) yield* dispatch({ memory, profiles, session, registration }, action);
+        if ((yield* gate) === null)
+          yield* dispatch({ memory, profiles, session, registration }, action);
       }),
     );
     yield* emit;
@@ -160,7 +168,12 @@ const make = Effect.gen(function* () {
     yield* emit;
     return yield* snapshot;
   });
-  return DesktopVpn.of({ changes: Stream.fromPubSub(changes), control, getState: snapshot, refresh });
+  return DesktopVpn.of({
+    changes: Stream.fromPubSub(changes),
+    control,
+    getState: snapshot,
+    refresh,
+  });
 });
 
 export const layer = Layer.effect(DesktopVpn, make);

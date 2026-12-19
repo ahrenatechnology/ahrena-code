@@ -68,21 +68,19 @@ export function makeHarness(options: HarnessOptions = {}) {
     return control.report;
   };
   const helper = Layer.succeed(VpnHelperClient, {
-    request: (request) =>
-      control.unreachable
-        ? Effect.fail(new VpnHelperClientError({ reason: "unreachable" }))
-        : Effect.succeed(respond(request)),
+    request: Effect.fn("VpnHelperClient.request")(function* (request) {
+      if (control.unreachable) return yield* new VpnHelperClientError({ reason: "unreachable" });
+      return respond(request);
+    }),
   });
   let document: VpnStoredDocument | undefined = options.storedDocument;
   const store = Layer.succeed(VpnProfileStore, {
     load: Effect.sync(() => Option.fromUndefinedOr(document)),
-    save: (next) =>
-      options.saveFails
-        ? Effect.die("save failed")
-        : Effect.sync(() => {
-            document = next;
-            saved.push(next);
-          }),
+    save: Effect.fn("VpnProfileStore.save")(function* (next) {
+      if (options.saveFails) return yield* Effect.die("save failed");
+      document = next;
+      saved.push(next);
+    }),
   });
   const ports = Layer.mergeAll(
     Layer.succeed(VpnPorts.VpnTunnelProbe, { addresses: Effect.sync(() => control.addresses) }),
@@ -103,16 +101,14 @@ export function makeHarness(options: HarnessOptions = {}) {
       ),
     }),
     Layer.succeed(DesktopClientSettings.DesktopClientSettings, {
-      get: Effect.succeed(
-        Option.some({
-          ...DEFAULT_CLIENT_SETTINGS,
-          localVpnIntegrationEnabled: options.enabled ?? true,
-          localVpnEnvironmentBindings: [
-            { environmentId: EnvironmentId.make("vpn-test"), profileName: "atlas" },
-          ],
-        }),
-      ),
-      set: () => Effect.void,
+      get: Effect.succeedSome({
+        ...DEFAULT_CLIENT_SETTINGS,
+        localVpnIntegrationEnabled: options.enabled ?? true,
+        localVpnEnvironmentBindings: [
+          { environmentId: EnvironmentId.make("vpn-test"), profileName: "atlas" },
+        ],
+      }),
+      set: Effect.fn("DesktopClientSettings.set")(function* () {}),
     }),
   );
   const layer = DesktopVpn.layer.pipe(

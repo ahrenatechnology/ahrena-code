@@ -51,15 +51,19 @@ export function makeSession(input: VpnSessionInput) {
     setConnection(id, connection);
     if (browser !== null) yield* Fiber.interrupt(browser);
   });
-  const failWith = (id: string, reason: Extract<DesktopVpnConnection, { phase: "error" }>["reason"]) =>
-    endSession(id, { phase: "error", reason });
+  const failWith = (
+    id: string,
+    reason: Extract<DesktopVpnConnection, { phase: "error" }>["reason"],
+  ) => endSession(id, { phase: "error", reason });
 
-  const onHelperError = (id: string, response: Extract<HelperResponse, { type: "error" }>) =>
-    Effect.gen(function* () {
-      yield* Effect.logWarning("The VPN helper refused a request.", { code: response.code });
-      if (response.code === "not_running") return yield* endSession(id, DISCONNECTED);
-      return yield* failWith(id, reasonForHelperCode(response.code));
-    });
+  const onHelperError = Effect.fn("VpnSession.onHelperError")(function* (
+    id: string,
+    response: Extract<HelperResponse, { type: "error" }>,
+  ) {
+    yield* Effect.logWarning("The VPN helper refused a request.", { code: response.code });
+    if (response.code === "not_running") return yield* endSession(id, DISCONNECTED);
+    return yield* failWith(id, reasonForHelperCode(response.code));
+  });
 
   const addressSince = (before: ReadonlySet<string>) =>
     probe.addresses.pipe(
@@ -83,7 +87,8 @@ export function makeSession(input: VpnSessionInput) {
         Effect.flatMap((outcome) => {
           session.browser = null;
           if (outcome._tag === "Failure") return failWith(session.profileId, "helper_unreachable");
-          if (outcome.success.type === "error") return onHelperError(session.profileId, outcome.success);
+          if (outcome.success.type === "error")
+            return onHelperError(session.profileId, outcome.success);
           return Effect.sync(() => {
             session.promptAnswered = true;
             setConnection(session.profileId, { phase: "connecting" });
@@ -123,7 +128,8 @@ export function makeSession(input: VpnSessionInput) {
       challengeResponse: secrets.challengeResponse,
     });
     if (outcome._tag === "Failure") return yield* failWith(session.profileId, "helper_unreachable");
-    if (outcome.success.type === "error") return yield* onHelperError(session.profileId, outcome.success);
+    if (outcome.success.type === "error")
+      return yield* onHelperError(session.profileId, outcome.success);
     setConnection(session.profileId, { phase: "connecting" });
   });
 
@@ -153,7 +159,8 @@ export function makeSession(input: VpnSessionInput) {
     const outcome = yield* send({ type: "status" });
     if (outcome._tag === "Failure") return yield* failWith(session.profileId, "helper_unreachable");
     if (outcome.success.type === "status") return yield* applyReport(session, outcome.success);
-    if (outcome.success.type === "error") return yield* onHelperError(session.profileId, outcome.success);
+    if (outcome.success.type === "error")
+      return yield* onHelperError(session.profileId, outcome.success);
   });
 
   const signature = () => JSON.stringify([...memory.connections]);
@@ -232,7 +239,11 @@ export function makeSession(input: VpnSessionInput) {
   const answer = Effect.fn("VpnSession.answer")(function* (action: AnswerAction) {
     const session = memory.session;
     const connection = session === null ? DISCONNECTED : connectionOf(session.profileId);
-    if (session === null || session.profileId !== action.profileId || connection.phase !== "awaiting-input") {
+    if (
+      session === null ||
+      session.profileId !== action.profileId ||
+      connection.phase !== "awaiting-input"
+    ) {
       memory.problem = "invalid-answer";
       return;
     }

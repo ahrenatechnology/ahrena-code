@@ -1,10 +1,12 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import {
   decodeHelperResponse,
   encodeHelperRequest,
@@ -35,7 +37,7 @@ export class VpnHelperClient extends Context.Service<
   }
 >()("@t3tools/desktop/connections/VpnHelperClient") {}
 
-const collect = (stdout: Stream.Stream<Uint8Array, unknown>) => {
+const collect = <E>(stdout: Stream.Stream<Uint8Array, E>) => {
   let bytes = 0;
   return stdout.pipe(
     Stream.mapEffect((chunk) => {
@@ -49,13 +51,15 @@ const collect = (stdout: Stream.Stream<Uint8Array, unknown>) => {
   );
 };
 
+const isClientError = Schema.is(VpnHelperClientError);
+
 // One client process per request: the request goes in on stdin, one response line comes out.
 // The client takes no arguments and reads no environment, so nothing a person typed is ever
 // on a command line or in an environment variable.
-export const make = (command: string) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const request = Effect.fn("VpnHelperClient.request")(function* (input: HelperRequest) {
+export const make = Effect.fn("VpnHelperClient.make")(function* (command: string) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const request = Effect.fn("VpnHelperClient.request")(
+    function* (input: HelperRequest) {
       const stdin = Stream.make(encoder.encode(`${encodeHelperRequest(input)}\n`));
       const output = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -75,31 +79,43 @@ export const make = (command: string) =>
           return text;
         }),
       ).pipe(
-        Effect.timeout("20 seconds"),
+        Effect.timeoutOption("20 seconds"),
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.fail(new VpnHelperClientError({ reason: "timeout" })),
+            onSome: Effect.succeed,
+          }),
+        ),
         Effect.mapError((error) =>
-          error instanceof VpnHelperClientError
-            ? error
-            : new VpnHelperClientError({
-                reason: error._tag === "TimeoutError" ? "timeout" : "unreachable",
-              }),
+          isClientError(error) ? error : new VpnHelperClientError({ reason: "unreachable" }),
         ),
       );
       const line = output.split("\n", 1)[0] ?? "";
       return yield* decodeHelperResponse(line).pipe(
         Effect.mapError(() => new VpnHelperClientError({ reason: "bad-response" })),
       );
-    });
-    return VpnHelperClient.of({
-      request: (input) =>
-        request(input).pipe(
-          Effect.tapError((error) =>
-            Effect.logWarning("The VPN helper client failed.", {
-              request: input.type,
-              reason: error.reason,
-            }),
-          ),
+    },
+    (effect, input) =>
+      effect.pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("The VPN helper client failed.", {
+            request: input.type,
+            reason: error.reason,
+          }),
         ),
-    });
-  });
+      ),
+  );
+  return VpnHelperClient.of({ request });
+});
 
 export const layer = (command: string) => Layer.effect(VpnHelperClient, make(command));
+
+// The client is signed with the app and sits next to the helper in Contents/MacOS.
+export const layerFromEnvironment = Layer.unwrap(
+  Effect.gen(function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    return layer(
+      environment.path.resolve(environment.resourcesPath, "..", "MacOS", "vpn-helper-client"),
+    );
+  }),
+);

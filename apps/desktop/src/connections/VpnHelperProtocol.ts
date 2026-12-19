@@ -53,7 +53,9 @@ export const HelperResponse = Schema.Union([
 ]);
 export type HelperResponse = typeof HelperResponse.Type;
 
-export const decodeHelperResponse = Schema.decodeUnknownEffect(Schema.fromJsonString(HelperResponse));
+export const decodeHelperResponse = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(HelperResponse),
+);
 
 // The only place a secret is read out of its Redacted wrapper: the line written to the
 // client's stdin. It is never logged and never put on a command line.

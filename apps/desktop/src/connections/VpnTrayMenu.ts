@@ -1,5 +1,7 @@
 import type { DesktopVpnAction, DesktopVpnProfileEntry, DesktopVpnState } from "@t3tools/contracts";
 import type { MenuItemConstructorOptions } from "electron";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
 
@@ -43,10 +45,10 @@ const headerFor = (state: DesktopVpnState): string => {
 };
 
 const timeOf = (iso: string): string => {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
+  const date = DateTime.make(iso);
+  return Option.isNone(date)
     ? ""
-    : date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    : DateTime.formatLocal(date.value, { hour: "numeric", minute: "2-digit" });
 };
 
 // A connect that still needs the person (a username and password they have not stored) opens the
@@ -78,7 +80,9 @@ function submenuFor(
     case "connected":
       return [
         {
-          label: m(msg`IP ${{ ip: connection.ip ?? "" }} · since ${{ time: timeOf(connection.since) }}`),
+          label: m(
+            msg`IP ${{ ip: connection.ip ?? "" }} · since ${{ time: timeOf(connection.since) }}`,
+          ),
           enabled: false,
         },
         stop(m(msg("Disconnect"))),
@@ -127,7 +131,9 @@ export function vpnTrayItems(
           },
         ]
       : []),
-    ...state.profiles.slice(0, MAX_PROFILES).map((profile) => profileItem(profile, state, handlers)),
+    ...state.profiles
+      .slice(0, MAX_PROFILES)
+      .map((profile) => profileItem(profile, state, handlers)),
     { type: "separator" },
     { label: m(msg("Open Connections…")), click: handlers.openConnections },
   ];

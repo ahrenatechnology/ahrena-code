@@ -5,6 +5,10 @@ import * as Redacted from "effect/Redacted";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+// @effect-diagnostics nodeBuiltinImport:off - only to stand in for the Path service in one test
+import * as NodePath from "node:path";
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as Path from "effect/Path";
 import * as VpnHelperClient from "./VpnHelperClient.ts";
 
 const encoder = new TextEncoder();
@@ -27,7 +31,11 @@ function fakeSpawner(
         if (command._tag !== "StandardCommand") {
           return yield* Effect.die("spawn failed");
         }
-        const record: Spawned = { command: command.command, args: command.args, stdin: "" };
+        const record: Spawned = {
+          command: command.command,
+          args: command.args.map(String),
+          stdin: "",
+        };
         spawned.push(record);
         const stdin = command.options.stdin;
         if (typeof stdin === "object" && "stream" in stdin && Stream.isStream(stdin.stream)) {
@@ -174,6 +182,34 @@ describe("VpnHelperClient", () => {
       const outcome = yield* result;
       assert.strictEqual(outcome._tag, "Failure");
       if (outcome._tag === "Failure") assert.strictEqual(outcome.failure.reason, "bad-response");
+    }),
+  );
+});
+
+describe("VpnHelperClient.layerFromEnvironment", () => {
+  it.effect("runs the client that sits next to the helper in the app bundle", () =>
+    Effect.gen(function* () {
+      const spawned: Spawned[] = [];
+      const environment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+        path: NodePath.posix as unknown as Path.Path,
+        resourcesPath: "/Applications/Ahrena Code.app/Contents/Resources",
+      } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
+      yield* Effect.gen(function* () {
+        const client = yield* VpnHelperClient.VpnHelperClient;
+        yield* client.request({ type: "status" });
+      }).pipe(
+        Effect.provide(
+          VpnHelperClient.layerFromEnvironment.pipe(
+            Layer.provide(
+              Layer.mergeAll(environment, fakeSpawner({ stdout: '{"type":"ok"}\n' }, spawned)),
+            ),
+          ),
+        ),
+      );
+      assert.strictEqual(
+        spawned[0]?.command,
+        "/Applications/Ahrena Code.app/Contents/MacOS/vpn-helper-client",
+      );
     }),
   );
 });

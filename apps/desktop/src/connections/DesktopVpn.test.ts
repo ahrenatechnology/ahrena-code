@@ -16,26 +16,31 @@ const importAtlas = (vpn: DesktopVpn.DesktopVpn["Service"], content = VALID_PROF
 
 const profileOf = (state: DesktopVpnState) => state.profiles[0];
 
-function scenario(options: HarnessOptions, run: (h: ReturnType<typeof makeHarness>) => Effect.Effect<void, never, DesktopVpn.DesktopVpn>) {
+function scenario(
+  options: HarnessOptions,
+  run: (h: ReturnType<typeof makeHarness>) => Effect.Effect<void, never, DesktopVpn.DesktopVpn>,
+) {
   const harness = makeHarness(options);
   return run(harness).pipe(Effect.provide(harness.layer));
 }
 
 describe("DesktopVpn import", () => {
-  it.effect("imports a valid profile, kept by the store and carrying no profile text in state", () =>
-    scenario({}, (h) =>
-      Effect.gen(function* () {
-        const vpn = yield* DesktopVpn.DesktopVpn;
-        const state = yield* importAtlas(vpn);
-        assert.equal(state.status, "ready");
-        assert.equal(profileOf(state)?.name, "atlas");
-        assert.equal(profileOf(state)?.id, "atlas");
-        assert.equal(profileOf(state)?.federated, false);
-        assert.equal(state.importRefusal, null);
-        assert.equal(h.saved.length, 1);
-        assert.equal(JSON.stringify(state).includes("vpn.example.com"), false);
-      }),
-    ),
+  it.effect(
+    "imports a valid profile, kept by the store and carrying no profile text in state",
+    () =>
+      scenario({}, (h) =>
+        Effect.gen(function* () {
+          const vpn = yield* DesktopVpn.DesktopVpn;
+          const state = yield* importAtlas(vpn);
+          assert.equal(state.status, "ready");
+          assert.equal(profileOf(state)?.name, "atlas");
+          assert.equal(profileOf(state)?.id, "atlas");
+          assert.equal(profileOf(state)?.federated, false);
+          assert.equal(state.importRefusal, null);
+          assert.equal(h.saved.length, 1);
+          assert.equal(JSON.stringify(state).includes("vpn.example.com"), false);
+        }),
+      ),
   );
 
   it.effect("marks an AWS federated profile as federated", () =>
@@ -194,7 +199,10 @@ describe("DesktopVpn connection", () => {
         const state = yield* vpn.control({ action: "connect", profileId: "atlas" });
         assert.equal(state.problem, "helper-not-approved");
         assert.equal(state.helper, "approval-pending");
-        assert.equal(h.requests.some((request) => request.type === "start"), false);
+        assert.equal(
+          h.requests.some((request) => request.type === "start"),
+          false,
+        );
         yield* vpn.control({ action: "open-helper-settings" });
         assert.equal(h.control.settingsOpened, 1);
       }),
@@ -276,35 +284,37 @@ describe("DesktopVpn credentials", () => {
     ),
   );
 
-  it.effect("stores the credentials when asked to remember, and answers the next prompt itself", () =>
-    scenario({}, (h) =>
-      Effect.gen(function* () {
-        const vpn = yield* DesktopVpn.DesktopVpn;
-        yield* importAtlas(vpn, `${VALID_PROFILE}\nauth-user-pass`);
-        yield* vpn.control({ action: "connect", profileId: "atlas" });
-        prompted(h);
-        yield* vpn.refresh;
-        let state = yield* vpn.control({
-          action: "answer",
-          profileId: "atlas",
-          username: USER,
-          password: PASSWORD,
-          remember: true,
-        });
-        assert.equal(profileOf(state)?.credentialsStored, true);
-        assert.equal(profileOf(state)?.credentials, "stored");
-        assert.equal(JSON.stringify(state).includes(PASSWORD), false);
+  it.effect(
+    "stores the credentials when asked to remember, and answers the next prompt itself",
+    () =>
+      scenario({}, (h) =>
+        Effect.gen(function* () {
+          const vpn = yield* DesktopVpn.DesktopVpn;
+          yield* importAtlas(vpn, `${VALID_PROFILE}\nauth-user-pass`);
+          yield* vpn.control({ action: "connect", profileId: "atlas" });
+          prompted(h);
+          yield* vpn.refresh;
+          let state = yield* vpn.control({
+            action: "answer",
+            profileId: "atlas",
+            username: USER,
+            password: PASSWORD,
+            remember: true,
+          });
+          assert.equal(profileOf(state)?.credentialsStored, true);
+          assert.equal(profileOf(state)?.credentials, "stored");
+          assert.equal(JSON.stringify(state).includes(PASSWORD), false);
 
-        h.control.report = idleReport;
-        yield* vpn.refresh;
-        yield* vpn.control({ action: "connect", profileId: "atlas" });
-        const before = h.requests.length;
-        prompted(h);
-        state = yield* vpn.refresh;
-        assert.equal(h.requests.length, before + 2);
-        assert.equal(h.requests.at(-1)?.type, "answer");
-      }),
-    ),
+          h.control.report = idleReport;
+          yield* vpn.refresh;
+          yield* vpn.control({ action: "connect", profileId: "atlas" });
+          const before = h.requests.length;
+          prompted(h);
+          state = yield* vpn.refresh;
+          assert.equal(h.requests.length, before + 2);
+          assert.equal(h.requests.at(-1)?.type, "answer");
+        }),
+      ),
   );
 
   it.effect("forgets stored credentials", () =>
@@ -407,7 +417,10 @@ describe("DesktopVpn federated profiles", () => {
           phase: "error",
           reason: "federated_unavailable",
         });
-        assert.equal(h.requests.some((request) => request.type === "stop"), true);
+        assert.equal(
+          h.requests.some((request) => request.type === "stop"),
+          true,
+        );
       }),
     ),
   );

@@ -14,7 +14,7 @@ import * as ElectronShell from "../electron/ElectronShell.ts";
 export class VpnTunnelProbe extends Context.Service<
   VpnTunnelProbe,
   { readonly addresses: Effect.Effect<ReadonlySet<string>> }
->()("@t3tools/desktop/connections/VpnTunnelProbe") {}
+>()("@t3tools/desktop/connections/VpnPorts/VpnTunnelProbe") {}
 
 interface InterfaceAddress {
   readonly address: string;
@@ -61,10 +61,10 @@ export class VpnFederatedSignIn extends Context.Service<
       readonly challenge: string | null;
     }) => Effect.Effect<Redacted.Redacted<string>, VpnFederatedUnavailable>;
   }
->()("@t3tools/desktop/connections/VpnFederatedSignIn") {}
+>()("@t3tools/desktop/connections/VpnPorts/VpnFederatedSignIn") {}
 
 export const federatedUnavailableLayer = Layer.succeed(VpnFederatedSignIn, {
-  run: () => Effect.fail(new VpnFederatedUnavailable()),
+  run: Effect.fn("VpnFederatedSignIn.run")(() => Effect.fail(new VpnFederatedUnavailable())),
 });
 
 export const VPN_HELPER_SERVICE_NAME = "technology.ahrena.code.vpn-helper.plist";
@@ -77,7 +77,7 @@ export class VpnHelperRegistration extends Context.Service<
     readonly register: Effect.Effect<DesktopVpnHelperStatus>;
     readonly openSettings: Effect.Effect<void>;
   }
->()("@t3tools/desktop/connections/VpnHelperRegistration") {}
+>()("@t3tools/desktop/connections/VpnPorts/VpnHelperRegistration") {}
 
 const toHelperStatus = (status: ElectronLoginItems.LoginItemStatus): DesktopVpnHelperStatus => {
   if (status === "enabled") return "approved";

@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - the fixture is read synchronously at module load
 import { readFileSync } from "node:fs";
 import { assert, describe, it } from "@effect/vitest";
 

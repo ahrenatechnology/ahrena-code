@@ -64,7 +64,10 @@ const labels = (items: Item[]) => items.map((item) => item.label ?? item.type ??
 describe("vpnTrayItems", () => {
   it("shows a disconnected profile with Connect and runs it from the menu", () => {
     const { items, acted } = build(stateOf([profile({ phase: "disconnected" })]));
-    assert.deepStrictEqual(labels(items).slice(0, 2), ["VPN: disconnected", "atlas — Disconnected"]);
+    assert.deepStrictEqual(labels(items).slice(0, 2), [
+      "VPN: disconnected",
+      "atlas — Disconnected",
+    ]);
     const connect = items[1]?.submenu?.find((item) => item.label === "Connect…");
     connect?.click?.();
     assert.deepStrictEqual(acted, [{ action: "connect", profileId: "atlas" }]);

@@ -87,7 +87,11 @@ function setup(
       return data
         ? Effect.succeed(data)
         : Effect.fail(
-            PlatformError.systemError({ _tag: "NotFound", module: "FileSystem", method: "readFile" }),
+            PlatformError.systemError({
+              _tag: "NotFound",
+              module: "FileSystem",
+              method: "readFile",
+            }),
           );
     },
   });
@@ -113,24 +117,27 @@ function setup(
   return { layer, files, writes };
 }
 
-it.effect("#443/AC-1 stores profiles and credentials only as safeStorage ciphertext, mode 0600", () => {
-  const { layer, files, writes } = setup();
-  return Effect.gen(function* () {
-    const store = yield* VpnProfileStore.VpnProfileStore;
-    yield* store.save(document);
-    const written = decoder.decode(files.get("/state/vpn-profiles.bin"));
-    for (const secret of [PROFILE_TEXT, "PRIVATE-KEY-BODY", PASSWORD, USERNAME, OTP]) {
-      assert.isFalse(written.includes(secret), "plaintext in the file");
-      assert.isFalse(writes.some((write) => write.text.includes(secret)));
-    }
-    assert.isTrue(written.startsWith("v10:"));
-    assert.deepEqual(
-      writes.map((write) => [write.path, write.mode]),
-      [["/state/vpn-profiles.bin.tmp", 0o600]],
-    );
-    assert.isFalse(files.has("/state/vpn-profiles.bin.tmp"));
-  }).pipe(Effect.provide(layer));
-});
+it.effect(
+  "#443/AC-1 stores profiles and credentials only as safeStorage ciphertext, mode 0600",
+  () => {
+    const { layer, files, writes } = setup();
+    return Effect.gen(function* () {
+      const store = yield* VpnProfileStore.VpnProfileStore;
+      yield* store.save(document);
+      const written = decoder.decode(files.get("/state/vpn-profiles.bin"));
+      for (const secret of [PROFILE_TEXT, "PRIVATE-KEY-BODY", PASSWORD, USERNAME, OTP]) {
+        assert.isFalse(written.includes(secret), "plaintext in the file");
+        assert.isFalse(writes.some((write) => write.text.includes(secret)));
+      }
+      assert.isTrue(written.startsWith("v10:"));
+      assert.deepEqual(
+        writes.map((write) => [write.path, write.mode]),
+        [["/state/vpn-profiles.bin.tmp", 0o600]],
+      );
+      assert.isFalse(files.has("/state/vpn-profiles.bin.tmp"));
+    }).pipe(Effect.provide(layer));
+  },
+);
 
 it.effect("#443/AC-1 reads back what it saved, keeping secrets redacted in memory", () => {
   const { layer } = setup();
@@ -170,28 +177,34 @@ it.effect("#443/AC-1 treats the Linux basic_text backend as no encryption", () =
   }).pipe(Effect.provide(layer));
 });
 
-it.effect("#443/AC-1 reports a blob it cannot decrypt or decode as corrupt, without its content", () => {
-  const { layer, files } = setup();
-  return Effect.gen(function* () {
-    const store = yield* VpnProfileStore.VpnProfileStore;
-    files.set("/state/vpn-profiles.bin", new TextEncoder().encode("not ciphertext"));
-    assert.equal((yield* Effect.flip(store.load)).reason, "corrupt");
-    files.set(
-      "/state/vpn-profiles.bin",
-      new TextEncoder().encode(`v10:${btoa('{"profiles":"x"}').split("").reverse().join("")}`),
-    );
-    assert.equal((yield* Effect.flip(store.load)).reason, "corrupt");
-  }).pipe(Effect.provide(layer));
-});
+it.effect(
+  "#443/AC-1 reports a blob it cannot decrypt or decode as corrupt, without its content",
+  () => {
+    const { layer, files } = setup();
+    return Effect.gen(function* () {
+      const store = yield* VpnProfileStore.VpnProfileStore;
+      files.set("/state/vpn-profiles.bin", new TextEncoder().encode("not ciphertext"));
+      assert.equal((yield* Effect.flip(store.load)).reason, "corrupt");
+      files.set(
+        "/state/vpn-profiles.bin",
+        new TextEncoder().encode(`v10:${btoa('{"profiles":"x"}').split("").reverse().join("")}`),
+      );
+      assert.equal((yield* Effect.flip(store.load)).reason, "corrupt");
+    }).pipe(Effect.provide(layer));
+  },
+);
 
-it.effect("#443/AC-3 keeps the platform's message, which can echo a value, out of the failure", () => {
-  const { layer } = setup({ failDirectory: true });
-  return Effect.gen(function* () {
-    const store = yield* VpnProfileStore.VpnProfileStore;
-    const failure = yield* Effect.flip(store.save(document));
-    assert.equal(failure.reason, "io");
-    assert.equal(failure.platformReason, "PermissionDenied");
-    assert.isFalse(JSON.stringify(failure).includes(PASSWORD));
-    assert.isFalse(failure.message.includes(PASSWORD));
-  }).pipe(Effect.provide(layer));
-});
+it.effect(
+  "#443/AC-3 keeps the platform's message, which can echo a value, out of the failure",
+  () => {
+    const { layer } = setup({ failDirectory: true });
+    return Effect.gen(function* () {
+      const store = yield* VpnProfileStore.VpnProfileStore;
+      const failure = yield* Effect.flip(store.save(document));
+      assert.equal(failure.reason, "io");
+      assert.equal(failure.platformReason, "PermissionDenied");
+      assert.isFalse(JSON.stringify(failure).includes(PASSWORD));
+      assert.isFalse(failure.message.includes(PASSWORD));
+    }).pipe(Effect.provide(layer));
+  },
+);

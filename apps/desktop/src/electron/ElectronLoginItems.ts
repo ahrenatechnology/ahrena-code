@@ -1,5 +1,6 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 
 import * as Electron from "electron";
@@ -33,20 +34,17 @@ const readStatus = (serviceName: string): LoginItemStatus => {
 };
 
 export const make = ElectronLoginItems.of({
-  daemonStatus: (serviceName) => Effect.sync(() => readStatus(serviceName)),
-  registerDaemon: (serviceName) =>
-    Effect.sync(() => {
-      try {
-        Electron.app.setLoginItemSettings({
-          type: "daemonService",
-          serviceName,
-          openAtLogin: true,
-        });
-      } catch {
-        return "not-found" as const;
-      }
-      return readStatus(serviceName);
-    }),
+  daemonStatus: Effect.fn("ElectronLoginItems.daemonStatus")(function* (serviceName) {
+    return readStatus(serviceName);
+  }),
+  registerDaemon: Effect.fn("ElectronLoginItems.registerDaemon")(function* (serviceName) {
+    const registered = yield* Effect.try({
+      try: () =>
+        Electron.app.setLoginItemSettings({ type: "daemonService", serviceName, openAtLogin: true }),
+      catch: () => "not-found" as const,
+    }).pipe(Effect.option);
+    return Option.isNone(registered) ? ("not-found" as const) : readStatus(serviceName);
+  }),
 });
 
 export const layer = Layer.succeed(ElectronLoginItems, make);

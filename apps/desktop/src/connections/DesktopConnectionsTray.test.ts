@@ -149,10 +149,16 @@ it.effect(
         yield* Deferred.await(connected);
         const waiting = native.menu.find((item) => item.label === "Atlas — Waiting for sign-in");
         assert.isDefined(waiting);
-        assert.equal(native.menu.some((item) => item.label === "VPN: waiting for browser sign-in"), true);
+        assert.equal(
+          native.menu.some((item) => item.label === "VPN: waiting for browser sign-in"),
+          true,
+        );
         waiting?.submenu?.find((item) => item.label === "Cancel")?.click?.();
         yield* Deferred.await(disconnected);
-        assert.equal(native.menu.some((item) => item.label === "Open Connections…"), true);
+        assert.equal(
+          native.menu.some((item) => item.label === "Open Connections…"),
+          true,
+        );
         enabled = false;
         yield* tray.configure;
         assert.equal(native.destroy.mock.calls.length, 1);

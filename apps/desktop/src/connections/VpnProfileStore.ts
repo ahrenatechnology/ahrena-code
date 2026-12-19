@@ -29,7 +29,7 @@ export interface VpnStoredProfile {
   readonly importedAt: string;
   readonly federated: boolean;
   readonly needsCredentials: boolean;
-  readonly credentials: typeof DesktopVpnCredentialMode.Type;
+  readonly credentials: DesktopVpnCredentialMode;
   /** The .ovpn text, inline certificates and keys included. */
   readonly profile: Redacted.Redacted<string>;
   /** Present only when the person chose to store credentials and answered once with `remember`. */

@@ -73,7 +73,8 @@ export function makeProfiles({ memory, store }: VpnProfilesInput) {
   ) {
     memory.importRefusal = null;
     const inspection = inspectProfile(content);
-    if (inspection._tag === "Refused") return yield* refuse(fileName, inspection.reason, inspection.subject);
+    if (inspection._tag === "Refused")
+      return yield* refuse(fileName, inspection.reason, inspection.subject);
     const name = profileNameFromFile(fileName);
     if (name === null) return yield* refuse(fileName, "not-a-profile", null);
     const document = yield* load;

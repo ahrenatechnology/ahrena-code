@@ -53,7 +53,9 @@ interface Lexer {
 const advance = (lexer: Lexer, char: string): Lexer | "end" | null => {
   const { tokens, current, quote, escaped } = lexer;
   if (escaped) {
-    return ESCAPABLE.has(char) ? { ...lexer, current: (current ?? "") + char, escaped: false } : null;
+    return ESCAPABLE.has(char)
+      ? { ...lexer, current: (current ?? "") + char, escaped: false }
+      : null;
   }
   if (char === "\\" && quote !== "'") return { ...lexer, escaped: true };
   if ((char === '"' || char === "'") && (quote === "" || quote === char)) {
@@ -81,7 +83,9 @@ const tokenize = (line: string): ReadonlyArray<string> | null => {
 
 const checkProxyAuth = (name: string, args: ReadonlyArray<string>): Refusal | null => {
   const auth = args[2];
-  return auth === undefined || PROXY_AUTH_KEYWORDS.has(auth) ? null : refuse("external-files", name);
+  return auth === undefined || PROXY_AUTH_KEYWORDS.has(auth)
+    ? null
+    : refuse("external-files", name);
 };
 
 const checkValue = (name: string, args: ReadonlyArray<string>): Refusal | null => {
@@ -101,7 +105,8 @@ const checkValue = (name: string, args: ReadonlyArray<string>): Refusal | null =
       ? null
       : refuse("unsupported-directive", name);
   }
-  if (name === "auth-federate") return args.length === 0 ? null : refuse("unsupported-directive", name);
+  if (name === "auth-federate")
+    return args.length === 0 ? null : refuse("unsupported-directive", name);
   return name === "http-proxy" || name === "socks-proxy" ? checkProxyAuth(name, args) : null;
 };
 
@@ -164,7 +169,13 @@ const readBlock = (
 };
 
 const scan = (content: string): Facts | Refusal => {
-  const facts: Facts = { directives: 0, remote: false, connection: false, federated: false, authUserPass: false };
+  const facts: Facts = {
+    directives: 0,
+    remote: false,
+    connection: false,
+    federated: false,
+    authUserPass: false,
+  };
   const lines = content.split("\n").map((line) => line.replace(/\r$/, ""));
   for (let index = 0; index < lines.length; index += 1) {
     const raw = lines[index]!;

@@ -73,8 +73,11 @@ export const parseWebExternalUrl = (rawUrl: unknown): Option.Option<string> =>
     SAFE_WEB_PROTOCOLS.has(new URL(url).protocol),
   );
 
-// The panes the app may open. Login Items is where macOS asks the person to approve the VPN helper.
-const SYSTEM_SETTINGS_URLS: Record<SystemSettingsPane, string> = {
+// Login Items is where macOS asks the person to approve the VPN helper. It is not part of the
+// renderer's SystemSettingsPane: that IPC also opens the Full Disk Access helper window.
+export type ShellSettingsPane = SystemSettingsPane | "login-items";
+
+const SYSTEM_SETTINGS_URLS: Record<ShellSettingsPane, string> = {
   "full-disk-access": MAC_PERMISSION_SETTINGS_URLS["full-disk-access"],
   "login-items": "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
 };
@@ -83,7 +86,7 @@ export class ElectronShell extends Context.Service<
   ElectronShell,
   {
     readonly openExternal: (rawUrl: unknown) => Effect.Effect<boolean>;
-    readonly openSystemSettings: (pane: SystemSettingsPane) => Effect.Effect<boolean>;
+    readonly openSystemSettings: (pane: ShellSettingsPane) => Effect.Effect<boolean>;
     readonly copyText: (text: string) => Effect.Effect<void>;
   }
 >()("@t3tools/desktop/electron/ElectronShell") {}
