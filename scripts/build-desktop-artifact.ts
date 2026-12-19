@@ -3007,7 +3007,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           role: "Viewer",
         },
       ],
-      // Use the standard signer so missing identities fail closed.
+      // Wrap the stock signer but skip the VPN engine binaries: build.sh signed them and the helper pins
+      // their cdhash. A missing identity still fails closed (osx-sign throws and the wrapper does not catch).
       sign: (yield* Path.Path).join(yield* RepoRoot, "scripts/ahrena-sign-macos.ts"),
       ...(macPasskeySigning
         ? {
