@@ -40,12 +40,14 @@ jobs:
             const result = await assertCandidateSource({ github, context, version: process.env.RELEASE_VERSION, expectedSha: process.env.EXPECTED_SHA });
             await core.summary.addHeading('Approved candidate source').addCodeBlock(JSON.stringify(result, null, 2), 'json').write();
 
-  # Third-party code never shares a VM with the signing identity. The engine, the VPN helper client
-  # and the VPN helper are built from fetched crates and sources in jobs with no environment, no
-  # secrets and a read-only token, so nothing they run (build scripts, proc macros, the compiler,
-  # pnpm lifecycle scripts) can reach the signing material. Their output is untrusted: the jobs that
-  # sign check the hash published below and accept exactly the files they expect (#443). The helper
-  # pins the cdhashes of the signed engine and client, which exist only after signing, so the order is:
+  # No crate and no engine source is compiled in a VM that holds the signing identity. The macos job
+  # still installs the npm workspace and runs the packager there, as on main. The engine, the VPN
+  # helper client and the VPN helper are built from fetched crates and sources in jobs with no
+  # environment, no secrets and a read-only token, so nothing they run (build scripts, proc macros,
+  # the compiler, pnpm lifecycle scripts) can reach the signing material. Their output is untrusted:
+  # the jobs that sign check the hash published below and accept exactly the files they expect
+  # (#443). The helper pins the cdhashes of the signed engine and client, which exist only after
+  # signing, so the order is:
   #   vpn-engine, vpn-client (build, unsigned)  ->  vpn-sign (codesign engine and client, publish
   #   their cdhashes)  ->  vpn-helper (build, pinned)  ->  macos (codesign the helper, package).
   # The cdhashes and the team id cross jobs as outputs; they are public values, not secrets.
