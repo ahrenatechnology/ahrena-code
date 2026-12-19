@@ -27,7 +27,7 @@ export const LOG_PATTERNS: ReadonlyArray<readonly [RegExp, DesktopSsmReason]> = 
 ];
 
 /** At most this much of a run's record is searched: its last part, when it wrote more. */
-export const MAX_REASON_BYTES = 2 * 1024 * 1024;
+const MAX_REASON_BYTES = 2 * 1024 * 1024;
 
 /**
  * The reason of a failed run, from the bytes of the record from `offset` to its end. A record
