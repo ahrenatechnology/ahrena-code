@@ -225,6 +225,9 @@ catalogs:
     '@alchemy.run/test':
       specifier: 2.0.0-beta.85
       version: 2.0.0-beta.85
+    '@aws-sdk/client-ssm':
+      specifier: 3.1183.0
+      version: 3.1183.0
     '@aws-sdk/client-sso':
       specifier: 3.1183.0
       version: 3.1183.0
@@ -530,6 +533,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@aws-sdk/client-ssm':
+        specifier: 'catalog:'
+        version: 3.1183.0
       '@aws-sdk/client-sso':
         specifier: 'catalog:'
         version: 3.1183.0
@@ -3410,6 +3416,10 @@ packages:
 
   '@astrojs/yaml2ts@0.2.4':
     resolution: {integrity: sha512-8oddpOae35pJsXPQXhTkM0ypfKPskVsh2bCxRtbf7e+/Epw2nReakFYpLKjZMEr75CsoF203PMnCocpfz0s69A==}
+
+  '@aws-sdk/client-ssm@3.1183.0':
+    resolution: {integrity: sha512-GA5Vfr9OzgTNLLETU0mLu3GB1c0EBRviH7HrZObzlY5g35roZ41LNcpbQnn96vmSch4htVP4ya5il5ZN1dlMZQ==}
+    engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-sso-oidc@3.1183.0':
     resolution: {integrity: sha512-8k005XdsVsL0D/GThLAJroPY6euLhnQsANAdS6uUQJ6w4SdDZ82CgUVSceGgPWiKjMSNcsTV7mR09s33z8t1uQ==}
@@ -15762,6 +15772,17 @@ snapshots:
   '@astrojs/yaml2ts@0.2.4':
     dependencies:
       yaml: 2.9.0
+
+  '@aws-sdk/client-ssm@3.1183.0':
+    dependencies:
+      '@aws-sdk/core': 3.982.2
+      '@aws-sdk/credential-provider-node': 3.973.2
+      '@aws-sdk/types': 3.975.2
+      '@smithy/core': 3.43.2
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.21.0
+      tslib: 2.8.1
 
   '@aws-sdk/client-sso-oidc@3.1183.0':
     dependencies:

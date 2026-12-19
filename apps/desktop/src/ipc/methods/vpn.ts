@@ -26,15 +26,6 @@ export const refreshVpnState = DesktopIpc.makeIpcMethod({
   }),
 });
 
-export const openVpnClient = DesktopIpc.makeIpcMethod({
-  channel: Channels.OPEN_VPN_CLIENT_CHANNEL,
-  payload: Schema.Void,
-  result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.vpn.openClient")(function* () {
-    yield* (yield* DesktopVpn.DesktopVpn).openClient;
-  }),
-});
-
 export const controlVpn = DesktopIpc.makeIpcMethod({
   channel: Channels.CONTROL_VPN_CHANNEL,
   payload: DesktopVpnAction,

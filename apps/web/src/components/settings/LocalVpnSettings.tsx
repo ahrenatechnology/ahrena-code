@@ -1,4 +1,4 @@
-import type { DesktopVpnAction, DesktopVpnState } from "@t3tools/contracts";
+import type { DesktopVpnAction, DesktopVpnProfileEntry, DesktopVpnState } from "@t3tools/contracts";
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import { T, useGT } from "gt-react";
@@ -59,109 +59,95 @@ function LocalVpnContent() {
       .finally(() => setBusy(false));
   };
   const control = (action: DesktopVpnAction) => {
-    if (bridge?.controlVpn)
-      perform(
-        () => bridge.controlVpn!(action),
-        action.action === "disconnect" &&
-          state?.operation?.profileName === action.profileName &&
-          state.operation.action === "connect",
-      );
+    if (bridge?.controlVpn) perform(() => bridge.controlVpn!(action));
   };
-  const status = state?.status ?? "unchecked";
-  const running = busy || state?.operation?.phase === "running";
-  const descriptions = {
-    disabled: gt`Disabled in Labs.`,
-    unsupported: gt`VPN integration is available on macOS with Tunnelblick.`,
-    unchecked: gt`Check profiles and connection status. macOS may ask for Automation permission.`,
-    "not-installed": gt`Tunnelblick was not found in Applications.`,
-    "not-running": gt`Open Tunnelblick, then check again.`,
-    available: gt`VPNs run on this computer. Linking an environment does not connect automatically.`,
-    unavailable: gt`Could not check Tunnelblick. Check Automation permission and try again.`,
+  const status = state?.status ?? "disabled";
+  const ready = status === "ready";
+  const helperDescriptions = {
+    unknown: gt`Check that the VPN helper is approved.`,
+    approved: gt`The VPN helper is approved. VPNs run on this computer.`,
+    "approval-pending": gt`Approval pending in macOS. Open System Settings and allow the VPN helper.`,
+    "not-installed": gt`The VPN helper is not installed in this build.`,
   };
-  const profileStates = {
-    connected: gt`Connected`,
+  const phaseText = {
     disconnected: gt`Off`,
     connecting: gt`Connecting`,
-    unknown: gt`Unknown`,
+    "awaiting-input": gt`Waiting for sign-in`,
+    "awaiting-browser": gt`Waiting for sign-in in the browser`,
+    connected: gt`Connected`,
+    reconnecting: gt`Reconnecting`,
+    disconnecting: gt`Disconnecting`,
+    error: gt`Could not connect`,
   };
   const problems = {
-    busy: gt`Another VPN action is pending. Check its state or disconnect it before connecting again.`,
-    unavailable: gt`Could not check the VPN client. No new connection was started.`,
-    "missing-profile": gt`This VPN profile is no longer available. Check again.`,
-    "missing-environment": gt`Link this VPN to an existing environment before connecting.`,
-    "other-vpn-active": gt`Disconnect the other Tunnelblick VPN first. Simultaneous routes and DNS are not verified yet.`,
-    "command-failed": gt`The command could not be confirmed. Check the VPN state before trying again.`,
-    "not-confirmed": gt`The VPN has not confirmed the requested state. Check again or disconnect to cancel.`,
+    busy: gt`Another VPN action is pending. Disconnect it before connecting again.`,
+    "unknown-profile": gt`This VPN profile is no longer available.`,
+    "other-vpn-active": gt`Disconnect the other VPN first.`,
+    "not-connected": gt`This VPN is not connected.`,
+    "helper-not-approved": gt`Approve the VPN helper in macOS first.`,
+    "storage-unavailable": gt`Could not read or save the VPN profiles on this computer.`,
+    "invalid-answer": gt`The sign-in answer was not accepted.`,
   };
   const knownEnvironments = environments.filter((environment) =>
     state?.environments?.some((target) => target.environmentId === environment.environmentId),
   );
-  const actions = (name: string) => {
-    const profile = state?.profiles.find((value) => value.name === name);
-    if (!profile) return null;
-    const pending = state?.operation?.profileName === name;
-    const canDisconnect = profile.state !== "disconnected" || pending;
-    const canCancel = pending && state.operation?.action === "connect";
+  const actions = (profile: DesktopVpnProfileEntry) => {
+    const idle =
+      profile.connection.phase === "disconnected" || profile.connection.phase === "error";
     return (
       <>
-        <span className="text-xs text-muted-foreground">
-          {pending ? gt`Pending` : profileStates[profile.state]}
-        </span>
+        <span className="text-xs text-muted-foreground">{phaseText[profile.connection.phase]}</span>
         <Button
           variant="outline"
           size="sm"
-          disabled={
-            (running && !canCancel) || !bridge?.controlVpn || (!canDisconnect && !!state?.operation)
-          }
+          disabled={busy || !bridge?.controlVpn || profile.connection.phase === "disconnecting"}
           onClick={() =>
-            control({ profileName: name, action: canDisconnect ? "disconnect" : "connect" })
+            control({ action: idle ? "connect" : "disconnect", profileId: profile.id })
           }
         >
-          {canDisconnect ? gt`Disconnect` : gt`Connect`}
+          {idle ? gt`Connect` : gt`Disconnect`}
         </Button>
       </>
     );
   };
+  const profileByName = (name: string) => state?.profiles.find((value) => value.name === name);
   return (
     <SettingsSection title={gt`VPNs`}>
       <SettingsRow
-        title={gt`Tunnelblick`}
-        description={descriptions[status]}
+        title={gt`VPN helper`}
+        description={helperDescriptions[state?.helper ?? "unknown"]}
         devicePreference
         control={
           <div className="flex items-center gap-2">
-            {status !== "unsupported" ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                if (bridge?.refreshVpnState) perform(bridge.refreshVpnState);
+              }}
+            >
+              <T>Check</T>
+            </Button>
+            {state?.helper === "approval-pending" ? (
               <Button
                 variant="outline"
                 size="sm"
-                disabled={running}
-                onClick={() => {
-                  if (bridge?.refreshVpnState) perform(bridge.refreshVpnState);
-                }}
+                disabled={busy}
+                onClick={() => control({ action: "open-helper-settings" })}
               >
-                <T>Check</T>
-              </Button>
-            ) : null}
-            {["not-running", "unavailable"].includes(status) ? (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={running}
-                onClick={() => {
-                  if (bridge?.openVpnClient) perform(bridge.openVpnClient);
-                }}
-              >
-                <T>Open Tunnelblick</T>
+                <T>Open System Settings…</T>
               </Button>
             ) : null}
           </div>
         }
       />
-      {status === "available"
+      {ready
         ? knownEnvironments.map((environment) => {
             const binding = bindings.find(
               (value) => value.environmentId === environment.environmentId,
             );
+            const bound = binding ? profileByName(binding.profileName) : undefined;
             return (
               <SettingsRow
                 key={environment.environmentId}
@@ -172,7 +158,7 @@ function LocalVpnContent() {
                   <div className="flex flex-wrap items-center gap-2">
                     <Select
                       value={binding?.profileName ?? ""}
-                      disabled={running}
+                      disabled={busy}
                       onValueChange={(profileName) => {
                         if (profileName === null) return;
                         perform(async () => {
@@ -201,13 +187,13 @@ function LocalVpnContent() {
                           <T>No VPN</T>
                         </SelectItem>
                         {state?.profiles.map((profile) => (
-                          <SelectItem key={profile.name} value={profile.name}>
+                          <SelectItem key={profile.id} value={profile.name}>
                             {profile.name}
                           </SelectItem>
                         ))}
                       </SelectPopup>
                     </Select>
-                    {binding ? actions(binding.profileName) : null}
+                    {bound ? actions(bound) : null}
                   </div>
                 }
               />
@@ -223,33 +209,29 @@ function LocalVpnContent() {
                 knownEnvironments.some(
                   (environment) => environment.environmentId === binding.environmentId,
                 ),
-            ) &&
-            (profile.state !== "disconnected" || state.operation?.profileName === profile.name),
+            ) && profile.connection.phase !== "disconnected",
         )
         .map((profile) => (
           <SettingsRow
-            key={profile.name}
+            key={profile.id}
             title={profile.name}
             description={gt`No linked environment`}
-            control={<div className="flex items-center gap-2">{actions(profile.name)}</div>}
+            control={<div className="flex items-center gap-2">{actions(profile)}</div>}
           />
         ))}
-      {status === "available" && knownEnvironments.length === 0 ? (
+      {ready && knownEnvironments.length === 0 ? (
         <SettingsRow title={null} description={gt`Add a remote environment above to link a VPN.`} />
       ) : null}
-      {status === "available" && state?.profiles.length === 0 ? (
-        <SettingsRow title={null} description={gt`No VPN profiles found.`} />
+      {ready && state?.profiles.length === 0 ? (
+        <SettingsRow title={null} description={gt`No VPN profiles imported.`} />
       ) : null}
       {state?.problem ? <SettingsRow title={null} description={problems[state.problem]} /> : null}
       {failed ? (
-        <SettingsRow
-          title={null}
-          description={gt`Could not access the local VPN client. Try again.`}
-        />
+        <SettingsRow title={null} description={gt`Could not access the local VPN. Try again.`} />
       ) : null}
       <SettingsRow
         title={null}
-        description={gt`Disconnecting a VPN affects every environment using it. Links do not isolate traffic; another active Tunnelblick VPN blocks a new connection.`}
+        description={gt`Disconnecting a VPN affects every environment using it. Links do not isolate traffic.`}
       />
     </SettingsSection>
   );

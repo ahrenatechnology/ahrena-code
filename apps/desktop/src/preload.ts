@@ -222,6 +222,17 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.on(IpcChannels.AWS_STATE_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.AWS_STATE_CHANNEL, handler);
   },
+  getSsmState: () => ipcRenderer.invoke(IpcChannels.GET_SSM_STATE_CHANNEL),
+  refreshSsmState: () => ipcRenderer.invoke(IpcChannels.REFRESH_SSM_STATE_CHANNEL),
+  controlSsm: (action) => ipcRenderer.invoke(IpcChannels.CONTROL_SSM_CHANNEL, action),
+  onSsmState: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: unknown) => {
+      if (typeof state === "object" && state !== null)
+        listener(state as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IpcChannels.SSM_STATE_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.SSM_STATE_CHANNEL, handler);
+  },
   controlVpn: (action) => ipcRenderer.invoke(IpcChannels.CONTROL_VPN_CHANNEL, action),
   onVpnState: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, state: unknown) => {
@@ -233,7 +244,6 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   getVpnState: () => ipcRenderer.invoke(IpcChannels.GET_VPN_STATE_CHANNEL),
   refreshVpnState: () => ipcRenderer.invoke(IpcChannels.REFRESH_VPN_STATE_CHANNEL),
-  openVpnClient: () => ipcRenderer.invoke(IpcChannels.OPEN_VPN_CLIENT_CHANNEL),
   discoverSshHosts: () => ipcRenderer.invoke(IpcChannels.DISCOVER_SSH_HOSTS_CHANNEL),
   resolveSshHost: (alias) => ipcRenderer.invoke(IpcChannels.RESOLVE_SSH_HOST_CHANNEL, alias),
   ensureSshEnvironment: async (target, options) =>

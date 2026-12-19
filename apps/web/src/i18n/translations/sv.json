@@ -17789,7 +17789,6 @@
   "6cb5f2c6d9df85ca": "Keep chats, browser pages and documents in central tabs. Turning this off preserves saved tabs, drafts and running tasks.",
   "1462b1250f87e79b": "Central workspace tabs",
   "316eec3f78b774cd": "Local VPN integration",
-  "407c475780beceaa": "Show the connections menu and check Tunnelblick on this computer. Turning this off leaves VPNs and profiles unchanged.",
   "338f4a10f586b454": "Cloud connections",
   "de8d9ffe727f0d63": "Sign in to AWS from Environments. Turning this off cancels pending sign-in without signing out existing AWS sessions.",
   "3836976622328d61": "Vad agenter här får göra där",
@@ -17933,6 +17932,83 @@
   "9b7ceeb7a4c1fb84": "Ahrena Code startar om och börjar köra en server på den här datorn igen.",
   "ad4c0dc7cb149010": "Starta om och stäng av",
   "6cf55bab5d92fa90": "Starta om och aktivera",
+  "382b5d1725db7488": ["Nedladdningsförlopp för ", ["name"]],
+  "43585b71a2f6edd2": "Verifierar nedladdningen…",
+  "f3df412f1662e110": [["percent"], " % nedladdat"],
+  "89761ede903fb92e": "Inte tillgängligt i den här miljön",
+  "5441423b23ec41a9": [["size"], " · Vänta på den pågående nedladdningen"],
+  "cc4234ceb3a7bd9d": [["size"], " · Nedladdad"],
+  "d84e093b48bbefeb": [["size"], " · Inte nedladdad"],
+  "b1b31e592c2b056a": [
+    "Laddar ner ",
+    ["name"],
+    " (",
+    ["size"],
+    "). Den blir ditt val när nedladdningen är klar."
+  ],
+  "635dac88b4f0e978": ["Avbryt nedladdningen av ", ["name"]],
+  "eb791da1004fa467": "Nedladdningen avbröts. Inget har ändrats.",
+  "96ac8e158ec4f7cf": ["Nedladdningen avbröts. ", ["previous"], " är fortfarande valt."],
+  "514e28eda7753e76": [
+    "Det gick inte att ladda ner ",
+    ["name"],
+    ": ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "något gick fel",
+        "unreachable": "miljön kunde inte nås",
+        "verification": "filen klarade inte verifieringen"
+      }
+    ],
+    ". Inget har ändrats."
+  ],
+  "e99c9ab3b663a4d5": [
+    "Det gick inte att ladda ner ",
+    ["name"],
+    ": ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "något gick fel",
+        "unreachable": "miljön kunde inte nås",
+        "verification": "filen klarade inte verifieringen"
+      }
+    ],
+    ". ",
+    ["previous"],
+    " är fortfarande valt."
+  ],
+  "364c81a55f398b91": [["modelName"], " körs i ", ["environmentLabel"], "."],
+  "c37d1b0ed2c3b061": [
+    ["environmentLabel"],
+    " kan inte transkribera ljud lokalt: ",
+    ["reason"],
+    ". Apple Speech och molnleverantörer fungerar fortfarande."
+  ],
+  "74f386d545336418": "Var ditt tal omvandlas till text.",
+  "726382b711782173": "Lokala modeller",
+  "d0410081fa4a21da": [
+    "Lokala modeller i ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "846db57c25342778": "Alla modeller",
+  "915c92ecde05b381": "Väntar",
+  "c692c133fd042255": "Disconnect",
+  "54696ff0d5fe1b8e": "Anslut",
+  "b3d4f786cb9cc209": "VPNs",
+  "a95308aa6ec6daa6": "VPN on this computer",
+  "618be305a62f4408": ["VPN for ", ["environment"]],
+  "539e5c0d8e51ac79": "No VPN",
+  "16a425ccf12c4749": "No linked environment",
+  "5151e9f35a832827": "Add a remote environment above to link a VPN.",
+  "4ecbe85f7c82f1e3": "Check",
+  "eb5b14baf8511a60": "No VPN",
   "46d479d1b152442f": [["server"], " sparades"],
   "d4a54e392cc7b9aa": [["server"], " lades till"],
   "f59c4eab59b5c8dd": "Lägg till en MCP-server",
@@ -18316,20 +18392,6 @@
   "e3149348ae6d1a75": "Avbryt inloggning",
   "dee7577532a78229": "Byt konto",
   "8be9d7f3874364ef": "Försök logga in igen",
-  "54696ff0d5fe1b8e": "Anslut",
-  "b3d4f786cb9cc209": "VPNs",
-  "41e9fabc7285cf1d": "Tunnelblick",
-  "a95308aa6ec6daa6": "VPN on this computer",
-  "618be305a62f4408": ["VPN for ", ["environment"]],
-  "539e5c0d8e51ac79": "No VPN",
-  "16a425ccf12c4749": "No linked environment",
-  "5151e9f35a832827": "Add a remote environment above to link a VPN.",
-  "33a9d5bdb3274ebd": "No VPN profiles found.",
-  "1a93ae9f00983628": "Could not access the local VPN client. Try again.",
-  "1cfcbc47798e9040": "Disconnecting a VPN affects every environment using it. Links do not isolate traffic; another active Tunnelblick VPN blocks a new connection.",
-  "4ecbe85f7c82f1e3": "Check",
-  "96d8768225bbc854": "Open Tunnelblick",
-  "eb5b14baf8511a60": "No VPN",
   "71aecae4e088c882": [
     "Logga ut från ",
     ["provider"],
@@ -21162,62 +21224,6 @@
       }
     ]
   ],
-  "382b5d1725db7488": ["Nedladdningsförlopp för ", ["name"]],
-  "43585b71a2f6edd2": "Verifierar nedladdningen…",
-  "f3df412f1662e110": [["percent"], " % nedladdat"],
-  "89761ede903fb92e": "Inte tillgängligt i den här miljön",
-  "5441423b23ec41a9": [["size"], " · Vänta på den pågående nedladdningen"],
-  "cc4234ceb3a7bd9d": [["size"], " · Nedladdad"],
-  "d84e093b48bbefeb": [["size"], " · Inte nedladdad"],
-  "b1b31e592c2b056a": [
-    "Laddar ner ",
-    ["name"],
-    " (",
-    ["size"],
-    "). Den blir ditt val när nedladdningen är klar."
-  ],
-  "635dac88b4f0e978": ["Avbryt nedladdningen av ", ["name"]],
-  "eb791da1004fa467": "Nedladdningen avbröts. Inget har ändrats.",
-  "96ac8e158ec4f7cf": ["Nedladdningen avbröts. ", ["previous"], " är fortfarande valt."],
-  "514e28eda7753e76": [
-    "Det gick inte att ladda ner ",
-    ["name"],
-    ": ",
-    [
-      "reason",
-      "select",
-      {
-        "other": "något gick fel",
-        "unreachable": "miljön kunde inte nås",
-        "verification": "filen klarade inte verifieringen"
-      }
-    ],
-    ". Inget har ändrats."
-  ],
-  "e99c9ab3b663a4d5": [
-    "Det gick inte att ladda ner ",
-    ["name"],
-    ": ",
-    [
-      "reason",
-      "select",
-      {
-        "other": "något gick fel",
-        "unreachable": "miljön kunde inte nås",
-        "verification": "filen klarade inte verifieringen"
-      }
-    ],
-    ". ",
-    ["previous"],
-    " är fortfarande valt."
-  ],
-  "364c81a55f398b91": [["modelName"], " körs i ", ["environmentLabel"], "."],
-  "c37d1b0ed2c3b061": [
-    ["environmentLabel"],
-    " kan inte transkribera ljud lokalt: ",
-    ["reason"],
-    ". Apple Speech och molnleverantörer fungerar fortfarande."
-  ],
   "0387aace40c65bee": ["Sluta använda din ", ["name"], "-fil; filen ligger kvar på disken"],
   "d810ec7c6078968a": ["Ta bort ", ["name"]],
   "929573e3cfc82ae9": "Endast en modell kan laddas ned eller ändras åt gången. Vänta tills den pågående åtgärden är klar och försök igen.",
@@ -21326,29 +21332,6 @@
   "f48607f0cd00eb41": "Transkribering",
   "4bd49aa9ad3673e4": "Transkribera med",
   "d8f0cf01b570f653": [["label"], " kan inte transkribera ljud lokalt. Välj ett annat mål."],
-  "74f386d545336418": "Var ditt tal omvandlas till text.",
-  "726382b711782173": "Lokala modeller",
-  "d0410081fa4a21da": [
-    "Lokala modeller i ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "846db57c25342778": "Alla modeller",
-  "d5ff8ca5e22456b5": "VPN integration is available on macOS with Tunnelblick.",
-  "b3538a8d28e0a84f": "Check profiles and connection status. macOS may ask for Automation permission.",
-  "b38062659dccbc13": "Tunnelblick was not found in Applications.",
-  "69fed5f480a3f829": "Open Tunnelblick, then check again.",
-  "c03887f7b363eb70": "VPNs run on this computer. Linking an environment does not connect automatically.",
-  "09745ed2989599a6": "Could not check Tunnelblick. Check Automation permission and try again.",
-  "96c072f2ee510e86": "Another VPN action is pending. Check its state or disconnect it before connecting again.",
-  "3e0d92016e428da1": "Could not check the VPN client. No new connection was started.",
-  "110ae4bec56ba073": "This VPN profile is no longer available. Check again.",
-  "04bec52cf99a82ac": "Link this VPN to an existing environment before connecting.",
-  "ba96ed063b9f6f1a": "Disconnect the other Tunnelblick VPN first. Simultaneous routes and DNS are not verified yet.",
-  "086536e9c8c48745": "The command could not be confirmed. Check the VPN state before trying again.",
-  "3d28c42912fb14c7": "The VPN has not confirmed the requested state. Check again or disconnect to cancel.",
   "2852779774344558": "Vald miljö (inte tillgänglig)",
   "53e6bb4bce806746": "miljö som inte är tillgänglig",
   "5e9c9a38a3605adb": "Kontrollerar vilka språk modellen stöder…",
@@ -22043,8 +22026,6 @@
   "f2c2d92538d121a6": "Misslyckades",
   "615d2fdc0a93bb24": "Väckt",
   "3289313a9cc92802": "Klar",
-  "915c92ecde05b381": "Väntar",
-  "c692c133fd042255": "Disconnect",
   "231c9f85d96ddef0": ["Ärende ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
     [
@@ -24218,5 +24199,26 @@
   "73002d07c97d5cdf": "Återställ delad panelbredd till standard",
   "7617d40445b3d64c": "Använd samma bredd för högerpanelen i varje tråd",
   "1774ab1bf4f8947d": "Delad panelbredd",
-  "0a29678f5952bd2d": "höger sida panel diff ändringar webbläsare ändra storlek storlek varje alla trådar"
+  "0a29678f5952bd2d": "höger sida panel diff ändringar webbläsare ändra storlek storlek varje alla trådar",
+  "3215483e9b5bade8": "Show the connections menu and the VPNs on this computer. Turning this off leaves VPNs and profiles unchanged.",
+  "2f39e1794d7392f7": "Check that the VPN helper is approved.",
+  "5a64f1a4a7d98ecb": "The VPN helper is approved. VPNs run on this computer.",
+  "451f4f4ec6669900": "Approval pending in macOS. Open System Settings and allow the VPN helper.",
+  "78a4c6e84266bf53": "The VPN helper is not installed in this build.",
+  "a85373f22fc46f08": "Waiting for sign-in",
+  "687d27fbe3b62c0a": "Waiting for sign-in in the browser",
+  "670895590a9e6589": "Disconnecting",
+  "a41805151a6b0023": "Could not connect",
+  "3fb49c05174657eb": "Another VPN action is pending. Disconnect it before connecting again.",
+  "4f972479e4b1016e": "This VPN profile is no longer available.",
+  "022c383aaaea1777": "Disconnect the other VPN first.",
+  "532e732b44c41484": "This VPN is not connected.",
+  "76c6c9db0bbc30e7": "Approve the VPN helper in macOS first.",
+  "ffeb63eae0f03187": "Could not read or save the VPN profiles on this computer.",
+  "f80f834fd2f836ce": "The sign-in answer was not accepted.",
+  "3da975d531247f93": "VPN helper",
+  "311dfd5d50b27c60": "No VPN profiles imported.",
+  "10b05121ea5b7605": "Could not access the local VPN. Try again.",
+  "d921bb13094fa65f": "Disconnecting a VPN affects every environment using it. Links do not isolate traffic.",
+  "e70aabd98ce36844": "Open System Settings…"
 }
