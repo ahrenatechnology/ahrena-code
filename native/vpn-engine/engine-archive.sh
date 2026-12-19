@@ -34,6 +34,8 @@ archive, dest = sys.argv[1], sys.argv[2]
 allowed_dirs = {"vpn", "ssm"}
 allowed_files = {"vpn/openvpn", "ssm/session-manager-plugin"}
 
+# A name comes from the untrusted archive and the runner reads workflow commands from stderr, so a
+# name is only ever written through %r, which escapes the newline that would start a command.
 def unexpected(detail):
     sys.exit("error: unexpected entry in %s: %s" % (archive, detail))
 
@@ -47,7 +49,7 @@ with tarfile.open(archive, mode="r:") as tar:
         if member.isreg() and name in allowed_files and name not in seen:
             seen.add(name)
             continue
-        unexpected("%s (type %r)" % (member.name, member.type))
+        unexpected("%r (type %r)" % (member.name, member.type))
     # Nothing is written until every entry has passed.
     for member in members:
         name = re.sub(r"^\./", "", member.name).rstrip("/")
