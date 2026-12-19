@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Reads the tunnel interface the VPN engine created.
 import * as NodeOS from "node:os";
 import type { DesktopVpnHelperStatus } from "@t3tools/contracts";
 import * as Context from "effect/Context";

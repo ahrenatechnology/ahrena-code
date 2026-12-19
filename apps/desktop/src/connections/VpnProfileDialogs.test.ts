@@ -26,6 +26,7 @@ const fakeDialog = (options: {
           ? Effect.die("no window")
           : Effect.succeed({ response: options.response ?? 0, checkboxChecked: false });
       },
+      showMessageBoxSync: (box) => Effect.succeed(box.cancelId ?? 0),
       showErrorBox: () => Effect.void,
     }),
   );

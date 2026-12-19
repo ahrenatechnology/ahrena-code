@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import signAppKeepingVpnEngine from "./ahrena-sign-macos.ts";
 
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the signer is a native codesign wrapper; the test only checks the options this hook passes to it.
 vi.mock("@electron/osx-sign", () => ({ sign: vi.fn(async () => undefined) }));
 
 const app = "/out/Ahrena Code.app";

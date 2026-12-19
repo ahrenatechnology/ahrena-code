@@ -31,6 +31,7 @@ const registration = (status: ElectronLoginItems.LoginItemStatus) =>
           openExternal: () => Effect.succeed(true),
           openSystemSettings: () => Effect.succeed(true),
           copyText: () => Effect.void,
+          showItemInFolder: () => Effect.void,
         }),
       ),
     ),

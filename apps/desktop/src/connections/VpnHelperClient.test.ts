@@ -5,7 +5,7 @@ import * as Redacted from "effect/Redacted";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-// @effect-diagnostics nodeBuiltinImport:off - only to stand in for the Path service in one test
+// oxlint-disable effecttsgo/node-builtin-import -- only to stand in for the Path service in one test
 import * as NodePath from "node:path";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as Path from "effect/Path";

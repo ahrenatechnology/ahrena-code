@@ -7,6 +7,7 @@ const { getLoginItemSettingsMock, setLoginItemSettingsMock } = vi.hoisted(() => 
   setLoginItemSettingsMock: vi.fn(),
 }));
 
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Electron is a native module that cannot load under Node; the test only checks the login-item calls the adapter makes.
 vi.mock("electron", () => ({
   app: {
     getLoginItemSettings: getLoginItemSettingsMock,

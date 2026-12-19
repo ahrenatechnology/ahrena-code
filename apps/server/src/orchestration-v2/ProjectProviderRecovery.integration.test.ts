@@ -18,9 +18,7 @@ import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import * as ServerSettings from "../serverSettings.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -28,7 +26,7 @@ import * as Option from "effect/Option";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as Harness from "./testkit/ProviderReplayHarness.ts";
+import * as Harness from "../../testkit/ProviderReplayHarness.ts";
 
 const environmentId = EnvironmentId.make("recovery-pipeline-environment");
 const projectId = ProjectId.make("recovery-pipeline-project");
@@ -162,7 +160,7 @@ it.effect.each(projectProviderRecoveryPipelineScenarios)(
           expiresAtMs: 60_000,
         }),
     }));
-    const serverSettings = ServerSettings.layerTest({
+    const serverSettings = {
       projectProviderRecoveryEnabled: true,
       frameworkAgentCatalogEnabled: true,
       frameworkAutoEnabled: true,
@@ -179,17 +177,17 @@ it.effect.each(projectProviderRecoveryPipelineScenarios)(
           billingMode: "subscription_only",
         },
       },
-    });
+    } satisfies NonNullable<Harness.ProviderReplayLayerOptions["settings"]>;
     const runtime = Harness.layerWithRegistry(
       { name: "project-provider-recovery-pipeline" },
       ProviderAdapterRegistry.layerFromAdapters(adapters),
       {
         runEffectWorker: false,
         configureMcp: scenario === "auto_receipt",
-        serverSettings: serverSettings.pipe(Layer.orDie),
+        settings: serverSettings,
         projectProviderRecovery: { environmentId, workspaceRoot: "/fixture" },
         providerInstances: {
-          getInstance: (id) =>
+          getInstance: (id: ProviderInstanceId) =>
             Effect.succeed(instances.find((instance) => instance.instanceId === id)),
         },
       },

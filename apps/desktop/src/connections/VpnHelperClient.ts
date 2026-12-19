@@ -93,6 +93,7 @@ export const make = Effect.fn("VpnHelperClient.make")(function* (command: string
       );
       const line = output.split("\n", 1)[0] ?? "";
       return yield* decodeHelperResponse(line).pipe(
+        // oxlint-disable-next-line t3code/require-error-cause -- a decode failure can echo the helper's reply, so only the reason is kept
         Effect.mapError(() => new VpnHelperClientError({ reason: "bad-response" })),
       );
     },
