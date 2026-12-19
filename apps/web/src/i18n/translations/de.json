@@ -17953,7 +17953,7 @@
   "6cb5f2c6d9df85ca": "Keep chats, browser pages and documents in central tabs. Turning this off preserves saved tabs, drafts and running tasks.",
   "1462b1250f87e79b": "Central workspace tabs",
   "316eec3f78b774cd": "Local VPN integration",
-  "407c475780beceaa": "Show the connections menu and check Tunnelblick on this computer. Turning this off leaves VPNs and profiles unchanged.",
+  "3215483e9b5bade8": "Show the connections menu and the VPNs on this computer. Turning this off leaves VPNs and profiles unchanged.",
   "338f4a10f586b454": "Cloud connections",
   "de8d9ffe727f0d63": "Sign in to AWS from Environments. Turning this off cancels pending sign-in without signing out existing AWS sessions.",
   "3836976622328d61": "Was Agenten von hier dort tun dürfen",
@@ -18101,6 +18101,101 @@
   "9b7ceeb7a4c1fb84": "Ahrena Code startet neu und führt wieder einen Server auf diesem Computer aus.",
   "ad4c0dc7cb149010": "Neu starten und ausschalten",
   "6cf55bab5d92fa90": "Neu starten und einschalten",
+  "382b5d1725db7488": ["Downloadfortschritt von ", ["name"]],
+  "43585b71a2f6edd2": "Download wird verifiziert…",
+  "f3df412f1662e110": [["percent"], " % heruntergeladen"],
+  "89761ede903fb92e": "Auf dieser Umgebung nicht verfügbar",
+  "5441423b23ec41a9": [["size"], " · Warte auf den aktuellen Download"],
+  "cc4234ceb3a7bd9d": [["size"], " · Heruntergeladen"],
+  "d84e093b48bbefeb": [["size"], " · Nicht heruntergeladen"],
+  "b1b31e592c2b056a": [
+    ["name"],
+    " wird heruntergeladen (",
+    ["size"],
+    "). Es wird deine Auswahl, sobald der Download abgeschlossen ist."
+  ],
+  "635dac88b4f0e978": ["Download von ", ["name"], " abbrechen"],
+  "eb791da1004fa467": "Download abgebrochen. Nichts wurde geändert.",
+  "96ac8e158ec4f7cf": ["Download abgebrochen. ", ["previous"], " ist weiterhin ausgewählt."],
+  "514e28eda7753e76": [
+    "Download von ",
+    ["name"],
+    " fehlgeschlagen: ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "etwas ist schiefgelaufen",
+        "unreachable": "die Umgebung war nicht erreichbar",
+        "verification": "die Datei hat die Prüfung nicht bestanden"
+      }
+    ],
+    ". Nichts wurde geändert."
+  ],
+  "e99c9ab3b663a4d5": [
+    "Download von ",
+    ["name"],
+    " fehlgeschlagen: ",
+    [
+      "reason",
+      "select",
+      {
+        "other": "etwas ist schiefgelaufen",
+        "unreachable": "die Umgebung war nicht erreichbar",
+        "verification": "die Datei hat die Prüfung nicht bestanden"
+      }
+    ],
+    ". ",
+    ["previous"],
+    " ist weiterhin ausgewählt."
+  ],
+  "364c81a55f398b91": [["modelName"], " läuft auf ", ["environmentLabel"], "."],
+  "c37d1b0ed2c3b061": [
+    ["environmentLabel"],
+    " kann Audio nicht lokal transkribieren: ",
+    ["reason"],
+    ". Apple Speech und Cloud-Anbieter funktionieren weiterhin."
+  ],
+  "74f386d545336418": "Wo deine Sprache in Text umgewandelt wird.",
+  "726382b711782173": "Lokale Modelle",
+  "d0410081fa4a21da": [
+    "Lokale Modelle auf ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "846db57c25342778": "Alle Modelle",
+  "2f39e1794d7392f7": "Check that the VPN helper is approved.",
+  "5a64f1a4a7d98ecb": "The VPN helper is approved. VPNs run on this computer.",
+  "451f4f4ec6669900": "Approval pending in macOS. Open System Settings and allow the VPN helper.",
+  "78a4c6e84266bf53": "The VPN helper is not installed in this build.",
+  "a85373f22fc46f08": "Waiting for sign-in",
+  "687d27fbe3b62c0a": "Waiting for sign-in in the browser",
+  "670895590a9e6589": "Disconnecting",
+  "a41805151a6b0023": "Could not connect",
+  "3fb49c05174657eb": "Another VPN action is pending. Disconnect it before connecting again.",
+  "4f972479e4b1016e": "This VPN profile is no longer available.",
+  "022c383aaaea1777": "Disconnect the other VPN first.",
+  "532e732b44c41484": "This VPN is not connected.",
+  "76c6c9db0bbc30e7": "Approve the VPN helper in macOS first.",
+  "ffeb63eae0f03187": "Could not read or save the VPN profiles on this computer.",
+  "f80f834fd2f836ce": "The sign-in answer was not accepted.",
+  "54696ff0d5fe1b8e": "Verbinden",
+  "c692c133fd042255": "Disconnect",
+  "b3d4f786cb9cc209": "VPNs",
+  "3da975d531247f93": "VPN helper",
+  "a95308aa6ec6daa6": "VPN on this computer",
+  "618be305a62f4408": ["VPN for ", ["environment"]],
+  "539e5c0d8e51ac79": "No VPN",
+  "16a425ccf12c4749": "No linked environment",
+  "5151e9f35a832827": "Add a remote environment above to link a VPN.",
+  "311dfd5d50b27c60": "No VPN profiles imported.",
+  "10b05121ea5b7605": "Could not access the local VPN. Try again.",
+  "d921bb13094fa65f": "Disconnecting a VPN affects every environment using it. Links do not isolate traffic.",
+  "4ecbe85f7c82f1e3": "Check",
+  "e70aabd98ce36844": "Open System Settings…",
+  "eb5b14baf8511a60": "No VPN",
   "46d479d1b152442f": [["server"], " gespeichert"],
   "d4a54e392cc7b9aa": [["server"], " hinzugefügt"],
   "f59c4eab59b5c8dd": "MCP-Server hinzufügen",
@@ -18488,20 +18583,6 @@
   "e3149348ae6d1a75": "Anmeldung abbrechen",
   "dee7577532a78229": "Konto wechseln",
   "8be9d7f3874364ef": "Anmeldung wiederholen",
-  "54696ff0d5fe1b8e": "Verbinden",
-  "b3d4f786cb9cc209": "VPNs",
-  "41e9fabc7285cf1d": "Tunnelblick",
-  "a95308aa6ec6daa6": "VPN on this computer",
-  "618be305a62f4408": ["VPN for ", ["environment"]],
-  "539e5c0d8e51ac79": "No VPN",
-  "16a425ccf12c4749": "No linked environment",
-  "5151e9f35a832827": "Add a remote environment above to link a VPN.",
-  "33a9d5bdb3274ebd": "No VPN profiles found.",
-  "1a93ae9f00983628": "Could not access the local VPN client. Try again.",
-  "1cfcbc47798e9040": "Disconnecting a VPN affects every environment using it. Links do not isolate traffic; another active Tunnelblick VPN blocks a new connection.",
-  "4ecbe85f7c82f1e3": "Check",
-  "96d8768225bbc854": "Open Tunnelblick",
-  "eb5b14baf8511a60": "No VPN",
   "71aecae4e088c882": [
     "Von ",
     ["provider"],
@@ -21326,61 +21407,6 @@
       }
     ]
   ],
-  "382b5d1725db7488": ["Downloadfortschritt von ", ["name"]],
-  "43585b71a2f6edd2": "Download wird verifiziert…",
-  "f3df412f1662e110": [["percent"], " % heruntergeladen"],
-  "89761ede903fb92e": "Auf dieser Umgebung nicht verfügbar",
-  "5441423b23ec41a9": [["size"], " · Warte auf den aktuellen Download"],
-  "cc4234ceb3a7bd9d": [["size"], " · Heruntergeladen"],
-  "d84e093b48bbefeb": [["size"], " · Nicht heruntergeladen"],
-  "b1b31e592c2b056a": [
-    ["name"],
-    " wird heruntergeladen (",
-    ["size"],
-    "). Es wird deine Auswahl, sobald der Download abgeschlossen ist."
-  ],
-  "635dac88b4f0e978": ["Download von ", ["name"], " abbrechen"],
-  "eb791da1004fa467": "Download abgebrochen. Nichts wurde geändert.",
-  "96ac8e158ec4f7cf": ["Download abgebrochen. ", ["previous"], " ist weiterhin ausgewählt."],
-  "514e28eda7753e76": [
-    "Download von ",
-    ["name"],
-    " fehlgeschlagen: ",
-    [
-      "reason",
-      "select",
-      {
-        "other": "etwas ist schiefgelaufen",
-        "unreachable": "die Umgebung war nicht erreichbar",
-        "verification": "die Datei hat die Prüfung nicht bestanden"
-      }
-    ],
-    ". Nichts wurde geändert."
-  ],
-  "e99c9ab3b663a4d5": [
-    "Download von ",
-    ["name"],
-    " fehlgeschlagen: ",
-    [
-      "reason",
-      "select",
-      {
-        "other": "etwas ist schiefgelaufen",
-        "unreachable": "die Umgebung war nicht erreichbar",
-        "verification": "die Datei hat die Prüfung nicht bestanden"
-      }
-    ],
-    ". ",
-    ["previous"],
-    " ist weiterhin ausgewählt."
-  ],
-  "364c81a55f398b91": [["modelName"], " läuft auf ", ["environmentLabel"], "."],
-  "c37d1b0ed2c3b061": [
-    ["environmentLabel"],
-    " kann Audio nicht lokal transkribieren: ",
-    ["reason"],
-    ". Apple Speech und Cloud-Anbieter funktionieren weiterhin."
-  ],
   "0387aace40c65bee": [
     "Deine Datei ",
     ["name"],
@@ -21500,29 +21526,6 @@
     ["label"],
     " kann Audio nicht lokal transkribieren. Wähle ein anderes Ziel."
   ],
-  "74f386d545336418": "Wo deine Sprache in Text umgewandelt wird.",
-  "726382b711782173": "Lokale Modelle",
-  "d0410081fa4a21da": [
-    "Lokale Modelle auf ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "846db57c25342778": "Alle Modelle",
-  "d5ff8ca5e22456b5": "VPN integration is available on macOS with Tunnelblick.",
-  "b3538a8d28e0a84f": "Check profiles and connection status. macOS may ask for Automation permission.",
-  "b38062659dccbc13": "Tunnelblick was not found in Applications.",
-  "69fed5f480a3f829": "Open Tunnelblick, then check again.",
-  "c03887f7b363eb70": "VPNs run on this computer. Linking an environment does not connect automatically.",
-  "09745ed2989599a6": "Could not check Tunnelblick. Check Automation permission and try again.",
-  "96c072f2ee510e86": "Another VPN action is pending. Check its state or disconnect it before connecting again.",
-  "3e0d92016e428da1": "Could not check the VPN client. No new connection was started.",
-  "110ae4bec56ba073": "This VPN profile is no longer available. Check again.",
-  "04bec52cf99a82ac": "Link this VPN to an existing environment before connecting.",
-  "ba96ed063b9f6f1a": "Disconnect the other Tunnelblick VPN first. Simultaneous routes and DNS are not verified yet.",
-  "086536e9c8c48745": "The command could not be confirmed. Check the VPN state before trying again.",
-  "3d28c42912fb14c7": "The VPN has not confirmed the requested state. Check again or disconnect to cancel.",
   "2852779774344558": "Gewählte Umgebung (nicht verfügbar)",
   "53e6bb4bce806746": "nicht verfügbare Umgebung",
   "5e9c9a38a3605adb": "Prüfe, welche Sprachen das Modell unterstützt…",
@@ -22228,7 +22231,6 @@
   "615d2fdc0a93bb24": "Aufgeweckt",
   "3289313a9cc92802": "Fertig",
   "915c92ecde05b381": "Ausstehend",
-  "c692c133fd042255": "Disconnect",
   "231c9f85d96ddef0": ["Issue ", ["key"], ": ", ["title"], ", ", ["state"]],
   "aa39617918698ec0": [
     [

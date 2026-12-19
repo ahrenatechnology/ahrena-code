@@ -253,21 +253,22 @@ jobs:
           set -a; source "native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env"; set +a
           native/vpn-engine/verify-binary.sh "$app/Contents/Resources/vpn/openvpn" technology.ahrena.code.openvpn "$AHRENA_VPN_ENGINE_CDHASH"
           native/vpn-engine/verify-binary.sh "$app/Contents/Resources/ssm/session-manager-plugin" technology.ahrena.code.ssm-plugin "$AHRENA_SSM_PLUGIN_CDHASH"
-          # Packaging the helper into the app and setting its cdhash pins is #443 (the app's VPN
-          # module); #440 only bundles the engine. Key the guard on the built candidate, not on an
+          # #440 only bundles the engine; packaging the helper into the app and setting its cdhash
+          # pins is the release follow-up of #443 (the app's VPN module). Key the guard on the built candidate, not on an
           # opt-in variable, so it fails closed: once the bundle carries the helper (a launchd plist
           # under Contents/Library/LaunchDaemons or a vpn-helper binary anywhere in it), both pins
           # must be set and non-blank.
           helper_found=""
           if compgen -G "$app/Contents/Library/LaunchDaemons/*.plist" >/dev/null; then
             helper_found="a LaunchDaemons plist"
-          elif [[ -n "$(find "$app" -name 'vpn-helper*' -print -quit)" ]]; then
+          elif [[ -n "$(find "$app" -name '*vpn-helper*' -print -quit)" ]]; then
             helper_found="a vpn-helper binary"
           fi
           if [[ -n "$helper_found" ]]; then
             echo "The candidate carries the VPN helper ($helper_found); requiring both cdhash pins."
             for pin in AHRENA_VPN_ENGINE_CDHASH AHRENA_VPN_CLIENT_CDHASH; do
-              [[ -n "${!pin//[[:space:]]/}" ]] || { echo "::error::$pin must be set and non-blank when the app bundles the VPN helper"; exit 1; }
+              value="${!pin:-}"
+              [[ -n "${value//[[:space:]]/}" ]] || { echo "::error::$pin must be set and non-blank when the app bundles the VPN helper"; exit 1; }
             done
           fi
       - name: Notarize and staple the distribution image

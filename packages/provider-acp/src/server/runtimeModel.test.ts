@@ -1429,7 +1429,7 @@ describe("extractMcpToolCallIdentity", () => {
 
     const call = '"$T3_ACP_MCP_NODE" acp-mcp-call';
     const page = { path: "/tmp/p.html" };
-    const render = { server: "t3-code", tool: "html_render" };
+    const render = { server: "ahrena-code", tool: "html_render" };
     const rows: ReadonlyArray<readonly [string, unknown]> = [
       [
         '/usr/bin/node /srv/t3/bin.ts acp-mcp-call delegate_task {"task":"x"}',
@@ -1451,7 +1451,7 @@ describe("extractMcpToolCallIdentity", () => {
       ],
       [
         `${call} orchestrator_capabilities '{}'\n${call} html_render '{}'`,
-        { server: "t3-code", tool: "orchestrator_capabilities", input: {} },
+        { server: "ahrena-code", tool: "orchestrator_capabilities", input: {} },
       ],
       [
         `cat > p.html <<'END-HTML'\n<p>hi</p>\nEND-HTML\n${call} html_render '{"path":"p.html"}'`,

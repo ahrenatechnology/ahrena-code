@@ -11,6 +11,7 @@
     "i18n:generate": "gt generate"
   },
   "dependencies": {
+    "@aws-sdk/client-ssm": "catalog:",
     "@aws-sdk/client-sso": "catalog:",
     "@aws-sdk/client-sso-oidc": "catalog:",
     "@aws-sdk/client-sts": "catalog:",
