@@ -444,7 +444,7 @@ export function useThreadComposerState(input: {
     messages: selectedThreadMessages,
   });
   const canSteerActiveTurn =
-    queueWorkflow?.canPromoteToSteer === true &&
+    queueWorkflow?.canSteerFromComposer === true &&
     !compactionBlocksSteer &&
     !runStopRequested(selectedThreadProjection?.projection, activeRunId);
   // A stop or a restart holds the queue, completion wakes included, until it

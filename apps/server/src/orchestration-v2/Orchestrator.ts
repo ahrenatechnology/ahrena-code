@@ -9277,6 +9277,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
 
     let steerWhenReadyRunId: RunId | undefined;
+    // Each Auto request needs its own durable decision; steering would borrow another request's receipt.
+    const needsOwnAutoDecision =
+      projection.thread.agentSelection?.id === AHRENA_AUTO_ID &&
+      !command.text.trimStart().startsWith("/") &&
+      delegatedCompletion === undefined &&
+      notification === undefined;
+    if (needsOwnAutoDecision && dispatchMode.type === "steer_active") {
+      const autoSteer = yield* resolveAutoUserSteer(command, projection, dispatchMode.targetRunId);
+      if (autoSteer !== undefined) {
+        dispatchMode = autoSteer.dispatchMode;
+        if ("queuedRunStop" in autoSteer) queuedRunStop = autoSteer.queuedRunStop;
+      }
+    }
     if (dispatchMode.type === "steer_active") {
       const targetRunId = dispatchMode.targetRunId;
       const target = projection.runs.find((run) => run.id === targetRunId);
@@ -9311,13 +9324,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
       }
     }
-    // Each Auto request needs its own durable decision; steering would borrow another request's receipt.
-    if (
-      projection.thread.agentSelection?.id === AHRENA_AUTO_ID &&
-      !command.text.trimStart().startsWith("/") &&
-      delegatedCompletion === undefined &&
-      notification === undefined
-    ) {
+    if (needsOwnAutoDecision) {
       if (dispatchMode.type === "steer_active") dispatchMode = { type: "queue_after_active" };
       steerWhenReadyRunId = undefined;
     }
@@ -15750,6 +15757,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       effectTypes: ["provider-turn.steer"],
       reason: `Run ${run.id} was interrupted during steer delivery.`,
     } as const;
+  });
+
+  /**
+   * A user's steer on an Auto thread stops the run and starts the message as its own run, first in
+   * line. Restarting the run in place would keep it and its receipt. Undefined leaves the steer to
+   * the caller: an agent's message, a run that is gone, or a native maintenance command, which a
+   * steer must not stop.
+   */
+  const resolveAutoUserSteer = Effect.fn("Orchestrator.resolveAutoUserSteer")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
+    targetRunId: RunId,
+  ) {
+    const target = projection.runs.find((run) => run.id === targetRunId);
+    if (command.createdBy !== "user" || target === undefined) return undefined;
+    const targetMessage = projection.messages.find(
+      (message) => message.id === target.userMessageId,
+    );
+    if (targetMessage !== undefined && isNativeMaintenanceCommand(targetMessage)) return undefined;
+    if (yield* stopReachedRun(command, command.threadId, target.id)) {
+      return { dispatchMode: { type: "start_immediately" } as const };
+    }
+    return {
+      dispatchMode: { type: "queue_after_active" } as const,
+      queuedRunStop: {
+        runId: target.id,
+        reason: "Stopped to send a new message",
+        skipsHeldQueue: true,
+      } as const,
+    };
   });
 
   /** Late tool calls and restart continuations must not outlive Stop. */
