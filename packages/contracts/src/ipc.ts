@@ -1134,7 +1134,6 @@ export interface DesktopBridge {
   onVpnState?: (listener: (state: DesktopVpnState) => void) => () => void;
   getVpnState?: () => Promise<DesktopVpnState>;
   refreshVpnState?: () => Promise<DesktopVpnState>;
-  openVpnClient?: () => Promise<void>;
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;
   /** `null` until the desktop host has read the login shell's environment; ask again later. */

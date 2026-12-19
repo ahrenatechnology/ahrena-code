@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { EnvironmentId } from "./baseSchemas.ts";
 
+/** The name a person sees. Environment bindings in the client settings refer to it. */
 export const DesktopVpnProfileName = Schema.String.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(256),
@@ -10,49 +11,180 @@ export const DesktopVpnBinding = Schema.Struct({
   profileName: DesktopVpnProfileName,
 });
 export const DesktopVpnBindings = Schema.Array(DesktopVpnBinding).check(Schema.isMaxLength(256));
-export const DesktopVpnAction = Schema.Struct({
-  profileName: DesktopVpnProfileName,
-  action: Schema.Literals(["connect", "disconnect"]),
+
+/** Stable key of an imported profile. Every profile action carries one, as the AWS ones carry a session id. */
+export const DesktopVpnProfileId = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/),
+);
+export type DesktopVpnProfileId = typeof DesktopVpnProfileId.Type;
+
+/** Largest .ovpn accepted. The helper refuses a larger one too. */
+export const DESKTOP_VPN_MAX_PROFILE_BYTES = 512 * 1024;
+export const DESKTOP_VPN_MAX_PROFILES = 64;
+
+/** How a profile's username, password and verification code are kept: asked each time, or stored encrypted. */
+export const DesktopVpnCredentialMode = Schema.Literals(["ask", "stored"]);
+export type DesktopVpnCredentialMode = typeof DesktopVpnCredentialMode.Type;
+
+/** Why an import was refused. The engine's own message is never part of it: it can carry paths. */
+export const DesktopVpnImportReason = Schema.Literals([
+  "not-a-profile",
+  "too-large",
+  "no-server",
+  "external-files",
+  "runs-commands",
+  "unsupported-directive",
+  "duplicate",
+  "too-many-profiles",
+  "storage-unavailable",
+]);
+export type DesktopVpnImportReason = typeof DesktopVpnImportReason.Type;
+
+export const DesktopVpnImportRefusal = Schema.Struct({
+  fileName: Schema.String.check(Schema.isMaxLength(256)),
+  reason: DesktopVpnImportReason,
+  /** The directive (or profile name, for a duplicate) the reason is about. */
+  subject: Schema.NullOr(Schema.String.check(Schema.isMaxLength(128))),
 });
-export type DesktopVpnAction = typeof DesktopVpnAction.Type;
+export type DesktopVpnImportRefusal = typeof DesktopVpnImportRefusal.Type;
+
+/**
+ * Stable codes the screen maps to its own text. The first five are the helper's failure codes,
+ * the next the helper's error codes; the rest are the app's. `unknown` stands for a value a newer
+ * helper sends that this build has no text for. A helper message or detail never appears here.
+ */
+export const DesktopVpnReason = Schema.Literals([
+  "auth_failed",
+  "engine_fatal",
+  "engine_exited",
+  "management_timeout",
+  "management_unavailable",
+  "unauthorized",
+  "invalid_profile",
+  "busy",
+  "not_running",
+  "no_prompt",
+  "invalid_answer",
+  "engine_unavailable",
+  "too_many_connections",
+  "internal",
+  "helper_unreachable",
+  "federated_unavailable",
+  "unknown",
+]);
+export type DesktopVpnReason = typeof DesktopVpnReason.Type;
+
+/** What the engine is waiting for. `challenge` is the text the VPN server sent, a prompt and never a secret. */
+export const DesktopVpnPrompt = Schema.Struct({
+  kind: Schema.Literals(["auth", "private_key", "dynamic_challenge"]),
+  challenge: Schema.NullOr(Schema.String.check(Schema.isMaxLength(512))),
+  echo: Schema.Boolean,
+});
+export type DesktopVpnPrompt = typeof DesktopVpnPrompt.Type;
+
+const Timestamp = Schema.String.check(Schema.isMaxLength(40));
+
+export const DesktopVpnConnection = Schema.Union([
+  Schema.Struct({ phase: Schema.Literal("disconnected") }),
+  Schema.Struct({ phase: Schema.Literal("connecting") }),
+  Schema.Struct({ phase: Schema.Literal("awaiting-input"), prompt: DesktopVpnPrompt }),
+  /** A federated (AWS Client VPN SAML) profile is waiting for the sign-in in the browser (#447). */
+  Schema.Struct({ phase: Schema.Literal("awaiting-browser") }),
+  Schema.Struct({
+    phase: Schema.Literal("connected"),
+    /** The address the VPN assigned to this computer, when it could be read. */
+    ip: Schema.NullOr(Schema.String.check(Schema.isMaxLength(64))),
+    since: Timestamp,
+  }),
+  /** The link dropped after being up; `since` is when. */
+  Schema.Struct({ phase: Schema.Literal("reconnecting"), since: Timestamp }),
+  Schema.Struct({ phase: Schema.Literal("disconnecting") }),
+  Schema.Struct({ phase: Schema.Literal("error"), reason: DesktopVpnReason }),
+]);
+export type DesktopVpnConnection = typeof DesktopVpnConnection.Type;
+
+/** One imported profile. It carries no profile text, no username, no password and no code. */
+export const DesktopVpnProfileEntry = Schema.Struct({
+  id: DesktopVpnProfileId,
+  name: DesktopVpnProfileName,
+  fileName: Schema.String.check(Schema.isMaxLength(256)),
+  importedAt: Timestamp,
+  /** AWS Client VPN with SAML (`auth-federate`): the sign-in is in the browser, not a dialog. */
+  federated: Schema.Boolean,
+  /** The profile asks for a username and password (`auth-user-pass`). */
+  needsCredentials: Schema.Boolean,
+  credentials: DesktopVpnCredentialMode,
+  /** Whether a username and password are stored for this profile. */
+  credentialsStored: Schema.Boolean,
+  connection: DesktopVpnConnection,
+});
+export type DesktopVpnProfileEntry = typeof DesktopVpnProfileEntry.Type;
+
 export const DesktopVpnProblem = Schema.Literals([
   "busy",
-  "unavailable",
-  "missing-profile",
-  "missing-environment",
+  "unknown-profile",
   "other-vpn-active",
-  "command-failed",
-  "not-confirmed",
+  "not-connected",
+  "helper-not-approved",
+  "storage-unavailable",
+  "invalid-answer",
 ]);
 export type DesktopVpnProblem = typeof DesktopVpnProblem.Type;
-export const DesktopVpnProfile = Schema.Struct({
-  name: DesktopVpnProfileName,
-  state: Schema.Literals(["connected", "disconnected", "connecting", "unknown"]),
-});
+
+export const DesktopVpnHelperStatus = Schema.Literals([
+  "unknown",
+  "approved",
+  "approval-pending",
+  "not-installed",
+]);
+export type DesktopVpnHelperStatus = typeof DesktopVpnHelperStatus.Type;
+
 export const DesktopVpnState = Schema.Struct({
-  status: Schema.Literals([
-    "disabled",
-    "unsupported",
-    "unchecked",
-    "not-installed",
-    "not-running",
-    "available",
-    "unavailable",
-  ]),
-  profiles: Schema.Array(DesktopVpnProfile).check(Schema.isMaxLength(256)),
-  checkedAt: Schema.NullOr(Schema.String),
-  operation: Schema.optionalKey(
-    Schema.NullOr(
-      Schema.Struct({
-        ...DesktopVpnAction.fields,
-        phase: Schema.Literals(["running", "unconfirmed"]),
-      }),
-    ),
+  status: Schema.Literals(["disabled", "unsupported", "ready"]),
+  /** Whether macOS has approved the privileged helper (System Settings > Login Items). */
+  helper: DesktopVpnHelperStatus,
+  profiles: Schema.Array(DesktopVpnProfileEntry).check(
+    Schema.isMaxLength(DESKTOP_VPN_MAX_PROFILES),
   ),
-  problem: Schema.optionalKey(Schema.NullOr(DesktopVpnProblem)),
-  environments: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ environmentId: EnvironmentId, label: Schema.String })),
-  ),
-  bindings: Schema.optionalKey(DesktopVpnBindings),
+  /** The last import that was refused, until the next import. */
+  importRefusal: Schema.NullOr(DesktopVpnImportRefusal),
+  problem: Schema.NullOr(DesktopVpnProblem),
+  environments: Schema.Array(
+    Schema.Struct({ environmentId: EnvironmentId, label: Schema.String }),
+  ).check(Schema.isMaxLength(256)),
+  bindings: DesktopVpnBindings,
 });
 export type DesktopVpnState = typeof DesktopVpnState.Type;
+
+const Secret = Schema.String.check(Schema.isMaxLength(1024));
+
+export const DesktopVpnAction = Schema.Union([
+  Schema.Struct({
+    action: Schema.Literal("import"),
+    fileName: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+    content: Schema.String.check(Schema.isMaxLength(DESKTOP_VPN_MAX_PROFILE_BYTES)),
+  }),
+  Schema.Struct({ action: Schema.Literal("remove"), profileId: DesktopVpnProfileId }),
+  Schema.Struct({ action: Schema.Literal("connect"), profileId: DesktopVpnProfileId }),
+  /** Also cancels a connection that has not finished. */
+  Schema.Struct({ action: Schema.Literal("disconnect"), profileId: DesktopVpnProfileId }),
+  /** Answers the prompt in the profile's `awaiting-input` phase. Held in memory unless `remember`. */
+  Schema.Struct({
+    action: Schema.Literal("answer"),
+    profileId: DesktopVpnProfileId,
+    username: Schema.optionalKey(Secret),
+    password: Schema.optionalKey(Secret),
+    challengeResponse: Schema.optionalKey(Secret),
+    remember: Schema.Boolean,
+  }),
+  Schema.Struct({
+    action: Schema.Literal("set-credential-mode"),
+    profileId: DesktopVpnProfileId,
+    mode: DesktopVpnCredentialMode,
+  }),
+  Schema.Struct({ action: Schema.Literal("forget-credentials"), profileId: DesktopVpnProfileId }),
+  /** Reads the helper's approval again. */
+  Schema.Struct({ action: Schema.Literal("check-helper") }),
+  Schema.Struct({ action: Schema.Literal("open-helper-settings") }),
+]);
+export type DesktopVpnAction = typeof DesktopVpnAction.Type;
