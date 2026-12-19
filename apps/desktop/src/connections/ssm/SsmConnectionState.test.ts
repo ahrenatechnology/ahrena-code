@@ -230,9 +230,10 @@ describe("#444/AC-4 the reason, in the order of the closed list", () => {
     const { view } = deriveConnection(
       base({ ports: [port(14720, "busy", "node"), port(13000, "outside")], failure }),
     );
+    assert.isNotNull(view.since);
     assert.deepEqual(view.lastError, {
       reason: "port-busy",
-      at: view.since,
+      at: view.since ?? "",
       exitCode: null,
       holder: "node",
     });

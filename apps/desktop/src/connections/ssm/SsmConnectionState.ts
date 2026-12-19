@@ -9,6 +9,7 @@ import type {
   DesktopSsmPortView,
   DesktopSsmReason,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 
 /**
  * The state of a connection, and why it is down, as the Ahrena Console derives them
@@ -141,7 +142,7 @@ export function deriveConnection(i: DeriveInput): {
   readonly view: DesktopSsmConnectionView;
   readonly memo: Memo;
 } {
-  const nowIso = new Date(i.now).toISOString();
+  const nowIso = DateTime.formatIso(DateTime.makeUnsafe(i.now));
   const state = stateOf(i);
   const since = sinceOf(i, state, nowIso);
   const down = state === "down" || state === "failing";
