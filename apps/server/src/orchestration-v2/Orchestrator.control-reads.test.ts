@@ -4506,6 +4506,8 @@ it.effect.each([
   "planner-compatible",
   "planner-missing-worktree",
   "queued-intake",
+  "steer-restart",
+  "steer-compact",
   "delegate-next",
   "delegate-parallel",
   "delegate-topics",
@@ -4559,16 +4561,18 @@ it.effect.each([
       threadId,
       messageId: MessageId.make("runtime:first"),
       text:
-        scenario === "consult-empty-topics"
-          ? CONTINUE_TOPICS_MESSAGE
-          : scenario === "consult-empty"
-            ? "Which agents are available?"
-            : scenario === "answer-direct" || scenario === "answer-with-topics"
-              ? "What does useMemo do?"
-              : scenario === "delegate-topics"
-                ? AUTO_TOPICS_MESSAGE
-                : "Investigate an API failure",
-      attachments,
+        scenario === "steer-compact"
+          ? "/compact"
+          : scenario === "consult-empty-topics"
+            ? CONTINUE_TOPICS_MESSAGE
+            : scenario === "consult-empty"
+              ? "Which agents are available?"
+              : scenario === "answer-direct" || scenario === "answer-with-topics"
+                ? "What does useMemo do?"
+                : scenario === "delegate-topics"
+                  ? AUTO_TOPICS_MESSAGE
+                  : "Investigate an API failure",
+      attachments: scenario === "steer-compact" ? [] : attachments,
       createdBy: "user",
       creationSource: "web",
       dispatchMode: { type: "start_immediately" },
@@ -4927,7 +4931,7 @@ it.effect.each([
       );
       return;
     }
-    if (scenario === "queued-intake") {
+    if (scenario === "steer-compact") {
       yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make("runtime:steer"),
@@ -4938,6 +4942,61 @@ it.effect.each([
         createdBy: "user",
         creationSource: "web",
         dispatchMode: { type: "steer_active", targetRunId: first.id },
+      });
+      const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+      assert.notEqual(
+        runs.find((item) => item.id === first.id)!.status,
+        "interrupted",
+        "#429 a native maintenance command is not stopped by a steer",
+      );
+      assert.equal(
+        runs.find((item) => item.userMessageId === MessageId.make("runtime:steer"))!.status,
+        "queued",
+        "#429 the send waits behind the maintenance command",
+      );
+      return;
+    }
+    if (scenario === "steer-restart") {
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("runtime:steer"),
+        threadId,
+        messageId: MessageId.make("runtime:steer"),
+        text: "A separate request",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "steer_active", targetRunId: first.id },
+      });
+      const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+      const restarted = runs.find((item) => item.userMessageId === MessageId.make("runtime:steer"));
+      assert.isDefined(restarted, "#429/AC-1 the steer starts its own run");
+      assert.notEqual(restarted!.id, first.id);
+      assert.equal(
+        runs.find((item) => item.id === first.id)!.status,
+        "interrupted",
+        "#429/AC-1 the active run is stopped, not steered",
+      );
+      assert.equal(restarted!.queuePosition, 1, "#429/AC-1 the message goes first");
+      assert.isNotTrue(restarted!.queueHeld, "#429/AC-1 nothing holds the message");
+      assert.isUndefined(restarted!.steerWhenReadyRunId, "#429/AC-1 the message is not parked");
+      assert.isUndefined(
+        restarted!.autoSpecialistInteraction,
+        "#429/AC-4 the new run has no borrowed coordination receipt",
+      );
+      return;
+    }
+    if (scenario === "queued-intake") {
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("runtime:steer"),
+        threadId,
+        messageId: MessageId.make("runtime:steer"),
+        text: "A separate request",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "queue_after_active" },
       });
       const queued = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
         (item) => item.id !== first.id,

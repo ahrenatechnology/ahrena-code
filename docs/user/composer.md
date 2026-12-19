@@ -40,7 +40,7 @@ See [images and videos](#images-and-videos-in-messages) for previewing and savin
 Choose your default follow-up behavior in **Settings → Chat → Follow-up behavior** (per client):
 
 - **Queue**: Holds the message on the server for the next turn.
-- **Steer**: Injects the message into the running turn (when supported by the agent).
+- **Steer**: Injects the message into the running turn (when supported by the agent). On an Ahrena Auto thread, Steer stops the running turn and starts your message right away, because each request is routed on its own.
 
 Shortcuts while a turn is running:
 
