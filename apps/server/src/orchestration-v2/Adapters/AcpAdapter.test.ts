@@ -3119,7 +3119,7 @@ describe("AcpAdapter", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  describe("hides only the instruction blocks Ahrena sent", () => {
+  describe("hides only the whole text content items Ahrena sent", () => {
     const CLOSE = "</ahrena_code_instructions>";
     const sha256 = (text: string) =>
       NodeCrypto.createHash("sha256").update(text.trim()).digest("hex");

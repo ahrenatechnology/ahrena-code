@@ -1415,7 +1415,7 @@ function makeProviderThread(input: {
   readonly ownerNodeId?: OrchestrationV2ProviderThread["ownerNodeId"];
   readonly forkedFrom?: OrchestrationV2ProviderThread["forkedFrom"];
   readonly itemIdentityVersion?: 2;
-  /** A fork replays its source's prompts, so it keeps the hashes of the blocks they carry. */
+  /** A fork replays its source's prompts, so it keeps the hashes of the content items they carry. */
   readonly sentPromptBlockHashes?: ReadonlyArray<string> | undefined;
   readonly now: DateTime.Utc;
 }): OrchestrationV2ProviderThread {
