@@ -34,7 +34,7 @@ const entry = (
 const base: DesktopAwsState = {
   status: "idle",
   sessions: [
-    entry("barte", {
+    entry("corp", {
       status: "valid",
       expiresAt: "2100-01-01T00:00:00.000Z",
       profiles: [
@@ -47,7 +47,7 @@ const base: DesktopAwsState = {
       expiresAt: "2000-01-01T00:00:00.000Z",
       profiles: [{ name: "ops / Admin", accountId: "333333333333", roleName: "Admin" }],
     }),
-    entry("guardia-finance"),
+    entry("lab-finance"),
   ],
   importable: [],
   flow: null,
@@ -94,25 +94,25 @@ it("lists every session and drives one sign-in inline under its row", async () =
     },
   };
   await using screen = await render(<AwsCloudSettings />);
-  await expect.element(screen.getByText("barte", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("corp", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("ahrena", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("guardia-finance", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("lab-finance", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("2 profiles", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("ops / Admin", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Valid", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Session expired", { exact: true })).toBeVisible();
   expect(control).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Sign in to session", exact: true }));
-  expect(control).toHaveBeenLastCalledWith({ action: "sign-in", sessionId: "guardia-finance" });
+  expect(control).toHaveBeenLastCalledWith({ action: "sign-in", sessionId: "lab-finance" });
   await expect.element(screen.getByText("ABCD-EFGH", { exact: true })).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Sign in to session again", exact: true }).first())
     .toBeDisabled();
   await userEvent.click(screen.getByRole("button", { name: "Cancel", exact: true }));
-  expect(control).toHaveBeenLastCalledWith({ action: "cancel", sessionId: "guardia-finance" });
+  expect(control).toHaveBeenLastCalledWith({ action: "cancel", sessionId: "lab-finance" });
   await act(async () => listener?.({ ...base, importable: [] }));
   await userEvent.click(screen.getByRole("button", { name: "Sign out", exact: true }).first());
-  expect(control).toHaveBeenLastCalledWith({ action: "sign-out", sessionId: "barte" });
+  expect(control).toHaveBeenLastCalledWith({ action: "sign-out", sessionId: "corp" });
   await screen.unmount();
   expect(unsubscribe).toHaveBeenCalledTimes(1);
 });

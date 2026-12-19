@@ -2,15 +2,18 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import { DesktopAwsFlow } from "@t3tools/contracts";
 
 import { AwsSsoApiError, type AwsSsoApi } from "./AwsSsoApi.ts";
 import * as AwsSignInSteps from "./AwsSignInSteps.ts";
 import type { AwsSessionRecord } from "./AwsSsoStore.ts";
 
 const unused = () => Effect.die("unused in this test");
+const encodeFlow = Schema.encodeUnknownSync(DesktopAwsFlow);
 
 const initialDocument: AwsSessionRecord = {
-  id: "barte",
+  id: "corp",
   setup: { startUrl: "https://corp.awsapps.com/start", region: "eu-west-1" },
   registration: null,
   token: {
@@ -23,7 +26,7 @@ const initialDocument: AwsSessionRecord = {
 };
 
 const baseState: AwsSignInSteps.AwsFlowView = {
-  sessionId: "barte",
+  sessionId: "corp",
   status: "signed-out",
   deviceCode: null,
   accounts: [],
@@ -67,7 +70,7 @@ function harness(
   };
   const steps = AwsSignInSteps.makeAwsSignInSteps({
     api,
-    sessionId: "barte",
+    sessionId: "corp",
     credentials: {
       set: (input) =>
         Effect.sync(() => {
@@ -120,7 +123,7 @@ describe("AwsSignInSteps", () => {
       Effect.gen(function* () {
         const h = harness();
         yield* h.steps.signOut;
-        assert.deepStrictEqual(h.calls, ["logout", "clear:barte"]);
+        assert.deepStrictEqual(h.calls, ["logout", "clear:corp"]);
         assert.strictEqual(h.document().token, null);
         assert.strictEqual(h.state().status, "signed-out");
       }),
@@ -130,7 +133,7 @@ describe("AwsSignInSteps", () => {
     Effect.gen(function* () {
       const h = harness({ logoutFails: true });
       yield* h.steps.signOut;
-      assert.deepStrictEqual(h.calls, ["logout", "clear:barte"]);
+      assert.deepStrictEqual(h.calls, ["logout", "clear:corp"]);
       assert.strictEqual(h.document().token, null);
     }),
   );
@@ -147,6 +150,40 @@ describe("AwsSignInSteps", () => {
       const exit = yield* Effect.exit(h.steps.selectAccount("222222222222"));
       assert.isTrue(Exit.isFailure(exit));
       assert.deepStrictEqual(h.calls, []);
+    }),
+  );
+
+  it.effect("#442/INP-9 publishes at most the contract's accounts and roles", () =>
+    Effect.gen(function* () {
+      const many = (count: number) =>
+        Array.from({ length: count }, (_, index) => ({
+          accountId: String(index).padStart(12, "0"),
+          accountName: `Account ${index}`,
+        }));
+      const h = harness({
+        api: {
+          listAccounts: () => Effect.succeed(many(501)),
+          listAccountRoles: () =>
+            Effect.succeed(Array.from({ length: 201 }, (_, index) => `Role${index}`)),
+        },
+      });
+      yield* h.steps.signIn;
+      const encodeView = () => {
+        const view = h.state();
+        return encodeFlow({
+          sessionId: view.sessionId,
+          step: "choosing-account",
+          deviceCode: null,
+          accounts: view.accounts,
+          selectedAccountId: view.selectedAccountId,
+          roles: view.roles,
+        });
+      };
+      assert.lengthOf(h.state().accounts, 500);
+      assert.doesNotThrow(encodeView);
+      yield* h.steps.selectAccount("000000000000");
+      assert.lengthOf(h.state().roles, 200);
+      assert.doesNotThrow(encodeView);
     }),
   );
 
@@ -224,7 +261,7 @@ describe("AwsSignInSteps", () => {
           },
         });
         yield* h.steps.selectRole("111111111111", "Admin");
-        assert.deepStrictEqual(h.calls, ["set:barte/111111111111/Admin"]);
+        assert.deepStrictEqual(h.calls, ["set:corp/111111111111/Admin"]);
         assert.deepStrictEqual(h.document().selection, {
           accountId: "111111111111",
           roleName: "Admin",
@@ -247,7 +284,7 @@ describe("AwsSignInSteps", () => {
           },
         });
         yield* h.steps.selectRole("333333333333", "ReadOnly");
-        assert.deepStrictEqual(h.calls, ["set:barte/333333333333/ReadOnly"]);
+        assert.deepStrictEqual(h.calls, ["set:corp/333333333333/ReadOnly"]);
         assert.lengthOf(h.document().profiles, 1);
       }),
   );

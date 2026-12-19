@@ -28,7 +28,7 @@ const record = (id: string, overrides: Partial<AwsSessionRecord> = {}): AwsSessi
 });
 
 const view = (overrides: Partial<AwsFlowView> = {}): AwsFlowView => ({
-  sessionId: "barte",
+  sessionId: "corp",
   status: "signing-in",
   deviceCode: null,
   accounts: [],
@@ -39,7 +39,7 @@ const view = (overrides: Partial<AwsFlowView> = {}): AwsFlowView => ({
 });
 
 const input = (overrides: Partial<AwsProjectionInput> = {}): AwsProjectionInput => ({
-  records: [record("barte"), record("ahrena")],
+  records: [record("corp"), record("ahrena")],
   view: null,
   problems: new Map(),
   storageFailed: false,
@@ -56,18 +56,18 @@ describe("projectAwsState", () => {
     const state = projectAwsState(
       input({
         records: [
-          record("barte"),
+          record("corp"),
           record("ahrena", { token: { ...record("x").token!, expiresAtMs: NOW - 1 } }),
-          record("guardia", { token: null }),
+          record("lab", { token: null }),
         ],
       }),
     );
     assert.deepEqual(
       state.sessions.map((session) => [session.id, session.status, session.expiresAt]),
       [
-        ["barte", "valid", "1970-01-01T00:17:40.000Z"],
+        ["corp", "valid", "1970-01-01T00:17:40.000Z"],
         ["ahrena", "expired", "1970-01-01T00:16:39.999Z"],
-        ["guardia", "signed-out", null],
+        ["lab", "signed-out", null],
       ],
     );
     assert.equal(state.status, "idle");
@@ -85,7 +85,7 @@ describe("projectAwsState", () => {
       ["signing-in", "valid"],
     );
     assert.equal(state.status, "signing-in");
-    assert.equal(state.flow?.sessionId, "barte");
+    assert.equal(state.flow?.sessionId, "corp");
     assert.equal(state.flow?.step, "device-code");
   });
 
@@ -105,12 +105,12 @@ describe("projectAwsState", () => {
   });
 
   it("#442/AC-3 shows an active profile only while its credentials are held in memory", () => {
-    const selected = record("barte", {
+    const selected = record("corp", {
       selection: { accountId: "111111111111", roleName: "Admin" },
     });
     const cold = projectAwsState(input({ records: [selected] }));
     assert.isNull(cold.sessions[0]?.activeProfile);
-    const warm = projectAwsState(input({ records: [selected], live: new Set(["barte"]) }));
+    const warm = projectAwsState(input({ records: [selected], live: new Set(["corp"]) }));
     assert.deepEqual(warm.sessions[0]?.activeProfile, {
       accountId: "111111111111",
       roleName: "Admin",
@@ -121,7 +121,7 @@ describe("projectAwsState", () => {
     const state = projectAwsState(
       input({
         storageFailed: true,
-        records: [record("barte"), record("guardia", { token: null })],
+        records: [record("corp"), record("lab", { token: null })],
       }),
     );
     assert.deepEqual(
@@ -137,7 +137,7 @@ describe("projectAwsState", () => {
     const state = projectAwsState(
       input({
         problems: new Map([["ahrena", "denied"]]),
-        records: [record("barte"), record("ahrena")],
+        records: [record("corp"), record("ahrena")],
       }),
     );
     assert.equal(state.sessions[1]?.problem, "denied");

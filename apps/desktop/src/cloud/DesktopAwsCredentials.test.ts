@@ -18,8 +18,8 @@ const credentials = (expiresAtMs: number): AwsRoleCredentials => ({
   expiresAtMs,
 });
 
-const barteAdmin = { sessionId: "barte", accountId: "111111111111", roleName: "Admin" };
-const barteRead = { sessionId: "barte", accountId: "111111111111", roleName: "ReadOnly" };
+const corpAdmin = { sessionId: "corp", accountId: "111111111111", roleName: "Admin" };
+const corpRead = { sessionId: "corp", accountId: "111111111111", roleName: "ReadOnly" };
 const ahrenaAdmin = { sessionId: "ahrena", accountId: "222222222222", roleName: "Admin" };
 
 const provide = Effect.provide(DesktopAwsCredentials.layer);
@@ -27,18 +27,18 @@ const provide = Effect.provide(DesktopAwsCredentials.layer);
 it.effect("#442/AC-3 refuses to hand out anything before sign-in", () =>
   Effect.gen(function* () {
     const provider = yield* DesktopAwsCredentials.DesktopAwsCredentials;
-    const exit = yield* Effect.exit(provider.environment(barteAdmin));
+    const exit = yield* Effect.exit(provider.environment(corpAdmin));
     assert.isTrue(Exit.isFailure(exit));
     assert.include(JSON.stringify(exit), "signed-out");
-    assert.isTrue(Exit.isFailure(yield* Effect.exit(provider.command(barteAdmin, "aws", ["sts"]))));
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(provider.command(corpAdmin, "aws", ["sts"]))));
   }).pipe(provide),
 );
 
 it.effect("#442/AC-3 hands credentials to a child process only through its environment", () =>
   Effect.gen(function* () {
     const provider = yield* DesktopAwsCredentials.DesktopAwsCredentials;
-    yield* provider.set({ ...barteAdmin, region: "eu-west-1", credentials: credentials(60_000) });
-    const command = yield* provider.command(barteAdmin, "session-manager-plugin", [
+    yield* provider.set({ ...corpAdmin, region: "eu-west-1", credentials: credentials(60_000) });
+    const command = yield* provider.command(corpAdmin, "session-manager-plugin", [
       "--target",
       "i-0abc",
       "--region",
@@ -65,20 +65,20 @@ it.effect("#442/AC-3 hands credentials to a child process only through its envir
 it.effect("#442/AC-3 stops handing credentials out once they expire or are cleared", () =>
   Effect.gen(function* () {
     const provider = yield* DesktopAwsCredentials.DesktopAwsCredentials;
-    yield* provider.set({ ...barteAdmin, region: "eu-west-1", credentials: credentials(60_000) });
-    assert.isTrue(Exit.isSuccess(yield* Effect.exit(provider.environment(barteAdmin))));
+    yield* provider.set({ ...corpAdmin, region: "eu-west-1", credentials: credentials(60_000) });
+    assert.isTrue(Exit.isSuccess(yield* Effect.exit(provider.environment(corpAdmin))));
     yield* TestClock.adjust("2 minutes");
-    const expired = yield* Effect.exit(provider.environment(barteAdmin));
+    const expired = yield* Effect.exit(provider.environment(corpAdmin));
     assert.isTrue(Exit.isFailure(expired));
     assert.include(JSON.stringify(expired), "expired");
     yield* provider.set({
-      ...barteAdmin,
+      ...corpAdmin,
       region: "eu-west-1",
       credentials: credentials(10 * 60_000),
     });
-    assert.isTrue(Exit.isSuccess(yield* Effect.exit(provider.environment(barteAdmin))));
-    yield* provider.clear("barte");
-    assert.isTrue(Exit.isFailure(yield* Effect.exit(provider.environment(barteAdmin))));
+    assert.isTrue(Exit.isSuccess(yield* Effect.exit(provider.environment(corpAdmin))));
+    yield* provider.clear("corp");
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(provider.environment(corpAdmin))));
   }).pipe(provide),
 );
 
@@ -87,8 +87,8 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const provider = yield* DesktopAwsCredentials.DesktopAwsCredentials;
-      yield* provider.set({ ...barteAdmin, region: "eu-west-1", credentials: credentials(60_000) });
-      yield* provider.set({ ...barteRead, region: "eu-west-1", credentials: credentials(60_000) });
+      yield* provider.set({ ...corpAdmin, region: "eu-west-1", credentials: credentials(60_000) });
+      yield* provider.set({ ...corpRead, region: "eu-west-1", credentials: credentials(60_000) });
       yield* provider.set({
         ...ahrenaAdmin,
         region: "us-east-1",
@@ -96,9 +96,9 @@ it.effect(
       });
       const ahrena = yield* provider.environment(ahrenaAdmin);
       assert.equal(ahrena.AWS_REGION, "us-east-1");
-      yield* provider.clear("barte");
-      assert.isTrue(Exit.isFailure(yield* Effect.exit(provider.environment(barteAdmin))));
-      assert.isTrue(Exit.isFailure(yield* Effect.exit(provider.environment(barteRead))));
+      yield* provider.clear("corp");
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(provider.environment(corpAdmin))));
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(provider.environment(corpRead))));
       assert.isTrue(Exit.isSuccess(yield* Effect.exit(provider.environment(ahrenaAdmin))));
     }).pipe(provide),
 );
@@ -108,8 +108,8 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const provider = yield* DesktopAwsCredentials.DesktopAwsCredentials;
-      yield* provider.set({ ...barteAdmin, region: "eu-west-1", credentials: credentials(60_000) });
-      const exit = yield* Effect.exit(provider.environment(barteRead));
+      yield* provider.set({ ...corpAdmin, region: "eu-west-1", credentials: credentials(60_000) });
+      const exit = yield* Effect.exit(provider.environment(corpRead));
       assert.isTrue(Exit.isFailure(exit));
       assert.include(JSON.stringify(exit), "signed-out");
     }).pipe(provide),

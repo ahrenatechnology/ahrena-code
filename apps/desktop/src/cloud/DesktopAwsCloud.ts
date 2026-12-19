@@ -4,6 +4,7 @@ import type {
   DesktopAwsProblem,
   DesktopAwsState,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -304,10 +305,11 @@ const make = Effect.gen(function* () {
         Effect.catchTags({
           AwsFlowError: (error) => Effect.succeed<DesktopAwsProblem | null>(error.problem),
         }),
-        Effect.catchCause(() =>
-          Effect.logWarning("AWS sign-in stopped unexpectedly.").pipe(
-            Effect.as<DesktopAwsProblem | null>("failed"),
-          ),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("AWS sign-in stopped unexpectedly.", {
+            sessionId,
+            interrupted: Cause.hasInterruptsOnly(cause),
+          }).pipe(Effect.as<DesktopAwsProblem | null>("failed")),
         ),
       ),
       Deferred.await(cancel).pipe(Effect.as<DesktopAwsProblem | null>("cancelled")),

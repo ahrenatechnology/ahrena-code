@@ -56,6 +56,8 @@ export interface AwsStepsContext {
 const TRUSTED_HOST_SUFFIXES = ["com", "com.cn"];
 const MAX_PROFILE_NAME = 128;
 const MAX_PROFILES = 200;
+const MAX_ACCOUNTS = 500;
+const MAX_ROLES = 200;
 const EXPIRY_SKEW_MS = 60_000;
 const SLOW_DOWN_STEP_SECONDS = 5;
 
@@ -278,12 +280,12 @@ export const makeAwsSignInSteps = (ctx: AwsStepsContext): AwsSignInSteps => {
     );
     const remembered = document.selection;
     if (remembered && accounts.some((account) => account.accountId === remembered.accountId)) {
-      yield* ctx.publish({ accounts });
+      yield* ctx.publish({ accounts: accounts.slice(0, MAX_ACCOUNTS) });
       return yield* activate(token, remembered);
     }
     yield* ctx.publish({
       status: "choosing-account",
-      accounts,
+      accounts: accounts.slice(0, MAX_ACCOUNTS),
       roles: [],
       selectedAccountId: null,
       session: null,
@@ -310,7 +312,7 @@ export const makeAwsSignInSteps = (ctx: AwsStepsContext): AwsSignInSteps => {
     yield* ctx.publish({
       status: "choosing-role",
       selectedAccountId: accountId,
-      roles,
+      roles: roles.slice(0, MAX_ROLES),
       session: null,
     });
   });
@@ -339,7 +341,11 @@ export const makeAwsSignInSteps = (ctx: AwsStepsContext): AwsSignInSteps => {
     yield* api.logout({ region: setup.region, accessToken: token.accessToken }).pipe(
       Effect.catchTags({
         AwsSsoApiError: (error) =>
-          Effect.logWarning("AWS sign-out request failed.", { reason: error.reason }),
+          Effect.logWarning("AWS sign-out request failed.", {
+            sessionId: ctx.sessionId,
+            operation: error.operation,
+            reason: error.reason,
+          }),
       }),
     );
   });

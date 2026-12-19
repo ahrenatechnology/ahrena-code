@@ -325,7 +325,7 @@ function AddSessionRow(props: { readonly busy: boolean; readonly control: Contro
         <div className="flex flex-wrap items-center gap-2">
           <Input
             aria-label={gt`Session name`}
-            placeholder="barte"
+            placeholder="my-company"
             value={sessionId}
             onChange={(event) => setSessionId(event.target.value)}
           />

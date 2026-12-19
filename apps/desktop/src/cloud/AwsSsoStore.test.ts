@@ -15,8 +15,8 @@ const ACCESS = "access-token-value-1234567890";
 const REFRESH = "refresh-token-value-abcdefghij";
 const CLIENT_SECRET = "client-secret-value-zzzzzzzz";
 
-const barte: AwsSsoStore.AwsSessionRecord = {
-  id: "barte",
+const corp: AwsSsoStore.AwsSessionRecord = {
+  id: "corp",
   setup: { startUrl: "https://corp.awsapps.com/start", region: "us-east-1" },
   registration: {
     clientId: "client-id",
@@ -43,7 +43,7 @@ const ahrena: AwsSsoStore.AwsSessionRecord = {
   selection: null,
   profiles: [],
 };
-const document: AwsSsoStore.AwsSsoStoredDocument = { sessions: [barte, ahrena] };
+const document: AwsSsoStore.AwsSsoStoredDocument = { sessions: [corp, ahrena] };
 
 const decoder = new TextDecoder();
 
@@ -143,16 +143,16 @@ it.effect("#442/AC-2 writes the token only as safeStorage ciphertext", () => {
     const loaded = yield* store.load;
     assert.isTrue(Option.isSome(loaded));
     const [first, second] = Option.getOrThrow(loaded).sessions;
-    assert.equal(first?.id, "barte");
+    assert.equal(first?.id, "corp");
     assert.equal(Redacted.value(first?.token?.accessToken ?? Redacted.make("")), ACCESS);
     assert.equal(Redacted.value(first?.token?.refreshToken ?? Redacted.make("")), REFRESH);
     assert.equal(
       Redacted.value(first?.registration?.clientSecret ?? Redacted.make("")),
       CLIENT_SECRET,
     );
-    assert.deepEqual(first?.setup, barte.setup);
-    assert.deepEqual(first?.selection, barte.selection);
-    assert.deepEqual(first?.profiles, barte.profiles);
+    assert.deepEqual(first?.setup, corp.setup);
+    assert.deepEqual(first?.selection, corp.selection);
+    assert.deepEqual(first?.profiles, corp.profiles);
     assert.equal(second?.id, "ahrena");
     assert.equal(
       Redacted.value(second?.token?.accessToken ?? Redacted.make("")),
@@ -232,7 +232,7 @@ it.effect("#442/AC-2 saving without one session removes only that session from t
   return Effect.gen(function* () {
     const store = yield* AwsSsoStore.AwsSsoStore;
     yield* store.save(document);
-    yield* store.save({ sessions: [{ ...barte, token: null, registration: null }, ahrena] });
+    yield* store.save({ sessions: [{ ...corp, token: null, registration: null }, ahrena] });
     const loaded = Option.getOrThrow(yield* store.load);
     assert.isNull(loaded.sessions[0]?.token);
     assert.equal(
