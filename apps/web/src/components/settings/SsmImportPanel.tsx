@@ -4,6 +4,7 @@ import { useState, type ReactElement } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
+import { Label } from "../ui/label";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import type { SsmImportHost, SsmImportPanel as SsmImportPanelView } from "./connectionsView";
 
@@ -127,13 +128,13 @@ export function SsmImportPanel({
       </p>
       <RadioGroup value={alias ?? ""} onValueChange={(value) => setAlias(String(value))}>
         {panel.hosts.map((host) => (
-          <label key={host.alias} className="flex items-start gap-2 text-sm">
+          <Label key={host.alias} className="items-start">
             <Radio value={host.alias} />
             <span className="flex flex-col">
               <span className="font-medium">{host.alias}</span>
               <span className="text-xs text-muted-foreground">{hostLine(host, gt)}</span>
             </span>
-          </label>
+          </Label>
         ))}
       </RadioGroup>
       {selected === null ? null : <Preview host={selected} />}

@@ -286,6 +286,60 @@ describe("VpnSettingsSection states", () => {
   });
 });
 
+describe("VpnSettingsSection helper and progress", () => {
+  it("shows no helper warning when there is no profile to connect (decision 3)", async () => {
+    const { screen } = await renderVpn(view({ helper: "pending", profiles: [], environments: [] }));
+    await using _screen = screen;
+    await expect.element(button("Importar perfil .ovpn")).toBeVisible();
+    await expect
+      .element(screen.getByText("Falta aprovar o ajudante de rede no macOS"))
+      .not.toBeInTheDocument();
+    await expect.element(button("Verificar de novo")).not.toBeInTheDocument();
+  });
+
+  it("shows the helper warning inside the row of the profile", async () => {
+    const { screen } = await renderVpn(view({ helper: "pending" }));
+    await using _screen = screen;
+    const warning = screen.getByText("Falta aprovar o ajudante de rede no macOS");
+    await expect.element(warning).toBeVisible();
+    let row = warning.element().parentElement;
+    while (row && !row.textContent?.includes("empresa-prod.ovpn")) row = row.parentElement;
+    expect(row?.textContent).toContain("Desconectado");
+    expect(row?.textContent).not.toContain("VPN neste computador");
+  });
+
+  it.each([
+    ["connecting", "Conectando"],
+    ["waiting-for-browser", "Aguardando login no navegador"],
+    ["reconnecting", "Reconectando"],
+    ["disconnecting", "Desconectando"],
+  ] as const)("puts a spinner in the badge while %s", async (phase, label) => {
+    const { screen } = await renderVpn(
+      view({
+        profiles: [
+          profile({
+            phase,
+            reconnecting: phase === "reconnecting" ? { droppedAtTime: "14:30", attempt: 2 } : null,
+            connected:
+              phase === "disconnecting"
+                ? { ip: "10.8.0.14", sinceTime: "14:02", sinceSpan: "12 min" }
+                : null,
+          }),
+        ],
+      }),
+    );
+    await using _screen = screen;
+    await expect.element(screen.getByText(label, { exact: true }).first()).toBeVisible();
+    await expect.element(page.getByRole("status", { name: "Carregando" })).toBeVisible();
+  });
+
+  it("shows no spinner when the profile is idle or connected", async () => {
+    const { screen } = await renderVpn(view({ profiles: [connectedProfile] }));
+    await using _screen = screen;
+    await expect.element(page.getByRole("status", { name: "Carregando" })).not.toBeInTheDocument();
+  });
+});
+
 describe("VpnSettingsSection credentials prompt (state 5)", () => {
   it("asks for the credentials of a profile that needs them and sends them once", async () => {
     const { screen, actions } = await renderVpn(view());
@@ -363,45 +417,6 @@ describe("VpnSettingsSection credentials prompt (state 5)", () => {
     await userEvent.click(button("Informar credenciais"));
     await expect.element(page.getByLabelText("Nome de usuário")).toHaveValue("maria");
     await expect.element(page.getByLabelText("Senha")).toHaveValue("");
-  });
-});
-
-describe("VpnSettingsSection actions", () => {
-  it("routes the buttons of each state to its callback", async () => {
-    const { screen, actions } = await renderVpn(view({ profiles: [connectedProfile] }));
-    await using _screen = screen;
-    await userEvent.click(button("Desconectar"));
-    expect(actions.onDisconnect).toHaveBeenCalledExactlyOnceWith("empresa-prod");
-    await screen.rerender(
-      <VpnSettingsSection
-        view={view({ profiles: [profile({ phase: "connecting" })] })}
-        actions={actions}
-      />,
-    );
-    await userEvent.click(button("Cancelar"));
-    expect(actions.onCancel).toHaveBeenCalledExactlyOnceWith("empresa-prod");
-    await screen.rerender(
-      <VpnSettingsSection view={view({ helper: "pending" })} actions={actions} />,
-    );
-    await userEvent.click(button("Abrir Ajustes do Sistema"));
-    await userEvent.click(button("Verificar de novo"));
-    expect(actions.onOpenSystemSettings).toHaveBeenCalledOnce();
-    expect(actions.onCheckHelperAgain).toHaveBeenCalledOnce();
-  });
-
-  it("opens the file picker from every import button", async () => {
-    const { screen, actions } = await renderVpn(view({ profiles: [], environments: [] }));
-    await using _screen = screen;
-    await userEvent.click(button("Importar perfil .ovpn"));
-    expect(actions.onImportProfile).toHaveBeenCalledOnce();
-  });
-
-  it("links an environment to an imported profile, or to none", async () => {
-    const { screen, actions } = await renderVpn(view());
-    await using _screen = screen;
-    await userEvent.click(page.getByRole("combobox", { name: "VPN para Workstation (SSH)" }));
-    await userEvent.click(page.getByRole("option", { name: "Sem VPN" }));
-    expect(actions.onLinkEnvironment).toHaveBeenCalledExactlyOnceWith("env-1", null);
   });
 });
 

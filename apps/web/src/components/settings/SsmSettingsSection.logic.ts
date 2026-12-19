@@ -1,7 +1,6 @@
 import type {
   SsmConnectionDraft,
   SsmImportHost,
-  SsmReason,
   SsmSessionCell,
   SsmState,
 } from "./connectionsView";
@@ -12,17 +11,6 @@ export interface SsmActionAvailability {
   readonly reconnect: boolean;
   readonly loginAndStart: boolean;
   readonly cancel: boolean;
-}
-
-export type SsmSessionExpiry = NonNullable<Extract<SsmReason, { kind: "sso-expired" }>["times"]>;
-
-export interface SsmReasonInput {
-  readonly sessionExpired: SsmSessionExpiry | null;
-  readonly portHolders: readonly { readonly port: number; readonly process: string }[];
-  readonly record: {
-    readonly pattern: "target-not-connected" | "address-in-use" | "token-expired" | null;
-    readonly exitCode: number | null;
-  } | null;
 }
 
 export interface SsmDraftErrors {
@@ -42,7 +30,6 @@ export interface SsmDraftValidation {
   readonly errors: SsmDraftErrors;
 }
 
-const MAX_PROCESS_NAME = 40;
 const MACHINE_ID = /^(i|mi)-[0-9a-z]+$/;
 
 export function ssmActionsFor(state: SsmState, needsSignIn: boolean): SsmActionAvailability {
@@ -68,34 +55,6 @@ export function ssmActionsFor(state: SsmState, needsSignIn: boolean): SsmActionA
 
 export function sessionNeedsSignIn(cell: SsmSessionCell): boolean {
   return cell.state !== "valid" && cell.state !== "removed";
-}
-
-function cutProcessName(name: string): string {
-  return name.length > MAX_PROCESS_NAME ? `${name.slice(0, MAX_PROCESS_NAME)}…` : name;
-}
-
-function reasonFromRecord(record: NonNullable<SsmReasonInput["record"]>): SsmReason {
-  switch (record.pattern) {
-    case "target-not-connected":
-      return { kind: "agent-offline" };
-    case "address-in-use":
-      return { kind: "port-busy-record" };
-    case "token-expired":
-      return { kind: "sso-expired", times: null, fromRecord: true };
-    case null:
-      return { kind: "exit-code", code: record.exitCode };
-  }
-}
-
-export function selectSsmReason(input: SsmReasonInput): SsmReason | null {
-  if (input.sessionExpired !== null) {
-    return { kind: "sso-expired", times: input.sessionExpired, fromRecord: false };
-  }
-  const [holder] = input.portHolders;
-  if (holder !== undefined) {
-    return { kind: "port-busy", port: holder.port, process: cutProcessName(holder.process) };
-  }
-  return input.record === null ? null : reasonFromRecord(input.record);
 }
 
 function parsePort(value: string): number | null {

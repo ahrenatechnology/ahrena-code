@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import type { SsmConnectionDraft, SsmImportHost, SsmState } from "./connectionsView";
 import {
   draftFromImportedHost,
-  selectSsmReason,
   sessionNeedsSignIn,
   ssmActionsFor,
   validateSsmDraft,
@@ -43,66 +42,6 @@ describe("sessionNeedsSignIn", () => {
     [{ state: "removed", name: "acme" }, false],
   ] as const)("%j", (cell, expected) => {
     expect(sessionNeedsSignIn(cell)).toBe(expected);
-  });
-});
-
-describe("selectSsmReason", () => {
-  const none = { portHolders: [], record: null, sessionExpired: null };
-  it("puts an expired session before everything else", () => {
-    const expired = {
-      session: "acme",
-      expiredAtTime: "03:10",
-      expiredSpan: "5 h",
-      droppedAtTime: "03:11",
-    };
-    expect(
-      selectSsmReason({
-        sessionExpired: expired,
-        portHolders: [{ port: 14720, process: "node" }],
-        record: { pattern: "target-not-connected", exitCode: 255 },
-      }),
-    ).toEqual({ kind: "sso-expired", times: expired, fromRecord: false });
-  });
-
-  it("puts a port holder before the record of the run", () => {
-    expect(
-      selectSsmReason({
-        ...none,
-        portHolders: [{ port: 14720, process: "node" }],
-        record: { pattern: "target-not-connected", exitCode: 255 },
-      }),
-    ).toEqual({ kind: "port-busy", port: 14720, process: "node" });
-  });
-
-  it.each([
-    ["target-not-connected", { kind: "agent-offline" }],
-    ["address-in-use", { kind: "port-busy-record" }],
-    ["token-expired", { kind: "sso-expired", times: null, fromRecord: true }],
-  ] as const)("reads the %s pattern of the record", (pattern, expected) => {
-    expect(selectSsmReason({ ...none, record: { pattern, exitCode: 255 } })).toEqual(expected);
-  });
-
-  it("falls back to the exit code, or to the command that did not finish", () => {
-    expect(selectSsmReason({ ...none, record: { pattern: null, exitCode: 2 } })).toEqual({
-      kind: "exit-code",
-      code: 2,
-    });
-    expect(selectSsmReason({ ...none, record: { pattern: null, exitCode: null } })).toEqual({
-      kind: "exit-code",
-      code: null,
-    });
-  });
-
-  it("has no reason when nothing failed", () => {
-    expect(selectSsmReason(none)).toBeNull();
-  });
-
-  it("cuts a holder's process name at 40 characters", () => {
-    const reason = selectSsmReason({
-      ...none,
-      portHolders: [{ port: 1, process: "x".repeat(50) }],
-    });
-    expect(reason).toEqual({ kind: "port-busy", port: 1, process: `${"x".repeat(40)}…` });
   });
 });
 

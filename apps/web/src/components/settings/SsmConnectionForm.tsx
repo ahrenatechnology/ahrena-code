@@ -1,10 +1,11 @@
 import { PlusIcon, XIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
-import { useState, type ReactElement } from "react";
+import { useId, useState, type ReactElement } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
 import { DisabledReason } from "./ConnectionsParts";
@@ -134,6 +135,7 @@ export function SsmConnectionForm({
   readonly onCancel: () => void;
 }): ReactElement {
   const gt = useGT();
+  const fieldId = useId();
   const [draft, setDraft] = useState(initial);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const touch = (key: string) => setTouched(new Set([...touched, key]));
@@ -177,23 +179,27 @@ export function SsmConnectionForm({
       <h3 className="text-sm font-semibold">
         {editingId === null ? gt`Add connection` : gt`Edit connection`}
       </h3>
-      <label className="block space-y-1 text-sm font-medium">
-        <span>
+      <div className="grid gap-1.5">
+        <Label htmlFor={`${fieldId}-name`}>
           <T>Name</T>
-        </span>
-        <Input value={draft.name} onChange={(event) => patch({ name: event.target.value })} />
-      </label>
+        </Label>
+        <Input
+          id={`${fieldId}-name`}
+          value={draft.name}
+          onChange={(event) => patch({ name: event.target.value })}
+        />
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-medium">
+        <Label htmlFor={`${fieldId}-kind`}>
           <T>Type</T>
-        </span>
+        </Label>
         <Select
           value={draft.kind}
           onValueChange={(value) => {
             if (value === "ssh-over-ssm" || value === "port-forward") patch({ kind: value });
           }}
         >
-          <SelectTrigger size="sm" aria-label={gt`Type`}>
+          <SelectTrigger id={`${fieldId}-kind`} size="sm" aria-label={gt`Type`}>
             <SelectValue>{isSsh ? gt`SSH over SSM` : gt`Forwarded port`}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
@@ -207,9 +213,9 @@ export function SsmConnectionForm({
         </Select>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-medium">
+        <Label htmlFor={`${fieldId}-session`}>
           <T>AWS session</T>
-        </span>
+        </Label>
         <Select
           value={draft.session}
           onValueChange={(value) => {
@@ -218,29 +224,29 @@ export function SsmConnectionForm({
             patch({ session: value, region: option?.region ?? draft.region });
           }}
         >
-          <SelectTrigger size="sm" aria-label={gt`AWS session`}>
+          <SelectTrigger id={`${fieldId}-session`} size="sm" aria-label={gt`AWS session`}>
             <SelectValue>{draft.session}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
             {awsSessions.map((option) => (
               <SelectItem key={option.name} value={option.name}>
-                {option.name}
+                {option.expired ? gt`${{ session: option.name }} (expired)` : option.name}
               </SelectItem>
             ))}
           </SelectPopup>
         </Select>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-medium">
+        <Label htmlFor={`${fieldId}-region`}>
           <T>Region</T>
-        </span>
+        </Label>
         <Select
           value={draft.region}
           onValueChange={(value) => {
             if (value !== null && value !== "") patch({ region: value });
           }}
         >
-          <SelectTrigger size="sm" aria-label={gt`Region`}>
+          <SelectTrigger id={`${fieldId}-region`} size="sm" aria-label={gt`Region`}>
             <SelectValue>{draft.region}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
@@ -253,18 +259,19 @@ export function SsmConnectionForm({
         </Select>
       </div>
       <div className="space-y-1">
-        <label className="block space-y-1 text-sm font-medium">
-          <span>
+        <div className="grid gap-1.5">
+          <Label htmlFor={`${fieldId}-machine`}>
             <T>Machine</T>
-          </span>
+          </Label>
           <Input
+            id={`${fieldId}-machine`}
             font="mono"
             value={draft.machine}
             aria-invalid={touched.has("machine") && validation.errors.machine !== undefined}
             onChange={(event) => patch({ machine: event.target.value })}
             onBlur={() => touch("machine")}
           />
-        </label>
+        </div>
         <p className="text-xs text-muted-foreground">
           <T>The managed instance id, like i-0a1b2c3d4e5f67890 or mi-0a1b2c3d4e5f67890.</T>
         </p>
@@ -286,12 +293,16 @@ export function SsmConnectionForm({
       </div>
       {isSsh ? (
         <>
-          <label className="block space-y-1 text-sm font-medium">
-            <span>
+          <div className="grid gap-1.5">
+            <Label htmlFor={`${fieldId}-user`}>
               <T>SSH user</T>
-            </span>
-            <Input value={draft.user} onChange={(event) => patch({ user: event.target.value })} />
-          </label>
+            </Label>
+            <Input
+              id={`${fieldId}-user`}
+              value={draft.user}
+              onChange={(event) => patch({ user: event.target.value })}
+            />
+          </div>
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">
               <T>Forwarded ports</T>
@@ -367,18 +378,19 @@ export function SsmConnectionForm({
         </>
       ) : (
         <div className="space-y-1">
-          <label className="block space-y-1 text-sm font-medium">
-            <span>
+          <div className="grid gap-1.5">
+            <Label htmlFor={`${fieldId}-remote-port`}>
               <T>Machine port</T>
-            </span>
+            </Label>
             <Input
+              id={`${fieldId}-remote-port`}
               inputMode="numeric"
               value={draft.remotePort}
               aria-invalid={touched.has("remotePort") && validation.errors.remotePort !== undefined}
               onChange={(event) => patch({ remotePort: event.target.value })}
               onBlur={() => touch("remotePort")}
             />
-          </label>
+          </div>
           <p className="text-xs text-muted-foreground">
             <T>This Mac uses a free port; it shows when the tunnel is up.</T>
           </p>

@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Label } from "../ui/label";
 import { MenuItem } from "../ui/menu";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
@@ -49,6 +50,13 @@ const PHASE_BADGE: Record<VpnProfilePhase, BadgeVariant> = {
   error: "error",
 };
 
+const SPINNING_PHASES: readonly VpnProfilePhase[] = [
+  "connecting",
+  "waiting-for-browser",
+  "reconnecting",
+  "disconnecting",
+];
+
 function PhaseBadge({ phase }: { readonly phase: VpnProfilePhase }): ReactElement {
   const gt = useGT();
   const labels: Record<VpnProfilePhase, string> = {
@@ -62,6 +70,7 @@ function PhaseBadge({ phase }: { readonly phase: VpnProfilePhase }): ReactElemen
   };
   return (
     <Badge variant={PHASE_BADGE[phase]} size="sm">
+      {SPINNING_PHASES.includes(phase) ? <Spinner /> : null}
       {labels[phase]}
     </Badge>
   );
@@ -133,41 +142,42 @@ function CredentialsDialog({
               });
             }}
           >
-            <label className="block space-y-1 text-sm font-medium">
-              <span>
+            <div className="grid gap-1.5">
+              <Label htmlFor={`${formId}-username`}>
                 <T>Username</T>
-              </span>
+              </Label>
               <Input
+                id={`${formId}-username`}
                 autoComplete="off"
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
               />
-            </label>
-            <label className="block space-y-1 text-sm font-medium">
-              <span>
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor={`${formId}-password`}>
                 <T>Password</T>
-              </span>
+              </Label>
               <Input
+                id={`${formId}-password`}
                 type="password"
                 autoComplete="off"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
               />
-            </label>
+            </div>
             {profile.needsVerificationCode ? (
-              <div className="space-y-1">
-                <label className="block space-y-1 text-sm font-medium">
-                  <span>
-                    <T>Verification code</T>
-                  </span>
-                  <Input
-                    inputMode="numeric"
-                    autoComplete="off"
-                    placeholder={gt`6 digits`}
-                    value={code}
-                    onChange={(event) => setCode(event.target.value)}
-                  />
-                </label>
+              <div className="grid gap-1.5">
+                <Label htmlFor={`${formId}-code`}>
+                  <T>Verification code</T>
+                </Label>
+                <Input
+                  id={`${formId}-code`}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder={gt`6 digits`}
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                />
                 <p className="text-xs text-muted-foreground">
                   <T>
                     The code comes from your authenticator app. This profile only asks for it if
@@ -249,10 +259,36 @@ function ProfileAlert({
   );
 }
 
+function HelperAlert({ actions }: { readonly actions: VpnSectionActions }): ReactElement {
+  return (
+    <Alert variant="warning">
+      <TriangleAlertIcon />
+      <AlertTitle>
+        <T>The network helper needs approval in macOS</T>
+      </AlertTitle>
+      <AlertDescription>
+        <T>
+          To connect, allow the Ahrena Code helper in System Settings &gt; General &gt; Login Items
+          &amp; Extensions. Importing profiles still works.
+        </T>
+      </AlertDescription>
+      <AlertAction>
+        <Button size="sm" variant="outline" onClick={actions.onOpenSystemSettings}>
+          <T>Open System Settings</T>
+        </Button>
+        <Button size="sm" variant="ghost-muted" onClick={actions.onCheckHelperAgain}>
+          <T context="VPN helper approval check">Check again</T>
+        </Button>
+      </AlertAction>
+    </Alert>
+  );
+}
+
 function ProfileRow({
   profile,
   others,
   helperPending,
+  showHelperAlert,
   actions,
   onStartConnect,
   onAskRemove,
@@ -260,6 +296,7 @@ function ProfileRow({
   readonly profile: VpnProfileView;
   readonly others: readonly VpnProfileView[];
   readonly helperPending: boolean;
+  readonly showHelperAlert: boolean;
   readonly actions: VpnSectionActions;
   readonly onStartConnect: (profile: VpnProfileView) => void;
   readonly onAskRemove: (profile: VpnProfileView) => void;
@@ -349,6 +386,7 @@ function ProfileRow({
         </div>
       }
     >
+      {showHelperAlert ? <HelperAlert actions={actions} /> : null}
       <ProfileAlert profile={profile} onRetry={() => onStartConnect(profile)} />
     </SettingsRow>
   );
@@ -400,30 +438,6 @@ export function VpnSettingsSection({
           title={gt`The built-in VPN is available on macOS. Windows and Linux come later.`}
         />
       ) : null}
-      {view.platform === "supported" && view.helper === "pending" ? (
-        <SettingsRow title={null}>
-          <Alert variant="warning">
-            <TriangleAlertIcon />
-            <AlertTitle>
-              <T>The network helper needs approval in macOS</T>
-            </AlertTitle>
-            <AlertDescription>
-              <T>
-                To connect, allow the Ahrena Code helper in System Settings &gt; General &gt; Login
-                Items &amp; Extensions. Importing profiles still works.
-              </T>
-            </AlertDescription>
-            <AlertAction>
-              <Button size="sm" variant="outline" onClick={actions.onOpenSystemSettings}>
-                <T>Open System Settings</T>
-              </Button>
-              <Button size="sm" variant="ghost-muted" onClick={actions.onCheckHelperAgain}>
-                <T context="VPN helper approval check">Check again</T>
-              </Button>
-            </AlertAction>
-          </Alert>
-        </SettingsRow>
-      ) : null}
       {view.platform === "supported" && !listed && !importing && view.invalidImport === null ? (
         <SettingsRow
           title={gt`No profile imported`}
@@ -459,12 +473,13 @@ export function VpnSettingsSection({
         </SettingsRow>
       ) : null}
       {view.platform === "supported"
-        ? view.profiles.map((profile) => (
+        ? view.profiles.map((profile, index) => (
             <ProfileRow
               key={profile.name}
               profile={profile}
               others={view.profiles.filter((other) => other !== profile)}
               helperPending={view.helper === "pending"}
+              showHelperAlert={view.helper === "pending" && index === 0}
               actions={actions}
               onStartConnect={startConnect}
               onAskRemove={(target) => setRemoving(target.name)}

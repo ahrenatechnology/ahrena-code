@@ -55,10 +55,13 @@ function DeviceCodeStep({
   const gt = useGT();
   return (
     <div className="space-y-2 py-1">
-      <p className="text-xs text-muted-foreground">
+      <p className="flex items-start gap-2 text-xs text-muted-foreground">
+        <Spinner size="sm" tone="muted" className="mt-0.5 shrink-0" />
         {gt`Open the browser, sign in and check that the code on the page is this one. The code is valid for ${{ time: codeRemaining }} more.`}
       </p>
-      <p className="font-mono text-lg font-semibold tracking-widest">{userCode}</p>
+      <p className="text-lg font-semibold">
+        <span className="font-mono tabular-nums">{userCode}</span>
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="outline" onClick={() => actions.onCopyCode(userCode)}>
           <CopyIcon />
@@ -94,6 +97,7 @@ function AccountAndRoleStep({
   const [role, setRole] = useState<string | null>(null);
   const accountId = pickedAccount ?? state.selectedAccountId;
   const accountName = state.accounts?.find((account) => account.id === accountId)?.name;
+  const roleReady = role !== null && state.roles !== null && state.roles.includes(role);
   return (
     <div className="space-y-3 py-1">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -116,6 +120,7 @@ function AccountAndRoleStep({
             onValueChange={(value) => {
               if (value === null || value === "") return;
               setPickedAccount(value);
+              setRole(null);
               actions.onSelectAccount(sessionName, value);
             }}
           >
@@ -172,9 +177,9 @@ function AccountAndRoleStep({
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
-          disabled={accountId === null || role === null}
+          disabled={accountId === null || !roleReady}
           onClick={() => {
-            if (accountId === null || role === null) return;
+            if (accountId === null || role === null || !roleReady) return;
             actions.onChooseAccountAndRole({ sessionName, accountId, role });
           }}
         >

@@ -93,56 +93,62 @@ export function SsmSettingsSection({
   const editedConnection = form?.editingId
     ? view.connections.find((connection) => connection.id === form.editingId)
     : undefined;
+  const empty = view.connections.length === 0;
+  const entryButtons = (
+    <div className="flex flex-wrap items-center gap-2">
+      <DisabledReason reason={gateReason}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={noSession}
+          onClick={() => {
+            actions.onOpenImport();
+            setImporting(true);
+          }}
+        >
+          <T>Import from ~/.ssh/config</T>
+        </Button>
+      </DisabledReason>
+      <DisabledReason reason={gateReason}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={noSession}
+          onClick={() =>
+            setForm({ editingId: null, initial: { ...EMPTY_DRAFT, region: defaultRegion } })
+          }
+        >
+          <T>Add connection</T>
+        </Button>
+      </DisabledReason>
+    </div>
+  );
   return (
     <SettingsSection
       id="connections-ssm"
       title={gt`SSM`}
       description={gt`Connections to machines on AWS, opened through AWS Systems Manager. You do not need the AWS CLI or the Session Manager plugin installed.`}
-      headerAction={
-        <div className="flex flex-wrap items-center gap-2">
-          <DisabledReason reason={gateReason}>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={noSession}
-              onClick={() => {
-                actions.onOpenImport();
-                setImporting(true);
-              }}
-            >
-              <T>Import from ~/.ssh/config</T>
-            </Button>
-          </DisabledReason>
-          <DisabledReason reason={gateReason}>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={noSession}
-              onClick={() =>
-                setForm({ editingId: null, initial: { ...EMPTY_DRAFT, region: defaultRegion } })
-              }
-            >
-              <T>Add connection</T>
-            </Button>
-          </DisabledReason>
-        </div>
-      }
+      headerAction={empty ? null : entryButtons}
     >
-      {view.connections.length === 0 ? (
+      {empty ? (
         noSession ? (
           <SettingsRow
             title={gt`Sign in to AWS first`}
             description={gt`A connection uses an AWS session. Sign in in the section above.`}
             control={
-              <Button size="sm" variant="outline" onClick={actions.onGoToAws}>
-                <T>Go to AWS</T>
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                {entryButtons}
+                <Button size="sm" variant="outline" onClick={actions.onGoToAws}>
+                  <T>Go to AWS</T>
+                </Button>
+              </div>
             }
           />
         ) : (
           <SettingsRow
             title={gt`No connection yet`}
             description={gt`Add a machine on AWS to open a connection to it, or import a Host from your ~/.ssh/config.`}
+            control={entryButtons}
           />
         )
       ) : null}

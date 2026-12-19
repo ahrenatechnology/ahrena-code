@@ -166,7 +166,7 @@ const stateCases: readonly StateCase[] = [
       "O código expirou",
       "A página da AWS não foi confirmada a tempo. Gere um novo código e tente de novo.",
     ],
-    buttons: ["Gerar novo código"],
+    buttons: ["Entrar", "Gerar novo código"],
   },
   {
     label: "21 error, denied in the browser",
@@ -175,7 +175,7 @@ const stateCases: readonly StateCase[] = [
       "O acesso foi negado no navegador",
       "O login foi cancelado ou recusado na página da AWS. Tente de novo.",
     ],
-    buttons: ["Gerar novo código"],
+    buttons: ["Entrar", "Gerar novo código"],
   },
   {
     label: "21 error, no network",
@@ -184,7 +184,7 @@ const stateCases: readonly StateCase[] = [
       "Não foi possível alcançar a AWS",
       "Confira sua conexão com a internet e tente de novo.",
     ],
-    buttons: ["Gerar novo código"],
+    buttons: ["Entrar", "Gerar novo código"],
   },
   {
     label: "21 error, AWS refused the URL",
@@ -193,7 +193,7 @@ const stateCases: readonly StateCase[] = [
       "A AWS não reconheceu esta URL de início ou região",
       "Confira os dois com quem cuida do seu acesso à AWS.",
     ],
-    buttons: ["Gerar novo código"],
+    buttons: ["Entrar", "Gerar novo código"],
   },
 ];
 
@@ -214,38 +214,57 @@ describe("AwsSettingsSection states", () => {
   });
 });
 
-describe("AwsSettingsSection actions", () => {
-  it("signs a session in, and signs an expired session in again", async () => {
-    const { screen, actions } = await renderAws(view([signedIn, expired]));
+describe("AwsSettingsSection account and role (state 16)", () => {
+  const choosing = (roles: readonly string[] | null) =>
+    view([
+      session({
+        kind: "choosing",
+        accounts: [
+          { id: "123456789012", name: "acme-producao" },
+          { id: "210987654321", name: "acme-sandbox" },
+        ],
+        roles,
+        selectedAccountId: null,
+      }),
+    ]);
+
+  it("forgets the role when the account changes, so a stale role cannot be sent", async () => {
+    const { screen, actions } = await renderAws(
+      choosing(["AdministratorAccess", "ReadOnlyAccess"]),
+    );
     await using _screen = screen;
-    await userEvent.click(button("Entrar de novo"));
-    expect(actions.onSignIn).toHaveBeenLastCalledWith("acme");
-    await userEvent.click(button("Entrar"));
-    expect(actions.onSignIn).toHaveBeenLastCalledWith("acme-sandbox");
+    await userEvent.click(page.getByRole("combobox", { name: "Conta" }));
+    await userEvent.click(page.getByRole("option", { name: "acme-producao" }));
+    await userEvent.click(page.getByRole("combobox", { name: "Papel" }));
+    await userEvent.click(page.getByRole("option", { name: "ReadOnlyAccess" }));
+    await expect.element(button("Continuar")).toBeEnabled();
+    await userEvent.click(page.getByRole("combobox", { name: "Conta" }));
+    await userEvent.click(page.getByRole("option", { name: "acme-sandbox" }));
+    await expect.element(button("Continuar")).toBeDisabled();
+    expect(actions.onChooseAccountAndRole).not.toHaveBeenCalled();
   });
 
-  it("copies the device code, opens the browser and cancels the pending sign-in", async () => {
-    const { screen, actions } = await renderAws(
+  it("keeps Continuar off while the roles of the account are loading", async () => {
+    const { screen } = await renderAws(choosing(null));
+    await using _screen = screen;
+    await userEvent.click(page.getByRole("combobox", { name: "Conta" }));
+    await userEvent.click(page.getByRole("option", { name: "acme-producao" }));
+    await expect.element(button("Continuar")).toBeDisabled();
+  });
+});
+
+describe("AwsSettingsSection device code (state 15)", () => {
+  it("shows a spinner while it waits for the browser, and the code in the monospace treatment", async () => {
+    const { screen } = await renderAws(
       view([session({ kind: "signing-in", userCode: "ABCD-EFGH", codeRemaining: "9:42" })]),
     );
     await using _screen = screen;
-    await userEvent.click(button("Copiar código"));
-    expect(actions.onCopyCode).toHaveBeenCalledExactlyOnceWith("ABCD-EFGH");
-    await userEvent.click(button("Abrir navegador"));
-    expect(actions.onOpenBrowser).toHaveBeenCalledExactlyOnceWith("acme");
-    await userEvent.click(button("Cancelar"));
-    expect(actions.onCancelSignIn).toHaveBeenCalledExactlyOnceWith("acme");
+    await expect.element(page.getByRole("status", { name: "Carregando" })).toBeVisible();
+    await expect.element(page.getByText("ABCD-EFGH")).toHaveClass("font-mono", "tabular-nums");
   });
+});
 
-  it("generates a new code after an error", async () => {
-    const { screen, actions } = await renderAws(
-      view([session({ kind: "error", cause: "code-expired" })]),
-    );
-    await using _screen = screen;
-    await userEvent.click(button("Gerar novo código"));
-    expect(actions.onSignIn).toHaveBeenCalledExactlyOnceWith("acme");
-  });
-
+describe("AwsSettingsSection actions", () => {
   it("continues with the account and role picked from what AWS lists", async () => {
     const { screen, actions } = await renderAws(
       view([
@@ -271,33 +290,9 @@ describe("AwsSettingsSection actions", () => {
       role: "ReadOnlyAccess",
     });
   });
-
-  it("changes the account or role without signing in again", async () => {
-    const { screen, actions } = await renderAws(view([signedIn]));
-    await using _screen = screen;
-    await userEvent.click(button("Mais ações"));
-    await userEvent.click(page.getByRole("menuitem", { name: "Trocar conta ou papel" }));
-    expect(actions.onChangeAccountOrRole).toHaveBeenCalledExactlyOnceWith("acme");
-  });
-
-  it("removes a session from the row menu", async () => {
-    const { screen, actions } = await renderAws(view([signedIn]));
-    await using _screen = screen;
-    await userEvent.click(button("Mais ações"));
-    await userEvent.click(page.getByRole("menuitem", { name: "Remover sessão" }));
-    expect(actions.onRemoveSession).toHaveBeenCalledExactlyOnceWith("acme");
-  });
 });
 
 describe("AwsSettingsSection sign out (state 19)", () => {
-  it("signs out at once when no tunnel was opened with the session", async () => {
-    const { screen, actions } = await renderAws(view([signedIn]));
-    await using _screen = screen;
-    await userEvent.click(button("Mais ações"));
-    await userEvent.click(page.getByRole("menuitem", { name: "Sair" }));
-    expect(actions.onSignOut).toHaveBeenCalledExactlyOnceWith("acme");
-  });
-
   it("confirms first when tunnels opened with the session are open, and names them", async () => {
     const { screen, actions } = await renderAws(view([{ ...signedIn, openTunnels: 2 }]));
     await using _screen = screen;

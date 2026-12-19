@@ -174,7 +174,7 @@ export interface SsmPortView {
   readonly state: SsmPortState;
 }
 
-/** The closed reason list, already picked by `selectSsmReason` (first that applies wins). */
+/** The closed reason list, picked by the state layer (first that applies wins). */
 export type SsmReason =
   | {
       readonly kind: "sso-expired";
@@ -267,6 +267,7 @@ export interface SsmAwsSessionOption {
   readonly name: string;
   readonly region: string;
   readonly signedIn: boolean;
+  readonly expired: boolean;
 }
 
 export interface SsmConnectionDraft {

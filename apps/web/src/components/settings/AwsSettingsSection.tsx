@@ -1,4 +1,10 @@
-import { CircleAlertIcon, InfoIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
+import {
+  CircleAlertIcon,
+  CloudIcon,
+  InfoIcon,
+  RefreshCwIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import { plural, part, T, useGT } from "gt-react";
 import { useId, useState, type ReactElement } from "react";
 
@@ -6,6 +12,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Label } from "../ui/label";
 import { MenuItem } from "../ui/menu";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
@@ -26,8 +33,8 @@ const COLUMN_COUNT = 5;
 type BadgeVariant = "success" | "warning" | "outline" | "info" | "error";
 
 const STATE_BADGE: Record<AwsSessionState["kind"], BadgeVariant> = {
-  valid: "success",
-  expired: "warning",
+  valid: "outline",
+  expired: "error",
   "no-session": "outline",
   "signing-in": "info",
   choosing: "info",
@@ -153,7 +160,8 @@ function SessionRow({
   readonly onAskSignOut: (session: AwsSessionView) => void;
 }): ReactElement {
   const state = session.state;
-  const needsPrimarySignIn = state.kind === "expired" || state.kind === "no-session";
+  const needsPrimarySignIn =
+    state.kind === "expired" || state.kind === "no-session" || state.kind === "error";
   const hasAlertRow =
     state.kind === "expired" ||
     state.kind === "error" ||
@@ -163,7 +171,12 @@ function SessionRow({
   return (
     <>
       <TableRow>
-        <TableCell className="whitespace-normal">AWS</TableCell>
+        <TableCell className="whitespace-normal">
+          <span className="inline-flex items-center gap-1.5">
+            <CloudIcon className="size-4 text-muted-foreground" aria-hidden />
+            AWS
+          </span>
+        </TableCell>
         <TableCell className="whitespace-normal">
           <p className="font-medium">{session.name}</p>
           <p className="text-xs text-muted-foreground">{session.region}</p>
@@ -193,7 +206,7 @@ function SessionRow({
                   <MenuItem onClick={() => actions.onChangeAccountOrRole(session.name)}>
                     <T>Change account or role</T>
                   </MenuItem>
-                  <MenuItem onClick={() => onAskSignOut(session)}>
+                  <MenuItem variant="destructive" onClick={() => onAskSignOut(session)}>
                     <T>Sign out</T>
                   </MenuItem>
                 </>
@@ -229,6 +242,7 @@ function AddSessionForm({
 }): ReactElement {
   const gt = useGT();
   const urlId = useId();
+  const regionId = useId();
   const hintId = useId();
   const errorId = useId();
   const [startUrl, setStartUrl] = useState("");
@@ -246,9 +260,9 @@ function AddSessionForm({
       }}
     >
       <div className="space-y-1">
-        <label htmlFor={urlId} className="text-sm font-medium">
+        <Label htmlFor={urlId}>
           <T>Start URL</T>
-        </label>
+        </Label>
         <Input
           id={urlId}
           type="url"
@@ -270,16 +284,16 @@ function AddSessionForm({
         ) : null}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-medium">
+        <Label htmlFor={regionId}>
           <T>Region</T>
-        </span>
+        </Label>
         <Select
           value={region ?? ""}
           onValueChange={(value) => {
             if (value !== null && value !== "") setRegion(value);
           }}
         >
-          <SelectTrigger size="sm" aria-label={gt`Region`}>
+          <SelectTrigger id={regionId} size="sm" aria-label={gt`Region`}>
             <SelectValue>{region ?? gt`Choose the region`}</SelectValue>
           </SelectTrigger>
           <SelectPopup>

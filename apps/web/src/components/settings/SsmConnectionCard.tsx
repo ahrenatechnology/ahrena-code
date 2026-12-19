@@ -368,9 +368,11 @@ function JobBand({
 
 function PortsTable({
   connection,
+  running,
   onPair,
 }: {
   readonly connection: SsmConnectionView;
+  readonly running: boolean;
   readonly onPair: () => void;
 }): ReactElement {
   const gt = useGT();
@@ -417,7 +419,7 @@ function PortsTable({
                         <span className="text-xs text-muted-foreground">
                           <T>not paired yet</T>
                         </span>
-                        <Button size="xs" variant="outline" onClick={onPair}>
+                        <Button size="xs" variant="outline" disabled={running} onClick={onPair}>
                           <T>Pair</T>
                         </Button>
                       </>
@@ -479,7 +481,7 @@ export function SsmConnectionCard({
             <T>Sign in to AWS and start the tunnel</T>
           </Button>
         ) : (
-          <Button size="sm" variant="outline" onClick={() => actions.onStart(connection.id)}>
+          <Button size="sm" onClick={() => actions.onStart(connection.id)}>
             <T>Start the tunnel</T>
           </Button>
         )
@@ -594,7 +596,11 @@ export function SsmConnectionCard({
           <Cell label={gt`PORTS`} value={ports.value} detail={ports.detail} />
         </div>
         {connection.ports.length > 0 ? (
-          <PortsTable connection={connection} onPair={() => actions.onPair(connection.id)} />
+          <PortsTable
+            connection={connection}
+            running={running}
+            onPair={() => actions.onPair(connection.id)}
+          />
         ) : null}
         {connection.proxyCommandLine === null ? null : (
           <div className="space-y-1 rounded-lg border border-border/60 p-3">
@@ -606,6 +612,7 @@ export function SsmConnectionCard({
                 size="icon-xs"
                 variant="ghost-muted"
                 aria-label={gt`Dismiss`}
+                disabled={running}
                 onClick={() => actions.onDismissProxyCommand(connection.id)}
               >
                 <XIcon />
@@ -621,6 +628,7 @@ export function SsmConnectionCard({
             <Button
               size="sm"
               variant="outline"
+              disabled={running}
               onClick={() => actions.onCopyProxyCommand(connection.id)}
             >
               <T>Copy line</T>
