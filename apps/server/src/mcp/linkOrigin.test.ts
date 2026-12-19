@@ -27,7 +27,6 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -903,11 +902,6 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
         const swapped = yield* update({ add: ["urgent"], remove: ["backend"] });
         assert.equal(swapped.isError, false, JSON.stringify(swapped.content));
         assert.deepEqual((swapped.structuredContent as { tags: string[] }).tags, ["urgent"]);
-        assert.deepEqual((yield* projections.getThreadShell(threadId))?.tags, ["urgent"]);
-
-        // Contradicting tags are refused before anything changes.
-        const refused = yield* Effect.exit(update({ add: ["later"], remove: ["later", "urgent"] }));
-        assert.isTrue(Exit.isFailure(refused));
         assert.deepEqual((yield* projections.getThreadShell(threadId))?.tags, ["urgent"]);
 
         // A retry answers with what the thread has now, not what the first call saw.

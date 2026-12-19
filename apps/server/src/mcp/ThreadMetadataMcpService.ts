@@ -89,8 +89,8 @@ const tagChanges = (tags: NonNullable<ThreadMetadataMcpUpdateInput["tags"]>) => 
   ...[...new Set(tags.remove)].map((tag) => ({ tag, tagged: false, direction: "remove" })),
 ];
 
-const SAFE_TO_RETRY =
-  "Retrying the same call is safe: a tag already in the requested state is left as it is.";
+const RETRY_ADVICE =
+  "Retry the call, with a new clientRequestId if you sent one: a tag already in the requested state is left as it is.";
 
 function resultFromThread(input: {
   readonly action: ThreadMetadataMcpAction;
@@ -156,7 +156,7 @@ const make = Effect.gen(function* () {
           Effect.mapError((error) =>
             failure(
               "orchestration_error",
-              `Unable to update tags for thread ${threadId}: ${errorMessage(error)} ${index} of ${changes.length} tag changes were applied. ${SAFE_TO_RETRY}`,
+              `Unable to update tags for thread ${threadId}: ${errorMessage(error)} ${index} of ${changes.length} tag changes were applied. ${RETRY_ADVICE}`,
             ),
           ),
         );

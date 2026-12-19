@@ -48,8 +48,14 @@ export const ThreadMetadataMcpAction = Schema.Literals([
 ]);
 export type ThreadMetadataMcpAction = typeof ThreadMetadataMcpAction.Type;
 
+const ThreadMetadataTag = ThreadTag.check(
+  Schema.makeFilter((value) =>
+    hasOnlyPairedSurrogates(value) ? true : "A tag must contain valid paired Unicode surrogates.",
+  ),
+);
+
 /** Bounds the commands one call dispatches. */
-const ThreadMetadataTagList = Schema.Array(ThreadTag).check(Schema.isMaxLength(16));
+const ThreadMetadataTagList = Schema.Array(ThreadMetadataTag).check(Schema.isMaxLength(16));
 
 const ThreadMetadataTagsChange = Schema.Struct({
   add: Schema.optional(ThreadMetadataTagList),

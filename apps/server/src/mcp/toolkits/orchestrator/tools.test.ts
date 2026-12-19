@@ -13,12 +13,7 @@ it("refuses a ahrena_thread_update whose fields do not fit its action", () => {
   expect(Exit.isSuccess(decode({ action: "rename", title: "New", environmentId: undefined }))).toBe(
     true,
   );
-});
 
-it("refuses ahrena_thread_update tags that do not fit update_tags", () => {
-  const decode = Schema.decodeUnknownExit(
-    OrchestratorToolkit.tools.ahrena_thread_update.parametersSchema,
-  );
   const tags = { add: ["urgent"] };
   expect(Exit.isFailure(decode({ action: "update_tags" }))).toBe(true);
   expect(Exit.isFailure(decode({ action: "rename", title: "New", tags }))).toBe(true);
