@@ -27,7 +27,7 @@ import { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
 import { DesktopAwsCredentials } from "../../cloud/DesktopAwsCredentials.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import { make } from "./DesktopSsm.ts";
-import { SsmConnectionStore } from "./SsmConnectionStore.ts";
+import { SsmConnectionStore, SsmConnectionStoreError } from "./SsmConnectionStore.ts";
 import { SsmPortProbe } from "./SsmPortProbe.ts";
 import { SsmStartSession, type SsmStartSessionInput } from "./SsmStartSession.ts";
 
@@ -43,11 +43,11 @@ fs.writeFileSync(path.join(__dirname, "record.json"), JSON.stringify({
   argv: process.argv.slice(2),
   path: process.env.PATH ?? null,
   accessKey: process.env.AWS_SECRET_ACCESS_KEY ?? null,
-  session: process.env.AHRENA_SSM_SESSION ?? null,
+  session: process.env.AWS_SSM_START_SESSION_RESPONSE ?? null,
   pid: process.pid,
   grandchild: grandchild.pid,
 }));
-if ((process.argv[2] ?? "").includes("exit-3")) {
+if ((process.env.AWS_SSM_START_SESSION_RESPONSE ?? "").includes("exit-3")) {
   console.error("Token has expired");
   grandchild.kill();
   process.exit(3);
@@ -130,6 +130,7 @@ interface Options {
   readonly initial?: ReadonlyArray<DesktopSsmConnectionConfig>;
   readonly startSessionId?: string;
   readonly probeAs?: "responding" | "outside";
+  readonly loadFailsWith?: "io" | "corrupt";
 }
 
 function setup(options: Options = {}) {
@@ -144,6 +145,7 @@ function setup(options: Options = {}) {
   let aws = awsState(options.session ?? "valid");
   let enabled = true;
   let saved: ReadonlyArray<DesktopSsmConnectionConfig> = options.initial ?? [];
+  let saveCalls = 0;
   const listeners: Array<(state: DesktopAwsState) => Effect.Effect<void>> = [];
   const awsCalls: DesktopAwsAction[] = [];
   const startCalls: SsmStartSessionInput[] = [];
@@ -205,8 +207,15 @@ function setup(options: Options = {}) {
   const store = Layer.succeed(
     SsmConnectionStore,
     SsmConnectionStore.of({
-      load: Effect.sync(() => saved),
-      save: (connections) => Effect.sync(() => void (saved = connections)),
+      load:
+        options.loadFailsWith === undefined
+          ? Effect.sync(() => saved)
+          : Effect.fail(new SsmConnectionStoreError({ reason: options.loadFailsWith })),
+      save: (connections) =>
+        Effect.sync(() => {
+          saveCalls += 1;
+          saved = connections;
+        }),
     }),
   );
   const environment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
@@ -268,6 +277,7 @@ function setup(options: Options = {}) {
     awsCalls,
     startCalls,
     saved: () => saved,
+    saveCalls: () => saveCalls,
     setEnabled: (value: boolean) => void (enabled = value),
   };
 }
@@ -319,6 +329,9 @@ describe("#444/AC-1 a tunnel opens from the bundled plugin alone", () => {
             assert.equal(seen.path, "");
             assert.equal(seen.accessKey, SECRET);
             assert.notInclude(JSON.stringify(seen.argv), SECRET);
+            assert.notInclude(JSON.stringify(seen.argv), TOKEN);
+            assert.equal(seen.argv[0], "AWS_SSM_START_SESSION_RESPONSE");
+            assert.include(seen.session ?? "", TOKEN);
             assert.equal(h.startCalls[0]?.request.documentName, "AWS-StartPortForwardingSession");
             assert.equal(h.startCalls[0]?.request.parameters["localPortNumber"]?.[0], "51234");
             const shown = JSON.stringify(yield* ssm.getState);
@@ -534,6 +547,25 @@ describe("#444/AC-6 the saved connections", () => {
           );
           assert.deepEqual(removed.connections, []);
           assert.deepEqual(h.saved(), []);
+        }),
+      ),
+  );
+});
+
+describe("#444/AC-6 an unreadable store is never written over", () => {
+  it.live(
+    "#444/AC-6 a store that fails to load reports storage-unavailable and a save or a remove never reaches it",
+    () =>
+      run({ loadFailsWith: "corrupt" }, (h) =>
+        Effect.gen(function* () {
+          const { ssm } = yield* h.open;
+          assert.equal((yield* ssm.getState).problem, "storage-unavailable");
+          const saved = yield* ssm.control(act({ action: "save-connection", config: sshOverSsm }));
+          assert.equal(saved.problem, "storage-unavailable");
+          assert.deepEqual(saved.connections, []);
+          const removed = yield* ssm.control(act({ action: "remove-connection", id: "nobody" }));
+          assert.equal(removed.problem, "storage-unavailable");
+          assert.equal(h.saveCalls(), 0);
         }),
       ),
   );

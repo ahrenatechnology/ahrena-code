@@ -63,11 +63,16 @@ describe("#444/AC-2 what the tunnel command carries", () => {
     assert.equal(spec.command, input(forwardConfig, 51234).pluginPath);
     assert.deepEqual(spec.localPorts, [51234]);
     const [response, region, verb, profile, parameters, endpoint] = spec.args;
-    assert.deepEqual(JSON.parse(response ?? ""), {
+    assert.equal(response, "AWS_SSM_START_SESSION_RESPONSE");
+    assert.notInclude(JSON.stringify(spec.args), TOKEN);
+    const env = spec.env["AWS_SSM_START_SESSION_RESPONSE"];
+    assert.isTrue(typeof env === "object" && Redacted.isRedacted(env));
+    assert.deepEqual(JSON.parse(typeof env === "object" ? Redacted.value(env) : ""), {
       SessionId: "dev-0abc",
       TokenValue: TOKEN,
       StreamUrl: session.streamUrl,
     });
+    assert.notInclude(JSON.stringify(spec), TOKEN);
     assert.equal(region, "sa-east-1");
     assert.equal(verb, "StartSession");
     assert.equal(profile, "");
@@ -98,11 +103,13 @@ describe("#444/AC-2 what the tunnel command carries", () => {
   it("#444/AC-2 the ssh session token and the plugin path travel in the environment, never in an argument", () => {
     const spec = buildTunnel(input(sshConfig, null));
     const proxy = spec.args.find((arg) => arg.startsWith("ProxyCommand=")) ?? "";
-    assert.include(proxy, '"$AHRENA_SSM_SESSION"');
+    assert.include(proxy, " AWS_SSM_START_SESSION_RESPONSE ");
+    assert.notInclude(proxy, "$AHRENA_SSM_SESSION");
+    assert.notInclude(proxy, TOKEN);
     assert.include(proxy, '"$AHRENA_SSM_PLUGIN"');
     assert.notInclude(JSON.stringify(spec.args), TOKEN);
     assert.notInclude(JSON.stringify(spec.args), "session-manager-plugin");
-    const env = spec.env["AHRENA_SSM_SESSION"];
+    const env = spec.env["AWS_SSM_START_SESSION_RESPONSE"];
     assert.isTrue(typeof env === "object" && Redacted.isRedacted(env));
     assert.notInclude(JSON.stringify(spec), TOKEN);
     assert.equal(spec.env["AHRENA_SSM_REGION"], "sa-east-1");

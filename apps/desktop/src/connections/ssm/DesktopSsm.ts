@@ -210,6 +210,8 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   const connections = new Map<string, DesktopSsmConnectionConfig>();
   const runtimes = new Map<string, Runtime>();
   let problem: DesktopSsmProblem | null = null;
+  /** Set when the saved connections could not be read; nothing is written over that file. */
+  let storeUnreadable = false;
 
   const notify = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
   const runtimeOf = (id: string): Runtime => {
@@ -247,7 +249,11 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     const aws = yield* cloud.getState;
     const now = yield* Clock.currentTimeMillis;
     const views = [...connections.values()].map((config) => viewOf(config, aws, now));
-    return { status: "idle", connections: views, problem };
+    return {
+      status: "idle",
+      connections: views,
+      problem: storeUnreadable ? "storage-unavailable" : problem,
+    };
   });
   const viewNow = (id: string) =>
     getState.pipe(
@@ -527,10 +533,12 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   );
 
   const persist = (next: ReadonlyArray<DesktopSsmConnectionConfig>) =>
-    store.save(next).pipe(
-      Effect.as(true),
-      Effect.catch(() => setProblem("storage-unavailable").pipe(Effect.as(false))),
-    );
+    storeUnreadable
+      ? Effect.succeed(false)
+      : store.save(next).pipe(
+          Effect.as(true),
+          Effect.catch(() => setProblem("storage-unavailable").pipe(Effect.as(false))),
+        );
 
   const saveConnection = Effect.fn("DesktopSsm.saveConnection")(function* (
     config: DesktopSsmConnectionConfig,
@@ -597,7 +605,14 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     );
   });
 
-  const saved = yield* store.load.pipe(Effect.orElseSucceed(() => []));
+  const saved = yield* store.load.pipe(
+    Effect.catch(() =>
+      Effect.sync((): ReadonlyArray<DesktopSsmConnectionConfig> => {
+        storeUnreadable = true;
+        return [];
+      }),
+    ),
+  );
   for (const config of saved) connections.set(config.id, config);
   yield* cloud.subscribe((state) => PubSub.publish(awsStates, state).pipe(Effect.andThen(notify)));
   yield* Scope.addFinalizer(scope, stopAll);

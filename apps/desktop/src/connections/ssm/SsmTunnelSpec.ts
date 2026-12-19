@@ -27,8 +27,13 @@ export interface TunnelSpec {
   readonly localPorts: ReadonlyArray<number>;
 }
 
-const PROXY_COMMAND =
-  'exec "$AHRENA_SSM_PLUGIN" "$AHRENA_SSM_SESSION" "$AHRENA_SSM_REGION" StartSession "" "$AHRENA_SSM_PARAMS" "$AHRENA_SSM_ENDPOINT"';
+/**
+ * The plugin reads the StartSession response from the environment variable named by its first
+ * argument when that argument starts with this name, so the token never reaches its argv.
+ */
+const RESPONSE_ENV = "AWS_SSM_START_SESSION_RESPONSE";
+
+const PROXY_COMMAND = `exec "$AHRENA_SSM_PLUGIN" ${RESPONSE_ENV} "$AHRENA_SSM_REGION" StartSession "" "$AHRENA_SSM_PARAMS" "$AHRENA_SSM_ENDPOINT"`;
 
 const endpointOf = (region: string) => `https://ssm.${region}.amazonaws.com`;
 
@@ -62,15 +67,17 @@ export function buildTunnel(input: TunnelSpecInput): TunnelSpec {
   const params = parametersJson(config, input.localPort);
   const endpoint = endpointOf(config.region);
   if (config.kind === "port-forward") {
-    const response = JSON.stringify({
-      SessionId: session.sessionId,
-      TokenValue: Redacted.value(session.tokenValue),
-      StreamUrl: session.streamUrl,
-    });
+    const response = Redacted.make(
+      JSON.stringify({
+        SessionId: session.sessionId,
+        TokenValue: Redacted.value(session.tokenValue),
+        StreamUrl: session.streamUrl,
+      }),
+    );
     return {
       command: input.pluginPath,
-      args: [response, config.region, "StartSession", "", params, endpoint],
-      env: {},
+      args: [RESPONSE_ENV, config.region, "StartSession", "", params, endpoint],
+      env: { [RESPONSE_ENV]: response },
       localPorts: input.localPort === null ? [] : [input.localPort],
     };
   }
@@ -118,7 +125,7 @@ export function buildTunnel(input: TunnelSpecInput): TunnelSpec {
     args,
     env: {
       AHRENA_SSM_PLUGIN: input.pluginPath,
-      AHRENA_SSM_SESSION: response,
+      [RESPONSE_ENV]: response,
       AHRENA_SSM_REGION: config.region,
       AHRENA_SSM_PARAMS: params,
       AHRENA_SSM_ENDPOINT: endpoint,
