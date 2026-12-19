@@ -292,6 +292,7 @@ import {
   ungrouped,
   useSetThreadGroups,
 } from "./ThreadGroupDialog";
+import { openThreadTagsDialog } from "./ThreadTagsDialog";
 import {
   outlineGroupId,
   outlineSection,
@@ -3707,6 +3708,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             if (toast) toastManager.add(toast);
             return;
           }
+          case "tags":
+            openThreadTagsDialog({ environmentId: thread.environmentId, threadId: thread.id });
+            return;
           case "mark-unread":
             markThreadUnread(threadRef);
             return;

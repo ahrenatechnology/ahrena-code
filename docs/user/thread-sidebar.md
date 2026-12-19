@@ -43,6 +43,7 @@ If a turn fails because its workspace folder is missing, Ahrena pauses sending a
 - **Drop files onto a thread** (web/desktop): Drag files from your computer onto any thread row to open it and attach them to its composer.
 - **Pin and reorder**: Pin a thread from its menu or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server).
 - **Undo** (web/desktop): Unpinning, settling, snoozing, archiving, or discarding a draft shows a 5-second **Undo** toast (`mod+z`).
+- **Tags** (web/desktop): Choose **Tags…** from a thread's menu to label it, for example `cliente-x`. Tags show as chips on the row. Click a chip, or type `#cliente-x` in the sidebar search, to list only the threads with exactly that tag. Search covers the threads this device has loaded; archived threads are not included.
 - **Titles**: Choose **Regenerate title** from a thread's menu, or customize title style in **Settings → Threads → Text generation → Thread title instructions** (global or per-project).
 
 ### Working section (beta)

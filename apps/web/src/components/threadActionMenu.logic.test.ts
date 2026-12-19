@@ -89,6 +89,7 @@ describe("buildThreadActionMenuItems", () => {
             "unsnooze",
             "rename",
             "regenerate-title",
+            "tags",
             "auto-settle",
             "archive",
             "delete",
@@ -99,6 +100,7 @@ describe("buildThreadActionMenuItems", () => {
             "snooze",
             "rename",
             "regenerate-title",
+            "tags",
             "auto-settle",
             "archive",
             "delete",
@@ -110,6 +112,15 @@ describe("buildThreadActionMenuItems", () => {
       ).toBe(true);
     },
   );
+
+  it("offers Tags right after Regenerate title, also where rename is unavailable", () => {
+    const ids = (state: ThreadActionMenuState) =>
+      buildThreadActionMenuItems(state).map((item) => item.id);
+    expect(ids(baseState).indexOf("tags")).toBe(ids(baseState).indexOf("regenerate-title") + 1);
+    const items = buildThreadActionMenuItems({ ...baseState, canRename: false });
+    expect(items.find((item) => item.id === "tags")?.disabled).toBeFalsy();
+    expect(threadActionRequiresOperate("tags")).toBe(true);
+  });
 
   it("disables archive, moving and turning into a project while the thread is running", () => {
     const items = buildThreadActionMenuItems({
@@ -125,6 +136,20 @@ describe("buildThreadActionMenuItems", () => {
 });
 
 describe("buildSidebarThreadMenuItems", () => {
+  it("offers Tags between Regenerate title and Organize", () => {
+    const items = buildSidebarThreadMenuItems({
+      ...baseState,
+      grouped: false,
+      canMoveWorkspace: true,
+      confirmsDelete: false,
+      canRename: false,
+    });
+    const ids = items.map((item) => item.id);
+    expect(ids.indexOf("tags")).toBe(ids.indexOf("regenerate-title") + 1);
+    expect(ids.indexOf("organize")).toBe(ids.indexOf("tags") + 1);
+    expect(items.find((item) => item.id === "tags")?.disabled).toBeFalsy();
+  });
+
   it("keeps guest sharing, copying and triage open to read-only clients", () => {
     const items = buildSidebarThreadMenuItems({
       ...baseState,
@@ -146,6 +171,7 @@ describe("buildSidebarThreadMenuItems", () => {
       "pin",
       "rename",
       "regenerate-title",
+      "tags",
       "organize",
       "group",
       "move-workspace",

@@ -1,7 +1,30 @@
 /// <reference lib="dom" />
 import { expect } from "e2e";
 
+import { auditAccessibility, type AxeAllowance } from "./axe.ts";
 import { test, WEB } from "./t3.ts";
+
+// Present today with or without tags: the same sets come back from a list of untagged rows and from a plain text search.
+const ROW_LIST_VIOLATIONS: ReadonlyArray<AxeAllowance> = [
+  { rule: "label-content-name-mismatch", selector: "a" },
+  { rule: "label-content-name-mismatch", selector: '[data-testid="sidebar-row-card"]' },
+  { rule: "label-content-name-mismatch", selector: 'div[aria-label$=", demo"]' },
+  { rule: "label-content-name-mismatch", selector: 'button[aria-label^="New thread in "]' },
+  { rule: "label-content-name-mismatch", selector: ".ahrena-agent-trigger" },
+  { rule: "nested-interactive", selector: '[data-testid="sidebar-row-card"]' },
+  { rule: "nested-interactive", selector: 'div[aria-label$=", demo"]' },
+];
+const SEARCH_RESULTS_VIOLATIONS: ReadonlyArray<AxeAllowance> = [
+  { rule: "aria-required-children", selector: "#sidebar-thread-search-results" },
+  { rule: "aria-required-parent", selector: "#sidebar-thread-search-result-0" },
+  { rule: "nested-interactive", selector: "#sidebar-thread-search-result-0" },
+  { rule: "label-content-name-mismatch", selector: "a" },
+  { rule: "label-content-name-mismatch", selector: "#sidebar-thread-search-result-0" },
+  { rule: "label-content-name-mismatch", selector: 'button[aria-label^="New thread in "]' },
+  { rule: "label-content-name-mismatch", selector: ".ahrena-agent-trigger" },
+  { rule: "listitem", selector: ".mt-2" },
+  { rule: "listitem", selector: ".\\[content-visibility\\:auto\\]" },
+];
 
 test(
   "A chat's tag shows in its row and filters the sidebar search",
@@ -43,11 +66,13 @@ test(
     await screen.getByRole("textbox", "Add a tag").press("Enter");
     await expect(screen.getByRole("list", "Tags").getByText("cliente-x")).toBeVisible();
     await app.screenshot("tag-editor-with-tag");
+    expect(await auditAccessibility(browser, "html")).toEqual([]);
     await screen.getByRole("button", "Done", { exact: true }).tap();
     await expect(chip).toBeVisible();
 
     await browser.reload();
     await expect(chip).toBeVisible();
+    expect(await auditAccessibility(browser, "html", ROW_LIST_VIOLATIONS)).toEqual([]);
     const pathBefore = await browser.evaluate(() => location.pathname);
 
     await chip.tap();
@@ -56,6 +81,7 @@ test(
     await expect(row("Other work")).toBeHidden();
     expect(await browser.evaluate(() => location.pathname)).toBe(pathBefore);
     await app.screenshot("search-by-tag");
+    expect(await auditAccessibility(browser, "html", SEARCH_RESULTS_VIOLATIONS)).toEqual([]);
 
     await search.fill("#nao-existe");
     await expect(screen.getByText("No chats tagged", { exact: false })).toBeVisible();

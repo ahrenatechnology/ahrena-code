@@ -29,33 +29,34 @@ function TagChip(props: {
       </Badge>
     );
   }
+  // The button is 24px tall for the target-size rule; the chip draws 18px of it.
   const label = gt`Show chats tagged ${{ tag: props.tag }}`;
   return (
     <SharedTooltipTrigger
       render={
-        <Badge
-          variant="outline"
-          className={chipClassName}
-          render={
-            <button
-              type="button"
-              aria-label={label}
-              onClick={(event) => {
-                event.stopPropagation();
-                props.onSelectTag?.(props.tag);
-              }}
-              onKeyDown={keepToChip}
-              onDoubleClick={keepToChip}
-              onPointerDown={keepToChip}
-              onMouseDown={keepToChip}
-            />
-          }
+        <button
+          type="button"
+          aria-label={label}
+          className={cn(
+            "-my-[3px] flex h-6 cursor-pointer items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            chipClassName,
+          )}
+          onClick={(event) => {
+            event.stopPropagation();
+            props.onSelectTag?.(props.tag);
+          }}
+          onKeyDown={keepToChip}
+          onDoubleClick={keepToChip}
+          onPointerDown={keepToChip}
+          onMouseDown={keepToChip}
         />
       }
       side="top"
       label={label}
     >
-      {text}
+      <Badge variant="outline" className="min-w-0 max-w-full shrink">
+        {text}
+      </Badge>
     </SharedTooltipTrigger>
   );
 }

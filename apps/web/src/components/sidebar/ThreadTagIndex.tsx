@@ -4,7 +4,7 @@ import { T, useGT, Var } from "gt-react";
 import { Badge } from "../ui/badge";
 
 /** The tags in use, each a chip that fills the search. With none, says how to add one. */
-export function ThreadTagIndex(props: {
+function ThreadTagIndex(props: {
   heading: string;
   tags: ReadonlyArray<TagCount>;
   onSelectTag: (tag: string) => void;
