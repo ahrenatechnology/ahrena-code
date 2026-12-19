@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - the tests hash fixture bytes with node:crypto.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -412,5 +413,69 @@ it.layer(NodeServices.layer)("verify-binary.sh", (it) => {
         );
         assert.include(verify(plain.binary, id, "0".repeat(40)).stderr, "cdhash that differs");
       }).pipe(Effect.scoped),
+  );
+});
+
+// The engine crosses from the unsigned build job to the signing job as one tar plus its hash.
+it.layer(NodeServices.layer)("engine-archive.sh", (it) => {
+  const script = `${REPO_ROOT}native/vpn-engine/engine-archive.sh`;
+  const run = (...args: string[]) => NodeChildProcess.spawnSync(script, args, { encoding: "utf8" });
+
+  const makeDist = (dir: string) => {
+    NodeChildProcess.execFileSync("mkdir", ["-p", `${dir}/dist/vpn`, `${dir}/dist/ssm`]);
+    NodeChildProcess.execFileSync("sh", [
+      "-c",
+      `printf openvpn > ${dir}/dist/vpn/openvpn && printf plugin > ${dir}/dist/ssm/session-manager-plugin && chmod 755 ${dir}/dist/vpn/openvpn ${dir}/dist/ssm/session-manager-plugin`,
+    ]);
+  };
+
+  it.effect("#440/AC-2 unpacks an archive whose hash matches and keeps the executable bit", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      makeDist(dir);
+      const packed = run("pack", `${dir}/dist`, `${dir}/engine.tar`);
+      assert.strictEqual(packed.status, 0);
+      const hash = packed.stdout.trim();
+      assert.match(hash, /^[0-9a-f]{64}$/);
+      const unpacked = run("unpack", `${dir}/engine.tar`, hash, `${dir}/out`);
+      assert.strictEqual(unpacked.status, 0);
+      assert.strictEqual(yield* fs.readFileString(`${dir}/out/vpn/openvpn`), "openvpn");
+      assert.isTrue((NodeFS.statSync(`${dir}/out/vpn/openvpn`).mode & 0o111) !== 0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("#440/AC-2 refuses an archive whose hash differs and extracts nothing", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      makeDist(dir);
+      run("pack", `${dir}/dist`, `${dir}/engine.tar`);
+      const result = run("unpack", `${dir}/engine.tar`, "0".repeat(64), `${dir}/out`);
+      assert.notStrictEqual(result.status, 0);
+      assert.include(result.stderr, "hash");
+      assert.isFalse(yield* fs.exists(`${dir}/out`));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("#440/AC-2 refuses entries other than the two binaries, and links", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      makeDist(dir);
+      NodeChildProcess.execFileSync("sh", [
+        "-c",
+        `printf x > ${dir}/dist/extra.sh && tar -C ${dir}/dist -cf ${dir}/extra.tar vpn ssm extra.sh && rm ${dir}/dist/extra.sh && ln -s /etc/passwd ${dir}/dist/vpn/link && tar -C ${dir}/dist -cf ${dir}/link.tar vpn ssm`,
+      ]);
+      for (const name of ["extra", "link"]) {
+        const hash = NodeCrypto.createHash("sha256")
+          .update(NodeFS.readFileSync(`${dir}/${name}.tar`))
+          .digest("hex");
+        const result = run("unpack", `${dir}/${name}.tar`, hash, `${dir}/out-${name}`);
+        assert.notStrictEqual(result.status, 0, name);
+        assert.include(result.stderr, "unexpected", name);
+        assert.isFalse(yield* fs.exists(`${dir}/out-${name}`), name);
+      }
+    }).pipe(Effect.scoped),
   );
 });

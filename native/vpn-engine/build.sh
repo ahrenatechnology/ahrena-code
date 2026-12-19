@@ -166,7 +166,7 @@ publish_sources() {
   # The scripts that control the build: the recipe and the fetch and verify code it runs.
   local file
   for file in native/vpn-engine/build.sh native/vpn-engine/verify-binary.sh native/vpn-engine/pins.json \
-    native/vpn-engine/README.md native/vpn-engine/keys/openvpn-release.asc \
+    native/vpn-engine/README.md native/vpn-engine/engine-archive.sh native/vpn-engine/keys/openvpn-release.asc \
     scripts/vpn-engine.ts scripts/lib/vpn-engine.ts; do
     [[ -f "$repo/$file" ]] || { echo "error: $file is missing from the source offer" >&2; exit 1; }
     mkdir -p "$sources_out/build-scripts/$(dirname "$file")"
