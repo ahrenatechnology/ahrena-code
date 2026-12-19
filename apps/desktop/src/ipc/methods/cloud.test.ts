@@ -15,17 +15,22 @@ import * as Channels from "../channels.ts";
 import { controlAws, getAwsState, installCloudEvents, refreshAwsState } from "./cloud.ts";
 
 const state: DesktopAwsState = {
-  status: "available",
-  profiles: [{ name: "atlas", state: "unchecked", accountId: null }],
-  activeProfile: null,
+  status: "signed-out",
+  setup: { startUrl: "https://corp.awsapps.com/start", region: "eu-west-1" },
+  importable: [],
+  deviceCode: null,
+  accounts: [],
+  selectedAccountId: null,
+  roles: [],
+  session: null,
   problem: null,
 };
 
 const cloudLayer = (overrides: Partial<DesktopAwsCloud.DesktopAwsCloud["Service"]> = {}) =>
   Layer.mock(DesktopAwsCloud.DesktopAwsCloud)({
     getState: Effect.succeed(state),
-    refresh: Effect.succeed({ ...state, status: "unchecked" }),
-    control: () => Effect.succeed({ ...state, activeProfile: "atlas" }),
+    refresh: Effect.succeed({ ...state, status: "needs-setup" }),
+    control: () => Effect.succeed({ ...state, status: "signing-in" }),
     ...overrides,
   });
 
@@ -40,7 +45,7 @@ describe("AWS cloud IPC methods", () => {
     Effect.gen(function* () {
       assert.deepEqual(yield* refreshAwsState.handler(undefined), {
         ...state,
-        status: "unchecked",
+        status: "needs-setup",
       });
     }).pipe(Effect.provide(cloudLayer())),
   );
@@ -48,20 +53,20 @@ describe("AWS cloud IPC methods", () => {
   it.effect("controlAws passes the action to the service and returns its state", () =>
     Effect.gen(function* () {
       const received: DesktopAwsAction[] = [];
-      const action: DesktopAwsAction = { profileName: "atlas", action: "verify" };
+      const action: DesktopAwsAction = { action: "verify" };
       const result = yield* controlAws.handler(action).pipe(
         Effect.provide(
           cloudLayer({
             control: (value) =>
               Effect.sync(() => {
                 received.push(value);
-                return { ...state, activeProfile: "atlas" };
+                return { ...state, status: "signing-in" };
               }),
           }),
         ),
       );
       assert.deepEqual(received, [action]);
-      assert.deepEqual(result, { ...state, activeProfile: "atlas" });
+      assert.deepEqual(result, { ...state, status: "signing-in" });
     }),
   );
 });
@@ -70,7 +75,7 @@ describe("installCloudEvents", () => {
   it.effect("forwards a published state to every window on the AWS state channel", () =>
     Effect.gen(function* () {
       const sent: Array<{ channel: string; args: readonly unknown[] }> = [];
-      const published: DesktopAwsState = { ...state, activeProfile: "atlas" };
+      const published: DesktopAwsState = { ...state, status: "signing-in" };
       yield* installCloudEvents().pipe(
         Effect.provide(
           Layer.mergeAll(

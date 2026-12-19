@@ -1,207 +1,559 @@
-import * as Deferred from "effect/Deferred";
-import { DEFAULT_CLIENT_SETTINGS, type DesktopAwsState } from "@t3tools/contracts";
+import * as NodePath from "@effect/platform-node/NodePath";
 import { assert, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  type DesktopAwsAction,
+  type DesktopAwsState,
+} from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
-import * as Sink from "effect/Sink";
-import * as Stream from "effect/Stream";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
-import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
-import * as DesktopAwsCloud from "./DesktopAwsCloud.ts";
+import * as PlatformError from "effect/PlatformError";
+import * as Redacted from "effect/Redacted";
 
-function setup(
-  options: { enabled?: boolean; blockedLogin?: boolean; sso?: boolean; account?: string } = {},
-) {
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as ElectronShell from "../electron/ElectronShell.ts";
+import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
+import * as AwsSsoApi from "./AwsSsoApi.ts";
+import * as AwsSsoStore from "./AwsSsoStore.ts";
+import * as DesktopAwsCloud from "./DesktopAwsCloud.ts";
+import * as DesktopAwsCredentials from "./DesktopAwsCredentials.ts";
+
+const ACCESS = "access-token-value-1234567890";
+const REFRESH = "refresh-token-value-abcdefghij";
+const NEW_ACCESS = "rotated-access-token-9876543210";
+const CLIENT_SECRET = "client-secret-value-zzzzzzzz";
+const DEVICE_CODE = "device-code-value-qqqqqqqqqq";
+const SECRET_KEY = "role-secret-access-key-wwwwwwww";
+const SESSION_TOKEN = "role-session-token-vvvvvvvv";
+const SECRETS = [
+  ACCESS,
+  REFRESH,
+  NEW_ACCESS,
+  CLIENT_SECRET,
+  DEVICE_CODE,
+  SECRET_KEY,
+  SESSION_TOKEN,
+];
+
+const SETUP = { startUrl: "https://corp.awsapps.com/start", region: "eu-west-1" };
+// Fixed instants keep the fakes off the wall clock: valid until 2100, expired since 1970.
+const VALID_UNTIL = 4_102_444_800_000;
+const EXPIRED_AT = 1_000;
+const CONFIG = [
+  "[sso-session corp]",
+  "sso_start_url = https://corp.awsapps.com/start",
+  "sso_region = eu-west-1",
+].join("\n");
+
+type Document = AwsSsoStore.AwsSsoStoredDocument;
+
+const storedDocument = (overrides: Partial<Document> = {}): Document => ({
+  setup: SETUP,
+  registration: {
+    clientId: "client-id",
+    clientSecret: Redacted.make(CLIENT_SECRET),
+    expiresAtMs: VALID_UNTIL,
+  },
+  token: {
+    accessToken: Redacted.make(ACCESS),
+    refreshToken: Redacted.make(REFRESH),
+    expiresAtMs: VALID_UNTIL,
+  },
+  selection: { accountId: "111111111111", roleName: "Admin" },
+  ...overrides,
+});
+
+interface Options {
+  readonly enabled?: boolean;
+  readonly document?: Document;
+  readonly pending?: number;
+  readonly blockedPolling?: boolean;
+  readonly refreshFails?: AwsSsoApi.AwsSsoApiError["reason"];
+  readonly failCredentials?: boolean;
+  readonly failLogout?: boolean;
+  readonly failSave?: boolean;
+  readonly config?: string;
+  readonly accounts?: ReadonlyArray<{ accountId: string; accountName: string }>;
+}
+
+function setup(options: Options = {}) {
   let enabled = options.enabled ?? true;
-  let names = "atlas\norbit\n--bad\n";
-  const loginStarted = Deferred.makeUnsafe<void>();
-  const loginClosed = Deferred.makeUnsafe<void>();
-  const commands: readonly string[][] = [];
-  const recorded = commands as string[][];
+  let pending = options.pending ?? 1;
+  let document: Option.Option<Document> = Option.fromNullishOr(options.document);
+  const calls: string[] = [];
+  const inputs: Array<{ name: string; input: Record<string, unknown> }> = [];
+  const opened: string[] = [];
+  const writes: string[] = [];
+  const logs: string[] = [];
+  const apiFail = (operation: string, reason: AwsSsoApi.AwsSsoApiError["reason"]) =>
+    Effect.fail(new AwsSsoApi.AwsSsoApiError({ operation, reason, cause: new Error(SECRET_KEY) }));
+  const record = (name: string, input: Record<string, unknown> = {}) => {
+    calls.push(name);
+    inputs.push({ name, input });
+  };
+  const api = Layer.succeed(
+    AwsSsoApi.AwsSsoApi,
+    AwsSsoApi.AwsSsoApi.of({
+      registerClient: (input) => {
+        record("registerClient", { ...input });
+        return Effect.succeed({
+          clientId: "client-id",
+          clientSecret: Redacted.make(CLIENT_SECRET),
+          expiresAtMs: VALID_UNTIL,
+        });
+      },
+      startDeviceAuthorization: (input) => {
+        record("startDeviceAuthorization", { startUrl: input.startUrl });
+        return Effect.succeed({
+          deviceCode: Redacted.make(DEVICE_CODE),
+          userCode: "ABCD-EFGH",
+          verificationUri: "https://device.sso.eu-west-1.amazonaws.com/",
+          verificationUriComplete:
+            "https://device.sso.eu-west-1.amazonaws.com/?user_code=ABCD-EFGH",
+          expiresInSeconds: 600,
+          intervalSeconds: 0,
+        });
+      },
+      createToken: (input) => {
+        record("createToken", { grant: input.grant._tag });
+        if (input.grant._tag === "refresh") {
+          return options.refreshFails
+            ? apiFail("CreateToken", options.refreshFails)
+            : Effect.succeed({
+                accessToken: Redacted.make(NEW_ACCESS),
+                refreshToken: null,
+                expiresAtMs: VALID_UNTIL,
+              });
+        }
+        if (options.blockedPolling) return apiFail("CreateToken", "authorization-pending");
+        if (pending > 0) {
+          pending -= 1;
+          return apiFail("CreateToken", "authorization-pending");
+        }
+        return Effect.succeed({
+          accessToken: Redacted.make(ACCESS),
+          refreshToken: Redacted.make(REFRESH),
+          expiresAtMs: VALID_UNTIL,
+        });
+      },
+      listAccounts: (input) => {
+        record("listAccounts", { token: Redacted.value(input.accessToken) });
+        return Effect.succeed(
+          options.accounts ?? [
+            { accountId: "111111111111", accountName: "prod" },
+            { accountId: "222222222222", accountName: "dev" },
+          ],
+        );
+      },
+      listAccountRoles: (input) => {
+        record("listAccountRoles", { accountId: input.accountId });
+        return Effect.succeed(["Admin", "ReadOnly"]);
+      },
+      getRoleCredentials: (input) => {
+        record("getRoleCredentials", {
+          token: Redacted.value(input.accessToken),
+          roleName: input.roleName,
+        });
+        return options.failCredentials
+          ? apiFail("GetRoleCredentials", "failed")
+          : Effect.succeed({
+              accessKeyId: Redacted.make("ASIAEXAMPLEKEYID1234"),
+              secretAccessKey: Redacted.make(SECRET_KEY),
+              sessionToken: Redacted.make(SESSION_TOKEN),
+              expiresAtMs: VALID_UNTIL,
+            });
+      },
+      logout: (input) => {
+        record("logout", { token: Redacted.value(input.accessToken) });
+        return options.failLogout ? apiFail("Logout", "failed") : Effect.void;
+      },
+      getCallerIdentity: (input) => {
+        record("getCallerIdentity", { region: input.region });
+        return Effect.succeed({ accountId: lastRoleAccount });
+      },
+    }),
+  );
+  let lastRoleAccount = "111111111111";
+  const original = api;
+  void original;
+  const store = Layer.succeed(
+    AwsSsoStore.AwsSsoStore,
+    AwsSsoStore.AwsSsoStore.of({
+      load: Effect.sync(() => document),
+      save: (next) =>
+        options.failSave
+          ? Effect.fail(new AwsSsoStore.AwsSsoStoreError({ reason: "unavailable" }))
+          : Effect.sync(() => {
+              document = Option.some(next);
+            }),
+    }),
+  );
+  const shell = Layer.mock(ElectronShell.ElectronShell)({
+    openExternal: (url) => Effect.sync(() => (opened.push(String(url)), true)),
+  });
+  const fileSystem = FileSystem.layerNoop({
+    readFileString: (path) =>
+      path === "/home/ada/.aws/config"
+        ? Effect.succeed(options.config ?? CONFIG)
+        : Effect.fail(
+            PlatformError.systemError({ _tag: "NotFound", module: "FileSystem", method: "read" }),
+          ),
+    writeFile: (path) => Effect.sync(() => void writes.push(path)),
+    writeFileString: (path) => Effect.sync(() => void writes.push(path)),
+  });
+  const logger = Logger.layer([
+    Logger.make((entry) => {
+      logs.push(JSON.stringify(entry.message) + JSON.stringify(entry.cause ?? ""));
+    }),
+  ]);
   const layer = DesktopAwsCloud.layer.pipe(
+    Layer.provideMerge(DesktopAwsCredentials.layer),
     Layer.provide(
       Layer.mergeAll(
-        Layer.succeed(HostProcess.Platform, "darwin"),
-        Layer.mock(DesktopShellEnvironment.DesktopShellEnvironment, {
-          awaitDiscovery: Effect.succeed(true),
-        }),
+        api,
+        store,
+        shell,
+        fileSystem,
+        NodePath.layerPosix,
+        Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+          homeDirectory: "/home/ada",
+        } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]), // The service has dozens of members and the cloud service reads only homeDirectory.
         Layer.mock(DesktopClientSettings.DesktopClientSettings, {
           get: Effect.sync(() =>
             Option.some({ ...DEFAULT_CLIENT_SETTINGS, cloudConnectionsEnabled: enabled }),
           ),
         }),
-        Layer.succeed(
-          ChildProcessSpawner.ChildProcessSpawner,
-          ChildProcessSpawner.make((command) =>
-            Effect.gen(function* () {
-              const args = command._tag === "StandardCommand" ? command.args.map(String) : [];
-              recorded.push([...args]);
-              const login = args[0] === "sso";
-              if (login) {
-                yield* Deferred.succeed(loginStarted, undefined);
-                yield* Effect.addFinalizer(() => Deferred.succeed(loginClosed, undefined));
-              }
-              const config = args[0] === "configure" && args[1] === "get";
-              const stdout =
-                args[0] === "--version"
-                  ? "aws-cli/2.43.0"
-                  : args[1] === "list-profiles"
-                    ? names
-                    : config
-                      ? options.sso === false
-                        ? ""
-                        : "fixture-session"
-                      : args[0] === "sts"
-                        ? JSON.stringify(options.account ?? "111111111111")
-                        : "sensitive login output";
-              const code = config && options.sso === false ? 1 : 0;
-              const exitCode =
-                login && options.blockedLogin
-                  ? Effect.never
-                  : Effect.succeed(ChildProcessSpawner.ExitCode(code));
-              return ChildProcessSpawner.makeHandle({
-                pid: ChildProcessSpawner.ProcessId(1),
-                stdout: Stream.make(new TextEncoder().encode(stdout)),
-                stderr: Stream.make(new TextEncoder().encode("sensitive stderr")),
-                all: Stream.empty,
-                exitCode,
-                exitStatus: Effect.map(exitCode, (value) => ({ _tag: "Exited", code: value })),
-                isRunning: Effect.succeed(true),
-                kill: () => Effect.void,
-                stdin: Sink.drain,
-                getInputFd: () => Sink.drain,
-                getOutputFd: () => Stream.empty,
-                unref: Effect.succeed(Effect.void),
-              });
-            }),
-          ),
-        ),
       ),
     ),
+    Layer.provideMerge(logger),
   );
   return {
     layer,
-    commands,
+    calls,
+    inputs,
+    opened,
+    writes,
+    logs,
+    document: () => document,
     setEnabled: (value: boolean) => {
       enabled = value;
     },
-    removeProfile: () => {
-      names = "orbit";
+    setRoleAccount: (value: string) => {
+      lastRoleAccount = value;
     },
-    loginStarted,
-    loginClosed,
   };
 }
-const settle = Effect.gen(function* () {
-  const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
-  const completed = yield* Deferred.make<DesktopAwsState>();
-  yield* cloud.subscribe((state) =>
-    state.activeProfile ? Effect.void : Deferred.succeed(completed, state).pipe(Effect.asVoid),
-  );
-  const current = yield* cloud.getState;
-  return current.activeProfile ? yield* Deferred.await(completed) : current;
-});
 
-it.effect("does not invoke AWS at startup or when Labs is disabled", () => {
+type Fixture = ReturnType<typeof setup>;
+
+/** Subscribes now; the returned effect resolves with the first state, past or future, that satisfies the predicate. */
+const watch = (predicate: (state: DesktopAwsState) => boolean) =>
+  Effect.gen(function* () {
+    const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
+    const reached = yield* Deferred.make<DesktopAwsState>();
+    const seen: DesktopAwsState[] = [];
+    yield* cloud.subscribe((state) => {
+      seen.push(state);
+      return predicate(state) ? Deferred.succeed(reached, state).pipe(Effect.asVoid) : Effect.void;
+    });
+    return Effect.gen(function* () {
+      const current = yield* cloud.getState;
+      return predicate(current)
+        ? { state: current, seen }
+        : { state: yield* Deferred.await(reached), seen };
+    });
+  });
+
+const until = (predicate: (state: DesktopAwsState) => boolean) =>
+  watch(predicate).pipe(Effect.flatten);
+
+const act = (action: DesktopAwsAction, predicate: (state: DesktopAwsState) => boolean) =>
+  Effect.gen(function* () {
+    const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
+    const wait = yield* watch(predicate);
+    yield* cloud.control(action);
+    return yield* wait;
+  });
+
+const isCalled = (fixture: Fixture, name: string) => fixture.calls.includes(name);
+const noSecrets = (value: unknown) => {
+  const text = JSON.stringify(value);
+  for (const secret of SECRETS) assert.notInclude(text, secret);
+};
+const configure = (cloud: DesktopAwsCloud.DesktopAwsCloud["Service"]) =>
+  cloud.control({ action: "configure", ...SETUP });
+
+it.live("does not call AWS or read anything when Labs is disabled", () => {
   const fixture = setup({ enabled: false });
   return Effect.gen(function* () {
     const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
     assert.equal((yield* cloud.getState).status, "disabled");
     yield* cloud.refresh;
-    yield* cloud.control({ profileName: "atlas", action: "sign-in" });
-    assert.lengthOf(fixture.commands, 0);
+    yield* cloud.control({ action: "sign-in" });
+    assert.equal((yield* cloud.control({ action: "configure", ...SETUP })).status, "disabled");
+    assert.lengthOf(fixture.calls, 0);
   }).pipe(Effect.provide(fixture.layer));
 });
 
-it.effect(
-  "lists local profiles without authenticating and signs in only on explicit request",
-  () => {
-    const fixture = setup();
-    return Effect.gen(function* () {
-      const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
-      yield* cloud.getState;
-      assert.lengthOf(fixture.commands, 0);
-      const discovered = yield* cloud.refresh;
-      assert.deepEqual(
-        discovered.profiles.map((profile) => profile.name),
-        ["atlas", "orbit"],
-      );
-      assert.isFalse(fixture.commands.some((args) => args[0] === "sso" || args[0] === "sts"));
-      yield* cloud.control({ profileName: "atlas", action: "sign-in" });
-      const completed = yield* settle;
-      assert.equal(completed?.profiles[0]?.state, "ready");
-      assert.equal(completed?.profiles[0]?.accountId, "111111111111");
-      assert.deepEqual(
-        fixture.commands.find((args) => args[0] === "sso"),
-        ["sso", "login", "--profile", "atlas"],
-      );
-      assert.notInclude(JSON.stringify(completed), "sensitive");
-    }).pipe(Effect.provide(fixture.layer));
-  },
-);
-
-it.effect("checks an existing session without launching login", () => {
+it.live("#442/AC-1 imports sso-session profiles read-only and configures from one", () => {
   const fixture = setup();
   return Effect.gen(function* () {
     const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
-    yield* cloud.refresh;
-    yield* cloud.control({ profileName: "atlas", action: "verify" });
-    assert.equal((yield* settle)?.profiles[0]?.state, "ready");
-    assert.isFalse(fixture.commands.some((args) => args[0] === "sso"));
+    const refreshed = yield* cloud.refresh;
+    assert.equal(refreshed.status, "needs-setup");
+    assert.deepEqual(refreshed.importable, [{ name: "corp", ...SETUP }]);
+    const imported = yield* cloud.control({ action: "import", sessionName: "corp" });
+    assert.equal(imported.status, "signed-out");
+    assert.deepEqual(imported.setup, SETUP);
+    assert.lengthOf(fixture.calls, 0);
+    assert.equal(
+      (yield* cloud.control({ action: "import", sessionName: "nope" })).problem,
+      "unknown-selection",
+    );
+    assert.deepEqual(
+      Option.map(fixture.document(), (doc) => doc.setup),
+      Option.some(SETUP),
+    );
+    assert.lengthOf(fixture.writes, 0);
   }).pipe(Effect.provide(fixture.layer));
 });
 
-it.effect.each([false, true])(
-  "cancels the owned pending login without logout (Labs off: %s)",
-  (disable) => {
-    const fixture = setup({ blockedLogin: true });
+it.live(
+  "#442/AC-1 signs in with the device flow, picks an account and a role, and verifies",
+  () => {
+    const fixture = setup({ pending: 2 });
     return Effect.gen(function* () {
       const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
-      yield* cloud.refresh;
-      yield* cloud.control({ profileName: "atlas", action: "sign-in" });
-      yield* Deferred.await(fixture.loginStarted);
-      assert.equal(
-        (yield* cloud.control({ profileName: "orbit", action: "sign-in" })).problem,
-        "busy",
+      const credentials = yield* DesktopAwsCredentials.DesktopAwsCredentials;
+      assert.equal((yield* configure(cloud)).status, "signed-out");
+      const signedIn = yield* act({ action: "sign-in" }, (s) => s.status === "choosing-account");
+      assert.deepEqual(fixture.calls, [
+        "registerClient",
+        "startDeviceAuthorization",
+        "createToken",
+        "createToken",
+        "createToken",
+        "listAccounts",
+      ]);
+      assert.deepEqual(fixture.opened, [
+        "https://device.sso.eu-west-1.amazonaws.com/?user_code=ABCD-EFGH",
+      ]);
+      assert.isNull(signedIn.state.deviceCode);
+      assert.deepEqual(
+        signedIn.state.accounts.map((account) => account.accountId),
+        ["111111111111", "222222222222"],
       );
-      if (disable) {
-        fixture.setEnabled(false);
-        yield* cloud.configure;
-      } else yield* cloud.control({ profileName: "atlas", action: "cancel" });
-      yield* Deferred.await(fixture.loginClosed);
-      fixture.setEnabled(true);
-      const result = yield* settle;
-      assert.equal(result?.profiles[0]?.state, "cancelled");
-      assert.isFalse(fixture.commands.some((args) => args.includes("logout") || args[0] === "sts"));
+      const roles = yield* act(
+        { action: "select-account", accountId: "111111111111" },
+        (s) => s.status === "choosing-role",
+      );
+      assert.deepEqual(roles.state.roles, ["Admin", "ReadOnly"]);
+      const ready = yield* act(
+        { action: "select-role", accountId: "111111111111", roleName: "Admin" },
+        (s) => s.status === "ready",
+      );
+      assert.equal(ready.state.session?.accountId, "111111111111");
+      assert.equal(ready.state.session?.roleName, "Admin");
+      assert.equal(ready.state.session?.expiresAt, "2100-01-01T00:00:00.000Z");
+      assert.isTrue(isCalled(fixture, "getCallerIdentity"));
+      const stored = Option.getOrThrow(fixture.document());
+      assert.equal(Redacted.value(stored.token!.accessToken), ACCESS);
+      assert.deepEqual(stored.selection, { accountId: "111111111111", roleName: "Admin" });
+      assert.isTrue(Exit.isSuccess(yield* Effect.exit(credentials.environment)));
+      noSecrets([signedIn.seen, roles.seen, ready.seen, ready.state]);
+      assert.lengthOf(fixture.writes, 0);
     }).pipe(Effect.provide(fixture.layer));
   },
 );
 
-it.effect("refuses removed and non-SSO profiles before login", () => {
-  const fixture = setup({ sso: false });
+it.live(
+  "skips the browser when the stored token is still valid and the selection is remembered",
+  () => {
+    const fixture = setup({ document: storedDocument() });
+    return Effect.gen(function* () {
+      const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
+      assert.equal((yield* cloud.getState).status, "signed-out");
+      const ready = yield* act({ action: "sign-in" }, (s) => s.status === "ready");
+      assert.equal(ready.state.session?.roleName, "Admin");
+      assert.deepEqual(fixture.opened, []);
+      assert.isFalse(isCalled(fixture, "registerClient"));
+      assert.isFalse(isCalled(fixture, "startDeviceAuthorization"));
+    }).pipe(Effect.provide(fixture.layer));
+  },
+);
+
+it.live("#442/AC-1 refreshes an expired access token when AWS allows it", () => {
+  const expired = storedDocument();
+  const fixture = setup({
+    document: { ...expired, token: { ...expired.token!, expiresAtMs: EXPIRED_AT } },
+  });
   return Effect.gen(function* () {
-    const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
-    yield* cloud.refresh;
-    yield* cloud.control({ profileName: "atlas", action: "sign-in" });
-    assert.equal((yield* settle)?.problem, "not-sso");
-    fixture.removeProfile();
-    yield* cloud.control({ profileName: "atlas", action: "sign-in" });
-    assert.equal((yield* settle)?.problem, "unknown-profile");
-    assert.isFalse(fixture.commands.some((args) => args[0] === "sso"));
+    const ready = yield* act({ action: "sign-in" }, (s) => s.status === "ready");
+    assert.equal(ready.state.session?.accountId, "111111111111");
+    assert.deepEqual(fixture.inputs.find((i) => i.name === "createToken")?.input, {
+      grant: "refresh",
+    });
+    assert.deepEqual(fixture.opened, []);
+    const stored = Option.getOrThrow(fixture.document());
+    assert.equal(Redacted.value(stored.token!.accessToken), NEW_ACCESS);
+    assert.equal(Redacted.value(stored.token!.refreshToken!), REFRESH);
+    noSecrets(ready.seen);
   }).pipe(Effect.provide(fixture.layer));
 });
 
-it.effect("does not publish unrecognized identity output", () => {
-  const fixture = setup({ account: "sensitive-not-an-account" });
+it.live("falls back to the device flow when AWS refuses the refresh token", () => {
+  const expired = storedDocument();
+  const fixture = setup({
+    document: { ...expired, token: { ...expired.token!, expiresAtMs: EXPIRED_AT } },
+    refreshFails: "invalid-grant",
+    pending: 0,
+  });
+  return Effect.gen(function* () {
+    const ready = yield* act({ action: "sign-in" }, (s) => s.status === "ready");
+    assert.isTrue(isCalled(fixture, "startDeviceAuthorization"));
+    assert.lengthOf(fixture.opened, 1);
+    assert.equal(ready.state.problem, null);
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.live(
+  "#442/AC-1 #442/AC-2 signs out through the SSO logout API and deletes the stored token",
+  () => {
+    const fixture = setup({ document: storedDocument() });
+    return Effect.gen(function* () {
+      const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
+      const credentials = yield* DesktopAwsCredentials.DesktopAwsCredentials;
+      yield* act({ action: "sign-in" }, (s) => s.status === "ready");
+      const out = yield* act({ action: "sign-out" }, (s) => s.status === "signed-out");
+      assert.deepEqual(fixture.inputs.find((i) => i.name === "logout")?.input, { token: ACCESS });
+      const stored = Option.getOrThrow(fixture.document());
+      assert.isNull(stored.token);
+      assert.isNull(stored.registration);
+      assert.deepEqual(stored.setup, SETUP);
+      assert.isNull(out.state.session);
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(credentials.environment)));
+      assert.equal((yield* cloud.getState).status, "signed-out");
+      noSecrets(out.seen);
+    }).pipe(Effect.provide(fixture.layer));
+  },
+);
+
+it.live("deletes the stored token even when the logout request fails", () => {
+  const fixture = setup({ document: storedDocument(), failLogout: true });
+  return Effect.gen(function* () {
+    const out = yield* act(
+      { action: "sign-out" },
+      (s) => s.status === "signed-out" && s.problem === null,
+    );
+    assert.isNull(Option.getOrThrow(fixture.document()).token);
+    assert.isTrue(isCalled(fixture, "logout"));
+    assert.equal(out.state.status, "signed-out");
+    for (const line of fixture.logs) for (const secret of SECRETS) assert.notInclude(line, secret);
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.live("cancels a pending sign-in without calling logout", () => {
+  const fixture = setup({ document: storedDocument({ token: null }), blockedPolling: true });
   return Effect.gen(function* () {
     const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
-    yield* cloud.refresh;
-    yield* cloud.control({ profileName: "atlas", action: "verify" });
-    const result = yield* settle;
-    assert.equal(result?.profiles[0]?.state, "failed");
-    assert.notInclude(JSON.stringify(result), "sensitive");
+    const waiting = yield* watch((s) => s.deviceCode !== null);
+    yield* cloud.control({ action: "sign-in" });
+    const shown = yield* waiting;
+    assert.equal(shown.state.deviceCode?.userCode, "ABCD-EFGH");
+    assert.equal((yield* cloud.control({ action: "sign-in" })).problem, "busy");
+    const cancelled = yield* act({ action: "cancel" }, (s) => s.problem === "cancelled");
+    assert.equal(cancelled.state.status, "signed-out");
+    assert.isNull(cancelled.state.deviceCode);
+    assert.isFalse(isCalled(fixture, "logout"));
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.live("cancels a pending sign-in when Labs is turned off", () => {
+  const fixture = setup({ document: storedDocument({ token: null }), blockedPolling: true });
+  return Effect.gen(function* () {
+    const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
+    const waiting = yield* watch((s) => s.deviceCode !== null);
+    yield* cloud.control({ action: "sign-in" });
+    yield* waiting;
+    fixture.setEnabled(false);
+    yield* cloud.configure;
+    fixture.setEnabled(true);
+    const settled = yield* until((s) => s.problem === "cancelled");
+    assert.equal(settled.state.status, "signed-out");
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.live("#442/AC-4 reports only a problem code and logs no secret when AWS fails", () => {
+  const fixture = setup({ document: storedDocument(), failCredentials: true });
+  return Effect.gen(function* () {
+    const failed = yield* act({ action: "sign-in" }, (s) => s.problem === "failed");
+    assert.equal(failed.state.status, "choosing-account");
+    noSecrets([failed.seen, failed.state]);
+    for (const line of fixture.logs) for (const secret of SECRETS) assert.notInclude(line, secret);
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.live("rejects selections the listing did not offer", () => {
+  const fixture = setup({ document: storedDocument({ selection: null }) });
+  return Effect.gen(function* () {
+    yield* act({ action: "sign-in" }, (s) => s.status === "choosing-account");
+    const unknownAccount = yield* act(
+      { action: "select-account", accountId: "999999999999" },
+      (s) => s.problem === "unknown-selection",
+    );
+    assert.equal(unknownAccount.state.status, "choosing-account");
+    const unknownRole = yield* act(
+      { action: "select-role", accountId: "111111111111", roleName: "Admin" },
+      (s) => s.problem === "unknown-selection",
+    );
+    assert.equal(unknownRole.state.status, "choosing-account");
+    assert.isFalse(isCalled(fixture, "getRoleCredentials"));
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.live("does not trust a role whose identity belongs to another account", () => {
+  const fixture = setup({ document: storedDocument() });
+  fixture.setRoleAccount("999999999999");
+  return Effect.gen(function* () {
+    const credentials = yield* DesktopAwsCredentials.DesktopAwsCredentials;
+    const failed = yield* act({ action: "verify" }, (s) => s.problem === "failed");
+    assert.notEqual(failed.state.status, "ready");
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(credentials.environment)));
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.live("keeps working in memory and says so when safeStorage cannot persist", () => {
+  const fixture = setup({ failSave: true, pending: 0 });
+  return Effect.gen(function* () {
+    const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
+    yield* configure(cloud);
+    const reached = yield* act({ action: "sign-in" }, (s) => s.status === "choosing-account");
+    assert.equal(reached.state.problem, "storage-unavailable");
+    assert.lengthOf(fixture.writes, 0);
+  }).pipe(Effect.provide(fixture.layer));
+});
+
+it.live("logs the old session out when the setup changes", () => {
+  const fixture = setup({ document: storedDocument() });
+  return Effect.gen(function* () {
+    const cloud = yield* DesktopAwsCloud.DesktopAwsCloud;
+    const moved = yield* act(
+      { action: "configure", startUrl: "https://other.awsapps.com/start", region: "us-east-1" },
+      (s) => s.setup?.region === "us-east-1" && s.status === "signed-out",
+    );
+    assert.deepEqual(moved.state.setup, {
+      startUrl: "https://other.awsapps.com/start",
+      region: "us-east-1",
+    });
+    assert.isTrue(isCalled(fixture, "logout"));
+    const stored = Option.getOrThrow(fixture.document());
+    assert.isNull(stored.token);
+    assert.isNull(stored.selection);
+    assert.equal((yield* cloud.getState).setup?.region, "us-east-1");
   }).pipe(Effect.provide(fixture.layer));
 });
