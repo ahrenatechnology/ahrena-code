@@ -5,6 +5,7 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as Channels from "../ipc/channels.ts";
 import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -15,6 +16,8 @@ import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopVpn from "./DesktopVpn.ts";
+import * as DesktopSsm from "./ssm/DesktopSsm.ts";
+import { ssmTrayLines } from "./ssm/SsmTrayLines.ts";
 import { vpnTrayItems } from "./VpnTrayMenu.ts";
 
 class ConnectionsTrayError extends Schema.TaggedError<ConnectionsTrayError>()(
@@ -35,6 +38,7 @@ const make = Effect.gen(function* () {
   const window = yield* DesktopWindow.DesktopWindow;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const vpn = yield* DesktopVpn.DesktopVpn;
+  const ssm = yield* DesktopSsm.DesktopSsm;
   let tray: Electron.Tray | null = null;
   const destroy = () => {
     tray?.destroy();
@@ -62,12 +66,17 @@ const make = Effect.gen(function* () {
   };
   const configure = Effect.gen(function* () {
     const value = yield* settings.get.pipe(Effect.orElseSucceed(() => Option.none()));
-    if (Option.isNone(value) || !value.value.localVpnIntegrationEnabled) {
+    const vpnOn = Option.isSome(value) && value.value.localVpnIntegrationEnabled;
+    const cloudOn = Option.isSome(value) && value.value.cloudConnectionsEnabled;
+    if (!vpnOn && !cloudOn) {
       destroy();
       return;
     }
     if (!Electron.app.isReady()) return;
     const state = yield* vpn.getState;
+    const tunnels = cloudOn
+      ? ssmTrayLines(yield* ssm.getState, yield* Clock.currentTimeMillis)
+      : [];
     const icons = yield* assets.iconPaths;
     if (Option.isNone(icons.png)) return;
     const iconPath = icons.png.value;
@@ -84,9 +93,10 @@ const make = Effect.gen(function* () {
             { label: m(msg("Environments")), click: navigate("open-environments") },
             { label: m(msg("Sharing & access")), click: navigate("open-sharing-access") },
             { type: "separator" },
-            ...(state.status === "ready"
+            ...(vpnOn && state.status === "ready"
               ? vpnTrayItems(state, { act, openConnections: navigate("open-environments") })
               : []),
+            ...(tunnels.length > 0 ? [{ type: "separator" as const }, ...tunnels] : []),
             { type: "separator" },
             { role: "quit", label: m(msg("Quit Ahrena Code")) },
           ]),
@@ -99,6 +109,7 @@ const make = Effect.gen(function* () {
       ),
     );
   });
+  yield* ssm.subscribe(() => configure);
   yield* vpn.changes.pipe(
     Stream.runForEach(() =>
       Effect.gen(function* () {

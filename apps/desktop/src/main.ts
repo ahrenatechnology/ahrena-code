@@ -2,6 +2,10 @@ import * as AwsSsoApi from "./cloud/AwsSsoApi.ts";
 import * as AwsSsoStore from "./cloud/AwsSsoStore.ts";
 import * as DesktopAwsCloud from "./cloud/DesktopAwsCloud.ts";
 import * as DesktopAwsCredentials from "./cloud/DesktopAwsCredentials.ts";
+import * as DesktopSsm from "./connections/ssm/DesktopSsm.ts";
+import * as SsmConnectionStore from "./connections/ssm/SsmConnectionStore.ts";
+import * as SsmPortProbe from "./connections/ssm/SsmPortProbe.ts";
+import * as SsmStartSession from "./connections/ssm/SsmStartSession.ts";
 import * as DesktopVpn from "./connections/DesktopVpn.ts";
 import * as VpnHelperClient from "./connections/VpnHelperClient.ts";
 import * as VpnPorts from "./connections/VpnPorts.ts";
@@ -225,6 +229,23 @@ const layerDesktopLocalEnvironmentAuth = DesktopLocalEnvironmentAuth.layer.pipe(
   Layer.provideMerge(layerDesktopBackend),
 );
 
+const layerDesktopAws = DesktopAwsCloud.layer.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(AwsSsoApi.layer, AwsSsoStore.layer, DesktopAwsCredentials.layer),
+  ),
+);
+
+const layerDesktopSsm = DesktopSsm.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerDesktopAws,
+      SsmStartSession.layer,
+      SsmPortProbe.layer,
+      SsmConnectionStore.layer,
+    ),
+  ),
+);
+
 // The privileged helper is reached through its client binary; the sign-in of a federated profile
 // is not built yet and stays unavailable.
 const layerDesktopVpn = DesktopVpn.layer.pipe(
@@ -243,16 +264,16 @@ const layerDesktopVpn = DesktopVpn.layer.pipe(
 );
 
 const layerDesktopApplication = Layer.mergeAll(
-  DesktopAwsCloud.layer.pipe(
-    Layer.provideMerge(
-      Layer.mergeAll(AwsSsoApi.layer, AwsSsoStore.layer, DesktopAwsCredentials.layer),
-    ),
-  ),
+  layerDesktopAws,
+  layerDesktopSsm,
   DesktopLifecycle.layer,
   layerDesktopAppActivation,
   DesktopWebLinks.layer,
   DesktopApplicationMenu.layer,
-  DesktopConnectionsTray.layer.pipe(Layer.provideMerge(layerDesktopVpn)),
+  DesktopConnectionsTray.layer.pipe(
+    Layer.provide(layerDesktopSsm),
+    Layer.provideMerge(layerDesktopVpn),
+  ),
   DesktopLinuxUrlHandler.layer,
   DesktopCliCommand.layer,
 ).pipe(
