@@ -9,12 +9,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { AWS_REGIONS, mapAwsState, type AwsViewContext } from "./AwsConnections.logic";
 
 const NOW = Date.parse("2026-12-19T14:04:00.000Z");
-const CODE_LIFETIME_MS = 10 * 60 * 1000;
+
+/** The ISO instant `seconds` after the fixed clock. */
+const inSeconds = (seconds: number): string => new Date(NOW + seconds * 1000).toISOString();
 
 const context = (overrides: Partial<AwsViewContext> = {}): AwsViewContext => ({
   nowMs: NOW,
   formatTime: (iso) => iso.slice(11, 16),
-  deviceCodeShownAtMs: new Map(),
   changing: null,
   ...overrides,
 });
@@ -230,16 +231,20 @@ describe("mapAwsState", () => {
           deviceCode: {
             userCode: "ABCD-EFGH",
             verificationUri: "https://device.sso.sa-east-1.amazonaws.com/",
+            expiresAt: inSeconds(582),
           },
           ...overrides,
         }),
       });
 
-    it("shows the code and counts the code's life down from when it first appeared", () => {
-      const session = firstSession(
-        signingIn(),
-        context({ deviceCodeShownAtMs: new Map([["acme", NOW - 18_000]]) }),
-      );
+    const deviceCode = (expiresAt: string) => ({
+      userCode: "ABCD-EFGH",
+      verificationUri: "https://device.sso.sa-east-1.amazonaws.com/",
+      expiresAt,
+    });
+
+    it("shows the code and counts down to the instant the desktop says it expires", () => {
+      const session = firstSession(signingIn());
       expect(session.state).toEqual({
         kind: "signing-in",
         userCode: "ABCD-EFGH",
@@ -247,16 +252,21 @@ describe("mapAwsState", () => {
       });
     });
 
-    it("starts a full countdown when the code has no recorded start", () => {
-      const session = firstSession(signingIn());
-      expect(session.state).toMatchObject({ codeRemaining: "10:00" });
+    it("counts the time left, not the time since the code was first seen", () => {
+      const session = firstSession(
+        signingIn({ deviceCode: deviceCode(inSeconds(90)) }),
+        context({ nowMs: NOW + 30_000 }),
+      );
+      expect(session.state).toMatchObject({ codeRemaining: "1:00" });
     });
 
-    it("stops the countdown at zero", () => {
-      const session = firstSession(
-        signingIn(),
-        context({ deviceCodeShownAtMs: new Map([["acme", NOW - CODE_LIFETIME_MS - 5_000]]) }),
-      );
+    it("stops the countdown at zero once the code has expired", () => {
+      const session = firstSession(signingIn({ deviceCode: deviceCode(inSeconds(-5)) }));
+      expect(session.state).toMatchObject({ codeRemaining: "0:00" });
+    });
+
+    it("reads an expiry it cannot parse as already expired", () => {
+      const session = firstSession(signingIn({ deviceCode: deviceCode("not a date") }));
       expect(session.state).toMatchObject({ codeRemaining: "0:00" });
     });
   });

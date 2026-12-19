@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { DesktopAwsFlow } from "@t3tools/contracts";
@@ -233,6 +234,42 @@ describe("AwsSignInSteps", () => {
       assert.deepStrictEqual(h.opened, []);
       assert.isFalse(h.published.some((patch) => patch.deviceCode !== undefined));
     }),
+  );
+
+  it.effect(
+    "#445/AC-2 publishes the instant the device code expires, from the lifetime AWS granted",
+    () =>
+      Effect.gen(function* () {
+        const h = harness({
+          withoutToken: true,
+          api: {
+            registerClient: () =>
+              Effect.succeed({
+                clientId: "c",
+                clientSecret: Redacted.make("s"),
+                expiresAtMs: 4_102_444_800_000,
+              }),
+            startDeviceAuthorization: () =>
+              Effect.succeed({
+                deviceCode: Redacted.make("d"),
+                userCode: "ABCD-EFGH",
+                verificationUri: "https://device.sso.eu-west-1.amazonaws.com/",
+                verificationUriComplete: "https://device.sso.eu-west-1.amazonaws.com/?c=1",
+                expiresInSeconds: 300,
+                intervalSeconds: 5,
+              }),
+          },
+        });
+        const fiber = yield* h.steps.signIn.pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Effect.yieldNow;
+        // The test clock starts at the epoch, so five minutes of life ends at 00:05:00.
+        assert.deepStrictEqual(h.published[0]?.deviceCode, {
+          userCode: "ABCD-EFGH",
+          verificationUri: "https://device.sso.eu-west-1.amazonaws.com/",
+          expiresAt: "1970-01-01T00:05:00.000Z",
+        });
+        yield* Fiber.interrupt(fiber);
+      }),
   );
 
   const activation = {

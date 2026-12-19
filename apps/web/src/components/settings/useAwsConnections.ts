@@ -22,20 +22,6 @@ const isSignedIn = (state: DesktopAwsState, sessionId: string): boolean =>
       (entry.status === "valid" || entry.status === "storage-unavailable"),
   );
 
-/** When each session's device code first appeared; a session without a code on screen has none. */
-function trackCodes(
-  previous: ReadonlyMap<string, number>,
-  state: DesktopAwsState,
-  nowMs: number,
-): ReadonlyMap<string, number> {
-  const code = state.flow?.deviceCode;
-  if (state.flow === null || code === null || code === undefined) {
-    return previous.size === 0 ? previous : new Map();
-  }
-  if (previous.has(state.flow.sessionId)) return previous;
-  return new Map([[state.flow.sessionId, nowMs]]);
-}
-
 /**
  * The state layer of the AWS section: the desktop's published state mapped into the view the
  * section draws, and the section's actions sent to the desktop as `DesktopAwsAction`s.
@@ -49,7 +35,6 @@ export function useAwsConnections(): {
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const [state, setState] = useState<DesktopAwsState | null>(null);
   const [changing, setChanging] = useState<Changing>(null);
-  const [codeShownAt, setCodeShownAt] = useState<ReadonlyMap<string, number>>(new Map());
   const [nowMs, setNowMs] = useState(() => Date.now());
   const revision = useRef(0);
   const sending = useRef(false);
@@ -65,10 +50,8 @@ export function useAwsConnections(): {
   });
 
   const accept = (value: DesktopAwsState) => {
-    const now = Date.now();
     setState(value);
-    setNowMs(now);
-    setCodeShownAt((previous) => trackCodes(previous, value, now));
+    setNowMs(Date.now());
     setChanging((previous) =>
       previous !== null && !isSignedIn(value, previous.sessionId) ? null : previous,
     );
@@ -186,7 +169,6 @@ export function useAwsConnections(): {
       : mapAwsState(state, {
           nowMs,
           formatTime: (iso) => formatShortTimestamp(iso, timestampFormat),
-          deviceCodeShownAtMs: codeShownAt,
           changing,
         });
   return { view, actions };

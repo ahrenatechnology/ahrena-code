@@ -16630,7 +16630,7 @@
   "16d5ef626591686c": "AWS did not recognize this start URL or region",
   "be109f9ad0514403": "Check both with whoever manages your AWS access.",
   "a5c928e2b1fe40ff": "Die Anmeldung wurde nicht abgeschlossen",
-  "5c3765486016814c": "AWS could not complete the request. Try signing in again.",
+  "5c3765486016814c": "AWS konnte die Anfrage nicht abschließen. Melde dich erneut an.",
   "009262130d94258e": "Your AWS session expired",
   "d1a4b464b98fcf21": "SSM tunnels that use this session drop with it. To bring them up again, sign in again.",
   "267c7e4523dcc108": "Die Sitzung konnte auf diesem Mac nicht sicher gespeichert werden",

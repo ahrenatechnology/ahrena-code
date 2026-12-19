@@ -48,18 +48,10 @@ export const AWS_REGIONS: readonly string[] = [
   "us-west-2",
 ];
 
-/**
- * How long AWS keeps a device code open. The contract carries no expiry for the code, so the
- * countdown runs from when the code first appeared, for AWS's default of ten minutes.
- */
-const DEVICE_CODE_LIFETIME_SECONDS = 600;
-
 export interface AwsViewContext {
   readonly nowMs: number;
   /** Formats an ISO instant as the time of day the person reads (`22:02`). */
   readonly formatTime: (iso: string) => string;
-  /** When each session's device code first appeared, by session id. */
-  readonly deviceCodeShownAtMs: ReadonlyMap<string, number>;
   /** The session whose account or role is being changed without signing in again. */
   readonly changing: {
     readonly sessionId: string;
@@ -112,9 +104,11 @@ function flowState(
       return loading;
     case "device-code": {
       if (flow.deviceCode === null) return loading;
-      const shownAtMs = context.deviceCodeShownAtMs.get(sessionId) ?? context.nowMs;
-      const remainingSeconds =
-        DEVICE_CODE_LIFETIME_SECONDS - Math.floor((context.nowMs - shownAtMs) / 1000);
+      // An expiry that cannot be read is treated as already past: the person is told to sign in again.
+      const expiresAtMs = Date.parse(flow.deviceCode.expiresAt);
+      const remainingSeconds = Number.isNaN(expiresAtMs)
+        ? 0
+        : Math.floor((expiresAtMs - context.nowMs) / 1000);
       return {
         kind: "signing-in",
         userCode: flow.deviceCode.userCode,

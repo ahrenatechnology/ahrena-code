@@ -15656,7 +15656,7 @@
   "16d5ef626591686c": "AWS did not recognize this start URL or region",
   "be109f9ad0514403": "Check both with whoever manages your AWS access.",
   "a5c928e2b1fe40ff": "로그인이 완료되지 않았습니다",
-  "5c3765486016814c": "AWS could not complete the request. Try signing in again.",
+  "5c3765486016814c": "AWS에서 요청을 완료하지 못했습니다. 다시 로그인하세요.",
   "009262130d94258e": "Your AWS session expired",
   "d1a4b464b98fcf21": "SSM tunnels that use this session drop with it. To bring them up again, sign in again.",
   "267c7e4523dcc108": "이 Mac에 세션을 안전하게 저장할 수 없습니다",

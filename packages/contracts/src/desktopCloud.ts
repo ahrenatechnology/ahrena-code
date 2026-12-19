@@ -84,6 +84,8 @@ export const DesktopAwsFlow = Schema.Struct({
     Schema.Struct({
       userCode: Schema.String.check(Schema.isMaxLength(32)),
       verificationUri: Schema.String.check(Schema.isMaxLength(512)),
+      /** ISO instant AWS stops accepting the code, like a session's `expiresAt`. */
+      expiresAt: Schema.String.check(Schema.isMaxLength(40)),
     }),
   ),
   accounts: Schema.Array(DesktopAwsAccount).check(Schema.isMaxLength(500)),

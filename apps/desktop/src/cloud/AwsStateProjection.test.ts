@@ -77,7 +77,13 @@ describe("projectAwsState", () => {
     const state = projectAwsState(
       input({
         operating: true,
-        view: view({ deviceCode: { userCode: "ABCD-EFGH", verificationUri: "https://x.example" } }),
+        view: view({
+          deviceCode: {
+            userCode: "ABCD-EFGH",
+            verificationUri: "https://x.example",
+            expiresAt: "1970-01-01T00:10:00.000Z",
+          },
+        }),
       }),
     );
     assert.deepEqual(

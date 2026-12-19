@@ -11,16 +11,24 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { auditAccessibility } from "../../../test/axe";
+import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { act, render } from "../../../test/render";
 import { toastManager } from "../ui/toast";
 import { AwsConnectionsSettings } from "./AwsConnectionsSettings";
 
-const settings = vi.hoisted(() => ({ cloudConnectionsEnabled: true }));
-vi.mock("../../hooks/useSettings", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
-  useClientSettings: (select: (value: unknown) => unknown) =>
-    select({ ...DEFAULT_CLIENT_SETTINGS, ...settings }),
-}));
+/** Sets the device-local Labs flag through the settings store the section reads. */
+const setCloudConnectionsEnabled = (cloudConnectionsEnabled: boolean) =>
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, cloudConnectionsEnabled });
+
+/** Freezes the clock the countdown reads for one test; only `Date` is replaced. */
+const setNow = (ms: number): Disposable => {
+  vi.setSystemTime(ms);
+  return { [Symbol.dispose]: () => void vi.useRealTimers() };
+};
+
+/** The clock the device-code tests run on, and the expiry of a code AWS issued ten minutes earlier. */
+const CODE_ISSUED_AT = Date.parse("2026-12-19T14:00:00.000Z");
+const CODE_EXPIRES_AT = "2026-12-19T14:10:00.000Z";
 
 const entry = (overrides: Partial<DesktopAwsSessionEntry> = {}): DesktopAwsSessionEntry => ({
   id: "acme",
@@ -68,6 +76,7 @@ function installDesktop(
   options: { reply?: (action: DesktopAwsAction) => DesktopAwsState } = {},
 ) {
   const previous = window.desktopBridge;
+  setCloudConnectionsEnabled(true);
   let push: ((value: DesktopAwsState) => void) | undefined;
   const unsubscribe = vi.fn();
   const controlAws = vi.fn(async (action: DesktopAwsAction) => options.reply?.(action) ?? initial);
@@ -91,7 +100,7 @@ function installDesktop(
     [Symbol.dispose]: () => {
       if (previous) window.desktopBridge = previous;
       else delete window.desktopBridge;
-      settings.cloudConnectionsEnabled = true;
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
       vi.restoreAllMocks();
     },
   };
@@ -102,8 +111,8 @@ const renderSection = () => render(<AwsConnectionsSettings />, { locale: "pt-BR"
 
 describe("AwsConnectionsSettings availability", () => {
   it("draws nothing when the Labs flag is off", async () => {
-    settings.cloudConnectionsEnabled = false;
     using _desktop = installDesktop(awsState({ sessions: [entry()] }));
+    setCloudConnectionsEnabled(false);
     await using screen = await renderSection();
     await expect.element(screen.getByText("acme", { exact: true })).not.toBeInTheDocument();
   });
@@ -162,6 +171,7 @@ describe("AwsConnectionsSettings sign-in drives the desktop through its contract
   });
 
   it("shows the device code from the desktop, opens only its https address and cancels on request", async () => {
+    using _clock = setNow(CODE_ISSUED_AT);
     using desktop = installDesktop(awsState({ sessions: [entry()] }));
     await using screen = await renderSection();
     await desktop.pushState(
@@ -173,12 +183,13 @@ describe("AwsConnectionsSettings sign-in drives the desktop through its contract
           deviceCode: {
             userCode: "ABCD-EFGH",
             verificationUri: "https://device.sso.sa-east-1.amazonaws.com/",
+            expiresAt: CODE_EXPIRES_AT,
           },
         }),
       }),
     );
     await expect.element(screen.getByText("ABCD-EFGH", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText(/O código vale por mais (9|10):\d\d\./)).toBeVisible();
+    await expect.element(screen.getByText(/O código vale por mais 10:00\./)).toBeVisible();
     await userEvent.click(button("Abrir navegador"));
     expect(desktop.openExternal).toHaveBeenCalledExactlyOnceWith(
       "https://device.sso.sa-east-1.amazonaws.com/",
@@ -196,7 +207,11 @@ describe("AwsConnectionsSettings sign-in drives the desktop through its contract
         sessions: [entry({ status: "signing-in" })],
         flow: flow({
           step: "device-code",
-          deviceCode: { userCode: "ABCD-EFGH", verificationUri: "http://device.example/" },
+          deviceCode: {
+            userCode: "ABCD-EFGH",
+            verificationUri: "http://device.example/",
+            expiresAt: CODE_EXPIRES_AT,
+          },
         }),
       }),
     );
@@ -375,10 +390,12 @@ describe("AwsConnectionsSettings when the desktop call fails", () => {
       onAwsState: () => () => {},
     };
     window.desktopBridge = bridge as DesktopBridge;
+    setCloudConnectionsEnabled(true);
     using _restore = {
       [Symbol.dispose]: () => {
         if (previous) window.desktopBridge = previous;
         else delete window.desktopBridge;
+        __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
       },
     };
     const toast = vi.spyOn(toastManager, "add");

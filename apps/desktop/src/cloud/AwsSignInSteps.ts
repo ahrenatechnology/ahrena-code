@@ -29,7 +29,12 @@ export class AwsFlowError extends Schema.TaggedError<AwsFlowError>()("AwsFlowErr
 export interface AwsFlowView {
   readonly sessionId: string;
   readonly status: "signing-in" | "choosing-account" | "choosing-role" | "ready" | "signed-out";
-  readonly deviceCode: { readonly userCode: string; readonly verificationUri: string } | null;
+  readonly deviceCode: {
+    readonly userCode: string;
+    readonly verificationUri: string;
+    /** ISO instant AWS stops accepting the code. */
+    readonly expiresAt: string;
+  } | null;
   readonly accounts: ReadonlyArray<DesktopAwsAccount>;
   readonly selectedAccountId: string | null;
   readonly roles: ReadonlyArray<string>;
@@ -204,10 +209,14 @@ export const makeAwsSignInSteps = (ctx: AwsStepsContext): AwsSignInSteps => {
       !isTrustedVerificationUrl(authorization.verificationUriComplete, region)
     )
       return yield* new AwsFlowError({ problem: "failed" });
+    const shownAtMs = yield* Clock.currentTimeMillis;
     yield* ctx.publish({
       deviceCode: {
         userCode: authorization.userCode,
         verificationUri: authorization.verificationUri,
+        expiresAt: DateTime.formatIso(
+          DateTime.makeUnsafe(shownAtMs + authorization.expiresInSeconds * 1000),
+        ),
       },
     });
     yield* ctx.openBrowser(authorization.verificationUriComplete);

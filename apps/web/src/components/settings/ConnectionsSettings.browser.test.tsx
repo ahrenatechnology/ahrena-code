@@ -211,6 +211,7 @@ it("signs an expired AWS session in again with the device code, then shows CONTA
           deviceCode: {
             userCode: "ABCD-EFGH",
             verificationUri: "https://device.sso.sa-east-1.amazonaws.com/",
+            expiresAt: "2100-01-01T00:00:00.000Z",
           },
         }),
       }),
