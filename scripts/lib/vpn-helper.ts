@@ -1,6 +1,6 @@
-// The VPN helper (a launchd daemon) and its client, packaged into the macOS app.
-// native/vpn-helper/build-release.sh builds and signs them; this module stages them into the
-// app (Contents/MacOS and Contents/Library/LaunchDaemons) and refuses what was not signed.
+// The VPN helper (a launchd daemon) and its client, packaged into the macOS app (#443).
+// native/vpn-helper/build-release.sh builds and signs them (#443).
+// This module stages them into Contents/MacOS and Contents/Library/LaunchDaemons and refuses what was not signed (#443).
 
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -14,14 +14,14 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { VpnEngineArch } from "./vpn-engine.ts";
 
 export const VPN_HELPER_RECIPE_DIR = "native/vpn-helper";
-// Staged under the desktop resources, then copied into the app's Contents by electron-builder.
+// Staged under the desktop resources, then copied into the app's Contents by electron-builder (#443).
 export const VPN_HELPER_STAGE_DIR = "vpn-helper";
 export const VPN_HELPER_BINARY = "ahrena-vpn-helper";
 export const VPN_CLIENT_BINARY = "vpn-helper-client";
 export const VPN_HELPER_LABEL = "technology.ahrena.code.vpn-helper";
 export const VPN_HELPER_PLIST = `${VPN_HELPER_LABEL}.plist`;
 export const VPN_HELPER_PLIST_SOURCE = `${VPN_HELPER_RECIPE_DIR}/launchd/${VPN_HELPER_PLIST}`;
-// What the plist's BundleProgram must say: the helper's place in the app, relative to the bundle.
+// What the plist's BundleProgram must say: the helper's place in the app, relative to the bundle (#443).
 export const VPN_HELPER_BUNDLE_PROGRAM = `Contents/MacOS/${VPN_HELPER_BINARY}`;
 
 /** Code-signing identifier per packaged binary, keyed by its file name under Contents/MacOS. */
@@ -38,7 +38,7 @@ export const MAC_VPN_HELPER_EXTRA_FILES = [
   },
 ] as const;
 
-// The staged copy would otherwise be packed into app.asar as well as into Contents.
+// The staged copy would otherwise be packed into app.asar as well as into Contents (#443).
 export const VPN_HELPER_FILE_EXCLUSIONS = [
   `!apps/desktop/prod-resources/${VPN_HELPER_STAGE_DIR}`,
   `!apps/desktop/prod-resources/${VPN_HELPER_STAGE_DIR}/**/*`,
@@ -108,7 +108,7 @@ export const readCodesignDetails = Effect.fn("vpnHelper.readCodesignDetails")(fu
       const child = yield* spawner.spawn(
         ChildProcess.make("codesign", ["-dvvv", file], { stdout: "pipe", stderr: "pipe" }),
       );
-      // codesign writes what it found to stderr.
+      // codesign writes what it found to stderr (#443).
       const [text] = yield* Effect.all(
         [
           child.stderr.pipe(Stream.decodeText(), Stream.mkString),
@@ -141,7 +141,7 @@ const copyExecutable = Effect.fn("vpnHelper.copyExecutable")(function* (from: st
   yield* fs.chmod(to, 0o755);
 });
 
-/** Fails unless `file` is signed as `identifier` with the hardened runtime; returns its cdhash. */
+/** Fails unless `file` is signed as `identifier` with the hardened runtime; returns its cdhash (#443). */
 const requireSigned = Effect.fn("vpnHelper.requireSigned")(function* (input: {
   readonly file: string;
   readonly identifier: string;
@@ -155,7 +155,7 @@ const requireSigned = Effect.fn("vpnHelper.requireSigned")(function* (input: {
   return found.cdhash;
 });
 
-/** Checks the signed binaries and returns the cdhash of the client, which the helper pins. */
+/** Checks the signed binaries and returns the cdhash of the client, which the helper pins (#443). */
 const checkSignedBinaries = Effect.fn("vpnHelper.checkSigned")(function* (input: {
   readonly distDir: string;
   readonly inspect: Inspect;
@@ -203,7 +203,7 @@ export const stageVpnHelper = Effect.fn("vpnHelper.stage")(function* (input: {
   );
   const distDir = path.join(input.repoRoot, vpnHelperDistDir(input.arch));
   const stageDir = path.join(input.stageResourcesDir, VPN_HELPER_STAGE_DIR);
-  // Builds that do not need the helper leave empty directories, which electron-builder copies as nothing.
+  // Builds that do not need the helper leave empty directories, which electron-builder copies as nothing (#443).
   yield* fs.makeDirectory(path.join(stageDir, "MacOS"), { recursive: true });
   yield* fs.makeDirectory(path.join(stageDir, "LaunchDaemons"), { recursive: true });
   const names = Object.keys(VPN_HELPER_SIGNING_IDENTIFIERS);

@@ -6,12 +6,13 @@ import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 
 const SCRIPT = NodePath.resolve(import.meta.dirname, "../../native/vpn-helper/build-release.sh");
-// The script refuses to build off macOS, so the build cases run only there.
+// The script refuses to build off macOS, so the build cases run only there (#443).
 const onMac =
   NodeChildProcess.spawnSync("uname", ["-s"], { encoding: "utf8" }).stdout.trim() === "Darwin";
 
-// Fake cargo, codesign and otool on PATH, so the release script runs without a Rust toolchain or a
-// signing identity. Each cargo call is logged with the variables build.rs reads.
+// Fake cargo, rustc, codesign and otool on PATH, so the release script runs without a Rust toolchain (#443).
+// They also let it run without a signing identity (#443).
+// Each cargo call is logged with the variables build.rs reads (#443).
 const CARGO = `#!/bin/bash
 bin=""
 prev=""
@@ -21,6 +22,9 @@ if [[ "$1" == "build" ]]; then
   mkdir -p "$CARGO_TARGET_DIR/release"
   printf 'binary %s %s' "$bin" "\${AHRENA_VPN_CLIENT_CDHASH-none}" > "$CARGO_TARGET_DIR/release/$bin"
 fi
+`;
+const RUSTC = `#!/bin/bash
+echo "rustc 0.0.0 (stub)"
 `;
 const CODESIGN = `#!/bin/bash
 if [[ "$1" == "-dvvv" ]]; then
@@ -44,6 +48,7 @@ const setup = () => {
   NodeFS.copyFileSync(SCRIPT, NodePath.join(helperDir, "build-release.sh"));
   for (const [name, body] of [
     ["cargo", CARGO],
+    ["rustc", RUSTC],
     ["codesign", CODESIGN],
     ["otool", OTOOL],
   ] as const) {
@@ -119,7 +124,7 @@ describe("native/vpn-helper/build-release.sh", () => {
       NodePath.join(helperDir, "dist/arm64/vpn-helper-client"),
       "utf8",
     );
-    // The stub client was built with no pin; a rebuild with the pin set would say otherwise.
+    // The stub client was built with no pin; a rebuild with the pin set would say otherwise (#443).
     assert.equal(shipped, "binary vpn-helper-client none");
   });
 

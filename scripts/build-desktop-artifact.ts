@@ -3013,10 +3013,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           role: "Viewer",
         },
       ],
-      // Wrap the stock signer but skip the VPN engine, helper and client: their build scripts signed them and the
-      // helper pins their cdhash. A missing identity still fails closed (osx-sign throws and the wrapper does not catch).
+      // Wrap the stock signer but skip the VPN engine, helper and client: their build scripts signed them (#443).
+      // The helper pins their cdhash (#443).
+      // A missing identity still fails closed: osx-sign throws and the wrapper does not catch (#443).
       sign: (yield* Path.Path).join(yield* RepoRoot, "scripts/ahrena-sign-macos.ts"),
-      // The helper and its client go into Contents/MacOS, the launchd plist into Library/LaunchDaemons.
+      // The helper and its client go into Contents/MacOS, the launchd plist into Library/LaunchDaemons (#443).
       extraFiles: [...MAC_VPN_HELPER_EXTRA_FILES],
       ...(macPasskeySigning
         ? {

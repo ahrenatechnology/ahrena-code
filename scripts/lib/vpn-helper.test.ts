@@ -56,7 +56,7 @@ it.layer(NodeServices.layer)("the launchd plist template", (it) => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        // The test runs from the repository root, like the other script tests.
+        // The test runs from the repository root, like the other script tests (#443).
         const text = yield* fs.readFileString(VPN_HELPER_PLIST_SOURCE);
         assert.strictEqual(bundleProgramOf(text), VPN_HELPER_BUNDLE_PROGRAM);
         assert.include(text, `<string>${VPN_HELPER_PLIST.replace(/\.plist$/, "")}</string>`);
@@ -65,7 +65,7 @@ it.layer(NodeServices.layer)("the launchd plist template", (it) => {
 
   it.effect("#443/AC-1 puts the helper where the engine is found from it", () =>
     Effect.gen(function* () {
-      // The helper derives Contents/Resources/vpn/openvpn from its own path in Contents/MacOS.
+      // The helper derives Contents/Resources/vpn/openvpn from its own path in Contents/MacOS (#443).
       assert.strictEqual(
         VPN_HELPER_BUNDLE_PROGRAM.split("/").slice(0, 2).join("/"),
         "Contents/MacOS",

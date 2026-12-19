@@ -1,25 +1,23 @@
 #!/usr/bin/env bash
-# Builds, signs and publishes the cdhash of the VPN helper and its client for a release.
+# Builds, signs and publishes the cdhash of the VPN helper and its client for a release (#443).
 #
-#   native/vpn-helper/build-release.sh fetch --arch arm64|x64
-#   native/vpn-helper/build-release.sh build --arch arm64|x64 --sign-identity NAME [--keychain PATH]
+#   native/vpn-helper/build-release.sh fetch --arch arm64|x64 (#443)
+#   native/vpn-helper/build-release.sh build --arch arm64|x64 --sign-identity NAME [--keychain PATH] (#443)
 #
-# `fetch` downloads the locked crates and needs no secrets: the release job runs it before the
-# signing identity exists. `build` runs offline, in two steps because the helper pins the client:
-#   1. the client is built with no team id (so no pins are needed), signed, and its cdhash read;
-#   2. the helper is built with the team id and both pins (AHRENA_VPN_ENGINE_CDHASH from the
-#      signed engine, AHRENA_VPN_CLIENT_CDHASH from step 1), then signed.
-# The client that ships is the one from step 1, never rebuilt, so the pin matches the shipped bytes.
-# Output, per architecture, under native/vpn-helper/dist/<arch>/:
-#   ahrena-vpn-helper, vpn-helper-client, helper-cdhash.env
-# The build job's third-party crates run at compile time, so `build` runs with the crates fetched
-# and locked (--locked --offline), and the signing identity is only used by codesign.
+# `fetch` downloads the locked crates and needs no secrets, so the release job runs it before the signing identity exists (#443).
+# `build` runs offline, in two steps because the helper pins the client (#443):
+#   1. the client is built with no team id (so no pins are needed), signed, and its cdhash read (#443);
+#   2. the helper is built with the team id and both pins, the engine cdhash and the cdhash from step 1, then signed (#443).
+# The client that ships is the one from step 1, never rebuilt, so the pin matches the shipped bytes (#443).
+# Output, per architecture, under native/vpn-helper/dist/<arch>/ (#443):
+#   ahrena-vpn-helper, vpn-helper-client, helper-cdhash.env (#443)
+# Third-party crates run at compile time, so `build` uses the fetched, locked crates (--locked --offline) (#443).
+# The signing identity is only used by codesign (#443).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Fixed identifiers: the helper's trust requirement names the client's, and scripts/lib/vpn-helper.ts
-# checks the same names.
+# Fixed identifiers: the helper's trust requirement names the client's, and scripts/lib/vpn-helper.ts checks them too (#443).
 HELPER_IDENTIFIER="technology.ahrena.code.vpn-helper"
 CLIENT_IDENTIFIER="technology.ahrena.code.vpn-client"
 
@@ -45,8 +43,7 @@ out="$here/dist/$arch"
 work="$here/.work/$arch"
 
 sign() { # file identifier
-  # Hardened runtime and no entitlements: the helper refuses a client that has either an injection
-  # entitlement or no runtime flag.
+  # Hardened runtime and no entitlements: the helper refuses a client with an injection entitlement or no runtime flag (#443).
   local args=(--force --options runtime --timestamp --identifier "$2" --sign "$identity")
   [[ -n "$keychain" ]] && args+=(--keychain "$keychain")
   codesign "${args[@]}" "$1"
@@ -57,7 +54,7 @@ cdhash_of() {
   codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p'
 }
 
-# A dylib from a path the user controls would run inside the privileged helper.
+# A dylib from a path the user controls would run inside the privileged helper (#443).
 assert_system_libs_only() { # file
   local bad
   bad="$(otool -L "$1" | tail -n +2 | awk '{ print $1 }' | grep -Ev '^(/usr/lib/|/System/Library/)' || true)"
@@ -69,8 +66,7 @@ require_pin() { # variable name
   [[ -n "${value//[[:space:]]/}" ]] || { echo "::error::$1 must be set and non-blank to build the helper" >&2; exit 1; }
 }
 
-# native/vpn-helper/rust-toolchain.toml pins the compiler; rustup installs it on the first cargo or
-# rustc run inside this directory, which is `fetch`, before any signing material exists.
+# rust-toolchain.toml pins the compiler; rustup installs it on the first cargo or rustc run here, in `fetch` (#443).
 print_toolchain() {
   (cd "$here" && rustc -Vv)
 }
@@ -88,8 +84,8 @@ build() {
   rm -rf "$work" "$out"; mkdir -p "$work" "$out"
   print_toolchain
 
-  # 1. The client, built as a development build: no team id, so no pins. `env -u` also drops the
-  #    job-wide T3CODE_APPLE_TEAM_ID, which build.rs would otherwise read as a team id.
+  # 1. The client, built as a development build: no team id, so no pins (#443).
+  #    `env -u` also drops the job-wide T3CODE_APPLE_TEAM_ID, which build.rs would read as a team id (#443).
   (cd "$here" && env -u AHRENA_VPN_HELPER_TEAM_ID -u T3CODE_APPLE_TEAM_ID \
     -u AHRENA_VPN_ENGINE_CDHASH -u AHRENA_VPN_CLIENT_CDHASH CARGO_TARGET_DIR="$work/client-target" \
     cargo build --release --locked --offline --bin vpn-helper-client)
@@ -100,7 +96,7 @@ build() {
   client_cdhash="$(cdhash_of "$out/vpn-helper-client")"
   [[ -n "$client_cdhash" ]] || { echo "::error::could not read the client's cdhash" >&2; exit 1; }
 
-  # 2. The helper, pinned to the signed engine and the signed client.
+  # 2. The helper, pinned to the signed engine and the signed client (#443).
   (cd "$here" && AHRENA_VPN_HELPER_TEAM_ID="$team" AHRENA_VPN_CLIENT_CDHASH="$client_cdhash" \
     CARGO_TARGET_DIR="$work/helper-target" \
     cargo build --release --locked --offline --bin ahrena-vpn-helper)
