@@ -18,7 +18,7 @@ import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
 import {
   makeReplayServerConfig,
   type OrchestratorV2ProviderReplayHarness,
-} from "../testkit/ProviderReplayHarness.ts";
+} from "../../../testkit/ProviderReplayHarness.ts";
 import type { ProviderReplayGate } from "@t3tools/provider-testing/replayGate";
 import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
 
@@ -140,11 +140,9 @@ export function layer(input: {
       Layer.mergeAll(
         layerReplayClientFactory,
         layerServerConfig,
-        NodeServices.layer,
-        NodeCrypto.layer,
         IdAllocator.layer,
         PortScanner.layerTest,
-      ),
+      ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
     ),
   );
 

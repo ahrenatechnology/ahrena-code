@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 
 /** A correlation id for a call that has no trace span to borrow one from. */
 // A service lookup here would put `SecureRandom` into the requirements of every caller.
-// @effect-diagnostics-next-line cryptoRandomUUID:off
+// oxlint-disable-next-line effecttsgo/crypto-random-uuid -- A service lookup would put SecureRandom into every caller's requirements.
 const newCorrelationId = (): string => crypto.randomUUID();
 
 /** The cause's `_tag`, else its constructor name: a label that is safe to log, never its text. */

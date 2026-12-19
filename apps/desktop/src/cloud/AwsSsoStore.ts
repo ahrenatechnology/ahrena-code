@@ -173,10 +173,12 @@ const make = Effect.gen(function* () {
     );
     if (Option.isNone(bytes)) return Option.none<AwsSsoStoredDocument>();
     yield* requireEncryption;
-    const text = yield* safeStorage
-      .decryptString(bytes.value)
-      .pipe(Effect.mapError(() => new AwsSsoStoreError({ reason: "corrupt" })));
+    const text = yield* safeStorage.decryptString(bytes.value).pipe(
+      // oxlint-disable-next-line t3code/require-error-cause -- decrypt and decode failures can echo token material, so only the reason is kept
+      Effect.mapError(() => new AwsSsoStoreError({ reason: "corrupt" })),
+    );
     const decoded = yield* decodeJson(text).pipe(
+      // oxlint-disable-next-line t3code/require-error-cause -- decrypt and decode failures can echo token material, so only the reason is kept
       Effect.mapError(() => new AwsSsoStoreError({ reason: "corrupt" })),
     );
     return Option.some(conceal(decoded));

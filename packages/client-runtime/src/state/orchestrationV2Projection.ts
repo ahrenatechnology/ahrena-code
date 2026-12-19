@@ -6,6 +6,7 @@ import {
 import type {
   MessageId,
   OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderTurn,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadTextDelta,
@@ -23,12 +24,31 @@ import { mergeProviderTurnTokenUsage } from "@t3tools/shared/orchestrationV2Toke
 import {
   createOrchestrationV2TurnItemVisibility,
   isOrchestrationV2TurnItemVisible,
+  withPreviousProviderTurnUsage,
 } from "@t3tools/shared/orchestrationV2Timeline";
 
 export type ApplyOrchestrationV2ProjectionEventOptions = {
   readonly partialTimeline?: boolean;
   readonly latestLocalTurnOrdinal?: number | null;
 };
+
+/**
+ * Upstream's carry-forward of a stored token usage, plus the fork's late-arrival guard: a report
+ * stamped before the stored one must not erase the later report's context window breakdown.
+ * Mirrors the server's projection store.
+ */
+function withPreviousProviderTurnUsageGuarded(
+  turns: ReadonlyArray<OrchestrationV2ProviderTurn>,
+  next: OrchestrationV2ProviderTurn,
+): OrchestrationV2ProviderTurn {
+  const carried = withPreviousProviderTurnUsage(turns, next);
+  if (next.tokenUsage === undefined) return carried;
+  const current = turns.find((turn) => turn.id === next.id);
+  const tokenUsage = mergeProviderTurnTokenUsage(current?.tokenUsage, next.tokenUsage);
+  return tokenUsage === next.tokenUsage || tokenUsage === undefined
+    ? carried
+    : { ...carried, tokenUsage };
+}
 
 // Only this exact pair differs at one index. Both keys are weak so hints
 // neither retain streaming history nor apply to replacement snapshots.
@@ -219,7 +239,20 @@ function upsertVisibleTurnItem(
   // Streamed updates land on the newest rows. Item ids are unique, so the
   // search can start there.
   let index = rows.length - 1;
-  while (index >= 0 && rows[index]!.sourceItemId !== item.id) index -= 1;
+  // The same scan checks whether a new item can append without the ordering
+  // pass: it is later than every local row and no position needs renumbering.
+  let canAppend = true;
+  while (index >= 0) {
+    const row = rows[index]!;
+    if (row.sourceItemId === item.id) break;
+    if (
+      row.position !== index ||
+      (row.visibility === "local" && row.item.ordinal >= item.ordinal)
+    ) {
+      canAppend = false;
+    }
+    index -= 1;
+  }
   const next = {
     position: 0,
     visibility: "local" as const,
@@ -245,6 +278,7 @@ function upsertVisibleTurnItem(
   ) {
     return rows;
   }
+  if (index === -1 && canAppend) return [...rows, { ...next, position: rows.length }];
   // The item goes before the first later local row, as if its old row were
   // removed first. Inserts, reorders, and inherited-to-local changes need
   // this ordering pass; replacements above preserve every other row.
@@ -325,7 +359,7 @@ export function applyOrchestrationV2ProjectionEvent(
 
   const partialTimeline = options?.partialTimeline === true;
   const latestLocalTurnOrdinal = options?.latestLocalTurnOrdinal;
-  const base = { ...projection, updatedAt: event.occurredAt };
+  const base = event.cleanup === true ? projection : { ...projection, updatedAt: event.occurredAt };
   switch (event.type) {
     case "thread.pull-request-link-updated":
       return {
@@ -458,16 +492,17 @@ export function applyOrchestrationV2ProjectionEvent(
           ),
         ),
       };
+    // Session lifecycle is not activity, as on the server.
     case "provider-session.attached":
     case "provider-session.updated":
       return {
-        ...base,
-        providerSessions: upsertEntity(base.providerSessions, event.payload),
+        ...projection,
+        providerSessions: upsertEntity(projection.providerSessions, event.payload),
       };
     case "provider-session.detached":
       return {
-        ...base,
-        providerSessions: base.providerSessions.filter(
+        ...projection,
+        providerSessions: projection.providerSessions.filter(
           (session) => session.id !== event.payload.providerSessionId,
         ),
       };
@@ -482,16 +517,12 @@ export function applyOrchestrationV2ProjectionEvent(
         providerThreads: upsertEntity(base.providerThreads, event.payload),
       };
     case "provider-turn.updated": {
-      const tokenUsage = mergeProviderTurnTokenUsage(
-        base.providerTurns.find((turn) => turn.id === event.payload.id)?.tokenUsage,
-        event.payload.tokenUsage,
-      );
       return {
         ...base,
-        providerTurns: upsertEntity(base.providerTurns, {
-          ...event.payload,
-          ...(tokenUsage === undefined ? {} : { tokenUsage }),
-        }),
+        providerTurns: upsertEntity(
+          base.providerTurns,
+          withPreviousProviderTurnUsageGuarded(base.providerTurns, event.payload),
+        ),
       };
     }
     case "runtime-request.updated":

@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Statement from "effect/sql/Statement";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as IssueLinkedSessions from "./IssueLinkedSessions.ts";
@@ -42,18 +43,38 @@ it.effect("finds every thread linked to exactly one issue, newest activity first
       `;
     }
 
+    const statements: Array<readonly [string, ReadonlyArray<unknown>]> = [];
     const result = yield* listLinkedIssueThreads({
       tracker: IssueTrackerKind.make("linear"),
       host: "Linear.app",
       scope: "ENG",
       key: "ENG-7",
-    });
+    }).pipe(
+      Effect.provideService(Statement.CurrentTransformer, (statement) => {
+        statements.push(statement.compile());
+        return Effect.succeed(statement);
+      }),
+    );
     expect(result.threads.map((thread) => [thread.id, thread.settled, thread.archivedAt])).toEqual([
       ["archived", false, at(4)],
       ["settled", true, null],
       ["newer", false, null],
       ["older", false, null],
     ]);
+    // The fork also reads each thread's subagent work; the issue lookup is the one over the issues index.
+    const lookups = statements.filter(([text]) =>
+      text.includes("json_each(t.payload_json, '$.issues')"),
+    );
+    expect(lookups).toHaveLength(1);
+    const [query, params] = lookups[0]!;
+    const plan = (yield* sql.unsafe<{ readonly detail: string }>(
+      `EXPLAIN QUERY PLAN ${query}`,
+      params,
+    ))
+      .map((row) => row.detail)
+      .join("\n");
+    expect(plan).toContain("orchestration_v2_projection_threads_issues_idx");
+    expect(plan).not.toContain("TEMP B-TREE");
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 

@@ -18,6 +18,7 @@ import { ConnectionsSettings } from "./ConnectionsSettings";
 // scripts/scenarios test: the sections gate on window.desktopBridge, which scenarios cannot supply.
 // The AWS bridge uses the real contract types; the VPN and SSM bridges are placeholders (wireframe
 // assumptions A3 and A7) until their desktop modules land.
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- page-level test with a placeholder desktop bridge; scenarios cannot supply window.desktopBridge.
 vi.mock("../../hooks/useSettings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
   useClientSettings: (select: (settings: unknown) => unknown) =>

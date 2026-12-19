@@ -55,7 +55,7 @@ function setup({
 function renderFooter() {
   return render(
     <SidebarProvider>
-      <SidebarChromeFooter />
+      <SidebarChromeFooter isElectron={false} />
     </SidebarProvider>,
   );
 }
