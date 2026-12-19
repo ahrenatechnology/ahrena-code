@@ -238,16 +238,35 @@ export const makeAwsSignInSteps = (ctx: AwsStepsContext): AwsSignInSteps => {
     return [...profiles, { name, ...pair }].slice(0, MAX_PROFILES);
   });
 
+  /** The name AWS listed for the account, when this sign-in listed it and it is not empty. */
+  const accountNameOf = Effect.fn("AwsSignInSteps.accountNameOf")(function* (accountId: string) {
+    const { accounts } = yield* ctx.state;
+    const name = accounts.find((account) => account.accountId === accountId)?.accountName;
+    return name ? { accountName: name } : {};
+  });
+
   const activate = Effect.fn("AwsSignInSteps.activate")(function* (
     token: AwsSsoToken,
-    selection: { readonly accountId: string; readonly roleName: string },
+    chosen: {
+      readonly accountId: string;
+      readonly roleName: string;
+      readonly accountName?: string;
+    },
   ) {
     const { setup } = yield* ctx.document;
+    const selection = {
+      accountId: chosen.accountId,
+      roleName: chosen.roleName,
+      ...(chosen.accountName === undefined
+        ? yield* accountNameOf(chosen.accountId)
+        : { accountName: chosen.accountName }),
+    };
     const credentials = yield* withToken(
       api.getRoleCredentials({
         region: setup.region,
         accessToken: token.accessToken,
-        ...selection,
+        accountId: selection.accountId,
+        roleName: selection.roleName,
       }),
     );
     const identity = yield* call(api.getCallerIdentity({ region: setup.region, credentials }));
@@ -255,11 +274,18 @@ export const makeAwsSignInSteps = (ctx: AwsStepsContext): AwsSignInSteps => {
       return yield* new AwsFlowError({ problem: "failed" });
     yield* ctx.credentials.set({
       sessionId: ctx.sessionId,
-      ...selection,
+      accountId: selection.accountId,
+      roleName: selection.roleName,
       region: setup.region,
       credentials,
     });
-    yield* ctx.update({ selection, profiles: yield* withProfile(selection) });
+    yield* ctx.update({
+      selection,
+      profiles: yield* withProfile({
+        accountId: selection.accountId,
+        roleName: selection.roleName,
+      }),
+    });
     yield* ctx.publish({
       status: "ready",
       selectedAccountId: selection.accountId,

@@ -117,6 +117,26 @@ describe("projectAwsState", () => {
     });
   });
 
+  it("#445/AC-2 names the active account when the selection carries its name", () => {
+    const named = record("corp", {
+      selection: { accountId: "111111111111", roleName: "Admin", accountName: "acme-producao" },
+    });
+    const state = projectAwsState(input({ records: [named], live: new Set(["corp"]) }));
+    assert.deepEqual(state.sessions[0]?.activeProfile, {
+      accountId: "111111111111",
+      roleName: "Admin",
+      accountName: "acme-producao",
+    });
+  });
+
+  it("#445/AC-2 leaves the account name out when the selection has none", () => {
+    const unnamed = record("corp", {
+      selection: { accountId: "111111111111", roleName: "Admin" },
+    });
+    const state = projectAwsState(input({ records: [unnamed], live: new Set(["corp"]) }));
+    assert.notProperty(state.sessions[0]?.activeProfile ?? {}, "accountName");
+  });
+
   it("#442/AC-2 reports sessions whose token could not be stored", () => {
     const state = projectAwsState(
       input({

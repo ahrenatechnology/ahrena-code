@@ -265,6 +265,7 @@ describe("AwsSignInSteps", () => {
         assert.deepStrictEqual(h.document().selection, {
           accountId: "111111111111",
           roleName: "Admin",
+          accountName: "Prod",
         });
         assert.deepStrictEqual(h.document().profiles, [
           { name: "imported", accountId: "333333333333", roleName: "ReadOnly" },

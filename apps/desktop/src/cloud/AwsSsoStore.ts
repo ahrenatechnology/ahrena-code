@@ -1,5 +1,6 @@
 import {
   DesktopAwsAccountId,
+  DesktopAwsAccountName,
   DesktopAwsProfile,
   DesktopAwsRoleName,
   DesktopAwsSessionId,
@@ -29,8 +30,12 @@ export interface AwsSessionRecord {
     readonly refreshToken: Redacted.Redacted<string> | null;
     readonly expiresAtMs: number;
   } | null;
-  /** The role last activated for this session. */
-  readonly selection: { readonly accountId: string; readonly roleName: string } | null;
+  /** The role last activated for this session; the account name is absent in older documents. */
+  readonly selection: {
+    readonly accountId: string;
+    readonly roleName: string;
+    readonly accountName?: string;
+  } | null;
   /** Account and role pairs known for this session: imported from `~/.aws/config` or chosen here. */
   readonly profiles: ReadonlyArray<DesktopAwsProfile>;
 }
@@ -78,7 +83,11 @@ const PersistedSession = Schema.Struct({
     }),
   ),
   selection: Schema.NullOr(
-    Schema.Struct({ accountId: DesktopAwsAccountId, roleName: DesktopAwsRoleName }),
+    Schema.Struct({
+      accountId: DesktopAwsAccountId,
+      roleName: DesktopAwsRoleName,
+      accountName: Schema.optionalKey(DesktopAwsAccountName),
+    }),
   ),
   profiles: Schema.Array(DesktopAwsProfile).check(Schema.isMaxLength(200)),
 });
