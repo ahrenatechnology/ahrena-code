@@ -1,4 +1,4 @@
-import * as NodeOS from "node:os"; // @effect-diagnostics nodeBuiltinImport:off - the temporary root of the socket directory
+import * as NodeOS from "node:os";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

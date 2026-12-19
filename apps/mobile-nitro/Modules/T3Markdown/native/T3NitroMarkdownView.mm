@@ -550,6 +550,8 @@ static CGFloat sLastMeasuredWidth = 0;
 
 /** In front of the cache key of a document rendered with its soft breaks kept. */
 static NSString *const kAhrenaSoftBreaksKeyMarker = @"\x1E";
+/** In front of the cache key of a document rendered with its math left as source. */
+static NSString *const kAhrenaLiteralMathKeyMarker = @"\x1F";
 
 static NSString *AhrenaDocumentCacheKey(NSString *markdown, NSString *linksJSON)
 {
@@ -1447,6 +1449,22 @@ static void AhrenaUpdateNestedViewports(UIView *view, ENRMVisibleArea *area, BOO
   }
 }
 
+- (void)setLiteralMath:(BOOL)literalMath
+{
+  if (_literalMath == literalMath) {
+    return;
+  }
+  _literalMath = literalMath;
+#if ENRICHED_MARKDOWN_MATH
+  _flags.latexMath = !literalMath;
+  _recreateSegments = YES;
+  [self setNeedsRender];
+  if (self.onContentSizeInvalidated) {
+    self.onContentSizeInvalidated();
+  }
+#endif
+}
+
 - (void)setStreaming:(BOOL)streaming
 {
   if (_streaming == streaming) {
@@ -1589,13 +1607,19 @@ static void AhrenaUpdateNestedViewports(UIView *view, ENRMVisibleArea *area, BOO
   NSString *docKey = (!_streaming && _pacedMarkdown == nil && _activeBlockSlotIds.count == 0)
                          ? AhrenaDocumentCacheKey(sourceMarkdown, _linksJSON)
                          : nil;
-  // The same text parses differently with soft breaks kept, so it is cached apart, under a marker
-  // no other key starts with: a document that itself starts with it is not cached.
+  // The same text parses differently with soft breaks kept or math left as source, so each is
+  // cached apart, under markers no other key starts with: a document that itself starts with one
+  // is not cached.
   if (docKey != nil) {
-    if (_preserveSoftBreaks) {
-      docKey = [kAhrenaSoftBreaksKeyMarker stringByAppendingString:docKey];
-    } else if ([docKey hasPrefix:kAhrenaSoftBreaksKeyMarker]) {
+    if ([docKey hasPrefix:kAhrenaSoftBreaksKeyMarker] || [docKey hasPrefix:kAhrenaLiteralMathKeyMarker]) {
       docKey = nil;
+    } else {
+      if (_literalMath) {
+        docKey = [kAhrenaLiteralMathKeyMarker stringByAppendingString:docKey];
+      }
+      if (_preserveSoftBreaks) {
+        docKey = [kAhrenaSoftBreaksKeyMarker stringByAppendingString:docKey];
+      }
     }
   }
 
@@ -2148,7 +2172,8 @@ static void AhrenaRunIdleWarmStep(void)
   }
   NSString *safeLinks = linksJSON ?: @"";
   NSString *docKey = AhrenaDocumentCacheKey(markdown, safeLinks);
-  if ([docKey hasPrefix:kAhrenaSoftBreaksKeyMarker] || [style hasWarmEntryForKey:docKey]) {
+  if ([docKey hasPrefix:kAhrenaSoftBreaksKeyMarker] || [docKey hasPrefix:kAhrenaLiteralMathKeyMarker] ||
+      [style hasWarmEntryForKey:docKey]) {
     return;
   }
 

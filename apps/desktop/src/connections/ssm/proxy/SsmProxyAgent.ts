@@ -1,5 +1,6 @@
-import * as NodeFS from "node:fs"; // @effect-diagnostics nodeBuiltinImport:off - removes the stale socket file and tightens the one it made
-import * as NodeNet from "node:net"; // @effect-diagnostics nodeBuiltinImport:off - the agent listens on a Unix socket
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- removes the stale socket file and tightens the one it made
+import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
 import * as Effect from "effect/Effect";
 import * as Scope from "effect/Scope";
 

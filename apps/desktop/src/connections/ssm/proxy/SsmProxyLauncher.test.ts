@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the launcher is written to and read from a real directory
+// oxlint-disable effecttsgo/node-builtin-import -- the launcher is written to and read from a real directory
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

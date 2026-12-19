@@ -105,11 +105,15 @@ export function buildTunnel(input: TunnelSpecInput): TunnelSpec {
         documentName: request.documentName,
         parameters: request.parameters,
       }),
-      env: startSessionEnvironment({
-        SessionId: session.sessionId,
-        TokenValue: Redacted.value(session.tokenValue),
-        StreamUrl: session.streamUrl,
-      }),
+      env: {
+        [START_SESSION_RESPONSE_VARIABLE]: Redacted.make(
+          JSON.stringify({
+            SessionId: session.sessionId,
+            TokenValue: Redacted.value(session.tokenValue),
+            StreamUrl: session.streamUrl,
+          }),
+        ),
+      },
       localPorts: input.localPort === null ? [] : [input.localPort],
       inheritEnv: "all",
     };

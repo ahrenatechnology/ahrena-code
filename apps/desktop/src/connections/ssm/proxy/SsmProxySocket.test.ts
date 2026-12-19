@@ -1,6 +1,8 @@
-import * as NodeFS from "node:fs"; // @effect-diagnostics nodeBuiltinImport:off - the directory guard is tested on a real directory
-import * as NodeOS from "node:os"; // @effect-diagnostics nodeBuiltinImport:off - a temporary directory for the guard tests
-import * as NodePath from "node:path"; // @effect-diagnostics nodeBuiltinImport:off - joins paths in the guard tests
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the directory guard is tested on a real directory
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- joins paths in the guard tests
+import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 
 import { prepareDirectory, socketLocation, verifyDirectory } from "./SsmProxySocket.ts";

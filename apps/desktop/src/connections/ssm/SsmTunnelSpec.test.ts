@@ -65,13 +65,17 @@ describe("#444/AC-2 what the tunnel command carries", () => {
     assert.deepEqual(spec.localPorts, [51234]);
     const [response, region, verb, profile, parameters, endpoint] = spec.args;
     assert.equal(response, "AWS_SSM_START_SESSION_RESPONSE");
-    assert.deepEqual(JSON.parse(String(spec.env["AWS_SSM_START_SESSION_RESPONSE"] ?? "")), {
+    assert.notInclude(JSON.stringify(spec.args), TOKEN);
+    const env = spec.env["AWS_SSM_START_SESSION_RESPONSE"];
+    assert.isTrue(typeof env === "object" && Redacted.isRedacted(env));
+    assert.deepEqual(JSON.parse(typeof env === "object" ? Redacted.value(env) : ""), {
       SessionId: "dev-0abc",
       TokenValue: TOKEN,
       StreamUrl: session.streamUrl,
     });
     assert.notInclude(JSON.stringify(spec.args), TOKEN);
     assert.notInclude(JSON.stringify(spec.args), session.streamUrl);
+    assert.notInclude(JSON.stringify(spec), TOKEN);
     assert.equal(region, "sa-east-1");
     assert.equal(verb, "StartSession");
     assert.equal(profile, "");

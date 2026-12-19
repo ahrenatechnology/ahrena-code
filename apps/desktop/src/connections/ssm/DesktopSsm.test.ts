@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the fake plugin is a real executable and its processes are real
+// oxlint-disable effecttsgo/node-builtin-import -- the fake plugin is a real executable and its processes are real
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -28,7 +28,7 @@ import { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
 import { DesktopAwsCredentials } from "../../cloud/DesktopAwsCredentials.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import { make } from "./DesktopSsm.ts";
-import { SsmConnectionStore } from "./SsmConnectionStore.ts";
+import { SsmConnectionStore, SsmConnectionStoreError } from "./SsmConnectionStore.ts";
 import { SsmPortProbe } from "./SsmPortProbe.ts";
 import { SsmStartSession, type SsmStartSessionInput } from "./SsmStartSession.ts";
 
@@ -136,6 +136,7 @@ interface Options {
   readonly startSessionId?: string;
   readonly probeAs?: "responding" | "outside";
   readonly packaged?: boolean;
+  readonly loadFailsWith?: "io" | "corrupt";
 }
 
 function setup(options: Options = {}) {
@@ -150,6 +151,7 @@ function setup(options: Options = {}) {
   let aws = awsState(options.session ?? "valid");
   let enabled = true;
   let saved: ReadonlyArray<DesktopSsmConnectionConfig> = options.initial ?? [];
+  let saveCalls = 0;
   const listeners: Array<(state: DesktopAwsState) => Effect.Effect<void>> = [];
   const awsCalls: DesktopAwsAction[] = [];
   const startCalls: SsmStartSessionInput[] = [];
@@ -174,6 +176,7 @@ function setup(options: Options = {}) {
         }),
     }),
   );
+  // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real credentials service reads the AWS config files; the test supplies fixed profiles
   const credentials = Layer.mock(DesktopAwsCredentials, {
     environment: () =>
       Effect.succeed({
@@ -211,8 +214,15 @@ function setup(options: Options = {}) {
   const store = Layer.succeed(
     SsmConnectionStore,
     SsmConnectionStore.of({
-      load: Effect.sync(() => saved),
-      save: (connections) => Effect.sync(() => void (saved = connections)),
+      load:
+        options.loadFailsWith === undefined
+          ? Effect.sync(() => saved)
+          : Effect.fail(new SsmConnectionStoreError({ reason: options.loadFailsWith })),
+      save: (connections) =>
+        Effect.sync(() => {
+          saveCalls += 1;
+          saved = connections;
+        }),
     }),
   );
   const environment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
@@ -227,6 +237,7 @@ function setup(options: Options = {}) {
     path: NodePath,
     stateDir: directory,
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]); // The service has dozens of members and the SSM service reads only these.
+  // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real settings service is backed by the desktop store; the test supplies a fixed flag
   const settings = Layer.mock(DesktopClientSettings.DesktopClientSettings, {
     get: Effect.sync(() =>
       Option.some({ ...DEFAULT_CLIENT_SETTINGS, cloudConnectionsEnabled: enabled }),
@@ -279,6 +290,7 @@ function setup(options: Options = {}) {
     awsCalls,
     startCalls,
     saved: () => saved,
+    saveCalls: () => saveCalls,
     setEnabled: (value: boolean) => void (enabled = value),
   };
 }
@@ -466,6 +478,23 @@ describe("#444/AC-4 a tunnel that ends on its own", () => {
           assert.equal(yield* ssm.heldOutputBytes, 0);
         }),
       ),
+  );
+});
+
+describe("#444/AC-4 a tunnel that never answers", () => {
+  it.effect("#444/AC-4 is failing with the time the wait ended, not the epoch", () =>
+    run({ initial: [portForward], probeAs: "outside" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until((state) => view(state, "api")?.job?.step === "read");
+        yield* TestClock.adjust("61 seconds");
+        yield* until(jobIs("api", "failed"));
+        const shown = view(yield* ssm.getState, "api");
+        assert.equal(shown?.lastError?.reason, "exit-code");
+        assert.equal(shown?.lastError?.at, "1970-01-01T00:01:00.000Z");
+      }),
+    ),
   );
 });
 
@@ -700,6 +729,25 @@ describe("#444/AC-6 the saved connections", () => {
           );
           assert.deepEqual(removed.connections, []);
           assert.deepEqual(h.saved(), []);
+        }),
+      ),
+  );
+});
+
+describe("#444/AC-6 an unreadable store is never written over", () => {
+  it.live(
+    "#444/AC-6 a store that fails to load reports storage-unavailable and a save or a remove never reaches it",
+    () =>
+      run({ loadFailsWith: "corrupt" }, (h) =>
+        Effect.gen(function* () {
+          const { ssm } = yield* h.open;
+          assert.equal((yield* ssm.getState).problem, "storage-unavailable");
+          const saved = yield* ssm.control(act({ action: "save-connection", config: sshOverSsm }));
+          assert.equal(saved.problem, "storage-unavailable");
+          assert.deepEqual(saved.connections, []);
+          const removed = yield* ssm.control(act({ action: "remove-connection", id: "nobody" }));
+          assert.equal(removed.problem, "storage-unavailable");
+          assert.equal(h.saveCalls(), 0);
         }),
       ),
   );

@@ -1,6 +1,8 @@
-import * as NodeChildProcess from "node:child_process"; // @effect-diagnostics nodeBuiltinImport:off - the proxy is a short-lived Node process with no Effect runtime
-import * as NodeNet from "node:net"; // @effect-diagnostics nodeBuiltinImport:off - the proxy talks to the app over a Unix socket
-import * as NodePath from "node:path"; // @effect-diagnostics nodeBuiltinImport:off - pure path joining
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the proxy is a short-lived Node process with no Effect runtime
+import * as NodeChildProcess from "node:child_process";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- pure path joining
+import * as NodePath from "node:path";
+import * as NodeNet from "node:net";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

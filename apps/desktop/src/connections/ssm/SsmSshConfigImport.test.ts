@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the import reads a real ssh config from a temporary home
+// oxlint-disable effecttsgo/node-builtin-import -- the import reads a real ssh config from a temporary home
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

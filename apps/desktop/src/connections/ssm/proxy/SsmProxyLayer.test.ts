@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the layer serves a real Unix socket in a temporary base directory
+// oxlint-disable effecttsgo/node-builtin-import -- the layer serves a real Unix socket in a temporary base directory
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

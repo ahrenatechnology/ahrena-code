@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - the probe connects to a loopback port with a bare socket
 import * as NodeNet from "node:net";
 
 import type { DesktopSsmPortView } from "@t3tools/contracts";

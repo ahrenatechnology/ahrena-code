@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { vi } from "vite-plus/test";
 
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the electron module cannot load outside the app; only its window lookups are replaced
 vi.mock("electron", () => ({
   webContents: { getFocusedWebContents: vi.fn() },
   BrowserWindow: { fromWebContents: vi.fn() },
@@ -17,6 +18,7 @@ import { controlSsm, getSsmState, installSsmEvents, refreshSsmState } from "./ss
 const state: DesktopSsmState = { status: "idle", connections: [], problem: null };
 
 const ssmLayer = (overrides: Partial<DesktopSsm.DesktopSsm["Service"]> = {}) =>
+  // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the test drives the IPC method alone and the service is exercised in DesktopSsm.test.ts
   Layer.mock(DesktopSsm.DesktopSsm)({
     getState: Effect.succeed(state),
     refresh: Effect.succeed({ ...state, problem: "busy" }),
@@ -67,6 +69,7 @@ describe("installSsmEvents", () => {
         Effect.provide(
           Layer.mergeAll(
             ssmLayer({ subscribe: (listener) => listener(published) }),
+            // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- only the broadcast is observed; the real window needs Electron
             Layer.mock(ElectronWindow.ElectronWindow)({
               sendAll: (channel, ...args) =>
                 Effect.sync(() => {

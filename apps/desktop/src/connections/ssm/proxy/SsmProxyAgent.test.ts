@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the agent listens on a real Unix socket in a temporary directory
+// oxlint-disable effecttsgo/node-builtin-import -- the agent listens on a real Unix socket in a temporary directory
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

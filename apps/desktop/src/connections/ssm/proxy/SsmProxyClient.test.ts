@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the proxy talks to a fake app over a real Unix socket and runs a real fake plugin
+// oxlint-disable effecttsgo/node-builtin-import -- the proxy talks to a fake app over a real Unix socket and runs a real fake plugin
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";

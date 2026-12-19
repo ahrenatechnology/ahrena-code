@@ -1,5 +1,7 @@
-import * as NodeFS from "node:fs"; // @effect-diagnostics nodeBuiltinImport:off - the guard runs in the proxy process too, which has no Effect runtime
-import * as NodePath from "node:path"; // @effect-diagnostics nodeBuiltinImport:off - pure path joining
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the guard runs in the proxy process too, which has no Effect runtime
+import * as NodeFS from "node:fs";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- pure path joining
+import * as NodePath from "node:path";
 
 export type DirectoryVerdict = "ok" | "missing" | "not-directory" | "wrong-owner" | "too-open";
 

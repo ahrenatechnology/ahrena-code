@@ -66,4 +66,7 @@ export const runTunnelProcess = (
       );
       return Number(exit);
     }),
-  ).pipe(Effect.mapError(() => new SsmTunnelProcessError({ reason: "spawn-failed" })));
+  ).pipe(
+    // oxlint-disable-next-line t3code/require-error-cause -- a spawn failure echoes the command and its environment, so only the reason is kept
+    Effect.mapError(() => new SsmTunnelProcessError({ reason: "spawn-failed" })),
+  );

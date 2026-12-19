@@ -313,7 +313,7 @@ function SummaryRow({
               <span className="text-muted-foreground">{exactTokens(view, gt, locale)}</span>
               {view.threshold !== null ? (
                 <span className="text-muted-foreground">
-                  {formatContextWindowCompactionMessage(view.threshold.tokens, m)}
+                  {formatContextWindowCompactionMessage(view.threshold.tokens, m, locale)}
                 </span>
               ) : null}
             </div>
