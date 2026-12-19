@@ -15,6 +15,7 @@ import {
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -55,14 +56,16 @@ console.log("READY");
 setInterval(() => {}, 1000);
 `;
 
-interface Record {
-  readonly argv: ReadonlyArray<string>;
-  readonly path: string | null;
-  readonly accessKey: string | null;
-  readonly session: string | null;
-  readonly pid: number;
-  readonly grandchild: number;
-}
+const RecordSchema = Schema.Struct({
+  argv: Schema.Array(Schema.String),
+  path: Schema.NullOr(Schema.String),
+  accessKey: Schema.NullOr(Schema.String),
+  session: Schema.NullOr(Schema.String),
+  pid: Schema.Number,
+  grandchild: Schema.Number,
+});
+type Record = typeof RecordSchema.Type;
+const decodeRecord = Schema.decodeUnknownSync(RecordSchema);
 
 const alive = (pid: number): boolean => {
   try {
@@ -253,7 +256,7 @@ function setup(options: Options = {}) {
       });
     return { ssm, scope, until };
   });
-  const record = (): Record => JSON.parse(NodeFS.readFileSync(recordPath, "utf8")) as Record;
+  const record = (): Record => decodeRecord(JSON.parse(NodeFS.readFileSync(recordPath, "utf8")));
   const cleanup = Effect.sync(() => NodeFS.rmSync(directory, { recursive: true, force: true }));
   return {
     open,

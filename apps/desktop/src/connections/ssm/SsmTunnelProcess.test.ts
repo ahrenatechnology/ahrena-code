@@ -7,6 +7,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
 
@@ -38,13 +39,15 @@ const alive = (pid: number): boolean => {
   }
 };
 
-interface Record {
-  readonly argv: ReadonlyArray<string>;
-  readonly path: string | null;
-  readonly accessKey: string | null;
-  readonly pid: number;
-  readonly grandchild: number;
-}
+const RecordSchema = Schema.Struct({
+  argv: Schema.Array(Schema.String),
+  path: Schema.NullOr(Schema.String),
+  accessKey: Schema.NullOr(Schema.String),
+  pid: Schema.Number,
+  grandchild: Schema.Number,
+});
+type Record = typeof RecordSchema.Type;
+const decodeRecord = Schema.decodeUnknownSync(RecordSchema);
 
 const withPlugin = <A, E, R>(use: (plugin: string, record: string) => Effect.Effect<A, E, R>) =>
   Effect.acquireUseRelease(
@@ -67,7 +70,7 @@ const specOf = (plugin: string, record: string, args: ReadonlyArray<string>) => 
 });
 const credentials = { AWS_SECRET_ACCESS_KEY: Redacted.make(SECRET) };
 const readRecord = (path: string): Record =>
-  JSON.parse(NodeFS.readFileSync(path, "utf8")) as Record;
+  decodeRecord(JSON.parse(NodeFS.readFileSync(path, "utf8")));
 
 describe("#444/AC-3 the owned process tree", () => {
   it.live(
