@@ -525,6 +525,8 @@ const ADDITIONAL_AHRENA_MCP_TOOL_NAMES = new Set([
   "ahrena_feedback",
   "ahrena_groups_list",
   "ahrena_groups_update",
+  "ahrena_thread_force_stop",
+  "ahrena_thread_group",
 ]);
 
 /** Only known first-party names are normalized; external MCP names are never rewritten. */

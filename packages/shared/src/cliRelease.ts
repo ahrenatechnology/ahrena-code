@@ -103,6 +103,11 @@ export function desktopUpdateChannelOf(version: string): "latest" | "nightly" {
   return cliReleaseChannelOf(version) === "nightly" ? "nightly" : "latest";
 }
 
+/** The page a desktop build sends users to for a manual download: Ahrena's releases, on every channel. */
+export function desktopDownloadPage(_channel: "latest" | "nightly"): string {
+  return CLI_RELEASES_PAGE_URL;
+}
+
 /**
  * The update feed file a desktop app on this platform reads, which an update mirror publishes at
  * its root beside the release's CLI archives.

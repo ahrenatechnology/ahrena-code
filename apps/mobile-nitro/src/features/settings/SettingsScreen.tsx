@@ -36,6 +36,7 @@ import { NOT_AVAILABLE_YET } from "./controls.tsx";
 import { useSettingsEnvironmentMenu } from "./EnvironmentPicker.tsx";
 import { NAVIGATION_TAB_ICONS } from "./NavigationTabsScreen.tsx";
 import { filterSettingsSections } from "./settingsSearch.ts";
+import { hasCloudPublicConfig } from "../../cloud/config.ts";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
 
 type Navigation = StackNavigationProp<SettingsRoutes>;
@@ -177,21 +178,25 @@ function settingsSections(input: {
     {
       title: m(msg("Connections")),
       rows: [
-        {
-          id: "account",
-          icon: "person.crop.circle",
-          title: m(msg("Ahrena Account")),
-          detail: input.accountLabel,
-          disabled: !input.accountLoaded,
-          terms: [
-            msg({ context: "settings search keyword" })`sign in`,
-            msg({ context: "settings search keyword" })`sign out`,
-            msg({ context: "settings search keyword" })`login`,
-            "clerk",
-            msg({ context: "settings search keyword" })`connect`,
-          ],
-          open: () => openAccount(),
-        },
+        ...(hasCloudPublicConfig()
+          ? [
+              {
+                id: "account",
+                icon: "person.crop.circle",
+                title: m(msg("Ahrena Account")),
+                detail: input.accountLabel,
+                disabled: !input.accountLoaded,
+                terms: [
+                  msg({ context: "settings search keyword" })`sign in`,
+                  msg({ context: "settings search keyword" })`sign out`,
+                  msg({ context: "settings search keyword" })`login`,
+                  "clerk",
+                  msg({ context: "settings search keyword" })`connect`,
+                ],
+                open: () => openAccount(),
+              },
+            ]
+          : []),
         {
           id: "environments",
           icon: "desktopcomputer",
@@ -244,6 +249,14 @@ function settingsSections(input: {
           icon: "paintbrush",
           title: m(msg("Appearance")),
           terms: [
+            msg({ context: "settings search keyword" })`show usage consumed`,
+            msg({ context: "settings search keyword" })`usage limits`,
+            msg({ context: "settings search keyword" })`usage bars`,
+            msg({ context: "settings search keyword" })`bar direction`,
+            msg({ context: "settings search keyword" })`used`,
+            msg({ context: "settings search keyword" })`remaining`,
+            msg({ context: "settings search keyword" })`quota`,
+            msg({ context: "settings search keyword" })`percent`,
             msg({ context: "settings search keyword" })`theme`,
             msg({ context: "settings search keyword" })`dark mode`,
             msg({ context: "settings search keyword" })`light mode`,
@@ -264,6 +277,8 @@ function settingsSections(input: {
           icon: "text.alignleft",
           title: m(msg("Thread rows")),
           terms: [
+            msg("Swipe actions"),
+            msg("Full swipe"),
             msg({ context: "settings search keyword" })`thread list`,
             msg({ context: "settings search keyword" })`customize`,
             msg({ context: "settings search keyword" })`layout`,
@@ -309,6 +324,13 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`queue`,
             msg({ context: "settings search keyword" })`steer`,
             msg({ context: "settings search keyword" })`while the agent is running`,
+            msg({ context: "settings search keyword" })`attachments`,
+            msg({ context: "settings search keyword" })`resize image attachments`,
+            msg({ context: "settings search keyword" })`image resizing`,
+            msg({ context: "settings search keyword" })`downscale`,
+            msg({ context: "settings search keyword" })`2000px`,
+            msg({ context: "settings search keyword" })`full resolution`,
+            msg({ context: "settings search keyword" })`original size`,
             msg({ context: "settings search keyword" })`haptics`,
             msg({ context: "settings search keyword" })`streaming haptics`,
             msg({ context: "settings search keyword" })`vibration`,
@@ -333,6 +355,7 @@ function settingsSections(input: {
           icon: "mic",
           title: m(msg("Voice")),
           terms: [
+            msg("Raw audio"),
             msg({ context: "settings search keyword" })`microphone`,
             msg({ context: "settings search keyword" })`dictation`,
             msg({ context: "settings search keyword" })`transcription`,
@@ -466,6 +489,7 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`project folders`,
             msg({ context: "settings search keyword" })`linked environments`,
             msg({ context: "settings search keyword" })`fast worktree checkout`,
+            msg({ context: "settings search keyword" })`background compaction`,
             msg({ context: "settings search keyword" })`agent feedback`,
           ],
           open: openPage("Labs"),
