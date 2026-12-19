@@ -73,6 +73,12 @@ export const parseWebExternalUrl = (rawUrl: unknown): Option.Option<string> =>
     SAFE_WEB_PROTOCOLS.has(new URL(url).protocol),
   );
 
+// The panes the app may open. Login Items is where macOS asks the person to approve the VPN helper.
+const SYSTEM_SETTINGS_URLS: Record<SystemSettingsPane, string> = {
+  "full-disk-access": MAC_PERMISSION_SETTINGS_URLS["full-disk-access"],
+  "login-items": "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
+};
+
 export class ElectronShell extends Context.Service<
   ElectronShell,
   {
@@ -98,7 +104,7 @@ export const make = ElectronShell.of({
   }),
   openSystemSettings: Effect.fn("ElectronShell.openSystemSettings")(function (pane) {
     return Effect.promise(() =>
-      Electron.shell.openExternal(MAC_PERMISSION_SETTINGS_URLS[pane]).then(
+      Electron.shell.openExternal(SYSTEM_SETTINGS_URLS[pane]).then(
         () => true,
         () => false,
       ),
