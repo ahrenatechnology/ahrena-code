@@ -317,8 +317,7 @@ fn connections_still_being_authorized_are_capped_and_the_rest_are_told_busy() {
     control.wait_until_held(FLOOD);
     let mut fifth = connect(&h);
     let response = fifth.read_response();
-    assert_eq!(response["code"], "busy");
-    assert_eq!(response["message"], "too many connections");
+    assert_eq!(response["code"], "too_many_connections");
 }
 
 #[test]
@@ -334,8 +333,7 @@ fn authorized_connections_are_capped_at_sixteen() {
     }
     let mut extra = connect(&h);
     let response = extra.read_response();
-    assert_eq!(response["code"], "busy");
-    assert_eq!(response["message"], "too many connections");
+    assert_eq!(response["code"], "too_many_connections");
     // Once one leaves, its slot is free again. The server frees it when it
     // sees the client's end close, so the client retries as it does in
     // production instead of guessing how long that takes.
@@ -365,7 +363,7 @@ fn a_flood_of_unauthorized_connections_does_not_leave_an_authorized_client_busy(
     control.wait_until_held(FLOOD);
     // While the flood is still being authorized the client is told busy.
     let once = forward_status(&h, &Backoff::new(1, Duration::from_millis(20)));
-    assert_eq!(once["code"], "busy");
+    assert_eq!(once["code"], "too_many_connections");
     // Each refused connection gives its slot back before it is answered, so
     // once every one has read its refusal no slot is held.
     control.open_gate();

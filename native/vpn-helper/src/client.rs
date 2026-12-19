@@ -223,7 +223,7 @@ mod tests {
                 if index < busy {
                     write_response(
                         &mut writer,
-                        &Response::error(ErrorCode::Busy, CONNECTION_BUSY_MESSAGE),
+                        &Response::error(ErrorCode::TooManyConnections, CONNECTION_BUSY_MESSAGE),
                     )
                     .expect("write");
                     continue;
@@ -276,7 +276,7 @@ mod tests {
             &Backoff::new(5, Duration::from_millis(1)),
         );
         assert!(result.is_ok());
-        assert!(out.contains("\"busy\""), "{out}");
+        assert!(out.contains("\"too_many_connections\""), "{out}");
         // Exactly five connections were made: the helper accepted five.
         assert_eq!(helper.join().expect("join"), 5);
     }

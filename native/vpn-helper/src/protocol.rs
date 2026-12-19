@@ -124,6 +124,10 @@ pub enum ErrorCode {
     BadRequest,
     InvalidProfile,
     Busy,
+    /// No connection slot is free. Sent before any request is read, so the
+    /// request was not run and the client may safely try again. A `busy`
+    /// comes from a running session and must not be retried.
+    TooManyConnections,
     NotRunning,
     NoPrompt,
     InvalidAnswer,
@@ -154,20 +158,16 @@ impl Response {
     }
 }
 
-/// The message of the `busy` error that means "no connection slot is free".
-/// It is sent before any request is read, so the request was not run and the
-/// client may safely try again. A `busy` with any other message comes from a
-/// running session and must not be retried.
+/// The English diagnostic sent with `too_many_connections`. For logs only:
+/// nothing matches on it.
 pub const CONNECTION_BUSY_MESSAGE: &str = "too many connections";
 
-/// Whether a response line is the connection-level `busy` error.
+/// Whether a response line is the `too_many_connections` error.
 pub fn is_connection_busy(line: &[u8]) -> bool {
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(line) else {
         return false;
     };
-    value["type"] == "error"
-        && value["code"] == "busy"
-        && value["message"] == CONNECTION_BUSY_MESSAGE
+    value["type"] == "error" && value["code"] == "too_many_connections"
 }
 
 /// Why a request line could not be read. Never carries the line.
@@ -217,8 +217,8 @@ pub fn write_response(writer: &mut impl Write, response: &Response) -> io::Resul
 mod tests {
     #[test]
     fn only_the_connection_level_busy_is_recognised() {
-        let slots = br#"{"type":"error","code":"busy","message":"too many connections"}"#;
-        let session = br#"{"type":"error","code":"busy","message":"a session is running"}"#;
+        let slots = br#"{"type":"error","code":"too_many_connections","message":"any text"}"#;
+        let session = br#"{"type":"error","code":"busy","message":"too many connections"}"#;
         assert!(super::is_connection_busy(slots));
         assert!(!super::is_connection_busy(session));
         assert!(!super::is_connection_busy(b"not json"));
@@ -401,6 +401,7 @@ mod tests {
             (ErrorCode::BadRequest, "bad_request"),
             (ErrorCode::InvalidProfile, "invalid_profile"),
             (ErrorCode::Busy, "busy"),
+            (ErrorCode::TooManyConnections, "too_many_connections"),
             (ErrorCode::NotRunning, "not_running"),
             (ErrorCode::NoPrompt, "no_prompt"),
             (ErrorCode::InvalidAnswer, "invalid_answer"),

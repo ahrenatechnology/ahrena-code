@@ -85,14 +85,13 @@ does not parse stops the helper.
 
 **Connections.** The socket is open to every local user, so the helper keeps
 two separate limits. At most 4 connections may be waiting to prove who they
-are; a fifth gets `busy` and is closed. A refused stranger gives its place
+are; a fifth gets `too_many_connections` and is closed. A refused stranger gives its place
 back as soon as it is refused, so a flood holds those places only briefly and
 never takes one from an authorized connection. At most 16 authorized
 connections are served at once, each on its own thread, so an idle client
-cannot lock out another; a 17th gets `busy`. Both answers carry the message
-`too many connections` and are sent before anything the peer wrote is read.
+cannot lock out another; a 17th gets `too_many_connections`. Both answers are sent before anything the peer wrote is read.
 `vpn-helper-client` retries that answer, and only that one, up to 5 tries with
-a wait of 200 ms that doubles (about three seconds), then reports `busy` to
+a wait of 200 ms that doubles (about three seconds), then reports `too_many_connections` to
 the app. The supervisor still runs one session at a time and answers `busy`
 to a second `start`; the client does not retry that.
 
@@ -230,8 +229,8 @@ Answer it with a matching `answer`:
 
 Errors are `{"type":"error","code":..,"message":..}` with `code` one of
 `unauthorized`, `bad_request`, `invalid_profile`, `busy`, `not_running`,
-`no_prompt`, `invalid_answer`, `engine_unavailable`, `internal`. A refused peer
-gets one `unauthorized` and is disconnected. A line that is too long or not
+`no_prompt`, `invalid_answer`, `engine_unavailable`, `internal`,
+`too_many_connections`. A refused peer gets one `unauthorized` and is disconnected. A line that is too long or not
 UTF-8 gets `bad_request` and is disconnected. Messages never repeat request
 content.
 

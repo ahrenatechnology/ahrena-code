@@ -112,7 +112,7 @@ impl Server {
         let mut writer = stream;
         let _ = write_response(
             &mut writer,
-            &Response::error(ErrorCode::Busy, CONNECTION_BUSY_MESSAGE),
+            &Response::error(ErrorCode::TooManyConnections, CONNECTION_BUSY_MESSAGE),
         );
     }
 
