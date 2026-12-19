@@ -1,0 +1,42 @@
+import type {
+  DesktopVpnConnection,
+  DesktopVpnHelperStatus,
+  DesktopVpnImportRefusal,
+  DesktopVpnProblem,
+} from "@t3tools/contracts";
+import type * as Fiber from "effect/Fiber";
+import type { VpnStoredDocument } from "./VpnProfileStore.ts";
+
+/** The running session: at most one, because the helper runs one engine at a time. */
+export interface VpnSessionRecord {
+  readonly profileId: string;
+  /** Tunnel addresses before the engine started, so the new one can be told apart. */
+  readonly before: ReadonlySet<string>;
+  /** A prompt that was answered; reset when the helper stops asking. */
+  promptAnswered: boolean;
+  /** The browser sign-in of a federated profile, while it runs. */
+  browser: Fiber.Fiber<void> | null;
+}
+
+/** What the module remembers between calls. Nothing here is a secret: those stay in the store. */
+export interface VpnMemory {
+  document: VpnStoredDocument | null;
+  storageFailed: boolean;
+  readonly connections: Map<string, DesktopVpnConnection>;
+  session: VpnSessionRecord | null;
+  helper: DesktopVpnHelperStatus;
+  importRefusal: DesktopVpnImportRefusal | null;
+  problem: DesktopVpnProblem | null;
+  polling: boolean;
+}
+
+export const makeMemory = (): VpnMemory => ({
+  document: null,
+  storageFailed: false,
+  connections: new Map(),
+  session: null,
+  helper: "unknown",
+  importRefusal: null,
+  problem: null,
+  polling: false,
+});

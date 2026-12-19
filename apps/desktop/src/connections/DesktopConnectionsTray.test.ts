@@ -1,7 +1,6 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
   type DesktopSsmState,
-  EnvironmentId,
   type DesktopVpnAction,
   type DesktopVpnState,
 } from "@t3tools/contracts";
@@ -54,6 +53,32 @@ vi.mock("electron", () => ({
   },
 }));
 
+const readyState = (
+  connection: DesktopVpnState["profiles"][number]["connection"],
+  overrides: Partial<DesktopVpnState["profiles"][number]> = {},
+): DesktopVpnState => ({
+  status: "ready",
+  helper: "approved",
+  profiles: [
+    {
+      id: "atlas",
+      name: "Atlas",
+      fileName: "atlas.ovpn",
+      importedAt: "2026-12-19T08:00:00.000Z",
+      federated: false,
+      needsCredentials: false,
+      credentials: "ask",
+      credentialsStored: false,
+      connection,
+      ...overrides,
+    },
+  ],
+  importRefusal: null,
+  problem: null,
+  environments: [],
+  bindings: [],
+});
+
 const noTunnels: DesktopSsmState = { status: "idle", connections: [], problem: null };
 const ssmMock = (state: DesktopSsmState) =>
   Layer.mock(DesktopSsm.DesktopSsm, {
@@ -62,20 +87,14 @@ const ssmMock = (state: DesktopSsmState) =>
   });
 
 it.effect(
-  "controls the named environment VPN from the system menu and leaves it alone when Labs is disabled",
+  "keeps the tray while Labs is on, even with no window, controls the VPN from it and drops it when Labs is off",
   () =>
     Effect.gen(function* () {
       native.destroy.mockClear();
-      const id = EnvironmentId.make("vpn-test");
       let enabled = DEFAULT_CLIENT_SETTINGS.localVpnIntegrationEnabled;
-      let state: DesktopVpnState = {
-        status: "available",
-        checkedAt: null,
-        profiles: [{ name: "Atlas", state: "disconnected" }],
-        environments: [{ environmentId: id, label: "Existing workstation" }],
-        bindings: [{ environmentId: id, profileName: "Atlas" }],
-      };
+      let state = readyState({ phase: "disconnected" }, { federated: true });
       const actions: DesktopVpnAction[] = [];
+      const pushed: DesktopVpnState[] = [];
       const connected = yield* Deferred.make<void>();
       const disconnected = yield* Deferred.make<void>();
       const changes = yield* PubSub.unbounded<void>();
@@ -95,10 +114,12 @@ it.effect(
               sendAll: (channel, value) =>
                 Effect.gen(function* () {
                   assert.equal(channel, "desktop:vpn:state");
+                  const pushedState = value as DesktopVpnState;
+                  pushed.push(pushedState);
                   yield* Deferred.succeed(
-                    (value as DesktopVpnState).profiles[0]?.state === "connected"
-                      ? connected
-                      : disconnected,
+                    pushedState.profiles[0]?.connection.phase === "disconnected"
+                      ? disconnected
+                      : connected,
                     undefined,
                   );
                 }),
@@ -115,15 +136,12 @@ it.effect(
               control: (action) =>
                 Effect.gen(function* () {
                   actions.push(action);
-                  state = {
-                    ...state,
-                    profiles: [
-                      {
-                        name: "Atlas",
-                        state: action.action === "connect" ? "connected" : "disconnected",
-                      },
-                    ],
-                  };
+                  state = readyState(
+                    action.action === "connect"
+                      ? { phase: "awaiting-browser" }
+                      : { phase: "disconnected" },
+                    { federated: true },
+                  );
                   yield* PubSub.publish(changes, undefined);
                   return state;
                 }),
@@ -138,33 +156,32 @@ it.effect(
         assert.equal(native.destroy.mock.calls.length, 0);
         enabled = true;
         yield* tray.configure;
-        const menu = native.menu.find(
-          (item) => item.label === "Atlas: Existing workstation",
-        )?.submenu;
-        assert.isDefined(menu);
-        const connect = menu?.find((item) => item.label === "Connect");
-        assert.isTrue(connect?.enabled);
+        const connect = native.menu
+          .find((item) => item.label === "Atlas: Disconnected")
+          ?.submenu?.find((item) => item.label === "Connect…");
+        assert.isDefined(connect);
         connect?.click?.();
         yield* Deferred.await(connected);
-        state = {
-          ...state,
-          operation: { profileName: "Atlas", action: "connect", phase: "running" },
-          profiles: [{ name: "Atlas", state: "connecting" }],
-        };
-        yield* tray.configure;
-        const disconnect = native.menu
-          .find((item) => item.label === "Atlas: Existing workstation")
-          ?.submenu?.find((item) => item.label === "Disconnect");
-        assert.isTrue(disconnect?.enabled);
-        disconnect?.click?.();
+        const waiting = native.menu.find((item) => item.label === "Atlas: Waiting for sign-in");
+        assert.isDefined(waiting);
+        assert.equal(
+          native.menu.some((item) => item.label === "VPN: waiting for browser sign-in"),
+          true,
+        );
+        waiting?.submenu?.find((item) => item.label === "Cancel")?.click?.();
         yield* Deferred.await(disconnected);
+        assert.equal(
+          native.menu.some((item) => item.label === "Open Connections…"),
+          true,
+        );
         enabled = false;
         yield* tray.configure;
         assert.equal(native.destroy.mock.calls.length, 1);
         assert.deepEqual(actions, [
-          { profileName: "Atlas", action: "connect" },
-          { profileName: "Atlas", action: "disconnect" },
+          { action: "connect", profileId: "atlas" },
+          { action: "disconnect", profileId: "atlas" },
         ]);
+        assert.equal(pushed.length >= 2, true);
       }).pipe(Effect.provide(layer));
     }),
 );
@@ -200,9 +217,11 @@ it.effect("logs only named fields when the tray menu cannot be built", () =>
           ssmMock(noTunnels),
           Layer.mock(DesktopVpn.DesktopVpn, {
             getState: Effect.succeed<DesktopVpnState>({
-              status: "available",
-              checkedAt: null,
+              status: "ready",
+              helper: "approved",
               profiles: [],
+              importRefusal: null,
+              problem: null,
               environments: [],
               bindings: [],
             }),
@@ -284,13 +303,7 @@ const menuFor = (
           }),
           ssmMock(ssmState),
           Layer.mock(DesktopVpn.DesktopVpn, {
-            getState: Effect.succeed<DesktopVpnState>({
-              status: "available",
-              checkedAt: null,
-              profiles: [],
-              environments: [],
-              bindings: [],
-            }),
+            getState: Effect.succeed(readyState({ phase: "disconnected" })),
             changes: Stream.empty,
           }),
         ),
@@ -302,7 +315,7 @@ const menuFor = (
     }).pipe(Effect.provide(layer));
   });
 
-const VPN_LABELS = ["Check VPN status", "Manage VPNs…"];
+const VPN_LABELS = ["VPN: disconnected", "Atlas: Disconnected", "Open Connections…"];
 
 it.effect("#444/AC-4 lists each SSM connection in the tray without a way to stop it", () =>
   Effect.gen(function* () {
@@ -315,13 +328,29 @@ it.effect("#444/AC-4 lists each SSM connection in the tray without a way to stop
   }),
 );
 
+it.effect(
+  "#444/AC-4 a user with the VPN and the SSM flags on sees both sets of lines in one tray",
+  () =>
+    Effect.gen(function* () {
+      const labels = yield* menuFor({ vpn: true, cloud: true }, databaseState());
+      for (const vpnLabel of VPN_LABELS) assert.include(labels, vpnLabel);
+      assert.include(labels, "Database: Stopped by you");
+      assert.include(labels, "Environments");
+      assert.include(labels, "Quit Ahrena Code");
+      assert.isBelow(
+        labels.indexOf("VPN: disconnected"),
+        labels.indexOf("Database: Stopped by you"),
+      );
+    }),
+);
+
 it.effect("#444/AC-4 an SSM-only user gets the tray with the tunnels and no VPN items", () =>
   Effect.gen(function* () {
     const labels = yield* menuFor({ vpn: false, cloud: true }, databaseState());
     assert.include(labels, "Database: Stopped by you");
     assert.include(labels, "Environments");
     for (const vpnLabel of VPN_LABELS) assert.notInclude(labels, vpnLabel);
-    assert.isFalse(labels.some((label) => label.startsWith("VPNs:")));
+    assert.isFalse(labels.some((label) => label.startsWith("VPN")));
   }),
 );
 

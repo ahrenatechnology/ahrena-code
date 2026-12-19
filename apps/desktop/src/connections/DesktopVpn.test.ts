@@ -1,493 +1,397 @@
-import * as Fiber from "effect/Fiber";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Deferred from "effect/Deferred";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as TestClock from "effect/testing/TestClock";
-import * as DesktopConnectionCatalogStore from "../app/DesktopConnectionCatalogStore.ts";
-import { DEFAULT_CLIENT_SETTINGS, EnvironmentId } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import { DesktopVpnAction, type DesktopVpnState } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
-import * as Option from "effect/Option";
-import * as Sink from "effect/Sink";
-import * as Stream from "effect/Stream";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import * as DesktopVpn from "./DesktopVpn.ts";
+import * as VpnPorts from "./VpnPorts.ts";
+import {
+  VALID_PROFILE,
+  idleReport,
+  makeHarness,
+  type HarnessOptions,
+  type VpnHarness,
+} from "./test/vpnTestHarness.ts";
 
-function setup(
-  input: {
-    enabled?: boolean;
-    platform?: NodeJS.Platform;
-    installed?: boolean;
-    output?: string;
-    exitCode?: number;
-    outputForCommand?: (command: { command: string; args: readonly string[] }) => string;
-    removed?: boolean;
-    bindings?: boolean;
-    spawner?: ChildProcessSpawner.ChildProcessSpawner["Service"];
-  } = {},
+const decodeAction = Schema.decodeUnknownEffect(DesktopVpnAction);
+
+const PASSWORD = "p4ss-word-for-test";
+const USER = "alice-for-test";
+
+// The person picks the file in the main process, so the fake picker holds it before the action.
+const importAtlas = (
+  h: VpnHarness,
+  vpn: DesktopVpn.DesktopVpn["Service"],
+  content = VALID_PROFILE,
+) => {
+  h.control.file = { _tag: "Picked", fileName: "atlas.ovpn", content };
+  return vpn.control({ action: "import" });
+};
+
+const profileOf = (state: DesktopVpnState) => state.profiles[0];
+
+function scenario(
+  options: HarnessOptions,
+  run: (h: VpnHarness) => Effect.Effect<void, never, DesktopVpn.DesktopVpn>,
 ) {
-  const commands: { command: string; args: readonly string[] }[] = [];
-  let enabled = input.enabled ?? true;
-  const exitCode = Effect.succeed(ChildProcessSpawner.ExitCode(input.exitCode ?? 0));
-  const layer = DesktopVpn.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.mock(DesktopConnectionCatalogStore.DesktopConnectionCatalogStore, {
-          get: Effect.succeedSome(
-            JSON.stringify({
-              targets: [{ environmentId: "vpn-test", label: "Test environment" }],
-              removedEnvironmentIds: input.removed ? ["vpn-test"] : [],
-            }),
-          ),
-        }),
-        Layer.succeed(HostProcess.Platform, input.platform ?? "darwin"),
-        FileSystem.layerNoop({ exists: () => Effect.succeed(input.installed ?? true) }),
-        Layer.succeed(DesktopClientSettings.DesktopClientSettings, {
-          get: Effect.sync(() =>
-            Option.some({
-              ...DEFAULT_CLIENT_SETTINGS,
-              localVpnIntegrationEnabled: enabled,
-              localVpnEnvironmentBindings:
-                input.bindings === false
-                  ? []
-                  : [{ environmentId: EnvironmentId.make("vpn-test"), profileName: "Atlas" }],
-            }),
-          ),
-          set: (value) =>
-            Effect.sync(() => {
-              enabled = value.localVpnIntegrationEnabled;
-            }),
-        }),
-        Layer.succeed(
-          ChildProcessSpawner.ChildProcessSpawner,
-          input.spawner ??
-            ChildProcessSpawner.make((command) => {
-              const standard = command as ChildProcess.StandardCommand;
-              const recorded = { command: standard.command, args: standard.args.map(String) };
-              commands.push(recorded);
-              return Effect.succeed(
-                ChildProcessSpawner.makeHandle({
-                  pid: ChildProcessSpawner.ProcessId(1),
-                  stdout: Stream.make(
-                    new TextEncoder().encode(
-                      input.outputForCommand?.(recorded) ??
-                        input.output ??
-                        '{"running":false,"profiles":[]}',
-                    ),
-                  ),
-                  stderr: Stream.make(new TextEncoder().encode("sensitive stderr must not escape")),
-                  all: Stream.empty,
-                  exitCode,
-                  exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
-                  isRunning: Effect.succeed(false),
-                  kill: () => Effect.void,
-                  stdin: Sink.drain,
-                  getInputFd: () => Sink.drain,
-                  getOutputFd: () => Stream.empty,
-                  unref: Effect.succeed(Effect.void),
-                }),
-              );
-            }),
-        ),
-      ),
-    ),
-  );
-  return {
-    layer,
-    commands,
-    setEnabled: (value: boolean) => {
-      enabled = value;
-    },
-  };
+  const harness = makeHarness(options);
+  return run(harness).pipe(Effect.provide(harness.layer));
 }
 
-describe("local VPN integration", () => {
-  it.live("releases a stuck native command when its caller is interrupted", () =>
-    Effect.gen(function* () {
-      const realSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const ready = yield* Deferred.make<void>();
-      const spawned = yield* Deferred.make<ChildProcessSpawner.ChildProcessHandle>();
-      const spawner = ChildProcessSpawner.make((command) =>
-        Effect.gen(function* () {
-          const standard = command as ChildProcess.StandardCommand;
-          const handle = yield* realSpawner.spawn(
-            ChildProcess.make(
-              process.execPath,
-              [
-                "-e",
-                `
-              process.on('SIGTERM', () => {});
-              setInterval(() => {}, 1000);
-              process.stdout.write('ready');
-            `,
-              ],
-              standard.options,
-            ),
-          );
-          yield* Deferred.succeed(spawned, handle);
-          return ChildProcessSpawner.makeHandle({
-            ...handle,
-            stdout: handle.stdout.pipe(Stream.tap(() => Deferred.succeed(ready, undefined))),
-          });
-        }),
-      );
-      yield* Effect.gen(function* () {
-        const vpn = yield* DesktopVpn.DesktopVpn;
-        const request = yield* vpn.refresh.pipe(Effect.forkScoped);
-        yield* Deferred.await(ready);
-        yield* Fiber.interrupt(request);
-        assert.isFalse(yield* (yield* Deferred.await(spawned)).isRunning);
-      }).pipe(Effect.provide(setup({ spawner }).layer));
-    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
-  );
-
-  it.effect.each([
-    [{ enabled: DEFAULT_CLIENT_SETTINGS.localVpnIntegrationEnabled }, "disabled"],
-    [{ platform: "win32" }, "unsupported"],
-    [{ installed: false }, "not-installed"],
-  ] as const)("refuses unavailable capability %j", ([input, expected]) => {
-    const { layer, commands } = setup(input);
-    return Effect.gen(function* () {
-      const vpn = yield* DesktopVpn.DesktopVpn;
-      assert.equal((yield* vpn.refresh).status, expected);
-      assert.equal(
-        (yield* vpn.control({ profileName: "Atlas", action: "connect" })).status,
-        expected,
-      );
-      assert.equal((yield* Effect.flip(vpn.openClient)).reason, expected);
-      assert.lengthOf(commands, 0);
-    }).pipe(Effect.provide(layer));
-  });
-
+describe("DesktopVpn import", () => {
   it.effect(
-    "does no discovery until requested, reports multiple profiles, and gates after disabling",
-    () => {
-      const { layer, commands, setEnabled } = setup({
-        output: JSON.stringify({
-          running: true,
-          profiles: [
-            { name: 'Atlas " quoted', state: "CONNECTED" },
-            { name: "Orbit", state: "CONNECTED" },
-            { name: "Unknown", state: "NEW_STATE" },
-          ],
+    "imports a valid profile, kept by the store and carrying no profile text in state",
+    () =>
+      scenario({}, (h) =>
+        Effect.gen(function* () {
+          const vpn = yield* DesktopVpn.DesktopVpn;
+          const state = yield* importAtlas(h, vpn);
+          assert.equal(state.status, "ready");
+          assert.equal(profileOf(state)?.name, "atlas");
+          assert.equal(profileOf(state)?.id, "atlas");
+          assert.equal(profileOf(state)?.federated, false);
+          assert.equal(state.importRefusal, null);
+          assert.equal(h.saved.length, 1);
+          assert.equal(JSON.stringify(state).includes("vpn.example.com"), false);
         }),
-      });
-      return Effect.gen(function* () {
+      ),
+  );
+});
+
+describe("DesktopVpn renderer import", () => {
+  it.effect("cannot be handed a profile by the renderer", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        assert.equal((yield* vpn.getState).status, "unchecked");
-        assert.lengthOf(commands, 0);
-        const state = yield* vpn.refresh;
-        assert.deepEqual(
-          state.profiles.map((profile) => profile.state),
-          ["connected", "connected", "unknown"],
-        );
-        assert.equal((yield* vpn.getState).checkedAt, state.checkedAt);
-        assert.equal(commands[0]?.command, "/usr/bin/osascript");
-        assert.notInclude(commands[0]?.args.join(" ") ?? "", 'Atlas " quoted');
-        setEnabled(false);
+        // What a compromised renderer could send over the IPC channel.
+        const action = yield* decodeAction({
+          action: "import",
+          fileName: "evil.ovpn",
+          content: `${VALID_PROFILE}\nremote evil.example.com 1194`,
+        }).pipe(Effect.orDie);
+        const state = yield* vpn.control(action);
+        assert.equal(state.profiles.length, 0);
+        assert.equal(h.saved.length, 0);
+        assert.equal(h.control.confirm.asked.length, 0);
+      }),
+    ),
+  );
+});
+
+describe("DesktopVpn gate", () => {
+  it.effect("does nothing and calls no helper while the Labs flag is off", () =>
+    scenario({ enabled: false }, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
         assert.equal((yield* vpn.getState).status, "disabled");
-        assert.equal((yield* vpn.refresh).status, "disabled");
-        assert.lengthOf(commands, 1);
-        setEnabled(true);
-        assert.deepEqual((yield* vpn.getState).profiles, state.profiles);
-      }).pipe(Effect.provide(layer));
-    },
+        const state = yield* importAtlas(h, vpn);
+        assert.equal(state.status, "disabled");
+        assert.equal(h.saved.length, 0);
+        assert.equal(h.requests.length, 0);
+      }),
+    ),
   );
 
-  it.effect.each([
-    { output: "secret malformed output", logged: { reason: "decode-failed", exitCode: 0 } },
-    {
-      output: JSON.stringify({ running: true, profiles: [{ name: "", state: "CONNECTED" }] }),
-      logged: { reason: "state-decode-failed", exitCode: 0 },
-    },
-    {
-      output: JSON.stringify({
-        running: true,
-        profiles: [{ name: "secret".repeat(60), state: "CONNECTED" }],
+  it.effect("reports an unsupported platform", () =>
+    scenario({ platform: "linux" }, () =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        assert.equal((yield* vpn.getState).status, "unsupported");
       }),
-      logged: { reason: "state-decode-failed", exitCode: 0 },
-    },
-    { output: "secret output", exitCode: 1, logged: { reason: "failed", exitCode: 1 } },
-    { output: "x".repeat(65_537), logged: { reason: "output-limit", exitCode: null } },
-  ])("redacts failed reads %j", (input) => {
-    const { layer } = setup(input);
+    ),
+  );
+});
+
+describe("DesktopVpn connection", () => {
+  it.effect("walks every state against the fake helper", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* importAtlas(h, vpn);
+        let state = yield* vpn.control({ action: "connect", profileId: "atlas" });
+        assert.deepStrictEqual(profileOf(state)?.connection, { phase: "connecting" });
+        assert.equal(h.requests.at(-1)?.type, "start");
+
+        h.control.report = { ...idleReport, state: "connected" };
+        h.control.addresses = new Set(["10.8.0.6"]);
+        state = yield* vpn.refresh;
+        const up = profileOf(state)?.connection;
+        assert.equal(up?.phase, "connected");
+        assert.equal(up?.phase === "connected" ? up.ip : null, "10.8.0.6");
+
+        h.control.report = { ...idleReport, state: "connecting" };
+        state = yield* vpn.refresh;
+        assert.equal(profileOf(state)?.connection.phase, "reconnecting");
+
+        h.control.report = { ...idleReport, state: "connected" };
+        state = yield* vpn.refresh;
+        assert.equal(profileOf(state)?.connection.phase, "connected");
+
+        state = yield* vpn.control({ action: "disconnect", profileId: "atlas" });
+        assert.equal(profileOf(state)?.connection.phase, "disconnecting");
+        assert.equal(h.requests.at(-1)?.type, "stop");
+
+        h.control.report = idleReport;
+        state = yield* vpn.refresh;
+        assert.equal(profileOf(state)?.connection.phase, "disconnected");
+      }),
+    ),
+  );
+
+  it.effect("shows the reason code of a failure and never the helper's detail", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* importAtlas(h, vpn);
+        yield* vpn.control({ action: "connect", profileId: "atlas" });
+        h.control.report = {
+          ...idleReport,
+          state: "failed",
+          failure: "auth_failed",
+          failure_detail: "AUTH_FAILED for /Users/alice/secret.ovpn",
+        };
+        const state = yield* vpn.refresh;
+        assert.deepStrictEqual(profileOf(state)?.connection, {
+          phase: "error",
+          reason: "auth_failed",
+        });
+        assert.equal(JSON.stringify(state).includes("secret.ovpn"), false);
+      }),
+    ),
+  );
+
+  it.effect("reports helper_unreachable when the helper cannot be reached", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* importAtlas(h, vpn);
+        h.control.unreachable = true;
+        const state = yield* vpn.control({ action: "connect", profileId: "atlas" });
+        assert.deepStrictEqual(profileOf(state)?.connection, {
+          phase: "error",
+          reason: "helper_unreachable",
+        });
+      }),
+    ),
+  );
+
+  it.effect("does not start while the helper is not approved, and says so", () =>
+    scenario({ helperStatus: "approval-pending" }, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* importAtlas(h, vpn);
+        const state = yield* vpn.control({ action: "connect", profileId: "atlas" });
+        assert.equal(state.problem, "helper-not-approved");
+        assert.equal(state.helper, "approval-pending");
+        assert.equal(
+          h.requests.some((request) => request.type === "start"),
+          false,
+        );
+        yield* vpn.control({ action: "open-helper-settings" });
+        assert.equal(h.control.settingsOpened, 1);
+      }),
+    ),
+  );
+
+  it.effect("keeps one VPN at a time", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* importAtlas(h, vpn);
+        h.control.file = { _tag: "Picked", fileName: "bravo.ovpn", content: VALID_PROFILE };
+        yield* vpn.control({ action: "import" });
+        yield* vpn.control({ action: "connect", profileId: "atlas" });
+        const state = yield* vpn.control({ action: "connect", profileId: "bravo" });
+        assert.equal(state.problem, "other-vpn-active");
+      }),
+    ),
+  );
+
+  it.effect("refuses an action on a profile it does not have", () =>
+    scenario({}, () =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        const state = yield* vpn.control({ action: "connect", profileId: "nope" });
+        assert.equal(state.problem, "unknown-profile");
+      }),
+    ),
+  );
+
+  it.effect("cancels a connection that has not finished through disconnect", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* importAtlas(h, vpn);
+        yield* vpn.control({ action: "connect", profileId: "atlas" });
+        yield* vpn.control({ action: "disconnect", profileId: "atlas" });
+        assert.equal(h.requests.at(-1)?.type, "stop");
+      }),
+    ),
+  );
+});
+
+describe("DesktopVpn credentials", () => {
+  const prompted = (h: VpnHarness) => {
+    h.control.report = {
+      ...idleReport,
+      state: "awaiting_input",
+      prompt: { kind: "auth", challenge: null, echo: false },
+    };
+  };
+
+  it.effect("asks the person and answers over the helper without keeping the secret", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* importAtlas(h, vpn, `${VALID_PROFILE}\nauth-user-pass`);
+        yield* vpn.control({ action: "connect", profileId: "atlas" });
+        prompted(h);
+        let state = yield* vpn.refresh;
+        assert.equal(profileOf(state)?.connection.phase, "awaiting-input");
+
+        state = yield* vpn.control({
+          action: "answer",
+          profileId: "atlas",
+          username: USER,
+          password: PASSWORD,
+          remember: false,
+        });
+        const answer = h.requests.at(-1);
+        assert.equal(answer?.type, "answer");
+        assert.equal(
+          answer?.type === "answer" && answer.password ? Redacted.value(answer.password) : "",
+          PASSWORD,
+        );
+        assert.equal(profileOf(state)?.credentialsStored, false);
+        assert.equal(JSON.stringify(state).includes(PASSWORD), false);
+        assert.equal(JSON.stringify(h.saved).includes(PASSWORD), false);
+      }),
+    ),
+  );
+
+  it.effect("never writes a credential to a log", () => {
     const logged: string[] = [];
     const logger = Logger.make(({ message }) => {
       logged.push(JSON.stringify(message));
     });
-    return Effect.gen(function* () {
-      const state = yield* (yield* DesktopVpn.DesktopVpn).refresh;
-      assert.deepEqual(
-        { status: state.status, profiles: state.profiles, checkedAt: state.checkedAt },
-        {
-          status: "unavailable",
-          profiles: [],
-          checkedAt: null,
-        },
-      );
-      assert.lengthOf(logged, 1);
-      assert.deepEqual(JSON.parse(logged[0] ?? "[]"), [
-        "Could not run the VPN client command.",
-        { operation: "read", ...input.logged },
-      ]);
-      assert.notMatch(logged[0] ?? "", /secret|xxxx|sensitive/);
-    }).pipe(
-      Effect.provide(Layer.mergeAll(layer, Logger.layer([logger], { mergeWithExisting: false }))),
-    );
+    return scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* importAtlas(h, vpn, `${VALID_PROFILE}\nauth-user-pass`);
+        yield* vpn.control({ action: "connect", profileId: "atlas" });
+        prompted(h);
+        yield* vpn.refresh;
+        yield* vpn.control({
+          action: "answer",
+          profileId: "atlas",
+          username: USER,
+          password: PASSWORD,
+          remember: true,
+        });
+        h.control.report = {
+          ...idleReport,
+          state: "failed",
+          failure: "auth_failed",
+          failure_detail: `rejected ${PASSWORD}`,
+        };
+        yield* vpn.refresh;
+        const everything = logged.join("\n");
+        assert.equal(everything.includes(PASSWORD), false);
+        assert.equal(everything.includes(USER), false);
+        assert.equal(everything.includes("vpn.example.com"), false);
+      }),
+    ).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
   });
+});
 
-  it.effect(
-    "opens only the installed client, without commands to connect or import profiles",
-    () => {
-      const { layer, commands } = setup();
-      return Effect.gen(function* () {
-        yield* (yield* DesktopVpn.DesktopVpn).openClient;
-        assert.equal(commands[0]?.command, "/usr/bin/open");
-        assert.deepEqual(commands[0]?.args, ["-a", "/Applications/Tunnelblick.app"]);
-      }).pipe(Effect.provide(layer));
-    },
+describe("DesktopVpn federated profiles", () => {
+  const federatedProfile = `${VALID_PROFILE}\nauth-federate\nauth-user-pass`;
+  const waiting = (h: VpnHarness) => {
+    h.control.report = {
+      ...idleReport,
+      federated: true,
+      state: "awaiting_input",
+      prompt: { kind: "dynamic_challenge", challenge: "sign-in", echo: false },
+    };
+  };
+
+  it.effect("waits for the browser, and stops cleanly while the sign-in is not available", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        yield* importAtlas(h, vpn, federatedProfile);
+        yield* vpn.control({ action: "connect", profileId: "atlas" });
+        waiting(h);
+        const state = yield* vpn.refresh;
+        assert.equal(profileOf(state)?.connection.phase, "awaiting-browser");
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        const after = yield* vpn.getState;
+        assert.deepStrictEqual(profileOf(after)?.connection, {
+          phase: "error",
+          reason: "federated_unavailable",
+        });
+        assert.equal(
+          h.requests.some((request) => request.type === "stop"),
+          true,
+        );
+      }),
+    ),
+  );
+
+  it.effect("answers the dynamic challenge with what the sign-in returns", () =>
+    scenario(
+      {
+        federated: Layer.succeed(VpnPorts.VpnFederatedSignIn, {
+          run: () => Effect.succeed(Redacted.make("saml-response-for-test")),
+        }),
+      },
+      (h) =>
+        Effect.gen(function* () {
+          const vpn = yield* DesktopVpn.DesktopVpn;
+          yield* importAtlas(h, vpn, federatedProfile);
+          yield* vpn.control({ action: "connect", profileId: "atlas" });
+          waiting(h);
+          yield* vpn.refresh;
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+          const answer = h.requests.at(-1);
+          assert.equal(answer?.type, "answer");
+          assert.equal(answer?.type === "answer" ? answer.prompt : "", "dynamic_challenge");
+        }),
+    ),
   );
 });
 
-function simulatedClient(
-  input: {
-    other?: string;
-    commandProblem?: string;
-    remainConnecting?: boolean;
-    name?: string;
-  } = {},
-) {
-  const name = input.name ?? "Atlas";
-  let state = "EXITING";
-  const outputForCommand = (command: { command: string; args: readonly string[] }) => {
-    const action = command.args.at(-2);
-    if (action === "connect" || action === "disconnect") {
-      state =
-        action === "disconnect" ? "EXITING" : input.remainConnecting ? "CONNECTING" : "CONNECTED";
-      return JSON.stringify({ problem: input.commandProblem ?? null });
-    }
-    return JSON.stringify({
-      running: true,
-      profiles: [{ name, state }, ...(input.other ? [{ name: "Orbit", state: input.other }] : [])],
-    });
-  };
-  return {
-    outputForCommand,
-    setState: (value: string) => {
-      state = value;
-    },
-  };
-}
-const dispatchedCommands = (commands: readonly { args: readonly string[] }[]) =>
-  commands.filter((command) => ["connect", "disconnect"].includes(command.args.at(-2) ?? ""));
-
-describe("VPN controls", () => {
-  it.effect(
-    "connects and disconnects the linked environment only after observing the requested state",
-    () => {
-      const { layer, commands } = setup(simulatedClient());
-      return Effect.gen(function* () {
+describe("DesktopVpn profiles", () => {
+  it.effect("removes a profile that is not in use and refuses one that is", () =>
+    scenario({}, (h) =>
+      Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        const connected = yield* vpn.control({ profileName: "Atlas", action: "connect" });
-        assert.equal(connected.profiles[0]?.state, "connected");
-        assert.isNull(connected.operation);
-        assert.isNull(connected.problem);
-        assert.equal(connected.environments?.[0]?.label, "Test environment");
-        const disconnected = yield* vpn.control({ profileName: "Atlas", action: "disconnect" });
-        assert.equal(disconnected.profiles[0]?.state, "disconnected");
-        assert.isNull(disconnected.operation);
-        assert.lengthOf(dispatchedCommands(commands), 2);
-      }).pipe(Effect.provide(layer));
-    },
+        yield* importAtlas(h, vpn);
+        yield* vpn.control({ action: "connect", profileId: "atlas" });
+        let state = yield* vpn.control({ action: "remove", profileId: "atlas" });
+        assert.equal(state.problem, "busy");
+        assert.equal(state.profiles.length, 1);
+        yield* vpn.control({ action: "disconnect", profileId: "atlas" });
+        h.control.report = idleReport;
+        yield* vpn.refresh;
+        state = yield* vpn.control({ action: "remove", profileId: "atlas" });
+        assert.equal(state.profiles.length, 0);
+      }),
+    ),
   );
 
-  it.effect.each(["CONNECTED", "CONNECTING", "FUTURE_STATE"])(
-    "blocks a second VPN when another profile is %s",
-    (other) => {
-      const { layer, commands } = setup(simulatedClient({ other }));
-      return Effect.gen(function* () {
-        const result = yield* (yield* DesktopVpn.DesktopVpn).control({
-          profileName: "Atlas",
-          action: "connect",
-        });
-        assert.equal(result.problem, "other-vpn-active");
-        assert.lengthOf(dispatchedCommands(commands), 0);
-      }).pipe(Effect.provide(layer));
-    },
-  );
-
-  it.effect.each([{ bindings: false }, { removed: true }])(
-    "refuses connecting an unlinked or removed environment %j",
-    (input) => {
-      const { layer, commands } = setup({ ...simulatedClient(), ...input });
-      return Effect.gen(function* () {
-        assert.equal(
-          (yield* (yield* DesktopVpn.DesktopVpn).control({
-            profileName: "Atlas",
-            action: "connect",
-          })).problem,
-          "missing-environment",
-        );
-        assert.lengthOf(dispatchedCommands(commands), 0);
-      }).pipe(Effect.provide(layer));
-    },
-  );
-
-  it.effect(
-    "passes a profile name as one argument and disconnects even after its environment is removed",
-    () => {
-      const name = 'Work "; do shell script "injected';
-      const client = simulatedClient({ name });
-      client.setState("CONNECTED");
-      const { layer, commands } = setup({ ...client, removed: true });
-      return Effect.gen(function* () {
-        const result = yield* (yield* DesktopVpn.DesktopVpn).control({
-          profileName: name,
-          action: "disconnect",
-        });
-        assert.equal(result.profiles[0]?.state, "disconnected");
-        const command = dispatchedCommands(commands)[0];
-        assert.equal(command?.args.at(-1), name);
-        assert.notInclude(command?.args[3] ?? "", name);
-        assert.lengthOf(dispatchedCommands(commands), 1);
-      }).pipe(Effect.provide(layer));
-    },
-  );
-
-  it.effect("does not replay an uncertain dispatch and still permits a targeted disconnect", () => {
-    const client = simulatedClient({ commandProblem: "command-failed" });
-    const { layer, commands } = setup(client);
-    return Effect.gen(function* () {
-      const vpn = yield* DesktopVpn.DesktopVpn;
-      const failed = yield* vpn.control({ profileName: "Atlas", action: "connect" });
-      assert.equal(failed.operation?.phase, "unconfirmed");
-      assert.equal(failed.problem, "command-failed");
-      assert.lengthOf(dispatchedCommands(commands), 1);
-      // The next fresh read observes completion; a second connect is a no-op.
-      yield* vpn.control({ profileName: "Atlas", action: "connect" });
-      assert.lengthOf(dispatchedCommands(commands), 1);
-      yield* vpn.control({ profileName: "Atlas", action: "disconnect" });
-      assert.lengthOf(dispatchedCommands(commands), 2);
-    }).pipe(Effect.provide(layer));
-  });
-
-  it.effect("retains an uncertain connection when another profile is disconnected", () => {
-    let orbitActive = false;
-    let rejectCancellation = false;
-    const { layer, commands } = setup({
-      outputForCommand: ({ args }) => {
-        if (args.at(-2) === "connect") {
-          orbitActive = true;
-          return '{"problem":"command-failed"}';
-        }
-        if (args.at(-2) === "disconnect") {
-          if (rejectCancellation) return '{"problem":"missing-profile"}';
-          orbitActive = false;
-          return '{"problem":null}';
-        }
-        return JSON.stringify({
-          running: true,
-          profiles: [
-            { name: "Atlas", state: "EXITING" },
-            { name: "Orbit", state: orbitActive ? "CONNECTED" : "EXITING" },
-          ],
-        });
-      },
-    });
-    return Effect.gen(function* () {
-      const vpn = yield* DesktopVpn.DesktopVpn;
-      yield* vpn.control({ profileName: "Atlas", action: "connect" });
-      const after = yield* vpn.control({ profileName: "Orbit", action: "disconnect" });
-      assert.equal(after.operation?.profileName, "Atlas");
-      assert.equal(after.operation?.phase, "unconfirmed");
-      assert.equal(
-        (yield* vpn.control({ profileName: "Atlas", action: "connect" })).problem,
-        "busy",
-      );
-      assert.lengthOf(dispatchedCommands(commands), 2);
-      rejectCancellation = true;
-      const rejected = yield* vpn.control({ profileName: "Atlas", action: "disconnect" });
-      assert.equal(rejected.operation?.action, "connect");
-      rejectCancellation = false;
-      assert.isNull((yield* vpn.control({ profileName: "Atlas", action: "disconnect" })).operation);
-    }).pipe(Effect.provide(layer));
-  });
-
-  it.effect("queues cancellation while connecting without overlapping native commands", () => {
-    const { layer, commands } = setup(simulatedClient({ remainConnecting: true }));
-    return Effect.gen(function* () {
-      const vpn = yield* DesktopVpn.DesktopVpn;
-      const connecting = yield* vpn
-        .control({ profileName: "Atlas", action: "connect" })
-        .pipe(Effect.forkChild);
-      yield* TestClock.adjust("1 second");
-      const queued = yield* vpn.control({ profileName: "Atlas", action: "disconnect" });
-      assert.equal(queued.operation?.action, "disconnect");
-      assert.equal(queued.operation?.phase, "running");
-      assert.lengthOf(dispatchedCommands(commands), 1);
-      assert.equal(
-        (yield* vpn.control({ profileName: "Orbit", action: "disconnect" })).problem,
-        "busy",
-      );
-      yield* TestClock.adjust("1 second");
-      const stopped = yield* Fiber.join(connecting);
-      assert.isNull(stopped.operation);
-      assert.equal(stopped.profiles[0]?.state, "disconnected");
-      assert.deepEqual(
-        dispatchedCommands(commands).map((command) => command.args.at(-2)),
-        ["connect", "disconnect"],
-      );
-    }).pipe(Effect.provide(layer));
-  });
-
-  it.effect(
-    "reports unconfirmed connection after bounded polling, rejects duplicates, and permits cancellation",
-    () => {
-      const { layer, commands } = setup(simulatedClient({ remainConnecting: true }));
-      return Effect.gen(function* () {
+  it.effect("offers the environments and bindings the settings hold", () =>
+    scenario({}, () =>
+      Effect.gen(function* () {
         const vpn = yield* DesktopVpn.DesktopVpn;
-        const pending = yield* vpn
-          .control({ profileName: "Atlas", action: "connect" })
-          .pipe(Effect.forkChild);
-        yield* TestClock.adjust("1 second");
-        assert.equal(
-          (yield* vpn.control({ profileName: "Atlas", action: "connect" })).problem,
-          "busy",
-        );
-        yield* TestClock.adjust("20 seconds");
-        const result = yield* Fiber.join(pending);
-        assert.equal(result.operation?.phase, "unconfirmed");
-        assert.equal(result.problem, "not-confirmed");
-        assert.lengthOf(dispatchedCommands(commands), 1);
-        const cancelled = yield* vpn.control({ profileName: "Atlas", action: "disconnect" });
-        assert.equal(cancelled.profiles[0]?.state, "disconnected");
-        assert.isNull(cancelled.operation);
-      }).pipe(Effect.provide(layer));
-    },
-  );
-  it.effect(
-    "disabling Labs during a connection stops observation without sending a disconnect",
-    () => {
-      const { layer, commands, setEnabled } = setup(simulatedClient({ remainConnecting: true }));
-      return Effect.gen(function* () {
-        const vpn = yield* DesktopVpn.DesktopVpn;
-        const pending = yield* vpn
-          .control({ profileName: "Atlas", action: "connect" })
-          .pipe(Effect.forkChild);
-        yield* TestClock.adjust("1 second");
-        setEnabled(false);
-        yield* TestClock.adjust("2 seconds");
-        assert.equal((yield* Fiber.join(pending)).status, "disabled");
-        assert.lengthOf(dispatchedCommands(commands), 1);
-        setEnabled(true);
-        assert.equal((yield* vpn.getState).operation?.phase, "unconfirmed");
-        assert.equal((yield* vpn.getState).bindings?.[0]?.profileName, "Atlas");
-      }).pipe(Effect.provide(layer));
-    },
+        const state = yield* vpn.getState;
+        assert.equal(state.environments[0]?.label, "Test environment");
+        assert.equal(state.bindings[0]?.profileName, "atlas");
+      }),
+    ),
   );
 });

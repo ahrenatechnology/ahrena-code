@@ -1,6 +1,6 @@
 import { getAwsState, refreshAwsState, controlAws, installCloudEvents } from "./methods/cloud.ts";
 import { getSsmState, refreshSsmState, controlSsm, installSsmEvents } from "./methods/ssm.ts";
-import { getVpnState, refreshVpnState, openVpnClient, controlVpn } from "./methods/vpn.ts";
+import { getVpnState, refreshVpnState, controlVpn } from "./methods/vpn.ts";
 import * as DesktopConnectionsTray from "../connections/DesktopConnectionsTray.ts";
 import { startFileDrag } from "./methods/fileDrag.ts";
 import * as Effect from "effect/Effect";
@@ -120,7 +120,6 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(getVpnState);
   yield* ipc.handle(controlVpn);
   yield* ipc.handle(refreshVpnState);
-  yield* ipc.handle(openVpnClient);
   yield* PreviewIpc.installPreviewEventForwarding();
 
   yield* ipc.handle(AppActivationIpc.setReady);
