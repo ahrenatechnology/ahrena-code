@@ -36,6 +36,12 @@ fn run(logger: &Logger) -> Result<(), String> {
         system_code_signature().ok_or("code-signing checks are not available on this platform")?;
     let client_pins = pins("client", built_client_pins(), logger)?;
     let engine_pins = pins("engine", built_engine_pins(), logger)?;
+    // The build script refuses a team id without pins; this is the same rule
+    // at runtime, so a helper built another way still does not fail open.
+    for (what, list) in [("client", &client_pins), ("engine", &engine_pins)] {
+        list.require_when_signed(built_team_id())
+            .map_err(|e| format!("{what} pins: {e}"))?;
+    }
     let policy = PeerPolicy::for_team(built_team_id(), CLIENT_IDENTIFIER, checker)
         .map_err(|e| e.to_string())?
         .with_pins(client_pins);

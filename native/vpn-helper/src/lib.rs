@@ -16,6 +16,7 @@ pub mod pin;
 pub mod platform;
 pub mod protocol;
 pub mod redact;
+pub mod release_check;
 pub mod sanitizer;
 #[cfg(target_os = "macos")]
 mod security_macos;

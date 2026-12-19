@@ -75,14 +75,26 @@ helper's trust model.
 `AHRENA_VPN_ENGINE_CDHASH` (hex code directory hashes, comma- or
 space-separated: one per architecture or per accepted build) narrow "signed by
 the team with this identifier" to those exact builds. Packaging (#440) sets
-them. Unset, which is meant only for development and test builds, the
-team-plus-identifier check stands alone and the helper logs at startup that
-pinning is off. A value that does not parse stops the helper.
+them. Pinning does not fail open: a build that has a team id (a release
+build) stops at compile time, through `build.rs`, unless both variables are
+set and non-blank, and the helper also refuses to start at runtime if it finds
+an empty pin list next to a team id. Only a build with no team id (development
+and tests) may leave the pins unset; the team-plus-identifier check then
+stands alone and the helper logs at startup that pinning is off. A value that
+does not parse stops the helper.
 
-**Connections.** Each authorized connection is served on its own thread (at
-most 16; more get `busy`), so an idle client cannot lock out another. The
-supervisor still runs one session at a time and answers `busy` to a second
-`start`.
+**Connections.** The socket is open to every local user, so the helper keeps
+two separate limits. At most 4 connections may be waiting to prove who they
+are; a fifth gets `busy` and is closed. A refused stranger gives its place
+back as soon as it is refused, so a flood holds those places only briefly and
+never takes one from an authorized connection. At most 16 authorized
+connections are served at once, each on its own thread, so an idle client
+cannot lock out another; a 17th gets `busy`. Both answers carry the message
+`too many connections` and are sent before anything the peer wrote is read.
+`vpn-helper-client` retries that answer, and only that one, up to 5 tries with
+a wait of 200 ms that doubles (about three seconds), then reports `busy` to
+the app. The supervisor still runs one session at a time and answers `busy`
+to a second `start`; the client does not retry that.
 
 ### Engine integrity
 

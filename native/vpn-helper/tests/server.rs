@@ -3,7 +3,10 @@ mod common;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
+
+use ahrena_vpn_helper::client::{Backoff, forward_with};
 
 use ahrena_vpn_helper::log::Logger;
 use ahrena_vpn_helper::peer::{
@@ -39,13 +42,54 @@ struct Harness {
     supervisor: Arc<Supervisor>,
 }
 
+/// Takes `slow_calls` authorizations, each of which waits `delay` and fails,
+/// then authorizes every later caller at once. The first callers are the
+/// flood; the one that comes after is the real client.
+struct Flood {
+    calls: AtomicUsize,
+    slow_calls: usize,
+    delay: Duration,
+}
+
+impl Flood {
+    fn new(slow_calls: usize, delay: Duration) -> Self {
+        Self {
+            calls: AtomicUsize::new(0),
+            slow_calls,
+            delay,
+        }
+    }
+}
+
+impl CodeSignature for Flood {
+    fn peer_token(&self, _: &UnixStream) -> Result<PeerToken, PeerError> {
+        Ok(PeerToken::new([501, 501, 20, 501, 20, 1, 1, 1]))
+    }
+    fn signing_info(&self, _: &PeerToken) -> Result<SigningInfo, PeerError> {
+        Ok(SigningInfo::new(CS_RUNTIME, vec![]))
+    }
+    fn console_user_uid(&self) -> Result<u32, PeerError> {
+        Ok(501)
+    }
+    fn satisfies(&self, _: &PeerToken, _: &str) -> Result<bool, PeerError> {
+        if self.calls.fetch_add(1, Ordering::SeqCst) < self.slow_calls {
+            std::thread::sleep(self.delay);
+            return Ok(false);
+        }
+        Ok(true)
+    }
+}
+
 fn harness(signed: bool) -> Harness {
+    harness_with(Box::new(Fixed(signed)))
+}
+
+fn harness_with(signature: Box<dyn CodeSignature>) -> Harness {
     let env = common::env();
     let socket = env._tmp.path().join("helper.sock");
     let listener = UnixListener::bind(&socket).expect("bind");
     let supervisor = Arc::new(common::env_in(&env));
-    let policy = PeerPolicy::for_team("ABCDE12345", CLIENT_IDENTIFIER, Box::new(Fixed(signed)))
-        .expect("policy");
+    let policy = PeerPolicy::for_team("ABCDE12345", CLIENT_IDENTIFIER, signature).expect("policy");
     let logger = Logger::new(env.sink.clone(), SecretRegistry::default());
     let server = Arc::new(Server::new(
         listener,
@@ -59,6 +103,13 @@ fn harness(signed: bool) -> Harness {
         server,
         supervisor,
     }
+}
+
+fn spawn_run(h: &Harness) {
+    let server = Arc::clone(&h.server);
+    std::thread::spawn(move || {
+        let _ = server.run();
+    });
 }
 
 fn serve_one(h: &Harness) -> std::thread::JoinHandle<()> {
@@ -134,10 +185,7 @@ fn a_caller_not_signed_with_the_team_is_refused_before_any_command_runs() {
 #[test]
 fn an_idle_client_does_not_lock_out_a_second_authorized_client() {
     let h = harness(true);
-    let server = Arc::clone(&h.server);
-    std::thread::spawn(move || {
-        let _ = server.run();
-    });
+    spawn_run(&h);
     // The first client connects and then says nothing.
     let _idle = connect(&h);
     let mut second = connect(&h);
@@ -219,4 +267,66 @@ fn an_oversized_request_closes_the_connection() {
     let mut rest = String::new();
     assert_eq!(client.reader.read_line(&mut rest).expect("eof"), 0);
     handle.join().expect("server thread");
+}
+
+#[test]
+fn connections_still_being_authorized_are_capped_and_the_rest_are_told_busy() {
+    let h = harness_with(Box::new(Flood::new(100, Duration::from_millis(500))));
+    spawn_run(&h);
+    // Four connections that are still being authorized take every slot.
+    let _flood: Vec<Client> = (0..4).map(|_| connect(&h)).collect();
+    std::thread::sleep(Duration::from_millis(100));
+    let mut fifth = connect(&h);
+    let response = fifth.read_response();
+    assert_eq!(response["code"], "busy");
+    assert_eq!(response["message"], "too many connections");
+}
+
+#[test]
+fn authorized_connections_are_capped_at_sixteen() {
+    let h = harness(true);
+    spawn_run(&h);
+    // One at a time: a burst of sixteen would meet the cap on pending ones.
+    let mut held: Vec<Client> = Vec::new();
+    for _ in 0..16 {
+        let mut client = connect(&h);
+        assert_eq!(client.send(&json!({"type": "status"}))["state"], "idle");
+        held.push(client);
+    }
+    let mut extra = connect(&h);
+    let response = extra.read_response();
+    assert_eq!(response["code"], "busy");
+    assert_eq!(response["message"], "too many connections");
+    // Once one leaves, its slot is free again.
+    drop(held.pop());
+    std::thread::sleep(Duration::from_millis(200));
+    let mut next = connect(&h);
+    assert_eq!(next.send(&json!({"type": "status"}))["state"], "idle");
+}
+
+fn forward_status(h: &Harness, backoff: &Backoff) -> Value {
+    let mut out = Vec::new();
+    forward_with(
+        std::io::Cursor::new(b"{\"type\":\"status\"}\n".to_vec()),
+        &mut out,
+        &h.socket,
+        backoff,
+    )
+    .expect("forward");
+    serde_json::from_slice(&out).expect("json response")
+}
+
+#[test]
+fn a_flood_of_unauthorized_connections_does_not_leave_an_authorized_client_busy() {
+    let h = harness_with(Box::new(Flood::new(4, Duration::from_millis(150))));
+    spawn_run(&h);
+    let _flood: Vec<Client> = (0..4).map(|_| connect(&h)).collect();
+    std::thread::sleep(Duration::from_millis(30));
+    // Without retries the client meets the flood and is told busy.
+    let once = forward_status(&h, &Backoff::new(1, Duration::from_millis(20)));
+    assert_eq!(once["code"], "busy");
+    // With the bounded backoff it outlasts the flood: the unauthorized
+    // connections give their slots back as soon as they are refused.
+    let retried = forward_status(&h, &Backoff::new(5, Duration::from_millis(40)));
+    assert_eq!(retried["state"], "idle", "{retried}");
 }

@@ -15,6 +15,8 @@ const MAX_CDHASH_BYTES: usize = 64;
 pub enum PinError {
     #[error("a pinned cdhash is not hexadecimal of a sensible length")]
     Malformed,
+    #[error("this build has a team id but no cdhash pin")]
+    Required,
 }
 
 /// The cdhashes a build accepts. Empty means pinning is off.
@@ -33,6 +35,17 @@ impl Pins {
             hashes.push(decode_hex(item)?);
         }
         Ok(Self(hashes))
+    }
+
+    /// Refuse an empty list in a build that has a team id: a signed build
+    /// that does not pin must not start. Without a team id (development and
+    /// tests) an empty list is allowed.
+    pub fn require_when_signed(&self, team_id: &str) -> Result<(), PinError> {
+        if team_id.trim().is_empty() || self.is_enforced() {
+            Ok(())
+        } else {
+            Err(PinError::Required)
+        }
     }
 
     pub fn is_enforced(&self) -> bool {
@@ -61,6 +74,24 @@ fn decode_hex(text: &str) -> Result<Vec<u8>, PinError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_signed_build_refuses_an_empty_pin_list() {
+        let none = Pins::parse(" , ").expect("blank");
+        assert_eq!(
+            none.require_when_signed("ABCDE12345"),
+            Err(PinError::Required)
+        );
+        let some = Pins::parse("ab12").expect("pin");
+        assert_eq!(some.require_when_signed("ABCDE12345"), Ok(()));
+    }
+
+    #[test]
+    fn an_unsigned_build_may_have_no_pins() {
+        let none = Pins::default();
+        assert_eq!(none.require_when_signed(""), Ok(()));
+        assert_eq!(none.require_when_signed("  "), Ok(()));
+    }
 
     #[test]
     fn blank_text_turns_pinning_off_and_anything_is_allowed() {
