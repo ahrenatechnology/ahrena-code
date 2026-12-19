@@ -246,6 +246,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       );
     }).pipe(Effect.provide(layerServerSettings())),
   );
+  it.effect(
+    "#459/AC-1 #459/AC-4 keeps a saved Auto display name across a reload and clears it",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        assert.equal((yield* service.getSettings).autoDisplayName, "");
+        yield* service.updateSettings({ autoDisplayName: "  Ari  " });
+        assert.equal((yield* service.getSettings).autoDisplayName, "Ari");
+        const reloaded = yield* decodeServerSettingsJson(
+          yield* fs.readFileString(config.settingsPath),
+        );
+        assert.equal(reloaded.autoDisplayName, "Ari");
+        yield* service.updateSettings({ autoDisplayName: "" });
+        assert.equal((yield* service.getSettings).autoDisplayName, "");
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
   it.effect("migrates saved token delivery to paragraph buffering without resetting settings", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;

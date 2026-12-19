@@ -11,9 +11,11 @@ import {
 import {
   ClientSettingsSchema,
   ClaudeSettings,
+  DEFAULT_AUTO_DISPLAY_NAME,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
   requiredScopesForServerSettingsPatch,
+  resolveAutoDisplayName,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -38,6 +40,44 @@ const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
+
+describe("Auto display name setting", () => {
+  it("#459/AC-1 defaults to empty on a server that never set it", () => {
+    expect(decodeServerSettings({}).autoDisplayName).toBe("");
+    expect(DEFAULT_SERVER_SETTINGS.autoDisplayName).toBe("");
+  });
+
+  it("#459/AC-1 trims the stored name", () => {
+    expect(decodeServerSettings({ autoDisplayName: "  Ari  " }).autoDisplayName).toBe("Ari");
+    expect(decodeServerSettingsPatch({ autoDisplayName: "  Ari  " }).autoDisplayName).toBe("Ari");
+  });
+
+  it("#459/AC-1 accepts forty characters and refuses forty-one", () => {
+    expect(decodeServerSettings({ autoDisplayName: "a".repeat(40) }).autoDisplayName).toHaveLength(
+      40,
+    );
+    expect(() => decodeServerSettings({ autoDisplayName: "a".repeat(41) })).toThrow();
+    expect(() => decodeServerSettingsPatch({ autoDisplayName: "a".repeat(41) })).toThrow();
+  });
+
+  it("#459/AC-1 needs only the settings scope", () => {
+    expect(requiredScopesForServerSettingsPatch({ autoDisplayName: "Ari" })).toEqual(
+      requiredScopesForServerSettingsPatch({ frameworkAutoEnabled: false }),
+    );
+  });
+
+  it("#459/AC-2 #459/AC-4 resolves the default, a set name and a cleared name", () => {
+    expect(DEFAULT_AUTO_DISPLAY_NAME).toBe("Ahrena Auto");
+    expect(resolveAutoDisplayName(decodeServerSettings({}))).toBe("Ahrena Auto");
+    expect(resolveAutoDisplayName(decodeServerSettings({ autoDisplayName: "Ari" }))).toBe("Ari");
+    expect(resolveAutoDisplayName(decodeServerSettings({ autoDisplayName: "" }))).toBe(
+      "Ahrena Auto",
+    );
+    expect(resolveAutoDisplayName(decodeServerSettings({ autoDisplayName: "   " }))).toBe(
+      "Ahrena Auto",
+    );
+  });
+});
 
 describe("Auto persona setting", () => {
   it("#326/AC-1 defaults to neutral on a server that never set it", () => {
