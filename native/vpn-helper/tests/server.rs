@@ -42,13 +42,13 @@ struct Harness {
     supervisor: Arc<Supervisor>,
 }
 
+/// As many connections as there are pending slots.
+const FLOOD: usize = 4;
+
 /// The first `FLOOD` callers are the flood: each announces that it is being
 /// authorized, waits for the gate, and is then refused. Every later caller is
 /// authorized at once. A test thus knows when every pending slot is held and
 /// decides when they are given back: no sleeps.
-/// As many connections as there are pending slots.
-const FLOOD: usize = 4;
-
 struct Flood {
     calls: AtomicUsize,
     entered: Mutex<mpsc::Sender<()>>,

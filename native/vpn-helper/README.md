@@ -205,12 +205,12 @@ Newline-delimited JSON on `/var/run/technology.ahrena.code.vpn-helper.sock`
 (mode 0666; the signature check is the gate). One response per request. A
 request line is at most 1 MiB + 4 KiB. Unknown fields are refused.
 
-| Request                                                                                                                     | Response                                                               |
-| --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `{"type":"start","profile":"<ovpn text>"}`                                                                                  | `{"type":"ok"}` or an error                                            |
-| `{"type":"stop"}`                                                                                                           | `{"type":"ok"}`; poll `status` until `idle`                            |
+| Request                                                                                                                     | Response                                                                                   |
+| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `{"type":"start","profile":"<ovpn text>"}`                                                                                  | `{"type":"ok"}` or an error                                                                |
+| `{"type":"stop"}`                                                                                                           | `{"type":"ok"}`; poll `status` until `idle`                                                |
 | `{"type":"status"}`                                                                                                         | `{"type":"status","state":..,"prompt":..,"failure":..,"failure_detail":..,"federated":..}` |
-| `{"type":"answer","prompt":"auth"\|"private_key"\|"dynamic_challenge","username":..,"password":..,"challenge_response":..}` | `{"type":"ok"}` or an error                                            |
+| `{"type":"answer","prompt":"auth"\|"private_key"\|"dynamic_challenge","username":..,"password":..,"challenge_response":..}` | `{"type":"ok"}` or an error                                                                |
 
 `state` is `idle`, `starting`, `connecting`, `awaiting_input`, `connected`,
 `stopping` or `failed` (`failure` then holds a failure code, see below). When the engine asks
