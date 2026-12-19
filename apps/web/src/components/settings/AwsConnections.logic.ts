@@ -1,5 +1,6 @@
 import type {
   DesktopAwsFlow,
+  DesktopAwsProfile,
   DesktopAwsProblem,
   DesktopAwsSessionEntry,
   DesktopAwsState,
@@ -73,6 +74,22 @@ const ERROR_CAUSE: Partial<Record<DesktopAwsProblem, AwsSignInErrorCause>> = {
 const accountLabel = (accountId: string, name: string | undefined): string =>
   name === undefined || name === "" ? accountId : name;
 
+const PROFILE_NAME_SEPARATOR = " / ";
+
+/**
+ * The account part of a profile name. The desktop names a profile `account / role`, so the part before
+ * the last separator is the account; an imported profile has a free name, which stands for the account.
+ * Empty when the name says nothing beyond the account id.
+ */
+function accountPartOfProfile(profile: DesktopAwsProfile): string {
+  const role = `${PROFILE_NAME_SEPARATOR}${profile.roleName}`;
+  const cut = profile.name.endsWith(role)
+    ? profile.name.length - role.length
+    : profile.name.lastIndexOf(PROFILE_NAME_SEPARATOR);
+  const part = (cut < 0 ? profile.name : profile.name.slice(0, cut)).trim();
+  return part === profile.accountId ? "" : part;
+}
+
 function expiryOf(
   entry: DesktopAwsSessionEntry,
   context: AwsViewContext,
@@ -135,8 +152,15 @@ function knownPairsState(entry: DesktopAwsSessionEntry, accountId: string | null
   for (const profile of entry.profiles) {
     if (accounts.some((account) => account.id === profile.accountId)) continue;
     const active = entry.activeProfile;
-    const name = active?.accountId === profile.accountId ? active.accountName : undefined;
-    accounts.push({ id: profile.accountId, name: accountLabel(profile.accountId, name) });
+    const listed = active?.accountId === profile.accountId ? active.accountName : undefined;
+    const named = entry.profiles
+      .filter((candidate) => candidate.accountId === profile.accountId)
+      .map(accountPartOfProfile)
+      .find((part) => part !== "");
+    accounts.push({
+      id: profile.accountId,
+      name: accountLabel(profile.accountId, listed === undefined || listed === "" ? named : listed),
+    });
   }
   return {
     kind: "choosing",

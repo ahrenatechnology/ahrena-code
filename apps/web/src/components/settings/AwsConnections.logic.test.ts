@@ -364,10 +364,68 @@ describe("mapAwsState", () => {
         kind: "choosing",
         accounts: [
           { id: "123456789012", name: "acme-producao" },
-          { id: "210987654321", name: "210987654321" },
+          { id: "210987654321", name: "sandbox" },
         ],
         roles: [],
         selectedAccountId: null,
+      });
+    });
+
+    it("names an account after its profile when the contract carries no account name", () => {
+      const accountsOf = (profileList: DesktopAwsSessionEntry["profiles"]) => {
+        const session = firstSession(
+          state({
+            sessions: [
+              entry({
+                status: "valid",
+                expiresAt: "2026-12-19T22:02:00.000Z",
+                profiles: profileList,
+              }),
+            ],
+          }),
+          context({ changing: { sessionId: "acme", accountId: null } }),
+        );
+        return session.state.kind === "choosing" ? session.state.accounts : null;
+      };
+      expect(
+        accountsOf([
+          { name: "acme-producao / Admin", accountId: "123456789012", roleName: "Admin" },
+          { name: "Loja / Matriz / ReadOnly", accountId: "210987654321", roleName: "ReadOnly" },
+          { name: "work", accountId: "111111111111", roleName: "Admin" },
+          { name: "333333333333 / Admin", accountId: "333333333333", roleName: "Admin" },
+          { name: " / Admin", accountId: "444444444444", roleName: "Admin" },
+        ]),
+      ).toEqual([
+        { id: "123456789012", name: "acme-producao" },
+        { id: "210987654321", name: "Loja / Matriz" },
+        { id: "111111111111", name: "work" },
+        { id: "333333333333", name: "333333333333" },
+        { id: "444444444444", name: "444444444444" },
+      ]);
+    });
+
+    it("prefers the account name AWS listed over the one in a profile name", () => {
+      const session = firstSession(
+        state({
+          sessions: [
+            entry({
+              status: "valid",
+              expiresAt: "2026-12-19T22:02:00.000Z",
+              profiles: [
+                { name: "old-name / Admin", accountId: "123456789012", roleName: "Admin" },
+              ],
+              activeProfile: {
+                accountId: "123456789012",
+                roleName: "Admin",
+                accountName: "acme-producao",
+              },
+            }),
+          ],
+        }),
+        context({ changing: { sessionId: "acme", accountId: null } }),
+      );
+      expect(session.state).toMatchObject({
+        accounts: [{ id: "123456789012", name: "acme-producao" }],
       });
     });
 

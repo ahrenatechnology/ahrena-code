@@ -302,7 +302,7 @@ describe("AwsConnectionsSettings change account or role", () => {
     await userEvent.click(page.getByRole("menuitem", { name: "Trocar conta ou papel" }));
     expect(desktop.controlAws).not.toHaveBeenCalled();
     await userEvent.click(page.getByRole("combobox", { name: "Conta" }));
-    await userEvent.click(page.getByRole("option", { name: "210987654321" }));
+    await userEvent.click(page.getByRole("option", { name: "sandbox" }));
     expect(desktop.controlAws).not.toHaveBeenCalled();
     await userEvent.click(page.getByRole("combobox", { name: "Papel" }));
     await userEvent.click(page.getByRole("option", { name: "Admin" }));
