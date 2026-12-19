@@ -105,6 +105,7 @@ import {
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ProviderInteractionMode,
   isRuntimeModeAbove,
+  resolveAutoDisplayName,
   resolveProviderInstanceEnabled,
   resolveProjectProviderInstanceEnabled,
   type ProviderSessionId,
@@ -6312,9 +6313,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const projection = yield* loadProjectionForCommand(command, ["runs", "turnItems"]);
       const run = projection.runs.toSorted((a, b) => b.ordinal - a.ordinal)[0];
       if (run) {
+        const autoName = resolveAutoDisplayName(
+          yield* serverSettings.getSettings.pipe(Effect.orDie),
+        );
         const roleName = (id: string | undefined) =>
           id === AHRENA_AUTO_ID
-            ? "Ahrena Auto"
+            ? autoName
             : (FRAMEWORK_AGENTS.find((agent) => agent.id === id)?.name ?? "Ahrena");
         yield* emit(
           events,
@@ -11220,9 +11224,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           handoffs: handoffs + 1,
         };
       }
+      const autoName = resolveAutoDisplayName(yield* serverSettings.getSettings.pipe(Effect.orDie));
       const previousRole =
         FRAMEWORK_AGENTS.find((agent) => agent.id === parentProjection.thread.agentSelection?.id)
-          ?.name ?? "Ahrena Auto";
+          ?.name ?? autoName;
       const delegationTitle =
         auto && role
           ? `${previousRole} → ${role.name}: ${command.title ?? role.role}`
@@ -11371,7 +11376,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ordinal: taskTurnItem.ordinal + 1,
             type: "system_notice",
             status: "completed",
-            title: "Ahrena Auto · specialist selected",
+            title: `${autoName} · specialist selected`,
             message: `${previousRole} → ${role!.name} · ${role!.role}. ${command.title ?? command.task}`,
             startedAt: now,
             completedAt: now,
