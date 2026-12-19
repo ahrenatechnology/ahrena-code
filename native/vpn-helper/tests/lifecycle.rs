@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use ahrena_vpn_helper::protocol::{PromptKind, State};
 use ahrena_vpn_helper::supervisor::SupervisorError;
-use common::{env, env_with, profile, session_dirs, wait_for, wait_for_log};
+use common::{env, env_with, federated_profile, profile, session_dirs, wait_for, wait_for_log};
 
 fn mode(path: &std::path::Path) -> u32 {
     std::fs::metadata(path)
@@ -146,6 +146,58 @@ fn a_static_challenge_is_answered_and_the_otp_never_logged() {
     wait_for(&env.supervisor, State::Connected);
     wait_for_log(&env.sink, "fake-engine: received password");
     assert_no_secret_in_logs(&env, &["493021", "alice-login", "Tr0ub4dor&3"]);
+    env.supervisor.stop().expect("stop");
+    wait_for(&env.supervisor, State::Idle);
+}
+
+#[test]
+fn a_federated_sign_in_answers_the_placeholder_then_surfaces_the_challenge() {
+    let env = env();
+    env.supervisor
+        .start(&federated_profile("federated.test"))
+        .expect("start");
+    let status = wait_for(&env.supervisor, State::AwaitingInput);
+    assert!(status.federated);
+    let prompt = status.prompt.expect("prompt");
+    assert_eq!(prompt.kind, PromptKind::DynamicChallenge);
+    assert_eq!(
+        prompt.challenge.as_deref(),
+        Some("https://idp.example.test/sso?x=1")
+    );
+    wait_for_log(&env.sink, "fake-engine: received username");
+    let profile_text: Vec<String> = env
+        .sink
+        .lines()
+        .into_iter()
+        .filter(|l| l.contains("config|"))
+        .collect();
+    assert!(
+        profile_text.iter().all(|l| !l.contains("auth-federate")),
+        "the engine must never see auth-federate"
+    );
+    let response = "x".repeat(16 * 1024);
+    env.supervisor
+        .answer(PromptKind::DynamicChallenge, None, None, Some(&response))
+        .expect("answer");
+    wait_for(&env.supervisor, State::Connected);
+    assert_no_secret_in_logs(&env, &[&response]);
+    env.supervisor.stop().expect("stop");
+    wait_for(&env.supervisor, State::Idle);
+}
+
+#[test]
+fn a_dynamic_challenge_response_over_16_kib_is_refused() {
+    let env = env();
+    env.supervisor
+        .start(&federated_profile("federated.test"))
+        .expect("start");
+    wait_for(&env.supervisor, State::AwaitingInput);
+    let response = "x".repeat(16 * 1024 + 1);
+    let error = env
+        .supervisor
+        .answer(PromptKind::DynamicChallenge, None, None, Some(&response))
+        .expect_err("too long");
+    assert!(matches!(error, SupervisorError::InvalidAnswer(_)));
     env.supervisor.stop().expect("stop");
     wait_for(&env.supervisor, State::Idle);
 }

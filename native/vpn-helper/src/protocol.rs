@@ -44,6 +44,9 @@ pub enum Request {
 pub enum PromptKind {
     Auth,
     PrivateKey,
+    /// A CRV1 dynamic challenge, such as a federated (SAML) sign-in: the
+    /// caller answers with `challenge_response` only.
+    DynamicChallenge,
 }
 
 /// A question the engine is waiting on.
@@ -55,6 +58,17 @@ pub struct Prompt {
     pub challenge: Option<String>,
     /// Whether the challenge answer may be shown while typed.
     pub echo: bool,
+    /// What the helper needs to answer a dynamic challenge. Not sent to the caller.
+    #[serde(skip)]
+    pub dynamic: Option<DynamicChallenge>,
+}
+
+/// The parts of a CRV1 challenge the helper keeps to build its answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DynamicChallenge {
+    pub state_id: String,
+    pub username: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -76,6 +90,9 @@ pub struct StatusReport {
     pub state: State,
     pub prompt: Option<Prompt>,
     pub failure: Option<String>,
+    /// The profile uses federated (SAML) sign-in, so the app runs the browser
+    /// flow when a `dynamic_challenge` prompt arrives.
+    pub federated: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -262,8 +279,10 @@ mod tests {
                     kind: PromptKind::Auth,
                     challenge: Some("Code?".into()),
                     echo: false,
+                    dynamic: None,
                 }),
                 failure: None,
+                federated: false,
             }),
         )
         .expect("write");
@@ -271,7 +290,7 @@ mod tests {
         assert!(text.ends_with('\n') && text.matches('\n').count() == 1);
         assert_eq!(
             text.trim_end(),
-            r#"{"type":"status","state":"awaiting_input","prompt":{"kind":"auth","challenge":"Code?","echo":false},"failure":null}"#
+            r#"{"type":"status","state":"awaiting_input","prompt":{"kind":"auth","challenge":"Code?","echo":false},"failure":null,"federated":false}"#
         );
         let mut err = Vec::new();
         write_response(

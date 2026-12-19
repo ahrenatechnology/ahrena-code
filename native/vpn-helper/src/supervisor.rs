@@ -16,6 +16,7 @@ use thiserror::Error;
 
 use crate::engine_path::EnginePath;
 use crate::log::Logger;
+use crate::management::PendingChallenge;
 use crate::management::{
     AnswerError, EngineState, Event, STARTUP_COMMANDS, answer_commands, parse_line,
 };
@@ -25,7 +26,13 @@ use crate::workdir::{SessionDir, WorkDirError, clear_stale};
 
 /// What the engine runs with: no inherited environment beyond this.
 const ENGINE_PATH_ENV: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
-const MAX_ENGINE_LINE_BYTES: usize = 8 * 1024;
+const MAX_ENGINE_LINE_BYTES: usize = 32 * 1024;
+
+/// What AWS Client VPN expects in the first credential exchange of a
+/// federated sign-in. Public values, not credentials: the real sign-in is the
+/// CRV1 challenge that follows.
+const FEDERATED_USERNAME: &str = "N/A";
+const FEDERATED_PASSWORD: &str = "ACS::35001";
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
 const READ_TIMEOUT: Duration = Duration::from_millis(200);
 
@@ -69,6 +76,9 @@ struct Session {
     failure: Option<String>,
     writer: Option<UnixStream>,
     stop_requested: bool,
+    federated: bool,
+    pending_challenge: Option<PendingChallenge>,
+    placeholder_sent: bool,
 }
 
 impl Session {
@@ -79,6 +89,9 @@ impl Session {
             failure: None,
             writer: None,
             stop_requested: false,
+            federated: false,
+            pending_challenge: None,
+            placeholder_sent: false,
         }
     }
 
@@ -87,6 +100,7 @@ impl Session {
             state: self.phase,
             prompt: self.prompt.clone(),
             failure: self.failure.clone(),
+            federated: self.federated,
         }
     }
 }
@@ -151,7 +165,7 @@ impl Supervisor {
     /// Vet `profile`, write it privately and start the bundled engine on it.
     pub fn start(&self, profile: &str) -> Result<(), SupervisorError> {
         let sanitized = sanitize(profile)?;
-        self.claim()?;
+        self.claim(sanitized.is_federated())?;
         match self.launch(&sanitized) {
             Ok(launched) => {
                 let shared = Arc::clone(&self.shared);
@@ -169,13 +183,14 @@ impl Supervisor {
         }
     }
 
-    fn claim(&self) -> Result<(), SupervisorError> {
+    fn claim(&self, federated: bool) -> Result<(), SupervisorError> {
         let mut session = self.shared.lock();
         if !matches!(session.phase, State::Idle | State::Failed) {
             return Err(SupervisorError::Busy);
         }
         *session = Session::idle();
         session.phase = State::Starting;
+        session.federated = federated;
         Ok(())
     }
 
@@ -458,10 +473,30 @@ fn enforce_stop(shared: &Shared, launched: &mut Launched, sent: &mut Option<Inst
 
 fn handle_line(shared: &Shared, launched: &Launched, line: &str) {
     match parse_line(line) {
+        Event::DynamicChallenge(challenge) => {
+            shared.logger.info("engine sent a dynamic challenge");
+            shared.lock().pending_challenge = Some(challenge);
+        }
         Event::Prompt(prompt) => {
             shared.logger.info("engine is asking for credentials");
             let mut session = shared.lock();
-            if session.phase != State::Stopping {
+            if session.phase == State::Stopping {
+                return;
+            }
+            if let Some(challenge) = session.pending_challenge.take() {
+                session.phase = State::AwaitingInput;
+                session.prompt = Some(challenge.into_prompt());
+            } else if session.federated
+                && !session.placeholder_sent
+                && prompt.kind == PromptKind::Auth
+            {
+                session.placeholder_sent = true;
+                let commands = federated_placeholder_commands();
+                if let Some(writer) = session.writer.as_mut() {
+                    let _ = send_commands(writer, &commands);
+                }
+                session.phase = State::Connecting;
+            } else {
                 session.phase = State::AwaitingInput;
                 session.prompt = Some(prompt);
             }
@@ -477,6 +512,13 @@ fn handle_line(shared: &Shared, launched: &Launched, line: &str) {
         Event::Fatal => set_failure(shared, "the engine reported a fatal error"),
         Event::State(EngineState::Exiting) | Event::HoldWaiting | Event::Other => {}
     }
+}
+
+fn federated_placeholder_commands() -> Vec<String> {
+    vec![
+        format!("username \"Auth\" \"{FEDERATED_USERNAME}\""),
+        format!("password \"Auth\" \"{FEDERATED_PASSWORD}\""),
+    ]
 }
 
 fn set_failure(shared: &Shared, reason: &str) {

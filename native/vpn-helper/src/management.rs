@@ -6,7 +6,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use thiserror::Error;
 
 pub use crate::protocol::Prompt;
-use crate::protocol::PromptKind;
+use crate::protocol::{DynamicChallenge, PromptKind};
 
 /// Sent once, right after the engine connects: report state changes, then
 /// let it leave the hold that `--management-hold` put it in.
@@ -24,12 +24,42 @@ pub enum EngineState {
 #[non_exhaustive]
 pub enum Event {
     Prompt(Prompt),
+    /// The engine rejected the login with a CRV1 challenge; the query for
+    /// the answer follows as an ordinary `Prompt`.
+    DynamicChallenge(PendingChallenge),
     State(EngineState),
     AuthFailed,
     HoldWaiting,
     Fatal,
     Other,
 }
+
+/// A CRV1 challenge, waiting for the engine's next credential query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PendingChallenge {
+    pub state_id: String,
+    pub username: String,
+    pub text: String,
+    pub echo: bool,
+}
+
+impl PendingChallenge {
+    pub fn into_prompt(self) -> Prompt {
+        Prompt {
+            kind: PromptKind::DynamicChallenge,
+            challenge: Some(self.text),
+            echo: self.echo,
+            dynamic: Some(DynamicChallenge {
+                state_id: self.state_id,
+                username: self.username,
+            }),
+        }
+    }
+}
+
+/// Longest answer to a dynamic challenge (a SAML response is large).
+pub const MAX_CHALLENGE_RESPONSE_BYTES: usize = 16 * 1024;
 
 /// Classify one line from the engine. The line's text is not kept, except a
 /// challenge prompt, which is meant for the user.
@@ -51,7 +81,7 @@ pub fn parse_line(line: &str) -> Event {
 
 fn parse_password(rest: &str) -> Event {
     if rest.starts_with("Verification Failed") {
-        return Event::AuthFailed;
+        return parse_crv1(rest).map_or(Event::AuthFailed, Event::DynamicChallenge);
     }
     if let Some(after) = rest.strip_prefix("Need 'Auth' username/password") {
         return Event::Prompt(auth_prompt(after.trim()));
@@ -61,9 +91,30 @@ fn parse_password(rest: &str) -> Event {
             kind: PromptKind::PrivateKey,
             challenge: None,
             echo: false,
+            dynamic: None,
         });
     }
     Event::Other
+}
+
+/// `... ['CRV1:<flags>:<state id>:<base64 user>:<text>']`. The text may hold
+/// colons, so it is the rest of the line.
+fn parse_crv1(rest: &str) -> Option<PendingChallenge> {
+    let start = rest.find("CRV1:")? + "CRV1:".len();
+    let body = rest[start..].trim_end().trim_end_matches("']");
+    let mut parts = body.splitn(4, ':');
+    let (flags, state_id, user, text) =
+        (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+    let username = String::from_utf8(BASE64.decode(user).ok()?).ok()?;
+    if state_id.is_empty() || !flags.split(',').any(|f| f == "R") {
+        return None;
+    }
+    Some(PendingChallenge {
+        state_id: state_id.to_owned(),
+        username,
+        text: text.to_owned(),
+        echo: flags.split(',').any(|f| f == "E"),
+    })
 }
 
 /// `SC:<echo>,<text>` after the prompt marks a static challenge.
@@ -73,6 +124,7 @@ fn auth_prompt(after: &str) -> Prompt {
         kind: PromptKind::Auth,
         echo: challenge.is_some_and(|(flag, _)| flag == "1"),
         challenge: challenge.map(|(_, text)| text.to_owned()),
+        dynamic: None,
     }
 }
 
@@ -93,6 +145,8 @@ pub enum AnswerError {
     UnexpectedChallengeResponse,
     #[error("a value contains a control character")]
     ControlCharacter,
+    #[error("the challenge response is longer than {MAX_CHALLENGE_RESPONSE_BYTES} bytes")]
+    TooLong,
 }
 
 /// The management commands that answer `prompt`.
@@ -113,6 +167,9 @@ pub fn answer_commands(
             return Err(AnswerError::ControlCharacter);
         }
     }
+    if prompt.kind == PromptKind::DynamicChallenge {
+        return dynamic_answer(prompt, username, password, challenge_response);
+    }
     let password = password.ok_or(AnswerError::MissingField)?;
     match prompt.kind {
         PromptKind::PrivateKey => {
@@ -121,6 +178,7 @@ pub fn answer_commands(
             }
             Ok(vec![command("password", "Private Key", password)])
         }
+        PromptKind::DynamicChallenge => Err(AnswerError::MissingField),
         PromptKind::Auth => {
             let username = username.ok_or(AnswerError::MissingField)?;
             let secret = auth_password(prompt, password, challenge_response)?;
@@ -130,6 +188,29 @@ pub fn answer_commands(
             ])
         }
     }
+}
+
+/// A dynamic challenge is answered with `CRV1::<state id>::<response>` and the
+/// user name the engine sent. The caller supplies the response only.
+fn dynamic_answer(
+    prompt: &Prompt,
+    username: Option<&str>,
+    password: Option<&str>,
+    response: Option<&str>,
+) -> Result<Vec<String>, AnswerError> {
+    let (Some(dynamic), None, None, Some(response)) =
+        (&prompt.dynamic, username, password, response)
+    else {
+        return Err(AnswerError::MissingField);
+    };
+    if response.len() > MAX_CHALLENGE_RESPONSE_BYTES {
+        return Err(AnswerError::TooLong);
+    }
+    let secret = format!("CRV1::{}::{response}", dynamic.state_id);
+    Ok(vec![
+        command("username", "Auth", &dynamic.username),
+        command("password", "Auth", &secret),
+    ])
 }
 
 /// With a static challenge the engine wants `SCRV1:<b64 password>:<b64 response>`.
@@ -158,7 +239,7 @@ fn command(verb: &str, name: &str, value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::PromptKind;
+    use crate::protocol::{DynamicChallenge, PromptKind};
 
     #[test]
     fn parses_the_prompts_the_engine_can_raise() {
@@ -167,7 +248,8 @@ mod tests {
             Event::Prompt(Prompt {
                 kind: PromptKind::Auth,
                 challenge: None,
-                echo: false
+                echo: false,
+                dynamic: None
             })
         );
         assert_eq!(
@@ -175,7 +257,8 @@ mod tests {
             Event::Prompt(Prompt {
                 kind: PromptKind::Auth,
                 challenge: Some("Enter your code".into()),
-                echo: true
+                echo: true,
+                dynamic: None
             })
         );
         assert_eq!(
@@ -183,7 +266,8 @@ mod tests {
             Event::Prompt(Prompt {
                 kind: PromptKind::Auth,
                 challenge: Some("Code, with comma".into()),
-                echo: false
+                echo: false,
+                dynamic: None
             })
         );
         assert_eq!(
@@ -191,7 +275,8 @@ mod tests {
             Event::Prompt(Prompt {
                 kind: PromptKind::PrivateKey,
                 challenge: None,
-                echo: false
+                echo: false,
+                dynamic: None
             })
         );
     }
@@ -228,6 +313,7 @@ mod tests {
             kind: PromptKind::Auth,
             challenge: challenge.map(str::to_owned),
             echo: false,
+            dynamic: None,
         }
     }
 
@@ -275,6 +361,7 @@ mod tests {
             kind: PromptKind::PrivateKey,
             challenge: None,
             echo: false,
+            dynamic: None,
         };
         let commands = answer_commands(&prompt, None, Some("kp"), None).expect("commands");
         assert_eq!(commands, vec!["password \"Private Key\" \"kp\"".to_owned()]);
@@ -307,5 +394,88 @@ mod tests {
     #[test]
     fn fixed_commands_are_exactly_what_the_helper_sends_at_startup() {
         assert_eq!(STARTUP_COMMANDS, ["state on", "hold release"]);
+    }
+
+    const CRV1_LINE: &str = ">PASSWORD:Verification Failed: 'Auth' ['CRV1:R,E:sid123:QVdTdXNlcg==:Open https://sso.test/login?x=1:2 and paste']";
+
+    #[test]
+    fn parses_a_dynamic_challenge_with_colons_in_its_text() {
+        let Event::DynamicChallenge(challenge) = parse_line(CRV1_LINE) else {
+            panic!("expected a dynamic challenge");
+        };
+        assert_eq!(challenge.state_id, "sid123");
+        assert_eq!(challenge.username, "AWSuser");
+        assert_eq!(
+            challenge.text,
+            "Open https://sso.test/login?x=1:2 and paste"
+        );
+        assert!(challenge.echo);
+    }
+
+    #[test]
+    fn a_malformed_dynamic_challenge_is_a_plain_authentication_failure() {
+        for line in [
+            ">PASSWORD:Verification Failed: 'Auth' ['CRV1:R:sid']",
+            ">PASSWORD:Verification Failed: 'Auth' ['CRV1:R:sid:!!!notbase64:text']",
+            ">PASSWORD:Verification Failed: 'Auth' ['CRV1:R::QVdTdXNlcg==:text']",
+        ] {
+            assert_eq!(parse_line(line), Event::AuthFailed, "{line}");
+        }
+    }
+
+    fn dynamic_prompt() -> Prompt {
+        Prompt {
+            kind: PromptKind::DynamicChallenge,
+            challenge: Some("Open the link".into()),
+            echo: false,
+            dynamic: Some(DynamicChallenge {
+                state_id: "sid123".into(),
+                username: "AWSuser".into(),
+            }),
+        }
+    }
+
+    #[test]
+    fn answers_a_dynamic_challenge_with_the_crv1_password() {
+        let commands =
+            answer_commands(&dynamic_prompt(), None, None, Some("SAMLTOKEN")).expect("commands");
+        assert_eq!(
+            commands,
+            vec![
+                "username \"Auth\" \"AWSuser\"".to_owned(),
+                "password \"Auth\" \"CRV1::sid123::SAMLTOKEN\"".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn a_dynamic_challenge_answer_may_be_16_kib_but_not_more() {
+        let max = "a".repeat(MAX_CHALLENGE_RESPONSE_BYTES);
+        assert!(answer_commands(&dynamic_prompt(), None, None, Some(&max)).is_ok());
+        let over = "a".repeat(MAX_CHALLENGE_RESPONSE_BYTES + 1);
+        assert_eq!(
+            answer_commands(&dynamic_prompt(), None, None, Some(&over)),
+            Err(AnswerError::TooLong)
+        );
+    }
+
+    #[test]
+    fn a_dynamic_challenge_takes_only_a_response() {
+        assert_eq!(
+            answer_commands(&dynamic_prompt(), None, None, None),
+            Err(AnswerError::MissingField)
+        );
+        assert_eq!(
+            answer_commands(&dynamic_prompt(), Some("u"), None, Some("r")),
+            Err(AnswerError::MissingField)
+        );
+        assert_eq!(
+            answer_commands(&dynamic_prompt(), None, Some("p"), Some("r")),
+            Err(AnswerError::MissingField)
+        );
+        assert_eq!(
+            answer_commands(&dynamic_prompt(), None, None, Some("r\nsignal SIGTERM")),
+            Err(AnswerError::ControlCharacter)
+        );
     }
 }

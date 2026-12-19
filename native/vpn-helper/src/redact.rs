@@ -109,7 +109,7 @@ fn quoted_end(text: &str) -> usize {
 }
 
 fn redact_scrv1(line: &str) -> String {
-    let Some(start) = line.find("SCRV1:") else {
+    let Some(start) = line.find("CRV1:") else {
         return line.to_owned();
     };
     let tail = &line[start..];
@@ -210,5 +210,17 @@ mod tests {
         registry.clear();
         let out = scrub_all(&registry, &["short-lived"]);
         assert_eq!(out[0], "short-lived");
+    }
+
+    #[test]
+    fn removes_a_crv1_token_with_a_long_response() {
+        let registry = SecretRegistry::default();
+        let long = "R".repeat(16 * 1024);
+        let out = scrub_all(
+            &registry,
+            &[&format!("sent password \"Auth\" \"CRV1::sid::{long}\" ok")],
+        );
+        assert!(!out[0].contains("RRRRRRRR"));
+        assert!(!out[0].contains("sid"));
     }
 }

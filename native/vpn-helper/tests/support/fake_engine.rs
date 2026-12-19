@@ -89,6 +89,18 @@ fn ask_for_credentials(
     }
 }
 
+/// A federated sign-in: placeholder credentials first, then the CRV1
+/// challenge, whose colon-bearing text carries the identity provider URL,
+/// then the query for its answer.
+fn federated_sign_in(stream: &mut UnixStream, reader: &mut BufReader<UnixStream>) {
+    ask_for_credentials(stream, reader, false);
+    send(
+        stream,
+        ">PASSWORD:Verification Failed: 'Auth' ['CRV1:R:state-abc:YWxpY2U=:https://idp.example.test/sso?x=1']",
+    );
+    ask_for_credentials(stream, reader, false);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let config_path = arg_after(&args, "--config").unwrap_or_default();
@@ -139,6 +151,7 @@ fn main() {
     }
     match host.as_str() {
         "auth.test" => ask_for_credentials(&mut stream, &mut reader, false),
+        "federated.test" => federated_sign_in(&mut stream, &mut reader),
         "challenge.test" => ask_for_credentials(&mut stream, &mut reader, true),
         _ => {}
     }

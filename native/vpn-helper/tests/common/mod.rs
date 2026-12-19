@@ -52,6 +52,13 @@ pub fn profile(host: &str) -> String {
     )
 }
 
+pub fn federated_profile(host: &str) -> String {
+    format!(
+        "{}auth-user-pass\nauth-federate\nauth-retry interact\n",
+        profile(host)
+    )
+}
+
 pub fn wait_for(supervisor: &Supervisor, want: State) -> StatusReport {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {

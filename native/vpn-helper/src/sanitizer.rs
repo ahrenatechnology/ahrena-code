@@ -25,11 +25,20 @@ pub enum SanitizeError {
 
 /// A profile the helper vetted, re-serialised from what it parsed.
 #[derive(Debug, PartialEq, Eq)]
-pub struct SanitizedProfile(String);
+pub struct SanitizedProfile {
+    text: String,
+    federated: bool,
+}
 
 impl SanitizedProfile {
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.text
+    }
+
+    /// The profile asked for AWS federated (SAML) sign-in. The directive is
+    /// not in `as_str`: stock OpenVPN does not know it.
+    pub fn is_federated(&self) -> bool {
+        self.federated
     }
 }
 
@@ -64,6 +73,7 @@ struct Output {
     directives: usize,
     persist_key: bool,
     in_connection: bool,
+    federated: bool,
 }
 
 impl Output {
@@ -82,7 +92,10 @@ impl Output {
         if !self.persist_key {
             self.push_line("persist-key");
         }
-        Ok(SanitizedProfile(self.text))
+        Ok(SanitizedProfile {
+            text: self.text,
+            federated: self.federated,
+        })
     }
 }
 
@@ -98,8 +111,8 @@ enum BlockTag {
 fn block_tag(trimmed: &str) -> Option<BlockTag> {
     let inner = trimmed.strip_prefix('<')?.strip_suffix('>')?;
     match inner.strip_prefix('/') {
-        Some(name) => Some(BlockTag::Close(name.to_ascii_lowercase())),
-        None => Some(BlockTag::Open(inner.to_ascii_lowercase())),
+        Some(name) => Some(BlockTag::Close(name.to_owned())),
+        None => Some(BlockTag::Open(inner.to_owned())),
     }
 }
 
@@ -152,7 +165,13 @@ fn read_block<'a>(
         {
             return Err(malformed(line, "control character in inline block"));
         }
-        if matches!(block_tag(raw.trim()), Some(BlockTag::Close(name)) if name == tag) {
+        // OpenVPN left-trims a body line and closes the block when it starts
+        // with the close tag, so `</ca>x` would end the block early and let
+        // what follows be read as directives. Only the exact tag is accepted.
+        if raw.trim_start().starts_with("</") {
+            if raw.trim() != format!("</{tag}>") {
+                return Err(malformed(line, "inline block body contains a closing tag"));
+            }
             out.push_line(&format!("</{tag}>"));
             out.directives += 1;
             return Ok(());
@@ -186,8 +205,21 @@ fn read_directive(raw: &str, line: usize, out: &mut Output) -> Result<(), Saniti
     }
     out.persist_key |= name == "persist-key";
     out.directives += 1;
+    if name == "auth-federate" {
+        out.federated = true;
+        return Ok(());
+    }
     out.push_line(&render(&name, args));
     Ok(())
+}
+
+/// `^[a-z0-9][a-z0-9-]*$`: nothing OpenVPN could read as a different name.
+fn is_directive_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 /// A directive name that is safe to put in an error message.
@@ -270,101 +302,218 @@ fn quote_toggle(c: char, quote: Quote) -> Option<Quote> {
     }
 }
 
-/// Directives that run a program, load code or take over the engine's I/O.
-const PROGRAM_DIRECTIVES: &[&str] = &[
-    "up",
-    "down",
-    "down-pre",
-    "up-restart",
-    "route-up",
-    "route-pre-down",
-    "ipchange",
-    "tls-verify",
-    "auth-user-pass-verify",
-    "client-connect",
-    "client-disconnect",
-    "learn-address",
-    "tls-crypt-v2-verify",
-    "dns-updown",
-    "iproute",
-    "plugin",
-    "pkcs11-providers",
-    "provider",
-    "engine",
-    "config",
-    "inetd",
-    "daemon",
-    "syslog",
-    "genkey",
-    "mktun",
-    "rmtun",
-    "test-crypto",
-];
-
-/// Directives that write, or point the engine at, a path on disk.
-const PATH_DIRECTIVES: &[&str] = &[
-    "log",
-    "log-append",
-    "status",
-    "writepid",
-    "memstats",
-    "cd",
-    "chroot",
-    "tmp-dir",
-    "tls-export-cert",
-    "ifconfig-pool-persist",
-    "dev-node",
-    "client-config-dir",
-    "auth-gen-token-secret",
-    "user",
-    "group",
-    "setcon",
-];
-
-/// Directives whose argument is a file the engine would read as root. A
-/// profile carries these inline instead; the bare form is allowed where the
-/// engine then asks the management interface.
-const FILE_ARGUMENT_DIRECTIVES: &[&str] = &[
+/// The OpenVPN 2.6 client directives a profile may use. Anything else,
+/// including every directive added by a later release, is refused until it
+/// has been read and added here.
+const ALLOWED_DIRECTIVES: &[&str] = &[
+    "allow-compression",
+    "allow-pull-fqdn",
+    "auth",
+    "auth-federate",
+    "auth-nocache",
+    "auth-retry",
+    "block-outside-dns",
+    "bind",
+    "cipher",
+    "client",
+    "comp-lzo",
+    "compat-mode",
+    "compress",
+    "connect-retry",
+    "connect-retry-max",
+    "connect-timeout",
+    "data-ciphers",
+    "data-ciphers-fallback",
+    "dev",
+    "dev-type",
+    "dhcp-option",
+    "dhcp-release",
+    "dhcp-renew",
+    "disable-dco",
+    "dns",
+    "ecdh-curve",
+    "errors-to-stderr",
+    "explicit-exit-notify",
+    "fast-io",
+    "float",
+    "fragment",
+    "hand-window",
+    "http-proxy",
+    "http-proxy-option",
+    "http-proxy-retry",
+    "http-proxy-timeout",
+    "ifconfig-ipv6",
+    "ifconfig-noexec",
+    "ifconfig-nowarn",
+    "inactive",
+    "ip-win32",
+    "keepalive",
+    "key-direction",
+    "key-method",
+    "keysize",
+    "link-mtu",
+    "local",
+    "lport",
+    "machine-readable-output",
+    "mark",
+    "mlock",
+    "mssfix",
+    "mtu-disc",
+    "mtu-test",
+    "mute",
+    "mute-replay-warnings",
+    "ncp-ciphers",
+    "ncp-disable",
+    "nobind",
+    "ns-cert-type",
+    "opt-verify",
+    "peer-fingerprint",
+    "peer-id",
+    "persist-key",
+    "persist-local-ip",
+    "persist-remote-ip",
+    "persist-tun",
+    "ping",
+    "ping-exit",
+    "ping-restart",
+    "ping-timer-rem",
+    "port",
+    "proto",
+    "proto-force",
+    "pull",
+    "pull-filter",
+    "push-peer-info",
+    "rcvbuf",
+    "redirect-gateway",
+    "redirect-private",
+    "register-dns",
+    "remote",
+    "remote-cert-eku",
+    "remote-cert-ku",
+    "remote-cert-tls",
+    "remote-random",
+    "remote-random-hostname",
+    "reneg-bytes",
+    "reneg-pkts",
+    "reneg-sec",
+    "replay-window",
+    "resolv-retry",
+    "route",
+    "route-delay",
+    "route-gateway",
+    "route-ipv6",
+    "route-metric",
+    "route-noexec",
+    "route-nopull",
+    "rport",
+    "server-poll-timeout",
+    "sndbuf",
+    "socket-flags",
+    "socks-proxy",
+    "socks-proxy-retry",
+    "static-challenge",
+    "suppress-timestamps",
+    "tap-sleep",
+    "tcp-queue-limit",
+    "tls-cert-profile",
+    "tls-cipher",
+    "tls-ciphersuites",
+    "tls-client",
+    "tls-exit",
+    "tls-groups",
+    "tls-timeout",
+    "tls-version-max",
+    "tls-version-min",
+    "topology",
+    "tran-window",
+    "tun-mtu",
+    "txqueuelen",
+    "verify-hash",
+    "verify-x509-name",
+    "windows-driver",
+    "x509-track",
+    "x509-username-field",
+    // Checked further in `check_directive`.
+    "http-proxy-user-pass",
+    "script-security",
+    "setenv",
+    "verb",
+    // Take a file path as an argument, so only the bare or inline form passes.
+    "askpass",
+    "auth-user-pass",
     "ca",
-    "capath",
     "cert",
-    "key",
+    "crl-verify",
     "dh",
+    "extra-certs",
+    "key",
     "pkcs12",
+    "port-share",
+    "replay-persist",
+    "secret",
     "tls-auth",
     "tls-crypt",
     "tls-crypt-v2",
-    "crl-verify",
-    "extra-certs",
-    "secret",
-    "askpass",
-    "auth-user-pass",
-    "http-proxy-user-pass",
-    "peer-fingerprint-file",
 ];
 
+/// Allowed names whose argument is a file the engine would read or write as
+/// root. A profile carries the content inline instead.
+const FILE_ARGUMENT_DIRECTIVES: &[&str] = &[
+    "askpass",
+    "auth-user-pass",
+    "ca",
+    "cert",
+    "crl-verify",
+    "dh",
+    "extra-certs",
+    "http-proxy-user-pass",
+    "key",
+    "pkcs12",
+    "port-share",
+    "replay-persist",
+    "secret",
+    "tls-auth",
+    "tls-crypt",
+    "tls-crypt-v2",
+];
+
+/// Server-side directives, named only to give a clearer reason.
+const SERVER_DIRECTIVES: &[&str] = &[
+    "mode",
+    "server",
+    "server-bridge",
+    "tls-server",
+    "client-to-client",
+    "client-crresponse",
+];
+
+/// Highest `verb` the helper accepts; higher levels log key material.
+const MAX_VERB: u8 = 4;
+
 fn check_directive(name: &str, args: &[String]) -> Result<(), &'static str> {
-    if PROGRAM_DIRECTIVES.contains(&name) {
-        return Err("runs a program, loads code or redirects the engine");
+    if SERVER_DIRECTIVES.contains(&name) {
+        return Err("server mode is not supported");
     }
-    if PATH_DIRECTIVES.contains(&name) {
-        return Err("writes to or depends on a path on disk");
-    }
-    if name.starts_with("management") {
-        return Err("the helper owns the management interface");
-    }
-    if name.starts_with("show-") {
-        return Err("informational command, not a connection setting");
+    if !ALLOWED_DIRECTIVES.contains(&name) {
+        return Err("not on the list of allowed client directives");
     }
     if FILE_ARGUMENT_DIRECTIVES.contains(&name) && !args.is_empty() {
         return Err("reads a file path as root, embed it inline");
     }
     match name {
         "script-security" => check_script_security(args),
-        "http-proxy" => check_proxy_auth(args, 2),
-        "socks-proxy" => check_proxy_auth(args, 2),
-        "setenv" | "setenv-safe" => check_setenv(args),
+        "verb" => check_verb(args),
+        "auth-federate" if !args.is_empty() => Err("takes no argument"),
+        "http-proxy" | "socks-proxy" => check_proxy_auth(args, 2),
+        "setenv" => check_setenv(args),
         _ => Ok(()),
+    }
+}
+
+fn check_verb(args: &[String]) -> Result<(), &'static str> {
+    match args {
+        [level] if level.parse::<u8>().is_ok_and(|n| n <= MAX_VERB) => Ok(()),
+        _ => Err("verb above 4 can log secrets"),
     }
 }
 
@@ -384,13 +533,19 @@ fn check_proxy_auth(args: &[String], auth_index: usize) -> Result<(), &'static s
     }
 }
 
+/// `setenv NAME value` sets a variable for scripts, which never run. The
+/// `opt` form would smuggle an option past this list, so only a name made of
+/// upper-case letters, digits and `_` passes, and not one that steers loading.
 fn check_setenv(args: &[String]) -> Result<(), &'static str> {
-    let key = args
-        .first()
-        .map(|k| k.to_ascii_uppercase())
-        .unwrap_or_default();
-    if key.starts_with("DYLD_") || key.starts_with("LD_") || key == "PATH" {
-        return Err("changes how the engine loads code or finds programs");
+    let Some(name) = args.first() else {
+        return Err("setenv needs a variable name");
+    };
+    let plain = name.starts_with(|c: char| c.is_ascii_uppercase())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+    if !plain || name.starts_with("DYLD_") || name.starts_with("LD_") || name == "PATH" {
+        return Err("setenv may only set a plain variable");
     }
     Ok(())
 }
@@ -552,6 +707,45 @@ mod tests {
     }
 
     #[test]
+    fn allows_the_directives_aws_federated_sign_in_needs() {
+        let profile = format!("{BASE}auth-federate\nauth-retry interact\nreneg-sec 0\n");
+        assert!(sanitize(&profile).is_ok());
+    }
+
+    #[test]
+    fn federated_profile_is_recorded_and_the_directive_is_removed() {
+        let profile = format!("{BASE}auth-federate\nauth-retry interact\nreneg-sec 0\n");
+        let clean = sanitize(&profile).expect("federated profile");
+        assert!(clean.is_federated());
+        assert!(!clean.as_str().contains("auth-federate"));
+        assert!(clean.as_str().contains("auth-retry \"interact\""));
+        assert!(!sanitize(BASE).expect("plain").is_federated());
+    }
+
+    #[test]
+    fn auth_federate_takes_no_argument() {
+        let profile = format!("{BASE}auth-federate yes\n");
+        assert_eq!(
+            rejected_directive(&profile).as_deref(),
+            Some("auth-federate")
+        );
+    }
+
+    /// Shaped like the profile AWS Client VPN hands out, with a placeholder
+    /// certificate and no secrets.
+    #[test]
+    fn accepts_an_aws_client_vpn_profile_as_downloaded() {
+        let profile = "client\ndev tun\nproto udp\nremote cvpn-endpoint-0123.prod.clientvpn.us-east-1.amazonaws.com 443\n\
+            remote-random-hostname\nresolv-retry infinite\nnobind\nremote-cert-tls server\n\
+            cipher AES-256-GCM\nverb 3\n<ca>\n-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n</ca>\n\
+            auth-user-pass\nauth-federate\nauth-retry interact\nreneg-sec 0\n";
+        let clean = sanitize(profile).expect("aws profile");
+        assert!(clean.is_federated());
+        assert!(!clean.as_str().contains("auth-federate"));
+        assert!(clean.as_str().contains("<ca>"));
+    }
+
+    #[test]
     fn adds_persist_key_once() {
         let without = sanitize(BASE).expect("plain profile");
         assert_eq!(without.as_str().matches("persist-key").count(), 1);
@@ -594,5 +788,153 @@ mod tests {
         assert!(message.contains("line 2"));
         assert!(message.contains("`up`"));
         assert!(!message.contains("very-secret-arg"));
+    }
+
+    fn refused(profile: &str) -> bool {
+        sanitize(profile).is_err()
+    }
+
+    #[test]
+    fn bypass_a_whole_directive_line_in_quotes_is_refused() {
+        for line in [
+            "\"plugin /tmp/x.dylib\"",
+            "\"up /tmp/x.sh\"",
+            "'plugin /tmp/x.dylib'",
+            "\"remote vpn.test 1194\"",
+        ] {
+            assert!(refused(&format!("{BASE}{line}\n")), "{line}");
+        }
+    }
+
+    #[test]
+    fn bypass_setenv_opt_and_ignore_unknown_option_are_refused() {
+        for line in [
+            "setenv opt plugin /tmp/x.dylib",
+            "setenv opt \"up /tmp/x.sh\"",
+            "setenv-safe opt up /tmp/x.sh",
+            "setenv-safe FOO bar",
+            "ignore-unknown-option plugin",
+            "ignore-unknown-option up",
+            "setenv DYLD_INSERT_LIBRARIES /tmp/x.dylib",
+        ] {
+            assert!(refused(&format!("{BASE}{line}\n")), "{line}");
+        }
+        assert!(sanitize(&format!("{BASE}setenv UV_NAME vpn\n")).is_ok());
+    }
+
+    #[test]
+    fn bypass_an_inline_block_closed_by_a_prefix_is_refused() {
+        for close in [
+            "</ca>x",
+            "  </ca>x",
+            "\t</ca> trailing",
+            "</ca>plugin /tmp/x.dylib",
+            "</CA>",
+        ] {
+            let profile = format!("{BASE}<ca>\nabc\n{close}\nplugin /tmp/x.dylib\n</ca>\n");
+            assert!(refused(&profile), "{close:?}");
+        }
+        for body in ["</key>", "  </cert>", "</anything"] {
+            let profile = format!("{BASE}<ca>\nabc\n{body}\n</ca>\n");
+            assert!(refused(&profile), "{body:?}");
+        }
+        assert!(sanitize(&format!("{BASE}<ca>\nabc\n  </ca>\n")).is_ok());
+    }
+
+    #[test]
+    fn bypass_the_providers_directive_is_refused() {
+        assert!(refused(&format!("{BASE}providers /tmp/x.dylib\n")));
+        assert!(refused(&format!("{BASE}providers legacy default\n")));
+    }
+
+    #[test]
+    fn bypass_a_name_token_outside_the_directive_alphabet_is_refused() {
+        for name in [
+            "Up",
+            "UP",
+            "-up",
+            "---up",
+            "u_p",
+            "up;",
+            "up,",
+            "u p",
+            "up/",
+            "\u{ff55}p",
+            "up\u{200b}",
+            ".up",
+            "up.",
+            "<up>",
+        ] {
+            assert!(refused(&format!("{BASE}{name} /tmp/x.sh\n")), "{name:?}");
+        }
+        assert!(sanitize(&format!("{BASE}--verb 3\n")).is_ok());
+        assert!(refused(&format!("{BASE}----verb 3\n")));
+    }
+
+    #[test]
+    fn unknown_directives_are_refused_by_default() {
+        for line in ["frobnicate 1", "ncp-frob yes", "totally-new-2-7-option"] {
+            assert!(refused(&format!("{BASE}{line}\n")), "{line}");
+        }
+    }
+
+    #[test]
+    fn server_mode_is_refused() {
+        for line in [
+            "mode server",
+            "server 10.8.0.0 255.255.255.0",
+            "server-bridge",
+            "tls-server",
+            "client-to-client",
+            "client-crresponse x",
+            "ifconfig-pool 10.8.0.2 10.8.0.9",
+            "push \"route 10.0.0.0\"",
+        ] {
+            assert!(refused(&format!("{BASE}{line}\n")), "{line}");
+        }
+    }
+
+    #[test]
+    fn verb_above_four_is_refused() {
+        for line in ["verb 5", "verb 11", "verb x", "verb", "verb 3 4", "verb -1"] {
+            assert!(refused(&format!("{BASE}{line}\n")), "{line}");
+        }
+        for level in 0..=4 {
+            assert!(
+                sanitize(&format!("{BASE}verb {level}\n")).is_ok(),
+                "verb {level}"
+            );
+        }
+    }
+
+    #[test]
+    fn path_directives_are_allowed_only_without_a_file_argument() {
+        for name in [
+            "ca",
+            "cert",
+            "key",
+            "tls-auth",
+            "tls-crypt",
+            "tls-crypt-v2",
+            "auth-user-pass",
+            "askpass",
+            "replay-persist",
+            "port-share",
+            "dh",
+            "pkcs12",
+            "crl-verify",
+            "extra-certs",
+            "secret",
+        ] {
+            assert!(
+                refused(&format!("{BASE}{name} /var/root/file\n")),
+                "{name} with a path"
+            );
+            assert!(
+                refused(&format!("{BASE}{name} localhost /var/root\n")),
+                "{name} with a dir"
+            );
+        }
+        assert!(sanitize(&format!("{BASE}auth-user-pass\naskpass\n")).is_ok());
     }
 }
