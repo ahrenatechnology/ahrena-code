@@ -37,6 +37,8 @@ export interface VpnViewContext {
   readonly importing: boolean;
   /** Ids of the profiles with an answer on its way to the desktop. */
   readonly answering: readonly string[];
+  /** The user name last answered per profile id, to refill after refused credentials. */
+  readonly usernames: Readonly<Record<string, string>>;
   readonly resolve?: MessageResolver;
 }
 
@@ -159,9 +161,49 @@ function profileView(entry: DesktopVpnProfileEntry, context: VpnViewContext): Vp
     reconnecting: null,
     error: null,
     browserSignInNotFinished: false,
+    previousUsername: context.usernames[entry.id] ?? null,
     ...rest,
   };
 }
+
+/**
+ * The user names worth refilling after a state arrives: only while a profile is still on its way to
+ * a new prompt, or refused for its credentials. Connected, idle, failed otherwise or gone forgets them.
+ */
+export function refillableUsernames(
+  usernames: Readonly<Record<string, string>>,
+  state: DesktopVpnState,
+): Readonly<Record<string, string>> {
+  const kept = Object.entries(usernames).filter(([id]) => {
+    const connection = state.profiles.find((profile) => profile.id === id)?.connection;
+    if (connection === undefined) return false;
+    switch (connection.phase) {
+      case "connecting":
+      case "awaiting-input":
+      case "awaiting-browser":
+        return true;
+      case "error":
+        return connection.reason === "auth_failed";
+      case "disconnected":
+      case "connected":
+      case "reconnecting":
+      case "disconnecting":
+        return false;
+    }
+  });
+  return kept.length === Object.keys(usernames).length ? usernames : Object.fromEntries(kept);
+}
+
+/** What the section draws when the first read of the desktop failed. */
+export const UNREADABLE_VPN_VIEW: VpnSectionView = {
+  platform: "supported",
+  helper: "approved",
+  profiles: [],
+  environments: [],
+  importing: false,
+  invalidImport: null,
+  unreadable: true,
+};
 
 /** Maps what the desktop publishes into what the VPN section draws; `null` while it is disabled or unanswered. */
 export function mapVpnState(
@@ -192,5 +234,6 @@ export function mapVpnState(
       state.importRefusal === null
         ? null
         : { file: state.importRefusal.fileName, reason: invalidReason(state.importRefusal) },
+    unreadable: false,
   };
 }

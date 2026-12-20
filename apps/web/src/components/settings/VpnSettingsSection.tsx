@@ -237,11 +237,11 @@ function CredentialsDialog({
 
 function ProfileAlert({
   profile,
-  retryDisabled,
+  retryReason,
   onRetry,
 }: {
   readonly profile: VpnProfileView;
-  readonly retryDisabled: boolean;
+  readonly retryReason: string | null;
   readonly onRetry: () => void;
 }): ReactElement | null {
   const gt = useGT();
@@ -288,9 +288,11 @@ function ProfileAlert({
       <AlertDescription>{copy.description}</AlertDescription>
       {copy.action === null ? null : (
         <AlertAction>
-          <Button size="sm" variant="outline" disabled={retryDisabled} onClick={onRetry}>
-            {copy.action}
-          </Button>
+          <DisabledReason reason={retryReason}>
+            <Button size="sm" variant="outline" disabled={retryReason !== null} onClick={onRetry}>
+              {copy.action}
+            </Button>
+          </DisabledReason>
         </AlertAction>
       )}
     </Alert>
@@ -426,7 +428,7 @@ function ProfileRow({
       {showHelperAlert ? <HelperAlert actions={actions} /> : null}
       <ProfileAlert
         profile={profile}
-        retryDisabled={connectReason !== null}
+        retryReason={connectReason}
         onRetry={() => onStartConnect(profile)}
       />
     </SettingsRow>
@@ -442,16 +444,13 @@ export function VpnSettingsSection({
 }): ReactElement {
   const gt = useGT();
   const [removing, setRemoving] = useState<VpnProfileView | null>(null);
-  // Kept only to refill the dialog of a retry after refused credentials, while this section is mounted.
-  const [usernames, setUsernames] = useState<Readonly<Record<string, string>>>({});
   const promptProfile = view.profiles.find((profile) => profile.prompt !== null) ?? null;
   const importing = view.importing;
   const listed = view.profiles.length > 0;
   const showHeaderImport =
-    view.platform === "supported" && (listed || importing || view.invalidImport !== null);
-  const forgetUsername = (profileId: string) => {
-    setUsernames(Object.fromEntries(Object.entries(usernames).filter(([id]) => id !== profileId)));
-  };
+    view.platform === "supported" &&
+    !view.unreadable &&
+    (listed || importing || view.invalidImport !== null);
   const startConnect = (profile: VpnProfileView) => actions.onConnect(profile.id);
   return (
     <SettingsSection
@@ -476,7 +475,21 @@ export function VpnSettingsSection({
           title={gt`The built-in VPN is available on macOS. Windows and Linux come later.`}
         />
       ) : null}
-      {view.platform === "supported" && !listed && !importing && view.invalidImport === null ? (
+      {view.unreadable ? (
+        <SettingsRow
+          title={gt`Could not access the local VPN. Try again.`}
+          control={
+            <Button size="sm" variant="outline" onClick={actions.onReadAgain}>
+              {gt`Try again`}
+            </Button>
+          }
+        />
+      ) : null}
+      {view.platform === "supported" &&
+      !view.unreadable &&
+      !listed &&
+      !importing &&
+      view.invalidImport === null ? (
         <SettingsRow
           title={gt`No profile imported`}
           description={gt`Import the .ovpn file your VPN provider gave you. The file is read on this computer and credentials are never written to disk.`}
@@ -495,7 +508,7 @@ export function VpnSettingsSection({
         />
       ) : null}
       {view.invalidImport ? (
-        <SettingsRow title={gt`Could not import the profile`}>
+        <SettingsRow title={gt`Could not import the profile`} description={view.invalidImport.file}>
           <Alert variant="error">
             <CircleAlertIcon />
             <AlertTitle>
@@ -577,17 +590,9 @@ export function VpnSettingsSection({
           key={`${promptProfile.id}:${promptProfile.prompt.kind}`}
           profile={promptProfile}
           prompt={promptProfile.prompt}
-          initialUsername={usernames[promptProfile.id] ?? ""}
-          onCancel={() => {
-            forgetUsername(promptProfile.id);
-            actions.onCancel(promptProfile.id);
-          }}
-          onSubmit={(answer) => {
-            if (answer.username !== undefined) {
-              setUsernames({ ...usernames, [promptProfile.id]: answer.username });
-            }
-            actions.onAnswer(promptProfile.id, answer);
-          }}
+          initialUsername={promptProfile.previousUsername ?? ""}
+          onCancel={() => actions.onCancel(promptProfile.id)}
+          onSubmit={(answer) => actions.onAnswer(promptProfile.id, answer)}
         />
       ) : null}
       <ConfirmConnectionDialog

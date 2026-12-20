@@ -24622,5 +24622,6 @@
   "ff7de17df4c78208": "Urklipps-API:t är inte tillgängligt när AWS-koden kopieras.",
   "f40df651bc5d3503": "Det gick inte att kopiera AWS-koden till urklipp.",
   "fba368ff0369d797": "Det gick inte att kopiera koden",
-  "7f6f6a8f67be4383": "Du har loggat ut från AWS"
+  "7f6f6a8f67be4383": "Du har loggat ut från AWS",
+  "90f1d23f6384747c": "Det gick inte att spara VPN-länken. Försök igen."
 }

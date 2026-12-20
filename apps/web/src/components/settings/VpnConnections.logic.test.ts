@@ -22,6 +22,7 @@ const context = (overrides: Partial<VpnViewContext> = {}): VpnViewContext => ({
   bindings: [],
   importing: false,
   answering: [],
+  usernames: {},
   ...overrides,
 });
 

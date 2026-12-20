@@ -24,6 +24,7 @@ const profile = (overrides: Partial<VpnProfileView> = {}): VpnProfileView => ({
   reconnecting: null,
   error: null,
   browserSignInNotFinished: false,
+  previousUsername: null,
   ...overrides,
 });
 
@@ -36,6 +37,7 @@ const view = (overrides: Partial<VpnSectionView> = {}): VpnSectionView => ({
   ],
   importing: false,
   invalidImport: null,
+  unreadable: false,
   ...overrides,
 });
 
@@ -50,6 +52,7 @@ const actionSpies = () =>
     onOpenSystemSettings: vi.fn(),
     onCheckHelperAgain: vi.fn(),
     onLinkEnvironment: vi.fn(),
+    onReadAgain: vi.fn(),
   }) satisfies VpnSectionActions;
 
 async function renderVpn(sectionView: VpnSectionView, actions = actionSpies()) {
@@ -60,6 +63,13 @@ async function renderVpn(sectionView: VpnSectionView, actions = actionSpies()) {
 }
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
+
+/** The element that carries the tooltip of a disabled button: its wrapper, since a disabled control takes no pointer. */
+const reasonTrigger = (disabled: ReturnType<typeof button>) => {
+  const wrapper = disabled.element().parentElement;
+  if (wrapper === null) throw new Error("the disabled button has no wrapper");
+  return page.elementLocator(wrapper);
+};
 
 interface StateCase {
   readonly label: string;
@@ -487,30 +497,85 @@ describe("VpnSettingsSection credentials prompt (state 5)", () => {
     expect(actions.onAnswer).not.toHaveBeenCalled();
   });
 
-  it("reopens the retry after a refused attempt with the user name kept and the secrets empty", async () => {
+  it("refills the user name of a retry after refused credentials, with the secrets empty", async () => {
     const { screen, actions } = await renderVpn(
-      prompting({ kind: "auth", challenge: null, echo: false }),
+      view({ profiles: [profile({ phase: "error", error: "credentials-refused" })] }),
     );
     await using _screen = screen;
-    await userEvent.fill(page.getByLabelText("Nome de usuário"), "maria");
-    await userEvent.fill(page.getByLabelText("Senha"), "not-a-real-password");
-    await userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Conectar" }));
-    await screen.rerender(
-      <VpnSettingsSection
-        view={view({ profiles: [profile({ phase: "error", error: "credentials-refused" })] })}
-        actions={actions}
-      />,
-    );
     await userEvent.click(button("Informar credenciais"));
     expect(actions.onConnect).toHaveBeenCalledExactlyOnceWith("profile-1");
     await screen.rerender(
       <VpnSettingsSection
-        view={prompting({ kind: "auth", challenge: null, echo: false })}
+        view={prompting(
+          { kind: "auth", challenge: null, echo: false },
+          { previousUsername: "maria" },
+        )}
         actions={actions}
       />,
     );
     await expect.element(page.getByLabelText("Nome de usuário")).toHaveValue("maria");
     await expect.element(page.getByLabelText("Senha")).toHaveValue("");
+  });
+
+  it("opens empty when the view carries no user name to refill", async () => {
+    const { screen } = await renderVpn(prompting({ kind: "auth", challenge: null, echo: false }));
+    await using _screen = screen;
+    await expect.element(page.getByLabelText("Nome de usuário")).toHaveValue("");
+  });
+});
+
+describe("VpnSettingsSection reasons and refusals", () => {
+  it.each([
+    ["Tentar novamente", "connection-lost" as const],
+    ["Informar credenciais", "credentials-refused" as const],
+  ])("explains why %s is disabled while the helper is not approved", async (name, error) => {
+    const { screen } = await renderVpn(
+      view({ helper: "pending", profiles: [profile({ phase: "error", error })] }),
+    );
+    await using _screen = screen;
+    await expect.element(button(name)).toBeDisabled();
+    await userEvent.hover(reasonTrigger(button(name)));
+    await expect
+      .element(page.getByText("Aprove antes o ajudante de rede nos Ajustes do Sistema."))
+      .toBeVisible();
+  });
+
+  it("explains why Try again is disabled while another VPN is busy", async () => {
+    const { screen } = await renderVpn(
+      view({
+        profiles: [
+          profile({ phase: "error", error: "engine-failed" }),
+          { ...connectedProfile, id: "profile-2", name: "lab" },
+        ],
+      }),
+    );
+    await using _screen = screen;
+    await expect.element(button("Tentar novamente")).toBeDisabled();
+    await userEvent.hover(reasonTrigger(button("Tentar novamente")));
+    await expect.element(page.getByText("Desconecte lab primeiro.")).toBeVisible();
+  });
+
+  it("names the file the import refused", async () => {
+    const { screen } = await renderVpn(
+      view({ invalidImport: { file: "novo.ovpn", reason: { kind: "no-server" } } }),
+    );
+    await using _screen = screen;
+    await expect.element(screen.getByText("novo.ovpn", { exact: true })).toBeVisible();
+  });
+
+  it("draws one row with Try again when the first read failed, and reads again on the click", async () => {
+    const { screen, actions } = await renderVpn(
+      view({ unreadable: true, profiles: [], environments: [] }),
+    );
+    await using _screen = screen;
+    await expect
+      .element(screen.getByText("Não foi possível acessar a VPN local. Tente novamente."))
+      .toBeVisible();
+    await expect.element(button("Importar perfil .ovpn")).not.toBeInTheDocument();
+    await expect.element(button("Importar perfil")).not.toBeInTheDocument();
+    await userEvent.click(button("Tentar novamente"));
+    expect(actions.onReadAgain).toHaveBeenCalledOnce();
+    expect(await auditAccessibility(screen.container)).toEqual([]);
   });
 });
 

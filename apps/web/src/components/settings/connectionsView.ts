@@ -50,6 +50,8 @@ export interface VpnProfileView {
   readonly error: VpnErrorCause | null;
   /** A federated sign-in ended without a connection; the row is idle again. */
   readonly browserSignInNotFinished: boolean;
+  /** The user name of the attempt that credentials were refused for, kept for the retry only. */
+  readonly previousUsername: string | null;
 }
 
 export type VpnInvalidReason =
@@ -81,6 +83,8 @@ export interface VpnSectionView {
     readonly file: string;
     readonly reason: VpnInvalidReason;
   } | null;
+  /** The first read of the desktop failed: the section shows one row and a way to read again. */
+  readonly unreadable: boolean;
 }
 
 export interface VpnAnswer {
@@ -100,6 +104,8 @@ export interface VpnSectionActions {
   readonly onOpenSystemSettings: () => void;
   readonly onCheckHelperAgain: () => void;
   readonly onLinkEnvironment: (environmentId: string, profileName: string | null) => void;
+  /** Reads the desktop's state again after the first read failed. */
+  readonly onReadAgain: () => void;
 }
 
 export interface AwsAccountOption {

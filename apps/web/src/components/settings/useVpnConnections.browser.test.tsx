@@ -50,6 +50,7 @@ const ENVIRONMENTS = [{ environmentId: ENV, label: "Workstation (SSH)" }] as con
 interface DesktopOptions {
   readonly getState?: () => Promise<DesktopVpnState>;
   readonly control?: (action: DesktopVpnAction) => Promise<DesktopVpnState>;
+  readonly saveSettings?: () => Promise<void>;
 }
 
 /** A desktop bridge that answers with `initial` unless the test says otherwise. */
@@ -67,6 +68,7 @@ function installDesktop(initial: DesktopVpnState, options: DesktopOptions = {}) 
     getVpnState: options.getState ?? (async () => initial),
     controlVpn,
     onVpnState: subscribe,
+    setClientSettings: options.saveSettings ?? (async () => undefined),
   };
   window.desktopBridge = bridge as DesktopBridge;
   return {
@@ -399,5 +401,154 @@ describe("useVpnConnections environment links", () => {
     reply = removed;
     await act(async () => actionsOf(mounted.hooked).onRemoveProfile("empresa-prod"));
     expect(getClientSettings().localVpnEnvironmentBindings).toEqual([]);
+  });
+});
+
+describe("useVpnConnections links written at save time", () => {
+  const twoProfiles = vpnState({
+    profiles: [
+      entry(),
+      entry({ phase: "disconnected" }, { id: DesktopVpnProfileId.make("lab"), name: "lab" }),
+    ],
+  });
+  const ENV_2 = EnvironmentId.make("env-2");
+
+  it("keeps a link made while a removal waits", async () => {
+    const removal = deferred<DesktopVpnState>();
+    using _desktop = installDesktop(twoProfiles, { control: () => removal.promise });
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view).not.toBeNull());
+    await act(async () => actionsOf(mounted.hooked).onLinkEnvironment(ENV, "empresa-prod"));
+    await act(async () => actionsOf(mounted.hooked).onRemoveProfile("empresa-prod"));
+    await act(async () => actionsOf(mounted.hooked).onLinkEnvironment(ENV_2, "lab"));
+    await act(async () =>
+      removal.resolve(vpnState({ profiles: [twoProfiles.profiles[1] as DesktopVpnProfileEntry] })),
+    );
+    await vi.waitFor(() =>
+      expect(getClientSettings().localVpnEnvironmentBindings).toEqual([
+        { environmentId: ENV_2, profileName: "lab" },
+      ]),
+    );
+  });
+
+  it("says the link was not saved, not that the VPN was unreachable, when the save fails", async () => {
+    using _desktop = installDesktop(twoProfiles, {
+      saveSettings: async () => {
+        throw new Error("disk full at /Users/maria/settings.json");
+      },
+    });
+    const toast = vi.spyOn(toastManager, "add");
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view).not.toBeNull());
+    await act(async () => actionsOf(mounted.hooked).onLinkEnvironment(ENV, "lab"));
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledOnce());
+    expect(titles(toast)).toEqual(["Could not save the VPN link. Try again."]);
+    expect(JSON.stringify(toast.mock.calls)).not.toContain("disk full");
+  });
+
+  it.each([
+    ["is disabled", vpnState({ status: "disabled", profiles: [] })],
+    ["could not read its storage", vpnState({ problem: "storage-unavailable", profiles: [] })],
+  ])("keeps the links when the removal answer %s and lists no profile", async (_name, answer) => {
+    using desktop = installDesktop(twoProfiles, { control: async () => answer });
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view).not.toBeNull());
+    await act(async () => actionsOf(mounted.hooked).onLinkEnvironment(ENV, "empresa-prod"));
+    await act(async () => actionsOf(mounted.hooked).onRemoveProfile("empresa-prod"));
+    expect(desktop.controlVpn).toHaveBeenLastCalledWith({
+      action: "remove",
+      profileId: "empresa-prod",
+    });
+    // The answer is applied and any follow-up write has been queued and run.
+    await act(async () => {});
+    await act(async () => {});
+    expect(getClientSettings().localVpnEnvironmentBindings).toEqual([
+      { environmentId: ENV, profileName: "empresa-prod" },
+    ]);
+  });
+});
+
+describe("useVpnConnections user name of a retry", () => {
+  const asking = entry({
+    phase: "awaiting-input",
+    prompt: { kind: "auth", challenge: null, echo: false },
+  });
+  const answered = async (desktop: ReturnType<typeof installDesktop>, hooked: Hooked) => {
+    await desktop.pushState(vpnState({ profiles: [asking] }));
+    await act(async () =>
+      actionsOf(hooked).onAnswer("empresa-prod", { username: "maria", password: "not-real" }),
+    );
+  };
+
+  it("refills it through the states between a refusal and the new dialog", async () => {
+    using desktop = installDesktop(vpnState(), {
+      control: async () => vpnState({ profiles: [entry({ phase: "connecting" })] }),
+    });
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view).not.toBeNull());
+    await answered(desktop, mounted.hooked);
+    await desktop.pushState(
+      vpnState({ profiles: [entry({ phase: "error", reason: "auth_failed" })] }),
+    );
+    await desktop.pushState(vpnState({ profiles: [entry({ phase: "connecting" })] }));
+    await desktop.pushState(vpnState({ profiles: [asking] }));
+    expect(firstProfile(mounted.hooked).previousUsername).toBe("maria");
+  });
+
+  it.each<[string, DesktopVpnConnection]>([
+    ["connects", { phase: "connected", ip: null, since: "2026-12-20T10:00:00.000Z" }],
+    ["goes idle", { phase: "disconnected" }],
+    ["fails for another reason", { phase: "error", reason: "engine_exited" }],
+  ])("forgets it once the profile %s", async (_name, ended) => {
+    using desktop = installDesktop(vpnState(), {
+      control: async () => vpnState({ profiles: [entry({ phase: "connecting" })] }),
+    });
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view).not.toBeNull());
+    await answered(desktop, mounted.hooked);
+    await desktop.pushState(vpnState({ profiles: [entry(ended)] }));
+    await desktop.pushState(vpnState({ profiles: [asking] }));
+    expect(firstProfile(mounted.hooked).previousUsername).toBeNull();
+  });
+
+  it("forgets it when the person cancels", async () => {
+    using desktop = installDesktop(vpnState(), {
+      control: async () => vpnState({ profiles: [entry({ phase: "connecting" })] }),
+    });
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view).not.toBeNull());
+    await answered(desktop, mounted.hooked);
+    await act(async () => actionsOf(mounted.hooked).onCancel("empresa-prod"));
+    await desktop.pushState(vpnState({ profiles: [asking] }));
+    expect(firstProfile(mounted.hooked).previousUsername).toBeNull();
+  });
+});
+
+describe("useVpnConnections first read", () => {
+  it("shows an unreadable view with one toast, reads again on demand, and lets a good read replace it", async () => {
+    let read: () => Promise<DesktopVpnState> = () => Promise.reject(new Error("no answer"));
+    using desktop = installDesktop(vpnState(), { getState: () => read() });
+    const toast = vi.spyOn(toastManager, "add");
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.unreadable).toBe(true));
+    expect(mounted.hooked.view?.profiles).toEqual([]);
+    await act(async () => actionsOf(mounted.hooked).onReadAgain());
+    expect(mounted.hooked.view?.unreadable).toBe(true);
+    expect(titles(toast)).toEqual(["Could not access the local VPN. Try again."]);
+
+    read = async () => vpnState();
+    await act(async () => actionsOf(mounted.hooked).onReadAgain());
+    await vi.waitFor(() => expect(mounted.hooked.view?.unreadable).toBe(false));
+    expect(mounted.hooked.view?.profiles).toHaveLength(1);
+    expect(desktop.controlVpn).not.toHaveBeenCalled();
+  });
+
+  it("lets a push replace the unreadable view", async () => {
+    using desktop = installDesktop(vpnState(), { getState: () => Promise.reject(new Error("x")) });
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.unreadable).toBe(true));
+    await desktop.pushState(vpnState());
+    expect(mounted.hooked.view?.unreadable).toBe(false);
+    expect(mounted.hooked.view?.profiles).toHaveLength(1);
   });
 });
