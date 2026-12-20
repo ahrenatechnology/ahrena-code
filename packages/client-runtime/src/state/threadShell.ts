@@ -584,15 +584,45 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-threads:${environmentId}`)),
   );
 
-  // Parents with a subagent at work: a task on another connected environment, or a
-  // child thread of the same environment, however deep. A working descendant marks
-  // every ancestor, so a child that waits on its own helper still keeps the root busy.
+  // Follows a working thread up its subagent parents and its delegation links, across
+  // environments, marking each thread it reaches.
+  const markAncestorsWorking = (
+    get: Atom.AtomContext,
+    marked: Set<string>,
+    startEnvironmentId: EnvironmentId,
+    start: OrchestrationV2ThreadShell,
+  ) => {
+    const pending = [{ environmentId: startEnvironmentId, thread: start }];
+    const seen = new Set([threadKey({ environmentId: startEnvironmentId, threadId: start.id })]);
+    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+      const { environmentId, thread } = next;
+      const link = thread.delegatedFrom;
+      const parents: Array<{ environmentId: EnvironmentId; threadId: ThreadId }> = [];
+      if (link != null && link.environmentId !== environmentId) {
+        parents.push({ environmentId: link.environmentId, threadId: link.threadId });
+      }
+      const parentId = ancestorOf(thread);
+      if (parentId !== null) parents.push({ environmentId, threadId: parentId });
+      for (const parent of parents) {
+        const key = threadKey(parent);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        marked.add(key);
+        const shell = get(environmentThreadIndexAtom(parent.environmentId)).get(parent.threadId);
+        if (shell !== undefined)
+          pending.push({ environmentId: parent.environmentId, thread: shell });
+      }
+    }
+  };
+
+  // Parents with a subagent at work: a task on another connected environment, or a child
+  // thread of the same environment, however deep. A task that waits on its own helper
+  // still keeps the thread that delegated it busy.
   let previousSubagentWork: ReadonlySet<string> = new Set();
   const subagentWorkAtom = Atom.make((get) => {
     const next = new Set<string>();
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       if (get(input.connectionPhaseAtom(environmentId)) !== "connected") continue;
-      const index = get(environmentThreadIndexAtom(environmentId));
       for (const thread of get(environmentThreadsAtom(environmentId))) {
         const hasRunningSubagents = (thread.runningSubagentCount ?? 0) > 0;
         if (
@@ -601,20 +631,7 @@ export function createEnvironmentThreadShellAtoms(input: {
         ) {
           continue;
         }
-        const parent = thread.delegatedFrom;
-        if (parent && parent.environmentId !== environmentId) next.add(threadKey(parent));
-        const seen = new Set<ThreadId>([thread.id]);
-        for (
-          let parentId =
-            thread.lineage.relationshipToParent === "subagent"
-              ? thread.lineage.parentThreadId
-              : null;
-          parentId !== null && !seen.has(parentId);
-          parentId = ancestorOf(index.get(parentId))
-        ) {
-          seen.add(parentId);
-          next.add(threadKey({ environmentId, threadId: parentId }));
-        }
+        markAncestorsWorking(get, next, environmentId, thread);
       }
     }
     if (
