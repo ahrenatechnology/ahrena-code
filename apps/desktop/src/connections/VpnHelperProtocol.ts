@@ -1,6 +1,5 @@
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import * as SchemaTransformation from "effect/SchemaTransformation";
 
 // The helper's NDJSON protocol (native/vpn-helper/src/protocol.rs). Codes stay strings here:
 // the state mapping turns a code it does not know into "unknown" instead of failing the decode.
@@ -19,22 +18,12 @@ export type HelperRequest =
       readonly challengeResponse: Redacted.Redacted<string> | null;
     };
 
-// The challenge is text the helper got from the server, and it reaches the screen. Past this
-// length it is cut, so no response can grow the state that crosses to the renderer.
-const MAX_CHALLENGE_LENGTH = 512;
-const BoundedChallenge = Schema.String.pipe(
-  Schema.decodeTo(
-    Schema.String,
-    SchemaTransformation.transform<string, string>({
-      decode: (text) => text.slice(0, MAX_CHALLENGE_LENGTH),
-      encode: (text) => text,
-    }),
-  ),
-);
-
+// The challenge is text the helper got from the server. A federated one is the sign-in URL, which
+// must never be cut, so it is kept whole here (the helper's own line limit bounds it). The cut to
+// what the screen takes happens where a prompt goes into the state.
 const HelperPrompt = Schema.Struct({
   kind: Schema.Literals(["auth", "private_key", "dynamic_challenge"]),
-  challenge: Schema.NullOr(BoundedChallenge),
+  challenge: Schema.NullOr(Schema.String),
   echo: Schema.Boolean,
 });
 
