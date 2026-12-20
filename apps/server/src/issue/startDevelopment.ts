@@ -14,9 +14,18 @@ export type LinkedSession = {
 
 const isActive = (state: LinkedSessionState) => state === "running" || state === "waiting";
 
-/** The state of a linked thread from its latest run; `null` when the thread has never run. */
+/** What a thread's subagents are doing, native or delegated, at any depth. */
+export type SubagentWork = "running" | "waiting" | "none";
+
+/**
+ * The state of a linked thread from its latest run (`null` when it has never run) and its
+ * subagents. Mirrors the thread list (`remoteWorking` in client-runtime's threadShell.ts): the
+ * thread's own run, wait or failure outranks its subagents; otherwise a subagent at work marks it
+ * working, and one that asks for the person marks it waiting once nothing else runs.
+ */
 export function linkedSessionState(input: {
   readonly latestRunStatus: OrchestrationV2RunStatus | null;
+  readonly subagentWork: SubagentWork;
 }): LinkedSessionState {
   switch (input.latestRunStatus) {
     case "preparing":
@@ -33,7 +42,7 @@ export function linkedSessionState(input: {
     case "cancelled":
     case "rolled_back":
     case null:
-      return "completed";
+      return input.subagentWork === "none" ? "completed" : input.subagentWork;
   }
 }
 

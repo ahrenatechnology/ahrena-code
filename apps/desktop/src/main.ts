@@ -1,3 +1,19 @@
+import * as AwsSsoApi from "./cloud/AwsSsoApi.ts";
+import * as AwsSsoStore from "./cloud/AwsSsoStore.ts";
+import * as DesktopAwsCloud from "./cloud/DesktopAwsCloud.ts";
+import * as DesktopAwsCredentials from "./cloud/DesktopAwsCredentials.ts";
+import * as DesktopSsm from "./connections/ssm/DesktopSsm.ts";
+import * as SsmProxyLayer from "./connections/ssm/proxy/SsmProxyLayer.ts";
+import * as SsmConnectionStore from "./connections/ssm/SsmConnectionStore.ts";
+import * as SsmPortProbe from "./connections/ssm/SsmPortProbe.ts";
+import * as SsmStartSession from "./connections/ssm/SsmStartSession.ts";
+import * as DesktopVpn from "./connections/DesktopVpn.ts";
+import * as VpnHelperClient from "./connections/VpnHelperClient.ts";
+import * as VpnBrowserSignIn from "./connections/VpnBrowserSignIn.ts";
+import * as VpnPorts from "./connections/VpnPorts.ts";
+import * as VpnProfileDialogs from "./connections/VpnProfileDialogs.ts";
+import * as VpnProfileStore from "./connections/VpnProfileStore.ts";
+import * as DesktopConnectionsTray from "./connections/DesktopConnectionsTray.ts";
 import * as MacPermissions from "./permissions/MacPermissions.ts";
 import { handleStdioError } from "./app/stdioErrors.ts";
 
@@ -9,7 +25,7 @@ import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-// @effect-diagnostics-next-line nodeBuiltinImport:off - Version output must flush before Electron exits, without acquiring the runtime.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Version output must flush before Electron exits, without acquiring the runtime.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -21,6 +37,7 @@ import * as Electron from "electron";
 
 import * as NetService from "@t3tools/shared/Net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { WindowsPathRegistry, makeWindowsPathReader } from "@t3tools/shared/shell";
 
 import * as DesktopIpc from "./ipc/DesktopIpc.ts";
 import * as ElectronApp from "./electron/ElectronApp.ts";
@@ -28,6 +45,7 @@ import * as ElectronDialog from "./electron/ElectronDialog.ts";
 import * as ElectronMenu from "./electron/ElectronMenu.ts";
 import * as ElectronPowerMonitor from "./electron/ElectronPowerMonitor.ts";
 import * as ElectronProtocol from "./electron/ElectronProtocol.ts";
+import * as ElectronLoginItems from "./electron/ElectronLoginItems.ts";
 import * as ElectronSafeStorage from "./electron/ElectronSafeStorage.ts";
 import * as ElectronShell from "./electron/ElectronShell.ts";
 import * as ElectronTheme from "./electron/ElectronTheme.ts";
@@ -39,9 +57,11 @@ import * as DesktopWebLinks from "./app/DesktopWebLinks.ts";
 import * as DesktopAppIdentity from "./app/DesktopAppIdentity.ts";
 import * as DesktopConnectionCatalogStore from "./app/DesktopConnectionCatalogStore.ts";
 import * as DesktopClerk from "./app/DesktopClerk.ts";
+import * as DesktopCustomFrontend from "./app/DesktopCustomFrontend.ts";
 import * as DesktopCliCommand from "./app/DesktopCliCommand.ts";
 import * as DesktopApplicationMenu from "./window/DesktopApplicationMenu.ts";
 import * as DesktopAssets from "./app/DesktopAssets.ts";
+import * as DesktopClockFormat from "./app/DesktopClockFormat.ts";
 import * as DesktopPrimaryPaste from "./app/DesktopPrimaryPaste.ts";
 import * as DesktopBackendConfiguration from "./backend/DesktopBackendConfiguration.ts";
 import * as DesktopBackendPool from "./backend/DesktopBackendPool.ts";
@@ -133,6 +153,7 @@ const layerDesktopSshEnvironment = Layer.unwrap(
 const layerElectron = Layer.mergeAll(
   ElectronApp.layer,
   ElectronDialog.layer,
+  ElectronLoginItems.layer,
   ElectronMenu.layer,
   ElectronPowerMonitor.layer,
   ElectronProtocol.layer,
@@ -155,6 +176,7 @@ const layerDesktopFoundation = Layer.mergeAll(
   DesktopConnectionCatalogStore.layer.pipe(Layer.provideMerge(DesktopSavedEnvironments.layer)),
   DesktopAssets.layer,
   DesktopPrimaryPaste.layer,
+  DesktopClockFormat.layer,
   DesktopObservability.layer,
   DesktopRendererHistory.layer,
   AppleSpeech.layer,
@@ -192,13 +214,31 @@ const layerDesktopAppActivation = DesktopAppActivation.layer.pipe(
   Layer.provide(layerDesktopWindow),
 );
 
+const layerDesktopShellEnvironment = DesktopShellEnvironment.layer.pipe(
+  Layer.provide(
+    Layer.succeed(
+      WindowsPathRegistry,
+      makeWindowsPathReader(() => import("koffi")),
+    ),
+  ),
+);
+
+const layerDesktopWslEnvironment = DesktopWslEnvironment.layer.pipe(
+  Layer.provide(
+    Layer.succeed(
+      DesktopWslEnvironment.WslServiceRegistry,
+      DesktopWslEnvironment.makeWslServiceRegistryReader(() => import("koffi")),
+    ),
+  ),
+);
+
 const layerDesktopBackend = DesktopBackendPool.layer.pipe(
   Layer.provideMerge(DesktopAppIdentity.layer),
   Layer.provideMerge(DesktopBackendConfiguration.layer),
-  Layer.provideMerge(DesktopWslEnvironment.layer),
+  Layer.provideMerge(layerDesktopWslEnvironment),
   Layer.provideMerge(DesktopWslServerTree.layer),
   Layer.provideMerge(DesktopTelemetryPublisher.layer),
-  Layer.provideMerge(DesktopShellEnvironment.layer),
+  Layer.provideMerge(layerDesktopShellEnvironment),
   Layer.provideMerge(layerDesktopWindow),
 );
 
@@ -210,14 +250,63 @@ const layerDesktopLocalEnvironmentAuth = DesktopLocalEnvironmentAuth.layer.pipe(
   Layer.provideMerge(layerDesktopBackend),
 );
 
+const layerDesktopAws = DesktopAwsCloud.layer.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(AwsSsoApi.layer, AwsSsoStore.layer, DesktopAwsCredentials.layer),
+  ),
+);
+
+const layerDesktopSsm = DesktopSsm.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerDesktopAws,
+      SsmStartSession.layer,
+      SsmPortProbe.layer,
+      SsmConnectionStore.layer,
+    ),
+  ),
+);
+
+// The privileged helper is reached through its client binary; a federated profile signs in through
+// the browser, with its answer coming back on the loopback port AWS Client VPN expects.
+const layerDesktopVpn = DesktopVpn.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      VpnProfileStore.layer,
+      VpnHelperClient.layerFromEnvironment,
+      VpnPorts.tunnelProbeLayer,
+      VpnBrowserSignIn.layer,
+      VpnPorts.helperRegistrationLayer,
+      VpnProfileDialogs.profileFilesLayer,
+      VpnProfileDialogs.confirmationsLayer,
+    ),
+  ),
+  Layer.provide(layerDesktopFoundation),
+);
+
 const layerDesktopApplication = Layer.mergeAll(
+  layerDesktopAws,
+  layerDesktopSsm,
+  SsmProxyLayer.layer.pipe(Layer.provide(layerDesktopSsm)),
   DesktopLifecycle.layer,
   layerDesktopAppActivation,
   DesktopWebLinks.layer,
   DesktopApplicationMenu.layer,
+  DesktopConnectionsTray.layer.pipe(
+    Layer.provide(layerDesktopSsm),
+    Layer.provideMerge(layerDesktopVpn),
+  ),
   DesktopLinuxUrlHandler.layer,
-  DesktopCliCommand.layer,
+  DesktopCliCommand.layer.pipe(
+    Layer.provide(
+      Layer.succeed(
+        DesktopCliCommand.WindowsUserPathStore,
+        DesktopCliCommand.makeWindowsUserPathStore(() => import("koffi")),
+      ),
+    ),
+  ),
 ).pipe(
+  Layer.provideMerge(DesktopCustomFrontend.layer),
   Layer.provideMerge(layerDesktopSnapShot),
   Layer.provideMerge(
     DesktopUpdates.layer.pipe(

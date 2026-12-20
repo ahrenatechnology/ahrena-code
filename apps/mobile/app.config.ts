@@ -238,6 +238,9 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
 
 // Match iOS PostScript names on Android so RN and the native composer share fonts before runtime loading.
 
+const microphonePermission =
+  "Allow Ahrena Code to use your microphone for voice input and video recording.";
+
 const config: ExpoConfig = {
   name: variant.appName,
   slug: "ahrena-code",
@@ -416,7 +419,7 @@ const config: ExpoConfig = {
     [
       "expo-audio",
       {
-        microphonePermission: "Allow Ahrena Code to use your microphone for voice input.",
+        microphonePermission,
         recordAudioAndroid: true,
         enableBackgroundPlayback: true,
         enableBackgroundRecording: false,
@@ -426,10 +429,10 @@ const config: ExpoConfig = {
       "expo-camera",
       {
         cameraPermission:
-          "Allow Ahrena Code to use your camera to scan pairing QR codes and take photos to attach.",
-        microphonePermission: false,
+          "Allow Ahrena Code to use your camera to scan pairing QR codes and capture photos and videos to attach.",
+        microphonePermission,
         barcodeScannerEnabled: true,
-        recordAudioAndroid: false,
+        recordAudioAndroid: true,
       },
     ],
     [
@@ -437,7 +440,7 @@ const config: ExpoConfig = {
       {
         photosPermission: false,
         // `false` makes this plugin add RECORD_AUDIO to blockedPermissions, breaking Android dictation.
-        microphonePermission: "Allow Ahrena Code to use your microphone for voice input.",
+        microphonePermission,
       },
     ],
     [
@@ -446,6 +449,17 @@ const config: ExpoConfig = {
         backgroundColor: "#ffffff",
         dark: {
           backgroundColor: "#0a0a0a",
+        },
+        // The welcome animation starts from this exact frame (WelcomeIntro). The legacy
+        // full-screen mode is the only way to fit it to the screen width.
+        ios: {
+          image: "./assets/splash/welcome-light.png",
+          resizeMode: "contain",
+          enableFullScreenImage_legacy: true,
+          dark: {
+            image: "./assets/splash/welcome-dark.png",
+            backgroundColor: "#000000",
+          },
         },
       },
     ],

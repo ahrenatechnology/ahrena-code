@@ -1,3 +1,6 @@
+import * as DesktopAwsCloud from "../../cloud/DesktopAwsCloud.ts";
+import * as DesktopSsm from "../../connections/ssm/DesktopSsm.ts";
+import * as DesktopConnectionsTray from "../../connections/DesktopConnectionsTray.ts";
 import { ClientSettingsSchema } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -27,7 +30,10 @@ export const setClientSettings = DesktopIpc.makeIpcMethod({
     const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
     const snapShot = yield* DesktopSnapShot.DesktopSnapShot;
     yield* clientSettings.set(settings);
+    yield* (yield* DesktopAwsCloud.DesktopAwsCloud).configure;
+    yield* (yield* DesktopSsm.DesktopSsm).configure;
     yield* snapShot.configure(settings);
     yield* applyLanguage(settings.language);
+    yield* (yield* DesktopConnectionsTray.DesktopConnectionsTray).configure;
   }),
 });

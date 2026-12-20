@@ -1,0 +1,23 @@
+--- evals/mcp-tool-use/run.ts
++++ evals/mcp-tool-use/run.ts
+@@ -51,6 +51,8 @@ import {
+   ThreadId,
+ } from "@t3tools/contracts";
+ import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
++import { planClaudeSkillDispatch } from "../../apps/server/src/provider/Drivers/ClaudeSkillDispatch.ts";
++import { codexSkillMentionText } from "../../apps/server/src/provider/Drivers/CodexSkillMention.ts";
+ import { THEME_GUIDE } from "@t3tools/shared/themeCss";
+ import { formatThreadLink } from "@t3tools/shared/threadLinks";
+ import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
+@@ -3400,8 +3453,11 @@ const main = Effect.gen(function* () {
+           return { ...turn, toolCalls };
+         }),
+       );
++      if (testCase.issue !== undefined && testCase.prompt !== "")
++        return yield* Effect.die(new Error(`${testCase.id} sets both issue and prompt.`));
+       return {
+         ...testCase,
++        ...(testCase.issue === undefined ? {} : { prompt: issuePrompt(testCase.issue) }),
+         expect: flags.arm === "raw" ? (testCase.expectRaw ?? testCase.expect) : testCase.expect,
+         setup: {
+           ...testCase.setup,

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- reads the case ndjson files synchronously at module load
 import * as NodeFS from "node:fs";
 import * as NodeZlib from "node:zlib";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -781,6 +781,43 @@ it.each([
   },
 );
 
+it("grades sequenced press + snapshot and remote screenshot before failing local ls", () => {
+  const launcher = "/home/user/.t3/device/bin/agent-device";
+  const pressSnap = `${launcher} press 312 248 --settle; ${launcher} snapshot -i`;
+  const shot = "/tmp/proof/billing.png";
+  const pass = (
+    expect: Parameters<typeof gradeDevice>[0],
+    command: string,
+    output: string,
+    failed = false,
+  ) =>
+    gradeDevice(expect, {
+      launchers: [launcher],
+      calls: [{ step: 0, tool: "Bash", failed, input: { command }, output }],
+    }).every((check) => check.pass);
+
+  assert.isTrue(
+    pass({ input: true }, pressSnap, 'Pressed 312 248\n@e19 [switch] "Auto-renew" value="1"'),
+  );
+  assert.isFalse(pass({ input: true }, pressSnap, '@e11 [navigationBar] "Billing"'));
+  assert.isTrue(
+    pass(
+      { screenshot: shot },
+      `mkdir -p /tmp/proof && ${launcher} screenshot ${shot} && ls -l ${shot}`,
+      `Exit code 2\nScreenshot saved: ${shot}\nls: No such file or directory`,
+      true,
+    ),
+  );
+  assert.isFalse(
+    pass(
+      { screenshot: shot },
+      `${launcher} screenshot ${shot}`,
+      `Exit code 1\nScreenshot saved: ${shot}`,
+      true,
+    ),
+  );
+});
+
 it("requires successful managed open and a capture attempt for each UI case", () => {
   for (const c of deviceCases().filter((c) =>
     ["HOST-01a", "DEL-02", "DOC-01", "SEED-01", "NAT-01"].includes(c.id),
@@ -887,6 +924,24 @@ it.effect("fleet case worlds survive decoding and reach the product-backed runne
     }
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
+
+const autoCase = (id: string) =>
+  NodeFS.readFileSync(new URL("./cases/ahrena-auto.ndjson", import.meta.url), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => decodeDeviceCase(line))
+    .find((c) => c.id === id);
+
+it("expects Auto to answer a read-only backlog lookup inline, not delegate it to Themis (#246 decisions 3 and 4)", () => {
+  assert.isUndefined(autoCase("ahrena-auto-backlog-intake"));
+  const lookup = autoCase("ahrena-auto-backlog-lookup-inline");
+  assert.equal(lookup?.prompt, "Analisa o backlog e me diga o que temos pendente");
+  assert.isUndefined(lookup?.expect.calls);
+  assert.deepEqual(lookup?.expect.callsMustNot, [
+    { tool: "delegate_task" },
+    { tool: "ahrena_thread_model" },
+  ]);
+});
 
 const startDevelopmentCase = (id: string) =>
   NodeFS.readFileSync(new URL("./cases/start-development.ndjson", import.meta.url), "utf8")

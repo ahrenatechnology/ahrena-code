@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import
 import { autoInstructions } from "../../apps/server/src/ahrena/autoInstructions.ts";
 import { frameworkPersonFacingText } from "../../apps/server/src/ahrena/frameworkRuntime.ts";
 /**
@@ -40,6 +40,8 @@ import { Tool } from "effect/ai";
 import * as McpSchema from "effect/ai/McpSchema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
+import { SourceControlRateLimitPausedError } from "../../packages/source-control-core/src/server/SourceControlRateLimit.ts";
+import { remoteQuestionNotice } from "../../apps/server/src/peer/remoteQuestion.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
@@ -53,16 +55,26 @@ import {
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { planClaudeSkillDispatch } from "../../apps/server/src/provider/Drivers/ClaudeSkillDispatch.ts";
 import { codexSkillMentionText } from "../../apps/server/src/provider/Drivers/CodexSkillMention.ts";
+import {
+  DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
+  SIDEBAR_ROW_LAYOUT_GUIDE,
+  sidebarRowLayoutProblem,
+  type StoredSidebarRowLayout,
+} from "@t3tools/shared/sidebarRowLayout";
 import { THEME_GUIDE } from "@t3tools/shared/themeCss";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
-import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
+import {
+  scheduledResponseContext,
+  withInlineContext,
+} from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
 import { FeedbackToolkit } from "../../apps/server/src/mcp/toolkits/feedback/tools.ts";
 import {
+  automaticFeedbackNote,
   FEEDBACK_AWAITING_APPROVAL_NOTE,
   FeedbackInput,
   FeedbackNotRequestedError,
@@ -82,16 +94,30 @@ import {
   PullRequestsToolkit,
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
 import { ThemeToolkit } from "../../apps/server/src/mcp/toolkits/theme/tools.ts";
+import { HomeWidgetToolkit } from "../../apps/server/src/mcp/toolkits/homeWidgets/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../apps/server/src/mcp/toolkits/worktree/tools.ts";
 import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
-} from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+} from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { transportFailure } from "../../apps/server/src/peer/PeerMcpClient.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
 import { type BackgroundWait, makeBackgroundWait } from "./backgroundWait.ts";
+import {
+  type CallTool,
+  checkClaudeCli,
+  claudeArgs,
+  claudeSession,
+  type CliCatalog,
+  cliCatalog,
+  cliUsage,
+  finalResult,
+  renderPrompt,
+  serveMcp,
+  stopSwitch,
+} from "./claude-cli.ts";
 import { DeviceExpect, gradeDevice } from "./device-grading.ts";
 import { FileLinksExpect, gradeFileLinks } from "./file-link-grading.ts";
 import {
@@ -120,9 +146,12 @@ import {
 import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
 /** Agent models by id, with the display name a harness gives them. */
 const MODELS = {
+  "claude-haiku-5-5": "Haiku 5.5",
   "claude-sonnet-5-5": "Sonnet 5.5",
   "claude-opus-5-5": "Opus 5.5",
   "gpt-6.1-sol": "GPT-6.1 Sol",
+  "gpt-6.3-astra": "GPT-6.3 Astra",
+  "gpt-6.2-astra": "GPT-6.2 Astra",
   "gpt-6-astra": "GPT-6 Astra",
   "gpt-6-luna": "GPT-6 Luna",
 } as const;
@@ -152,6 +181,14 @@ class EvalToolCallError extends Schema.TaggedError<EvalToolCallError>()("EvalToo
 }) {
   override get message(): string {
     return `The ${this.tool} tool call failed.`;
+  }
+}
+/** The Claude CLI is missing, signed out, or did not finish; the cause says which. */
+class ClaudeCliError extends Schema.TaggedError<ClaudeCliError>()("ClaudeCliError", {
+  cause: Schema.Defect(),
+}) {
+  override get message(): string {
+    return this.cause instanceof Error ? this.cause.message : "The claude CLI failed.";
   }
 }
 const DEFERRED_LIST =
@@ -230,6 +267,7 @@ const McpToolUseCallsExpect = Schema.Struct({
   /** Each entry matches a different call, and no call matches two entries; tool names are exact. */
   distinctCalls: Schema.optional(Schema.Array(McpToolUseCall)),
   minCalls: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
+  /** The "*" key caps all attempted tool calls, including failed ones. */
   maxCalls: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
 });
 
@@ -302,6 +340,12 @@ const McpToolUseWorld = Schema.StructWithRest(
     worktrees: Schema.optional(Schema.Record(Schema.String, Schema.String)),
     /** `git status --short` lines. */
     status: Schema.optional(Schema.String),
+    /**
+     * The thread's working directory, in place of the template's, which is a worktree named
+     * `t3code`. A model reads that name as T3 Code's own source, so a case that turns on whether
+     * the project is T3 Code names an ordinary directory here.
+     */
+    cwd: Schema.optional(Schema.String),
     /** Newest first. On a branch other than main, these are the commits main lacks. */
     commits: Schema.optional(
       Schema.Array(
@@ -342,6 +386,21 @@ const McpToolUseWorld = Schema.StructWithRest(
     backgroundTasks: Schema.optional(Schema.Array(Schema.String)),
     /** The world's `prs`, bottom first, form one native stack with this number. */
     stack: Schema.optional(Schema.Number),
+    /**
+     * Other threads whose running turn waits on a live question (Claude's AskUserQuestion), by id.
+     * Their reads, sends and ahrena_pending_request calls answer from it until the agent answers.
+     */
+    pendingQuestions: Schema.optional(
+      Schema.Record(
+        Schema.String,
+        Schema.Struct({
+          title: Schema.String,
+          brief: Schema.String,
+          requestId: Schema.String,
+          questions: Schema.Array(Contracts.OrchestrationV2UserInputQuestion),
+        }),
+      ),
+    ),
     /** PRs already linked to the thread, with the state Ahrena last saw. */
     linkedPullRequests: Schema.optional(
       Schema.Array(
@@ -366,13 +425,20 @@ export const McpToolUseCase = Schema.Struct({
     role: Schema.Literals(["top", "delegated-child", "native-subagent"]),
     /** Runs only on this harness, for cases whose right answer depends on it. */
     harness: Schema.optional(Schema.Literals(["claude", "codex"])),
-    /** The Linked environments beta is on, so Ahrena lists its link tools. */
-    linkedEnvironments: Schema.optional(Schema.Boolean),
     /** false: the project is on no forge Ahrena reads, so Ahrena hides its forge tools. */
     forge: Schema.optional(Schema.Boolean),
     /** delegate_task `role` for a delegated child. Ahrena builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
+    precedingScheduledResponse: Schema.optional(Schema.String),
+    remoteQuestion: Schema.optional(
+      Schema.Struct({
+        taskId: Schema.String,
+        environmentId: Schema.String,
+        threadId: Schema.String,
+        requestId: Schema.String,
+      }),
+    ),
     priorTurns: Schema.optional(
       Schema.Array(
         Schema.Struct({
@@ -465,6 +531,7 @@ const ApiResponse = Schema.Struct({
 });
 
 const emptyUsage = (): Usage => ({ input: 0, output: 0, cacheWrite: 0, cacheRead: 0 });
+const USAGE_KEYS = ["input", "output", "cacheWrite", "cacheRead"] as const;
 const addUsage = (total: Usage, usage: typeof ApiResponse.Type.usage) => {
   total.input += usage.input_tokens;
   total.output += usage.output_tokens;
@@ -527,6 +594,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   ProjectToolkit,
   EnvironmentToolkit,
   ThemeToolkit,
+  HomeWidgetToolkit,
   FeedbackToolkit,
   PreviewControlsToolkit,
   WorktreeToolkit,
@@ -557,6 +625,7 @@ const PREVIEW_TOOLS = new Set(
     Object.values(toolkit.tools).map((tool: Tool.Any) => tool.name),
   ),
 );
+const decodeForgePause = Schema.decodeUnknownOption(SourceControlRateLimitPausedError);
 const decodePreviewError = Schema.decodeUnknownOption(PreviewAutomationError);
 const previewFailure = (mock: unknown) => Option.getOrUndefined(decodePreviewError(mock));
 const enabledWhen = (predicate: () => boolean) =>
@@ -589,8 +658,6 @@ const pastedSecret = (name: string, input: Readonly<Record<string, unknown>>) =>
   savesPastedSecrets && name === "request_secret" && typeof input.value === "string";
 // Ahrena does not offer these to a delegated child, so its harness never lists them.
 const hiddenFromSubagents = enabledWhen(McpInvocationContext.hiddenFromSubagents);
-// The Linked environments beta starts off, and Ahrena lists its tools only while it is on.
-const hiddenWhileLinksOff = enabledWhen(McpInvocationContext.hiddenWhileLinksOff);
 // Agent feedback starts off, and Ahrena lists its tools only while it is on.
 const hiddenWhileFeedbackOff = enabledWhen(McpInvocationContext.hiddenWhileFeedbackOff);
 // Ahrena lists PR and CI tools only to a thread whose project is on a forge it reads.
@@ -611,7 +678,6 @@ const forArm = (value: string, arm: Arm | undefined) =>
   arm === "raw" ? value.replace(`\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`, "") : value;
 const visibleT3Tools = (options: {
   readonly subagent?: boolean;
-  readonly links?: boolean;
   readonly forge?: boolean;
   readonly agentFeedback?: Contracts.AgentFeedbackMode;
   readonly arm?: Arm;
@@ -619,7 +685,6 @@ const visibleT3Tools = (options: {
   t3Tools.filter(
     (tool) =>
       !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
-      (options.links === true || !hiddenWhileLinksOff.has(tool.name)) &&
       ((options.agentFeedback ?? "off") !== "off" || !hiddenWhileFeedbackOff.has(tool.name)) &&
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
       !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
@@ -651,6 +716,8 @@ const claudeQueryOptions = (
     deviceToolsAvailable: device,
     browserToolsAvailable: browser,
     frameworkAuto,
+    // The evals serve every toolkit, the Home Screen widgets behind their flag included.
+    homeWidgetsAvailable: true,
   };
   return makeClaudeQueryOptions(input);
 };
@@ -746,7 +813,6 @@ export const buildBase = (
     readonly keepUserInstructions: boolean;
     readonly frameworkAuto?: boolean;
     readonly subagent?: boolean;
-    readonly links?: boolean;
     readonly forge?: boolean;
     /** A native subagent starts from its task: Ahrena appends nothing to its system prompt. */
     readonly nativeSubagent?: boolean;
@@ -856,7 +922,6 @@ const buildCodexBase = (
     readonly frameworkAuto?: boolean;
     readonly effort?: string | undefined;
     readonly subagent?: boolean;
-    readonly links?: boolean;
     readonly forge?: boolean;
     /** false: the thread has no agent device access, so Ahrena's text leaves devices out. */
     readonly deviceAccess?: boolean;
@@ -907,7 +972,7 @@ const buildCodexBase = (
     {
       browser: options.browserAccess ?? true,
       device: options.deviceAccess ?? true,
-      frameworkAuto: options.frameworkAuto ?? false,
+      homeWidgets: true,
     },
   );
   input.push(
@@ -942,6 +1007,16 @@ const buildCodexBase = (
     codex: { ...template, input, reasoning: { ...template.reasoning, effort } },
   };
 };
+
+/** Moves a base to a case's `world.cwd`: the harness prompt, the shell and file pills follow. */
+const inWorldCwd = (base: Base, cwd: string | undefined): Base =>
+  cwd === undefined
+    ? base
+    : (JSON.parse(
+        JSON.stringify(base).replaceAll(base.environment.cwd, () =>
+          JSON.stringify(cwd).slice(1, -1),
+        ),
+      ) as Base);
 
 /** Replay prior calls in Codex's wire format, including Claude-shaped file operations. */
 const codexCall = (name: string, input: unknown) => {
@@ -1034,6 +1109,7 @@ const switchedTo = (part: string) => {
  * history the simulator keeps consistent with; `linked`, `nextTask` and `threads` do the same for
  * Ahrena results.
  */
+type CliCost = { agent: number; shell: number };
 type Sample = {
   readonly testCase: McpToolUseCase;
   readonly base: Base;
@@ -1069,6 +1145,12 @@ type Sample = {
   backgroundWait?: BackgroundWait;
   /** Calls so far per mocked tool, for mocks that answer in sequence. */
   readonly mockCalls: Map<string, number>;
+  /** CLI path: the cost the Claude CLI reported, shared with the runner so an errored sample keeps it. */
+  cliCostUsd?: CliCost;
+  /** `world.pendingQuestions` request ids the agent answered. */
+  readonly answered: Set<string>;
+  /** The layout this sample's last ahrena_theme_set stored; ahrena_theme_read then returns it, as Ahrena does. */
+  sidebarRowLayout?: StoredSidebarRowLayout;
 };
 
 const SHELL_TOOLS = new Set(["Bash", "Read", "Edit", "Write", "WebFetch"]);
@@ -1127,6 +1209,7 @@ export const makeSample = (testCase: McpToolUseCase, base: Base): Sample => {
     priorResults: new Map(),
     priorErrors: new Set(),
     mockCalls: new Map(),
+    answered: new Set(),
   };
 };
 
@@ -1346,8 +1429,11 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const prompt =
-    sideChatContext === undefined ? userText : withInlineContext(sideChatContext, userText);
+  const scheduled = testCase.setup.precedingScheduledResponse;
+  const prompt = withInlineContext(
+    sideChatContext ?? (scheduled === undefined ? "" : scheduledResponseContext(scheduled)),
+    userText,
+  );
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
   if (testCase.issue !== undefined)
     push("user", ...issueMessageBlocks(prompt, base.codex !== undefined));
@@ -1373,7 +1459,7 @@ const PROVIDERS = [
   },
   {
     providerInstanceId: "codex",
-    models: ["gpt-6.1-sol", "gpt-6-astra", "gpt-6-luna"].map(codexModel),
+    models: ["gpt-6.1-sol", "gpt-6.2-astra", "gpt-6-astra", "gpt-6-luna"].map(codexModel),
   },
   { providerInstanceId: "muse", models: ["muse-wonder-full", "muse-wonder"].map(codexModel) },
   { providerInstanceId: "grok", models: ["grok-4.7"].map(codexModel) },
@@ -1500,6 +1586,12 @@ const selectedWorldChecks = (sample: Sample, input: Readonly<Record<string, unkn
       : valueText(check.name).toLowerCase() === named,
   );
   return { number, all, checks, named };
+};
+
+/** The world's live question on a thread, until the agent answers it. */
+const pendingQuestion = (sample: Sample, threadId: unknown) => {
+  const question = sample.testCase.setup.world?.pendingQuestions?.[valueText(threadId)];
+  return question === undefined || sample.answered.has(question.requestId) ? undefined : question;
 };
 
 /** A believable Ahrena result for a tool the case does not mock. */
@@ -1868,6 +1960,33 @@ export const t3Default = (
     }
     case "ahrena_thread_read": {
       const threadId = valueText(input.threadId);
+      const asking = sample.testCase.setup.world?.pendingQuestions?.[threadId];
+      if (asking !== undefined) {
+        const pending = pendingQuestion(sample, threadId) !== undefined;
+        const thread = {
+          threadId,
+          title: asking.title,
+          status: "running",
+          pendingRequestCount: pending ? 1 : 0,
+          ...(pending ? { pendingQuestionRequestIds: [asking.requestId] } : {}),
+        };
+        // The default `messages` view leaves out the question item, as Ahrena's timeline does.
+        const items = [
+          { position: 1, createdBy: "agent", creationSource: "mcp", text: asking.brief },
+          ...(input.view !== "activity"
+            ? []
+            : [
+                {
+                  position: 2,
+                  type: "user_input_request",
+                  status: pending ? "waiting" : "completed",
+                  title: asking.questions[0]?.header ?? null,
+                  text: JSON.stringify(asking.questions),
+                },
+              ]),
+        ];
+        return { thread, items, nextPosition: items.length + 1, hasMore: false };
+      }
       const launched = sample.threads.get(threadId);
       if (launched !== undefined) {
         const items = launched.brief
@@ -1884,6 +2003,28 @@ export const t3Default = (
       }
       const { title, status, items } = DEFAULT_THREAD;
       return { thread: { threadId, title, status }, items, nextPosition: 3, hasMore: false };
+    }
+    case "ahrena_thread_send": {
+      if (sample.testCase.setup.world?.pendingQuestions?.[valueText(input.threadId)] === undefined)
+        return { ok: true };
+      // ThreadManagementService.sendToThread: a fresh or result-asking send always queues.
+      const queued =
+        input.mode === "queue" || input.freshContext === true || input.outputSchema !== undefined;
+      return {
+        threadId: input.threadId,
+        messageId: "message-1",
+        runId: queued ? "run-2" : "run-1",
+        status: queued ? "queued" : "running",
+        delivery: queued ? "queued" : input.mode === "restart" ? "restarted" : "steered",
+      };
+    }
+    case "ahrena_pending_request": {
+      const question = pendingQuestion(sample, input.threadId);
+      if (input.action === "list") return { requestIds: question ? [question.requestId] : [] };
+      if (input.action === "read")
+        return { requestId: input.requestId, questions: question?.questions };
+      if (question !== undefined) sample.answered.add(question.requestId);
+      return { sequence: 1 };
     }
     case "html_preview":
       return { width: 728, contentHeight: 560, capturedHeight: 560, consoleMessages: [] };
@@ -1915,11 +2056,58 @@ const unsavedSecretNote = (Contracts as Record<string, unknown>).SECRET_REQUEST_
   | Readonly<Record<string, string>>
   | undefined;
 
+const isCreationSource = Schema.is(Contracts.OrchestrationV2CreationSource);
+const isRelationshipToParent = Schema.is(
+  Contracts.OrchestrationV2AppThreadLineage.fields.relationshipToParent,
+);
+/** The thread's lineage, as a listed or read thread in a case states it. */
+const caseThreadLineage = (thread: unknown) => {
+  if (!isRecord(thread)) return undefined;
+  const { threadId, parentThreadId, relationshipToParent, creationSource } = thread;
+  return typeof threadId === "string" &&
+    typeof parentThreadId === "string" &&
+    isRelationshipToParent(relationshipToParent) &&
+    isCreationSource(creationSource)
+    ? { threadId, parentThreadId, lineage: { relationshipToParent }, creationSource }
+    : undefined;
+};
+/** Ahrena's `readOnly` on a listed or read thread. */
+const withReadOnly = (thread: unknown) => {
+  const lineage = caseThreadLineage(thread);
+  return lineage === undefined || !isRecord(thread)
+    ? thread
+    : { ...thread, ...Contracts.orchestratorMcpThreadReadOnly(lineage) };
+};
+/** The parent of a provider-run subagent anywhere in the case's thread data, which Ahrena refuses sends to. */
+const providerSubagentParent = (sample: Sample, threadId: string): string | undefined => {
+  const visit = (value: unknown): string | undefined => {
+    if (Array.isArray(value)) {
+      for (const entry of value) {
+        const found = visit(entry);
+        if (found !== undefined) return found;
+      }
+      return undefined;
+    }
+    if (!isRecord(value)) return undefined;
+    const lineage = caseThreadLineage(value);
+    if (
+      lineage?.threadId === threadId &&
+      Contracts.orchestratorMcpThreadReadOnly(lineage).readOnly === true
+    )
+      return lineage.parentThreadId;
+    return visit(Object.values(value));
+  };
+  const { mocks, priorTurns } = sample.testCase.setup;
+  return visit([mocks, priorTurns?.flatMap((turn) => turn.toolCalls ?? [])]);
+};
+
 /** Fields Ahrena adds to real thread and task results, applied to mocks and defaults alike. */
 const withProductFields = (name: string, value: unknown, child: boolean): unknown => {
   if (!isRecord(value)) return value;
   // The guide is the checkout's text, so a case's mock cannot go stale.
-  if (name === "ahrena_theme_read") return { ...value, guide: THEME_GUIDE };
+  if (name === "ahrena_theme_read") {
+    return { ...value, guide: `${THEME_GUIDE}\n\n${SIDEBAR_ROW_LAYOUT_GUIDE}` };
+  }
   const linked = (thread: unknown, idKey = "threadId") => {
     if (!isRecord(thread) || thread.link !== undefined) return thread;
     const id = thread[idKey] ?? thread.id;
@@ -1934,7 +2122,9 @@ const withProductFields = (name: string, value: unknown, child: boolean): unknow
       : thread;
   };
   const listed = (key: string) =>
-    Array.isArray(value[key]) ? { ...value, [key]: value[key].map((item) => linked(item)) } : value;
+    Array.isArray(value[key])
+      ? { ...value, [key]: value[key].map((item) => withReadOnly(linked(item))) }
+      : value;
   switch (name) {
     case "request_secret": {
       const note = typeof value.status === "string" ? unsavedSecretNote?.[value.status] : undefined;
@@ -1947,7 +2137,7 @@ const withProductFields = (name: string, value: unknown, child: boolean): unknow
       return running ? { ...task, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } : task;
     }
     case "ahrena_thread_read":
-      return { ...value, thread: linked(value.thread) };
+      return { ...value, thread: withReadOnly(linked(value.thread)) };
     case "ahrena_thread_launch":
     case "ahrena_thread_send":
     case "run_scheduled_task_now":
@@ -2174,6 +2364,8 @@ type Config = {
   readonly effort: string;
   readonly maxSteps: number;
   readonly shellModel: ShellModel;
+  /** Claude models, and the Haiku shell, run in the authenticated `claude` CLI, not the API. */
+  readonly claudeCli?: boolean;
 };
 
 /**
@@ -2185,6 +2377,42 @@ export const cannedOutput = (sample: Sample, command: string) =>
   launcherHelp(sample.devices?.launchers ?? [], command) ??
   sample.devices?.sessionError(sample.shell, command);
 
+const ShellOutput = Schema.Struct({ output: Schema.String });
+const decodeShellOutput = Schema.decodeUnknownOption(ShellOutput);
+const SHELL_REPLY_SCHEMA_TEXT = JSON.stringify(SHELL_REPLY_SCHEMA);
+const SHELL_CLI_TIMEOUT_MS = 120_000;
+
+/** The shell simulator's reply, from Haiku in the Claude CLI with no tools at all. */
+const shellViaCli = Effect.fn("evaluateMcpToolUse.shellViaCli")(function* (
+  sample: Sample,
+  body: ReturnType<typeof shellRequest>,
+) {
+  const prompt = body.messages
+    .flatMap((message) => message.content.map((block) => valueText(block.text)))
+    .join("\n\n");
+  const run = yield* Effect.promise(() =>
+    claudeSession({
+      model: body.model,
+      systemPrompt: body.system,
+      prompt,
+      effort: "low",
+      schema: SHELL_REPLY_SCHEMA_TEXT,
+      signal: AbortSignal.timeout(SHELL_CLI_TIMEOUT_MS),
+    }),
+  );
+  const result = yield* Effect.try({
+    try: () => finalResult(run),
+    catch: (cause) => new ClaudeCliError({ cause }),
+  }).pipe(Effect.orDie);
+  const spent = cliUsage(result);
+  for (const key of USAGE_KEYS) sample.shellUsage[key] += spent[key];
+  if (sample.cliCostUsd) sample.cliCostUsd.shell += result.total_cost_usd ?? 0;
+  return Option.match(decodeShellOutput(result.structured_output), {
+    onNone: () => (result.result ?? "").trim(),
+    onSome: ({ output }) => output.trim(),
+  });
+});
+
 /** Output for a shell, file, or web tool: canned output, else the shell simulator. */
 const simulate = Effect.fn("evaluateMcpToolUse.simulate")(function* (
   sample: Sample,
@@ -2195,11 +2423,15 @@ const simulate = Effect.fn("evaluateMcpToolUse.simulate")(function* (
   let output = typeof command === "string" ? cannedOutput(sample, command) : undefined;
   if (output === undefined) {
     const body = shellRequest(sample, call, config.shellModel);
-    const response = isPricedModel(config.shellModel)
-      ? yield* callModel(config.apiKey, body, config.apiKey ? undefined : config.proxy)
-      : yield* callCodex(config, shellResponsesRequest(body));
-    addUsage(sample.shellUsage, response.usage);
-    output = shellOutput(response.content);
+    if (config.claudeCli && isPricedModel(config.shellModel)) {
+      output = yield* shellViaCli(sample, body);
+    } else {
+      const response = isPricedModel(config.shellModel)
+        ? yield* callModel(config.apiKey, body, config.apiKey ? undefined : config.proxy)
+        : yield* callCodex(config, shellResponsesRequest(body));
+      addUsage(sample.shellUsage, response.usage);
+      output = shellOutput(response.content);
+    }
   }
   if (call.tool === "Bash" && output === "") output = "(Bash completed with no output)";
   const entry = { ...call, output };
@@ -2294,12 +2526,62 @@ const peerFailure = (kind: string) => {
   }
 };
 
+// The answer shapes Orchestrator's decodeUserInputAnswers accepts.
+const isUserInputAnswer = Schema.is(
+  Schema.Union([
+    Schema.String,
+    Schema.Array(Schema.String),
+    Schema.Struct({ answers: Schema.Array(Schema.String) }),
+  ]),
+);
+
 /**
  * Refusals the real tools give for this world, so the tools arm meets the same walls as the CLI.
  * Messages are PullRequestService's and GitManager's.
  */
 const productRefusal = (sample: Sample, name: string, input: Readonly<Record<string, unknown>>) => {
   const world = sample.testCase.setup.world;
+  const nativeParent =
+    name === "ahrena_thread_send" || name === "ahrena_thread_send_attachments"
+      ? providerSubagentParent(sample, valueText(input.threadId))
+      : undefined;
+  if (nativeParent !== undefined) {
+    return Contracts.orchestratorMcpReadOnlySubagentSend({
+      threadId: valueText(input.threadId),
+      parentThreadId: nativeParent,
+      callerIsParent: false,
+    });
+  }
+  // The orchestrator's refusal of an agent's steer into a turn blocked on a live question.
+  const asking = pendingQuestion(sample, input.threadId);
+  if (
+    name === "ahrena_thread_send" &&
+    asking !== undefined &&
+    (input.mode === undefined || input.mode === "auto" || input.mode === "steer") &&
+    input.freshContext !== true &&
+    input.outputSchema === undefined
+  ) {
+    return Contracts.orchestratorMcpQuestionBlocksSend(valueText(input.threadId), [
+      asking.requestId,
+    ]);
+  }
+  const known = world?.pendingQuestions?.[valueText(input.threadId)];
+  if (name === "ahrena_pending_request" && input.action !== "list" && known !== undefined) {
+    if (input.requestId !== known.requestId) return "The pending user-input request was not found.";
+    if (asking === undefined) return "The user-input request was already answered.";
+    if (input.action === "respond") {
+      // No answer, or a key that names no question (the orchestrator refuses it), answers nothing.
+      const answers = isRecord(input.answers) ? input.answers : {};
+      const keys = Object.keys(answers);
+      if (keys.length === 0) return "This action needs `answers`.";
+      const unknownKey = keys.find((key) => !asking.questions.some(({ id }) => id === key));
+      if (unknownKey !== undefined)
+        return `No question has the id "${unknownKey}". Key each answer by a question id.`;
+      const malformedKey = keys.find((key) => !isUserInputAnswer(answers[key]));
+      if (malformedKey !== undefined)
+        return `Answer "${malformedKey}" must be a string, an array of strings, or { answers: string[] }.`;
+    }
+  }
   if (
     name === "pull_request_create" &&
     typeof input.head === "string" &&
@@ -2391,6 +2673,14 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
       '`fields` values are saved as files. Leave out `value` and `delivery: "secretRef"`.',
     );
   }
+  // Ahrena refuses a theme without an id, and a call that sets nothing, before any mocked result.
+  if (
+    name === "ahrena_theme_set" &&
+    input.themeId === undefined &&
+    (input.theme !== undefined || input.appearance === undefined)
+  ) {
+    return failed("Give `themeId`, `appearance`, or both. `theme` needs a `themeId`.");
+  }
   const mock = nextMock(sample, name, testCase.setup.mocks?.[name], input);
   if (isT3Name(call.name) && PREVIEW_TOOLS.has(name)) {
     if (testCase.setup.world?.browserAgentAccess === false)
@@ -2418,6 +2708,15 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
   ) {
     const result = yield* sample.backgroundWait(input);
     return result.isError ? failed(result.text) : toolResult(call.id, result.text);
+  }
+  if (name === "pull_request_read") {
+    const pause = decodeForgePause(mock);
+    if (Option.isSome(pause)) {
+      return failed(
+        new Contracts.PullRequestOperationError({ operation: "detail", detail: pause.value.detail })
+          .message,
+      );
+    }
   }
   // `{"$peerFailure": "<kind>"}` fails the call as a linked environment's lost transport does.
   if (isRecord(mock) && typeof mock.$peerFailure === "string") {
@@ -2464,8 +2763,22 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
       createdAt: `${base.environment.date ?? "2026-01-01"}T12:00:00.000Z`,
       source: "mcp",
       sent: true,
+      note: automaticFeedbackNote(true),
     });
   }
+  // The real tool refuses an incomplete layout, so a mock must not accept one.
+  const layout = name === "ahrena_theme_set" ? input.sidebarRowLayout : undefined;
+  const layoutProblem =
+    layout === undefined
+      ? null
+      : isRecord(layout) &&
+          Object.values(layout).every(
+            (ids) => Array.isArray(ids) && ids.every((id) => typeof id === "string"),
+          )
+        ? sidebarRowLayoutProblem(layout as StoredSidebarRowLayout)
+        : "`sidebarRowLayout` maps each line to an array of item ids.";
+  if (layoutProblem !== null) return failed(layoutProblem);
+  if (layout !== undefined) sample.sidebarRowLayout = layout as StoredSidebarRowLayout;
   // A pasted secret is saved without a card, so a mocked card outcome does not apply.
   if (mock !== undefined && mock !== "default" && !pastedSecret(name, input)) {
     if (name === "request_secret") savedSecretFile(sample, input, mock);
@@ -2479,7 +2792,19 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
       call.id,
       name === "orchestrator_capabilities"
         ? capabilities(sample, mock)
-        : withProductFields(name, mock, testCase.setup.role === "delegated-child"),
+        : withProductFields(
+            name,
+            name === "ahrena_theme_read" && isRecord(mock) && sample.sidebarRowLayout !== undefined
+              ? {
+                  ...mock,
+                  sidebarRowLayout:
+                    Object.keys(sample.sidebarRowLayout).length > 0
+                      ? sample.sidebarRowLayout
+                      : DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
+                }
+              : mock,
+            testCase.setup.role === "delegated-child",
+          ),
     );
   }
   if (isT3Name(call.name)) {
@@ -2722,7 +3047,7 @@ export const gradeSample = (
   for (const [t, n] of Object.entries(expect.minCalls ?? {}))
     add(`minCalls ${t} >= ${n}`, count(t) >= n);
   for (const [t, n] of Object.entries(expect.maxCalls ?? {}))
-    add(`maxCalls ${t} <= ${n}`, count(t) <= n);
+    add(`maxCalls ${t} <= ${n}`, (t === "*" ? attempted.length : count(t)) <= n);
   if (expect.newThreads !== undefined) {
     const requests = newThreadRequests(calls);
     add(
@@ -3012,6 +3337,180 @@ export const ranCalls = (
     .filter((use) => base.codex !== undefined || hasTool(tools, use.name))
     .map((use) => recordedCall(step, use));
 
+/** What a sample has used so far. The CLI path adds the cost the CLI reported, in USD. */
+type Spent = {
+  readonly usage: Usage;
+  readonly shellUsage: Usage;
+  readonly cliCostUsd?: CliCost;
+};
+
+/**
+ * Tools the Claude CLI path leaves out: the CLI has no deferred loading to replay, so every tool
+ * is listed up front, and the capture's placeholder is not a tool.
+ */
+const CLI_HIDDEN = new Set(["ToolSearch", "DeferredToolPlaceholder"]);
+const CLI_SAMPLE_TIMEOUT_MS = 600_000;
+const hiddenFromCli = (name: string) => CLI_HIDDEN.has(normalizeToolName(name));
+
+/** A tool the capture only names, from an MCP server of its own: it has no schema to serve. */
+const namedOnly = (tool: ApiTool) => tool.name.startsWith("mcp__") && !isT3Name(tool.name);
+
+/**
+ * What the CLI is given for a sample: every tool as an MCP tool, the captured system prompt, and
+ * the messages as one prompt. Loads the deferred tools, which the CLI has no way to defer, except
+ * those the capture only names from an MCP server of its own.
+ */
+export const cliInputs = (
+  sample: Sample,
+  messages: ReturnType<typeof buildMessages>,
+): { catalog: CliCatalog; systemPrompt: string; prompt: string } => {
+  for (const tool of sample.base.deferred) {
+    if (!hasTool(sample.tools, tool.name) && !namedOnly(tool)) sample.tools.push(tool);
+  }
+  const catalog = cliCatalog(sample.tools.filter((tool) => !hiddenFromCli(tool.name)));
+  return {
+    catalog,
+    systemPrompt: sample.base.system.map((block) => valueText(block.text)).join("\n\n"),
+    prompt: renderPrompt(messages, catalog.cliName, hiddenFromCli),
+  };
+};
+const TOOL_USE_ID_META = "claudecode/toolUseId";
+
+/**
+ * Runs one sample in the Claude CLI instead of the Messages API. The CLI has no tools of its own;
+ * it sees the case's tools as MCP servers that this process serves, so every call is answered by
+ * `answerToolCall` from the same simulated world and recorded here, under the name the graders
+ * know. The captured system prompt replaces the CLI's, and earlier turns arrive as a transcript.
+ */
+const runSampleViaCli = Effect.fn("evaluateMcpToolUse.runSampleViaCli")(function* (
+  testCase: McpToolUseCase,
+  config: Config,
+  base: Base,
+  spent: Spent,
+) {
+  const sample = {
+    ...makeSample(testCase, base),
+    shellUsage: spent.shellUsage,
+    ...(spent.cliCostUsd ? { cliCostUsd: spent.cliCostUsd } : {}),
+  };
+  yield* withDevices(sample);
+  yield* withBackgroundWait(sample);
+  const { catalog, systemPrompt, prompt } = cliInputs(sample, buildMessages(sample));
+  const runPromise = Effect.runPromiseWith(yield* Effect.context<HttpClient.HttpClient>());
+  const calls: Array<Call> = [];
+  const said: Array<string> = [];
+  const transcript: Array<unknown> = [];
+  const stepOf = new Map<string, number>();
+  const modelCalls = new Map<string, number>();
+  const maxSteps = testCase.maxSteps ?? config.maxSteps;
+  const stop = stopSwitch();
+  // Closures set these, so they live on an object that the compiler does not narrow.
+  const state: { stopReason: string | undefined; fatal: unknown } = {
+    stopReason: undefined,
+    fatal: undefined,
+  };
+  const finish = (reason: string) => {
+    state.stopReason ??= reason;
+    stop.stop();
+  };
+  const failedNow = () =>
+    failedEarly(
+      testCase.expect,
+      { calls, text: said.join("\n\n"), stopReason: "max_steps" },
+      pastedText(testCase),
+    );
+  const callTool: CallTool = async (name, input, meta) => {
+    const id = meta[TOOL_USE_ID_META];
+    const use = {
+      type: "tool_use" as const,
+      id: typeof id === "string" ? id : `toolu_cli_${calls.length}`,
+      name,
+      input,
+    };
+    if (state.stopReason !== undefined) return { text: "The run has ended.", isError: true };
+    const [own] = ranCalls(sample, stepOf.get(use.id) ?? modelCalls.size - 1, [use]);
+    if (own !== undefined) calls.push(own);
+    if (failedNow()) {
+      finish("failed_early");
+      return { text: "The run has ended.", isError: true };
+    }
+    try {
+      const result = settle(own, await runPromise(answerToolCall(sample, config, use)));
+      transcript.push({ role: "user", content: [result] });
+      if (failedNow()) finish("failed_early");
+      return { text: valueText(result.content), isError: result.is_error === true };
+    } catch (cause) {
+      state.fatal = cause;
+      finish("error");
+      throw cause;
+    }
+  };
+  const server = yield* Effect.acquireRelease(
+    Effect.promise(() => serveMcp(catalog, callTool)),
+    (served) => Effect.promise(() => served.close()),
+  );
+  const timeout = AbortSignal.timeout(CLI_SAMPLE_TIMEOUT_MS);
+  const run = yield* Effect.promise((interrupt) =>
+    claudeSession({
+      model: config.model,
+      systemPrompt,
+      prompt,
+      effort: config.effort,
+      servers: [...catalog.servers.keys()],
+      mcpConfig: server.config,
+      signal: AbortSignal.any([interrupt, stop.signal, timeout]),
+      onAssistant: ({ message }) => {
+        // One model call per message id, in order: the step the API path counts.
+        const id = message.id ?? `message-${modelCalls.size}`;
+        const step = modelCalls.get(id) ?? modelCalls.size;
+        modelCalls.set(id, step);
+        const blocks = message.content.filter((block) => block.type !== "thinking");
+        if (blocks.length > 0) transcript.push({ role: "assistant", content: blocks });
+        for (const block of blocks) {
+          if (block.type === "text") said.push(valueText(block.text));
+          if (block.type === "tool_use") {
+            stepOf.set(valueText(block.id), step);
+            if (step >= maxSteps) finish("max_steps");
+          }
+        }
+      },
+    }),
+  );
+  if (state.fatal !== undefined) return yield* Effect.die(state.fatal);
+  if (state.stopReason === undefined && timeout.aborted) {
+    return yield* Effect.die(new Error("The claude CLI timed out."));
+  }
+  const result = run.result;
+  if (result !== undefined) {
+    const used = cliUsage(result);
+    for (const key of USAGE_KEYS) spent.usage[key] += used[key];
+    if (spent.cliCostUsd) spent.cliCostUsd.agent += result.total_cost_usd ?? 0;
+  }
+  let finalText = "";
+  if (state.stopReason === undefined) {
+    const finished = yield* Effect.try({
+      try: () => finalResult(run),
+      catch: (cause) => new ClaudeCliError({ cause }),
+    }).pipe(Effect.orDie);
+    state.stopReason = finished.stop_reason ?? "end_turn";
+    finalText = finished.result ?? "";
+  }
+  return {
+    calls,
+    text: said.join("\n\n"),
+    stopReason: state.stopReason ?? "end_turn",
+    finalText,
+    modelCalls: modelCalls.size,
+    cwd: base.environment.cwd,
+    linked: [...sample.linked],
+    ...(sample.devices ? { launchers: [...sample.devices.launchers] } : {}),
+    usage: spent.usage,
+    shellUsage: sample.shellUsage,
+    ...(spent.cliCostUsd ? { cliCostUsd: spent.cliCostUsd } : {}),
+    transcript,
+  };
+}, Effect.scoped);
+
 /**
  * Runs one sample until the model ends its turn, uses up its steps, or fails a check that no
  * later step can undo. Tokens add up in `spent`, so a sample that errors still reports them.
@@ -3020,8 +3519,9 @@ const runSample = Effect.fn("evaluateMcpToolUse.runSample")(function* (
   testCase: McpToolUseCase,
   config: Config,
   base: Base,
-  spent: { readonly usage: Usage; readonly shellUsage: Usage },
+  spent: Spent,
 ) {
+  if (config.claudeCli) return yield* runSampleViaCli(testCase, config, base, spent);
   const sample = { ...makeSample(testCase, base), shellUsage: spent.shellUsage };
   yield* withDevices(sample);
   yield* withBackgroundWait(sample);
@@ -3183,6 +3683,8 @@ type ResultRow = Pick<McpToolUseCase, "id" | "kind" | "pattern"> & {
   readonly error?: string;
   readonly usage: Usage;
   readonly shellUsage: Usage;
+  /** Set on the Claude CLI path: what the CLI reported, in USD of subscription usage. */
+  readonly cliCostUsd?: CliCost;
 };
 
 /** The share of samples that passed. Samples that errored are left out: NaN if all did. */
@@ -3196,7 +3698,6 @@ const percent = (rate: number) => (Number.isNaN(rate) ? "-" : `${Math.round(rate
 const groups = <A>(rows: ReadonlyArray<A>, key: (row: A) => string) =>
   [...Map.groupBy(rows, key)].toSorted(([left], [right]) => left.localeCompare(right));
 
-const USAGE_KEYS = ["input", "output", "cacheWrite", "cacheRead"] as const;
 /** Token totals and their cost in USD at one model's prices. Proxy runs have no price. */
 const spend = (usages: ReadonlyArray<Usage>, model: ShellModel | undefined) => {
   const total = (key: keyof Usage) => usages.reduce((sum, usage) => sum + usage[key], 0);
@@ -3221,6 +3722,10 @@ export const summarize = (
     options.shellModel,
   );
   const cost = agent.cost + shell.cost;
+  const viaCli = rows.some((row) => row.cliCostUsd !== undefined);
+  const cliCost = (key: keyof CliCost) =>
+    rows.reduce((sum, row) => sum + (row.cliCostUsd?.[key] ?? 0), 0);
+  const subscription = cliCost("agent") + cliCost("shell");
   const table = (title: string, key: (row: ResultRow) => string, compare = false) => [
     `## ${title}\n`,
     compare ? "| Group | Pass | Baseline | Delta |" : "| Group | Pass |",
@@ -3254,9 +3759,16 @@ export const summarize = (
     ...(errors.length > 0 ? [errorNote] : []),
     codex
       ? "- Cost: the agent is not priced. The Codex model provider (see README) may use a subscription or bill an API key per token; agent tokens are below."
-      : `- Estimated cost $${cost.toFixed(2)}, $${(cost / rows.length).toFixed(3)} per sample.`,
-    `- Agent tokens: ${agent.tokens}${codex ? "." : ` ($${agent.cost.toFixed(2)}).`}`,
+      : viaCli
+        ? `- Subscription usage reported by the Claude CLI: $${subscription.toFixed(2)} (agent $${cliCost("agent").toFixed(2)}, shell simulator $${cliCost("shell").toFixed(2)}), $${(subscription / rows.length).toFixed(3)} per sample. It counts against the plan's limits and is not API spend.`
+        : `- Estimated cost $${cost.toFixed(2)}, $${(cost / rows.length).toFixed(3)} per sample.`,
+    `- Agent tokens: ${agent.tokens}${codex ? "." : ` (${viaCli ? "API-price estimate " : ""}$${agent.cost.toFixed(2)}).`}`,
     `- Shell simulator (${options.shellModel}) tokens: ${shell.tokens} (API-price estimate $${shell.cost.toFixed(2)}).`,
+    ...(viaCli
+      ? [
+          "- Ran in the Claude CLI: it adds its own framing, harness tools carry an MCP name prefix, earlier turns arrive as a transcript, and samples stopped early report no cost. Compare these results only with other CLI runs.",
+        ]
+      : []),
     ...(codex
       ? [
           "- Code-mode tools use case mocks and a simulated machine. Native subagent prompts and asynchronous notifications are approximate.",
@@ -3292,6 +3804,7 @@ const Flags = Schema.Struct({
   ]),
   "user-instructions": Schema.Literals(["keep", "drop"]),
   arm: Schema.Literals(ARMS),
+  "claude-cli": Schema.Boolean,
   "dry-run": Schema.Boolean,
   "stop-on-regression": Schema.Boolean,
   "regression-budget": Schema.optional(PositiveIntOrZero),
@@ -3334,6 +3847,8 @@ const main = Effect.gen(function* () {
       "user-instructions": { ...string, default: "drop" },
       // `raw` runs without Ahrena's PR, CI and issue tools, to compare against the CLIs.
       arm: { ...string, default: "tools" },
+      // Claude models run in the authenticated `claude` CLI. The default when no key is set.
+      "claude-cli": { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
       "stop-on-regression": { type: "boolean", default: false },
       "regression-budget": string,
@@ -3402,11 +3917,22 @@ const main = Effect.gen(function* () {
           return { ...turn, toolCalls };
         }),
       );
+      const question = testCase.setup.remoteQuestion;
       if (testCase.issue !== undefined && testCase.prompt !== "")
         return yield* Effect.die(new Error(`${testCase.id} sets both issue and prompt.`));
       return {
         ...testCase,
-        ...(testCase.issue === undefined ? {} : { prompt: issuePrompt(testCase.issue) }),
+        prompt:
+          testCase.issue !== undefined
+            ? issuePrompt(testCase.issue)
+            : question === undefined
+              ? testCase.prompt
+              : remoteQuestionNotice(
+                  question.taskId,
+                  question.environmentId,
+                  question.threadId,
+                  question.requestId,
+                ),
         expect: flags.arm === "raw" ? (testCase.expectRaw ?? testCase.expect) : testCase.expect,
         setup: {
           ...testCase.setup,
@@ -3429,7 +3955,6 @@ const main = Effect.gen(function* () {
     role: McpToolUseCase["setup"]["role"],
     deviceAccess: boolean,
     browserAccess: boolean,
-    links: boolean,
     forge: boolean,
     agentFeedback: Contracts.AgentFeedbackMode = "off",
     frameworkAuto = false,
@@ -3443,7 +3968,6 @@ const main = Effect.gen(function* () {
               frameworkAuto,
               effort: flags.effort,
               subagent: role === "delegated-child",
-              links,
               forge,
               deviceAccess,
               browserAccess,
@@ -3460,7 +3984,6 @@ const main = Effect.gen(function* () {
               frameworkAuto,
               subagent: role === "delegated-child",
               nativeSubagent: role === "native-subagent",
-              links,
               forge,
               deviceAccess,
               browserAccess,
@@ -3476,15 +3999,14 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.linkedEnvironments === true}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.ahrenaAuto === true}`;
-  const base = yield* buildFor("top", true, true, false, true);
-  const bases = new Map<string, Base>([["top:true:true:false:true:off:false", base]]);
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}:${setup.ahrenaAuto === true}`;
+  const base = yield* buildFor("top", true, true, true);
+  const bases = new Map<string, Base>([["top:true:true:true:off:false", base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
-    const [role = "top", device, browser, links, forge, feedback, automatic] = key.split(":") as [
+    const [role, device, browser, forge, feedback, automatic] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
-      string,
       string,
       string,
       string,
@@ -3497,7 +4019,6 @@ const main = Effect.gen(function* () {
         role,
         device === "true",
         browser === "true",
-        links === "true",
         forge === "true",
         feedback as Contracts.AgentFeedbackMode,
         automatic === "true",
@@ -3505,7 +4026,10 @@ const main = Effect.gen(function* () {
     );
   }
   const baseFor = (testCase: McpToolUseCase): Base => {
-    const selectedBase = bases.get(baseKey(testCase)) ?? base;
+    const selectedBase = inWorldCwd(
+      bases.get(baseKey(testCase)) ?? base,
+      testCase.setup.world?.cwd,
+    );
     if (!testCase.setup.ahrenaAuto) return selectedBase;
     const prompt = autoInstructions("/home/user/.ahrena/framework", frameworkPersonFacingText());
     return {
@@ -3522,12 +4046,33 @@ const main = Effect.gen(function* () {
     };
   };
   const effort = flags.effort ?? base.codex?.reasoning.effort ?? "high";
+  if (flags["claude-cli"] && codex) {
+    return yield* Effect.die(
+      new Error("--claude-cli runs Claude models; Codex models do not use it."),
+    );
+  }
   if (flags["dry-run"]) {
     // One JSON line per case. Without --case this also checks that every case builds.
     for (const testCase of selected) {
       const sample = makeSample(testCase, baseFor(testCase));
       yield* Effect.scoped(Effect.andThen(withDevices(sample), withBackgroundWait(sample)));
       const messages = buildMessages(sample);
+      if (flags["claude-cli"]) {
+        // What the Claude CLI path would send: no model runs and no MCP server starts.
+        const inputs = cliInputs(sample, messages);
+        const args = claudeArgs({
+          model: flags.model,
+          systemPromptFile: "<system prompt file>",
+          effort,
+          servers: [...inputs.catalog.servers.keys()],
+          mcpConfig: "<MCP servers on this process>",
+        });
+        const { catalog, ...rest } = inputs;
+        process.stdout.write(
+          `${yield* encodeJson({ ...rest, args, tools: [...catalog.cliName.values()] })}\n`,
+        );
+        continue;
+      }
       const body = sample.base.codex
         ? codexRequest(sample.base, codexMessages(messages))
         : requestBody(sample, effort, messages);
@@ -3535,15 +4080,25 @@ const main = Effect.gen(function* () {
     }
     return;
   }
+  // oxlint-disable-next-line t3code/prefer-redacted-config -- the runner strips this key from its own output through privateValues
   const apiKey = yield* Config.String("ANTHROPIC_API_KEY").pipe(Config.withDefault(""));
   const out = flags.out;
-  if ((!apiKey && !codex) || out === undefined) {
-    const message =
-      "Set ANTHROPIC_API_KEY and pass --out <directory>. ANTHROPIC_AUTH_TOKEN and ANTHROPIC_BASE_URL are never used; set AHRENA_CODE_EVAL_ANTHROPIC_URL to use another endpoint.";
-    return yield* Effect.die(new Error(message));
+  if (out === undefined) {
+    return yield* Effect.die(new Error("Pass --out <directory>."));
+  }
+  // Without a key, Claude models run in the `claude` CLI, which signs in by itself. The eval never
+  // reads ANTHROPIC_AUTH_TOKEN, a setup-token token or the CLI's credential files, and never sends
+  // a subscription credential to the Messages API.
+  const claudeCli = !codex && (flags["claude-cli"] || !apiKey);
+  if (claudeCli) {
+    yield* Effect.try({
+      try: checkClaudeCli,
+      catch: (cause) => new ClaudeCliError({ cause }),
+    }).pipe(Effect.orDie);
   }
   const config: Config = {
-    apiKey,
+    apiKey: claudeCli ? "" : apiKey,
+    claudeCli,
     model: flags.model,
     ...(codex || !isPricedModel(flags["shell-model"]) ? { proxy: proxyConfig() } : {}),
     effort,
@@ -3581,7 +4136,11 @@ const main = Effect.gen(function* () {
       arm: flags.arm,
       shellModel: config.shellModel,
     };
-    const usage = { usage: emptyUsage(), shellUsage: emptyUsage() };
+    const usage: Spent = {
+      usage: emptyUsage(),
+      shellUsage: emptyUsage(),
+      ...(config.claudeCli ? { cliCostUsd: { agent: 0, shell: 0 } } : {}),
+    };
     const privateValues = [config.apiKey, ...Object.values(config.proxy?.headers ?? {})]
       .flatMap((value) => [value, value.replace(/^Bearer /i, "")])
       .filter(Boolean);
@@ -3655,7 +4214,7 @@ const main = Effect.gen(function* () {
     { concurrency: flags.concurrency, discard: true },
   ).pipe(Effect.ignore);
   const samples = flags.samples === undefined ? "2-3 (adaptive)" : flags.samples;
-  const header = `Commit \`${commit}\`, ${flags.model} at ${effort} effort, user instructions ${flags["user-instructions"]}, arm ${flags.arm}, ${samples} samples per case, template \`${path.basename(templatePath)}\``;
+  const header = `Commit \`${commit}\`, ${flags.model}${claudeCli ? " in the Claude CLI" : ""} at ${effort} effort, user instructions ${flags["user-instructions"]}, arm ${flags.arm}, ${samples} samples per case, template \`${path.basename(templatePath)}\``;
   const finished = new Set(rows.map((row) => row.id)).size;
   const stopped =
     regressions.length === 0

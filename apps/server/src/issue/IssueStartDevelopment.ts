@@ -165,7 +165,7 @@ const make = Effect.gen(function* () {
           issueState: issue.state.category,
           linkedSessions: sessions.map((session) => ({
             threadId: session.threadId,
-            state: linkedSessionState({ latestRunStatus: session.latestRunStatus }),
+            state: linkedSessionState(session),
             updatedAt: session.updatedAt,
           })),
         });

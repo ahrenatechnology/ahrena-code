@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { readLinkedIssueThreads } from "./linkedThreads.ts";
+import type { SubagentWork } from "./startDevelopment.ts";
 
 /** One thread linked to an issue, with the status of its latest run, as the read model holds it. */
 export interface LinkedSessionRecord {
@@ -18,6 +19,8 @@ export interface LinkedSessionRecord {
   readonly archivedAt: string | null;
   /** `null` when the thread has never run. */
   readonly latestRunStatus: OrchestrationV2RunStatus | null;
+  /** What the thread's subagents are doing, at any depth. */
+  readonly subagentWork: SubagentWork;
   readonly updatedAt: string;
 }
 
@@ -39,11 +42,19 @@ export const layerSql = Layer.effect(
       function* (key) {
         const threads = yield* readLinkedIssueThreads(key);
         return threads.map(
-          ({ id, projectId, archivedAt, latestRunStatus, updatedAt }): LinkedSessionRecord => ({
+          ({
+            id,
+            projectId,
+            archivedAt,
+            latestRunStatus,
+            subagentWork,
+            updatedAt,
+          }): LinkedSessionRecord => ({
             threadId: id,
             projectId: ProjectId.make(projectId),
             archivedAt,
             latestRunStatus,
+            subagentWork,
             updatedAt,
           }),
         );

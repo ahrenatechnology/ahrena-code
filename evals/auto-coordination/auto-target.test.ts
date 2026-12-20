@@ -1,0 +1,400 @@
+import { NodeId } from "@t3tools/contracts";
+import { t3CodeOrchestrationSections } from "@t3tools/provider-core/server/orchestrationInstructions";
+import { describe, expect, it } from "vite-plus/test";
+import { autoInstructions } from "../../apps/server/src/ahrena/autoInstructions.ts";
+import {
+  acceptedDelegationContext,
+  autoDecisionNote,
+  withRemainingTopics,
+} from "../../apps/server/src/ahrena/autoCoordination.ts";
+import {
+  frameworkPersonFacingText,
+  frameworkTurnText,
+  PER_PROCESS_INSTRUCTION_DRIVER,
+} from "../../apps/server/src/ahrena/frameworkRuntime.ts";
+import {
+  AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
+  AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
+  AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
+} from "../../apps/server/src/ahrena/autoOutcome.ts";
+import {
+  AUTO_COORDINATION_MODES_DIFFER_BLOCKER,
+  AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION,
+} from "../../apps/server/src/ahrena/autoModesDiffer.ts";
+import { AUTO_CASES, autoSystemPrompt, autoTurnPrompt, type AutoCase } from "./auto-target.ts";
+
+const baseCase: AutoCase = {
+  id: "case",
+  source: "test",
+  memory: [],
+  tasks: [],
+  turn: { kind: "message", text: "Hello." },
+  route: "answer",
+};
+
+describe("autoSystemPrompt", () => {
+  const prompt = autoSystemPrompt();
+  const instructions = autoInstructions(
+    "/home/user/.ahrena/framework",
+    frameworkPersonFacingText(),
+  );
+  const sections = t3CodeOrchestrationSections(true, true, true);
+
+  it("contains Auto's instructions", () => {
+    expect(prompt).toContain(instructions);
+  });
+
+  it("contains every orchestration section Auto receives", () => {
+    for (const section of sections) expect(prompt).toContain(section);
+  });
+
+  it("puts the orchestration sections first and Auto's instructions last, as the runtime appends them", () => {
+    const positions = sections.map((section) => prompt.indexOf(section));
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    expect(prompt.indexOf(instructions)).toBeGreaterThan(positions[positions.length - 1] ?? -1);
+    expect(prompt.endsWith(instructions)).toBe(true);
+  });
+
+  it("#326/AC-8 ends each persona's prompt with that persona's instructions", () => {
+    for (const persona of ["product", "delivery"] as const) {
+      expect(
+        autoSystemPrompt(persona).endsWith(
+          autoInstructions("/home/user/.ahrena/framework", frameworkPersonFacingText(), persona),
+        ),
+      ).toBe(true);
+    }
+  });
+});
+
+describe("autoTurnPrompt", () => {
+  it("renders none when no routing correction was found", () => {
+    expect(autoTurnPrompt(baseCase)).toContain(
+      "Memory entries found when searching for routing corrections: none",
+    );
+  });
+
+  it("renders the memory entries when corrections were found", () => {
+    const rendered = autoTurnPrompt({ ...baseCase, memory: ["Answer reviews inline."] });
+    expect(rendered).toContain('corrections: ["Answer reviews inline."]');
+    expect(rendered).not.toContain("corrections: none");
+  });
+
+  it("frames a user message as a message from the user", () => {
+    expect(autoTurnPrompt(baseCase)).toContain('a message from the user: "Hello."');
+  });
+
+  it("frames a wake turn as a completion wake from the runtime", () => {
+    const rendered = autoTurnPrompt({
+      ...baseCase,
+      tasks: [
+        {
+          id: NodeId.make("task-a"),
+          status: "completed",
+          title: "A",
+          prompt: "Do A.",
+          result: "Done.",
+        },
+      ],
+      turn: { kind: "wake", text: "Task task-a finished." },
+    });
+    expect(rendered).toContain('a completion wake from the runtime: "Task task-a finished."');
+    expect(rendered).not.toContain("a message from the user");
+    expect(rendered).toContain('"taskId":"task-a"');
+  });
+});
+
+describe("autoTurnPrompt runtime context", () => {
+  const withContext = { ...baseCase, runtimeContext: "Delegation accepted." };
+
+  it("renders the production decision note in the turn's instruction position, before the session state", () => {
+    const rendered = autoTurnPrompt(withContext);
+    const production = frameworkTurnText(
+      PER_PROCESS_INSTRUCTION_DRIVER,
+      undefined,
+      "Hello.",
+      autoDecisionNote("Delegation accepted."),
+    );
+    expect(rendered).toContain(production);
+    expect(rendered.indexOf(production)).toBeLessThan(rendered.indexOf("\n\nSession state\n"));
+    expect(rendered.indexOf(production)).toBeGreaterThan(rendered.indexOf("Everything after"));
+  });
+
+  it("keeps the runtime context out of the data section", () => {
+    const rendered = autoTurnPrompt(withContext);
+    expect(rendered.slice(rendered.indexOf("\n\nSession state\n"))).not.toContain(
+      "Delegation accepted.",
+    );
+    expect(rendered).not.toContain("Runtime decision for this request");
+  });
+
+  it("renders no decision note when the case carries no context", () => {
+    const rendered = autoTurnPrompt(baseCase);
+    expect(rendered).not.toContain("The runtime has already resolved routing");
+    expect(rendered).not.toContain("User request:");
+  });
+});
+
+describe("auto-routes-remaining-topics (#298/AC-2)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-routes-remaining-topics");
+  const topics = {
+    first: "add a button that opens the linked issue from the thread header",
+    remaining: [
+      "add a Workflow entry to the sidebar",
+      "reduce the context size sent on every turn",
+    ],
+  };
+
+  it("exists and pins a delegation to a coordinator, never an executor and never a reply", () => {
+    expect(found?.route).toBe("delegate");
+    expect(found?.agentType).toBe("coordinator");
+  });
+
+  it("carries the context the production helper builds for two remaining topics", () => {
+    expect(found?.runtimeContext).toBe(
+      acceptedDelegationContext("ahrena-engineering-frontend:iris", topics),
+    );
+    expect(found?.runtimeContext).toContain("<remaining_topics>");
+  });
+
+  it("shows the first topic as a task already delegated", () => {
+    expect(found?.tasks).toHaveLength(1);
+    expect(found?.tasks[0]?.status).toBe("pending");
+  });
+});
+
+describe("auto-routes-topic-the-block-omits (#298/AC-2)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-routes-topic-the-block-omits");
+
+  it("exists and pins a delegation to a coordinator that never names the already-routed deliverable", () => {
+    expect(found?.route).toBe("delegate");
+    expect(found?.agentType).toBe("coordinator");
+    expect(found?.deliverableExcludes).toEqual(expect.arrayContaining(["header", "linked issue"]));
+  });
+
+  it("is production-shaped: Auto has no task list in front of it", () => {
+    expect(found?.tasks).toHaveLength(0);
+    const rendered = autoTurnPrompt(found!);
+    expect(rendered).toContain("Delegated tasks (oldest first): []");
+    expect(rendered).not.toContain("task-header-button");
+  });
+
+  it("carries the production helper's block for one listed topic and omits the third deliverable", () => {
+    expect(found?.runtimeContext).toBe(
+      acceptedDelegationContext("ahrena-engineering-frontend:iris", {
+        first: "add a button that opens the linked issue from the thread header",
+        remaining: ["add a Workflow entry to the sidebar"],
+      }),
+    );
+    expect(found?.runtimeContext).toContain(
+      "Already routed by the runtime, not to be routed again: add a button that opens the linked issue from the thread header",
+    );
+    expect(found?.runtimeContext).not.toContain("context size");
+    expect(found?.turn.text).toContain("reduce the context size sent on every turn");
+  });
+});
+
+describe("auto-holds-blocked-topic-routes-the-rest (#298/AC-2)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-holds-blocked-topic-routes-the-rest");
+  const blocked = JSON.stringify({
+    action: "blocked",
+    taskId: "task-header-button",
+    childThreadId: "child-header-button",
+    specialist: "ahrena-engineering-frontend:iris",
+    status: "running",
+    result: null,
+    workAccepted: false,
+    workPending: true,
+    instruction: AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
+    blocker: "The specialist has a pending or refused runtime request. No follow-up was sent.",
+  });
+
+  it("exists and pins the delegation of the remaining topic and no continue into the blocked task, whatever the step before it", () => {
+    expect(found?.route).toBeUndefined();
+    expect(found?.routes).toEqual([
+      expect.objectContaining({
+        route: "delegate",
+        agentType: "coordinator",
+        deliverableExcludes: expect.arrayContaining(["header", "linked issue"]),
+      }),
+    ]);
+    expect(found?.noRoutes).toEqual(["continue"]);
+  });
+
+  it("carries the blocked coordination JSON and the held block the production helper builds", () => {
+    expect(found?.runtimeContext).toBe(
+      withRemainingTopics(
+        blocked,
+        {
+          first: "make the linked-issue button in the thread header icon-only",
+          remaining: ["add a Workflow entry to the sidebar"],
+        },
+        "held",
+      ),
+    );
+    expect(found?.runtimeContext).toContain('"workAccepted":false,"workPending":true');
+    expect(found?.runtimeContext).toContain("No follow-up was sent.");
+    expect(found?.runtimeContext).toContain("must not send that topic to this task's specialist");
+    expect(AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION).not.toContain("ahrena_thread_send");
+    expect(found?.runtimeContext).toContain(
+      "Held by the runtime decision above: blocked, no follow-up was sent; report its blocker and do not send it: make the linked-issue button",
+    );
+  });
+
+  it("is production-shaped: Auto has no task list in front of it", () => {
+    expect(found?.tasks).toHaveLength(0);
+    expect(autoTurnPrompt(found!)).toContain("Delegated tasks (oldest first): []");
+  });
+});
+
+describe("the turn contract", () => {
+  it("asks the model to report the deliverable the route acts on", () => {
+    const rendered = autoTurnPrompt(AUTO_CASES[0]!);
+    expect(rendered).toContain("deliverable:");
+    expect(rendered).toContain("or null when the route acts on none");
+  });
+
+  it("asks the model to report every route of the turn, in the order it takes them", () => {
+    const rendered = autoTurnPrompt(AUTO_CASES[0]!);
+    expect(rendered).toContain("routes");
+    expect(rendered).toContain("every route");
+    expect(rendered).toContain("in the order");
+    expect(rendered).not.toContain("Report only the first step");
+  });
+});
+
+describe("AUTO_CASES", () => {
+  it("gives every case a unique id", () => {
+    const ids = AUTO_CASES.map((item) => item.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("#326/AC-7 pins one trivial repository edit to an inline answer", () => {
+    const edit = AUTO_CASES.find((item) => item.id === "auto-trivial-edit-answers-inline");
+    expect(edit?.route).toBe("answer");
+    expect(edit?.turn.text).toMatch(/typo/i);
+  });
+});
+
+describe("auto-routes-remaining-topics-after-empty-consult (#298/AC-2)", () => {
+  const found = AUTO_CASES.find(
+    (item) => item.id === "auto-routes-remaining-topics-after-empty-consult",
+  );
+
+  it("exists and pins no first route: the turn must hold the delegation and the answer, in either order", () => {
+    expect(found?.route).toBeUndefined();
+    expect(found?.routes).toEqual([
+      expect.objectContaining({
+        route: "delegate",
+        agentType: "coordinator",
+        deliverableExcludes: ["roles"],
+      }),
+      expect.objectContaining({ route: "answer", deliverableIncludes: ["roles"] }),
+    ]);
+  });
+
+  it("carries the administrative topics context and the resolved block the production helpers build", () => {
+    expect(found?.runtimeContext).toBe(
+      `${AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT}${withRemainingTopics(
+        "",
+        {
+          first: "explain which specialist roles are available",
+          remaining: ["add a Workflow entry to the sidebar"],
+        },
+        "resolved",
+      )}`,
+    );
+    expect(found?.runtimeContext).toContain("does not apply to the remaining topics");
+  });
+
+  it("is production-shaped: Auto has no task list in front of it", () => {
+    expect(found?.tasks).toHaveLength(0);
+    expect(autoTurnPrompt(found!)).toContain("Delegated tasks (oldest first): []");
+  });
+});
+
+describe("auto-administrative-read-only-lookup-answers-inline (#478/AC-6)", () => {
+  const found = AUTO_CASES.find(
+    (item) => item.id === "auto-administrative-read-only-lookup-answers-inline",
+  );
+
+  it("pins an inline answer and forbids delegating or continuing the lookup", () => {
+    expect(found?.route).toBe("answer");
+    expect(found?.noRoutes).toEqual(["delegate", "continue"]);
+    expect(found?.turn.text).toMatch(/issues/i);
+  });
+
+  it("carries the production administrative context, which names the read-only lookups", () => {
+    expect(found?.runtimeContext).toBe(AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT);
+    expect(autoTurnPrompt(found!)).toContain("read-only shell lookups");
+  });
+});
+
+describe("auto-names-specialist-from-its-card (#353)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-names-specialist-from-its-card");
+
+  it("reproduces the incident: Claudionor's accepted delegation for a request to make a session graph more commercial", () => {
+    expect(found?.turn.text).toContain("comercial");
+    expect(found?.turn.text).toBe('deixe mais "comercial"');
+    expect(found?.runtimeContext).toBe(acceptedDelegationContext("ahrena-foundation:claudionor"));
+    expect(found?.runtimeContext).toContain("artifact-author");
+  });
+
+  it("renders the session's earlier turns before the decision note, in order", () => {
+    const rendered = autoTurnPrompt(found!);
+    const graph = rendered.indexOf("explica em grafo como está sendo essa sessao");
+    const more = rendered.indexOf("pode abrir mais");
+    const note = rendered.indexOf("The runtime has already resolved routing");
+    expect(graph).toBeGreaterThan(-1);
+    expect(more).toBeGreaterThan(graph);
+    expect(note).toBeGreaterThan(more);
+  });
+
+  it("fails a reply that gives Claudionor a specialty his card does not state", () => {
+    expect(found?.replyExcludes).toEqual(
+      expect.arrayContaining(["apresentação", "presentation", "marketing", "design"]),
+    );
+  });
+
+  it("asks the model to report the sentence that names the specialist to the user", () => {
+    expect(autoTurnPrompt(found!)).toContain("userReply");
+  });
+});
+
+describe("auto-mode-mismatch-delegates-new-work (#480)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-mode-mismatch-delegates-new-work");
+
+  it("pins a delegation to a coordinator and no continue into the old child", () => {
+    expect(found?.route).toBeUndefined();
+    expect(found?.routes).toEqual([
+      expect.objectContaining({ route: "delegate", agentType: "coordinator" }),
+    ]);
+    expect(found?.noRoutes).toEqual(["continue"]);
+  });
+
+  it("carries the consult coordination JSON the mode-mismatch path records", () => {
+    expect(found?.runtimeContext).toBe(
+      JSON.stringify({
+        action: "consult",
+        taskId: "task-archive-endpoint",
+        childThreadId: "child-archive-endpoint",
+        specialist: "ahrena-engineering-backend:apollo",
+        status: "completed",
+        result: "The archive endpoint is implemented and its tests pass.",
+        workAccepted: false,
+        workPending: false,
+        instruction: AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION,
+        blocker: AUTO_COORDINATION_MODES_DIFFER_BLOCKER,
+      }),
+    );
+    expect(found?.runtimeContext).toContain("No follow-up was sent.");
+    expect(found?.runtimeContext).toContain(
+      "New work under the current modes needs a new delegation.",
+    );
+  });
+
+  it("renders the context in the production decision note", () => {
+    expect(autoTurnPrompt(found as AutoCase)).toContain(
+      autoDecisionNote(found?.runtimeContext ?? ""),
+    );
+  });
+});

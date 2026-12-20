@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Pure synchronous identity digest; no I/O or credential access.
+// oxlint-disable effecttsgo/node-builtin-import -- Pure synchronous identity digest; no I/O or credential access.
 import * as NodeCrypto from "node:crypto";
 import type { ModelSelection } from "@t3tools/contracts";
 import type { ProviderRecoveryEligibility } from "@t3tools/provider-core/server/driver";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - publish commits and rollbacks
+// oxlint-disable effecttsgo/node-builtin-import -- publish commits and rollbacks
 // move exact directory entries with rename, which the FileSystem service does
 // not expose atomically.
 import * as NodeCrypto from "node:crypto";
@@ -35,6 +35,7 @@ import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
 import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
 import { baseDirFlag } from "./config.ts";
 import { withLegacyBrandConfig } from "@t3tools/shared/brandEnvironment";
+import { resolveHostCliHint } from "./invocation.ts";
 
 const SparseSettings = Schema.Record(Schema.String, Schema.Unknown);
 const decodeSettingsJson = Schema.decodeUnknownEffect(fromLenientJson(SparseSettings));
@@ -178,10 +179,10 @@ export class ThemeIdFlagUnusedError extends Schema.TaggedError<ThemeIdFlagUnused
 
 export class ThemeTargetMissingError extends Schema.TaggedError<ThemeTargetMissingError>()(
   "ThemeTargetMissingError",
-  {},
+  { clearCommand: Schema.String },
 ) {
   override get message(): string {
-    return "Provide a theme id or file, or run `ahrena theme clear` to remove the theme.";
+    return `Provide a theme id or file, or run \`${this.clearCommand}\` to remove the theme.`;
   }
 }
 
@@ -490,7 +491,9 @@ const themeSetCommand = Command.make("set", {
       const fs = yield* FileSystem.FileSystem;
       let target = yield* expandHomePath(flags.theme.trim());
       if (target.length === 0) {
-        return yield* new ThemeTargetMissingError();
+        return yield* new ThemeTargetMissingError({
+          clearCommand: yield* resolveHostCliHint("theme clear", flags.baseDir),
+        });
       }
       const paths = yield* resolveSettingsPaths(flags.baseDir);
 

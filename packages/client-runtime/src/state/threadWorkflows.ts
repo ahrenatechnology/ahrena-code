@@ -2,12 +2,11 @@ import {
   AHRENA_AUTO_ID,
   type ChatAttachment,
   isCompactionCommandMessage,
-  type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderCapabilities,
 } from "@t3tools/contracts";
 import { copySorted } from "@t3tools/shared/Array";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { compactionBlocksSteering } from "./composerDispatch.ts";
@@ -34,6 +33,8 @@ export interface QueuedThreadRun {
   readonly context?: Message["context"];
   /** After Stop the server still moves a queued command first, but rejects a steer. */
   readonly stopBlocksPromotion: boolean;
+  /** A fresh session or a requested result needs its own turn: it may skip compaction, not steer. */
+  readonly startsOwnTurn: boolean;
   /** Carries the attribution a sent message shows: automation, agent sender, or guest. */
   readonly message?: Message;
 }
@@ -42,7 +43,10 @@ export interface ThreadQueueWorkflowState {
   readonly activeRun: Run | null;
   readonly queuedRuns: ReadonlyArray<QueuedThreadRun>;
   readonly isHeld: boolean;
+  /** A queued message can be promoted to steer; never on Auto, where it keeps its own decision. */
   readonly canPromoteToSteer: boolean;
+  /** A send from the composer may steer; on Auto the server stops the run and starts the message. */
+  readonly canSteerFromComposer: boolean;
   /** The active run is a compaction, so promoting a queued message stops it instead of steering. */
   readonly promoteSkipsCompaction: boolean;
   readonly canSendNow: boolean;
@@ -75,8 +79,10 @@ export function resolveLatestMergeBackRun(projection: Projection): Run | null {
   return hasNewerActiveRun ? null : latestProviderFinishedRun;
 }
 
-function resolveThreadProviderSession(projection: Projection): ProviderSession | null {
-  const activeRun = resolveActiveThreadRun(projection);
+function resolveThreadProviderSession(
+  projection: Projection,
+  activeRun = resolveActiveThreadRun(projection),
+): ProviderSession | null {
   const providerThreadId = activeRun?.providerThreadId ?? projection.thread.activeProviderThreadId;
   const activeProviderThread =
     providerThreadId === null
@@ -187,15 +193,16 @@ export function getUserQueuedThreadRuns(
 
 export function deriveThreadQueueWorkflowState(
   projection: Projection,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ThreadQueueWorkflowState {
   const activeRun = resolveActiveThreadRun(projection);
-  const session = resolveThreadProviderSession(projection);
+  const session = resolveThreadProviderSession(projection, activeRun);
   const capabilities = session?.capabilities.turns;
   const canSteer = capabilities !== undefined && supportsSteering(capabilities);
-  const activeMessage = projection.messages.find(
-    (message) => message.id === activeRun?.userMessageId,
-  );
+  const activeMessage =
+    activeRun === null
+      ? undefined
+      : projection.messages.find((message) => message.id === activeRun.userMessageId);
   const promoteSkipsCompaction =
     activeMessage !== undefined && isCompactionCommandMessage(activeMessage);
   const hasSteerableProviderTurn =
@@ -206,6 +213,7 @@ export function deriveThreadQueueWorkflowState(
     );
   const stopRequested = runStopRequested(projection, activeRun?.id) && !promoteSkipsCompaction;
   // The server leaves a queued message on an Auto thread queued; promoting it always fails.
+  // A fresh send is different: it restarts the run and gets its own decision.
   const isAutoThread = projection.thread.agentSelection?.id === AHRENA_AUTO_ID;
   const queuedRuns = copySorted(
     getUserQueuedThreadRuns(projection),
@@ -221,10 +229,16 @@ export function deriveThreadQueueWorkflowState(
       attachments: message?.attachments ?? [],
       messageId: run.userMessageId,
       stopBlocksPromotion: stopRequested && !(message !== undefined && isSlashCommand(message)),
+      startsOwnTurn: run.freshContext === true || run.outputSchema !== undefined,
       ...(message?.context ? { context: message.context } : {}),
       ...(message ? { message } : {}),
     };
   });
+
+  const canSteerLiveTurn =
+    ((activeRun?.status === "preparing" || activeRun?.status === "starting") &&
+      (capabilities === undefined || canSteer)) ||
+    (hasSteerableProviderTurn && canSteer);
 
   return {
     activeRun,
@@ -234,18 +248,32 @@ export function deriveThreadQueueWorkflowState(
       activeRun === null &&
       projection.thread.archivedAt == null &&
       projection.thread.deletedAt == null,
-    canPromoteToSteer:
-      !isAutoThread &&
-      (promoteSkipsCompaction ||
-        ((activeRun?.status === "preparing" || activeRun?.status === "starting") &&
-          (capabilities === undefined || canSteer)) ||
-        (hasSteerableProviderTurn && canSteer)),
+    canPromoteToSteer: !isAutoThread && (promoteSkipsCompaction || canSteerLiveTurn),
+    // A running /compact or /logout takes no steer, so the composer queues behind it.
+    canSteerFromComposer: !promoteSkipsCompaction && canSteerLiveTurn,
     promoteSkipsCompaction,
   };
 }
 
+/** A move inserts before the destination's successor. Null appends, undefined disables. */
+export function queuedRunMoves(
+  queued: ReadonlyArray<{ readonly run: Pick<Run, "id"> }>,
+  index: number,
+  resolve: M = mSource,
+) {
+  if (queued.length < 2 || !queued[index]) return [];
+  return [
+    { id: "moveUp", title: resolve(msg("Move up")), beforeRunId: queued[index - 1]?.run.id },
+    {
+      id: "moveDown",
+      title: resolve(msg("Move down")),
+      beforeRunId: queued[index + 1] ? (queued[index + 2]?.run.id ?? null) : undefined,
+    },
+  ] as const;
+}
+
 export function canForkProjectedAssistantItem(input: {
-  readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly projectedItem: Projection["visibleTurnItems"][number];
   readonly capabilities?: OrchestrationV2ProviderCapabilities | undefined;
 }): boolean {
   const item = input.projectedItem.item;

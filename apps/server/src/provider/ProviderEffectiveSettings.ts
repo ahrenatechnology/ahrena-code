@@ -157,7 +157,7 @@ function claudeAutoCompaction(
     file?.state.status === "read" && isRecord(file.state.content) ? file.state.content : {};
   const filePath = file === undefined ? {} : { sourcePath: file.path };
 
-  // The file's env block comes before the process environment, as in ClaudeAdapterV2.readSettingsSnapshot,
+  // The file's env block comes before the process environment, as in ClaudeAdapter.readSettingsSnapshot,
   // and the instance's own variables win over the host's in that environment (mergeProviderInstanceEnvironment).
   const readEnv = (name: string): ReadEnv | undefined => {
     const fromFile = lookup(content, ["env", name]);

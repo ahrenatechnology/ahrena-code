@@ -1,3 +1,4 @@
+import { hasCloudPublicConfig } from "../../cloud/config.ts";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage, findErrorTraceId } from "@t3tools/client-runtime/errors";
 import {
@@ -76,7 +77,7 @@ function useManagedRelayEnvironments() {
   };
 }
 
-const accountSheetOpenAtom = Atom.make(false).pipe(
+export const accountSheetOpenAtom = Atom.make(false).pipe(
   Atom.keepAlive,
   Atom.withLabel("nitro:t3-connect:account-sheet-open"),
 );
@@ -468,6 +469,7 @@ let connectPage: ViewController | undefined;
 
 /** Opens apps/mobile's Ahrena Account sheet. The Ahrena Connect page's React root is made once and reused. */
 export function openAccount(): void {
+  if (!hasCloudPublicConfig()) return;
   if (connectPage === undefined) {
     connectPage = new ViewController();
     renderRoot(

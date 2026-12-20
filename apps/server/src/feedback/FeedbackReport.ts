@@ -50,10 +50,16 @@ export const FeedbackReport = Schema.Struct({
   trace: Schema.NullOr(FeedbackTrace),
 });
 
-/** What `ahrena_feedback` answers: the report, with only the size of what its trace attached. */
+export const automaticFeedbackNote = (sent: boolean) =>
+  sent
+    ? "Queued metadata for delivery, including kind and subject. The report text (expected, actual, workaround), threadId, id and createdAt stayed local. No conversation was sent."
+    : "Saved locally. Nothing was sent.";
+
+/** The local report and delivery status for automatic feedback. */
 export const FeedbackSubmitResult = Schema.Struct({
   ...reportFields,
   ...storedFields,
+  note: Schema.optionalKey(Schema.String),
   trace: Schema.NullOr(FeedbackTrace.mapFields(Struct.omit(["entries"]))),
 });
 
@@ -154,7 +160,10 @@ const AHRENA_CLI_COMMANDS: ReadonlyArray<string> = [
   "ahrena environment link",
   "ahrena environment list",
   "ahrena environment unlink",
+  "ahrena mcp",
+  "ahrena mcp url",
   "ahrena browser",
+  "ahrena browser open",
   "ahrena browser setup",
   "ahrena project",
   "ahrena project add",
@@ -165,6 +174,7 @@ const AHRENA_CLI_COMMANDS: ReadonlyArray<string> = [
   "ahrena thread start",
   "ahrena thread send",
   "ahrena thread show",
+  "ahrena thread configure",
   "ahrena feedback",
   "ahrena feedback list",
   "ahrena workflow",
@@ -222,8 +232,7 @@ export type FeedbackReport = typeof FeedbackReport.Type;
 
 // The shared resolver knows the presented tools; the prefix covers the rest, such as these.
 // Codex also registers `ahrena-code-direct` for Ahrena Code tools it keeps out of Code Mode.
-const AHRENA_PREFIX =
-  /^(?:mcp__(?:ahrena|t3)[-_]?code(?:[-_]direct)?__|(?:ahrena|t3)[-_]?code(?:[-_]direct)?[.:/])/iu;
+const AHRENA_PREFIX = /^(?:mcp[-_]{1,2})?(?:ahrena|t3)[-_]?code(?:[-_]direct)?(?:_{1,2}|[.:/])/iu;
 
 /** The bare name of a registered Ahrena Code tool however a provider prefixed it, else undefined. */
 export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>) => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
+import { SCRIPT_PUNCTUATION } from "@t3tools/shared/markdownLinks";
 import {
   collectComposerContextReferences,
   projectComposerContextForProvider,
@@ -26,10 +27,14 @@ const CLAUDE_MENTION_PATTERNS = [
 ];
 // agy runs a known command found anywhere in a prompt; see ContextHandoffDelivery.
 const ANYWHERE_SLASH_COMMAND = /(?<=^|\s)\/(?=[^\s/]+(?:\s|$))/u;
-// Pi reads `$` plus any non-space as a skill name and appends that skill's text after the message,
-// outside the quotation. Copied from packages/provider-pi/src/server/mcpExtensionSource.ts:343
-// (the extension source is a template string there, so the pattern is not exported).
-const PI_SKILL_MENTION = /(^|\s)\$([^\s]+)(?=\s|$)/g;
+// Pi reads any currency sign plus a run of non-space characters as a skill name and appends that
+// skill's text after the message, outside the quotation. Copied from `PI_SKILL_MENTION_PATTERN` in
+// packages/provider-pi/src/server/mcpExtensionSource.ts (the extension source is a template string
+// there, so the pattern is not exported).
+const PI_SKILL_MENTION = new RegExp(
+  String.raw`(?<=(?:^|\s|${SCRIPT_PUNCTUATION.source})[*~]*)\p{Sc}((?:(?!${SCRIPT_PUNCTUATION.source})\S)+)`,
+  "gu",
+);
 const BARE_SIGIL_NAME = /\p{Sc}\S/u;
 const LINK_OPENER = /\]\(/;
 
@@ -87,6 +92,10 @@ const TRIGGERS: ReadonlyArray<readonly [string, string]> = [
   ]),
   ...SIGILS.map((sigil) => [`a skill mention with ${sigil}`, `run ${sigil}deploy now`] as const),
   ["a skill mention that closes the field", "run $deploy"],
+  ["a skill mention after script punctuation", "\u5B8C\u6210\u3002$deploy \u73B0\u5728"],
+  ["a skill mention in emphasis", "run **$deploy** and ~~$deploy~~ now"],
+  ["a skill mention before script punctuation", "run $deploy\u3002 now"],
+  ["a path mention after script punctuation", "\u5B8C\u6210\u3002@src/secret.ts"],
   ["a pi skill mention with a dotted name", "run $.hidden-skill now"],
   ["a pi skill mention with punctuation", "run $/skills/x and $(deploy) and $#1 now"],
   ["a path mention", "read @src/secret.ts please"],
@@ -127,7 +136,7 @@ describe("the first message meets the parsers of every provider", () => {
       expect(rewriteCursorSkillMentions(message, SKILL_NAMES)).not.toBe(message);
     }
     const piRaw = unseparatedMessage(issueWith("body", "run $.hidden-skill now"));
-    expect([...piRaw.matchAll(PI_SKILL_MENTION)].map((match) => match[2])).toContain(
+    expect([...piRaw.matchAll(PI_SKILL_MENTION)].map((match) => match[1])).toContain(
       ".hidden-skill",
     );
     const slash = unseparatedMessage(issueWith("body", "run /deploy now"));

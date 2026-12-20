@@ -127,11 +127,47 @@ describe("linked session state", () => {
     ["cancelled", "completed"],
     ["rolled_back", "completed"],
   ] as const)("#254/AC-5 reads a latest run that is %s as %s", (runStatus, expected) => {
-    expect(linkedSessionState({ latestRunStatus: runStatus })).toBe(expected);
+    expect(linkedSessionState({ latestRunStatus: runStatus, subagentWork: "none" })).toBe(expected);
   });
 
   it("#254/AC-5 reads a thread with no run recorded as completed, because the issue allows only four states", () => {
-    expect(linkedSessionState({ latestRunStatus: null })).toBe("completed");
+    expect(linkedSessionState({ latestRunStatus: null, subagentWork: "none" })).toBe("completed");
+  });
+
+  // The rule the thread list applies (threadShell.ts, remoteWorking): the thread's own run, a wait
+  // or a failure outranks its subagents; otherwise a subagent at work marks it working.
+  it.each(["completed", "interrupted", "cancelled", "rolled_back", null] as const)(
+    "#316/AC-1 reads a thread whose latest run is %s as running while a subagent runs",
+    (runStatus) => {
+      expect(linkedSessionState({ latestRunStatus: runStatus, subagentWork: "running" })).toBe(
+        "running",
+      );
+    },
+  );
+
+  it.each(["completed", "interrupted", "cancelled", "rolled_back", null] as const)(
+    "#316/AC-3 reads a thread whose latest run is %s as waiting while a subagent waits for the person",
+    (runStatus) => {
+      expect(linkedSessionState({ latestRunStatus: runStatus, subagentWork: "waiting" })).toBe(
+        "waiting",
+      );
+    },
+  );
+
+  it.each(["none", "running", "waiting"] as const)(
+    "#316/AC-4 reads a thread whose own run failed as failed with subagent work %s",
+    (subagentWork) => {
+      expect(linkedSessionState({ latestRunStatus: "failed", subagentWork })).toBe("failed");
+    },
+  );
+
+  it("#316/AC-1 keeps the thread's own running or waiting run ahead of its subagents", () => {
+    expect(linkedSessionState({ latestRunStatus: "running", subagentWork: "waiting" })).toBe(
+      "running",
+    );
+    expect(linkedSessionState({ latestRunStatus: "waiting", subagentWork: "running" })).toBe(
+      "waiting",
+    );
   });
 });
 

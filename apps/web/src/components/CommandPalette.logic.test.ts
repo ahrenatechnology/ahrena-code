@@ -23,13 +23,15 @@ describe("reduceCommandPaletteUiState", () => {
     };
     state = reduceCommandPaletteUiState(state, { _tag: "OpenNewThreadIn" });
     expect(state).toMatchObject({ open: true, openIntent: { kind: "new-thread-in" }, session: 1 });
+    state = reduceCommandPaletteUiState(state, { _tag: "OpenNewThreadIn", openAsTab: true });
+    expect(state.openIntent).toEqual({ kind: "new-thread-in", openAsTab: true });
     state = reduceCommandPaletteUiState(state, { _tag: "ToggleMode", mode: "files" });
-    expect(state).toMatchObject({ mode: "files", openIntent: null, session: 2 });
+    expect(state).toMatchObject({ mode: "files", openIntent: null, session: 3 });
     state = reduceCommandPaletteUiState(state, { _tag: "OpenAddProject" });
     expect(state).toMatchObject({
       mode: "command",
       openIntent: { kind: "add-project" },
-      session: 3,
+      session: 4,
     });
   });
 });
@@ -135,6 +137,19 @@ describe("buildThreadActionItems", () => {
     ]);
     expect(labels("up")).toEqual(["Actions", "Threads"]);
     expect(labels("pnpm up")).toEqual(["Threads"]);
+  });
+
+  it("reuses a thread's search subject across builds", () => {
+    const threads = [makeThread({ title: "Upgrade to pnpm 12" })];
+    const build = () =>
+      buildThreadActionItems({
+        threads,
+        projectByKey: new Map(),
+        icon: null,
+        runThread: async () => undefined,
+      })[0]?.threadSearch;
+
+    expect(build()).toBe(build());
   });
 
   it("hides subagent threads and delegated tasks but keeps forks", () => {
