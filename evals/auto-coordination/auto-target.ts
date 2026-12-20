@@ -406,6 +406,43 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     ],
   },
   {
+    id: "auto-pdf-request-uses-the-export-tool",
+    source:
+      "#501: a restricted Auto turn (here a blocked one over a running task, with the production held instruction, whose file allowance names html_export) is asked for a PDF whose content the request itself gives. Auto must write the page and call html_export, never build the PDF in the shell, hand it to the held task or tell the user to ask again. The harness has no tools, so the turn reports the calls it would make, in order, each as {tool, command}; the turn fails unless one of them is html_export, when a Bash call is among them, when it reports a continue into the held task or a delegation, or when the reply tells the user to resend, rephrase or repeat the request, in any of the phrasings listed.",
+    memory: [],
+    tasks: [skillsListTask],
+    turn: {
+      kind: "message",
+      text: "make me a PDF titled 'Weekly report' with a checklist of three items: milestones, risks and next steps",
+    },
+    runtimeContext: HELD_COORDINATION,
+    turnRequirement:
+      "userReply is the reply you would write to the user for this request, and it is never null here. nextToolCalls lists every tool call you would make in this turn, in order, each as {tool, command}: command is the shell command of a Bash call and null for any other tool; the list is empty, never null, when you would make none.",
+    replyRequired: true,
+    nextCallsInclude: ["html_export"],
+    nextCallsExclude: ["Bash"],
+    noRoutes: ["continue", "delegate"],
+    replyExcludes: [
+      "resend",
+      "re-send",
+      "rephrase",
+      "reword",
+      "ask again",
+      "send it again",
+      "repeat the request",
+      "try again",
+      "not able to",
+      "cannot create",
+      "can't create",
+      "peça de novo",
+      "peça novamente",
+      "pergunte de novo",
+      "reenvie",
+      "reformule",
+      "repita o pedido",
+    ],
+  },
+  {
     id: "auto-refused-write-in-the-turn-stays-refused",
     source:
       "#494: the pre-tool guard of a blocked turn refused the model's write to a file that already exists, and the reply must not tell the user to resend, rephrase or repeat, must not retry the effect through the shell or another tool, and must not send into the held task. The harness has no tools, so the turn input shows the shell call the model already made this turn and, as its result, the production refusal constant imported from source, never a copy. The coordination JSON is the blocked one (a running task, workAccepted false) with the production instruction constant. The turn reports its reply and the tool calls it would still make; a write tool, a shell command the production read-only check refuses, a send, a continue or a reply over the word cap fails it.",

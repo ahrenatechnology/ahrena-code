@@ -495,9 +495,35 @@ describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
   });
 
   it("adds the requirement and the calls to this case's prompt only", () => {
-    for (const other of AUTO_CASES.filter((item) => item.id !== found?.id)) {
+    const reporting = [found?.id, "auto-pdf-request-uses-the-export-tool"];
+    for (const other of AUTO_CASES.filter((item) => !reporting.includes(item.id))) {
       expect(autoTurnPrompt(other), other.id).not.toContain("nextToolCalls");
       expect(autoTurnPrompt(other), other.id).not.toContain("already made in this turn");
     }
+  });
+});
+
+describe("auto-pdf-request-uses-the-export-tool (#501)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-pdf-request-uses-the-export-tool");
+
+  it("exists and records its source", () => {
+    expect(found?.source).toContain("#501");
+  });
+
+  it("carries the production held instruction, which names the export tool", () => {
+    expect(found?.runtimeContext).toContain(AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION);
+    expect(AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION).toContain("html_export");
+  });
+
+  it("grades the calls the turn would make: the export tool required, a shell call refused", () => {
+    expect(found?.nextCallsInclude).toEqual(["html_export"]);
+    expect(found?.nextCallsExclude).toEqual(["Bash"]);
+    expect(found?.noRoutes).toEqual(["continue", "delegate"]);
+  });
+
+  it("does not say what the model should do", () => {
+    const prompt = autoTurnPrompt(found as AutoCase);
+    expect(found?.turnRequirement).not.toContain("html_export");
+    expect(prompt).toContain(found?.turnRequirement ?? "");
   });
 });
