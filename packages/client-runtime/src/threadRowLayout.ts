@@ -270,7 +270,7 @@ const MOBILE_UNTRACKED_ROW_ITEMS = [
 ] as const satisfies ReadonlyArray<SidebarRowItemId>;
 
 /** Whether the mobile thread list leaves the item out, as it has no terminals or tags to show. */
-export function isMobileUntrackedRowItem(id: SidebarRowItemId) {
+export function isMobileUntrackedRowItem(id: SidebarRowItemId): boolean {
   return (MOBILE_UNTRACKED_ROW_ITEMS as ReadonlyArray<SidebarRowItemId>).includes(id);
 }
 

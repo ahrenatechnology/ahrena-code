@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { textDirection } from "../../textDirection";
 import { cn } from "~/lib/utils";
@@ -11,7 +11,7 @@ export function SidebarTaggedEnvironment(props: {
   icon: ReactNode;
   label: string;
   className?: string | undefined;
-}) {
+}): ReactElement {
   return (
     <span
       className={cn(

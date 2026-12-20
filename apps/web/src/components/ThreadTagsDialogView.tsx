@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { part, plural, useGT } from "gt-react";
 import { HashIcon, TagIcon, XIcon } from "lucide-react";
 
@@ -37,7 +38,7 @@ export function ThreadTagsDialogView(props: {
   onAddTag: (tag: string) => void;
   onRemoveTag: (tag: string) => void;
   onClose: () => void;
-}) {
+}): ReactElement {
   const gt = useGT();
   const value = props.draft.trim();
   const showsProblem = props.problem !== null && value !== "";

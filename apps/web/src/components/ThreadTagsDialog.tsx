@@ -13,6 +13,7 @@ import {
   threadTagProblem,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
+import type { ReactElement } from "react";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 
@@ -46,7 +47,7 @@ export function ThreadTagsEditor(props: {
   otherTags: ReadonlyArray<TagCount>;
   save: (change: TagChange) => Promise<ThreadTagSaveResult>;
   onClose: () => void;
-}) {
+}): ReactElement {
   const gt = useGT();
   const m = useMessages();
   const [draft, setDraft] = useState("");
@@ -151,7 +152,7 @@ const useRequest = create<{ request: Request | null }>(() => ({ request: null })
 export function openThreadTagsDialog(thread: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
-}) {
+}): void {
   useRequest.setState({ request: { ...thread, key: randomUUID() } });
 }
 
@@ -174,7 +175,7 @@ function ThreadTagsDialogForRequest(props: { request: Request; close: () => void
   );
 }
 
-export function ThreadTagsDialogHost() {
+export function ThreadTagsDialogHost(): ReactElement | null {
   const request = useRequest((s) => s.request);
   if (!request) return null;
   const close = () => {

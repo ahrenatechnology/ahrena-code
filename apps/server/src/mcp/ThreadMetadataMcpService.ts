@@ -72,7 +72,7 @@ function metadataCommand(input: {
         type: "thread.metadata.update",
         commandId: input.commandId,
         threadId: input.threadId,
-        title: firstLineTitle(input.title!) ?? input.title!,
+        title: firstLineTitle(input.title) ?? input.title!,
       };
     case "regenerate_title":
       return {

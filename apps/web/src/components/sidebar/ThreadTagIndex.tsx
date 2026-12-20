@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import type { TagCount } from "@t3tools/client-runtime/state/thread-tags";
 import { T, useGT, Var } from "gt-react";
 
@@ -52,7 +53,7 @@ export function ThreadTagSearchEmpty(props: {
   tag: string;
   tags: ReadonlyArray<TagCount>;
   onSelectTag: (tag: string) => void;
-}) {
+}): ReactElement {
   const gt = useGT();
   return (
     <div role="status" className="flex flex-col">

@@ -1,5 +1,5 @@
 import { part, plural, useGT } from "gt-react";
-import type { SyntheticEvent } from "react";
+import type { ReactElement, SyntheticEvent } from "react";
 
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
@@ -72,7 +72,7 @@ export function ThreadTagChips(props: {
   interactive?: boolean | undefined;
   onSelectTag?: ((tag: string) => void) | undefined;
   className?: string | undefined;
-}) {
+}): ReactElement {
   const gt = useGT();
   const matchedTag = props.matchedTag ?? null;
   const interactive = props.interactive ?? true;
