@@ -71,9 +71,9 @@ export class IssueStartDevelopment extends Context.Service<
 
 const lower = (value: string) => value.trim().toLowerCase();
 
-// Asks before acting, which the user's default mode may not. It is not a guarantee: the adapters
-// decide what a session is asked, the project's own agent settings can pre-allow commands, and on
-// Claude the app pre-approves its own MCP tools, pull request tools included (claudeMcpQueryOverrides).
+// Asks before acting, which the user's default mode may not. It is not a guarantee: the adapters decide
+// what a session is asked. On Claude this mode alone puts creating or merging a pull request, directly
+// or through `tool_call`, to a person, whatever launch arguments raise (claudePullRequestGate).
 const STARTED_THREAD_MODE = {
   runtimeMode: "approval-required",
   interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
