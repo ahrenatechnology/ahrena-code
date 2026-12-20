@@ -1,6 +1,5 @@
 export const LEGAL_URL = "https://ahrenatechnology.github.io/ahrena-code/legal/";
 
-// apps/mobile's legal-document-url allow list: the legal index and the privacy policy.
 export const LEGAL_DOCUMENT_URLS = [
   LEGAL_URL,
   "https://ahrenatechnology.github.io/ahrena-code/privacy-policy/",

@@ -3,7 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
-const PAGE = NodePath.join(import.meta.dirname, "../docs/site/privacy-policy/index.html");
+const PAGE = NodePath.join(import.meta.dirname, "../../docs/site/privacy-policy/index.html");
 
 const ENTITIES: Record<string, string> = {
   "&amp;": "&",
