@@ -687,7 +687,7 @@ Settled while applying the approval, recorded as the tech lead's, not the owner'
 
 ### Change log
 
-- 2026-12-19: decisions 8 and 16 amended and `failed`, 14b and 14c approved as built, by the tech lead (PR #467). Recorded here by the wireframe layer; the design owner's approval above is unchanged.
+- 2026-12-19: decisions 8 and 16 amended and `failed`, 14b and 14c approved as built, by the tech lead (PR #467). Recorded here by the AWS state layer; the design owner's approval above is unchanged.
 
 ### What the end-to-end skeleton asserts
 
