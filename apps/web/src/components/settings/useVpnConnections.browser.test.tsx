@@ -495,6 +495,25 @@ describe("useVpnConnections user name of a retry", () => {
     expect(firstProfile(mounted.hooked).previousUsername).toBe("maria");
   });
 
+  it("refills it when a refusal comes after a reconnect", async () => {
+    using desktop = installDesktop(vpnState(), {
+      control: async () => vpnState({ profiles: [entry({ phase: "connecting" })] }),
+    });
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view).not.toBeNull());
+    await answered(desktop, mounted.hooked);
+    await desktop.pushState(
+      vpnState({
+        profiles: [entry({ phase: "reconnecting", since: "2026-12-20T10:00:00.000Z" })],
+      }),
+    );
+    await desktop.pushState(
+      vpnState({ profiles: [entry({ phase: "error", reason: "auth_failed", dropped: true })] }),
+    );
+    await desktop.pushState(vpnState({ profiles: [asking] }));
+    expect(firstProfile(mounted.hooked).previousUsername).toBe("maria");
+  });
+
   it.each<[string, DesktopVpnConnection]>([
     ["connects", { phase: "connected", ip: null, since: "2026-12-20T10:00:00.000Z" }],
     ["goes idle", { phase: "disconnected" }],

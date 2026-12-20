@@ -168,7 +168,8 @@ function profileView(entry: DesktopVpnProfileEntry, context: VpnViewContext): Vp
 
 /**
  * The user names worth refilling after a state arrives: only while a profile is still on its way to
- * a new prompt, or refused for its credentials. Connected, idle, failed otherwise or gone forgets them.
+ * a new prompt (a reconnect included, which can end in a refused sign-in), or refused for its
+ * credentials. Connected, idle, failed otherwise or gone forgets them.
  */
 export function refillableUsernames(
   usernames: Readonly<Record<string, string>>,
@@ -181,12 +182,12 @@ export function refillableUsernames(
       case "connecting":
       case "awaiting-input":
       case "awaiting-browser":
+      case "reconnecting":
         return true;
       case "error":
         return connection.reason === "auth_failed";
       case "disconnected":
       case "connected":
-      case "reconnecting":
       case "disconnecting":
         return false;
     }
@@ -211,6 +212,13 @@ export function mapVpnState(
   context: VpnViewContext,
 ): VpnSectionView | null {
   if (state === null || state.status === "disabled") return null;
+  // The desktop reports `storage-unavailable` with no profiles only when it could not read them.
+  if (
+    state.status === "ready" &&
+    state.problem === "storage-unavailable" &&
+    state.profiles.length === 0
+  )
+    return UNREADABLE_VPN_VIEW;
   const known = new Set(state.environments.map((environment) => environment.environmentId));
   const names = new Set(state.profiles.map((profile) => profile.name));
   return {

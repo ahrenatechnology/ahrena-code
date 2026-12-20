@@ -10,7 +10,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import type { VpnErrorCause } from "./connectionsView";
-import { mapVpnState, type VpnViewContext } from "./VpnConnections.logic";
+import { mapVpnState, UNREADABLE_VPN_VIEW, type VpnViewContext } from "./VpnConnections.logic";
 
 const NOW = Date.parse("2026-12-19T14:14:00.000Z");
 
@@ -96,6 +96,24 @@ describe("mapVpnState section", () => {
     ] as const) {
       expect(mapVpnState(state({ helper: status }), context())?.helper).toBe(expected);
     }
+  });
+
+  it("shows the unreadable view, not an empty list, when the storage cannot be read", () => {
+    expect(mapVpnState(state({ profiles: [], problem: "storage-unavailable" }), context())).toEqual(
+      UNREADABLE_VPN_VIEW,
+    );
+  });
+
+  it("keeps the profiles it has when a save failed", () => {
+    const view = mapVpnState(state({ problem: "storage-unavailable" }), context());
+    expect(view?.unreadable).toBe(false);
+    expect(view?.profiles).toHaveLength(1);
+  });
+
+  it("lists no profile, and is not unreadable, when nothing is stored and nothing is wrong", () => {
+    const view = mapVpnState(state({ profiles: [], problem: null }), context());
+    expect(view?.unreadable).toBe(false);
+    expect(view?.profiles).toEqual([]);
   });
 
   it("is importing while the picker is open", () => {
