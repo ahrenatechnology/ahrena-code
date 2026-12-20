@@ -3215,15 +3215,15 @@ export function claudeCallsGatedPullRequestTool(toolName: string, toolInput: unk
 
 /**
  * Approval-required threads put the gated calls to a person. A thread that cannot ask (approvals
- * off) refuses them instead of letting the pre-approval run them. Other modes and read-only
- * sandboxes, which pre-approve no pull request tool, are left as they are.
+ * off) refuses them instead of letting the pre-approval run them. A read-only sandbox gets the
+ * gate too: it pre-approves no pull request tool, but a launch argument that bypasses permissions
+ * would run them anyway. Other modes are left as they are.
  */
 export function claudePullRequestGate(
   runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy,
   queryPolicy: ClaudeRuntimeQueryPolicy,
 ): ClaudePullRequestGate | undefined {
   if (runtimePolicy.runtimeMode !== "approval-required") return undefined;
-  if (sandboxPolicyKindForClaudeRuntimePolicy(runtimePolicy) === "readOnly") return undefined;
   return queryPolicy.installPermissionCallback ? "ask" : "deny";
 }
 

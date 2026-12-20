@@ -1251,7 +1251,6 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       ["full access", { runtimeMode: "full-access" }],
       ["auto", { runtimeMode: "auto" }],
       ["auto-accept edits", { runtimeMode: "auto-accept-edits" }],
-      ["a read-only sandbox", { ...APPROVAL_REQUIRED, sandboxPolicy: READ_ONLY_SANDBOX }],
     ] as const)("#499/AC-2 leaves %s as it was", ([_name, runtimePolicy]) =>
       Effect.gen(function* () {
         const opened = yield* openTurn(runtimePolicy);
@@ -1289,7 +1288,6 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       ["full access", { runtimeMode: "full-access" }],
       ["auto", { runtimeMode: "auto" }],
       ["auto-accept edits", { runtimeMode: "auto-accept-edits" }],
-      ["a read-only sandbox", { ...APPROVAL_REQUIRED, sandboxPolicy: READ_ONLY_SANDBOX }],
     ] as const)(
       "#499/AC-2 writes no pull request rule into the settings for %s",
       ([_name, policy]) =>
@@ -1297,6 +1295,65 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           const opened = yield* openTurn(policy);
           assert.isUndefined(permissionsOf(opened));
         }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    // A read-only sandbox does not pre-approve the pull request tools, but a launch argument that
+    // bypasses permissions would run them anyway, so the gate applies there as everywhere else.
+    it.effect.each([
+      ["no launch argument", ""],
+      ["a launch argument that sets bypassPermissions", "--permission-mode bypassPermissions"],
+      ["a launch argument that skips permissions", "--dangerously-skip-permissions"],
+    ] as const)(
+      "#499/AC-1 asks in a read-only sandbox with %s, for both tools and their relay",
+      ([_name, launchArgs]) =>
+        Effect.gen(function* () {
+          const opened = yield* openTurn(
+            { ...APPROVAL_REQUIRED, sandboxPolicy: READ_ONLY_SANDBOX },
+            launchArgs,
+          );
+          assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("pull_request_create"), {}), [
+            "ask",
+          ]);
+          assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("pull_request_merge"), {}), ["ask"]);
+          for (const target of ["pull_request_create", "pull_request_merge"]) {
+            assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("tool_call"), { name: target }), [
+              "ask",
+            ]);
+          }
+          assert.deepEqual(permissionsOf(opened)?.ask, GATED_RULES);
+        }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("#499/AC-1 refuses both tools in a read-only sandbox where approvals are off", () =>
+      Effect.gen(function* () {
+        const opened = yield* openTurn({
+          ...APPROVAL_REQUIRED,
+          approvalPolicy: "never",
+          sandboxPolicy: READ_ONLY_SANDBOX,
+        });
+        assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("pull_request_merge"), {}), ["deny"]);
+        assert.deepEqual(permissionsOf(opened)?.deny, GATED_RULES);
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("#499/AC-2 keeps read-only app tools unprompted in a read-only sandbox", () =>
+      Effect.gen(function* () {
+        const opened = yield* openTurn(
+          { ...APPROVAL_REQUIRED, sandboxPolicy: READ_ONLY_SANDBOX },
+          "--dangerously-skip-permissions",
+        );
+        assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("ahrena_thread_list"), {}), []);
+        assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("pull_request_read"), {}), []);
+        assert.deepEqual(
+          yield* decisionsFor(opened, PR_TOOL("tool_call"), { name: "pull_request_read" }),
+          [],
+        );
+        // The read-only allow list stays: no wildcard, and neither gated tool in it.
+        const allowed = opened.allowedTools ?? [];
+        assert.include(allowed, PR_TOOL("ahrena_thread_list"));
+        assert.notInclude(allowed, ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_WILDCARD);
+        for (const rule of GATED_RULES) assert.notInclude(allowed, rule);
+      }).pipe(Effect.provide(layerAdapterTest)),
     );
 
     it.effect("#499/AC-1 keeps the thread's skill and MCP server switches beside the rules", () =>
