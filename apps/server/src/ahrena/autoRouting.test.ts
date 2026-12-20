@@ -164,7 +164,15 @@ describe("Auto conversation mode", () => {
   });
 
   it("#482/AC-2 reads an explicit go signal and delegates the work under discussion", () => {
-    for (const text of ["pode seguir", "manda pra Athena", "implementa", "go ahead", "ship it"])
+    for (const text of [
+      "pode seguir",
+      "manda pra Athena",
+      "implementa",
+      "go ahead",
+      "ship it",
+      "Não, pode seguir assim mesmo.",
+      "Não vejo problema, pode seguir.",
+    ])
       expect(hasGoSignal(text), text).toBe(true);
     expect(applyConversationMode(delegate, "Pode seguir.", [])).toEqual(delegate);
   });
@@ -179,6 +187,17 @@ describe("Auto conversation mode", () => {
     expect(autoInstructions("/root", "person-facing")).toContain(
       "the decisions reached in this conversation",
     );
+  });
+
+  it("#482/AC-3 a question is not a short approval, even with a task awaiting the user", () => {
+    const awaiting = task("The design is ready. Do you approve it?", "completed");
+    for (const text of [
+      "Pode me explicar o plano de novo?",
+      "Manda o link do PR?",
+      "Sim, mas e o TTL?",
+    ])
+      expect(applyConversationMode(delegate, text, [awaiting]).action, text).toBe("answer");
+    expect(applyConversationMode(delegate, "sim", [awaiting])).toEqual(delegate);
   });
 
   it("#482/AC-3 goes back to chat after a delegated turn: the next discussion message is answered", () => {

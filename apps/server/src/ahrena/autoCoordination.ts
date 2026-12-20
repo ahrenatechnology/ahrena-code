@@ -38,11 +38,12 @@ const AWAITING_RESULT =
   /\?[\s*_`)"']*$|\b(approv\w*|aprov\w*|await\w*|aguard\w*|waiting|ready to merge|pronto para (o )?merge|posso seguir|pode seguir)\b/i;
 
 const SHORT_APPROVAL =
-  /^(ok|okay|sim|yes|aprovad[oa]|approved?|pode|manda|merge it|all of it|tudo)(?!\p{L})/iu;
+  /^(ok|okay|sim|yes|aprovad[oa]|approved?|merge it|all of it|tudo)(?!\p{L})/iu;
 const SHORT_APPROVAL_MAX_CHARS = 60;
 
 function isShortApproval(text: string): boolean {
   const trimmed = text.trim();
+  if (trimmed.endsWith("?")) return false;
   return trimmed.length <= SHORT_APPROVAL_MAX_CHARS && SHORT_APPROVAL.test(trimmed);
 }
 

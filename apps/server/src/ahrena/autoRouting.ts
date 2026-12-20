@@ -77,7 +77,8 @@ const NEGATION = /(?<!\p{L})(?:não|nao|don't|do not|not yet)(?!\p{L})/iu;
 const NEGATION_WINDOW_WORDS = 3;
 
 function isNegated(before: string): boolean {
-  const words = before.trim().split(/\s+/u).slice(-NEGATION_WINDOW_WORDS).join(" ");
+  const clause = before.split(/[,.;:!?]/u).at(-1) ?? "";
+  const words = clause.trim().split(/\s+/u).slice(-NEGATION_WINDOW_WORDS).join(" ");
   return NEGATION.test(words);
 }
 
