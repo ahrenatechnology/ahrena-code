@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { makeWritePolicy, pathExists } from "./writeRoots.ts";
+import { makeWritePolicy, pathExists, scratchChildOf } from "./writeRoots.ts";
 
 const base = NodeFS.realpathSync(
   NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "write-roots-")),
@@ -414,5 +414,64 @@ describe("pathExists", () => {
     } finally {
       NodeFS.chmodSync(locked, 0o700);
     }
+  });
+});
+
+describe("makeWritePolicy, an export's output", () => {
+  const exportPath = (word: string, format: "pdf" | "png", cwd: string | null = scratch) =>
+    makeWritePolicy({
+      cwd,
+      home,
+      scratchRoot: stateScratch,
+      attachmentsDir: attachments,
+      tmpDirs: [tmp],
+    }).exportPath(word, format);
+
+  it.each([
+    ["report.pdf", "pdf"],
+    [NodePath.join(scratch, "sub", "report.PDF"), "pdf"],
+    ["~/Downloads/chart.png", "png"],
+    [NodePath.join(home, "Documents", "reports", "chart.png"), "png"],
+    [NodePath.join(attachments, "report.pdf"), "pdf"],
+    [NodePath.join(tmp, "report.pdf"), "pdf"],
+  ] as const)("#501/AC-2 creates %j as a %s in a write root", (word, format) => {
+    expect(exportPath(word, format)).not.toBeNull();
+  });
+
+  it.each([
+    [NodePath.join(checkout, "report.pdf"), "pdf"],
+    [NodePath.join(home, "Downloads", "to-checkout", "chart.png"), "png"],
+    [NodePath.join(scratch, "api-token.pdf"), "pdf"],
+    [NodePath.join(home, "Downloads", ".env.pdf"), "pdf"],
+    [NodePath.join(home, "Documents", "to-aws", "report.pdf"), "pdf"],
+    [NodePath.join(home, ".claude", "report.pdf"), "pdf"],
+    [NodePath.join(outside, "report.pdf"), "pdf"],
+    [NodePath.join(home, "report.png"), "png"],
+    ["/etc/report.pdf", "pdf"],
+    ["", "pdf"],
+  ] as const)("#501/AC-3 refuses %j as a %s", (word, format) => {
+    expect(exportPath(word, format)).toBeNull();
+  });
+
+  it("#501/AC-3 takes only the extension of the format asked, and never makes an export of a text format", () => {
+    expect(exportPath("report.png", "pdf")).toBeNull();
+    expect(exportPath("report.pdf", "png")).toBeNull();
+    expect(exportPath("report.html", "pdf")).toBeNull();
+    expect(exportPath("report.pdf", "pdf")).not.toBeNull();
+  });
+
+  it("#501/AC-3 does not widen what a write may create: a PDF or PNG is no text file", () => {
+    expect(canWrite("report.pdf")).toBe(false);
+    expect(canWrite("chart.png")).toBe(false);
+  });
+});
+
+describe("scratchChildOf", () => {
+  it("names the scratch folder's child that holds a path, and nothing else", () => {
+    expect(scratchChildOf(NodePath.join(scratch, "sub", "page.html"), stateScratch)).toBe(scratch);
+    expect(scratchChildOf(NodePath.join(stateScratch, "page.html"), stateScratch)).toBeNull();
+    expect(scratchChildOf(NodePath.join(outside, "page.html"), stateScratch)).toBeNull();
+    expect(scratchChildOf("page.html", stateScratch)).toBeNull();
+    expect(scratchChildOf(NodePath.join(scratch, "page.html"), undefined)).toBeNull();
   });
 });

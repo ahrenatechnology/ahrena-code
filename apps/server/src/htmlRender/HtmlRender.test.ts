@@ -18,6 +18,7 @@ import * as NodeURL from "node:url";
 
 import { resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ExportFile from "./exportFile.ts";
 import * as HeadlessChrome from "./headlessChrome.ts";
 import * as HtmlRender from "./HtmlRender.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
@@ -653,6 +654,77 @@ describe("HtmlRender", () => {
         }).pipe(Effect.scoped, Effect.provide(layerHtmlRender(executable)));
         expect(sockets).toHaveLength(0);
       }),
+  );
+
+  it.effect("#501/AC-3 refuses an export outside the write roots, before any browser starts", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const htmlRender = yield* HtmlRender.HtmlRender;
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-refused-" });
+      const checkout = path.join(directory, "checkout");
+      yield* fileSystem.makeDirectory(path.join(checkout, ".git"), { recursive: true });
+      yield* fileSystem.makeDirectory(path.join(directory, ".claude"), { recursive: true });
+      const html = "<!doctype html><p>hi</p>";
+      const page = path.join(directory, "page.html");
+      const insidePage = path.join(checkout, "page.html");
+      const hiddenPage = path.join(directory, ".claude", "page.html");
+      yield* Effect.forEach([page, insidePage, hiddenPage], (file) =>
+        fileSystem.writeFileString(file, html),
+      );
+      const refusals = [
+        // Each of these would reach the browser if the policy let it through: the test has none.
+        { path: insidePage, outputPath: path.join(directory, "a.pdf"), role: "page" },
+        { path: hiddenPage, outputPath: path.join(directory, "b.pdf"), role: "page" },
+        { path: page, outputPath: path.join(checkout, "c.pdf"), role: "output" },
+        { path: page, outputPath: path.join(directory, "api-token.pdf"), role: "output" },
+        { path: page, outputPath: path.join(directory, ".claude", "d.pdf"), role: "output" },
+        { path: page, outputPath: path.join(directory, "e.html"), role: "output" },
+        { path: page, outputPath: "/etc/f.pdf", role: "output" },
+        { path: "/etc/hosts.html", outputPath: path.join(directory, "g.pdf"), role: "page" },
+        { path: "file:///etc/hosts.html", outputPath: path.join(directory, "h.pdf"), role: "page" },
+      ] as const;
+
+      for (const refusal of refusals) {
+        const error = yield* htmlRender
+          .exportDocument({ path: refusal.path, outputPath: refusal.outputPath, format: "pdf" })
+          .pipe(Effect.flip);
+        expect(error, refusal.outputPath).toBeInstanceOf(HtmlRender.HtmlExportPathRefusedError);
+        expect(error).toMatchObject({ role: refusal.role });
+      }
+      // Nothing was created by any refused export.
+      expect(yield* fileSystem.readDirectory(directory)).toEqual(
+        expect.arrayContaining([".claude", "checkout", "page.html"]),
+      );
+      expect(yield* fileSystem.exists(path.join(directory, "a.pdf"))).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "#501/AC-4 refuses an output that exists, or is a symlink, before any browser starts",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const htmlRender = yield* HtmlRender.HtmlRender;
+        const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-taken-" });
+        const taken = path.join(directory, "taken.pdf");
+        yield* fileSystem.writeFileString(taken, "mine");
+        const outputs = [taken];
+        if (symlinksSupported) {
+          const link = path.join(directory, "link.pdf");
+          yield* fileSystem.symlink(taken, link);
+          outputs.push(link);
+        }
+
+        for (const outputPath of outputs) {
+          const error = yield* htmlRender
+            .exportDocument({ html: "<!doctype html><p>hi</p>", outputPath, format: "pdf" })
+            .pipe(Effect.flip);
+          expect(error).toBeInstanceOf(ExportFile.HtmlExportOutputExistsError);
+        }
+        expect(yield* fileSystem.readFileString(taken)).toBe("mine");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.live("fails a render that does not finish in its timeout, with a clear message", () =>

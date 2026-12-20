@@ -39,6 +39,8 @@ import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
 import { decodeHtmlAttribute } from "../project/ProjectFaviconResolver.ts";
+import { makeWritePolicy, pathExists, scratchChildOf } from "../ahrena/writeRoots.ts";
+import { scratchFolderRootOf } from "../project/ManagedProjectFolders.ts";
 import * as ExportFile from "./exportFile.ts";
 import * as HeadlessChrome from "./headlessChrome.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
@@ -60,6 +62,15 @@ export class HtmlRenderFileError extends Schema.TaggedError<HtmlRenderFileError>
 ) {
   override get message(): string {
     return `${this.path} is not a readable HTML document. Pass an absolute path to a regular .html file that starts with <!doctype html> or <html>, or pass html instead.`;
+  }
+}
+
+export class HtmlExportPathRefusedError extends Schema.TaggedError<HtmlExportPathRefusedError>()(
+  "HtmlExportPathRefusedError",
+  { path: Schema.String, role: Schema.Literals(["page", "output"]) },
+) {
+  override get message(): string {
+    return `${this.path} is not a place an export may ${this.role === "page" ? "read a page from" : "write to"}. Use a new .pdf or .png file (and an .html page) in ~/Downloads, ~/Desktop, ~/Documents, the system temporary directory, the attachments directory or this chat's scratch folder: outside any git work tree, with no hidden, secret or agent-configuration name.`;
   }
 }
 
@@ -231,6 +242,7 @@ export interface HtmlExport {
 }
 
 export type HtmlRenderExportError =
+  | HtmlExportPathRefusedError
   | HtmlRenderFileError
   | HtmlRenderFileNotFoundError
   | HtmlRenderFileTooLargeError
@@ -819,6 +831,23 @@ const make = Effect.gen(function* () {
     } satisfies HtmlPreview;
   });
 
+  const scratchRoot = scratchFolderRootOf(config.baseDir);
+  // A path in a scratch folder is judged with that chat's folder as the working directory, which
+  // the policy still verifies is a real child of the scratch folder, outside any work tree.
+  const judgeExportPath = (
+    word: string,
+    role: "page" | "output",
+    format?: HeadlessChrome.ExportFormat,
+  ) => {
+    if (!path.isAbsolute(word)) return null;
+    const policy = makeWritePolicy({
+      cwd: scratchChildOf(word, scratchRoot),
+      scratchRoot,
+      attachmentsDir: config.attachmentsDir,
+    });
+    return role === "page" ? policy.realPath(word) : policy.exportPath(word, format!);
+  };
+
   const exportDocument = Effect.fn("HtmlRender.exportDocument")(function* (
     input: HtmlRenderSource & {
       readonly format: HeadlessChrome.ExportFormat;
@@ -826,13 +855,25 @@ const make = Effect.gen(function* () {
       readonly timeout?: Duration.Input | undefined;
     },
   ) {
-    const source = yield* readSource(input);
+    // Both paths are judged first, by the one write policy, so a refusal never starts a browser.
+    const page = "path" in input ? judgeExportPath(input.path, "page") : undefined;
+    const output = judgeExportPath(input.outputPath, "output", input.format);
+    if (page === null && "path" in input) {
+      return yield* new HtmlExportPathRefusedError({ path: input.path, role: "page" });
+    }
+    if (output === null) {
+      return yield* new HtmlExportPathRefusedError({ path: input.outputPath, role: "output" });
+    }
+    if (pathExists(output))
+      return yield* new ExportFile.HtmlExportOutputExistsError({ path: output });
+    // The page is read from the path that was judged, not from the word that named it.
+    const source = yield* readSource(typeof page === "string" ? { path: page } : input);
     // No local image is read for an export: a page that names one is refused, and passes data: URIs.
     const inlined = yield* inlineLocalImages(source, false).pipe(Effect.provideContext(services));
     const executable = yield* previewBrowser.executable;
     let consoleMessages: ReadonlyArray<HeadlessChrome.ConsoleMessage> = [];
     const written = yield* ExportFile.renderToNewFile({
-      outputPath: input.outputPath,
+      outputPath: output,
       render: launching(executable, (noSandbox) =>
         HeadlessChrome.exportHtml({
           executable,

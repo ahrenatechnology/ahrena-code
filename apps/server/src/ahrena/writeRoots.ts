@@ -35,10 +35,15 @@ export interface WriteRootOptions {
   readonly tmpDirs?: ReadonlyArray<string> | undefined;
 }
 
+export type ExportFormat = "pdf" | "png";
+
 export interface WritePolicy {
   readonly canWrite: (word: string) => boolean;
   // The real path a write to `word` would reach, or null when the policy refuses it.
   readonly realPath: (word: string) => string | null;
+  // The real path an export of `format` would create at `word`: the same roots and refusals as a
+  // write, with the format's own extension instead of a text one.
+  readonly exportPath: (word: string, format: ExportFormat) => string | null;
 }
 
 // True unless the path is known to be missing. Something, even a link, at the real path is a yes, and
@@ -61,6 +66,9 @@ const TEXT_EXTENSIONS = new Set([".txt", ".md", ".csv", ".tsv", ".json", ".html"
 
 const hasTextExtension = (path: string): boolean =>
   TEXT_EXTENSIONS.has(NodePath.extname(path).toLowerCase());
+
+const hasExtension = (path: string, extension: string): boolean =>
+  NodePath.extname(path).toLowerCase() === extension;
 
 const HOME_FOLDERS = ["Downloads", "Desktop", "Documents"] as const;
 
@@ -186,7 +194,9 @@ export function makeWritePolicy(options: WriteRootOptions = {}): WritePolicy {
     typeof options.cwd === "string" && NodePath.isAbsolute(options.cwd) ? options.cwd : null;
   const roots = writeRoots(options, home);
 
-  const realPath = (word: string): string | null => {
+  // The one judgement: where the path leads, which root holds it and what its segments name. Only
+  // the file format differs between a write and an export.
+  const judge = (word: string, hasAllowedExtension: (path: string) => boolean): string | null => {
     const logical = logicalPath(
       word,
       home,
@@ -194,7 +204,7 @@ export function makeWritePolicy(options: WriteRootOptions = {}): WritePolicy {
     );
     const real = logical === null ? null : resolveReal(logical);
     if (logical === null || real === null) return null;
-    if (!hasTextExtension(real) || !hasTextExtension(logical)) return null;
+    if (!hasAllowedExtension(real) || !hasAllowedExtension(logical)) return null;
     if (workTreeTop(real) !== null) return null;
     const root = roots.find((candidate) => contains(candidate.real, real));
     if (root === undefined) return null;
@@ -207,5 +217,22 @@ export function makeWritePolicy(options: WriteRootOptions = {}): WritePolicy {
       : real;
   };
 
-  return { canWrite: (word) => realPath(word) !== null, realPath };
+  const realPath = (word: string): string | null => judge(word, hasTextExtension);
+  const exportPath = (word: string, format: ExportFormat): string | null =>
+    judge(word, (path) => hasExtension(path, `.${format}`));
+
+  return { canWrite: (word) => realPath(word) !== null, realPath, exportPath };
+}
+
+// The child of Ahrena's scratch folder that holds an absolute path, taken as the working directory
+// for a judgement that has none of its own; null for any other path. The policy still checks that it
+// is a real child, outside every work tree, so a path that only looks like one gets no root.
+export function scratchChildOf(word: string, scratchRoot: string | undefined): string | null {
+  if (scratchRoot === undefined || !NodePath.isAbsolute(word)) return null;
+  const [child, ...rest] = NodePath.relative(scratchRoot, NodePath.resolve(word)).split(
+    NodePath.sep,
+  );
+  return child === undefined || child === "" || child === ".." || rest.length === 0
+    ? null
+    : NodePath.join(scratchRoot, child);
 }
