@@ -69,6 +69,8 @@ const environmentId = EnvironmentId.make("mcp-core-environment");
 const threadId = ThreadId.make("mcp-core-thread");
 const fullAccessThreadId = ThreadId.make("mcp-core-full-access-thread");
 const autoThreadId = ThreadId.make("mcp-core-auto-thread");
+const autoDelegateThreadId = ThreadId.make("mcp-core-auto-delegate-thread");
+const autoUndecidedThreadId = ThreadId.make("mcp-core-auto-undecided-thread");
 
 const declaredFailure = (result: McpSchema.CallToolResult) => {
   const text = result.content[0];
@@ -106,6 +108,19 @@ const autoExporter: McpInvocationContext.McpInvocationScope = {
   ...exporter,
   thread: { ...exporter.thread!, threadId: autoThreadId },
 };
+const autoThreadIds: ReadonlySet<ThreadId> = new Set([
+  autoThreadId,
+  autoDelegateThreadId,
+  autoUndecidedThreadId,
+]);
+const autoDelegateExporter: McpInvocationContext.McpInvocationScope = {
+  ...exporter,
+  thread: { ...exporter.thread!, threadId: autoDelegateThreadId },
+};
+const autoUndecidedExporter: McpInvocationContext.McpInvocationScope = {
+  ...exporter,
+  thread: { ...exporter.thread!, threadId: autoUndecidedThreadId },
+};
 
 const clientScope = (
   access: McpInvocationContext.McpClientCaller["access"],
@@ -136,6 +151,11 @@ interface CoreSupportOptions {
   readonly adapterRegistry?: Layer.Layer<ProviderAdapterRegistry.ProviderAdapterRegistryV2>;
   readonly prefix?: string;
   readonly seedThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
+  /** The runtime decision recorded on a seeded thread's run, for the request the run is for. */
+  readonly seedAutoDecisions?: ReadonlyMap<
+    ThreadId,
+    "answer" | "consult" | "blocked" | "continue" | "delegate"
+  >;
   readonly wrapThreads?: (
     real: ThreadManagement.ThreadManagementService["Service"],
   ) => Partial<ThreadManagement.ThreadManagementService["Service"]>;
@@ -144,7 +164,10 @@ interface CoreSupportOptions {
   ) => Partial<ScheduledTaskService.ScheduledTaskService["Service"]>;
 }
 
-const seedThreadsLayer = (shells: ReadonlyArray<OrchestrationV2ThreadShell>) =>
+const seedThreadsLayer = (
+  shells: ReadonlyArray<OrchestrationV2ThreadShell>,
+  autoDecisions: NonNullable<CoreSupportOptions["seedAutoDecisions"]> = new Map(),
+) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       if (shells.length === 0) return;
@@ -158,6 +181,8 @@ const seedThreadsLayer = (shells: ReadonlyArray<OrchestrationV2ThreadShell>) =>
           payload: McpToolAccessTestkit.idleThreadProjection(shell).thread,
         };
         if (shell.activeRunId === null) return [threadEvent];
+        const userMessageId = MessageId.make(`msg:core:${index}`);
+        const decision = autoDecisions.get(shell.id);
         const runEvent: OrchestrationV2DomainEvent = {
           id: EventId.make(`seed:core:run:${index}`),
           type: "run.created",
@@ -171,7 +196,20 @@ const seedThreadsLayer = (shells: ReadonlyArray<OrchestrationV2ThreadShell>) =>
             providerInstanceId: shell.providerInstanceId,
             modelSelection: shell.modelSelection,
             providerThreadId: null,
-            userMessageId: MessageId.make(`msg:core:${index}`),
+            userMessageId,
+            ...(decision === undefined
+              ? {}
+              : {
+                  autoSpecialistInteraction: {
+                    taskId: NodeId.make("task:core"),
+                    kind: "status" as const,
+                    runtimeDecision: {
+                      requestId: userMessageId,
+                      action: decision,
+                      context: "Test.",
+                    },
+                  },
+                }),
             rootNodeId: null,
             activeAttemptId: null,
             status: "running",
@@ -201,7 +239,7 @@ const layerCoreSupport = (options: CoreSupportOptions = {}) => {
       capabilities: { repositoryIdentity: false },
     },
   });
-  const layerSupport = seedThreadsLayer(options.seedThreads ?? []).pipe(
+  const layerSupport = seedThreadsLayer(options.seedThreads ?? [], options.seedAutoDecisions).pipe(
     Layer.provideMerge(layerBase),
   );
   const layerThreads =
@@ -417,7 +455,7 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
 );
 
 it.effect(
-  "#501/AC-3 html_export refuses a page or an output outside the write roots, in a supervised Auto thread too",
+  "#501/AC-3 html_export refuses a page or an output outside the write roots, in a supervised Auto thread on an answer run too",
   () =>
     Effect.gen(function* () {
       const server = yield* McpServer.McpServer;
@@ -469,12 +507,23 @@ it.effect(
       expect(absent.text).toContain("does not exist");
       expect(yield* (yield* FileSystem.FileSystem).exists(out)).toBe(false);
 
-      // The server reads the page for the caller, and a supervised thread that is not Ahrena Auto is
-      // not asked first (Claude pre-approves the tool), so it passes html instead of a page path
-      // elsewhere and is refused here, before the paths are judged, whatever the paths are.
+      // The server reads the page for the caller and Claude pre-approves the tool, so a supervised
+      // thread is refused here, before the paths are judged, unless the guard judges this very turn:
+      // an Ahrena Auto thread on a run recorded as an answer (the cases above) is. One on a delegate
+      // run, or on a run with no recorded decision, has no guard, so it is refused whatever the paths.
+      for (const unguarded of [autoDelegateExporter, autoUndecidedExporter]) {
+        const refusedUnguarded = yield* exportWith(
+          { htmlPath: missing, outputPath: out },
+          unguarded,
+        );
+        expect(refusedUnguarded.isError).toBe(true);
+        expect(refusedUnguarded.text).toContain("only a full-access thread or an Ahrena Auto turn");
+        expect(refusedUnguarded.text).not.toContain("does not exist");
+      }
+      // A supervised thread that is not Ahrena Auto passes html instead of a page path.
       const denied = yield* exportWith({ htmlPath: missing, outputPath: out }, exporter);
       expect(denied.isError).toBe(true);
-      expect(denied.text).toContain("only a full-access thread or Ahrena Auto may use it");
+      expect(denied.text).toContain("only a full-access thread or an Ahrena Auto turn");
       expect(denied.text).not.toContain("does not exist");
       // A full-access thread reaches the judgement, as html_render lets it read a page.
       const fullAccess = yield* exportWith(
@@ -507,12 +556,24 @@ it.effect(
                   runtimeMode: "approval-required",
                   activeRunId: RunId.make("mcp-core-auto-run"),
                 }),
+                McpToolAccessTestkit.liveThreadShell(autoDelegateThreadId, {
+                  runtimeMode: "approval-required",
+                  activeRunId: RunId.make("mcp-core-auto-delegate-run"),
+                }),
+                McpToolAccessTestkit.liveThreadShell(autoUndecidedThreadId, {
+                  runtimeMode: "approval-required",
+                  activeRunId: RunId.make("mcp-core-auto-undecided-run"),
+                }),
               ],
+              seedAutoDecisions: new Map([
+                [autoThreadId, "answer"],
+                [autoDelegateThreadId, "delegate"],
+              ]),
               wrapThreads: (real) => ({
                 getThreadShell: (id) =>
                   real.getThreadShell(id).pipe(
                     Effect.map((shell) =>
-                      shell !== null && id === autoThreadId
+                      shell !== null && autoThreadIds.has(id)
                         ? {
                             ...shell,
                             agentSelection: { id: AHRENA_AUTO_ID, revision: FRAMEWORK_REVISION },

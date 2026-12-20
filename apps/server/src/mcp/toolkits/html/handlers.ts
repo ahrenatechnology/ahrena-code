@@ -1,13 +1,18 @@
 import {
   AHRENA_AUTO_ID,
   OrchestratorMcpFailure,
+  type OrchestrationV2Run,
   type ProjectId,
+  type RunId,
   type RuntimeMode,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import { autoRunCarriesGuard } from "../../../ahrena/autoOutcome.ts";
 import * as HtmlRender from "../../../htmlRender/HtmlRender.ts";
+import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -113,19 +118,46 @@ const callerWorkingDirectory = Effect.fn("HtmlToolkit.callerWorkingDirectory")(f
   return Option.isSome(project) ? project.value.workspaceRoot : undefined;
 });
 
-// Claude pre-approves this tool (`mcp__ahrena-code__*`) in every mode, so no prompt stands before the
-// server reads a page for a supervised thread. Only a full-access thread, or Ahrena Auto, whose turns
-// the PreToolUse guard judges with the same paths in any mode, may pass a page path.
-export const mayExportFromPath = (
-  caller:
+// Claude pre-approves this tool in every mode, so no prompt stands before the server reads a page.
+// Only a full-access thread, or an Ahrena Auto thread whose active run carries the PreToolUse guard
+// (`autoRunCarriesGuard`, the predicate that installs it), may pass a page path. A turn that cannot
+// have the guard is refused at its start, so a run that carries it here is judged on this very call.
+export const mayExportFromPath = (input: {
+  readonly caller:
     | {
         readonly runtimeMode: RuntimeMode;
         readonly agentSelection?: { readonly id: string } | null | undefined;
       }
-    | undefined,
-): boolean =>
-  caller !== undefined &&
-  (caller.runtimeMode === "full-access" || caller.agentSelection?.id === AHRENA_AUTO_ID);
+    | undefined;
+  readonly run:
+    | {
+        readonly userMessageId: string;
+        readonly autoSpecialistInteraction?: OrchestrationV2Run["autoSpecialistInteraction"];
+      }
+    | undefined;
+  readonly userFiles: boolean;
+}): boolean => {
+  const { caller, run, userFiles } = input;
+  if (caller === undefined) return false;
+  if (caller.runtimeMode === "full-access") return true;
+  return (
+    caller.agentSelection?.id === AHRENA_AUTO_ID &&
+    run !== undefined &&
+    autoRunCarriesGuard(run.autoSpecialistInteraction, run.userMessageId, { userFiles })
+  );
+};
+
+// The caller's active run, or undefined when it has none or cannot be read (fail closed).
+const activeRunOf = Effect.fn("HtmlToolkit.activeRunOf")(function* (
+  threads: Pick<ThreadManagement.ThreadManagementService["Service"], "getThreadRecords">,
+  caller: { readonly id: ThreadId; readonly activeRunId: RunId | null } | undefined,
+) {
+  if (caller === undefined || caller.activeRunId === null) return undefined;
+  const { runs } = yield* threads
+    .getThreadRecords(caller.id, ["runs"], { runIds: [caller.activeRunId] })
+    .pipe(Effect.orElseSucceed(() => ({ runs: [] as ReadonlyArray<OrchestrationV2Run> })));
+  return runs.find((run) => run.id === caller.activeRunId);
+});
 
 const handlers = {
   // Local-file access limits this host browser to Ahrena-launched agents.
@@ -173,12 +205,13 @@ const handlers = {
   html_export: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const htmlRender = yield* HtmlRender.HtmlRender;
-      const { caller } = yield* loadCaller();
-      if (!mayExportFromPath(caller)) {
+      const { scope, caller, threads } = yield* loadCaller();
+      const run = yield* activeRunOf(threads, caller);
+      if (!mayExportFromPath({ caller, run, userFiles: scope.capabilities.has("user-files") })) {
         return yield* new OrchestratorMcpFailure({
           code: "capability_denied",
           message:
-            "html_export reads the page for you, so only a full-access thread or Ahrena Auto may use it.",
+            "html_export reads the page for you, so only a full-access thread or an Ahrena Auto turn the runtime guards may use it.",
         });
       }
       const exported = yield* htmlRender

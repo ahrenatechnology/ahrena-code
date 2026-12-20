@@ -769,6 +769,24 @@ function makeAutoRestrictedWriteGuard(
   };
 }
 
+// Whether a turn for this request carries a PreToolUse guard: the runtime recorded an answer for it,
+// or a consult or blocked decision with user files offered. One predicate, so what installs the guard
+// and what relies on it being installed (the html_export handler) cannot drift apart.
+export function autoRunCarriesGuard(
+  interaction: OrchestrationV2Run["autoSpecialistInteraction"],
+  requestId: string,
+  offer: Partial<AutoUserFilesOffer> = {},
+): boolean {
+  const decision = interaction?.runtimeDecision;
+  if (decision?.requestId !== requestId) return false;
+  // Only the driver offered user files writes them, and only its pre-call hook can refuse a write
+  // before it runs. Any other driver keeps the post-turn check alone.
+  return (
+    decision.action === "answer" ||
+    ((decision.action === "consult" || decision.action === "blocked") && offer.userFiles === true)
+  );
+}
+
 export function autoAnswerGuardFor(
   interaction: OrchestrationV2Run["autoSpecialistInteraction"],
   requestId: string,
@@ -778,15 +796,9 @@ export function autoAnswerGuardFor(
   scratchRoot?: string,
   offer: Partial<AutoUserFilesOffer> = {},
 ): AutoAnswerGuard | undefined {
-  const decision = interaction?.runtimeDecision;
-  if (decision?.requestId !== requestId) return undefined;
+  if (!autoRunCarriesGuard(interaction, requestId, offer)) return undefined;
   const writeRoots = { attachmentsDir, scratchRoot };
-  if (decision.action === "answer")
-    return makeAutoAnswerGuard(cwd, isChildTask, { ...writeRoots, ...offer });
-  // Only the driver offered user files writes them, and only its pre-call hook can refuse a write
-  // before it runs. Any other driver keeps the post-turn check alone.
-  return (decision.action === "consult" || decision.action === "blocked") &&
-    offer.userFiles === true
-    ? makeAutoRestrictedWriteGuard(cwd, writeRoots)
-    : undefined;
+  return interaction?.runtimeDecision?.action === "answer"
+    ? makeAutoAnswerGuard(cwd, isChildTask, { ...writeRoots, ...offer })
+    : makeAutoRestrictedWriteGuard(cwd, writeRoots);
 }

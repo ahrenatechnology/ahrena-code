@@ -31,6 +31,7 @@ import {
   AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
   autoAnswerGuardFor,
   autoRestrictedInstructions,
+  autoRunCarriesGuard,
   hasAutoSpecialistAction,
   isAutoSpecialistAction,
   makeAutoAnswerGuard,
@@ -1340,6 +1341,73 @@ describe("Auto answer turn guard selection", () => {
     expect(
       autoAnswerGuardFor(interaction("delegate"), "message-1", CWD, noChildren),
     ).toBeUndefined();
+  });
+});
+
+describe("Auto run guard coverage", () => {
+  const interaction = (action: "answer" | "consult" | "blocked" | "continue" | "delegate") => ({
+    taskId: NodeId.make("task"),
+    kind: "status" as const,
+    runtimeDecision: {
+      requestId: MessageId.make("message-1"),
+      action,
+      context: "Runtime decision.",
+    },
+  });
+
+  it("#501/AC-3 covers an answer run, and a consult or blocked run only with user files offered", () => {
+    expect(autoRunCarriesGuard(interaction("answer"), "message-1", {})).toBe(true);
+    expect(autoRunCarriesGuard(interaction("answer"), "message-1", { userFiles: false })).toBe(
+      true,
+    );
+    for (const action of ["consult", "blocked"] as const) {
+      expect(autoRunCarriesGuard(interaction(action), "message-1", { userFiles: true })).toBe(true);
+      expect(autoRunCarriesGuard(interaction(action), "message-1", { userFiles: false })).toBe(
+        false,
+      );
+      expect(autoRunCarriesGuard(interaction(action), "message-1", {})).toBe(false);
+    }
+  });
+
+  it("#501/AC-3 does not cover a delegate or continue run, another request or no decision", () => {
+    for (const action of ["delegate", "continue"] as const) {
+      expect(autoRunCarriesGuard(interaction(action), "message-1", { userFiles: true })).toBe(
+        false,
+      );
+    }
+    expect(autoRunCarriesGuard(interaction("answer"), "message-2", { userFiles: true })).toBe(
+      false,
+    );
+    expect(autoRunCarriesGuard(undefined, "message-1", { userFiles: true })).toBe(false);
+    expect(
+      autoRunCarriesGuard({ taskId: NodeId.make("task"), kind: "status" }, "message-1", {
+        userFiles: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("#501/AC-3 agrees with autoAnswerGuardFor on every action and offer", () => {
+    const actions = ["answer", "consult", "blocked", "continue", "delegate"] as const;
+    for (const action of actions) {
+      for (const userFiles of [true, false]) {
+        for (const requestId of ["message-1", "message-2"]) {
+          expect(
+            autoRunCarriesGuard(interaction(action), requestId, { userFiles }),
+            `${action} ${userFiles} ${requestId}`,
+          ).toBe(
+            autoAnswerGuardFor(
+              interaction(action),
+              requestId,
+              SCRATCH,
+              noChildren,
+              ATTACHMENTS,
+              SCRATCH_STATE,
+              { userFiles },
+            ) !== undefined,
+          );
+        }
+      }
+    }
   });
 });
 

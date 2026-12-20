@@ -116,7 +116,7 @@ const HtmlRenderTool = Tool.make(HTML_RENDER_TOOL_NAME, {
 // host's own gate; where the file may go is judged by the server with the write-root policy.
 const HtmlExportTool = Tool.make("html_export", {
   description:
-    "Turn an HTML file into a new PDF (A4, honours @page) or PNG (1024px wide). Both paths are absolute, in ~/Downloads, ~/Desktop, ~/Documents or this chat's scratch folder, outside any git work tree; outputPath must not exist. Scripts and network are off: static HTML and CSS, images as data: URIs. For full-access threads and Ahrena Auto.",
+    "Turn an HTML file into a new PDF (A4, honours @page) or PNG (1024px wide). Both paths are absolute, in ~/Downloads, ~/Desktop, ~/Documents or this chat's scratch folder, outside any git work tree; outputPath must not exist. Scripts and network are off: static HTML and CSS, images as data: URIs. For full-access threads, and Ahrena Auto turns the runtime checks.",
   parameters: Schema.Struct({
     htmlPath: HtmlPath,
     outputPath: Schema.String.annotate({
