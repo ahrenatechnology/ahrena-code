@@ -1453,7 +1453,9 @@ describe("Auto restricted turn write guard", () => {
         expect(reason).toBeTypeOf("string");
         expect(reason).not.toContain("direct answer");
         expect(reason).not.toMatch(/resend|rephrase|repeat|again/i);
-        expect(reason!.length).toBeLessThan(500);
+        expect(reason).toContain("only where those instructions allow it");
+        expect(reason).not.toContain("call delegate_task, or ahrena_thread_send");
+        expect(reason!.length).toBeLessThan(600);
       }
     });
   });
