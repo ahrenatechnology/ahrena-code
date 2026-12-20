@@ -466,7 +466,11 @@ it.live(
       );
       const corp = entry(ready.state, "corp");
       assert.equal(corp?.expiresAt, "2100-01-01T00:00:00.000Z");
-      assert.deepEqual(corp?.activeProfile, { accountId: "111111111111", roleName: "Admin" });
+      assert.deepEqual(corp?.activeProfile, {
+        accountId: "111111111111",
+        roleName: "Admin",
+        accountName: "prod",
+      });
       assert.deepEqual(
         corp?.profiles.map((p) => p.name),
         ["prod / Admin"],
@@ -480,6 +484,57 @@ it.live(
     }).pipe(Effect.provide(fixture.layer));
   },
 );
+
+it.live(
+  "#445/AC-2 keeps the account name chosen with the role, and none for an unnamed account",
+  () => {
+    const fixture = setup({
+      document: documentOf(loggedOut("corp")),
+      pending: 2,
+      accounts: [{ accountId: "111111111111", accountName: "" }],
+    });
+    return Effect.gen(function* () {
+      yield* act({ action: "sign-in", sessionId: "corp" }, (s) => stepOf(s) === "choosing-account");
+      yield* act(
+        { action: "select-account", sessionId: "corp", accountId: "111111111111" },
+        (s) => stepOf(s) === "choosing-role",
+      );
+      const ready = yield* act(
+        { action: "select-role", sessionId: "corp", accountId: "111111111111", roleName: "Admin" },
+        corpReady,
+      );
+      assert.deepEqual(entry(ready.state, "corp")?.activeProfile, {
+        accountId: "111111111111",
+        roleName: "Admin",
+      });
+      const stored = Option.getOrThrow(fixture.document()).sessions[0]!;
+      assert.deepEqual(stored.selection, { accountId: "111111111111", roleName: "Admin" });
+    }).pipe(Effect.provide(fixture.layer));
+  },
+);
+
+it.live("#445/AC-2 persists the account name with the selection and keeps it on verify", () => {
+  const fixture = setup({ document: documentOf(loggedOut("corp")), pending: 2 });
+  return Effect.gen(function* () {
+    yield* act({ action: "sign-in", sessionId: "corp" }, (s) => stepOf(s) === "choosing-account");
+    yield* act(
+      { action: "select-account", sessionId: "corp", accountId: "111111111111" },
+      (s) => stepOf(s) === "choosing-role",
+    );
+    yield* act(
+      { action: "select-role", sessionId: "corp", accountId: "111111111111", roleName: "Admin" },
+      corpReady,
+    );
+    const stored = Option.getOrThrow(fixture.document()).sessions[0]!;
+    assert.deepEqual(stored.selection, {
+      accountId: "111111111111",
+      roleName: "Admin",
+      accountName: "prod",
+    });
+    const verified = yield* act({ action: "verify", sessionId: "corp" }, corpReady);
+    assert.equal(entry(verified.state, "corp")?.activeProfile?.accountName, "prod");
+  }).pipe(Effect.provide(fixture.layer));
+});
 
 it.live(
   "skips the browser when the stored token is still valid and the selection is remembered",

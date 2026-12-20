@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isValidStartUrl } from "./AwsSettingsSection.logic";
+import { isValidStartUrl, sessionNameFromStartUrl } from "./AwsSettingsSection.logic";
 
 describe("isValidStartUrl", () => {
   it.each([
@@ -13,5 +13,19 @@ describe("isValidStartUrl", () => {
     ["   ", false],
   ])("%j is %s", (value, expected) => {
     expect(isValidStartUrl(value)).toBe(expected);
+  });
+});
+
+describe("sessionNameFromStartUrl", () => {
+  it("names the session after the first label of the portal host", () => {
+    expect(sessionNameFromStartUrl("https://acme.awsapps.com/start")).toBe("acme");
+    expect(sessionNameFromStartUrl("https://acme-sandbox.awsapps.com/start/#/")).toBe(
+      "acme-sandbox",
+    );
+  });
+
+  it("is null for an address that is not a valid start URL", () => {
+    expect(sessionNameFromStartUrl("not a url")).toBeNull();
+    expect(sessionNameFromStartUrl("http://acme.awsapps.com/start")).toBeNull();
   });
 });
