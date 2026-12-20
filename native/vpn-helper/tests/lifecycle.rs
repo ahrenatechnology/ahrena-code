@@ -178,6 +178,8 @@ fn a_static_challenge_is_answered_and_the_otp_never_logged() {
     wait_for(&env.supervisor, State::Idle);
 }
 
+const AWS_SIGN_IN_URL: &str = "https://portal.sso.us-west-2.amazonaws.com/saml/assertion/abc?SAMLRequest=fVJNc5%2Bx&RelayState=r1";
+
 #[test]
 fn a_federated_sign_in_answers_the_placeholder_then_surfaces_the_challenge() {
     let env = env();
@@ -188,10 +190,7 @@ fn a_federated_sign_in_answers_the_placeholder_then_surfaces_the_challenge() {
     assert!(status.federated);
     let prompt = status.prompt.expect("prompt");
     assert_eq!(prompt.kind, PromptKind::DynamicChallenge);
-    assert_eq!(
-        prompt.challenge.as_deref(),
-        Some("https://idp.example.test/sso?x=1")
-    );
+    assert_eq!(prompt.challenge.as_deref(), Some(AWS_SIGN_IN_URL));
     wait_for_log(&env.sink, "fake-engine: received username");
     let profile_text: Vec<String> = env
         .sink
@@ -209,6 +208,31 @@ fn a_federated_sign_in_answers_the_placeholder_then_surfaces_the_challenge() {
         .expect("answer");
     wait_for(&env.supervisor, State::Connected);
     assert_no_secret_in_logs(&env, &[&response]);
+    env.supervisor.stop().expect("stop");
+    wait_for(&env.supervisor, State::Idle);
+}
+
+#[test]
+fn a_connected_federated_tunnel_that_re_authenticates_runs_the_sign_in_again() {
+    let env = env();
+    env.supervisor
+        .start(&federated_profile("federated-reauth.test"))
+        .expect("start");
+    wait_for(&env.supervisor, State::AwaitingInput);
+    env.supervisor
+        .answer(PromptKind::DynamicChallenge, None, None, Some("first"))
+        .expect("first answer");
+    // The engine connects, then asks for credentials again. The helper answers
+    // the placeholder itself again and surfaces the new challenge, not a
+    // username and password prompt.
+    let again = wait_for(&env.supervisor, State::AwaitingInput);
+    let prompt = again.prompt.expect("prompt");
+    assert_eq!(prompt.kind, PromptKind::DynamicChallenge);
+    assert_eq!(prompt.challenge.as_deref(), Some(AWS_SIGN_IN_URL));
+    env.supervisor
+        .answer(PromptKind::DynamicChallenge, None, None, Some("second"))
+        .expect("second answer");
+    wait_for(&env.supervisor, State::Connected);
     env.supervisor.stop().expect("stop");
     wait_for(&env.supervisor, State::Idle);
 }
