@@ -2,18 +2,27 @@ import {
   ATHENA_FRAMEWORK_AGENT,
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
+  IssueClosedError,
+  IssueModelRequiredError,
   IssueOperationError,
+  IssueTooLongError,
   IssueTrackerKind,
+  IssueUnmappedRepositoryError,
   MessageId,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  StartDevelopmentFailedError,
   ThreadId,
-  ThreadIssueKey,
   threadIssueKeyOf,
-  type IssueError,
   type ModelSelection,
   type OrchestrationV2CreationSource,
-  type RuntimeMode,
   type ProjectId,
+  type ServerProvider,
+  type StartDevelopmentFailureReason,
+  type StartDevelopmentRpcError,
+  type StartDevelopmentStage,
+  type ThreadIssueKey,
 } from "@t3tools/contracts";
+import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -24,8 +33,9 @@ import * as Semaphore from "effect/Semaphore";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { providerOptionDescriptors, withoutAgentModePicks } from "../mcp/delegatedTaskModes.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import * as IssueLinkedSessions from "./IssueLinkedSessions.ts";
 import * as IssueService from "./IssueService.ts";
@@ -36,52 +46,7 @@ import {
   resolveModelSelection,
 } from "./startDevelopment.ts";
 
-export class IssueClosedError extends Schema.TaggedError<IssueClosedError>()(
-  "IssueClosedError",
-  ThreadIssueKey.fields,
-) {
-  override get message(): string {
-    return "Development cannot start on a closed issue.";
-  }
-}
-
-export class IssueModelRequiredError extends Schema.TaggedError<IssueModelRequiredError>()(
-  "IssueModelRequiredError",
-  ThreadIssueKey.fields,
-) {
-  override get message(): string {
-    return "Development needs a model: none was given and the project has no default.";
-  }
-}
-
-export class IssueUnmappedRepositoryError extends Schema.TaggedError<IssueUnmappedRepositoryError>()(
-  "IssueUnmappedRepositoryError",
-  ThreadIssueKey.fields,
-) {
-  override get message(): string {
-    return `No project is mapped to repository ${this.scope}.`;
-  }
-}
-
-export class StartDevelopmentFailedError extends Schema.TaggedError<StartDevelopmentFailedError>()(
-  "StartDevelopmentFailedError",
-  {
-    ...ThreadIssueKey.fields,
-    stage: Schema.Literals(["launch", "link", "send"]),
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return `Development could not be started: the thread ${this.stage} failed.`;
-  }
-}
-
-export type StartDevelopmentError =
-  | IssueClosedError
-  | IssueModelRequiredError
-  | IssueUnmappedRepositoryError
-  | StartDevelopmentFailedError
-  | IssueError;
+export type StartDevelopmentError = StartDevelopmentRpcError;
 
 export interface StartDevelopmentInput extends ThreadIssueKey {
   readonly modelSelection: ModelSelection | null;
@@ -106,26 +71,43 @@ export class IssueStartDevelopment extends Context.Service<
 
 const lower = (value: string) => value.trim().toLowerCase();
 
-/**
- * PENDING THE OWNER'S DECISION (approval policy): the runtime mode and interaction mode of the
- * thread this service starts. Today it takes the server's default runtime mode and the default
- * interaction mode, as any new thread does. Change the approval policy here only.
- */
-const startedThreadMode = (settings: { readonly defaultRuntimeMode: RuntimeMode }) => ({
-  runtimeMode: settings.defaultRuntimeMode,
+// Asks before acting, which the user's default mode may not. It is not a guarantee: the adapters
+// decide what a session is asked, the project's own agent settings can pre-allow commands, and on
+// Claude the app pre-approves its own MCP tools, pull request tools included (claudeMcpQueryOverrides).
+const STARTED_THREAD_MODE = {
+  runtimeMode: "approval-required",
   interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-});
+} as const;
 
-/**
- * PENDING THE OWNER'S DECISION (issue text in the first message): what of the issue the first message carries.
- * Today it is the domain's composed message, which includes the issue body, so commands,
- * installs or URLs written in the issue text reach the agent as given. Change it here only.
- */
-const firstMessageFor = (issue: {
-  readonly title: string;
-  readonly body: string | null;
-  readonly url: string;
-}) => composeFirstMessage({ title: issue.title, body: issue.body, url: issue.url });
+const isInstanceDisabled = Schema.is(
+  ThreadManagement.ThreadManagementProviderInstanceDisabledError,
+);
+const isLaunchError = Schema.is(ThreadLaunchService.ThreadLaunchError);
+
+const causeTag = (cause: unknown): string =>
+  typeof cause === "object" && cause !== null && "_tag" in cause ? String(cause._tag) : "unknown";
+
+// The one cause a person can act on. Only linking cannot raise it; launch and the first send can.
+const reasonOf = (cause: unknown): StartDevelopmentFailureReason =>
+  isInstanceDisabled(cause) ? "provider-disabled" : "failed";
+
+// A closed literal of the launch service; the rest of the cause stays in that service's trace span.
+const launchOperationOf = (cause: unknown): string =>
+  isLaunchError(cause) ? cause.operation : "none";
+
+const withoutAgentModes = (
+  selection: ModelSelection,
+  providers: ReadonlyArray<ServerProvider>,
+): ModelSelection => {
+  if (selection.options === undefined) return selection;
+  const options = withoutAgentModePicks(
+    selection.options,
+    providerOptionDescriptors(
+      providers.find((provider) => provider.instanceId === selection.instanceId),
+    ),
+  );
+  return { ...selection, options: options ?? [] };
+};
 
 const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
@@ -134,7 +116,7 @@ const make = Effect.gen(function* () {
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const threadIssues = yield* ThreadIssueService.ThreadIssueService;
   const threads = yield* ThreadManagement.ThreadManagementService;
-  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
 
   // A start reads the sessions, then writes one; two starts of one issue must not both read none.
   const locks = new Map<string, { readonly semaphore: Semaphore.Semaphore; holders: number }>();
@@ -221,17 +203,71 @@ const make = Effect.gen(function* () {
         });
         if (model._tag === "Refused") return yield* new IssueModelRequiredError(issueKey);
 
-        const settings = yield* serverSettings.getSettings.pipe(
-          Effect.mapError(
-            (cause) =>
-              new IssueOperationError({
-                operation: "startDevelopment",
-                detail: "The server settings could not be read.",
-                cause,
-              }),
-          ),
-        );
+        // Measured as the orchestrator measures a message, before anything exists: a send it would
+        // refuse must not leave a thread behind.
+        const firstMessage = composeFirstMessage({
+          title: issue.title,
+          body: issue.body,
+          url: issue.url,
+        });
+        if (
+          expandAssistantCitationsForProvider(firstMessage).length >
+          PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+        ) {
+          return yield* new IssueTooLongError(issueKey);
+        }
+
         const commandId = CommandId.make(`server:start-development:${yield* randomUuidV4}`);
+        // The log holds the cause's tag and the launch operation beside the id the caller is given; the
+        // cause itself stays in the failing service's trace span. The caller gets neither it nor its text.
+        const stageFailed =
+          (stage: StartDevelopmentStage) =>
+          <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+            effect.pipe(
+              Effect.tapError((cause) =>
+                Effect.logWarning("issues.startDevelopment failed", {
+                  stage,
+                  correlationId: commandId,
+                  causeTag: causeTag(cause),
+                  operation: launchOperationOf(cause),
+                  reason: reasonOf(cause),
+                  tracker: issueKey.tracker,
+                  host: issueKey.host,
+                  scope: issueKey.scope,
+                  key: issueKey.key,
+                }),
+              ),
+              Effect.mapError(
+                (cause) =>
+                  new StartDevelopmentFailedError({
+                    ...issueKey,
+                    stage,
+                    reason: reasonOf(cause),
+                    correlationId: commandId,
+                  }),
+              ),
+            );
+        // Best effort: the failure the caller gets is the stage's, so a failed unlink is only logged.
+        const unlinkAfterFailure = (threadId: ThreadId) =>
+          threadIssues.unlink({ threadId, key: issueKey }).pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("issues.startDevelopment thread could not be unlinked", {
+                threadId,
+                correlationId: commandId,
+                causeTag: causeTag(cause),
+                tracker: issueKey.tracker,
+                host: issueKey.host,
+                scope: issueKey.scope,
+                key: issueKey.key,
+              }),
+            ),
+          );
+        // The thread asks before acting, so it does not start in an agent's own session mode, which an
+        // adapter applies without checking it against approval-required. The project's default is not edited.
+        const launchSelection = withoutAgentModes(
+          model.selection,
+          yield* providerRegistry.getProviders,
+        );
         const launched = yield* threadLaunch
           .launch({
             commandId,
@@ -239,17 +275,13 @@ const make = Effect.gen(function* () {
             title: `${issue.displayKey} ${issue.title}`,
             titleRenamed: true,
             agentSelection: ATHENA_FRAMEWORK_AGENT,
-            modelSelection: model.selection,
-            ...startedThreadMode(settings),
+            modelSelection: launchSelection,
+            ...STARTED_THREAD_MODE,
             workspaceStrategy: { type: "root" },
             createdBy: "user",
             creationSource: input.creationSource,
           })
-          .pipe(
-            Effect.mapError(
-              (cause) => new StartDevelopmentFailedError({ ...issueKey, stage: "launch", cause }),
-            ),
-          );
+          .pipe(stageFailed("launch"));
 
         yield* threadIssues
           .link({
@@ -261,14 +293,8 @@ const make = Effect.gen(function* () {
             source: "manual",
           })
           .pipe(
-            Effect.onError(() =>
-              threadIssues
-                .unlink({ threadId: launched.threadId, key: issueKey })
-                .pipe(Effect.ignore),
-            ),
-            Effect.mapError(
-              (cause) => new StartDevelopmentFailedError({ ...issueKey, stage: "link", cause }),
-            ),
+            Effect.onError(() => unlinkAfterFailure(launched.threadId)),
+            stageFailed("link"),
           );
 
         // The first message goes last: a thread that could not be linked never receives it.
@@ -279,21 +305,15 @@ const make = Effect.gen(function* () {
             commandId: CommandId.make(`server:start-development:${yield* randomUuidV4}`),
             threadId: launched.threadId,
             messageId,
-            text: firstMessageFor(issue),
+            text: firstMessage,
             attachments: [],
             mode: "queue",
             createdBy: "user",
             creationSource: input.creationSource,
           })
           .pipe(
-            Effect.onError(() =>
-              threadIssues
-                .unlink({ threadId: launched.threadId, key: issueKey })
-                .pipe(Effect.ignore),
-            ),
-            Effect.mapError(
-              (cause) => new StartDevelopmentFailedError({ ...issueKey, stage: "send", cause }),
-            ),
+            Effect.onError(() => unlinkAfterFailure(launched.threadId)),
+            stageFailed("send"),
           );
         return { threadId: launched.threadId, projectId: project.id, started: true };
       }),

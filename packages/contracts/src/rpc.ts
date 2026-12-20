@@ -237,22 +237,29 @@ import {
   IssueDetail,
   IssueLinkedThreadsResult,
   IssueDetailInput,
+  IssueClosedError,
   IssueListInput,
   IssueListResult,
+  IssueModelRequiredError,
   IssueOperationError,
   IssueReactionInput,
   IssueScopeRef,
   IssueSetStateInput,
+  IssueStartDevelopmentInput,
+  IssueStartDevelopmentResult,
   IssueSummariesInput,
   IssueSummary,
   IssueTemplateList,
+  IssueTooLongError,
   IssueTrackerBindProjectInput,
   IssueTrackerConnectInput,
   IssueTrackerConnection,
   IssueTrackerConnectionError,
   IssueTrackerConnectionList,
   IssueUnavailableError,
+  IssueUnmappedRepositoryError,
   IssueUpdateInput,
+  StartDevelopmentFailedError,
   ThreadIssueKey,
 } from "./issue.ts";
 import {
@@ -795,6 +802,7 @@ export const WS_METHODS = {
   issuesSetState: "issues.setState",
   issuesReact: "issues.react",
   issuesLinkedThreads: "issues.linkedThreads",
+  issuesStartDevelopment: "issues.startDevelopment",
   issueTrackersList: "issueTrackers.list",
   issueTrackersConnect: "issueTrackers.connect",
   issueTrackersBindProject: "issueTrackers.bindProject",
@@ -1670,6 +1678,22 @@ const WsIssuesLinkedThreadsRpc = Rpc.make(WS_METHODS.issuesLinkedThreads, {
   payload: ThreadIssueKey,
   success: IssueLinkedThreadsResult,
   error: IssueRpcError,
+});
+
+const IssueStartDevelopmentRpcError = Schema.Union([
+  IssueClosedError,
+  IssueModelRequiredError,
+  IssueTooLongError,
+  IssueUnmappedRepositoryError,
+  StartDevelopmentFailedError,
+  IssueRpcError,
+]);
+
+/** Creates one thread on the project the issue's repository maps to, linked to the issue. */
+const WsIssuesStartDevelopmentRpc = Rpc.make(WS_METHODS.issuesStartDevelopment, {
+  payload: IssueStartDevelopmentInput,
+  success: IssueStartDevelopmentResult,
+  error: IssueStartDevelopmentRpcError,
 });
 
 const WsIssuesCommentsRpc = Rpc.make(WS_METHODS.issuesComments, {
@@ -2815,6 +2839,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssuesTemplatesRpc,
   WsIssuesCandidatesRpc,
   WsIssuesLinkedThreadsRpc,
+  WsIssuesStartDevelopmentRpc,
   WsIssuesCreateRpc,
   WsIssuesCommentRpc,
   WsIssuesUpdateRpc,
