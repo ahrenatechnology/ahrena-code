@@ -1,5 +1,7 @@
 import {
   DesktopSsmAction,
+  DesktopSsmMachineSearch,
+  DesktopSsmMachineSearchRequest,
   DesktopSsmSshConfigImport,
   DesktopSsmSshConfigRequest,
   DesktopSsmState,
@@ -10,6 +12,7 @@ import * as Schema from "effect/Schema";
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopSsm from "../../connections/ssm/DesktopSsm.ts";
+import { searchMachines } from "../../connections/ssm/SsmMachineSearch.ts";
 import { importSshConfig } from "../../connections/ssm/SsmSshConfigImport.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
@@ -52,6 +55,19 @@ export const importSsmSshConfig = DesktopIpc.makeIpcMethod({
       Effect.orElseSucceed(() => false),
     );
     return yield* importSshConfig(environment, enabled, request);
+  }),
+});
+export const searchSsmMachines = DesktopIpc.makeIpcMethod({
+  channel: Channels.SEARCH_SSM_MACHINES_CHANNEL,
+  payload: DesktopSsmMachineSearchRequest,
+  result: DesktopSsmMachineSearch,
+  handler: Effect.fn("desktop.ipc.ssm.searchMachines")(function* (request) {
+    const settings = yield* DesktopClientSettings.DesktopClientSettings;
+    const enabled = yield* settings.get.pipe(
+      Effect.map((value) => Option.isSome(value) && value.value.cloudConnectionsEnabled),
+      Effect.orElseSucceed(() => false),
+    );
+    return yield* searchMachines(enabled, request);
   }),
 });
 export const installSsmEvents = Effect.fn("desktop.ipc.ssm.installEvents")(function* () {

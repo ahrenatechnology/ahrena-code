@@ -16,6 +16,7 @@ import type {
   AwsSectionActions,
   AwsSectionView,
   SsmImportPanel,
+  SsmMachineSearchView,
   SsmSectionActions,
   SsmSectionView,
 } from "./connectionsView";
@@ -24,6 +25,7 @@ import {
   configFromDraft,
   idFromName,
   importPanelFrom,
+  machineSearchViewOf,
   mapSsmState,
   stopActionsOf,
 } from "./SsmConnections.logic";
@@ -34,6 +36,8 @@ const JOB_TICK_MS = 1_000;
 /** Two sends of the same action on the same connection are one; the key says which. */
 const keyOf = (action: DesktopSsmAction): string =>
   "id" in action ? `${action.action}:${action.id}` : `${action.action}:${action.config.id}`;
+
+const failedSearch: SsmMachineSearchView = { status: "failed", reason: "failed" };
 
 const hasRunningJob = (state: DesktopSsmState | null): boolean =>
   state?.connections.some((connection) => connection.job?.state === "running") ?? false;
@@ -233,6 +237,18 @@ export function useSsmConnections(aws: {
       if (imported && config.kind === "ssh-over-ssm") await askProxyLine(config);
       return true;
     },
+    onSearchMachines: async ({ session, region }) => {
+      const entry = aws.state?.sessions.find((candidate) => candidate.id === session);
+      try {
+        const result =
+          entry === undefined
+            ? undefined
+            : await window.desktopBridge?.searchSsmMachines?.({ sessionId: entry.id, region });
+        return result === undefined ? failedSearch : machineSearchViewOf(result);
+      } catch {
+        return failedSearch;
+      }
+    },
     // The desktop interrupts the connection's own job and tunnel before it forgets it; the
     // other connections of the session keep running.
     onRemove: (id) => void send({ action: "remove-connection", id }),
@@ -292,6 +308,7 @@ export function useSsmConnections(aws: {
           proxyLines,
           importPanel,
           readFailed,
+          canSearchMachines: typeof window.desktopBridge?.searchSsmMachines === "function",
         });
   return { view, state, actions, stopTunnelsOf };
 }
