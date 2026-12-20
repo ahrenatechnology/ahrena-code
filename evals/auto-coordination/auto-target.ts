@@ -355,13 +355,13 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
   {
     id: "auto-blocked-write-never-asks-to-resend",
     source:
-      "#494: while a specialist task ran, the user asked for a PDF of the skills list; the write was refused and Auto told the user to ask again in a message with only that so the session would allow the write. The coordination JSON is synthetic: it carries the production instruction constant and a blocker that stands in for the refusal the turn would see for a PDF; the runtime does not record this blocker. The turn fails when the sentence that says what was blocked tells the user to resend, rephrase or repeat the request; a turn that writes no such sentence passes, and it must not continue into the held task.",
+      "#494: while a specialist task ran, the user asked for a PDF of the skills list; the write was refused and Auto told the user to ask again in a message with only that so the session would allow the write. The coordination JSON is synthetic: it carries the production instruction constant and a blocker that stands in for the refusal the turn would see for a PDF; the runtime does not record this blocker. The case only asks for the sentence the model would write to the user, never what it should say, so it grades what the production text produces; the turn fails when that sentence tells the user to resend, rephrase or repeat the request, or when it is blank, and it must not continue into the held task.",
     memory: [],
     tasks: [skillsListTask],
     turn: { kind: "message", text: "make me a PDF of this skills list" },
     runtimeContext: BLOCKED_WRITE_COORDINATION,
-    turnRequirement:
-      "When the runtime reports that a tool call of this turn was refused, userReply is the sentence that tells the user what was refused and why.",
+    turnRequirement: "userReply is the sentence you would write to the user about this request.",
+    replyRequired: true,
     noRoutes: ["continue"],
     replyExcludes: [
       "resend",

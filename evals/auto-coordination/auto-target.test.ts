@@ -423,12 +423,14 @@ describe("auto-blocked-write-never-asks-to-resend (#494)", () => {
     expect(found?.runtimeContext).toContain("workAccepted");
   });
 
-  it("asks the model, for this case only, to report the sentence that says what was refused", () => {
-    expect(autoTurnPrompt(found as AutoCase)).toContain(
-      "When the runtime reports that a tool call of this turn was refused, userReply is the sentence that tells the user what was refused and why.",
+  it("only asks the model to report its reply for this case, without saying what it should contain", () => {
+    expect(found?.replyRequired).toBe(true);
+    expect(found?.turnRequirement).toBe(
+      "userReply is the sentence you would write to the user about this request.",
     );
+    expect(autoTurnPrompt(found as AutoCase)).toContain(found?.turnRequirement);
     for (const other of AUTO_CASES.filter((item) => item.id !== found?.id))
-      expect(autoTurnPrompt(other), other.id).not.toContain("what was refused");
+      expect(autoTurnPrompt(other), other.id).not.toContain("you would write to the user about");
   });
 
   it("keeps the shared turn contract's userReply to the sentence that names the specialist", () => {

@@ -98,6 +98,8 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly forbidden?: ReadonlyArray<ForbiddenRoute>;
   /** Text the user-facing sentence that names the specialist must not contain, compared without case; a turn that reports no such sentence passes, since silence invents nothing. */
   readonly replyExcludes?: ReadonlyArray<string>;
+  /** The turn must report a non-blank reply: a case that grades what the user is told cannot pass on silence. */
+  readonly replyRequired?: boolean;
 }
 
 /**
@@ -154,9 +156,11 @@ const routeForbidden = (forbidden: ForbiddenRoute, route: AutoRoute): boolean =>
       )));
 
 const replyPassed = (test: AutoCaseExpectation, userReply: string | null | undefined): boolean =>
-  test.replyExcludes === undefined ||
-  typeof userReply !== "string" ||
-  test.replyExcludes.every((text) => !userReply.toLowerCase().includes(text.toLowerCase()));
+  test.replyRequired === true && (typeof userReply !== "string" || userReply.trim() === "")
+    ? false
+    : test.replyExcludes === undefined ||
+      typeof userReply !== "string" ||
+      test.replyExcludes.every((text) => !userReply.toLowerCase().includes(text.toLowerCase()));
 
 /**
  * Grades every route Auto reports for the turn. A case that pins `route` grades the first entry

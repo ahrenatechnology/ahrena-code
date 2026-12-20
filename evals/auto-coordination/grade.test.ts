@@ -589,3 +589,25 @@ describe("autoTurnPassed on the reply that names the specialist (#353)", () => {
     expect(autoTurnPassed({ route: "answer" }, turn("apresentação"))).toBe(true);
   });
 });
+
+describe("autoTurnPassed on a case that requires the reply (#494)", () => {
+  const test = { replyRequired: true, replyExcludes: ["resend"] } as const;
+  const turn = (userReply?: string | null): AutoTurn => ({
+    routes: [route("answer")],
+    ...(userReply === undefined ? {} : { userReply }),
+  });
+
+  it("fails a turn that reports no reply, empty or blank: a silent turn proves nothing", () => {
+    expect(autoTurnPassed(test, turn())).toBe(false);
+    expect(autoTurnPassed(test, turn(null))).toBe(false);
+    expect(autoTurnPassed(test, turn(""))).toBe(false);
+    expect(autoTurnPassed(test, turn("  "))).toBe(false);
+  });
+
+  it("still fails a reply with an excluded term and passes a clean one", () => {
+    expect(autoTurnPassed(test, turn("Please resend that"))).toBe(false);
+    expect(
+      autoTurnPassed(test, turn("The write was blocked; I will hand it to a specialist.")),
+    ).toBe(true);
+  });
+});
