@@ -113,6 +113,9 @@ function dropValuedOptions(args: Words, valued: ReadonlySet<string>): ReadonlyAr
   return rest;
 }
 
+// A jq filter reads the process environment through `env` or `$ENV`; `.env` is a field and is not.
+const JQ_READS_ENVIRONMENT = /\$ENV\b|(?<![.\w$])env\b/;
+
 const GH_REPO = new Set(["-R", "--repo"]);
 
 const GH_READS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
@@ -174,8 +177,23 @@ function isReadOnlyGhApi(args: Words): boolean {
   return !body && ghApiMethods(args).every((method) => method.toUpperCase() === "GET");
 }
 
+// Every jq filter the line passes to gh: `--jq F`, `--jq=F`, `-q F`, `-qF`, and `-q` at the end of a
+// short cluster. gh runs the filter in-process, so `--jq env` prints the process environment.
+function ghJqFilters(args: Words): ReadonlyArray<string> {
+  const filters: Array<string> = [];
+  for (const [index, arg] of args.entries()) {
+    const short = /^-[A-Za-z]*q(.*)$/.exec(arg);
+    if (arg === "--jq") filters.push(args[index + 1] ?? "");
+    else if (arg.startsWith("--jq=")) filters.push(arg.slice("--jq=".length));
+    else if (short !== null)
+      filters.push(short[1] === "" ? (args[index + 1] ?? "") : (short[1] ?? ""));
+  }
+  return filters;
+}
+
 function isReadOnlyGh(args: Words): boolean {
   if (ghTargetsOtherHost(args)) return false;
+  if (ghJqFilters(args).some((filter) => JQ_READS_ENVIRONMENT.test(filter))) return false;
   const rest = dropValuedOptions(
     args.filter((arg) => !/^-R./.test(arg)),
     GH_REPO,
@@ -357,9 +375,8 @@ function isReadOnlyAws(args: Words): boolean {
 
 const always = (): boolean => true;
 
-// `jq -n env` and `jq -n '$ENV'` print the process environment.
-const JQ_READS_ENVIRONMENT = /\$ENV\b|\benv\b/;
-
+// `env`, `printenv`, `export` and `set` are absent from COMMANDS on purpose: each prints the
+// process environment, with or without arguments.
 const COMMANDS: ReadonlyMap<string, (args: Words) => boolean> = new Map([
   ["gh", isReadOnlyGh],
   ["git", isReadOnlyGit],
@@ -377,8 +394,13 @@ const COMMANDS: ReadonlyMap<string, (args: Words) => boolean> = new Map([
   ["echo", always],
 ]);
 
+// A path with an `environ` segment, such as `/proc/self/environ`, holds a process environment. Any
+// word of any command that names one is refused, whichever reader opens it.
+const NAMES_PROCESS_ENVIRONMENT = /\/environ(?:\/|$)/;
+
 function isReadOnlySegment([name, ...args]: Words): boolean {
-  return name !== undefined && (COMMANDS.get(name)?.(args) ?? false);
+  if (name === undefined || args.some((arg) => NAMES_PROCESS_ENVIRONMENT.test(arg))) return false;
+  return COMMANDS.get(name)?.(args) ?? false;
 }
 
 export function isReadOnlyShellCommand(command: unknown): boolean {
