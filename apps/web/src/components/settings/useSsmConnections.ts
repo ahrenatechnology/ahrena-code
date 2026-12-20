@@ -73,6 +73,10 @@ export function useSsmConnections(aws: {
       unavailableMessage: msg("Clipboard API is unavailable while copying the ProxyCommand line."),
       failureMessage: msg("Failed to copy the ProxyCommand line to the clipboard."),
     },
+    // The write settles after `copyToClipboard` returns: each toast waits for its own outcome.
+    onCopy: () => {
+      toastManager.add({ type: "success", title: gt`Line copied` });
+    },
     onError: () => {
       toastManager.add({ type: "error", title: gt`Could not copy the line` });
     },
@@ -182,7 +186,24 @@ export function useSsmConnections(aws: {
     latest.current?.connections.find((connection) => connection.config.id === id)?.config;
 
   const stopTunnelsOf = async (sessionName: string): Promise<boolean> => {
-    for (const action of stopActionsOf(latest.current, sessionName)) {
+    const bridge = window.desktopBridge;
+    // A desktop without the SSM bridge holds no SSM tunnel: signing out of AWS goes on.
+    if (!bridge?.getSsmState) return true;
+    let current = latest.current;
+    if (current === null) {
+      // The state was never read (the first read is pending or failed): read it before deciding nothing runs.
+      const initial = revision.current;
+      let value: DesktopSsmState;
+      try {
+        value = await bridge.getSsmState();
+      } catch {
+        reportUnreachable();
+        return false;
+      }
+      if (revision.current === initial) accept(value);
+      current = latest.current ?? value;
+    }
+    for (const action of stopActionsOf(current, sessionName)) {
       const answer = await send(action);
       if (answer === null || answer.problem !== null) return false;
     }
@@ -245,7 +266,6 @@ export function useSsmConnections(aws: {
           return;
         }
         copyToClipboard(line, undefined);
-        toastManager.add({ type: "success", title: gt`Line copied` });
       })();
     },
     onDismissProxyCommand: (id) =>

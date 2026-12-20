@@ -7,7 +7,7 @@ import { SessionPermissions } from "./SessionPermissions";
 import { useSearch } from "@tanstack/react-router";
 import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactElement, type ReactNode, useState } from "react";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
 import {
   AuthAccessReadScope,
@@ -186,7 +186,11 @@ function LocalVersionStatusLabel() {
 }
 
 /** Environments lists the machines this app connects to; access covers who may reach one of them. */
-export function ConnectionsSettings({ view }: { readonly view: "environments" | "access" }) {
+export function ConnectionsSettings({
+  view,
+}: {
+  readonly view: "environments" | "access";
+}): ReactElement {
   return view === "access" ? (
     <AccessSettings />
   ) : (

@@ -46,9 +46,11 @@ const progress = (view: DesktopSsmConnectionView): string | null => {
 const status = (view: DesktopSsmConnectionView, now: number): string => {
   const working = progress(view);
   if (working !== null) return working;
-  if (view.state === "up" && view.since !== null) {
+  // A tunnel whose process lives is up for the person even when its far side is silent.
+  const upSince = view.state === "up" ? view.since : (view.tunnel?.since ?? null);
+  if (upSince !== null) {
     return m(
-      msg`Tunnel up for ${{ span: span(now - epoch(view.since)) }} · ${{ count: String(view.ports.length) }} ports`,
+      msg`Tunnel up for ${{ span: span(now - epoch(upSince)) }} · ${{ count: String(view.ports.length) }} ports`,
     );
   }
   if (view.state === "stopped") return m(msg("Stopped by you"));

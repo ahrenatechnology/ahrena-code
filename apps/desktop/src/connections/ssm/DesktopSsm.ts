@@ -109,7 +109,12 @@ const STEP_TIMEOUT_SECONDS: Readonly<Record<DesktopSsmStep, number | null>> = {
   read: 60,
 };
 
-const DISABLED: DesktopSsmState = { status: "disabled", connections: [], problem: null };
+const DISABLED: DesktopSsmState = {
+  status: "disabled",
+  connections: [],
+  problem: null,
+  storeUnreadable: false,
+};
 
 const isoOf = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
@@ -247,7 +252,11 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       jobAlive: runtime.jobFiber !== null,
       stoppedAt: runtime.stoppedAt,
       failure: runtime.failure,
-      tunnel: { alive: runtime.tunnel !== null, since: runtime.tunnelSince },
+      tunnel: {
+        alive: runtime.tunnel !== null,
+        since: runtime.tunnelSince,
+        sessionId: runtime.started?.sessionId ?? null,
+      },
       ports: portViews(runtime.started ?? config, runtime),
       cloud: cloudLookup(aws, config.sessionId, now),
       now,
@@ -266,6 +275,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       status: "idle",
       connections: views,
       problem: storeUnreadable ? "storage-unavailable" : problem,
+      storeUnreadable,
     };
   });
   const viewNow = (id: string) =>
@@ -316,6 +326,8 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     config: DesktopSsmConnectionConfig,
     runtime: Runtime,
   ) {
+    // A start over a tunnel whose process lives (its ports stopped answering) replaces it.
+    yield* stopTunnel(runtime);
     const aws = yield* cloud.getState;
     const entry = aws.sessions.find((candidate) => candidate.id === config.sessionId);
     const profile = entry?.status === "valid" ? entry.activeProfile : null;

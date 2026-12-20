@@ -94,7 +94,7 @@ export function validateSsmDraft(
   return { valid: Object.keys(errors).length === 0, errors };
 }
 
-/** The draft of a saved connection: the ports it forwards, each with its label, and the identity file it keeps. */
+/** The draft of a saved connection: the ports it saved, each with its label, and the identity file it keeps. */
 export function draftFromConnection(connection: SsmConnectionView): SsmConnectionDraft {
   const isSsh = connection.kind === "ssh-over-ssm";
   return {
@@ -105,13 +105,13 @@ export function draftFromConnection(connection: SsmConnectionView): SsmConnectio
     machine: connection.machine,
     user: connection.user ?? "",
     forwards: isSsh
-      ? connection.ports.map((port) => ({
-          localPort: port.localPort === null ? "" : String(port.localPort),
-          remotePort: String(port.remotePort),
-          label: port.label ?? "",
+      ? connection.saved.forwards.map((forward) => ({
+          localPort: String(forward.localPort),
+          remotePort: String(forward.remotePort),
+          label: forward.label ?? "",
         }))
       : [],
-    remotePort: isSsh ? "" : String(connection.ports[0]?.remotePort ?? ""),
+    remotePort: isSsh ? "" : String(connection.saved.remotePort ?? ""),
     identityFile: connection.identityFile,
   };
 }

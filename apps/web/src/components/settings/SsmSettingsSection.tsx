@@ -65,10 +65,7 @@ export function SsmSettingsSection({
   const others = view.connections.map((connection) => ({
     id: connection.id,
     name: connection.name,
-    localPorts:
-      connection.kind === "ssh-over-ssm"
-        ? connection.ports.flatMap((port) => (port.localPort === null ? [] : [port.localPort]))
-        : [],
+    localPorts: connection.saved.forwards.map((forward) => forward.localPort),
   }));
   const openImported = (host: SsmImportHost) => {
     setImporting(false);

@@ -83,7 +83,12 @@ function installDesktop(
   const unsubscribe = vi.fn();
   const controlAws = vi.fn(async (action: DesktopAwsAction) => options.reply?.(action) ?? initial);
   const openExternal = vi.fn(async (_url: string) => true);
-  const ssm = options.ssm ?? { status: "idle" as const, connections: [], problem: null };
+  const ssm = options.ssm ?? {
+    status: "idle" as const,
+    connections: [],
+    problem: null,
+    storeUnreadable: false,
+  };
   const controlSsm = vi.fn(async (_action: DesktopSsmAction) => ssm);
   const bridge: Partial<DesktopBridge> = {
     getSsmState: async () => ssm,
@@ -432,6 +437,7 @@ const upTunnel = (id: string, sessionId: string): DesktopSsmState["connections"]
   lastError: null,
   actions: { start: false, stop: true, reconnect: true, loginAndStart: false },
   job: null,
+  tunnel: { sessionId, since: "2026-12-19T06:11:00.000Z" },
 });
 
 const awsRowMenu = () =>
@@ -442,6 +448,7 @@ describe("CloudConnectionsSettings closes the open tunnels of a session first", 
     status: "idle",
     connections: [upTunnel("web", "acme"), upTunnel("api", "acme"), upTunnel("other", "lab")],
     problem: null,
+    storeUnreadable: false,
   };
 
   it("stops each tunnel of the session, then signs out, after the person confirms", async () => {

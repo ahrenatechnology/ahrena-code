@@ -65,6 +65,13 @@ const baseConnection = (overrides: Partial<SsmConnectionView> = {}): SsmConnecti
   upSpan: "9 h 50 min",
   session: validSession,
   ports,
+  saved: {
+    forwards: ports.flatMap(({ localPort, remotePort, label }) =>
+      localPort === null ? [] : [{ localPort, remotePort, label }],
+    ),
+    remotePort: null,
+  },
+  tunnelRunning: true,
   portsRead: { responding: 3, total: 4 },
   reason: null,
   job: null,
@@ -81,6 +88,7 @@ const baseConnection = (overrides: Partial<SsmConnectionView> = {}): SsmConnecti
 
 const downExpired = connection({
   state: "down",
+  tunnelRunning: false,
   sinceTime: "03:11",
   upSpan: null,
   session: expiredSession,
@@ -506,6 +514,31 @@ describe("SsmSettingsSection states", () => {
     expect(await auditAccessibility(screen.container)).toEqual([]);
   });
 
+  it("draws a tunnel whose process lives as up, never as without a process, when its far side is silent", async () => {
+    const { screen } = await renderSsm(
+      view([
+        connection({
+          state: "down",
+          sinceTime: "03:11",
+          upSpan: "10 min",
+          tunnelRunning: true,
+          portsRead: null,
+          reason: { kind: "core-not-answering" },
+          actions: { start: true, stop: true, reconnect: true, loginAndStart: false },
+        }),
+      ]),
+    );
+    await using _screen = screen;
+    await expect
+      .element(screen.getByText("Túnel no ar, o outro lado não responde.", { exact: true }))
+      .toBeVisible();
+    await expect.element(screen.getByText("No ar", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("há 10 min · 4 portas", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("Fora", { exact: true })).not.toBeInTheDocument();
+    await expect.element(screen.getByText(/nenhum processo do túnel/)).not.toBeInTheDocument();
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+  });
+
   it("draws every forwarded port with its states", async () => {
     const { screen } = await renderSsm(view([connection()]));
     await using _screen = screen;
@@ -721,6 +754,63 @@ describe("SsmSettingsSection add and edit form (states 35 and 36)", () => {
       .toBeVisible();
     await userEvent.click(button("Salvar"));
     expect(actions.onSave).toHaveBeenCalledWith(expect.objectContaining({ id: "workstation" }));
+  });
+
+  it("reopens Edit on the saved ports while the tunnel is up with the ones it started with", async () => {
+    const { screen, actions } = await renderSsm(
+      view([
+        connection({
+          ports: [{ localPort: 14000, remotePort: 4000, label: "Old", state: "responding" }],
+          saved: {
+            forwards: [{ localPort: 15000, remotePort: 5000, label: "New" }],
+            remotePort: null,
+          },
+        }),
+      ]),
+    );
+    await using _screen = screen;
+    await userEvent.click(button("Mais ações"));
+    await userEvent.click(page.getByRole("menuitem", { name: "Editar conexão" }));
+    await expect.element(page.getByLabelText("No Mac")).toHaveValue("15000");
+    await userEvent.fill(page.getByLabelText("Nome", { exact: true }), "Renamed");
+    await userEvent.click(button("Salvar"));
+    expect(actions.onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        draft: expect.objectContaining({
+          forwards: [{ localPort: "15000", remotePort: "5000", label: "New" }],
+        }),
+      }),
+    );
+  });
+
+  it("checks a port against what the other connections saved, not what their tunnels started with", async () => {
+    const { screen, actions } = await renderSsm(
+      view([
+        connection({
+          id: "workstation",
+          name: "Workstation",
+          ports: [{ localPort: 14720, remotePort: 4720, label: null, state: "outside-tunnel" }],
+          saved: {
+            forwards: [{ localPort: 14720, remotePort: 4720, label: null }],
+            remotePort: null,
+          },
+        }),
+        connection({
+          id: "lab",
+          name: "Lab",
+          ports: [{ localPort: 14720, remotePort: 4720, label: null, state: "responding" }],
+          saved: {
+            forwards: [{ localPort: 15000, remotePort: 5000, label: null }],
+            remotePort: null,
+          },
+        }),
+      ]),
+    );
+    await using _screen = screen;
+    await userEvent.click(button("Mais ações").first());
+    await userEvent.click(page.getByRole("menuitem", { name: "Editar conexão" }));
+    await userEvent.click(button("Salvar"));
+    expect(actions.onSave).toHaveBeenCalledOnce();
   });
 
   it("closes the form with Cancelar and saves nothing", async () => {

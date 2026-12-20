@@ -14,6 +14,7 @@ import {
   importPanelFrom,
   mapSsmState,
   openTunnelIds,
+  stopActionsOf,
   withOpenTunnels,
   type SsmViewContext,
 } from "./SsmConnections.logic";
@@ -95,6 +96,10 @@ const connection = (
   lastError: null,
   actions: { start: false, stop: true, reconnect: true, loginAndStart: false },
   job: null,
+  tunnel:
+    (overrides.state ?? "up") === "up"
+      ? { sessionId: (overrides.config ?? sshConfig).sessionId, since: ago(9 * 3600 + 50 * 60) }
+      : null,
   ...overrides,
 });
 
@@ -102,6 +107,7 @@ const state = (...connections: DesktopSsmConnectionView[]): DesktopSsmState => (
   status: "idle",
   connections,
   problem: null,
+  storeUnreadable: false,
 });
 
 const first = (input: DesktopSsmState, ctx = context()) => {
@@ -114,7 +120,10 @@ const first = (input: DesktopSsmState, ctx = context()) => {
 describe("#445/AC-2 the section view", () => {
   it("is null while the desktop's SSM module is disabled and empty before the first answer", () => {
     expect(
-      mapSsmState({ status: "disabled", connections: [], problem: null }, context()),
+      mapSsmState(
+        { status: "disabled", connections: [], problem: null, storeUnreadable: false },
+        context(),
+      ),
     ).toBeNull();
     expect(mapSsmState(null, context())?.connections).toEqual([]);
   });
@@ -141,6 +150,59 @@ describe("#445/AC-2 the section view", () => {
       remotePort: 4720,
       label: "Ahrena Code",
     });
+  });
+
+  it("draws a tunnel whose process lives as running, with how long, even though its ports stopped answering", () => {
+    const silent = first(
+      state(
+        connection({
+          state: "down",
+          since: ago(30),
+          tunnel: { sessionId: "acme", since: ago(600) },
+          lastError: { reason: "core-not-answering", at: ago(30), exitCode: null, holder: null },
+          ports: [
+            { localPort: 14720, remotePort: 4720, label: null, probe: "unanswered", holder: null },
+          ],
+        }),
+      ),
+    );
+    expect(silent).toMatchObject({
+      state: "down",
+      tunnelRunning: true,
+      upSpan: "10 min",
+      reason: { kind: "core-not-answering" },
+    });
+    const gone = first(state(connection({ state: "down", since: ago(30) })));
+    expect(gone).toMatchObject({ tunnelRunning: false, upSpan: null });
+  });
+
+  it("carries the saved forwards and port apart from the ports the running tunnel started with", () => {
+    const started = first(
+      state(
+        connection({
+          ports: [
+            { localPort: 14000, remotePort: 4000, label: "Old", probe: "responding", holder: null },
+          ],
+        }),
+      ),
+    );
+    expect(started.ports.map((port) => port.localPort)).toEqual([14000]);
+    expect(started.saved).toEqual({
+      forwards: [
+        { localPort: 14720, remotePort: 4720, label: "Ahrena Code" },
+        { localPort: 13000, remotePort: 3000, label: null },
+      ],
+      remotePort: null,
+    });
+    const forward = first(
+      state(
+        connection({
+          config: { ...sshConfig, kind: "port-forward", remotePort: 8080 } as never,
+          state: "down",
+        }),
+      ),
+    );
+    expect(forward.saved).toEqual({ forwards: [], remotePort: 8080 });
   });
 
   it("keeps a forwarded port's Mac side null until the tunnel is up and reads no ports", () => {
@@ -441,15 +503,16 @@ describe("#445/AC-2 the section view", () => {
     ]);
     expect(view?.unreadable).toBe(false);
     const unreadable = mapSsmState(
-      { status: "idle", connections: [], problem: "storage-unavailable" },
+      { status: "idle", connections: [], problem: "storage-unavailable", storeUnreadable: true },
       context(),
     );
     expect(unreadable?.unreadable).toBe(true);
-    const withList = mapSsmState(
-      { status: "idle", connections: [connection()], problem: "storage-unavailable" },
+    // A first save the desktop refused is a problem, not an unreadable file: the list stays empty and normal.
+    const refusedSave = mapSsmState(
+      { status: "idle", connections: [], problem: "storage-unavailable", storeUnreadable: false },
       context(),
     );
-    expect(withList?.unreadable).toBe(false);
+    expect(refusedSave?.unreadable).toBe(false);
     expect(mapSsmState(null, context({ readFailed: true }))?.unreadable).toBe(true);
   });
 });
@@ -466,6 +529,63 @@ describe("#445/AC-2 the tunnels a session holds", () => {
     );
     expect(view.sessions.map((session) => session.openTunnels)).toEqual([2, 0]);
     expect(withOpenTunnels(awsView(), null).sessions[0]?.openTunnels).toBe(0);
+  });
+
+  it("holds a tunnel by the session it started with, not the one saved after an edit", () => {
+    const edited = connection({ config: { ...sshConfig, sessionId: "beta" } });
+    const input = state({
+      ...edited,
+      tunnel: { sessionId: "acme", since: ago(60) },
+    });
+    expect(openTunnelIds(input, "acme")).toEqual(["workstation"]);
+    expect(openTunnelIds(input, "beta")).toEqual([]);
+    expect(stopActionsOf(input, "acme")).toEqual([{ action: "stop", id: "workstation" }]);
+    expect(stopActionsOf(input, "beta")).toEqual([]);
+  });
+
+  it("stops a tunnel whose process lives while its ports do not answer, and skips one with no process", () => {
+    const silent = connection({
+      state: "down",
+      tunnel: { sessionId: "acme", since: ago(600) },
+      lastError: { reason: "core-not-answering", at: ago(30), exitCode: null, holder: null },
+      actions: { start: true, stop: true, reconnect: true, loginAndStart: false },
+    });
+    const gone = connection({ config: { ...sshConfig, id: "gone" }, state: "down" });
+    const input = state(silent, gone);
+    expect(openTunnelIds(input, "acme")).toEqual(["workstation"]);
+    expect(stopActionsOf(input, "acme")).toEqual([{ action: "stop", id: "workstation" }]);
+  });
+
+  it("cancels a job of the session, and leaves a stop that already runs alone", () => {
+    const job = (kind: "start" | "stop") => ({
+      kind,
+      steps: ["start"] as const,
+      step: "start" as const,
+      state: "running" as const,
+      startedAt: ago(5),
+      endedAt: null,
+      stepStartedAt: ago(5),
+      stepTimeoutSeconds: null,
+    });
+    const starting = connection({ state: "starting", job: job("start") });
+    const stopping = connection({
+      config: { ...sshConfig, id: "leaving" },
+      state: "stopping",
+      job: job("stop"),
+      tunnel: { sessionId: "acme", since: ago(600) },
+    });
+    const input = state(starting, stopping);
+    expect(stopActionsOf(input, "acme")).toEqual([{ action: "cancel", id: "workstation" }]);
+    expect(openTunnelIds(input, "acme")).toEqual([]);
+    const reconnecting = connection({
+      config: { ...sshConfig, sessionId: "beta" },
+      state: "starting",
+      job: job("start"),
+      tunnel: { sessionId: "acme", since: ago(600) },
+    });
+    expect(stopActionsOf(state(reconnecting), "acme")).toEqual([
+      { action: "cancel", id: "workstation" },
+    ]);
   });
 
   it("lists the ids of the up tunnels of one session", () => {

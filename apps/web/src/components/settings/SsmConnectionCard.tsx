@@ -107,21 +107,25 @@ function tunnelCell(
 ): { readonly value: string; readonly detail: string | null } {
   const count = connection.ports.length;
   const since = connection.sinceTime ?? "";
+  const up = {
+    value: gt`Up`,
+    detail: gt`${plural(
+      { count },
+      {
+        one: part`${{ since: connection.upSpan ?? "" }} ago · ${{ count }} port`,
+        other: part`${{ since: connection.upSpan ?? "" }} ago · ${{ count }} ports`,
+      },
+    )}`,
+  };
   switch (connection.state) {
     case "up":
-      return {
-        value: gt`Up`,
-        detail: gt`${plural(
-          { count },
-          {
-            one: part`${{ since: connection.upSpan ?? "" }} ago · ${{ count }} port`,
-            other: part`${{ since: connection.upSpan ?? "" }} ago · ${{ count }} ports`,
-          },
-        )}`,
-      };
+      return up;
     case "down":
     case "failing":
-      return { value: gt`Down`, detail: gt`since ${{ time: since }} · no tunnel process` };
+      // "No tunnel process" is only true when the process is gone: a silent far side leaves it running.
+      return connection.tunnelRunning
+        ? up
+        : { value: gt`Down`, detail: gt`since ${{ time: since }} · no tunnel process` };
     case "starting":
       return {
         value: gt({ context: "tunnel cell, the tunnel is coming up" })`Starting`,

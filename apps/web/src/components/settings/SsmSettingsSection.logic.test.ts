@@ -131,6 +131,11 @@ describe("draftFromConnection", () => {
     upSpan: null,
     session: { state: "valid", name: "acme", expiresAtTime: "22:02" },
     ports: [{ localPort: 14720, remotePort: 4720, label: "Ahrena Code", state: "outside-tunnel" }],
+    saved: {
+      forwards: [{ localPort: 14720, remotePort: 4720, label: "Ahrena Code" }],
+      remotePort: null,
+    },
+    tunnelRunning: false,
     portsRead: null,
     reason: null,
     job: null,
@@ -152,6 +157,29 @@ describe("draftFromConnection", () => {
     });
   });
 
+  it("fills the form from what is saved, not from the ports a running tunnel started with", () => {
+    const edited: SsmConnectionView = {
+      ...saved,
+      state: "up",
+      tunnelRunning: true,
+      ports: [{ localPort: 14000, remotePort: 4000, label: "Old", state: "responding" }],
+      saved: {
+        forwards: [{ localPort: 15000, remotePort: 5000, label: "New" }],
+        remotePort: null,
+      },
+    };
+    expect(draftFromConnection(edited).forwards).toEqual([
+      { localPort: "15000", remotePort: "5000", label: "New" },
+    ]);
+    const forwarded: SsmConnectionView = {
+      ...edited,
+      kind: "port-forward",
+      ports: [{ localPort: 51234, remotePort: 9999, label: null, state: "responding" }],
+      saved: { forwards: [], remotePort: 8080 },
+    };
+    expect(draftFromConnection(forwarded)).toMatchObject({ forwards: [], remotePort: "8080" });
+  });
+
   it("starts a forwarded port without a Mac side and a removed session without a name", () => {
     const forwarded: SsmConnectionView = {
       ...saved,
@@ -160,6 +188,7 @@ describe("draftFromConnection", () => {
       identityFile: null,
       session: { state: "removed", name: "acme" },
       ports: [{ localPort: null, remotePort: 8080, label: null, state: "outside-tunnel" }],
+      saved: { forwards: [], remotePort: 8080 },
     };
     expect(draftFromConnection(forwarded)).toMatchObject({
       session: "",

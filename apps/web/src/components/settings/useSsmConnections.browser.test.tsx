@@ -44,13 +44,17 @@ const connection = (
   lastError: null,
   actions: { start: true, stop: false, reconnect: true, loginAndStart: false },
   job: null,
+  tunnel:
+    (overrides.state ?? "down") === "up"
+      ? { sessionId: cfg.sessionId, since: "2026-12-19T06:11:00.000Z" }
+      : null,
   ...overrides,
 });
 
 const ssmState = (
   connections: readonly DesktopSsmConnectionView[] = [connection()],
   problem: DesktopSsmState["problem"] = null,
-): DesktopSsmState => ({ status: "idle", connections, problem });
+): DesktopSsmState => ({ status: "idle", connections, problem, storeUnreadable: false });
 
 const awsState: DesktopAwsState = {
   status: "idle",
@@ -338,7 +342,133 @@ describe("useSsmConnections actions", () => {
   });
 });
 
+describe("useSsmConnections copying the ProxyCommand line", () => {
+  const line = "ProxyCommand /opt/ahrena/ssm-proxy %h %p acme sa-east-1";
+
+  it("says the line was copied only once the write has settled", async () => {
+    using _desktop = installDesktop(ssmState(), { importConfig: async () => proxyImport(line) });
+    using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    const toast = vi.spyOn(toastManager, "add");
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.connections).toHaveLength(1));
+    await act(async () => actionsOf(mounted.hooked).onCopyProxyCommand("workstation"));
+    await vi.waitFor(() => expect(titles(toast)).toEqual(["Linha copiada"]));
+    expect(write).toHaveBeenCalledExactlyOnceWith(line);
+  });
+
+  it("says only that it could not copy when the clipboard refuses", async () => {
+    using _desktop = installDesktop(ssmState(), { importConfig: async () => proxyImport(line) });
+    using _write = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValue(new Error("NotAllowedError"));
+    using _exec = vi.spyOn(document, "execCommand").mockReturnValue(false);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const toast = vi.spyOn(toastManager, "add");
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.connections).toHaveLength(1));
+    await act(async () => actionsOf(mounted.hooked).onCopyProxyCommand("workstation"));
+    await vi.waitFor(() => expect(titles(toast)).toEqual(["Não foi possível copiar a linha"]));
+    expect(titles(toast)).not.toContain("Linha copiada");
+  });
+});
+
+describe("useSsmConnections stopping tunnels before the first read settled", () => {
+  const up = connection({ state: "up" });
+  const pendingThen = (later: () => Promise<DesktopSsmState>) => {
+    let calls = 0;
+    return vi.fn(() => (++calls === 1 ? new Promise<DesktopSsmState>(() => {}) : later()));
+  };
+
+  it("reads the state first and stops what it shows", async () => {
+    const getState = pendingThen(async () => ssmState([up]));
+    using desktop = installDesktop(ssmState([up]), { getState });
+    await using mounted = await mount();
+    let stopped = false;
+    await act(async () => {
+      stopped = (await mounted.hooked.stopTunnelsOf?.("acme")) ?? false;
+    });
+    expect(stopped).toBe(true);
+    expect(getState).toHaveBeenCalledTimes(2);
+    expect(desktop.controlSsm.mock.calls.map(([action]) => action)).toEqual([
+      { action: "stop", id: "workstation" },
+    ]);
+  });
+
+  it("refuses to go on, with the unreachable toast, when that read fails", async () => {
+    const getState = pendingThen(async () => {
+      throw new Error("secret-internal-detail");
+    });
+    using desktop = installDesktop(ssmState([up]), { getState });
+    const toast = vi.spyOn(toastManager, "add");
+    await using mounted = await mount();
+    let stopped = true;
+    await act(async () => {
+      stopped = (await mounted.hooked.stopTunnelsOf?.("acme")) ?? true;
+    });
+    expect(stopped).toBe(false);
+    expect(desktop.controlSsm).not.toHaveBeenCalled();
+    expect(titles(toast)).toEqual(["Não foi possível acessar o aplicativo desktop."]);
+    expect(JSON.stringify(toast.mock.calls)).not.toContain("secret-internal-detail");
+  });
+
+  it("goes on when the SSM module is disabled", async () => {
+    const disabled: DesktopSsmState = {
+      status: "disabled",
+      connections: [],
+      problem: null,
+      storeUnreadable: false,
+    };
+    using desktop = installDesktop(disabled, { getState: pendingThen(async () => disabled) });
+    await using mounted = await mount();
+    let stopped = false;
+    await act(async () => {
+      stopped = (await mounted.hooked.stopTunnelsOf?.("acme")) ?? false;
+    });
+    expect(stopped).toBe(true);
+    expect(desktop.controlSsm).not.toHaveBeenCalled();
+  });
+
+  it("does not lose the AWS sign-out on a desktop without the SSM bridge methods", async () => {
+    using _desktop = installDesktop(ssmState([up]));
+    const bridge = window.desktopBridge as Partial<DesktopBridge>;
+    delete bridge.getSsmState;
+    delete bridge.controlSsm;
+    delete bridge.onSsmState;
+    await using mounted = await mount();
+    let stopped = false;
+    await act(async () => {
+      stopped = (await mounted.hooked.stopTunnelsOf?.("acme")) ?? false;
+    });
+    expect(stopped).toBe(true);
+  });
+});
+
 describe("useSsmConnections stopping tunnels of a session", () => {
+  it("stops a tunnel whose process lives although its ports stopped answering", async () => {
+    const silent = connection({
+      state: "down",
+      tunnel: { sessionId: "acme", since: "2026-12-19T06:11:00.000Z" },
+      lastError: {
+        reason: "core-not-answering",
+        at: "2026-12-19T07:00:00.000Z",
+        exitCode: null,
+        holder: null,
+      },
+      actions: { start: true, stop: true, reconnect: true, loginAndStart: false },
+    });
+    using desktop = installDesktop(ssmState([silent]));
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.connections).toHaveLength(1));
+    let stopped = false;
+    await act(async () => {
+      stopped = (await mounted.hooked.stopTunnelsOf?.("acme")) ?? false;
+    });
+    expect(stopped).toBe(true);
+    expect(desktop.controlSsm.mock.calls.map(([action]) => action)).toEqual([
+      { action: "stop", id: "workstation" },
+    ]);
+  });
+
   const two = [
     connection({ state: "up" }),
     connection({ state: "up" }, { ...config, id: "lab", forwards: [] }),

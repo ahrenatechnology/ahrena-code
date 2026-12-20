@@ -44,7 +44,12 @@ const idleAws: DesktopAwsState = {
   problem: null,
 };
 
-const idleSsm: DesktopSsmState = { status: "idle", connections: [], problem: null };
+const idleSsm: DesktopSsmState = {
+  status: "idle",
+  connections: [],
+  problem: null,
+  storeUnreadable: false,
+};
 
 const disabledVpn: DesktopVpnState = {
   status: "disabled",
@@ -330,10 +335,12 @@ const ssmState = (row: Partial<DesktopSsmConnectionView>): DesktopSsmState => ({
       lastError: null,
       actions: { start: false, stop: false, reconnect: false, loginAndStart: false },
       job: null,
+      tunnel: null,
       ...row,
     },
   ],
   problem: null,
+  storeUnreadable: false,
 });
 
 it("shows SSO expirado and the main action for a down SSM connection, then Conectada with its forwarded ports after sign-in and start", async () => {
@@ -407,6 +414,7 @@ it("shows SSO expirado and the main action for a down SSM connection, then Conec
     desktop.push.ssm?.(
       ssmState({
         state: "up",
+        tunnel: { sessionId: "acme", since: "2026-12-19T06:11:00.000Z" },
         ports: ssmPorts("responding"),
         cloud: { sessionId: "acme", state: "valid", expiresAt: "2026-12-19T22:02:00.000Z" },
         actions: { start: false, stop: true, reconnect: true, loginAndStart: false },

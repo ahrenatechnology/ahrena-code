@@ -247,6 +247,12 @@ export interface SsmJobView {
   readonly thenStart: boolean;
 }
 
+export interface SsmSavedForward {
+  readonly localPort: number;
+  readonly remotePort: number;
+  readonly label: string | null;
+}
+
 export interface SsmConnectionView {
   readonly id: string;
   readonly name: string;
@@ -254,10 +260,19 @@ export interface SsmConnectionView {
   readonly state: SsmState;
   /** `since` of the down state (`03:11`), the stop (`19:02`) or null. */
   readonly sinceTime: string | null;
-  /** How long the tunnel has been up (`9 h 50 min`). */
+  /** How long the tunnel process has been up (`9 h 50 min`); null when none lives. */
   readonly upSpan: string | null;
+  /** A tunnel process lives, whatever its ports answer: a `down` card can still hold one. */
+  readonly tunnelRunning: boolean;
   readonly session: SsmSessionCell;
+  /** What the tunnel forwards now: while it is up, the ports it started with. */
   readonly ports: readonly SsmPortView[];
+  /** What is saved, which the edit form and its conflict check read; `ports` may be older. */
+  readonly saved: {
+    readonly forwards: readonly SsmSavedForward[];
+    /** The one port a `port-forward` reaches on the machine; null for `ssh-over-ssm`. */
+    readonly remotePort: number | null;
+  };
   /** `null` when no probe has read the ports yet. */
   readonly portsRead: { readonly responding: number; readonly total: number } | null;
   readonly reason: SsmReason | null;

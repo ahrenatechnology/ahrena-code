@@ -189,6 +189,13 @@ function connectionView(
       ? context.awsView?.sessions.find((session) => session.name === view.cloud.sessionId)
       : undefined;
   const sinceMs = instantOf(view.since);
+  // How long the process has lived: an up tunnel reads it from `since`, a down one that still has a process from the process itself.
+  const upSinceMs =
+    view.state === "up"
+      ? sinceMs
+      : view.state === "down" || view.state === "failing"
+        ? instantOf(view.tunnel?.since ?? null)
+        : null;
   const missing = view.cloud.state === "not-found";
   const responding = view.ports.filter((port) => port.probe === "responding").length;
   return {
@@ -198,9 +205,10 @@ function connectionView(
     state: view.state,
     sinceTime: view.since === null || view.state === "up" ? null : context.formatTime(view.since),
     upSpan:
-      view.state === "up" && sinceMs !== null
-        ? formatSpan(minutesBetween(sinceMs, context.nowMs), context.resolve ?? m)
-        : null,
+      upSinceMs === null
+        ? null
+        : formatSpan(minutesBetween(upSinceMs, context.nowMs), context.resolve ?? m),
+    tunnelRunning: view.tunnel !== null,
     session: sessionCell(view, entry, context),
     ports: view.ports.map((port) => ({
       localPort: port.localPort,
@@ -208,6 +216,17 @@ function connectionView(
       label: port.label,
       state: PORT_STATE[port.probe],
     })),
+    saved:
+      config.kind === "ssh-over-ssm"
+        ? {
+            forwards: config.forwards.map((forward) => ({
+              localPort: forward.localPort,
+              remotePort: forward.remotePort,
+              label: forward.label ?? null,
+            })),
+            remotePort: null,
+          }
+        : { forwards: [], remotePort: config.remotePort },
     portsRead:
       view.state === "up" && view.ports.length > 0
         ? { responding, total: view.ports.length }
@@ -249,24 +268,32 @@ export function mapSsmState(
     awsSessions: sessionOptions(context.aws),
     regions: context.awsView?.regions ?? [],
     importPanel: context.importPanel,
-    unreadable:
-      state === null
-        ? context.readFailed
-        : state.problem === "storage-unavailable" && connections.length === 0,
+    // A first save the desktop refused is a problem with an empty list, not an unreadable file.
+    unreadable: state === null ? context.readFailed : state.storeUnreadable,
   };
 }
 
-/** The ids of the tunnels of one AWS session that are up now. */
+const isStopping = (view: DesktopSsmConnectionView): boolean =>
+  view.job?.state === "running" && view.job.kind === "stop";
+
+/**
+ * A tunnel process runs on the AWS session it started with, not on the one saved since: an edit
+ * made while it is up applies on the next start.
+ */
+const holdsTunnelOf = (view: DesktopSsmConnectionView, sessionId: string): boolean =>
+  view.tunnel?.sessionId === sessionId;
+
+/** The ids of the tunnels of one AWS session whose process lives, one being stopped aside. */
 export function openTunnelIds(state: DesktopSsmState | null, sessionId: string): readonly string[] {
   return (state?.connections ?? [])
-    .filter((view) => view.state === "up" && view.config.sessionId === sessionId)
+    .filter((view) => holdsTunnelOf(view, sessionId) && !isStopping(view))
     .map((view) => view.config.id);
 }
 
 /**
- * What stops everything an AWS session still runs, in order. The desktop answers `busy` to a stop
- * while a job runs, and its cancel ends the job's tunnel with it, so a start, reconnect or login in
- * progress is canceled and an idle tunnel that is up is stopped. A stop already running needs nothing.
+ * What stops everything an AWS session still runs, in order: a job on the saved session is
+ * canceled (a stop answers `busy` while it runs), a live tunnel on the session it started with is
+ * stopped, whatever its ports answer. A stop already running needs nothing.
  */
 export function stopActionsOf(
   state: DesktopSsmState | null,
@@ -274,11 +301,13 @@ export function stopActionsOf(
 ): readonly DesktopSsmAction[] {
   const actions: DesktopSsmAction[] = [];
   for (const view of state?.connections ?? []) {
-    if (view.config.sessionId !== sessionId) continue;
     const id = view.config.id;
+    const holdsTunnel = holdsTunnelOf(view, sessionId);
     if (view.job?.state === "running") {
-      if (view.job.kind !== "stop") actions.push({ action: "cancel", id });
-    } else if (view.state === "up") {
+      if (view.job.kind !== "stop" && (view.config.sessionId === sessionId || holdsTunnel)) {
+        actions.push({ action: "cancel", id });
+      }
+    } else if (holdsTunnel) {
       actions.push({ action: "stop", id });
     }
   }
