@@ -40,6 +40,8 @@ export interface VpnStoredProfile {
 /** Every profile. One blob holds them all, so one write is one consistent state. */
 export interface VpnStoredDocument {
   readonly profiles: ReadonlyArray<VpnStoredProfile>;
+  /** Names of detected AWS VPN Client profiles the person removed, so detection does not bring them back. Oldest first. */
+  readonly dismissedDetections?: ReadonlyArray<string>;
 }
 
 export class VpnProfileStoreError extends Schema.TaggedError<VpnProfileStoreError>()(
@@ -85,6 +87,10 @@ const PersistedProfile = Schema.Struct({
 });
 const PersistedDocument = Schema.Struct({
   profiles: Schema.Array(PersistedProfile).check(Schema.isMaxLength(DESKTOP_VPN_MAX_PROFILES)),
+  // Absent in a document an earlier build wrote: read as nothing dismissed.
+  dismissedDetections: Schema.optionalKey(
+    Schema.Array(DesktopVpnProfileName).check(Schema.isMaxLength(DESKTOP_VPN_MAX_PROFILES)),
+  ),
 });
 const PersistedJson = Schema.fromJsonString(PersistedDocument);
 const decodeJson = Schema.decodeUnknownEffect(PersistedJson);
@@ -96,6 +102,9 @@ const revealSecrets = (secrets: VpnStoredSecrets) => ({
 });
 
 const reveal = (document: VpnStoredDocument): typeof PersistedDocument.Type => ({
+  ...(document.dismissedDetections === undefined
+    ? {}
+    : { dismissedDetections: document.dismissedDetections }),
   profiles: document.profiles.map((profile) => ({
     ...profile,
     profile: Redacted.value(profile.profile),
@@ -104,6 +113,9 @@ const reveal = (document: VpnStoredDocument): typeof PersistedDocument.Type => (
 });
 
 const conceal = (document: typeof PersistedDocument.Type): VpnStoredDocument => ({
+  ...(document.dismissedDetections === undefined
+    ? {}
+    : { dismissedDetections: document.dismissedDetections }),
   profiles: document.profiles.map((profile) => ({
     ...profile,
     hostsConfirmedAt: profile.hostsConfirmedAt ?? null,

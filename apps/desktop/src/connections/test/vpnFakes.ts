@@ -2,6 +2,7 @@
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import type { AwsVpnClientCandidate, AwsVpnClientProfiles } from "../AwsVpnClientProfiles.ts";
 import { VpnHelperClient, VpnHelperClientError } from "../VpnHelperClient.ts";
 import type { HelperRequest, HelperStatusReport } from "../VpnHelperProtocol.ts";
 import {
@@ -174,4 +175,11 @@ export function makeHelperFake(control: HelperControl): HelperFake {
           : Effect.sync(() => respond(request)),
     },
   };
+}
+
+/** What AWS VPN Client holds, as the detector hands it over. */
+export function makeDetectorFake(
+  candidates: ReadonlyArray<AwsVpnClientCandidate> = [],
+): AwsVpnClientProfiles["Service"] {
+  return { detect: Effect.succeed(candidates) };
 }

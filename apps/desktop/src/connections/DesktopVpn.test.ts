@@ -40,6 +40,30 @@ function scenario(
   return run(harness).pipe(Effect.provide(harness.layer));
 }
 
+describe("DesktopVpn detected profiles", () => {
+  it.effect("#519/AC-1 lists an AWS VPN Client profile, and its first connect still asks", () =>
+    scenario(
+      {
+        detected: [
+          { _tag: "Found", name: "acme-prod", content: VALID_PROFILE, federatedAuth: false },
+        ],
+      },
+      (h) =>
+        Effect.gen(function* () {
+          const vpn = yield* DesktopVpn.DesktopVpn;
+          const state = yield* vpn.getState;
+          assert.equal(profileOf(state)?.name, "acme-prod");
+          assert.equal(state.importRefusal, null);
+          assert.equal(h.control.confirm.asked.length, 0);
+          yield* vpn.control({ action: "connect", profileId: "acme-prod" });
+          assert.deepStrictEqual(h.control.confirm.asked, [
+            { kind: "first-connect", name: "acme-prod", hosts: ["vpn.example.com"] },
+          ]);
+        }),
+    ),
+  );
+});
+
 describe("DesktopVpn import", () => {
   it.effect(
     "imports a valid profile, kept by the store and carrying no profile text in state",

@@ -1,0 +1,167 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import { DESKTOP_VPN_MAX_PROFILE_BYTES } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
+import * as AwsVpnClientProfiles from "./AwsVpnClientProfiles.ts";
+import { VALID_PROFILE } from "./test/vpnFakes.ts";
+
+interface Entry {
+  readonly ProfileName: string;
+  readonly OvpnConfigFilePath: string;
+  readonly FederatedAuthType?: number;
+}
+
+// A home directory with AWS VPN Client's layout, built under a temporary directory.
+const withHome = <A, E>(
+  body: (home: {
+    readonly dir: string;
+    readonly client: string;
+    readonly configs: string;
+    readonly fileSystem: FileSystem.FileSystem;
+    readonly index: (
+      entries: ReadonlyArray<Entry>,
+    ) => Effect.Effect<void, PlatformError.PlatformError>;
+  }) => Effect.Effect<
+    A,
+    E,
+    FileSystem.FileSystem | Path.Path | AwsVpnClientProfiles.AwsVpnClientProfiles
+  >,
+) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = yield* fileSystem.makeTempDirectoryScoped();
+    const client = path.join(dir, ".config", "AWSVPNClient");
+    const configs = path.join(client, "OpenVpnConfigs");
+    yield* fileSystem.makeDirectory(configs, { recursive: true });
+    const index = (entries: ReadonlyArray<Entry>) =>
+      fileSystem.writeFileString(
+        path.join(client, "ConnectionProfiles"),
+        JSON.stringify({ Version: "1", ConnectionProfiles: entries }),
+      );
+    return yield* body({ dir, client, configs, fileSystem, index }).pipe(
+      Effect.provide(
+        AwsVpnClientProfiles.layer.pipe(
+          Layer.provide(Layer.succeed(HostProcess.HomeDirectory, dir)),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+const detect = Effect.gen(function* () {
+  const source = yield* AwsVpnClientProfiles.AwsVpnClientProfiles;
+  return yield* source.detect;
+});
+
+describe("AwsVpnClientProfiles", () => {
+  it.effect("#519/AC-1 reads the listed profile and the SAML mark from the index", () =>
+    withHome(({ configs, fileSystem, index }) =>
+      Effect.gen(function* () {
+        yield* fileSystem.writeFileString(`${configs}/acme-prod`, VALID_PROFILE);
+        yield* fileSystem.writeFileString(`${configs}/acme-saml`, VALID_PROFILE);
+        yield* index([
+          { ProfileName: "acme-prod", OvpnConfigFilePath: `${configs}/acme-prod` },
+          {
+            ProfileName: "acme-saml",
+            OvpnConfigFilePath: `${configs}/acme-saml`,
+            FederatedAuthType: 1,
+          },
+        ]);
+        assert.deepStrictEqual(yield* detect, [
+          { _tag: "Found", name: "acme-prod", content: VALID_PROFILE, federatedAuth: false },
+          { _tag: "Found", name: "acme-saml", content: VALID_PROFILE, federatedAuth: true },
+        ]);
+      }),
+    ),
+  );
+
+  it.effect(
+    "#519/AC-3 never reads a file outside OpenVpnConfigs, however the path gets there",
+    () =>
+      withHome(({ dir, client, configs, fileSystem, index }) =>
+        Effect.gen(function* () {
+          const secret = `${dir}/outside`;
+          yield* fileSystem.writeFileString(secret, VALID_PROFILE);
+          yield* fileSystem.symlink(secret, `${configs}/linked`);
+          yield* fileSystem.symlink(client, `${configs}/dir-link`);
+          yield* fileSystem.writeFileString(`${client}/sibling`, VALID_PROFILE);
+          yield* index([
+            { ProfileName: "absolute", OvpnConfigFilePath: secret },
+            { ProfileName: "dotdot", OvpnConfigFilePath: `${configs}/../../../outside` },
+            { ProfileName: "symlink", OvpnConfigFilePath: `${configs}/linked` },
+            { ProfileName: "dir-symlink", OvpnConfigFilePath: `${configs}/dir-link/sibling` },
+            { ProfileName: "directory", OvpnConfigFilePath: configs },
+          ]);
+          assert.deepStrictEqual(yield* detect, [
+            { _tag: "Unreadable", name: "absolute" },
+            { _tag: "Unreadable", name: "dotdot" },
+            { _tag: "Unreadable", name: "symlink" },
+            { _tag: "Unreadable", name: "dir-symlink" },
+            { _tag: "Unreadable", name: "directory" },
+          ]);
+        }),
+      ),
+  );
+
+  it.effect("#519/AC-2 reports an oversized or missing profile file by name", () =>
+    withHome(({ configs, fileSystem, index }) =>
+      Effect.gen(function* () {
+        yield* fileSystem.writeFileString(
+          `${configs}/huge`,
+          "x".repeat(DESKTOP_VPN_MAX_PROFILE_BYTES + 1),
+        );
+        yield* index([
+          { ProfileName: "huge", OvpnConfigFilePath: `${configs}/huge` },
+          { ProfileName: "gone", OvpnConfigFilePath: `${configs}/gone` },
+        ]);
+        assert.deepStrictEqual(yield* detect, [
+          { _tag: "TooLarge", name: "huge" },
+          { _tag: "Unreadable", name: "gone" },
+        ]);
+      }),
+    ),
+  );
+
+  it.effect("#519/AC-4 finds nothing when the index is missing, malformed or the wrong shape", () =>
+    withHome(({ client, fileSystem }) =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(yield* detect, []);
+        yield* fileSystem.writeFileString(`${client}/ConnectionProfiles`, "{not json");
+        assert.deepStrictEqual(yield* detect, []);
+        yield* fileSystem.writeFileString(
+          `${client}/ConnectionProfiles`,
+          JSON.stringify({ ConnectionProfiles: [{ ProfileName: 7 }] }),
+        );
+        assert.deepStrictEqual(yield* detect, []);
+        yield* fileSystem.writeFileString(
+          `${client}/ConnectionProfiles`,
+          JSON.stringify({ ConnectionProfiles: [], padding: "x".repeat(1024 * 1024) }),
+        );
+        assert.deepStrictEqual(yield* detect, []);
+      }),
+    ),
+  );
+
+  it.effect("#519/AC-3 leaves the client's files as they were", () =>
+    withHome(({ client, configs, fileSystem, index }) =>
+      Effect.gen(function* () {
+        yield* fileSystem.writeFileString(`${configs}/acme-prod`, VALID_PROFILE);
+        yield* fileSystem.chmod(`${configs}/acme-prod`, 0o600);
+        yield* index([{ ProfileName: "acme-prod", OvpnConfigFilePath: `${configs}/acme-prod` }]);
+        const before = yield* fileSystem.stat(`${configs}/acme-prod`);
+        const indexBefore = yield* fileSystem.readFileString(`${client}/ConnectionProfiles`);
+        yield* detect;
+        const after = yield* fileSystem.stat(`${configs}/acme-prod`);
+        assert.equal(after.mode, before.mode);
+        assert.deepStrictEqual(after.mtime, before.mtime);
+        assert.equal(yield* fileSystem.readFileString(`${client}/ConnectionProfiles`), indexBefore);
+      }),
+    ),
+  );
+});

@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import type { DesktopVpnHelperStatus } from "@t3tools/contracts";
+import type { AwsVpnClientCandidate } from "../AwsVpnClientProfiles.ts";
 import { makeMemory, type VpnMemory } from "../VpnMemory.ts";
 import { makeProfiles, type VpnProfiles } from "../VpnProfiles.ts";
 import { makeSession, type VpnSession } from "../VpnSession.ts";
@@ -11,6 +12,7 @@ import type { VpnStoredDocument } from "../VpnProfileStore.ts";
 import * as VpnPorts from "../VpnPorts.ts";
 import {
   idleReport,
+  makeDetectorFake,
   makeDialogControl,
   makeDialogFakes,
   makeHelperFake,
@@ -23,6 +25,8 @@ export interface ProfilesFixtureOptions {
   readonly storedDocument?: VpnStoredDocument;
   readonly saveFails?: boolean;
   readonly loadFails?: boolean;
+  /** What AWS VPN Client lists on this machine. */
+  readonly detected?: ReadonlyArray<AwsVpnClientCandidate>;
 }
 
 export interface ProfilesFixture {
@@ -42,7 +46,13 @@ export function makeProfilesFixture(options: ProfilesFixtureOptions = {}): Profi
     memory,
     dialogs,
     saved,
-    profiles: makeProfiles({ memory, store, files, confirmations }),
+    profiles: makeProfiles({
+      memory,
+      store,
+      files,
+      confirmations,
+      detector: makeDetectorFake(options.detected),
+    }),
   };
 }
 
@@ -68,7 +78,13 @@ export function makeSessionFixture(
     const dialogs = makeDialogControl();
     const { files, confirmations } = makeDialogFakes(dialogs);
     const { store, saved } = makeStoreFake(options);
-    const profiles = makeProfiles({ memory, store, files, confirmations });
+    const profiles = makeProfiles({
+      memory,
+      store,
+      files,
+      confirmations,
+      detector: makeDetectorFake(options.detected),
+    });
     const helper: HelperControl = { report: idleReport, unreachable: false };
     const fake = makeHelperFake(helper);
     const status: DesktopVpnHelperStatus = options.helperStatus ?? "approved";

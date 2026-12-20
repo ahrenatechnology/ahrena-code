@@ -1,12 +1,15 @@
 import {
   DESKTOP_VPN_MAX_PROFILES,
   type DesktopVpnCredentialMode,
+  DesktopVpnProfileName,
   type DesktopVpnImportReason,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import type { AwsVpnClientCandidate, AwsVpnClientProfiles } from "./AwsVpnClientProfiles.ts";
 import type { VpnMemory } from "./VpnMemory.ts";
 import type { VpnConfirmations, VpnProfileFiles } from "./VpnProfileDialogs.ts";
 import { inspectProfile, profileIdFor, profileNameFromFile } from "./VpnProfileImport.ts";
@@ -19,11 +22,40 @@ import type {
 
 const EMPTY: VpnStoredDocument = { profiles: [] };
 
+const isProfileName = Schema.is(DesktopVpnProfileName);
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
+
+type DetectionVerdict =
+  | { readonly _tag: "Accepted"; readonly inspection: AcceptedInspection }
+  | {
+      readonly _tag: "Refused";
+      readonly reason: DesktopVpnImportReason;
+      readonly subject: string | null;
+    };
+
+type AcceptedInspection = Extract<ReturnType<typeof inspectProfile>, { readonly _tag: "Accepted" }>;
+
+/** The import's own checks, applied to what AWS VPN Client holds. */
+const judgeDetected = (candidate: AwsVpnClientCandidate): DetectionVerdict => {
+  if (!isProfileName(candidate.name) || CONTROL_CHARACTER.test(candidate.name)) {
+    return { _tag: "Refused", reason: "not-a-profile", subject: null };
+  }
+  if (candidate._tag === "TooLarge") return { _tag: "Refused", reason: "too-large", subject: null };
+  if (candidate._tag === "Unreadable") {
+    return { _tag: "Refused", reason: "not-a-profile", subject: null };
+  }
+  const inspection = inspectProfile(candidate.content);
+  return inspection._tag === "Refused"
+    ? { _tag: "Refused", reason: inspection.reason, subject: inspection.subject }
+    : { _tag: "Accepted", inspection };
+};
+
 export interface VpnProfilesInput {
   readonly memory: VpnMemory;
   readonly store: VpnProfileStore["Service"];
   readonly files: VpnProfileFiles["Service"];
   readonly confirmations: VpnConfirmations["Service"];
+  readonly detector: AwsVpnClientProfiles["Service"];
 }
 
 /** What the app asks of the stored profiles: imports, removals and credential changes. */
@@ -47,6 +79,7 @@ export function makeProfiles({
   store,
   files,
   confirmations,
+  detector,
 }: VpnProfilesInput): VpnProfiles {
   const load = Effect.gen(function* () {
     if (memory.document !== null) return memory.document;
@@ -62,7 +95,9 @@ export function makeProfiles({
     );
     memory.storageFailed = loaded === null;
     memory.document = loaded;
-    return loaded;
+    // Once per app run, and only over a store that can be written back.
+    if (loaded !== null) yield* detect(loaded);
+    return memory.document;
   });
 
   const persist = (document: VpnStoredDocument) =>
@@ -79,6 +114,51 @@ export function makeProfiles({
           ),
           Effect.catchCause(() => Effect.succeed(false)),
         );
+
+  const noteRefusal = (name: string, reason: DesktopVpnImportReason, subject: string | null) => {
+    // The first refusal is the one the screen shows, and one already there is never replaced.
+    memory.importRefusal ??= { fileName: name.slice(0, 256), reason, subject };
+  };
+
+  // Profiles AWS VPN Client already holds are added as an import would add them, minus the dialog:
+  // the first-connect confirmation still names the servers before anything connects.
+  const detect = Effect.fn("VpnProfiles.detect")(
+    function* (document: VpnStoredDocument) {
+      const candidates = yield* detector.detect;
+      if (candidates.length === 0) return;
+      const detectedAt = DateTime.formatIso(yield* DateTime.now);
+      const skipped = new Set([
+        ...document.profiles.map((profile) => profile.name),
+        ...(document.dismissedDetections ?? []),
+      ]);
+      const profiles = [...document.profiles];
+      for (const candidate of candidates) {
+        if (skipped.has(candidate.name)) continue;
+        skipped.add(candidate.name);
+        const verdict = judgeDetected(candidate);
+        if (verdict._tag === "Refused") {
+          noteRefusal(candidate.name, verdict.reason, verdict.subject);
+          continue;
+        }
+        if (profiles.length >= DESKTOP_VPN_MAX_PROFILES || candidate._tag !== "Found") continue;
+        const federated = verdict.inspection.federated || candidate.federatedAuth;
+        profiles.push({
+          id: profileIdFor(candidate.name, new Set(profiles.map((profile) => profile.id))),
+          name: candidate.name,
+          fileName: candidate.name.slice(0, 256),
+          importedAt: detectedAt,
+          federated,
+          needsCredentials: verdict.inspection.needsCredentials && !federated,
+          hostsConfirmedAt: null,
+          credentials: "ask",
+          profile: Redacted.make(candidate.content),
+          secrets: null,
+        });
+      }
+      if (profiles.length > document.profiles.length) yield* persist({ ...document, profiles });
+    },
+    (effect) => Effect.ignoreCause(effect),
+  );
 
   const find = (id: string) =>
     load.pipe(Effect.map((document) => document?.profiles.find((profile) => profile.id === id)));
@@ -133,7 +213,7 @@ export function makeProfiles({
       profile: Redacted.make(content),
       secrets: null,
     };
-    const saved = yield* persist({ profiles: [...document.profiles, added] });
+    const saved = yield* persist({ ...document, profiles: [...document.profiles, added] });
     if (!saved) yield* refuse(fileName, "storage-unavailable", null);
   });
 
@@ -145,6 +225,7 @@ export function makeProfiles({
     const document = yield* load;
     if (profile === undefined || document === null) return;
     const saved = yield* persist({
+      ...document,
       profiles: document.profiles.map((candidate) =>
         candidate.id === id ? change(candidate) : candidate,
       ),
@@ -156,8 +237,11 @@ export function makeProfiles({
     const profile = yield* require(id);
     const document = yield* load;
     if (profile === undefined || document === null) return;
+    // A removed profile's name is kept, so detection does not list it again on the next run.
+    const dismissed = (document.dismissedDetections ?? []).filter((name) => name !== profile.name);
     const saved = yield* persist({
       profiles: document.profiles.filter((candidate) => candidate.id !== id),
+      dismissedDetections: [...dismissed, profile.name].slice(-DESKTOP_VPN_MAX_PROFILES),
     });
     if (saved) memory.connections.delete(id);
     else memory.problem = "storage-unavailable";

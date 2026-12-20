@@ -147,9 +147,10 @@ it.effect("#443/AC-1 reads back what it saved, keeping secrets redacted in memor
   return Effect.gen(function* () {
     const store = yield* VpnProfileStore.VpnProfileStore;
     assert.isTrue(Option.isNone(yield* store.load));
-    yield* store.save(document);
+    yield* store.save({ ...document, dismissedDetections: ["acme-prod"] });
     const loaded = yield* store.load;
     assert.isTrue(Option.isSome(loaded));
+    assert.deepStrictEqual(Option.getOrThrow(loaded).dismissedDetections, ["acme-prod"]);
     const profiles = Option.getOrThrow(loaded).profiles;
     assert.equal(Redacted.value(profiles[0]!.profile), PROFILE_TEXT);
     assert.equal(Redacted.value(profiles[0]!.secrets!.password), PASSWORD);
