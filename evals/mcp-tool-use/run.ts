@@ -1340,9 +1340,13 @@ export const HARNESS_SKILLS: ReadonlyMap<string, { readonly path: string }> = ne
  * rewrite. They are the production functions, so a skill mention that survives the quotation
  * is dispatched here as it would be there.
  */
-export const issueMessageBlocks = (prompt: string, codex: boolean): ReadonlyArray<Block> => {
+export const codexIssueMessageBlocks = (prompt: string): ReadonlyArray<Block> => {
   const projected = projectComposerContextForProvider({ text: prompt, records: [] });
-  if (codex) return [text(codexSkillMentionText(projected))];
+  return [text(codexSkillMentionText(projected))];
+};
+
+export const claudeIssueMessageBlocks = (prompt: string): ReadonlyArray<Block> => {
+  const projected = projectComposerContextForProvider({ text: prompt, records: [] });
   const dispatch = planClaudeSkillDispatch(projected, HARNESS_SKILLS);
   if (dispatch === undefined) return [text(projected)];
   return [
@@ -1436,7 +1440,12 @@ export const buildMessages = (sample: Sample) => {
   );
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
   if (testCase.issue !== undefined)
-    push("user", ...issueMessageBlocks(prompt, base.codex !== undefined));
+    push(
+      "user",
+      ...(base.codex === undefined
+        ? claudeIssueMessageBlocks(prompt)
+        : codexIssueMessageBlocks(prompt)),
+    );
   else if (testCase.prompt !== "")
     push("user", text(role === "delegated-child" ? childPrompt() : prompt));
   // Claude Code gives a subagent its SubagentStart hooks' context as a reminder after the task.
