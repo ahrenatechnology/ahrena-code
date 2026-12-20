@@ -83,8 +83,8 @@ describe("deriveSubagentTreeRows", () => {
       ["delivered", "done", "2026-06-20T00:14:00.000Z"],
       ["failed", "failed", "2026-06-20T00:15:00.000Z"],
       ["queued-blocked", "waiting", null],
-      ["stopped", "done", "2026-06-20T00:16:00.000Z"],
-      ["cancelled", "done", "2026-06-20T00:16:00.000Z"],
+      ["stopped", "failed", "2026-06-20T00:16:00.000Z"],
+      ["cancelled", "failed", "2026-06-20T00:16:00.000Z"],
     ]);
   });
 

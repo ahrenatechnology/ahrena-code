@@ -64,7 +64,8 @@ function splitAgentTitle(
 const holdsWork = (child: ChildShell) =>
   backgroundWorkHoldsCompletion(child.pendingBackgroundTasks ?? []);
 
-// Mirrors the child's own card (shellRuntime and resolveThreadListStatus), in the card's words.
+// Mirrors the child's own card (shellRuntime and resolveThreadListStatus), in the card's words,
+// except that a stopped run reads failed: done would say it answered.
 function childStatus(
   child: ChildShell,
   request: PendingSubagentRequest | null,
@@ -88,7 +89,9 @@ function childStatus(
   }
   // A provider-native subagent has no runs of its own; only its parent's task list shows it live.
   if (listedByParent && child.latestRunId === null) return "working";
-  return child.status === "failed" ? "failed" : "done";
+  return child.status === "failed" || child.status === "interrupted" || child.status === "cancelled"
+    ? "failed"
+    : "done";
 }
 
 /**
