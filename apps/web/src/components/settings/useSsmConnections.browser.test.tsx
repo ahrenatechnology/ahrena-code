@@ -5,6 +5,8 @@ import {
   type DesktopSsmAction,
   type DesktopSsmConnectionConfig,
   type DesktopSsmConnectionView,
+  type DesktopSsmMachineSearch,
+  type DesktopSsmMachineSearchRequest,
   type DesktopSsmSshConfigImport,
   type DesktopSsmState,
 } from "@t3tools/contracts";
@@ -91,6 +93,9 @@ interface DesktopOptions {
   readonly getState?: () => Promise<DesktopSsmState>;
   readonly control?: (action: DesktopSsmAction) => Promise<DesktopSsmState>;
   readonly importConfig?: () => Promise<DesktopSsmSshConfigImport>;
+  /** Leaves the method out of the bridge, as a desktop build from before the search does. */
+  readonly search?: (request: DesktopSsmMachineSearchRequest) => Promise<DesktopSsmMachineSearch>;
+  readonly withoutSearch?: boolean;
 }
 
 function installDesktop(initial: DesktopSsmState, options: DesktopOptions = {}) {
@@ -100,7 +105,11 @@ function installDesktop(initial: DesktopSsmState, options: DesktopOptions = {}) 
   const controlSsm = vi.fn(options.control ?? (async () => initial));
   const importSsmSshConfig = vi.fn(options.importConfig ?? (async () => proxyImport(null)));
   const refreshSsmState = vi.fn(async () => initial);
+  const searchSsmMachines = vi.fn(
+    options.search ?? (async (): Promise<DesktopSsmMachineSearch> => ({ status: "disabled" })),
+  );
   const bridge: Partial<DesktopBridge> = {
+    ...(options.withoutSearch === true ? {} : { searchSsmMachines }),
     getAwsState: async () => awsState,
     controlAws: vi.fn(async () => awsState),
     onAwsState: () => () => {},
@@ -116,6 +125,7 @@ function installDesktop(initial: DesktopSsmState, options: DesktopOptions = {}) 
   window.desktopBridge = bridge as DesktopBridge;
   return {
     controlSsm,
+    searchSsmMachines,
     importSsmSshConfig,
     refreshSsmState,
     pushState: (value: DesktopSsmState) => act(async () => push?.(value)),
@@ -630,5 +640,91 @@ describe("useSsmConnections clock", () => {
       await vi.advanceTimersByTimeAsync(5_000);
     });
     expect(mounted.hooked.view?.connections[0]?.job?.elapsed).not.toBe(before);
+  });
+});
+
+describe("useSsmConnections searching machines", () => {
+  const found: DesktopSsmMachineSearch = {
+    status: "ok",
+    machines: [{ id: "i-0a1b2c3d4e5f67890", name: "api", platform: "Linux" }],
+    truncated: true,
+  };
+  const ask = { session: "acme", region: "us-east-2" };
+
+  it("asks the desktop for the session and region of the form, and maps the machines it found", async () => {
+    using desktop = installDesktop(ssmState(), { search: async () => found });
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.canSearchMachines).toBe(true));
+    const result = await actionsOf(mounted.hooked).onSearchMachines(ask);
+    expect(desktop.searchSsmMachines).toHaveBeenCalledExactlyOnceWith({
+      sessionId: "acme",
+      region: "us-east-2",
+    });
+    expect(result).toEqual({
+      status: "found",
+      machines: [{ id: "i-0a1b2c3d4e5f67890", name: "api", platform: "Linux" }],
+      truncated: true,
+    });
+  });
+
+  it("says none when the region has no online machine", async () => {
+    using _desktop = installDesktop(ssmState(), {
+      search: async () => ({ status: "ok", machines: [], truncated: false }),
+    });
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view).not.toBeNull());
+    expect(await actionsOf(mounted.hooked).onSearchMachines(ask)).toEqual({ status: "none" });
+  });
+
+  it.each(["expired", "denied", "timed-out", "failed"] as const)(
+    "gives the reason %s as the reason and nothing the desktop said",
+    async (reason) => {
+      using _desktop = installDesktop(ssmState(), {
+        search: async () => ({ status: "error", reason }),
+      });
+      await using mounted = await mount();
+      await vi.waitFor(() => expect(mounted.hooked.view).not.toBeNull());
+      expect(await actionsOf(mounted.hooked).onSearchMachines(ask)).toEqual({
+        status: "failed",
+        reason,
+      });
+    },
+  );
+
+  it("fails with the general reason when the desktop is off, the call throws or the session is gone", async () => {
+    using _desktop = installDesktop(ssmState(), {
+      search: async () => {
+        throw new Error("secret-detail");
+      },
+    });
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view).not.toBeNull());
+    const failed = { status: "failed", reason: "failed" };
+    expect(await actionsOf(mounted.hooked).onSearchMachines(ask)).toEqual(failed);
+    expect(await actionsOf(mounted.hooked).onSearchMachines({ ...ask, session: "gone" })).toEqual(
+      failed,
+    );
+  });
+
+  it("treats a disabled desktop as a general failure", async () => {
+    using _desktop = installDesktop(ssmState());
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view).not.toBeNull());
+    expect(await actionsOf(mounted.hooked).onSearchMachines(ask)).toEqual({
+      status: "failed",
+      reason: "failed",
+    });
+  });
+
+  it("offers no search on a desktop build that lacks it", async () => {
+    using desktop = installDesktop(ssmState(), { withoutSearch: true });
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view).not.toBeNull());
+    expect(mounted.hooked.view?.canSearchMachines).toBe(false);
+    expect(await actionsOf(mounted.hooked).onSearchMachines(ask)).toEqual({
+      status: "failed",
+      reason: "failed",
+    });
+    expect(desktop.searchSsmMachines).not.toHaveBeenCalled();
   });
 });

@@ -6,6 +6,7 @@ import {
   type DesktopSsmConnectionView,
   type DesktopSsmPortView,
   type DesktopSsmSshConfigImport,
+  type DesktopSsmMachineSearch,
   type DesktopSsmState,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -15,6 +16,7 @@ import { formatCountdown, formatSpan } from "./connectionsFormat.logic";
 import type {
   AwsSectionView,
   SsmAwsSessionOption,
+  SsmMachineSearchView,
   SsmConnectionDraft,
   SsmConnectionView,
   SsmImportHost,
@@ -38,6 +40,8 @@ export interface SsmViewContext {
   readonly importPanel: SsmImportPanel;
   /** The first read of the saved connections failed. */
   readonly readFailed: boolean;
+  /** The desktop build answers machine searches. */
+  readonly canSearchMachines: boolean;
   readonly resolve?: MessageResolver;
 }
 
@@ -269,12 +273,37 @@ function connectionView(
   };
 }
 
-const sessionOptions = (aws: DesktopAwsState | null): readonly SsmAwsSessionOption[] =>
-  (aws?.sessions ?? []).map((entry) => ({
-    name: entry.id,
-    region: entry.setup.region,
-    expired: entry.status === "expired",
-  }));
+const sessionOptions = (
+  aws: DesktopAwsState | null,
+  nowMs: number,
+): readonly SsmAwsSessionOption[] =>
+  (aws?.sessions ?? []).map((entry) => {
+    const expiresAtMs = instantOf(entry.expiresAt);
+    return {
+      name: entry.id,
+      region: entry.setup.region,
+      expired: entry.status === "expired",
+      live: entry.status === "valid" && expiresAtMs !== null && expiresAtMs > nowMs,
+    };
+  });
+
+/** What the person is shown of a search: the machines, or one reason from a closed list. */
+export function machineSearchViewOf(result: DesktopSsmMachineSearch): SsmMachineSearchView {
+  switch (result.status) {
+    case "ok":
+      return result.machines.length === 0
+        ? { status: "none" }
+        : {
+            status: "found",
+            machines: result.machines.map(({ id, name, platform }) => ({ id, name, platform })),
+            truncated: result.truncated,
+          };
+    case "error":
+      return { status: "failed", reason: result.reason };
+    case "disabled":
+      return { status: "failed", reason: "failed" };
+  }
+}
 
 /** Maps what the desktop publishes into what the SSM section draws; `null` while its module is disabled. */
 export function mapSsmState(
@@ -285,8 +314,9 @@ export function mapSsmState(
   const connections = state?.connections ?? [];
   return {
     connections: connections.map((view) => connectionView(view, context)),
-    awsSessions: sessionOptions(context.aws),
+    awsSessions: sessionOptions(context.aws, context.nowMs),
     regions: context.awsView?.regions ?? [],
+    canSearchMachines: context.canSearchMachines,
     importPanel: context.importPanel,
     // A first save the desktop refused is a problem with an empty list, not an unreadable file.
     unreadable: state === null ? context.readFailed : state.storeUnreadable,

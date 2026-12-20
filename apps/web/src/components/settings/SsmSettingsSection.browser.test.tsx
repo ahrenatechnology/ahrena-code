@@ -3,9 +3,10 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { auditAccessibility } from "../../../test/axe";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import type {
   SsmConnectionView,
+  SsmMachineSearchView,
   SsmReason,
   SsmSectionActions,
   SsmSectionView,
@@ -115,8 +116,9 @@ const view = (
   overrides: Partial<SsmSectionView> = {},
 ): SsmSectionView => ({
   connections,
-  awsSessions: [{ name: "acme", region: "sa-east-1", expired: false }],
+  awsSessions: [{ name: "acme", region: "sa-east-1", expired: false, live: true }],
   regions: ["sa-east-1", "us-east-1"],
+  canSearchMachines: true,
   importPanel: { status: "hosts", hosts: [] },
   unreadable: false,
   ...overrides,
@@ -132,6 +134,9 @@ const actionSpies = () =>
     onCancelJob: vi.fn(),
     onSave: vi.fn(async () => true),
     onRemove: vi.fn(),
+    onSearchMachines: vi.fn<SsmSectionActions["onSearchMachines"]>(async () => ({
+      status: "none",
+    })),
     onReload: vi.fn(),
     onOpenImport: vi.fn(),
     onCopyProxyCommand: vi.fn(),
@@ -893,8 +898,8 @@ describe("SsmSettingsSection add and edit form (states 35 and 36)", () => {
     const { screen } = await renderSsm(
       view([], {
         awsSessions: [
-          { name: "acme", region: "sa-east-1", expired: false },
-          { name: "acme-sandbox", region: "us-east-1", expired: true },
+          { name: "acme", region: "sa-east-1", expired: false, live: true },
+          { name: "acme-sandbox", region: "us-east-1", expired: true, live: false },
         ],
       }),
     );
@@ -905,6 +910,249 @@ describe("SsmSettingsSection add and edit form (states 35 and 36)", () => {
       .element(page.getByRole("option", { name: "acme-sandbox (expirada)" }))
       .toBeVisible();
     await expect.element(page.getByRole("option", { name: "acme", exact: true })).toBeVisible();
+  });
+});
+
+describe("SsmSettingsSection machine picker (state 36)", () => {
+  const machines: SsmMachineSearchView = {
+    status: "found",
+    machines: [
+      { id: "i-0a1b2c3d4e5f67890", name: "api", platform: "Linux" },
+      { id: "i-0fedcba987654321", name: null, platform: null },
+    ],
+    truncated: false,
+  };
+  const search = button("Buscar máquinas");
+
+  /** A search that answers when the test says so. */
+  const pending = () => {
+    const calls: ((value: SsmMachineSearchView) => void)[] = [];
+    const onSearchMachines = vi.fn(
+      () => new Promise<SsmMachineSearchView>((resolve) => calls.push(resolve)),
+    );
+    return { calls, onSearchMachines };
+  };
+  const open = async (
+    sectionView: SsmSectionView,
+    actions = actionSpies(),
+    sessionOption = "acme",
+  ) => {
+    const rendered = await renderSsm(sectionView, actions);
+    await userEvent.click(button("Adicionar conexão"));
+    await userEvent.click(page.getByRole("combobox", { name: "Sessão da AWS" }));
+    await userEvent.click(page.getByRole("option", { name: sessionOption, exact: true }));
+    return rendered;
+  };
+
+  it("searches only when pressed, for the session and region of the form, and says it is looking", async () => {
+    const wait = pending();
+    const { screen, actions } = await open(view([]), {
+      ...actionSpies(),
+      onSearchMachines: wait.onSearchMachines,
+    });
+    await using _screen = screen;
+    expect(actions.onSearchMachines).not.toHaveBeenCalled();
+    await userEvent.click(search);
+    expect(wait.onSearchMachines).toHaveBeenCalledExactlyOnceWith({
+      session: "acme",
+      region: "sa-east-1",
+    });
+    await expect.element(page.getByText("Procurando máquinas")).toBeVisible();
+    await expect.element(page.getByRole("status", { name: "Carregando" })).toBeVisible();
+    await expect.element(search).toBeDisabled();
+  });
+
+  it("lists the machines with name and details, and picking one fills the machine", async () => {
+    const { screen } = await open(view([]), {
+      ...actionSpies(),
+      onSearchMachines: vi.fn(async () => machines),
+    });
+    await using _screen = screen;
+    await userEvent.click(search);
+    await userEvent.click(page.getByRole("combobox", { name: "Máquinas encontradas" }));
+    await expect
+      .element(page.getByRole("option", { name: /api.*i-0a1b2c3d4e5f67890 · Linux · Online/ }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("option", { name: /i-0fedcba987654321 · Online/ }))
+      .toBeVisible();
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+    await userEvent.click(page.getByRole("option", { name: /api/ }));
+    await expect
+      .element(page.getByLabelText("Máquina", { exact: true }))
+      .toHaveValue("i-0a1b2c3d4e5f67890");
+  });
+
+  it("says nothing was found, naming the region, and keeps typing the id possible", async () => {
+    const { screen } = await open(view([]), {
+      ...actionSpies(),
+      onSearchMachines: vi.fn(async () => ({ status: "none" }) as const),
+    });
+    await using _screen = screen;
+    await userEvent.click(search);
+    await expect.element(page.getByText("Nenhuma máquina encontrada")).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "Não há máquinas gerenciadas pelo SSM e online em sa-east-1 para esta sessão. Troque a região ou a sessão, ou digite o id.",
+        ),
+      )
+      .toBeVisible();
+    await userEvent.fill(page.getByLabelText("Máquina", { exact: true }), "i-0a1b2c3d4e5f67890");
+    await expect
+      .element(page.getByLabelText("Máquina", { exact: true }))
+      .toHaveValue("i-0a1b2c3d4e5f67890");
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+  });
+
+  it.each([
+    ["expired", "A sessão expirou. Entre de novo e busque outra vez."],
+    [
+      "denied",
+      "O papel desta sessão não tem permissão para listar as máquinas. Digite o id ou use um papel que tenha.",
+    ],
+    ["timed-out", "A AWS demorou demais para responder. Tente de novo ou digite o id."],
+    ["failed", "A busca não funcionou. Tente de novo ou digite o id."],
+  ] as const)(
+    "says why the search failed (%s) and offers to try again",
+    async (reason, sentence) => {
+      const onSearchMachines = vi
+        .fn<SsmSectionActions["onSearchMachines"]>()
+        .mockResolvedValueOnce({ status: "failed", reason })
+        .mockResolvedValueOnce(machines);
+      const { screen } = await open(view([]), { ...actionSpies(), onSearchMachines });
+      await using _screen = screen;
+      await userEvent.click(search);
+      await expect.element(page.getByText("Não foi possível listar as máquinas")).toBeVisible();
+      await expect.element(page.getByText(sentence)).toBeVisible();
+      expect(await auditAccessibility(screen.container)).toEqual([]);
+      await userEvent.click(page.getByRole("button", { name: "Tentar novamente", exact: true }));
+      expect(onSearchMachines).toHaveBeenCalledTimes(2);
+      await expect
+        .element(page.getByRole("combobox", { name: "Máquinas encontradas" }))
+        .toBeVisible();
+      await expect
+        .element(page.getByText("Não foi possível listar as máquinas"))
+        .not.toBeInTheDocument();
+    },
+  );
+
+  it("says a cut list is cut and that the id can be typed", async () => {
+    const { screen } = await open(view([]), {
+      ...actionSpies(),
+      onSearchMachines: vi.fn(async () => ({ ...machines, truncated: true })),
+    });
+    await using _screen = screen;
+    await userEvent.click(search);
+    await expect
+      .element(
+        page.getByText(
+          "A lista está incompleta: mostramos só uma parte. Digite o id se não achar a máquina.",
+        ),
+      )
+      .toBeVisible();
+  });
+
+  it("is disabled for a session that is not signed in, with the reason reachable by keyboard", async () => {
+    const onSearchMachines = vi.fn(async () => machines);
+    const { screen } = await open(
+      view([], {
+        awsSessions: [{ name: "acme", region: "sa-east-1", expired: true, live: false }],
+      }),
+      { ...actionSpies(), onSearchMachines },
+      "acme (expirada)",
+    );
+    await using _screen = screen;
+    await expect.element(search).toBeDisabled();
+    const reachable = search.element().parentElement as HTMLElement;
+    expect(reachable.tabIndex).toBe(0);
+    await userEvent.hover(reachable);
+    await expect.element(page.getByText("Entre antes na sessão acme.")).toBeVisible();
+    expect(onSearchMachines).not.toHaveBeenCalled();
+  });
+
+  it("offers no search when the desktop cannot do it, and typing still works", async () => {
+    const { screen } = await open(view([], { canSearchMachines: false }));
+    await using _screen = screen;
+    await expect.element(search).not.toBeInTheDocument();
+    await userEvent.fill(page.getByLabelText("Máquina", { exact: true }), "i-0a1b2c3d4e5f67890");
+  });
+
+  it("drops the result when the region or the session changes", async () => {
+    const { screen } = await open(
+      view([], {
+        awsSessions: [
+          { name: "acme", region: "sa-east-1", expired: false, live: true },
+          { name: "beta", region: "us-east-1", expired: false, live: true },
+        ],
+      }),
+      { ...actionSpies(), onSearchMachines: vi.fn(async () => machines) },
+    );
+    await using _screen = screen;
+    const found = page.getByRole("combobox", { name: "Máquinas encontradas" });
+    await userEvent.click(search);
+    await expect.element(found).toBeVisible();
+    await userEvent.click(page.getByRole("combobox", { name: "Região" }));
+    await userEvent.click(page.getByRole("option", { name: "us-east-1" }));
+    await expect.element(found).not.toBeInTheDocument();
+    await userEvent.click(search);
+    await expect.element(found).toBeVisible();
+    await userEvent.click(page.getByRole("combobox", { name: "Sessão da AWS" }));
+    await userEvent.click(page.getByRole("option", { name: "beta" }));
+    await expect.element(found).not.toBeInTheDocument();
+  });
+
+  it("ignores an answer that arrives after the region changed or after a later press", async () => {
+    const wait = pending();
+    const { screen } = await open(view([]), {
+      ...actionSpies(),
+      onSearchMachines: wait.onSearchMachines,
+    });
+    await using _screen = screen;
+    const found = page.getByRole("combobox", { name: "Máquinas encontradas" });
+    await userEvent.click(search);
+    await userEvent.click(page.getByRole("combobox", { name: "Região" }));
+    await userEvent.click(page.getByRole("option", { name: "us-east-1" }));
+    await userEvent.click(search);
+    expect(wait.calls).toHaveLength(2);
+    await act(async () => wait.calls[0]?.(machines));
+    await expect.element(found).not.toBeInTheDocument();
+    await expect.element(page.getByText("Procurando máquinas")).toBeVisible();
+    await act(async () => wait.calls[1]?.({ status: "none" }));
+    await expect.element(page.getByText("Nenhuma máquina encontrada")).toBeVisible();
+  });
+
+  it("ignores an answer that arrives after the form was closed and opened again", async () => {
+    const wait = pending();
+    const { screen } = await open(view([]), {
+      ...actionSpies(),
+      onSearchMachines: wait.onSearchMachines,
+    });
+    await using _screen = screen;
+    await userEvent.click(search);
+    await userEvent.click(button("Cancelar"));
+    await userEvent.click(button("Adicionar conexão"));
+    await act(async () => wait.calls[0]?.(machines));
+    await expect
+      .element(page.getByRole("combobox", { name: "Máquinas encontradas" }))
+      .not.toBeInTheDocument();
+    await expect.element(page.getByText("Procurando máquinas")).not.toBeInTheDocument();
+  });
+
+  it("searches while editing a connection, for its session and region", async () => {
+    const onSearchMachines = vi.fn(async () => machines);
+    const { screen } = await renderSsm(view([connection()]), {
+      ...actionSpies(),
+      onSearchMachines,
+    });
+    await using _screen = screen;
+    await userEvent.click(button("Mais ações"));
+    await userEvent.click(page.getByRole("menuitem", { name: "Editar conexão" }));
+    await userEvent.click(search);
+    expect(onSearchMachines).toHaveBeenCalledExactlyOnceWith({
+      session: "acme",
+      region: "sa-east-1",
+    });
   });
 });
 

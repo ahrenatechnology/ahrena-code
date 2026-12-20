@@ -8,6 +8,8 @@ import {
   type DesktopSsmAction,
   type DesktopSsmConnectionConfig,
   type DesktopSsmConnectionView,
+  type DesktopSsmMachineSearch,
+  type DesktopSsmMachineSearchRequest,
   type DesktopSsmState,
   DesktopVpnProfileId,
   type DesktopVpnAction,
@@ -65,6 +67,7 @@ function installDesktop(input: {
   vpn?: DesktopVpnState;
   aws?: DesktopAwsState;
   ssm?: DesktopSsmState;
+  searchMachines?: (request: DesktopSsmMachineSearchRequest) => Promise<DesktopSsmMachineSearch>;
 }) {
   const previous = window.desktopBridge;
   const aws = input.aws ?? idleAws;
@@ -78,7 +81,12 @@ function installDesktop(input: {
   const controlAws = vi.fn(async (_action: DesktopAwsAction) => aws);
   const ssm = input.ssm ?? idleSsm;
   const controlSsm = vi.fn(async (_action: DesktopSsmAction) => ssm);
+  const searchSsmMachines = vi.fn(
+    input.searchMachines ??
+      (async (): Promise<DesktopSsmMachineSearch> => ({ status: "disabled" })),
+  );
   const bridge: Partial<DesktopBridge> = {
+    searchSsmMachines,
     getLocalEnvironmentEnabled: () => true,
     getLocalEnvironmentBootstraps: () => [],
     getClientSettings: async () => null,
@@ -110,6 +118,7 @@ function installDesktop(input: {
     controlVpn,
     controlAws,
     controlSsm,
+    searchSsmMachines,
     [Symbol.dispose]: () => {
       if (previous) window.desktopBridge = previous;
       else delete window.desktopBridge;
@@ -436,4 +445,54 @@ it("shows SSO expirado and the main action for a down SSM connection, then Conec
     .toBeVisible();
 
   expect(await auditAccessibility(screen.container)).toEqual([]);
+});
+
+it("searches the online machines of a signed-in session in the add form, fills Máquina from the pick, and saves with typing still possible", async () => {
+  using desktop = installDesktop({
+    aws: awsState({
+      session: { status: "valid", expiresAt: "2099-12-19T22:02:00.000Z" },
+    }),
+    searchMachines: async () => ({
+      status: "ok",
+      machines: [{ id: "i-0a1b2c3d4e5f67890", name: "api", platform: "Linux" }],
+      truncated: false,
+    }),
+  });
+  await using screen = await render(<ConnectionsSettings view="environments" />, {
+    locale: "pt-BR",
+  });
+
+  // State 35: the form opens with the search beside Máquina, and nothing is searched yet.
+  await userEvent.click(screen.getByRole("button", { name: "Adicionar conexão", exact: true }));
+  await userEvent.fill(screen.getByLabelText("Nome", { exact: true }), "Workstation");
+  await userEvent.click(screen.getByRole("combobox", { name: "Sessão da AWS" }));
+  await userEvent.click(screen.getByRole("option", { name: "acme", exact: true }));
+  expect(desktop.searchSsmMachines).not.toHaveBeenCalled();
+
+  // State 36: the search asks for the session and region of the form, and lists what is online.
+  await userEvent.click(screen.getByRole("button", { name: "Buscar máquinas", exact: true }));
+  expect(desktop.searchSsmMachines).toHaveBeenCalledExactlyOnceWith({
+    sessionId: "acme",
+    region: "sa-east-1",
+  });
+  await userEvent.click(screen.getByRole("combobox", { name: "Máquinas encontradas" }));
+  await expect
+    .element(screen.getByRole("option", { name: /api.*i-0a1b2c3d4e5f67890 · Linux · Online/ }))
+    .toBeVisible();
+  expect(await auditAccessibility(screen.container)).toEqual([]);
+
+  // Picking one fills Máquina, and the connection is saved with that id.
+  await userEvent.click(screen.getByRole("option", { name: /api/ }));
+  await expect
+    .element(screen.getByLabelText("Máquina", { exact: true }))
+    .toHaveValue("i-0a1b2c3d4e5f67890");
+  await userEvent.fill(screen.getByLabelText("Usuário SSH", { exact: true }), "ubuntu");
+  await userEvent.click(screen.getByRole("button", { name: "Adicionar porta", exact: true }));
+  await userEvent.fill(screen.getByLabelText("No Mac"), "14720");
+  await userEvent.fill(screen.getByLabelText("Na máquina", { exact: true }), "4720");
+  await userEvent.click(screen.getByRole("button", { name: "Salvar", exact: true }));
+  expect(desktop.controlSsm).toHaveBeenCalledExactlyOnceWith({
+    action: "save-connection",
+    config: expect.objectContaining({ targetId: "i-0a1b2c3d4e5f67890", sessionId: "acme" }),
+  });
 });

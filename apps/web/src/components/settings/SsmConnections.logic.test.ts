@@ -64,6 +64,7 @@ const context = (overrides: Partial<SsmViewContext> = {}): SsmViewContext => ({
   proxyLines: {},
   importPanel: { status: "no-file" },
   readFailed: false,
+  canSearchMachines: true,
   ...overrides,
 });
 
@@ -516,6 +517,24 @@ describe("#445/AC-2 the section view", () => {
     expect(first(state(connection())).proxyCommandLine).toBeNull();
   });
 
+  it("lets a machine search start only for a session signed in and not past its expiry by the clock", () => {
+    const live = (entry: DesktopAwsSessionEntry) =>
+      mapSsmState(state(), context({ aws: awsState(entry) }))?.awsSessions[0]?.live;
+    expect(live(awsEntry())).toBe(true);
+    expect(live(awsEntry({ status: "signed-out", expiresAt: null }))).toBe(false);
+    expect(live(awsEntry({ status: "expired" }))).toBe(false);
+    // The desktop may not have noticed the expiry yet: the clock decides here too.
+    expect(live(awsEntry({ expiresAt: ago(1) }))).toBe(false);
+    expect(live(awsEntry({ expiresAt: null }))).toBe(false);
+  });
+
+  it("passes on whether the desktop can search machines", () => {
+    expect(mapSsmState(state(), context())?.canSearchMachines).toBe(true);
+    expect(mapSsmState(state(), context({ canSearchMachines: false }))?.canSearchMachines).toBe(
+      false,
+    );
+  });
+
   it("lists the AWS sessions to choose from, flags the expired one, and marks an unreadable list", () => {
     const view = mapSsmState(
       state(),
@@ -525,8 +544,8 @@ describe("#445/AC-2 the section view", () => {
       }),
     );
     expect(view?.awsSessions).toEqual([
-      { name: "acme", region: "sa-east-1", expired: false },
-      { name: "beta", region: "sa-east-1", expired: true },
+      { name: "acme", region: "sa-east-1", expired: false, live: true },
+      { name: "beta", region: "sa-east-1", expired: true, live: false },
     ]);
     expect(view?.unreadable).toBe(false);
     const unreadable = mapSsmState(
