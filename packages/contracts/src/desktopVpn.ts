@@ -77,6 +77,37 @@ export const DesktopVpnReason = Schema.Literals([
 ]);
 export type DesktopVpnReason = typeof DesktopVpnReason.Type;
 
+/**
+ * A browser sign-in that ended without a tunnel is not a failure of the connection: the screen and
+ * the tray show the profile as disconnected, the screen with a warning. Every other reason is an error.
+ */
+export function isSignInNotFinished(reason: DesktopVpnReason): boolean {
+  switch (reason) {
+    case "federated_unavailable":
+    case "sign_in_port_busy":
+    case "sign_in_timed_out":
+    case "sign_in_refused":
+      return true;
+    case "auth_failed":
+    case "engine_fatal":
+    case "engine_exited":
+    case "management_timeout":
+    case "management_unavailable":
+    case "unauthorized":
+    case "invalid_profile":
+    case "busy":
+    case "not_running":
+    case "no_prompt":
+    case "invalid_answer":
+    case "engine_unavailable":
+    case "too_many_connections":
+    case "internal":
+    case "helper_unreachable":
+    case "unknown":
+      return false;
+  }
+}
+
 /** What the engine is waiting for. `challenge` is the text the VPN server sent, a prompt and never a secret. */
 export const DesktopVpnPrompt = Schema.Struct({
   kind: Schema.Literals(["auth", "private_key", "dynamic_challenge"]),
