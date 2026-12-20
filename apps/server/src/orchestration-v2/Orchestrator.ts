@@ -27,6 +27,7 @@ import {
   delegatedTaskText,
   isSameRoleDelegation,
   SAME_ROLE_NEEDS_LANE,
+  titleDelegatedTask,
 } from "./delegatedTaskText.ts";
 import { HandoffBuilder, handoffSummary } from "./ExplicitHandoff.ts";
 import {
@@ -11872,10 +11873,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const previousRole =
         FRAMEWORK_AGENTS.find((agent) => agent.id === parentProjection.thread.agentSelection?.id)
           ?.name ?? autoName;
-      const delegationTitle =
-        auto && role
-          ? `${previousRole} → ${role.name}: ${command.title ?? role.role}`
-          : command.title;
+      // Who runs it shows on the row's agent badge, so the title says only what the work is.
+      const delegationTitle = titleDelegatedTask(command);
       const delegationTask = delegatedTaskText({
         task: command.task,
         parentThreadId: command.parentThreadId,
