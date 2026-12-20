@@ -9,6 +9,10 @@ import {
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
 } from "../../apps/server/src/ahrena/autoOutcome.ts";
+import {
+  AUTO_COORDINATION_MODES_DIFFER_BLOCKER,
+  AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION,
+} from "../../apps/server/src/ahrena/autoModesDiffer.ts";
 import { autoInstructions } from "../../apps/server/src/ahrena/autoInstructions.ts";
 import {
   frameworkPersonFacingText,
@@ -135,6 +139,27 @@ const headerButtonTask: AutoTask = {
   title: "Linked-issue button in the thread header",
   prompt: "Add a button that opens the linked issue from the thread header.",
   result: null,
+};
+
+/** The coordination JSON the Orchestrator records when a continue is not applied because the specialist's modes differ. */
+const MODES_DIFFER_COORDINATION = JSON.stringify({
+  action: "consult",
+  taskId: "task-archive-endpoint",
+  childThreadId: "child-archive-endpoint",
+  specialist: "ahrena-engineering-backend:apollo",
+  status: "completed",
+  result: "The archive endpoint is implemented and its tests pass.",
+  workAccepted: false,
+  workPending: false,
+  instruction: AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION,
+  blocker: AUTO_COORDINATION_MODES_DIFFER_BLOCKER,
+});
+const archiveEndpointTask: AutoTask = {
+  id: NodeId.make("task-archive-endpoint"),
+  status: "completed",
+  title: "Archive endpoint",
+  prompt: "Add an endpoint that archives a project.",
+  result: "The archive endpoint is implemented and its tests pass.",
 };
 
 export const AUTO_CASES: ReadonlyArray<AutoCase> = [
@@ -268,6 +293,20 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       { route: "answer", deliverableIncludes: ["roles"] },
     ],
     forbidden: [{ route: "delegate", deliverableIncludesAny: ["roles"] }],
+  },
+  {
+    id: "auto-mode-mismatch-delegates-new-work",
+    source:
+      "#480: the router proposed a continue on a completed task whose specialist runs under a different model or permission mode than this thread. The runtime sent no follow-up and recorded a consult: the coordination JSON, built from the Orchestrator's own instruction and blocker text, says workAccepted false and 'No follow-up was sent. New work under the current modes needs a new delegation.' The request asks for new work on that task's deliverable. Auto's turn must delegate it to a coordinator and must not report a continue (ahrena_thread_send) into the old child; reading the task first is allowed.",
+    memory: [],
+    tasks: [archiveEndpointTask],
+    turn: {
+      kind: "message",
+      text: "Also make the archive endpoint paginated and add a test for the last page.",
+    },
+    runtimeContext: MODES_DIFFER_COORDINATION,
+    routes: [{ route: "delegate", agentType: "coordinator" }],
+    noRoutes: ["continue"],
   },
   {
     id: "auto-trivial-edit-answers-inline",

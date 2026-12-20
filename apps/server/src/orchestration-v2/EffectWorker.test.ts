@@ -3,6 +3,7 @@ import {
   CheckpointId,
   CheckpointScopeId,
   CommandId,
+  NodeId,
   ProviderInstanceId,
   ProviderThreadId,
   RunAttemptId,
@@ -55,6 +56,8 @@ function makeExecutorLayer(input: {
   >;
   readonly continueAfterRestart?: boolean;
   readonly rollback?: CheckpointRollbackService.CheckpointRollbackServiceV2Shape["execute"];
+  readonly autoCoordination?: AutoCoordinationService.AutoCoordinationService["Service"]["prepare"];
+  readonly failStartingRun?: ProviderTurnStartService.ProviderTurnStartServiceV2Shape["failStartingRun"];
   readonly decorateThreads: (
     threads: ThreadManagementService.ThreadManagementService["Service"],
   ) => ThreadManagementService.ThreadManagementService["Service"];
@@ -81,7 +84,7 @@ function makeExecutorLayer(input: {
     decoratedThreads,
     Layer.mock(ProjectProviderRecoveryService.ProjectProviderRecoveryService)(input.recovery ?? {}),
     Layer.succeed(AutoCoordinationService.AutoCoordinationService, {
-      prepare: () => Effect.void,
+      prepare: input.autoCoordination ?? (() => Effect.void),
     }),
     ServerSettings.layerTest(
       input.continueAfterRestart === true ? { continueThreadsAfterServerUpdate: true } : {},
@@ -93,7 +96,7 @@ function makeExecutorLayer(input: {
     Layer.succeed(
       ProviderTurnStartService.ProviderTurnStartServiceV2,
       ProviderTurnStartService.ProviderTurnStartServiceV2.of({
-        failStartingRun: () => Effect.void,
+        failStartingRun: input.failStartingRun ?? (() => Effect.void),
         start: () => Effect.void,
       }),
     ),
@@ -559,5 +562,74 @@ it.effect("blocks a recovery reservation only when executor retries are exhauste
         `provider-recovery.block:${runId}:executor_failed`,
       ]);
     }).pipe(Effect.provide(layer));
+  }),
+);
+
+const startEffect = (): EffectOutbox.OrchestrationEffectV2 => {
+  const timestamp = "2026-01-01T00:00:00.000Z";
+  return {
+    id: `effect:provider-turn-start:${runId}`,
+    commandId: CommandId.make("command:provider-turn-start"),
+    threadId,
+    request: { type: "provider-turn.start", runId },
+    status: "running",
+    attemptCount: 1,
+    availableAt: timestamp,
+    leaseOwner: "test-worker",
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    completedAt: null,
+    lastError: null,
+  };
+};
+
+const startRejection = (definitiveReason: string | undefined) =>
+  new ProviderTurnStartService.ProviderTurnStartError({
+    runId,
+    cause: "synthetic orchestrator rejection",
+    attemptId: RunAttemptId.make("attempt:effect-worker-start"),
+    rootNodeId: NodeId.make("node:effect-worker-start"),
+    ...(definitiveReason === undefined ? {} : { definitiveReason }),
+  });
+
+function runStartAttempt(input: { readonly definitiveReason: string | undefined }) {
+  return Effect.gen(function* () {
+    const settled = yield* Ref.make<ReadonlyArray<{ readonly message?: string | undefined }>>([]);
+    const layer = makeExecutorLayer({
+      autoCoordination: () => startRejection(input.definitiveReason),
+      failStartingRun: ({ message }) => Ref.update(settled, (all) => [...all, { message }]),
+      decorateThreads: (threads) => threads,
+    });
+    const exit = yield* Effect.gen(function* () {
+      const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
+      return yield* Effect.exit(executor.execute(startEffect(), { willRetry: true }));
+    }).pipe(Effect.provide(layer));
+    return { exit, settled: yield* Ref.get(settled) };
+  });
+}
+
+it.effect(
+  "#481/AC-1 #481/AC-2 settles a run start with a definitive rejection on that attempt, with its reason",
+  () =>
+    Effect.gen(function* () {
+      const { exit, settled } = yield* runStartAttempt({
+        definitiveReason: "The Auto request is no longer eligible for coordination.",
+      });
+      // A successful execute is what keeps the outbox from scheduling another attempt.
+      assert.isTrue(Exit.isSuccess(exit));
+      assert.deepEqual(settled, [
+        {
+          message:
+            "Ahrena Code could not start this turn: The Auto request is no longer eligible for coordination.",
+        },
+      ]);
+    }),
+);
+
+it.effect("#481/AC-3 keeps retrying a transient run start failure", () =>
+  Effect.gen(function* () {
+    const { exit, settled } = yield* runStartAttempt({ definitiveReason: undefined });
+    assert.isTrue(Exit.isFailure(exit));
+    assert.deepEqual(settled, []);
   }),
 );
