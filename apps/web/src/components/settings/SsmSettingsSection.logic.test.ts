@@ -136,6 +136,8 @@ describe("draftFromConnection", () => {
       remotePort: null,
     },
     tunnelRunning: false,
+    tunnelEnded: false,
+    stopNotFinished: false,
     portsRead: null,
     reason: null,
     job: null,
@@ -162,6 +164,8 @@ describe("draftFromConnection", () => {
       ...saved,
       state: "up",
       tunnelRunning: true,
+      tunnelEnded: false,
+      stopNotFinished: false,
       ports: [{ localPort: 14000, remotePort: 4000, label: "Old", state: "responding" }],
       saved: {
         forwards: [{ localPort: 15000, remotePort: 5000, label: "New" }],
