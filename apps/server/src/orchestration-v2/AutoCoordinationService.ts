@@ -7,7 +7,11 @@ import {
   TextGenerationError,
 } from "@t3tools/contracts";
 import { autoInteractionAllowsCompletion } from "../ahrena/autoOutcome.ts";
-import { autoCoordinationPrompt } from "../ahrena/autoCoordination.ts";
+import {
+  applyConversationMode,
+  autoCoordinationPrompt,
+  type ConversationTurn,
+} from "../ahrena/autoCoordination.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -21,6 +25,8 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { makeProjectProviderAccess } from "./ProjectProviderAccess.ts";
+
+const RECENT_CONVERSATION_MESSAGES = 13;
 
 export class AutoCoordinationService extends Context.Service<
   AutoCoordinationService,
@@ -73,6 +79,17 @@ export const layer = Layer.effect(
           const tasks = records.subagents.filter(
             (task) => task.origin === "app_owned" && task.childThreadId !== null,
           );
+          const recent = yield* projections.getThreadRecords(threadId, ["messages"], {
+            messageRoles: ["user", "assistant"],
+            recentMessageLimit: RECENT_CONVERSATION_MESSAGES,
+          });
+          const conversation: ReadonlyArray<ConversationTurn> = recent.messages
+            .filter((item) => item.id !== message.id && item.text.trim() !== "")
+            .flatMap((item) =>
+              item.role === "user" || item.role === "assistant"
+                ? [{ role: item.role, text: item.text }]
+                : [],
+            );
           let sourceRunId = run.restartContinuationOfRunId;
           let accepted: OrchestrationV2Run["autoSpecialistInteraction"];
           const visited = new Set<RunId>();
@@ -143,11 +160,17 @@ export const layer = Layer.effect(
                       // Routing precedes workspace restoration and only needs the request/task data.
                       cwd: project.value.workspaceRoot,
                       modelSelection: run.modelSelection,
-                      prompt: autoCoordinationPrompt(message, tasks, currentSettings.autoPersona),
+                      prompt: autoCoordinationPrompt(
+                        message,
+                        tasks,
+                        currentSettings.autoPersona,
+                        conversation,
+                      ),
                     });
                   }),
                 );
-          const selected = tasks.find((task) => task.id === proposal.taskId);
+          const decision = applyConversationMode(proposal, message.text, tasks);
+          const selected = tasks.find((task) => task.id === decision.taskId);
           yield* threads.dispatch({
             type: "auto.request.resolve",
             commandId: CommandId.make(`auto-route:${run.id}`),
@@ -155,8 +178,8 @@ export const layer = Layer.effect(
             runId,
             attemptId: run.activeAttemptId,
             childThreadId:
-              proposal.action === "continue" ? (selected?.childThreadId ?? null) : null,
-            proposal,
+              decision.action === "continue" ? (selected?.childThreadId ?? null) : null,
+            proposal: decision,
           });
         }).pipe(
           Effect.mapError((cause) => {
