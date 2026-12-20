@@ -25,7 +25,7 @@ import {
   idFromName,
   importPanelFrom,
   mapSsmState,
-  openTunnelIds,
+  stopActionsOf,
 } from "./SsmConnections.logic";
 
 const SLOW_TICK_MS = 30_000;
@@ -37,9 +37,6 @@ const keyOf = (action: DesktopSsmAction): string =>
 
 const hasRunningJob = (state: DesktopSsmState | null): boolean =>
   state?.connections.some((connection) => connection.job?.state === "running") ?? false;
-
-const hasUpTunnel = (state: DesktopSsmState | null): boolean =>
-  state?.connections.some((connection) => connection.state === "up") ?? false;
 
 /**
  * The state layer of the SSM section. The AWS state comes from the caller, which subscribes once
@@ -53,7 +50,10 @@ export function useSsmConnections(aws: {
   readonly view: SsmSectionView | null;
   readonly state: DesktopSsmState | null;
   readonly actions: SsmSectionActions;
-  /** Stops every open tunnel of an AWS session; resolves to whether all of them stopped. */
+  /**
+   * Stops what an AWS session still runs: cancels a start or login in progress and stops each
+   * tunnel that is up. Resolves to whether every one of them was accepted.
+   */
   readonly stopTunnelsOf: (sessionName: string) => Promise<boolean>;
 } {
   const gt = useGT();
@@ -134,24 +134,11 @@ export function useSsmConnections(aws: {
   }, []);
 
   const jobRunning = hasRunningJob(state);
-  const tunnelUp = hasUpTunnel(state);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The step timers and the time left read the clock, which only a timer moves; an open tunnel's ports are read again on the slow tick.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The step timers and the time spans read the clock, which only a timer moves. The desktop probes a live tunnel's ports itself and pushes each result.
   useEffect(() => {
-    const timer = setInterval(
-      () => {
-        setNowMs(Date.now());
-        if (!jobRunning && tunnelUp) {
-          void window.desktopBridge?.refreshSsmState?.().then(
-            (value) => accept(value),
-            () => undefined,
-          );
-        }
-      },
-      jobRunning ? JOB_TICK_MS : SLOW_TICK_MS,
-    );
+    const timer = setInterval(() => setNowMs(Date.now()), jobRunning ? JOB_TICK_MS : SLOW_TICK_MS);
     return () => clearInterval(timer);
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `accept` only calls state setters and a ref.
-  }, [jobRunning, tunnelUp]);
+  }, [jobRunning]);
 
   /** Sends one action and keeps the answer. Resolves to the answer, or null when nothing was sent. */
   const send = async (action: DesktopSsmAction): Promise<DesktopSsmState | null> => {
@@ -195,8 +182,8 @@ export function useSsmConnections(aws: {
     latest.current?.connections.find((connection) => connection.config.id === id)?.config;
 
   const stopTunnelsOf = async (sessionName: string): Promise<boolean> => {
-    for (const id of openTunnelIds(latest.current, sessionName)) {
-      const answer = await send({ action: "stop", id });
+    for (const action of stopActionsOf(latest.current, sessionName)) {
+      const answer = await send(action);
       if (answer === null || answer.problem !== null) return false;
     }
     return true;
@@ -225,13 +212,9 @@ export function useSsmConnections(aws: {
       if (imported && config.kind === "ssh-over-ssm") await askProxyLine(config);
       return true;
     },
-    onRemove: (id) => {
-      const config = configOf(id);
-      if (config === undefined) return;
-      void stopTunnelsOf(config.sessionId).then((stopped) => {
-        if (stopped) void send({ action: "remove-connection", id });
-      });
-    },
+    // The desktop interrupts the connection's own job and tunnel before it forgets it; the
+    // other connections of the session keep running.
+    onRemove: (id) => void send({ action: "remove-connection", id }),
     onReload: () => {
       readFailing.current = false;
       read(() => true);

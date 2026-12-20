@@ -2,6 +2,7 @@ import {
   DesktopSsmConnectionConfig,
   type DesktopAwsSessionEntry,
   type DesktopAwsState,
+  type DesktopSsmAction,
   type DesktopSsmConnectionView,
   type DesktopSsmPortView,
   type DesktopSsmSshConfigImport,
@@ -260,6 +261,28 @@ export function openTunnelIds(state: DesktopSsmState | null, sessionId: string):
   return (state?.connections ?? [])
     .filter((view) => view.state === "up" && view.config.sessionId === sessionId)
     .map((view) => view.config.id);
+}
+
+/**
+ * What stops everything an AWS session still runs, in order. The desktop answers `busy` to a stop
+ * while a job runs, and its cancel ends the job's tunnel with it, so a start, reconnect or login in
+ * progress is canceled and an idle tunnel that is up is stopped. A stop already running needs nothing.
+ */
+export function stopActionsOf(
+  state: DesktopSsmState | null,
+  sessionId: string,
+): readonly DesktopSsmAction[] {
+  const actions: DesktopSsmAction[] = [];
+  for (const view of state?.connections ?? []) {
+    if (view.config.sessionId !== sessionId) continue;
+    const id = view.config.id;
+    if (view.job?.state === "running") {
+      if (view.job.kind !== "stop") actions.push({ action: "cancel", id });
+    } else if (view.state === "up") {
+      actions.push({ action: "stop", id });
+    }
+  }
+  return actions;
 }
 
 /** Puts the number of open tunnels on each AWS session, which only this state knows. */
