@@ -66,7 +66,8 @@ function isProxiedCoordinationTool(input: unknown): boolean {
 
 // Server-owned items (workspace preparation, notices) carry no native ref; only the
 // coordinator's provider stamps one, so only its items can be work it did itself.
-// A lookup is not work: a clearly read-only shell command and a file search change nothing.
+// A lookup is not work: a clearly read-only shell command and a file search change nothing. A command
+// item names no working directory, so a file read counts as work unless its path is in a fixed root.
 export function isAutoSpecialistAction(item: OrchestrationV2TurnItem): boolean {
   if (item.nativeItemRef === null) return false;
   if (item.type === "file_search") return false;
@@ -92,7 +93,9 @@ export const AUTO_READ_ONLY_ACCEPTED_EXAMPLES: ReadonlyArray<string> = [
   "gh api repos/owner/repo/issues",
   "git log --oneline -20",
   "ls -la src",
+  "cat README.md",
   "rg TODO src | head -20",
+  "ls ~/.ahrena-code/userdata/logs",
   "aws ec2 describe-instances --region us-east-1",
   "aws sts get-caller-identity",
 ];
@@ -103,6 +106,7 @@ export const AUTO_READ_ONLY_REFUSED_EXAMPLES: ReadonlyArray<string> = [
   "ls > out.txt",
   "cat f | tee out",
   "find . -delete",
+  "find . -name '*.ts'",
   "echo $(date)",
   "aws ssm get-parameter --name /x",
   "aws s3api get-object --bucket b --key k out",
@@ -114,6 +118,10 @@ export const AUTO_READ_ONLY_REFUSED_EXAMPLES: ReadonlyArray<string> = [
   "jq -nf prog.jq",
   "grep -r foo /",
   "cat /proc/self/environ",
+  "cat ~/.aws/credentials",
+  "cat /etc/passwd",
+  "grep -R foo .",
+  "rg -L foo",
 ];
 
 const quoteAll = (commands: ReadonlyArray<string>): string =>
@@ -134,12 +142,16 @@ const READ_ONLY_LOOKUPS = [
   "and no --with-decryption, --cli-input-json, --cli-input-yaml, --debug, --endpoint-url or ",
   "--outfile); ",
   "ls, cat, head, tail without -f, -F, --follow or --retry, grep, ",
-  "rg without --pre, --pre-glob or --hostname-bin, wc, jq with an inline filter only ",
-  "(no env, include, import, -f, --from-file or -L), pwd, echo; ",
-  "rg and grep with -r or -R search only the checkout (no absolute, ~ or .. path); ",
-  "no path through /proc, /dev/fd or /dev/stdin; any other command that runs a program or script, ",
-  "such as awk, sed, perl, python, node or ruby, is refused; ",
-  "find without -exec, -execdir, -ok, -okdir, -delete, -fprint, -fprint0, -fprintf or -fls. ",
+  "rg without --pre, --pre-glob or --hostname-bin, wc, pwd, echo; ",
+  "ls, cat, head, tail, wc, grep and rg read only paths inside the working directory, ~/Workspace, ",
+  "~/.ahrena-code/userdata/logs, ~/.ahrena-code/userdata/attachments or /var/log, ",
+  "by their real path, so a symlink that leads out of them is refused, and never a path named for ",
+  "a secret (.env, credentials, token, secret, .pem, .key, id_rsa, .netrc, .aws, .ssh, .gnupg); ",
+  "a path outside them, such as ~, /etc or the rest of ~/.ahrena-code/userdata, is refused; ",
+  "grep -R, rg -L, --follow, and grep -d with any value but read or skip are refused; ",
+  "gh --jq filters that name env or ENV are refused; ",
+  "no path through /proc, /dev/fd or /dev/stdin; no find or standalone jq, and any other command ",
+  "that runs a program or script, such as awk, sed, perl, python, node or ruby, is refused. ",
   `Accepted, for example: ${quoteAll(AUTO_READ_ONLY_ACCEPTED_EXAMPLES)}. `,
   `Refused, for example: ${quoteAll(AUTO_READ_ONLY_REFUSED_EXAMPLES)}. `,
   "Join commands only with | && || or ;, and write the whole call on one line, with no newline between commands, ",
@@ -429,13 +441,13 @@ function relayedTool(toolInput: unknown): unknown {
 }
 
 // `tool_call` relays another tool by name, so the target is judged, not the relay.
-function isRefusedCall(toolName: string, toolInput: unknown): boolean {
+function isRefusedCall(cwd: string | null, toolName: string, toolInput: unknown): boolean {
   if (resolveAhrenaMcpToolName(toolName) === "tool_call") {
     const target = relayedTool(toolInput);
     return typeof target !== "string" || isRefusedUnderAnswer(target);
   }
   if (toolName.startsWith("mcp__")) return isRefusedUnderAnswer(toolName);
-  if (toolName === "Bash") return !isReadOnlyShellCommand(recordOf(toolInput).command);
+  if (toolName === "Bash") return !isReadOnlyShellCommand(recordOf(toolInput).command, { cwd });
   return !ANSWER_ALLOWED_BUILTINS.has(toolName) && !FILE_WRITE_TOOLS.has(toolName);
 }
 
@@ -479,7 +491,7 @@ export function makeAutoAnswerGuard(
 ): AutoAnswerGuard {
   const writtenFiles = new Set<string>();
   return async (toolName, toolInput) => {
-    if (isRefusedCall(toolName, toolInput)) return AUTO_ANSWER_REFUSAL;
+    if (isRefusedCall(cwd, toolName, toolInput)) return AUTO_ANSWER_REFUSAL;
     const send = threadSendFields(toolName, toolInput);
     if (send !== null)
       return (await sendsToOwnChild(send, isChildTask)) ? null : AUTO_ANSWER_REFUSAL;

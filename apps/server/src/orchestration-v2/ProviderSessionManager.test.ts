@@ -3206,12 +3206,12 @@ it.effect.each([
     command: "gh issue list -R o/r",
   },
   {
-    name: "#478/AC-7 consult turn running ls is accepted",
+    name: "#478/AC-7 consult turn running git status is accepted",
     accepted: true,
     interaction: "status",
     decision: "consult",
     activity: true,
-    command: "ls",
+    command: "git status",
   },
   {
     name: "#478/AC-7 consult turn running gh issue create is rejected as specialist work",
@@ -3258,12 +3258,12 @@ it.effect.each([
     command: "gh issue list -R o/r",
   },
   {
-    name: "#478/AC-7 blocked turn running ls is accepted",
+    name: "#478/AC-7 blocked turn running git status is accepted",
     accepted: true,
     interaction: "status",
     decision: "blocked",
     activity: true,
-    command: "ls",
+    command: "git status",
   },
   {
     name: "#478/AC-7 blocked turn running gh issue create is rejected as specialist work",
@@ -3310,12 +3310,12 @@ it.effect.each([
     command: "gh issue list -R o/r",
   },
   {
-    name: "#478/AC-7 coordination turn running ls is accepted",
+    name: "#478/AC-7 coordination turn running git status is accepted",
     accepted: true,
     interaction: "status",
     resolution: "coordination",
     activity: true,
-    command: "ls",
+    command: "git status",
   },
   {
     name: "#478/AC-7 coordination turn running gh issue create is rejected as specialist work",

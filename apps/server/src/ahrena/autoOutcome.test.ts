@@ -3,7 +3,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { derive } from "@t3tools/provider-core/server/IdAllocator";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import {
   OrchestrationV2TurnItem,
   NodeId,
@@ -34,6 +34,24 @@ import {
 import { AWS_READ_ONLY_GETS, isReadOnlyShellCommand } from "./readOnlyShell.ts";
 
 const decodeItem = Schema.decodeUnknownSync(OrchestrationV2TurnItem);
+
+// A hermetic checkout and home for the read-only shell check; nothing reads the real home.
+const fixtureBase = NodeFS.realpathSync(
+  NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "auto-outcome-")),
+);
+const CHECKOUT = NodePath.join(fixtureBase, "checkout");
+const FIXTURE_HOME = NodePath.join(fixtureBase, "home");
+
+beforeAll(() => {
+  NodeFS.mkdirSync(NodePath.join(CHECKOUT, "src"), { recursive: true });
+  NodeFS.mkdirSync(NodePath.join(FIXTURE_HOME, ".ahrena-code", "userdata", "logs"), {
+    recursive: true,
+  });
+});
+
+afterAll(() => {
+  NodeFS.rmSync(fixtureBase, { recursive: true, force: true });
+});
 
 const driver = ProviderDriverKind.make("codex");
 
@@ -169,7 +187,7 @@ describe("Auto specialist action, read-only lookups", () => {
     decodeItem({ ...item("task_status"), ...fields });
   const command = (input: unknown) => produced({ type: "command_execution", input, exitCode: 0 });
 
-  it.each(["gh issue list -R o/r", "ls", "git log --oneline", "cat README.md | head"])(
+  it.each(["gh issue list -R o/r", "git log --oneline", "git status | head", "pwd"])(
     "#478/AC-5 does not count the read-only command %j as specialist work",
     (input) => {
       expect(isAutoSpecialistAction(command(input))).toBe(false);
@@ -178,7 +196,7 @@ describe("Auto specialist action, read-only lookups", () => {
 
   it.each([
     "/bin/zsh -lc 'gh issue list -R o/r'",
-    '/bin/bash -lc "ls -la | head"',
+    '/bin/bash -lc "git status | head"',
     "zsh -c 'git log --oneline'",
   ])("#478/AC-5 does not count the Codex-shaped read-only command %j", (input) => {
     expect(isAutoSpecialistAction(command(input))).toBe(false);
@@ -194,6 +212,13 @@ describe("Auto specialist action, read-only lookups", () => {
   ])("#478/AC-5 #478/AC-7 still counts the Codex-shaped command %j as specialist work", (input) => {
     expect(isAutoSpecialistAction(command(input))).toBe(true);
   });
+
+  it.each(["ls", "cat README.md", "rg foo", "cat ~/.aws/credentials", "cat /etc/passwd"])(
+    "#478/AC-5 counts the file read %j as specialist work, since the item names no checkout",
+    (input) => {
+      expect(isAutoSpecialistAction(command(input))).toBe(true);
+    },
+  );
 
   it("#478/AC-5 does not count a file_search item as specialist work", () => {
     expect(isAutoSpecialistAction(produced({ type: "file_search", query: "billing" }))).toBe(false);
@@ -239,9 +264,10 @@ describe("Auto coordination instructions", () => {
     expect(text).toContain("no operation named for a secret, token, password, key, access");
     expect(text).toContain("--with-decryption, --cli-input-json, --cli-input-yaml, --debug");
     expect(text).toContain("--endpoint-url");
-    expect(text).toContain("jq with an inline filter only");
-    expect(text).toContain("(no env, include, import, -f, --from-file or -L)");
-    expect(text).toContain("search only the checkout (no absolute, ~ or .. path)");
+    expect(text).toContain("ls, cat, head, tail");
+    expect(text).not.toContain("jq with an inline filter");
+    expect(text).toContain("gh --jq filters that name env or ENV are refused");
+    expect(text).toContain("read only paths inside the working directory");
     expect(text).toContain("no path through /proc, /dev/fd or /dev/stdin");
     expect(text).toContain("such as awk, sed, perl, python, node or ruby, is refused");
     expect(text).toContain("rg without --pre");
@@ -268,11 +294,11 @@ describe("Auto coordination instructions", () => {
     expect(AUTO_READ_ONLY_REFUSED_EXAMPLES.length).toBeGreaterThan(0);
     for (const example of AUTO_READ_ONLY_ACCEPTED_EXAMPLES) {
       expect(text).toContain(`\`${example}\``);
-      expect(isReadOnlyShellCommand(example)).toBe(true);
+      expect(isReadOnlyShellCommand(example, { cwd: CHECKOUT, home: FIXTURE_HOME })).toBe(true);
     }
     for (const example of AUTO_READ_ONLY_REFUSED_EXAMPLES) {
       expect(text).toContain(`\`${example}\``);
-      expect(isReadOnlyShellCommand(example)).toBe(false);
+      expect(isReadOnlyShellCommand(example, { cwd: CHECKOUT, home: FIXTURE_HOME })).toBe(false);
     }
     for (const entry of AWS_READ_ONLY_GETS) {
       expect(text).toContain(`aws ${entry}`);
@@ -289,15 +315,32 @@ describe("Auto coordination instructions", () => {
     "jq -nf prog.jq",
     "grep -r foo /",
     "cat /proc/self/environ",
+    "cat ~/.aws/credentials",
+    "cat /etc/passwd",
+    "grep -R foo .",
+    "rg -L foo",
   ])("#478/AC-6 names %j as refused in every text, and the check refuses it", (example) => {
     expect(AUTO_READ_ONLY_REFUSED_EXAMPLES).toContain(example);
-    expect(isReadOnlyShellCommand(example)).toBe(false);
+    expect(isReadOnlyShellCommand(example, { cwd: CHECKOUT, home: FIXTURE_HOME })).toBe(false);
     for (const text of [
       AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
       AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
       AUTO_ANSWER_REFUSAL,
     ]) {
       expect(text).toContain(`\`${example}\``);
+    }
+  });
+
+  it("#478/AC-6 names the read roots and the secret names the check applies", () => {
+    for (const text of [AUTO_COORDINATION_NO_ACTION_INSTRUCTION, AUTO_ANSWER_REFUSAL]) {
+      expect(text).toContain("the working directory, ~/Workspace");
+      expect(text).toContain("~/.ahrena-code/userdata/logs");
+      expect(text).toContain("~/.ahrena-code/userdata/attachments");
+      expect(text).toContain("/var/log");
+      expect(text).toContain("symlink");
+      expect(text).toContain(".env");
+      expect(text).toContain("no find or standalone jq");
+      expect(text).not.toContain("jq with an inline filter");
     }
   });
 
@@ -434,26 +477,52 @@ describe("Auto answer turn guard, built-in tools", () => {
 });
 
 describe("Auto answer turn guard, Bash", () => {
-  const bash = (command: unknown) => makeAutoAnswerGuard(CWD, noChildren)("Bash", { command });
+  const bash = (command: unknown) => makeAutoAnswerGuard(CHECKOUT, noChildren)("Bash", { command });
 
-  it.each(["gh issue list -R o/r --milestone X", "ls"])(
-    "#478/AC-1 #478/AC-7 lets the read-only command %j run",
-    async (command) => {
-      expect(await bash(command)).toBeNull();
-    },
-  );
+  it.each([
+    "gh issue list -R o/r --milestone X",
+    "ls",
+    "ls src",
+    "cat src/a.ts",
+    "rg foo src | head -20",
+  ])("#478/AC-1 #478/AC-7 lets the read-only command %j run", async (command) => {
+    expect(await bash(command)).toBeNull();
+  });
 
   it.each([
     "gh issue create",
     "gh api -X POST repos/o/r/issues",
     "ls > file",
     "find . -exec rm {} \\;",
+    "find .",
     "echo $(rm -rf x)",
+    "cat ~/.aws/credentials",
+    "cat /etc/passwd",
+    "cat ../x",
+    "grep -R foo .",
+    "rg -L foo",
+    "jq -n 1",
     "",
     undefined,
     42,
   ])("#478/AC-2 #478/AC-7 refuses %j", async (command) => {
     expect(await bash(command)).toBe(AUTO_ANSWER_REFUSAL);
+  });
+
+  it("#478/AC-2 refuses a read through a symlink that leaves the checkout", async () => {
+    NodeFS.symlinkSync(fixtureBase, NodePath.join(CHECKOUT, "escape"));
+    try {
+      expect(await bash("cat escape/home/x")).toBe(AUTO_ANSWER_REFUSAL);
+      expect(await bash("ls escape")).toBe(AUTO_ANSWER_REFUSAL);
+    } finally {
+      NodeFS.rmSync(NodePath.join(CHECKOUT, "escape"));
+    }
+  });
+
+  it("#478/AC-1 refuses every file read when the working directory is unknown", async () => {
+    const guard = makeAutoAnswerGuard(null, noChildren);
+    expect(await guard("Bash", { command: "ls" })).toBe(AUTO_ANSWER_REFUSAL);
+    expect(await guard("Bash", { command: "gh issue list" })).toBeNull();
   });
 
   it("#478/AC-2 refuses a Bash call with no command", async () => {

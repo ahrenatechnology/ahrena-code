@@ -1,7 +1,12 @@
-// True only when every simple command of a Bash line is clearly read-only: a tokenizer plus an
-// allow list, not a shell parser. Outside quotes it refuses substitution, redirection, groups,
-// escapes, and brace or glob characters. A command it does not list, or lists with an argument that
-// reads the process environment, a file outside the checkout or a program from a file, is refused. Callers: the `answer` guard and `isAutoSpecialistAction`.
+// True only when every simple command of a Bash line is read-only: a tokenizer and a closed allow
+// list, not a shell parser. Allowed: `gh` and `git` reads, `aws` describe, list and listed gets,
+// `pwd`, `echo`, and `ls cat head tail wc grep rg` on paths inside the read roots of `readRoots.ts`
+// (secret names refused, links resolved). `find`, a standalone `jq` and every other command are refused.
+
+import { FILE_COMMANDS } from "./readOnlyFileCommands.ts";
+import { makeReadPolicy, type ReadPolicy, type ReadRootOptions } from "./readRoots.ts";
+
+export type ReadOnlyShellOptions = ReadRootOptions;
 
 type Words = ReadonlyArray<string>;
 
@@ -40,7 +45,10 @@ function readQuoted(scan: Scan, command: string, index: number, quote: string): 
   if (end === -1) return null;
   const body = command.slice(index + 1, end);
   if (quote === '"' && UNSAFE_IN_DOUBLE_QUOTES.test(body)) return null;
-  appendToWord(scan, body);
+  // A quoted `~` is a file name, not the home: written `./~` it names the same file with no tilde.
+  // A quote after an unquoted `~` leaves the shell's tilde rules to the shell, so the line is refused.
+  if (scan.word?.startsWith("~") === true) return null;
+  appendToWord(scan, scan.word === null && body.startsWith("~") ? `./${body}` : body);
   return end + 1;
 }
 
@@ -114,19 +122,10 @@ function dropValuedOptions(args: Words, valued: ReadonlySet<string>): ReadonlyAr
   return rest;
 }
 
-// A jq filter reads the process environment through `env` or `$ENV`, and loads a module file through
-// `include` or `import`; `.env` and `.include` are fields and are not.
-const JQ_UNSAFE_FILTER = /\$ENV\b|(?<![.\w$])(?:env|include|import)\b/;
-
-// `-f` and `--from-file` read the program from a file, stdin included; `-L` and `--library-path`
-// name where modules load from. A short flag may sit in a cluster (`-nf`) or carry its value (`-Ldir`).
-const JQ_FILE_OPTIONS_LONG = ["--from-file", "--library-path"];
-const isJqFileOption = (arg: string): boolean =>
-  abbreviatesLongOption(arg, JQ_FILE_OPTIONS_LONG) || /^-[A-Za-z]*[fL]/.test(arg);
-
-// jq runs an inline filter only, and that filter reads no environment and loads no module.
-const isReadOnlyJq = (args: Words): boolean =>
-  !args.some((arg) => isJqFileOption(arg) || JQ_UNSAFE_FILTER.test(arg));
+// A jq filter reads the process environment through `env` or `ENV` (`$ENV`, `$ ENV`, `$#c`-newline-`ENV`
+// all lex as the same variable), and loads a module file through `include` or `import`; a field
+// such as `.env` or `.ENV` is none of these.
+const JQ_UNSAFE_FILTER = /(?<![.\w])(?:ENV|env|include|import)\b/;
 
 const GH_REPO = new Set(["-R", "--repo"]);
 
@@ -218,7 +217,8 @@ function isReadOnlyGh(args: Words): boolean {
 }
 
 const GIT_READS = new Set(["log", "show", "status", "diff", "ls-files", "rev-parse"]);
-const GIT_FORBIDDEN_LONG = ["--output", "--ext-diff", "--textconv"];
+// `--no-index` makes `git diff` compare two files anywhere on the disk.
+const GIT_FORBIDDEN_LONG = ["--output", "--ext-diff", "--textconv", "--no-index"];
 
 // Git accepts any unambiguous prefix of a long option, so `--out` is `--output`.
 function isForbiddenGitOption(arg: string): boolean {
@@ -236,58 +236,6 @@ function isReadOnlyGit(args: Words): boolean {
   if (sub === "config") return rest[0] === "--get" || rest[0] === "--get-all";
   return GIT_READS.has(sub);
 }
-
-const FIND_WRITES = new Set([
-  "-exec",
-  "-execdir",
-  "-ok",
-  "-okdir",
-  "-delete",
-  "-fprint",
-  "-fprint0",
-  "-fprintf",
-  "-fls",
-]);
-
-// `--pre` and `--hostname-bin` run a program of the caller's choosing.
-const RG_RUNS_PROGRAMS = new Set(["--pre", "--pre-glob", "--hostname-bin"]);
-
-// The path a word names: the value of `--option=value`, the tail of an attached short value such as
-// `-f/etc/x`, or the word itself.
-function pathOfWord(word: string): string {
-  if (!word.startsWith("-")) return word;
-  if (word.startsWith("--")) return word.includes("=") ? word.slice(word.indexOf("=") + 1) : "";
-  return word.replace(/^-[A-Za-z]*/, "");
-}
-
-// A path that leaves the checkout: absolute, under `~`, or climbing out through `..`.
-const escapesCheckout = (word: string): boolean => {
-  const path = pathOfWord(word);
-  return path.startsWith("/") || path.startsWith("~") || path.split("/").includes("..");
-};
-
-// rg is recursive by default, so every word it is given stays inside the checkout. A pattern that
-// starts with `/` or `~` is refused with the paths: telling the two apart needs rg's own parser.
-const isReadOnlyRg = (args: Words): boolean =>
-  !args.some((arg) => isLongOption(arg, RG_RUNS_PROGRAMS) || escapesCheckout(arg));
-
-// grep recurses with `-r`, `-R` (alone or in a cluster such as `-rn`), `--recursive`,
-// `--dereference-recursive` and `-d recurse` / `--directories=recurse`. Over-reading a word as
-// recursion only adds the path check below.
-const GREP_RECURSIVE_LONG = ["--recursive", "--dereference-recursive"];
-const GREP_RECURSE_DIRECTORIES = /(?:^|=|^-d)recurse$/;
-const isGrepRecursion = (arg: string): boolean =>
-  abbreviatesLongOption(arg, GREP_RECURSIVE_LONG) ||
-  /^-[A-Za-z0-9]*[rR]/.test(arg) ||
-  GREP_RECURSE_DIRECTORIES.test(arg);
-
-const isReadOnlyGrep = (args: Words): boolean =>
-  !args.some(isGrepRecursion) || !args.some(escapesCheckout);
-
-// GNU tail accepts `--f` and `--fo=name` for `--follow`; `-F` is `--follow=name --retry`.
-const TAIL_FOLLOW_LONG = ["--follow", "--retry"];
-const isTailFollow = (arg: string): boolean =>
-  abbreviatesLongOption(arg, TAIL_FOLLOW_LONG) || /^[-+][0-9]*[A-Za-z]*[fF]/.test(arg);
 
 // Operations whose name carries a word that marks a credential or a secret.
 const AWS_REFUSED_SEGMENTS = new Set([
@@ -419,24 +367,18 @@ function isReadOnlyAws(args: Words): boolean {
 
 const always = (): boolean => true;
 
-// `env`, `printenv`, `export` and `set` are absent from COMMANDS on purpose: each prints the
-// process environment, with or without arguments. So are `awk`, `sed`, `perl`, `python`, `node` and
-// `ruby`: each runs a program or script its arguments carry. A command is refused unless listed.
-const COMMANDS: ReadonlyMap<string, (args: Words) => boolean> = new Map([
+type Checker = (args: Words, policy: ReadPolicy) => boolean;
+
+// A command not listed is refused: `env`, `printenv`, `export`, `set` print the environment; `awk`,
+// `sed`, interpreters and `jq` run a program; `find` reads outside the roots. `pwd` and `echo` read
+// no file, and the tokenizer refuses every expansion they could print.
+const COMMANDS: ReadonlyMap<string, Checker> = new Map([
   ["gh", isReadOnlyGh],
   ["git", isReadOnlyGit],
   ["aws", isReadOnlyAws],
-  ["find", (args) => !args.some((arg) => FIND_WRITES.has(arg))],
-  ["rg", isReadOnlyRg],
-  ["tail", (args) => !args.some(isTailFollow)],
-  ["ls", always],
-  ["cat", always],
-  ["head", always],
-  ["grep", isReadOnlyGrep],
-  ["wc", always],
-  ["jq", isReadOnlyJq],
   ["pwd", always],
   ["echo", always],
+  ...FILE_COMMANDS,
 ]);
 
 // The path as its segments, with `.` and empty segments dropped and `..` folded into its parent.
@@ -463,15 +405,20 @@ function namesSpecialFile(word: string): boolean {
   );
 }
 
-function isReadOnlySegment([name, ...args]: Words): boolean {
+function isReadOnlySegment([name, ...args]: Words, policy: ReadPolicy): boolean {
   if (name === undefined || args.some(namesSpecialFile)) return false;
-  return COMMANDS.get(name)?.(args) ?? false;
+  return COMMANDS.get(name)?.(args, policy) ?? false;
 }
 
-export function isReadOnlyShellCommand(command: unknown): boolean {
+export function isReadOnlyShellCommand(
+  command: unknown,
+  options: ReadOnlyShellOptions = {},
+): boolean {
   if (typeof command !== "string") return false;
   const segments = splitSegments(command);
-  return segments !== null && segments.every(isReadOnlySegment);
+  if (segments === null) return false;
+  const policy = makeReadPolicy(options);
+  return segments.every((segment) => isReadOnlySegment(segment, policy));
 }
 
 // `sh|bash|zsh` at an absolute or bare path, then `-c` or `-lc`: the shape Codex records for a

@@ -1,10 +1,55 @@
-import { describe, expect, it } from "vite-plus/test";
+// oxlint-disable effecttsgo/node-builtin-import -- A real temp home and checkout, with symlinks, which the check reads synchronously.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { isReadOnlyShellCommand, unwrapShellInvocation } from "./readOnlyShell.ts";
+
+// A hermetic home and checkout: nothing here reads the real home directory.
+const base = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "ro-shell-")));
+const home = NodePath.join(base, "home");
+const cwd = NodePath.join(base, "checkout");
+const outside = NodePath.join(base, "outside");
+const userdata = NodePath.join(home, ".ahrena-code", "userdata");
+const options = { cwd, home } as const;
+
+function touch(path: string, content = "x"): void {
+  NodeFS.mkdirSync(NodePath.dirname(path), { recursive: true });
+  NodeFS.writeFileSync(path, content);
+}
+
+beforeAll(() => {
+  touch(NodePath.join(cwd, "src", "a.ts"));
+  touch(NodePath.join(cwd, "README.md"));
+  touch(NodePath.join(cwd, "patterns.txt"));
+  touch(NodePath.join(cwd, ".env"));
+  touch(NodePath.join(outside, "data.txt"));
+  NodeFS.symlinkSync(outside, NodePath.join(cwd, "link"));
+  NodeFS.symlinkSync(NodePath.join(outside, "data.txt"), NodePath.join(cwd, "linkfile"));
+  NodeFS.symlinkSync(NodePath.join(base, "nowhere"), NodePath.join(cwd, "dangling"));
+  NodeFS.symlinkSync(outside, NodePath.join(cwd, "~"));
+  touch(NodePath.join(userdata, "logs", "app.log"));
+  touch(NodePath.join(userdata, "logs", "token.log"));
+  touch(NodePath.join(userdata, "attachments", "note.txt"));
+  touch(NodePath.join(userdata, "state.sqlite"));
+  touch(NodePath.join(home, ".aws", "credentials"));
+  touch(NodePath.join(home, "notes.txt"));
+  touch(NodePath.join(home, "Workspace", "proj", "a.txt"));
+  touch(NodePath.join(home, "Workspace", "proj", ".env"));
+  touch(NodePath.join(home, "Workspace", "proj", ".ssh", "id_rsa"));
+  touch(NodePath.join(home, "Workspace", "proj", "server.pem"));
+  NodeFS.symlinkSync(outside, NodePath.join(home, "Workspace", "proj", "escape"));
+});
+
+afterAll(() => {
+  NodeFS.rmSync(base, { recursive: true, force: true });
+});
 
 describe("isReadOnlyShellCommand", () => {
   it.each([
     "gh issue list -R o/r --milestone X",
+    "gh issue list",
     "gh issue view 478 --repo o/r",
     "gh pr view 1 -R o/r",
     "gh pr list",
@@ -22,17 +67,9 @@ describe("isReadOnlyShellCommand", () => {
     "git ls-files",
     "git rev-parse HEAD",
     "git config --get user.name",
-    "ls",
-    "ls -la ~/dir",
-    "cat f | head",
-    "rg foo | wc -l",
-    "grep -rn 'a b' src | tail -n 5",
-    'jq ".a" f.json',
-    "jq -r .a f.json",
-    "find . -name '*.ts'",
     "pwd",
     "echo hello",
-    "ls && pwd; cat f || echo no",
+    "pwd && echo no",
     "aws ec2 describe-instances",
     "aws s3api list-buckets --region us-east-1",
     "aws sts get-caller-identity",
@@ -47,46 +84,266 @@ describe("isReadOnlyShellCommand", () => {
     "aws ec2 describe-instances --instance-ids i-1 --query 'Reservations[*]' --no-paginate",
     "aws ec2 describe-instances --region=us-east-1",
     "gh api 'repos/{owner}/{repo}/issues'",
-    "rg x 'src/*.ts'",
     'echo "a*b"',
-    "ls ~",
     "aws ec2 describe-instances --output json",
     "aws ec2 describe-instances --output=json",
     "aws ec2 describe-instances --query 'Reservations[*].Instances[*].InstanceId' --output text",
     "aws ec2 describe-instances --profile dev --region us-east-1 --color off",
     "aws ec2 describe-instances --cli-read-timeout 5 --cli-connect-timeout 5",
-    "jq -r .environment f.json",
-    "jq .a f.json",
-    "jq .env f.json",
     "gh api user --jq .env",
     "gh api user --jq=.environment",
-    "cat README.md",
-    "head -5 src/x.ts",
-    "grep -rn environment src",
-    // jq with an inline filter only; `.include` and `.import` are fields, not module directives.
-    "jq -n '.a + 1'",
-    "jq --arg x 1 .a f.json",
-    "jq .include f.json",
-    "jq .import f.json",
     "gh api user --jq .include",
-    // grep and rg search the checkout, or name relative paths that stay inside it.
+    "gh api user --jq .ENV",
+  ])("#478/AC-1 accepts %j", (command) => {
+    expect(isReadOnlyShellCommand(command)).toBe(true);
+  });
+
+  it.each([
+    // The named read roots: the checkout, ~/Workspace, the logs and attachments, /var/log.
+    "ls ~/.ahrena-code/userdata/logs",
+    "ls -la ~/.ahrena-code/userdata/logs",
+    "cat ~/.ahrena-code/userdata/logs/app.log",
+    "tail -n 5 ~/.ahrena-code/userdata/logs/app.log",
+    "head -5 ~/.ahrena-code/userdata/logs/app.log",
+    "wc -l ~/.ahrena-code/userdata/logs/app.log",
+    "grep ERROR ~/.ahrena-code/userdata/logs/app.log",
+    "ls ~/.ahrena-code/userdata/attachments",
+    "cat ~/.ahrena-code/userdata/attachments/note.txt",
+    "ls ~/Workspace/proj",
+    "cat ~/Workspace/proj/a.txt",
+    "ls ~/.ahrena-code/userdata/logs/../logs",
+    "ls /var/log",
+    "ls",
+    "ls -la src",
+    "ls -la ~/Workspace",
+    "cat README.md",
+    "cat src/a.ts | head",
+    "cat src/not-yet-written.ts",
+    "head -5 src/a.ts",
+    "wc -l src/a.ts",
+    "rg foo | wc -l",
     "rg foo",
     "rg foo src",
     "rg -n foo ./src",
-    "rg -g '*.ts' foo apps/server",
-    "grep -rn foo apps/server",
+    "rg -g '*.ts' foo",
+    "rg -g '/abs/*.ts' foo src",
+    "rg -A 3 foo src",
+    "rg -e foo src",
+    "rg -f patterns.txt src",
+    "rg --file=patterns.txt src",
+    "rg --files src",
+    "rg -i --glob '*.ts' foo src",
+    "grep -rn foo src",
     "grep -r foo",
-    "grep -rn foo ./",
-    "grep -rn proc src",
-    "grep foo file.ts",
+    "grep -rn 'a b' src | tail -n 5",
+    "grep foo src/a.ts",
+    "grep -A 2 foo src/a.ts",
+    "grep -e foo src",
+    "grep -f patterns.txt src/a.ts",
+    "grep --file=patterns.txt src/a.ts",
+    "grep -d read foo src/a.ts",
+    "grep -dskip foo src",
+    "grep --directories=skip foo src",
+    "grep --include='*.ts' -r foo src",
+    "grep -n environment src/a.ts",
+    "grep foo",
+    "ls -I '*.log' src",
+    "ls && pwd; cat src/a.ts || echo no",
+    // The first word of grep and rg is the pattern, whatever it looks like.
+    "grep /etc/passwd src/a.ts",
+    "rg /etc/passwd src",
+    "rg '~/x' src",
+  ])("#478/AC-1 accepts %j inside the read roots", (command) => {
+    expect(isReadOnlyShellCommand(command, options)).toBe(true);
+  });
+
+  it("#478/AC-1 accepts a log read when only the home is known", () => {
+    expect(isReadOnlyShellCommand("ls ~/.ahrena-code/userdata/logs", { home })).toBe(true);
+    expect(isReadOnlyShellCommand("cat ~/.ahrena-code/userdata/logs/app.log", { home })).toBe(true);
+  });
+
+  it.each([
+    // Outside the roots.
+    "cat ~/.aws/credentials",
+    "cat /etc/passwd",
+    "ls /etc",
+    "ls ~",
+    "ls ~/",
+    "cat ~/notes.txt",
+    "ls ~/.ahrena-code/userdata",
+    "cat ~/.ahrena-code/userdata/state.sqlite",
+    "ls ~/.ahrena-code",
+    "cat /proc/self/environ",
+    "ls /var",
+    "ls /",
+    "cat ../outside/data.txt",
+    "cat src/../../outside/data.txt",
+    "cat README.md /etc/passwd",
+    "cat ~root/x",
+    "cat ~nobody/x",
+    "head -5 ~/notes.txt",
+    "wc -c /etc/hosts",
     "grep -n foo /etc/hosts",
-    // A word that merely holds `environ` or `proc` is not a path through /proc.
-    "cat ~/.local/environ",
-    "cat docs/environ",
-    "cat /etc/environ",
-    "ls environ",
-  ])("#478/AC-1 accepts %j", (command) => {
-    expect(isReadOnlyShellCommand(command)).toBe(true);
+    "grep -r foo /",
+    "grep -r foo ~",
+    "grep foo README.md /etc/hosts",
+    "rg foo /etc",
+    "rg foo ~",
+    "rg foo ..",
+    "rg --files /",
+    "echo x | rg . /",
+    // A secret name, even inside a root.
+    "cat ~/.ahrena-code/userdata/logs/token.log",
+    "cat ~/Workspace/proj/.env",
+    "cat .env",
+    "ls ~/Workspace/proj/.ssh",
+    "cat ~/Workspace/proj/.ssh/id_rsa",
+    "cat ~/Workspace/proj/server.pem",
+    "cat src/credentials.json",
+    "cat src/secrets.yaml",
+    "cat src/api.key",
+    "cat src/store.p12",
+    "cat src/id_ed25519",
+    "cat src/.netrc",
+    "cat src/.npmrc",
+    "cat src/.pypirc",
+    "cat .aws/config",
+    "cat src/.gnupg/x",
+    "cat .env.local",
+    "grep foo .env",
+    "rg -f .env foo",
+    // A symlink that leaves the roots.
+    "cat link/data.txt",
+    "ls link",
+    "cat linkfile",
+    "cat ~/Workspace/proj/escape/data.txt",
+    "ls src/../link",
+    "cat dangling",
+    "cat '~/data.txt'",
+    "cat link/new-file.txt",
+    "rg foo link",
+    "grep -r foo link",
+  ])("#478/AC-2 refuses %j outside the read roots or under a secret name", (command) => {
+    expect(isReadOnlyShellCommand(command, options)).toBe(false);
+  });
+
+  it.each([
+    "ls",
+    "cat src/a.ts",
+    "ls src",
+    "rg foo",
+    "grep -r foo",
+    "cat 'x'",
+    "head -5 README.md",
+  ])("#478/AC-2 refuses the relative read %j when no checkout is known", (command) => {
+    expect(isReadOnlyShellCommand(command, { home })).toBe(false);
+    expect(isReadOnlyShellCommand(command)).toBe(false);
+  });
+
+  it.each(["/", home, NodePath.dirname(home)])(
+    "#478/AC-2 refuses to read the working directory %j when it contains the home",
+    (directory) => {
+      expect(isReadOnlyShellCommand("ls", { cwd: directory, home })).toBe(false);
+      expect(isReadOnlyShellCommand("rg foo", { cwd: directory, home })).toBe(false);
+    },
+  );
+
+  it("#478/AC-2 refuses a working directory that does not exist", () => {
+    expect(isReadOnlyShellCommand("ls", { cwd: NodePath.join(base, "missing"), home })).toBe(false);
+  });
+
+  it.each([
+    // Recursion and following links out of the roots.
+    "grep -R foo src",
+    "grep -R foo",
+    "grep -rR foo src",
+    "grep -nR foo src",
+    "grep --dereference-recursive foo src",
+    "grep --dereference foo src",
+    "rg -L foo",
+    "rg -L foo src",
+    "rg -nL foo src",
+    "rg --follow foo",
+    "rg --follow foo src",
+    "rg --foll foo",
+    "grep -d recurse foo src",
+    "grep -d rec foo src",
+    "grep -d re foo src",
+    "grep -drec foo src",
+    "grep -drecurse foo src",
+    "grep -nd rec foo src",
+    "grep -nd recurse foo src",
+    "grep --directories=recurse foo src",
+    "grep --directories=rec foo src",
+    "grep --directories rec foo src",
+    "grep --directories= foo src",
+    "grep --dir=recurse foo src",
+    "grep --dir=rec foo src",
+    "grep --d=rec foo src",
+    "grep -d foo",
+    "grep -D read foo src",
+    "grep --devices=read foo src",
+    // A grep or rg that names a program, a config or a file list it cannot be checked against.
+    "rg --pre ./x foo",
+    "rg --pre-glob '*.x' foo",
+    "rg --hostname-bin ./x foo",
+    "rg --ignore-file x foo",
+    "rg -z foo",
+    "rg --search-zip foo",
+    "rg --bogus foo",
+    "grep --bogus foo src",
+    "grep -V",
+    "grep",
+    "rg",
+    // jq on its own, find, and every command outside the closed list.
+    "jq .a f.json",
+    "jq -n '.a + 1'",
+    "jq -r .a src/a.ts",
+    "find . -name '*.ts'",
+    "find src",
+    "find . -exec rm {} \\;",
+    "awk '{print}' README.md",
+    "sed -n 1p README.md",
+    "strings README.md",
+    "less README.md",
+    "xxd README.md",
+    "stat README.md",
+    "du -a .",
+    "tree",
+    // An option no table knows is refused, never guessed.
+    "cat --bogus README.md",
+    "cat -Z README.md",
+    "ls -L",
+    "ls -H",
+    "ls --bogus",
+    "head --bogus README.md",
+    "head -n",
+    "tail -f README.md",
+    "tail -F README.md",
+    "tail --follow README.md",
+    "tail --follow=name README.md",
+    "tail --retry README.md",
+    "wc --files0-from=patterns.txt",
+    "wc --files0-from patterns.txt",
+    // A filter that reaches the process environment, whitespace and comments included.
+    "gh api user --jq '$ ENV'",
+    "gh api user --jq '$  ENV.PATH'",
+    "gh api user --jq '$\tENV'",
+    "gh api user --jq '$\nENV'",
+    "gh api user --jq '$#c\nENV'",
+    'gh api user --jq="$ ENV"',
+    "gh api user -q '$ ENV'",
+    "gh api user -q'$ ENV'",
+    "gh issue list --jq '. as $x | $ ENV'",
+    "gh api user --jq '.[] | env'",
+    "gh api user --jq '\"\\(env)\"'",
+    "gh api user --jq 'env'",
+    "gh api user --jq 'ENV'",
+    "git diff --no-index /etc/passwd /dev/null",
+    "git diff --no-index ~/.aws/credentials README.md",
+    "git diff --no-i a b",
+  ])("#478/AC-2 refuses %j", (command) => {
+    expect(isReadOnlyShellCommand(command, options)).toBe(false);
   });
 
   it.each([
