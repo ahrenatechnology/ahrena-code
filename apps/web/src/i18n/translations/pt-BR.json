@@ -24796,5 +24796,9 @@
   "4b0d04596075e4c8": "Todos os repositórios usam a conta padrão. Adicione uma substituição para usar outro login em um proprietário ou repositório.",
   "1c62629150f90c20": "Todos os repositórios deste proprietário",
   "d474542c17ada902": "Adicionar substituição",
-  "90f1d23f6384747c": "Não foi possível guardar o vínculo com a VPN. Tente novamente."
+  "90f1d23f6384747c": "Não foi possível guardar o vínculo com a VPN. Tente novamente.",
+  "4ad03c9432bfc532": "Subagentes sob as threads",
+  "79f74730c0b17def": "Redefinir subagentes sob as threads para o padrão",
+  "a02df8bc336ce426": "Lista os subagentes de uma thread abaixo do card dela na barra lateral.",
+  "7c8d6c0794053489": "subagentes filhos delegados árvore aninhadas threads barra lateral card"
 }

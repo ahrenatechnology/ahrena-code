@@ -24794,5 +24794,9 @@
   "4b0d04596075e4c8": "Todos los repositorios usan la cuenta predeterminada. Añade una anulación para usar otro inicio de sesión en un propietario o repositorio.",
   "1c62629150f90c20": "Todos los repositorios de este propietario",
   "d474542c17ada902": "Añadir anulación",
-  "90f1d23f6384747c": "No se pudo guardar el vínculo de la VPN. Inténtalo de nuevo."
+  "90f1d23f6384747c": "No se pudo guardar el vínculo de la VPN. Inténtalo de nuevo.",
+  "4ad03c9432bfc532": "Subagentes bajo los hilos",
+  "79f74730c0b17def": "Restablecer los subagentes bajo los hilos al valor predeterminado",
+  "a02df8bc336ce426": "Muestra los subagentes de un hilo bajo su tarjeta en la barra lateral.",
+  "7c8d6c0794053489": "subagentes hijos delegados árbol anidados hilos barra lateral tarjeta"
 }

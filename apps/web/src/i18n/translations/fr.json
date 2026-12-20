@@ -24891,5 +24891,9 @@
   "4b0d04596075e4c8": "Chaque dépôt utilise le compte par défaut. Ajoutez un remplacement pour utiliser un autre identifiant pour un propriétaire ou un dépôt.",
   "1c62629150f90c20": "Tous les dépôts de ce propriétaire",
   "d474542c17ada902": "Ajouter un remplacement",
-  "90f1d23f6384747c": "Impossible d'enregistrer le lien VPN. Réessayez."
+  "90f1d23f6384747c": "Impossible d'enregistrer le lien VPN. Réessayez.",
+  "4ad03c9432bfc532": "Sous-agents sous les fils",
+  "79f74730c0b17def": "Réinitialiser les sous-agents sous les fils à la valeur par défaut",
+  "a02df8bc336ce426": "Affiche les sous-agents d’un fil sous sa carte dans la barre latérale.",
+  "7c8d6c0794053489": "sous-agents enfants délégués arborescence imbriqués fils barre latérale carte"
 }

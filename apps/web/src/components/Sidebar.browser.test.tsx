@@ -15,6 +15,7 @@ import {
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import * as shelfHooks from "../state/olderSettledShelf";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { SubagentTreeRow } from "@t3tools/client-runtime/state/subagentTree";
 import {
   DEFAULT_CLIENT_SETTINGS as BASE_CLIENT_SETTINGS,
   ATHENA_FRAMEWORK_AGENT,
@@ -40,7 +41,11 @@ import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
-import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
+import {
+  __setClientSettingsForTests,
+  getClientSettings,
+  persistClientSettingsPatch,
+} from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
@@ -49,6 +54,7 @@ import {
   useProjects,
   useQuietThreadShells,
   useServerConfigs,
+  useSubagentTree,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
 import { useEnvironmentIdentities } from "../state/environments";
@@ -1510,6 +1516,58 @@ describe("sidebar thread card layout", () => {
     expect(badge).not.toBeNull();
     expect(badge?.textContent).toBe("4");
     expect(withoutBadgeRow.querySelector('[role="img"][aria-label*="subagent"]')).toBeNull();
+  });
+
+  it("lists a session's subagents under its card only once the setting is on", async () => {
+    await using _viewport = await useDesktopViewport();
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    const proj = project("t3code");
+    const parent = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-subagent-parent"),
+      projectId: proj.id,
+      title: "Parent session",
+    });
+    const subagentRows: ReadonlyArray<SubagentTreeRow> = [
+      {
+        key: "child-1",
+        threadId: ThreadId.make("thread-subagent-child"),
+        title: "Audit the telemetry",
+        agentId: null,
+        providerInstanceId: null,
+        status: "working",
+        since: null,
+      },
+    ];
+
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([parent]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useSubagentTree).mockImplementation((ref) => (ref === null ? [] : subagentRows));
+    stack.defer(() => vi.mocked(useSubagentTree).mockReset());
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+
+    await expect.element(screen.getByText(parent.title)).toBeVisible();
+    expect(screen.container.querySelector('[data-testid="sidebar-subagent-row"]')).toBeNull();
+    expect(vi.mocked(useSubagentTree).mock.calls.every(([ref]) => ref === null)).toBe(true);
+
+    await act(() =>
+      persistClientSettingsPatch({ sidebarSubagentTreeEnabled: true }, async () => {}),
+    );
+
+    await expect
+      .element(screen.getByTestId("sidebar-subagent-row"))
+      .toHaveAccessibleName("Audit the telemetry, Working");
   });
 });
 

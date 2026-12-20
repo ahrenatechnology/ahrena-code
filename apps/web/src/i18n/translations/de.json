@@ -24849,5 +24849,9 @@
   "4b0d04596075e4c8": "Jedes Repository verwendet das Standardkonto. Füge eine Überschreibung hinzu, um für einen Besitzer oder ein Repository eine andere Anmeldung zu verwenden.",
   "1c62629150f90c20": "Alle Repositorys dieses Besitzers",
   "d474542c17ada902": "Überschreibung hinzufügen",
-  "90f1d23f6384747c": "Der VPN-Link konnte nicht gespeichert werden. Versuche es erneut."
+  "90f1d23f6384747c": "Der VPN-Link konnte nicht gespeichert werden. Versuche es erneut.",
+  "4ad03c9432bfc532": "Subagenten unter Threads",
+  "79f74730c0b17def": "Subagenten unter Threads auf Standard zurücksetzen",
+  "a02df8bc336ce426": "Die Subagenten eines Threads unter seiner Karte in der Seitenleiste anzeigen.",
+  "7c8d6c0794053489": "subagenten kinder delegiert baum verschachtelt threads seitenleiste karte"
 }
