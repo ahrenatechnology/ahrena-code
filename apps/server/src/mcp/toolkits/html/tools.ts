@@ -115,7 +115,7 @@ const HtmlRenderTool = Tool.make(HTML_RENDER_TOOL_NAME, {
 // host's own gate; where the file may go is judged by the server with the write-root policy.
 const HtmlExportTool = Tool.make("html_export", {
   description:
-    "Turn a finished HTML page into a PDF or a PNG file. Write the page to a file first and pass its absolute path as htmlPath, then pass the absolute path of a NEW .pdf or .png file as outputPath. Both must be in ~/Downloads, ~/Desktop, ~/Documents or this chat's scratch folder, outside any git work tree, and the output must not exist. The page is rendered with scripts off and no network, so it must be self-contained static HTML and CSS; images must be data: URIs. A PDF is A4 and follows the page's @page and print CSS; a PNG is 1024px wide.",
+    "Turn an HTML file into a new PDF (A4, honours @page) or PNG (1024px wide). Both paths are absolute, in ~/Downloads, ~/Desktop, ~/Documents or this chat's scratch folder, outside any git work tree; outputPath must not exist. Scripts and network are off: static HTML and CSS, images as data: URIs.",
   parameters: Schema.Struct({
     htmlPath: HtmlPath,
     outputPath: Schema.String.annotate({

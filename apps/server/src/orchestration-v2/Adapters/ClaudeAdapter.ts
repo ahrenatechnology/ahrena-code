@@ -3134,7 +3134,6 @@ export const CLAUDE_READ_ONLY_AHRENA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
   "mcp__ahrena-code__ahrena_widget_list",
   "mcp__ahrena-code__html_preview",
   "mcp__ahrena-code__html_render",
-  "mcp__ahrena-code__html_export",
   "mcp__ahrena-code__send_to_user",
   "mcp__ahrena-code__ahrena_submit_output",
 ];
