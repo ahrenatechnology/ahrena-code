@@ -50,7 +50,7 @@ export type DesktopVpnImportRefusal = typeof DesktopVpnImportRefusal.Type;
 
 /**
  * Stable codes the screen maps to its own text. The first five are the helper's failure codes,
- * the next the helper's error codes; the rest are the app's. `unknown` stands for a value a newer
+ * the next the helper's error codes; the rest are the app's, among them the three ways a browser sign-in ends without a tunnel. `unknown` stands for a value a newer
  * helper sends that this build has no text for. A helper message or detail never appears here.
  */
 export const DesktopVpnReason = Schema.Literals([
@@ -70,6 +70,9 @@ export const DesktopVpnReason = Schema.Literals([
   "internal",
   "helper_unreachable",
   "federated_unavailable",
+  "sign_in_port_busy",
+  "sign_in_timed_out",
+  "sign_in_refused",
   "unknown",
 ]);
 export type DesktopVpnReason = typeof DesktopVpnReason.Type;
@@ -88,7 +91,7 @@ export const DesktopVpnConnection = Schema.Union([
   Schema.Struct({ phase: Schema.Literal("disconnected") }),
   Schema.Struct({ phase: Schema.Literal("connecting") }),
   Schema.Struct({ phase: Schema.Literal("awaiting-input"), prompt: DesktopVpnPrompt }),
-  /** A federated (AWS Client VPN SAML) profile is waiting for the sign-in in the browser (a later change). */
+  /** A federated (AWS Client VPN SAML) profile is waiting for the sign-in in the browser. */
   Schema.Struct({ phase: Schema.Literal("awaiting-browser") }),
   Schema.Struct({
     phase: Schema.Literal("connected"),

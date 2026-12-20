@@ -14,6 +14,8 @@ export interface VpnSessionRecord {
   readonly before: ReadonlySet<string>;
   /** A prompt that was answered; reset when the helper stops asking. */
   promptAnswered: boolean;
+  /** A browser sign-in was started since the tunnel was last up: one per attempt, so a second challenge is a refusal. */
+  signedIn: boolean;
   /** The browser sign-in of a federated profile, while it runs. */
   browser: Fiber.Fiber<void> | null;
   /** The link was up and has not been told to stop: whatever ends the session now is a drop. */
@@ -28,6 +30,11 @@ export interface VpnMemory {
   storageFailed: boolean;
   readonly connections: Map<string, DesktopVpnConnection>;
   session: VpnSessionRecord | null;
+  /**
+   * The profile whose engine this app started and could not be told to stop, so it may still run.
+   * Cleared only when a stop gets `ok` or `not_running` from the helper. An engine this app did not start is never marked.
+   */
+  engineMayRun: string | null;
   helper: DesktopVpnHelperStatus;
   importRefusal: DesktopVpnImportRefusal | null;
   problem: DesktopVpnProblem | null;
@@ -39,6 +46,7 @@ export const makeMemory = (): VpnMemory => ({
   storageFailed: false,
   connections: new Map(),
   session: null,
+  engineMayRun: null,
   helper: "unknown",
   importRefusal: null,
   problem: null,

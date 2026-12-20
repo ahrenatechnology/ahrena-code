@@ -9,6 +9,7 @@ import * as SsmPortProbe from "./connections/ssm/SsmPortProbe.ts";
 import * as SsmStartSession from "./connections/ssm/SsmStartSession.ts";
 import * as DesktopVpn from "./connections/DesktopVpn.ts";
 import * as VpnHelperClient from "./connections/VpnHelperClient.ts";
+import * as VpnBrowserSignIn from "./connections/VpnBrowserSignIn.ts";
 import * as VpnPorts from "./connections/VpnPorts.ts";
 import * as VpnProfileDialogs from "./connections/VpnProfileDialogs.ts";
 import * as VpnProfileStore from "./connections/VpnProfileStore.ts";
@@ -266,15 +267,15 @@ const layerDesktopSsm = DesktopSsm.layer.pipe(
   ),
 );
 
-// The privileged helper is reached through its client binary; the sign-in of a federated profile
-// is not built yet and stays unavailable.
+// The privileged helper is reached through its client binary; a federated profile signs in through
+// the browser, with its answer coming back on the loopback port AWS Client VPN expects.
 const layerDesktopVpn = DesktopVpn.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       VpnProfileStore.layer,
       VpnHelperClient.layerFromEnvironment,
       VpnPorts.tunnelProbeLayer,
-      VpnPorts.federatedUnavailableLayer,
+      VpnBrowserSignIn.layer,
       VpnPorts.helperRegistrationLayer,
       VpnProfileDialogs.profileFilesLayer,
       VpnProfileDialogs.confirmationsLayer,
