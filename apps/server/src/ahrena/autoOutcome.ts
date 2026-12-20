@@ -562,7 +562,7 @@ function recordOf(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 }
 
-function relayedTool(toolInput: unknown): unknown {
+export function relayedTool(toolInput: unknown): unknown {
   const fields = recordOf(toolInput);
   return fields.name ?? fields.toolName ?? fields.tool_name ?? fields.tool;
 }

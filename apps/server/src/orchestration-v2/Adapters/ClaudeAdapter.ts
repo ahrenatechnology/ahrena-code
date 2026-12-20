@@ -233,6 +233,7 @@ import {
   compileClaudeModelSelection,
   type CompiledClaudeModelSelection,
 } from "../../claudeModelOptions.ts";
+import { relayedTool } from "../../ahrena/autoOutcome.ts";
 import { frameworkInstructions } from "../../ahrena/frameworkRuntime.ts";
 import * as ServerConfig from "../../config.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
@@ -904,6 +905,30 @@ export class ClaudeCodeRootRefusalError extends Schema.TaggedError<ClaudeCodeRoo
   override get message(): string {
     return `Claude Code exited before it started: ${CLAUDE_ROOT_REFUSAL}`;
   }
+}
+
+/**
+ * The Claude Code process cannot block a call when a hook fails. An approval-required
+ * thread needs that, so it does not start without it rather than start without the pull request gate.
+ */
+export class ClaudeHookFailureBlockUnsupportedError extends Schema.TaggedError<ClaudeHookFailureBlockUnsupportedError>()(
+  "ClaudeHookFailureBlockUnsupportedError",
+  {
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return "This thread asks before it creates or merges a pull request, and this version of Claude Code cannot enforce that check. Update Claude Code, then send the message again.";
+  }
+}
+
+// The SDK refuses a session whose hooks set onFailure "block" when the process it talks to cannot honor it.
+function isClaudeHookFailureBlockRefusal(cause: unknown): boolean {
+  const message = cause instanceof Error ? cause.message : "";
+  return (
+    message.includes("does not honor onFailure on hook matchers") ||
+    message.includes("did not register your hooks")
+  );
 }
 
 export class ClaudeConversationNotFoundError extends Schema.TaggedError<ClaudeConversationNotFoundError>()(
@@ -2113,16 +2138,18 @@ export const makeClaudeQueryRunner = (
                 return yield* queryRunnerError(
                   refusedRoot
                     ? new ClaudeCodeRootRefusalError({ cause })
-                    : conversationMissing ||
-                        (!answered && stderrTail.includes(CLAUDE_CONVERSATION_NOT_FOUND))
-                      ? new ClaudeConversationNotFoundError({ cause })
-                      : startupExit !== undefined
-                        ? new ClaudeCodeStartupExitError({
-                            status: startupExit.status,
-                            guidance: providerProcessExitGuidance(stderrTail),
-                            cause,
-                          })
-                        : cause,
+                    : !answered && isClaudeHookFailureBlockRefusal(cause)
+                      ? new ClaudeHookFailureBlockUnsupportedError({ cause })
+                      : conversationMissing ||
+                          (!answered && stderrTail.includes(CLAUDE_CONVERSATION_NOT_FOUND))
+                        ? new ClaudeConversationNotFoundError({ cause })
+                        : startupExit !== undefined
+                          ? new ClaudeCodeStartupExitError({
+                              status: startupExit.status,
+                              guidance: providerProcessExitGuidance(stderrTail),
+                              cause,
+                            })
+                          : cause,
                   "fromAsyncIterable",
                 );
               }),
@@ -2844,6 +2871,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
   readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => Promise<string | null>;
+  readonly pullRequestGate?: ClaudePullRequestGate;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -3034,6 +3062,16 @@ export function makeClaudeQueryOptions(input: {
         ...(input.autoAnswerGuard === undefined
           ? []
           : [{ hooks: [denyToolCallUnderAnswer(input.autoAnswerGuard)] }]),
+        ...(input.pullRequestGate === undefined
+          ? []
+          : [
+              {
+                matcher: CLAUDE_PULL_REQUEST_GATE_MATCHER,
+                // A hook that throws or times out must refuse the call, not let it run.
+                onFailure: "block" as const,
+                hooks: [gatePullRequestTools(input.pullRequestGate)],
+              },
+            ]),
       ],
       ...(deviceInstructions || browserInstructions
         ? {
@@ -3141,16 +3179,104 @@ export const CLAUDE_READ_ONLY_AHRENA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
 // The name this adapter registers Ahrena Code's MCP server under, and so the one Claude gives for it.
 const CLAUDE_AHRENA_MCP_SERVER = "ahrena-code";
 
+/**
+ * What a thread that asks before acting does with a call to the gated Ahrena Code tools below:
+ * `ask` sends it to the permission callback, `deny` refuses it where no person can be asked.
+ */
+export type ClaudePullRequestGate = "ask" | "deny";
+
+// Creating or merging a pull request acts on the repository's remote, and a thread started from an
+// issue's text can be steered by whoever wrote the text, so the app's wildcard pre-approval stops short of them.
+const CLAUDE_PULL_REQUEST_GATED_TOOLS: ReadonlySet<string> = new Set([
+  "pull_request_create",
+  "pull_request_merge",
+]);
+const CLAUDE_AHRENA_TOOL_CALL_RELAY = "tool_call";
+
+// A hook only runs for calls its matcher names, so every other tool pays no round trip.
+const CLAUDE_PULL_REQUEST_GATE_MATCHER = `^${claudeMcpToolPrefix(CLAUDE_AHRENA_MCP_SERVER)}(?:${[
+  ...CLAUDE_PULL_REQUEST_GATED_TOOLS,
+  CLAUDE_AHRENA_TOOL_CALL_RELAY,
+].join("|")})$`;
+
+/** A direct call to a gated tool, or a `tool_call` relay to one: the relay runs the target by name. */
+export function claudeCallsGatedPullRequestTool(toolName: string, toolInput: unknown): boolean {
+  const prefix = claudeMcpToolPrefix(CLAUDE_AHRENA_MCP_SERVER);
+  if (!toolName.startsWith(prefix)) return false;
+  const tool = toolName.slice(prefix.length);
+  if (tool !== CLAUDE_AHRENA_TOOL_CALL_RELAY) return CLAUDE_PULL_REQUEST_GATED_TOOLS.has(tool);
+  const target = relayedTool(toolInput);
+  if (typeof target !== "string") return false;
+  const named = target.trim();
+  return CLAUDE_PULL_REQUEST_GATED_TOOLS.has(
+    named.startsWith(prefix) ? named.slice(prefix.length) : named,
+  );
+}
+
+/**
+ * Approval-required threads put the gated calls to a person. A thread that cannot ask (approvals
+ * off) refuses them instead of letting the pre-approval run them. A read-only sandbox gets the
+ * gate too: it pre-approves no pull request tool, but a launch argument that bypasses permissions
+ * would run them anyway. Other modes are left as they are.
+ */
+export function claudePullRequestGate(
+  runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy,
+  queryPolicy: ClaudeRuntimeQueryPolicy,
+): ClaudePullRequestGate | undefined {
+  if (runtimePolicy.runtimeMode !== "approval-required") return undefined;
+  return queryPolicy.installPermissionCallback ? "ask" : "deny";
+}
+
+// The hook's decision outranks allowedTools and the permission mode: an "ask" reaches the permission
+// callback even where the wildcard or bypassPermissions would let the call run. The hook is the
+// only check that sees the target of a `tool_call` relay; `claudePullRequestGateSettings` covers the
+// direct calls where another settings source turns hooks off.
+const gatePullRequestTools =
+  (gate: ClaudePullRequestGate): HookCallback =>
+  (hookInput) =>
+    Promise.resolve(
+      hookInput.hook_event_name === "PreToolUse" &&
+        claudeCallsGatedPullRequestTool(hookInput.tool_name, hookInput.tool_input)
+        ? {
+            hookSpecificOutput: {
+              hookEventName: "PreToolUse" as const,
+              permissionDecision: gate,
+              permissionDecisionReason:
+                gate === "ask"
+                  ? "This thread asks before it creates or merges a pull request."
+                  : "This thread asks before it creates or merges a pull request, and approvals are off, so the call did not run.",
+            },
+          }
+        : {},
+    );
+
+/**
+ * The same decision as the hook, as permission rules in the flag-settings layer: a rule outranks
+ * allowedTools and the permission mode, and holds where another settings source disables hooks. It
+ * names the gate's own decision, so `deny` stays a refusal where no person can be asked and `ask`
+ * is never turned into one. The `tool_call` relay's target is not visible to a rule.
+ */
+function claudePullRequestGateSettings(gate: ClaudePullRequestGate | undefined): ClaudeSdkSettings {
+  if (gate === undefined) return {};
+  const rules = [...CLAUDE_PULL_REQUEST_GATED_TOOLS].map(
+    (tool) => `${claudeMcpToolPrefix(CLAUDE_AHRENA_MCP_SERVER)}${tool}`,
+  );
+  return { permissions: gate === "ask" ? { ask: rules } : { deny: rules } };
+}
+
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_AHRENA_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 
 // allowedTools pre-approves calls; tools controls availability. Pre-approve Ahrena Code tools for headless modes,
-// limited to annotated read-only tools in read-only sandboxes.
+// limited to annotated read-only tools in read-only sandboxes. A wildcard cannot be subtracted from, so the
+// pull request tools the pre-approval would cover are held back by `claudePullRequestGate`'s hook instead.
 
 export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
+  /** `claudePullRequestGate`: the permission rules that back its hook. */
+  readonly pullRequestGate?: ClaudePullRequestGate;
 }): {
   readonly allowedTools?: ReadonlyArray<string>;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
@@ -3179,8 +3305,19 @@ export function claudeMcpQueryOverrides(input: {
         timeout: CLAUDE_AHRENA_MCP_TOOL_TIMEOUT_MS,
       },
     },
-    ...claudeToolSwitchSettings(tools),
+    ...claudeSessionSettings(tools, input.pullRequestGate),
   };
+}
+
+function claudeSessionSettings(
+  tools: McpProviderSession.McpProviderSessionTools,
+  pullRequestGate: ClaudePullRequestGate | undefined,
+): { readonly sdkSettings?: ClaudeSdkSettings } {
+  const merged = mergeClaudeSdkSettings(
+    claudeToolSwitchSettings(tools).sdkSettings,
+    claudePullRequestGateSettings(pullRequestGate),
+  );
+  return merged === undefined || Object.keys(merged).length === 0 ? {} : { sdkSettings: merged };
 }
 
 function claudeToolSwitchSettings(tools: McpProviderSession.McpProviderSessionTools) {
@@ -4279,16 +4416,36 @@ function claudeSdkLaunchArgSettings(settings: ClaudeSdkSettings): ClaudeSdkSetti
     : (claudeSdkBypassSettings(decoded.value) as ClaudeSdkSettings);
 }
 
-/** --settings with the thread's skill switches on top: a skill either one turns off stays off. */
-function withThreadSkillSettings(
+/**
+ * Two flag-settings objects as one, nothing of either lost: a skill either turns off stays off, the
+ * denied servers add up, and the permission rules of both apply.
+ */
+function mergeClaudeSdkSettings(
   launch: ClaudeSdkSettings | undefined,
   thread: ClaudeSdkSettings | undefined,
 ): ClaudeSdkSettings | undefined {
   if (launch === undefined || thread === undefined) return launch ?? thread;
+  const permissionRules = (rule: "allow" | "ask" | "deny") => {
+    const rules = [...(launch.permissions?.[rule] ?? []), ...(thread.permissions?.[rule] ?? [])];
+    return rules.length === 0 ? {} : { [rule]: [...new Set(rules)] };
+  };
   return {
     ...launch,
     ...thread,
-    skillOverrides: { ...launch.skillOverrides, ...thread.skillOverrides },
+    ...(launch.skillOverrides === undefined && thread.skillOverrides === undefined
+      ? {}
+      : { skillOverrides: { ...launch.skillOverrides, ...thread.skillOverrides } }),
+    ...(launch.permissions === undefined && thread.permissions === undefined
+      ? {}
+      : {
+          permissions: {
+            ...launch.permissions,
+            ...thread.permissions,
+            ...permissionRules("allow"),
+            ...permissionRules("ask"),
+            ...permissionRules("deny"),
+          },
+        }),
     ...(launch.deniedMcpServers === undefined && thread.deniedMcpServers === undefined
       ? {}
       : {
@@ -4385,6 +4542,8 @@ export function claudeEffectiveQueryPolicyKey(
     readonly sdkSettings?: ClaudeSdkSettings;
     /** `runtimePolicyEnvironmentKey`: a process keeps the variables it started with. */
     readonly environmentKey?: string;
+    /** Hooks are fixed when a query starts, so a changed gate needs a new one. */
+    readonly pullRequestGate?: ClaudePullRequestGate;
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"],
@@ -4399,7 +4558,8 @@ export function claudeEffectiveQueryPolicyKey(
         : { allowedTools: mcpOverrides.allowedTools }),
     }),
     mcpServers: mcpOverrides.mcpServers,
-    // Skill switches load at process start, so a change reopens the query.
+    pullRequestGate: mcpOverrides.pullRequestGate,
+    // Skill switches and the gate's permission rules load at process start, so a change reopens the query.
     sdkSettings: mcpOverrides.sdkSettings,
   });
 }
@@ -15507,6 +15667,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 return pendingWake !== undefined && (yield* pendingWake) ? { continue: false } : {};
               }),
             );
+          const pullRequestGate =
+            mcpSession === undefined
+              ? undefined
+              : claudePullRequestGate(turnInput.runtimePolicy, queryPolicy);
           const mcpOverrides = claudeMcpQueryOverrides({
             mcpSession,
             readOnlySandbox:
@@ -15514,6 +15678,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...(queryPolicy.allowedTools === undefined
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
+            ...(pullRequestGate === undefined ? {} : { pullRequestGate }),
           });
           const environmentKey = ProviderAdapter.runtimePolicyEnvironmentKey(
             turnInput.runtimePolicy,
@@ -15522,13 +15687,18 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const openedQueryPolicyKey =
             claudeEffectiveQueryPolicyKey(
               queryPolicy,
-              { ...mcpOverrides, environmentKey },
+              {
+                ...mcpOverrides,
+                environmentKey,
+                ...(pullRequestGate === undefined ? {} : { pullRequestGate }),
+              },
               turnInput.runtimePolicy.workspace,
             ) + agentKeySuffix;
           const queryPolicyKeyWithoutWorkspace =
             claudeEffectiveQueryPolicyKey(queryPolicy, {
               ...mcpOverrides,
               environmentKey,
+              ...(pullRequestGate === undefined ? {} : { pullRequestGate }),
             }) + agentKeySuffix;
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
@@ -15751,7 +15921,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             turnInput.nativeThreadHasTurns ?? turnInput.providerTurnOrdinal > 1;
           const shouldResume =
             resumeSessionAt !== undefined || openedWithResume || hasPersistedProviderTurn;
-          const sdkSettings = withThreadSkillSettings(
+          const sdkSettings = mergeClaudeSdkSettings(
             launchArgSettings === undefined
               ? undefined
               : claudeSdkLaunchArgSettings(launchArgSettings),
@@ -15824,6 +15994,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   allowDangerouslySkipPermissions: queryPolicy.allowDangerouslySkipPermissions,
                 }),
             canUseTool,
+            ...(pullRequestGate === undefined ? {} : { pullRequestGate }),
             onUserDialog,
             onElicitation,
             onStop,
