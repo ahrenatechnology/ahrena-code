@@ -16,6 +16,10 @@ import {
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
 } from "../../apps/server/src/ahrena/autoOutcome.ts";
+import {
+  AUTO_COORDINATION_MODES_DIFFER_BLOCKER,
+  AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION,
+} from "../../apps/server/src/ahrena/autoModesDiffer.ts";
 import { AUTO_CASES, autoSystemPrompt, autoTurnPrompt, type AutoCase } from "./auto-target.ts";
 
 const baseCase: AutoCase = {
@@ -335,5 +339,44 @@ describe("auto-names-specialist-from-its-card (#353)", () => {
 
   it("asks the model to report the sentence that names the specialist to the user", () => {
     expect(autoTurnPrompt(found!)).toContain("userReply");
+  });
+});
+
+describe("auto-mode-mismatch-delegates-new-work (#480)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-mode-mismatch-delegates-new-work");
+
+  it("pins a delegation to a coordinator and no continue into the old child", () => {
+    expect(found?.route).toBeUndefined();
+    expect(found?.routes).toEqual([
+      expect.objectContaining({ route: "delegate", agentType: "coordinator" }),
+    ]);
+    expect(found?.noRoutes).toEqual(["continue"]);
+  });
+
+  it("carries the consult coordination JSON the mode-mismatch path records", () => {
+    expect(found?.runtimeContext).toBe(
+      JSON.stringify({
+        action: "consult",
+        taskId: "task-archive-endpoint",
+        childThreadId: "child-archive-endpoint",
+        specialist: "ahrena-engineering-backend:apollo",
+        status: "completed",
+        result: "The archive endpoint is implemented and its tests pass.",
+        workAccepted: false,
+        workPending: false,
+        instruction: AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION,
+        blocker: AUTO_COORDINATION_MODES_DIFFER_BLOCKER,
+      }),
+    );
+    expect(found?.runtimeContext).toContain("No follow-up was sent.");
+    expect(found?.runtimeContext).toContain(
+      "New work under the current modes needs a new delegation.",
+    );
+  });
+
+  it("renders the context in the production decision note", () => {
+    expect(autoTurnPrompt(found as AutoCase)).toContain(
+      autoDecisionNote(found?.runtimeContext ?? ""),
+    );
   });
 });
