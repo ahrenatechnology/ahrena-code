@@ -68,13 +68,24 @@ function retryDelayMs(failures: number, random: number): number {
   return Math.round(ceiling / 2 + (ceiling / 2) * random);
 }
 
+// The release build bakes Ahrena's PostHog project token and host in; builds without them
+// (dev, tests, forks) have no key, and analytics stay off. Runtime variables override these.
+declare const __AHRENA_CODE_TELEMETRY_KEY__: string | undefined;
+declare const __AHRENA_CODE_TELEMETRY_HOST__: string | undefined;
+const BUILT_IN_INGEST_KEY =
+  typeof __AHRENA_CODE_TELEMETRY_KEY__ === "undefined" ? "" : __AHRENA_CODE_TELEMETRY_KEY__;
+const BUILT_IN_INGEST_HOST =
+  typeof __AHRENA_CODE_TELEMETRY_HOST__ === "undefined" || __AHRENA_CODE_TELEMETRY_HOST__ === ""
+    ? "https://us.i.posthog.com"
+    : __AHRENA_CODE_TELEMETRY_HOST__;
+
 const TelemetryEnvConfig = Config.all({
   ingestKey: withLegacyBrandConfig(Config.String("AHRENA_CODE_TELEMETRY_KEY"), () =>
     Config.String("T3CODE_TELEMETRY_KEY"),
-  ).pipe(Config.withDefault("phc_XOWci4oZP4VvLiEyrFqkFjP4CZn55mjYYBMREK5Wd6m")),
+  ).pipe(Config.withDefault(BUILT_IN_INGEST_KEY)),
   ingestHost: withLegacyBrandConfig(Config.String("AHRENA_CODE_TELEMETRY_HOST"), () =>
     Config.String("T3CODE_TELEMETRY_HOST"),
-  ).pipe(Config.withDefault("https://ingest.t3.codes")),
+  ).pipe(Config.withDefault(BUILT_IN_INGEST_HOST)),
   enabled: withLegacyBrandConfig(Config.Boolean("AHRENA_CODE_TELEMETRY_ENABLED"), () =>
     Config.Boolean("T3CODE_TELEMETRY_ENABLED"),
   ).pipe(Config.option),
@@ -166,8 +177,10 @@ export const make = Effect.gen(function* () {
   const policyAllows =
     ManagedPolicy.deniedBy(yield* ManagedPolicy.ManagedPolicy, "telemetry") === undefined;
   // A cached PATH does not establish consent from the current login shell.
+  // Without an ingest key there is nowhere to send to: nothing is recorded or buffered.
+  const hasIngestKey = telemetryConfig.ingestKey.trim() !== "";
   const telemetryEnabled = Effect.suspend(() => {
-    if (!enabledAtStartup || !policyAllows || isDoNotTrackSet(hostEnvironment))
+    if (!hasIngestKey || !enabledAtStartup || !policyAllows || isDoNotTrackSet(hostEnvironment))
       return Effect.succeed(false);
     if (!awaitingShellConsent) return Effect.succeed(true);
     if (

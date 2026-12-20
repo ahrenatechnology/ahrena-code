@@ -1,5 +1,4 @@
 import * as ChatGroupsMcpService from "../../apps/server/src/mcp/ChatGroupsMcpService.ts";
-// @effect-diagnostics nodeBuiltinImport:off
 /**
  * Ahrena's real `ahrena_background_wait` handler and ThreadManagementService over a Claude session.
  * Only the adapter is the eval's: like Claude's, it matches task IDs against the session's
@@ -70,7 +69,7 @@ export const makeBackgroundWait = Effect.fn("evaluateMcpToolUse.makeBackgroundWa
     providerSessionId,
     awaitBackgroundTasks: (input: { readonly taskIds: ReadonlyArray<string> }) =>
       Effect.succeed({ matched: [...new Set(input.taskIds)].filter((id) => running.includes(id)) }),
-  } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime;
+  } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime;
   const real = yield* Layer.build(
     ThreadManagementService.layer.pipe(
       Layer.provide(

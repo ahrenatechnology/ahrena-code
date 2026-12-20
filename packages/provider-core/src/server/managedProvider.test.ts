@@ -3,7 +3,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   ProviderDriverKind,
   ProviderInstanceId,
-  ServerSettingsError,
+  ServerSettingsFailure,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { createModelCapabilities } from "@t3tools/shared/model";
@@ -476,7 +476,7 @@ describe("makeManagedServerProvider", () => {
                 ? Deferred.await(releaseInitialCheck).pipe(Effect.as(refreshedSnapshot))
                 : count === 2
                   ? Effect.fail(
-                      new ServerSettingsError({
+                      new ServerSettingsFailure({
                         settingsPath: "/t3/userdata/settings.json",
                         operation: "read-file",
                       }),

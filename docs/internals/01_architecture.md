@@ -40,7 +40,8 @@ The [effect worker](../../apps/server/src/orchestration-v2/EffectWorker.ts) runs
 commit and feeds results back as commands. A command acknowledgement therefore means intent
 committed, not that provider, checkpoint, or follow-up work finished. Never put external I/O in
 command decisions or the database transaction. Effects tied to a lost provider process are retired
-on recovery rather than replayed.
+on recovery rather than replayed. Effects run in separate worker lanes by kind so a hung provider
+call cannot hold up a Stop or cleanup, but one thread's effects still run in order across lanes.
 
 The event log retains only a bounded replay window, so projections cannot be rebuilt from scratch
 from the log. Retained events must remain decodable across upgrades: schema changes affect stored
@@ -56,7 +57,9 @@ outcome, not proof that new specialist work was accepted. A small, self-containe
 recorded as an `answer` decision and the coordinator does it itself; it is the only decision under
 which the coordinator's own tool actions are not rejected as specialist work. The decision lets the
 coordinator act for that request only; the size limit is model guidance, and the runtime enforces
-only that the decision exists for that request.
+only that the decision exists for that request. A user's steer on an Auto thread therefore stops the
+run and starts the message as its own run; it never joins the running turn or restarts it in place,
+which would keep the earlier request's receipt.
 
 The initial routing receipt prevents replaying initial routing; it does not close the conversation
 or prohibit subsequent specialist work. Later delegations and follow-ups retain that receipt and
@@ -71,7 +74,7 @@ milestones. Late finalization must not keep the client showing provider work as 
 recorded provider duration.
 
 A run is `completed` when its provider turn ends; the turn-end checkpoint is captured afterwards as
-an outbox effect on the thread's effect lane. Until that capture commits, readers treat the missing
+an outbox effect, ordered behind the thread's earlier effects. Until that capture commits, readers treat the missing
 checkpoint as pending, and command decisions still see the run as `waiting`, so steers, queued
 turns, rollback and restore line up behind the capture.
 

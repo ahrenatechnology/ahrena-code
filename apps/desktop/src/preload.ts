@@ -14,6 +14,8 @@ import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
+declare const __T3CODE_BUILD_CONNECT_CONFIG__: NonNullable<DesktopBridge["connectConfig"]> | null;
+
 const SNAP_SHOT_EVENT_TYPES = new Set([
   "requested",
   "started",
@@ -107,6 +109,10 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 let cachedLocalEnvironmentEnabled: boolean | undefined;
 
 contextBridge.exposeInMainWorld("desktopBridge", {
+  connectConfig: __T3CODE_BUILD_CONNECT_CONFIG__,
+  isCustomFrontend: () => ipcRenderer.sendSync(IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL) === true,
+  restoreBundledFrontend: () => ipcRenderer.invoke(IpcChannels.RESTORE_BUNDLED_FRONTEND_CHANNEL),
+  chooseCustomFrontend: () => ipcRenderer.invoke(IpcChannels.CHOOSE_CUSTOM_FRONTEND_CHANNEL),
   getDatabaseMigrationProgress: () =>
     ipcRenderer.invoke(IpcChannels.GET_DATABASE_MIGRATION_PROGRESS_CHANNEL),
   getAppBranding: () => {
@@ -130,6 +136,11 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.on(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
     return () => ipcRenderer.removeListener(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, handler);
   },
+  onSystemResume: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on(IpcChannels.SYSTEM_RESUME_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.SYSTEM_RESUME_CHANNEL, handler);
+  },
   onTrackpadScrollBegin: (listener) => {
     const handler = () => listener();
     ipcRenderer.on(IpcChannels.TRACKPAD_SCROLL_BEGIN_CHANNEL, handler);
@@ -141,6 +152,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     return () => ipcRenderer.removeListener(IpcChannels.TRACKPAD_SCROLL_END_CHANNEL, handler);
   },
   revealWindow: () => ipcRenderer.invoke(IpcChannels.REVEAL_WINDOW_CHANNEL),
+  allowThreadPopout: (name) => ipcRenderer.invoke(IpcChannels.ALLOW_THREAD_POPOUT_CHANNEL, name),
+  revealThreadPopout: (name) => ipcRenderer.invoke(IpcChannels.REVEAL_THREAD_POPOUT_CHANNEL, name),
   getPrimaryPasteEnabled: () => primaryPasteEnabled,
   getSystemLocale: () => {
     const result = ipcRenderer.sendSync(IpcChannels.GET_SYSTEM_LOCALE_CHANNEL);
@@ -198,6 +211,41 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       IpcChannels.SET_CONNECTION_CATALOG_CHANNEL,
       sshTunnelClaim === undefined ? catalog : { catalog, sshTunnelClaim },
     ),
+  getAwsState: () => ipcRenderer.invoke(IpcChannels.GET_AWS_STATE_CHANNEL),
+  refreshAwsState: () => ipcRenderer.invoke(IpcChannels.REFRESH_AWS_STATE_CHANNEL),
+  controlAws: (action) => ipcRenderer.invoke(IpcChannels.CONTROL_AWS_CHANNEL, action),
+  onAwsState: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: unknown) => {
+      if (typeof state === "object" && state !== null)
+        listener(state as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IpcChannels.AWS_STATE_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.AWS_STATE_CHANNEL, handler);
+  },
+  getSsmState: () => ipcRenderer.invoke(IpcChannels.GET_SSM_STATE_CHANNEL),
+  refreshSsmState: () => ipcRenderer.invoke(IpcChannels.REFRESH_SSM_STATE_CHANNEL),
+  controlSsm: (action) => ipcRenderer.invoke(IpcChannels.CONTROL_SSM_CHANNEL, action),
+  importSsmSshConfig: (request) =>
+    ipcRenderer.invoke(IpcChannels.IMPORT_SSM_SSH_CONFIG_CHANNEL, request),
+  onSsmState: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: unknown) => {
+      if (typeof state === "object" && state !== null)
+        listener(state as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IpcChannels.SSM_STATE_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.SSM_STATE_CHANNEL, handler);
+  },
+  controlVpn: (action) => ipcRenderer.invoke(IpcChannels.CONTROL_VPN_CHANNEL, action),
+  onVpnState: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: unknown) => {
+      if (typeof state === "object" && state !== null)
+        listener(state as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IpcChannels.VPN_STATE_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(IpcChannels.VPN_STATE_CHANNEL, handler);
+  },
+  getVpnState: () => ipcRenderer.invoke(IpcChannels.GET_VPN_STATE_CHANNEL),
+  refreshVpnState: () => ipcRenderer.invoke(IpcChannels.REFRESH_VPN_STATE_CHANNEL),
   discoverSshHosts: () => ipcRenderer.invoke(IpcChannels.DISCOVER_SSH_HOSTS_CHANNEL),
   resolveSshHost: (alias) => ipcRenderer.invoke(IpcChannels.RESOLVE_SSH_HOST_CHANNEL, alias),
   ensureSshEnvironment: async (target, options) =>
@@ -290,7 +338,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   openSystemSettings: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.OPEN_SYSTEM_SETTINGS_CHANNEL, pane),
   probeRemoteEditors: () => ipcRenderer.invoke(IpcChannels.PROBE_REMOTE_EDITORS_CHANNEL, undefined),
-  pasteAsText: () => ipcRenderer.invoke(IpcChannels.PASTE_AS_TEXT_CHANNEL, undefined),
+  pasteAsText: (threadPopoutName) =>
+    ipcRenderer.invoke(IpcChannels.PASTE_AS_TEXT_CHANNEL, threadPopoutName),
   onMenuAction: (listener) => {
     const wrappedListener = (_event: Electron.IpcRendererEvent, action: unknown) => {
       if (typeof action !== "string") return;
@@ -337,9 +386,13 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   getWindowFullscreenState: () =>
     ipcRenderer.sendSync(IpcChannels.GET_WINDOW_FULLSCREEN_STATE_CHANNEL) === true,
   getWindowZoomFactor: () => webFrame.getZoomFactor(),
-  onWindowFullscreenStateChange: (listener) => {
-    const wrappedListener = (_event: Electron.IpcRendererEvent, fullscreen: unknown) => {
-      if (typeof fullscreen !== "boolean") return;
+  onWindowFullscreenStateChange: (listener, threadPopoutName) => {
+    const wrappedListener = (
+      _event: Electron.IpcRendererEvent,
+      fullscreen: unknown,
+      frameName: unknown,
+    ) => {
+      if (typeof fullscreen !== "boolean" || frameName !== threadPopoutName) return;
       listener(fullscreen);
     };
 

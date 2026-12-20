@@ -8,6 +8,7 @@ import {
   PI_AHRENA_MCP_EXTENSION_FILENAME,
   PI_AHRENA_MCP_EXTENSION_SOURCE,
   AHRENA_MCP_BEARER_ENV,
+  AHRENA_MCP_BROWSER_TOOLS_ENV,
   AHRENA_MCP_URL_ENV,
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
@@ -300,6 +301,7 @@ export function buildPiRpcLaunch(input: {
   // MCP credentials belong to this Ahrena session; discard inherited server/parent credentials.
   delete environment[AHRENA_MCP_URL_ENV];
   delete environment[AHRENA_MCP_BEARER_ENV];
+  delete environment[AHRENA_MCP_BROWSER_TOOLS_ENV];
   delete environment[T3_PI_MCP_EXTENSION_PATH_ENV];
 
   return {
@@ -318,6 +320,8 @@ export function buildPiRpcLaunch(input: {
       ...(hasT3Mcp && input.mcpSession !== undefined
         ? {
             [AHRENA_MCP_URL_ENV]: input.mcpSession.endpoint,
+            [AHRENA_MCP_BROWSER_TOOLS_ENV]:
+              input.mcpSession.capabilities?.has("preview") === true ? "1" : "0",
             [AHRENA_MCP_BEARER_ENV]: bearerTokenFromAuthorizationHeader(
               input.mcpSession.authorizationHeader,
             ),

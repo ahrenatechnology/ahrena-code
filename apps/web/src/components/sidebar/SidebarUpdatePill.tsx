@@ -1,13 +1,16 @@
+import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
-import { TriangleAlertIcon } from "lucide-react";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { desktopDownloadPage } from "@t3tools/shared/cliRelease";
+import * as Schema from "effect/Schema";
+import { ArrowUpCircleIcon, TriangleAlertIcon } from "lucide-react";
+import { getMessages, msg, T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, type ReactNode, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { isElectron } from "../../env";
-import { m } from "../../i18n/messages";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
@@ -19,19 +22,27 @@ import {
   getArm64IntelBuildWarningDescription,
   getDesktopUpdateActionError,
   getDesktopUpdateButtonTooltip,
+  getDesktopUpdateDisabledReason,
   getDesktopUpdateDownloadedVersion,
   getDesktopUpdateIdleTooltip,
   getDesktopUpdateInstallConfirmationMessage,
   installDesktopUpdate,
   isDesktopUpdateButtonDisabled,
+  manualUpdateGuidance,
   resolveDesktopUpdateButtonAction,
   shouldShowArm64IntelBuildWarning,
-  shouldToastDesktopUpdateActionResult,
 } from "../desktopUpdate.logic";
 import { showDesktopUpdateDownloadedToast } from "../desktopUpdate.toast";
-import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
+import { providerUpdateCheckFailedAtom, useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
-import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Button } from "../ui/button";
+import {
+  Popover,
+  PopoverCreateHandle,
+  PopoverPopup,
+  PopoverTitle,
+  PopoverTrigger,
+} from "../ui/popover";
 import { SidebarMenuItem } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -151,7 +162,7 @@ export async function downloadLocalUpdate(
     notifyDownloaded,
     reportError = toastUpdateError,
   }: { readonly notifyDownloaded: boolean; readonly reportError?: ReportLocalUpdateError },
-): Promise<boolean> {
+): Promise<string | null> {
   try {
     const result = await bridge.downloadUpdate();
     if (result.completed && notifyDownloaded) {
@@ -159,74 +170,115 @@ export async function downloadLocalUpdate(
         bridge,
         result.state,
         () => void confirmAndInstallLocalUpdate(bridge, result.state),
+        await getMessages(),
       );
     }
-    const actionError = shouldToastDesktopUpdateActionResult(result)
-      ? getDesktopUpdateActionError(result)
-      : null;
-    if (actionError) reportError(m(msg("Could not download update")), actionError);
-    return result.completed;
+    const actionError = getDesktopUpdateActionError(result);
+    if (actionError)
+      reportError((await getMessages())(msg("Could not download update")), actionError);
+    return result.completed ? getDesktopUpdateDownloadedVersion(result.state) : null;
   } catch (error) {
+    const m = await getMessages();
     reportError(
       m(msg("Could not start update download")),
       thrownErrorMessage(error, m) ?? m(msg("An unexpected error occurred.")),
     );
-    return false;
+    return null;
   }
 }
 
 export async function installLocalUpdate(
   bridge: DesktopBridge,
+  expectedVersion: string,
   reportError: ReportLocalUpdateError = toastUpdateError,
-  expectedVersion?: string,
 ): Promise<boolean> {
   try {
     const result = await installDesktopUpdate(bridge, expectedVersion);
-    if (!result.accepted) {
-      showDesktopUpdateDownloadedToast(
-        bridge,
-        result.state,
-        () => void confirmAndInstallLocalUpdate(bridge, result.state),
-      );
+    if (result.completed && result.accepted) return true;
+    const m = await getMessages();
+    const actionError = getDesktopUpdateActionError(result, expectedVersion, m);
+    if (actionError) {
+      reportError(m(msg("Could not install update")), actionError);
       return false;
     }
-    const actionError = shouldToastDesktopUpdateActionResult(result)
-      ? getDesktopUpdateActionError(result)
-      : null;
-    if (!actionError) return true;
-    reportError(m(msg("Could not install update")), actionError);
-    return false;
+    return result.accepted;
   } catch (error) {
+    const m = await getMessages();
     reportError(
       m(msg("Could not install update")),
-      thrownErrorMessage(error, m) ?? m(msg("An unexpected error occurred.")),
+      thrownErrorMessage(error, m) ?? m(msg("Install failed.")),
     );
     return false;
   }
 }
 
-/** Asks before restarting, since a restart interrupts running tasks; the pill and the toasts share it. */
-async function confirmAndInstallLocalUpdate(
+export async function confirmAndInstallLocalUpdate(
   bridge: DesktopBridge,
   state: DesktopUpdateState,
-): Promise<boolean> {
-  let confirmed = false;
+) {
+  const version = state.downloadedVersion;
+  if (!version) return;
+  const m = await getMessages();
   try {
-    confirmed = await ensureLocalApi().dialogs.confirm(
-      getDesktopUpdateInstallConfirmationMessage(state),
+    const confirmed = await ensureLocalApi().dialogs.confirm(
+      getDesktopUpdateInstallConfirmationMessage(state, m),
       { initialFocus: "confirm" },
     );
+    if (!confirmed) return;
   } catch (error) {
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title: m(msg("Could not confirm update")),
-        description: thrownErrorMessage(error, m) ?? m(msg("Update confirmation failed.")),
-      }),
+    toastUpdateError(
+      m(msg("Could not confirm update")),
+      thrownErrorMessage(error, m) ?? m(msg("Update confirmation failed.")),
     );
-    return false;
+    return;
   }
-  return confirmed && (await installLocalUpdate(bridge));
+  await installLocalUpdate(bridge, version);
+}
+
+function ManualUpdateNotice({
+  version,
+  channel,
+}: {
+  version: string;
+  channel: DesktopUpdateState["channel"];
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const [dismissed, dismiss] = useLocalStorage("t3code:dismissed-manual-update", "", Schema.String);
+  if (dismissed === version) return null;
+  const title = gt`Update ${{ version }} available`;
+  return (
+    <SidebarMenuItem data-sidebar-update="" className="ms-auto shrink-0">
+      <Popover>
+        <PopoverTrigger
+          render={
+            <Button
+              variant="warning-outline"
+              size="icon-sm-pill"
+              aria-label={gt`Manual update required`}
+            />
+          }
+        >
+          <ArrowUpCircleIcon />
+        </PopoverTrigger>
+        <PopoverPopup side="top" align="end" width="md">
+          <PopoverTitle>{title}</PopoverTitle>
+          <p className="mt-2 text-sm text-muted-foreground">{messages(manualUpdateGuidance)}</p>
+          <div className="mt-3 flex justify-end gap-2">
+            <Button size="sm" variant="ghost" onClick={() => dismiss(version)}>
+              <T>Dismiss</T>
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => void ensureLocalApi().shell.openExternal(desktopDownloadPage(channel))}
+            >
+              <T>Open downloads</T>
+            </Button>
+          </div>
+        </PopoverPopup>
+      </Popover>
+    </SidebarMenuItem>
+  );
 }
 
 export function SidebarUpdatePill() {
@@ -250,7 +302,7 @@ function SidebarUpdateControl() {
   const releaseNotesTriggerId = useId();
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 
-  const updateStatus = state?.status;
+  const updateStatus = state?.enabled ? state.status : undefined;
   const [isCheckAnimationLatched, setIsCheckAnimationLatched] = useState(
     () => !prefersReducedMotion && updateStatus === "checking",
   );
@@ -271,8 +323,14 @@ function SidebarUpdateControl() {
   const isDownloading = state?.status === "downloading";
   const localUpdateVersion =
     state && action !== "none" ? getDesktopUpdateDownloadedVersion(state) : null;
-  const everything = useUpdateEverything(localUpdateVersion, undefined, isConfirmingEverything);
+  // A ready installer stays on the version the user confirmed. Only a download refreshes the feed.
+  const everything = useUpdateEverything(
+    localUpdateVersion,
+    undefined,
+    isConfirmingEverything && action === "download",
+  );
   const checkProviderUpdates = useCheckProviderUpdates();
+  const providerCheckFailed = useAtomValue(providerUpdateCheckFailedAtom);
   const runsEverything = everything.hasUpdates && !isDownloading;
   // A local update alone still confirms through the dialog when it would leave servers behind.
   const confirmsEverything =
@@ -284,7 +342,7 @@ function SidebarUpdateControl() {
   const isRunningEverything = run !== null;
   const showCheckIcon = shouldShowDesktopUpdateCheckIcon({
     isAnimationLatched: isCheckAnimationLatched,
-    isChecking: state?.status === "checking" || isCheckingProviders,
+    isChecking: updateStatus === "checking" || isCheckingProviders,
     prefersReducedMotion,
   });
   const { iconStatus, showUpdateDetails, showUpdateIconState } = resolveSidebarUpdatePresentation({
@@ -386,7 +444,7 @@ function SidebarUpdateControl() {
           stackedThreadToast({
             type: "error",
             title: gt`Could not check for updates`,
-            description: thrownErrorMessage(error, m) ?? gt`Update check failed.`,
+            description: thrownErrorMessage(error, messages) ?? gt`Update check failed.`,
           }),
         );
       });
@@ -409,7 +467,10 @@ function SidebarUpdateControl() {
             }
           : {}),
         ...(bridge && action !== "none"
-          ? { installLocal: (reportError) => installLocalUpdate(bridge, reportError) }
+          ? {
+              installLocal: (reportError, version) =>
+                installLocalUpdate(bridge, version, reportError),
+            }
           : {}),
       }),
     );
@@ -419,7 +480,7 @@ function SidebarUpdateControl() {
         stackedThreadToast({
           type: "error",
           title: gt`Could not update everything`,
-          description: thrownErrorMessage(error, m) ?? gt`An unexpected error occurred.`,
+          description: thrownErrorMessage(error, messages) ?? gt`An unexpected error occurred.`,
         }),
       );
     }
@@ -429,12 +490,14 @@ function SidebarUpdateControl() {
   const handleCheckAnimationIteration = () => {
     setIsCheckAnimationLatched(
       shouldContinueDesktopUpdateCheckAnimation({
-        isChecking: state?.status === "checking" || isCheckingProviders,
+        isChecking: updateStatus === "checking" || isCheckingProviders,
         prefersReducedMotion,
       }),
     );
   };
 
+  const manualVersion =
+    state?.status === "manual" && !updatesDenial ? state.availableVersion : null;
   const confirmDialog = (
     <UpdateEverythingDialog
       open={isConfirmingEverything}
@@ -443,14 +506,25 @@ function SidebarUpdateControl() {
       serversOnly={localUpdateVersion === null}
       providerCount={everything.providerCount}
       rows={everything.rows}
+      notes={
+        manualVersion
+          ? [gt`Update Ahrena Code to ${{ version: manualVersion }} manually on this machine.`]
+          : []
+      }
       restarts={everything.restarts}
       checking={providerCheck === "dialog"}
       onConfirm={() => void runEverything()}
     />
   );
 
+  const canRetryUpdateCheck =
+    isElectron &&
+    state?.enabled === true &&
+    (state.status === "error" || providerCheckFailed) &&
+    getDesktopUpdateDisabledReason(state, updatesDenial, messages) === null;
+
   let control: ReactNode = null;
-  if (isElectron || runsEverything || isRunningEverything) {
+  if (canRetryUpdateCheck || showUpdateDetails || showCheckIcon) {
     const statusIcon = (
       <DesktopUpdateStatusIcon
         key={showCheckIcon ? checkAnimationKey : iconStatus}
@@ -470,13 +544,19 @@ function SidebarUpdateControl() {
             ? { status: "downloading", percent: state.downloadPercent }
             : { status: "waiting" };
       control = (
-        <SidebarMenuItem className="@container/sidebar-update ml-auto flex min-w-8 flex-1">
+        <SidebarMenuItem
+          data-sidebar-update=""
+          className="@container/sidebar-update ms-auto flex min-w-8 flex-1"
+        >
           <SidebarUpdateCapsule
             run={run}
             current={everything.machines}
             local={local}
             icon={statusIcon}
-            {...(run.localVersion === null && action === "install" && window.desktopBridge
+            {...(run.localVersion === null &&
+            action === "install" &&
+            localUpdateVersion !== null &&
+            window.desktopBridge
               ? {
                   onRestart: async () => {
                     saveUpdateEverythingResult({
@@ -486,7 +566,7 @@ function SidebarUpdateControl() {
                       failures: [],
                       restarting: [],
                     });
-                    if (!(await installLocalUpdate(window.desktopBridge!))) {
+                    if (!(await installLocalUpdate(window.desktopBridge!, localUpdateVersion))) {
                       clearSavedUpdateEverythingResult();
                     }
                   },
@@ -547,7 +627,10 @@ function SidebarUpdateControl() {
       );
 
       control = (
-        <SidebarMenuItem className="ml-auto shrink-0">
+        <SidebarMenuItem
+          data-sidebar-update=""
+          className="ms-auto shrink-0 [[data-sidebar-update]+&]:ms-0"
+        >
           <Popover
             handle={releaseNotesPopoverHandle}
             open={releaseNotesOpen && showReleaseNotesPopover}
@@ -626,6 +709,9 @@ function SidebarUpdateControl() {
 
   return (
     <>
+      {manualVersion && state && !run ? (
+        <ManualUpdateNotice version={manualVersion} channel={state.channel} />
+      ) : null}
       {control}
       {confirmDialog}
     </>

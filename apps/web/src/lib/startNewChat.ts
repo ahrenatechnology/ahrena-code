@@ -8,6 +8,8 @@ import { startNewThreadFromContext, type ChatThreadActionContext } from "./chatT
 
 export interface StartNewChatInput {
   readonly shiftKey: boolean;
+  /** An environment filter restricts automatic targets to the visible groups. */
+  readonly hasEnvironmentFilter?: boolean;
   /** Projects the surface is filtered to; empty when it has no filter (or must always ask). */
   readonly scopedProjectGroups: readonly {
     readonly environmentId: string;
@@ -46,8 +48,9 @@ export async function startNewChat(input: StartNewChatInput): Promise<void> {
     return;
   }
   if (
+    input.shiftKey ||
     shouldCreateNewThreadInCurrentProject(
-      input.shiftKey,
+      input.hasEnvironmentFilter ?? false,
       input.scopeGroupCount,
       input.projectGroupCount,
     )

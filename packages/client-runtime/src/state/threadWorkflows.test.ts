@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import { RunId, type OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 
+import { resolveComposerDispatchMode } from "./composerDispatch.ts";
 import {
   canForkProjectedAssistantItem,
   deriveThreadQueueWorkflowState,
   resolveLatestMergeBackRun,
+  queuedRunMoves,
   threadCanSteer,
   threadSupportsProviderHandoff,
 } from "./threadWorkflows.ts";
@@ -215,6 +217,88 @@ describe("thread workflows", () => {
   );
 
   it.each([
+    ["Steer", "steer", "steer", "queue"],
+    ["Queue", "queue", "queue", "steer"],
+  ] as const)(
+    "#429/AC-1 #429/AC-2 an Auto composer follows the %s setting while queued messages stay unpromotable",
+    (_, activeTurnDefault, plain, alternate) => {
+      const state = deriveThreadQueueWorkflowState({
+        thread: {
+          id: "thread",
+          activeProviderThreadId: "provider-thread",
+          agentSelection: { id: "ahrena:auto" },
+        },
+        turnItems: [],
+        runs: [
+          {
+            id: "active",
+            ordinal: 1,
+            status: "running",
+            userMessageId: "first",
+            activeAttemptId: "attempt",
+          },
+        ],
+        messages: [{ id: "first", role: "user", text: "First", attachments: [] }],
+        providerTurns: [{ id: "turn", runAttemptId: "attempt", status: "running" }],
+        providerThreads: [
+          { id: "provider-thread", appThreadId: "thread", providerSessionId: "session" },
+        ],
+        providerSessions: [
+          { id: "session", status: "running", capabilities: capabilities({ steer: true }) },
+        ],
+      } as never);
+
+      expect(state.canPromoteToSteer).toBe(false);
+      expect(state.canSteerFromComposer).toBe(true);
+      expect(
+        resolveComposerDispatchMode({
+          running: true,
+          alternateModifier: false,
+          activeTurnDefault,
+          canSteer: state.canSteerFromComposer,
+        }),
+      ).toBe(plain);
+      expect(
+        resolveComposerDispatchMode({
+          running: true,
+          alternateModifier: true,
+          activeTurnDefault,
+          canSteer: state.canSteerFromComposer,
+        }),
+      ).toBe(alternate);
+    },
+  );
+
+  it.each([
+    ["Auto", { id: "ahrena:auto" }],
+    ["no agent selection", null],
+  ] as const)("#429 the composer does not steer a running /compact on %s", (_, agentSelection) => {
+    const state = deriveThreadQueueWorkflowState({
+      thread: { id: "thread", activeProviderThreadId: "provider-thread", agentSelection },
+      turnItems: [],
+      runs: [
+        {
+          id: "active",
+          ordinal: 1,
+          status: "running",
+          userMessageId: "first",
+          activeAttemptId: "attempt",
+        },
+      ],
+      messages: [{ id: "first", role: "user", text: "/compact", attachments: [] }],
+      providerTurns: [{ id: "turn", runAttemptId: "attempt", status: "running" }],
+      providerThreads: [
+        { id: "provider-thread", appThreadId: "thread", providerSessionId: "session" },
+      ],
+      providerSessions: [
+        { id: "session", status: "running", capabilities: capabilities({ steer: true }) },
+      ],
+    } as never);
+
+    expect(state.canSteerFromComposer).toBe(false);
+  });
+
+  it.each([
     ["a message before Stop", "Follow up", false, false],
     ["a message once Stop reaches the run", "Follow up", true, true],
   ] as const)("gates promoting %s", (_, text, stopped, blocked) => {
@@ -248,6 +332,32 @@ describe("thread workflows", () => {
     expect(
       state.queuedRuns.map(({ run, stopBlocksPromotion }) => [run.id, stopBlocksPromotion]),
     ).toEqual([["queued", blocked]]);
+  });
+
+  it("marks queued runs that must start their own turn", () => {
+    const state = deriveThreadQueueWorkflowState({
+      thread: { id: "thread", activeProviderThreadId: null },
+      turnItems: [],
+      runs: [
+        { id: "plain", status: "queued", userMessageId: "a", ordinal: 1 },
+        { id: "fresh", status: "queued", userMessageId: "b", ordinal: 2, freshContext: true },
+        { id: "result", status: "queued", userMessageId: "c", ordinal: 3, outputSchema: {} },
+      ],
+      messages: [
+        { id: "a", text: "A" },
+        { id: "b", text: "B" },
+        { id: "c", text: "C" },
+      ],
+      providerThreads: [],
+      providerTurns: [],
+      providerSessions: [],
+    } as never);
+
+    expect(state.queuedRuns.map(({ run, startsOwnTurn }) => [run.id, startsOwnTurn])).toEqual([
+      ["plain", false],
+      ["fresh", true],
+      ["result", true],
+    ]);
   });
 
   it.each(["completed"])(
@@ -495,4 +605,18 @@ describe("thread workflows", () => {
       expect(resolveLatestMergeBackRun(projection)).toBeNull();
     },
   );
+
+  it("resolves queued run reorder targets for move up and move down", () => {
+    const a = RunId.make("run-a");
+    const b = RunId.make("run-b");
+    const c = RunId.make("run-c");
+    const queued = [a, b, c].map((id) => ({ run: { id } }));
+    const targets = (index: number) =>
+      queuedRunMoves(queued, index).map((move) => move.beforeRunId);
+    expect(targets(0)).toEqual([undefined, c]);
+    expect(targets(1)).toEqual([a, null]);
+    expect(targets(2)).toEqual([b, undefined]);
+    expect(targets(-1)).toEqual([]);
+    expect(queuedRunMoves(queued.slice(0, 1), 0)).toEqual([]);
+  });
 });

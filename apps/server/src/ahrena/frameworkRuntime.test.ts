@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- temporary filesystem integration fixture.
+// oxlint-disable effecttsgo/node-builtin-import -- temporary filesystem integration fixture.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -16,6 +16,7 @@ import {
   frameworkTurnText,
   splitFrameworkContext,
 } from "./frameworkRuntime.ts";
+import { autoExportText } from "./autoInstructions.ts";
 import { FRAMEWORK_BUNDLE_SHA256 } from "./frameworkBundle.ts";
 
 const encodeSelection = Schema.encodeSync(FrameworkAgentSelection);
@@ -86,12 +87,31 @@ describe("framework runtime binding", () => {
         `../../../web/public/agents/prompts/${FRAMEWORK_REVISION}/auto.txt`,
         import.meta.url,
       );
-      expect(await NodeFSP.readFile(autoExport, "utf8")).toContain(communication);
+      expect(await NodeFSP.readFile(autoExport, "utf8")).toBe(autoExportText(communication));
+      expect(auto).toContain(autoExportText(communication));
       expect(auto).toContain("delegate_task");
       expect(auto).toContain("handoff");
       expect(auto).toContain("at most eight");
       expect(await frameworkInstructions(null, root)).toContain(
         "Previous Ahrena role selections no longer apply",
+      );
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+  it("#326/AC-3 gives only Auto the persona text, and leaves a manual role and compatibility alone", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "ahrena-framework-"));
+    try {
+      const neutral = await frameworkInstructions(DEFAULT_FRAMEWORK_AGENT, root);
+      expect(await frameworkInstructions(DEFAULT_FRAMEWORK_AGENT, root, "neutral")).toBe(neutral);
+      const product = await frameworkInstructions(DEFAULT_FRAMEWORK_AGENT, root, "product");
+      expect(product).not.toBe(neutral);
+      expect(product?.startsWith(neutral!)).toBe(true);
+      expect(await frameworkInstructions(ATHENA_FRAMEWORK_AGENT, root, "product")).toBe(
+        await frameworkInstructions(ATHENA_FRAMEWORK_AGENT, root),
+      );
+      expect(await frameworkInstructions(null, root, "delivery")).toBe(
+        await frameworkInstructions(null, root),
       );
     } finally {
       await NodeFSP.rm(root, { recursive: true, force: true });
@@ -108,6 +128,7 @@ describe("framework runtime binding", () => {
     expect(decode({ ...ATHENA_FRAMEWORK_AGENT, revision })).toEqual(ATHENA_FRAMEWORK_AGENT);
     for (const id of [DEFAULT_FRAMEWORK_AGENT.id, ...FRAMEWORK_AGENTS.map((agent) => agent.id)]) {
       for (const pinned of [
+        "7d8d7645efbd32931b1f51352ba35e8aa573853b",
         "b68b90f292a491f504ab79354c8d2924ff753ad4",
         "192b3158aab44496155c73a9818dfdbf363b6eb4",
       ]) {

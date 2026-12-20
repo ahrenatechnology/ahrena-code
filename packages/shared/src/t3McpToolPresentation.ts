@@ -57,6 +57,9 @@ export type T3McpToolSummaryAction =
   | "environment-update"
   | "theme-read"
   | "theme-set"
+  | "widget-set"
+  | "widget-list"
+  | "widget-delete"
   | "mcp-server-list"
   | "mcp-server-update"
   | "mcp-server-remove"
@@ -92,7 +95,9 @@ export type T3McpToolSummaryAction =
   | "device"
   | "html-preview"
   | "html-render"
-  | "send-to-user";
+  | "send-to-user"
+  | "feedback"
+  | "tool-search";
 
 export interface T3McpToolDefinition {
   readonly displayName: string;
@@ -136,7 +141,7 @@ const PULL_REQUEST_SEARCH = tool(
   "pull-request",
 );
 
-const AHRENA_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
+const T3_MCP_TOOL_DEFINITIONS = {
   link_pull_request: tool(
     ["Link", "Linking", "Linked", "a pull request"],
     "link-pr",
@@ -268,6 +273,10 @@ const AHRENA_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     "background-wait",
   ),
   ahrena_thread_interrupt: tool(
+    ["Interrupt", "Interrupting", "Requested an interrupt of", "a Ahrena Code thread"],
+    "thread-interrupt",
+  ),
+  ahrena_thread_force_stop: tool(
     ["Interrupt", "Interrupting", "Requested an interrupt of", "a Ahrena Code thread"],
     "thread-interrupt",
   ),
@@ -447,6 +456,9 @@ const AHRENA_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     ["Organize", "Organizing", "Organized", "a thread"],
     "thread-organize",
   ),
+  ahrena_thread_group: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
+  ahrena_groups_list: tool(["List", "Listing", "Listed", "chat groups"], "thread-list"),
+  ahrena_groups_update: tool(["Update", "Updating", "Updated", "chat groups"], "thread-organize"),
   ahrena_thread_update: tool(
     ["Update", "Updating", "Updated", "Ahrena Code thread metadata"],
     "thread-update",
@@ -480,6 +492,12 @@ const AHRENA_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   ),
   ahrena_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   ahrena_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
+  ahrena_widget_set: tool(["Set", "Setting", "Set", "a Home Screen widget"], "widget-set"),
+  ahrena_widget_list: tool(["List", "Listing", "Listed", "Home Screen widgets"], "widget-list"),
+  ahrena_widget_delete: tool(
+    ["Delete", "Deleting", "Deleted", "a Home Screen widget"],
+    "widget-delete",
+  ),
   ahrena_mcp_servers_read: tool(["List", "Listing", "Listed", "MCP servers"], "mcp-server-list"),
   ahrena_mcp_server_update: tool(
     ["Set up", "Setting up", "Set up", "an MCP server"],
@@ -517,14 +535,21 @@ const AHRENA_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
-};
+  ahrena_feedback: tool(["Write", "Writing", "Wrote", "Ahrena Code feedback"], "feedback"),
+  tool_search: tool(["Search", "Searching", "Searched", "Ahrena Code tools"], "tool-search"),
+} satisfies Record<string, T3McpToolDefinition>;
+
+/** Every Ahrena MCP tool with row and summary copy; the server type-checks its toolkits against it. */
+export type T3McpToolId = keyof typeof T3_MCP_TOOL_DEFINITIONS;
+
+const AHRENA_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = T3_MCP_TOOL_DEFINITIONS;
 
 const ADDITIONAL_AHRENA_MCP_TOOL_NAMES = new Set([
   "tool_search",
   "tool_call",
   "ahrena_feedback",
-  "ahrena_groups_list",
-  "ahrena_groups_update",
+  "ahrena_thread_force_stop",
+  "ahrena_thread_group",
 ]);
 
 /** Only known first-party names are normalized; external MCP names are never rewritten. */
@@ -605,6 +630,10 @@ function parseT3McpToolName(value: string): string | null {
     if (label.endsWith(`_${tool}`) && tool.length > (longest?.length ?? 0)) longest = tool;
   }
   return longest;
+}
+
+export function isT3McpServerName(server: string): boolean {
+  return AHRENA_MCP_SERVER_ALIASES.has(server.toLowerCase());
 }
 
 export function resolveT3McpToolId(toolName: string | null | undefined): string | null {

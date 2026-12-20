@@ -21,7 +21,7 @@ import {
   resolveProviderInstanceEnabled,
   ResponseStreamingMode,
   ServerSettings,
-  ServerSettingsError,
+  ServerSettingsFailure,
   type ServerSettingsPatch,
   type ManagedPolicySummary,
   globalIdleCompaction,
@@ -54,11 +54,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
 import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
+import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import * as ServerConfig from "./config.ts";
 import { type DeepPartial, deepMerge } from "@t3tools/shared/Struct";
 import { fromJsonStringPretty, fromLenientJson } from "@t3tools/shared/schemaJson";
 import {
   applyServerSettingsPatch,
+  setProjectMcpServer,
   deriveLegacyProjectOverrides,
   fallbackTextGenerationModelSelection,
   isModelSelectionProviderEnabled,
@@ -160,7 +162,7 @@ function migrateProviderDisplayNames(settings: ServerSettings): ServerSettings {
 
 const normalizeServerSettings = (
   settings: ServerSettings,
-): Effect.Effect<ServerSettings, ServerSettingsError> =>
+): Effect.Effect<ServerSettings, ServerSettingsFailure> =>
   encodeServerSettings(settings).pipe(
     Effect.flatMap(decodeServerSettings),
     Effect.map(normalizeProviderInstances),
@@ -168,7 +170,7 @@ const normalizeServerSettings = (
     Effect.map((next) => ({ ...next, ...deriveLegacyProjectOverrides(next) })),
     Effect.mapError(
       (cause) =>
-        new ServerSettingsError({
+        new ServerSettingsFailure({
           settingsPath: "<memory>",
           operation: "normalize",
           cause,
@@ -179,6 +181,8 @@ const normalizeServerSettings = (
 export interface SettingsClient {
   readonly secretReferences: boolean;
   readonly httpUsageLimitSources?: boolean;
+  /** The client decodes `ServerSettingsError` with a correlation id and no settings path. */
+  readonly settingsErrorCorrelation?: boolean;
 }
 
 export function redactServerSettingsForClient(
@@ -285,27 +289,6 @@ export function applyProviderInstanceMutation(
   return { ...settings, providerInstances, projectSettingsOverrides };
 }
 
-/** `settings` with one server in a project's overrides set, or removed with `null`; the rest is kept. */
-function setProjectMcpServer(
-  settings: ServerSettings,
-  projectId: ProjectId,
-  name: McpServerName,
-  server: McpServerProjectOverride | null,
-): ServerSettings {
-  const entry = settings.projectSettingsOverrides[projectId];
-  const { [name]: _replaced, ...others } = entry?.mcpServers ?? {};
-  return {
-    ...settings,
-    projectSettingsOverrides: {
-      ...settings.projectSettingsOverrides,
-      [projectId]: {
-        ...entry,
-        mcpServers: server === null ? others : { ...others, [name]: server },
-      },
-    },
-  };
-}
-
 const secretProviderConfigGuards = new Map(
   secretProviderDefinitions.definitions.map((definition) => [
     definition.kind as string,
@@ -317,7 +300,7 @@ const secretProviderConfigGuards = new Map(
 function ensureSecretProviderWritesAllowed(
   patch: ServerSettingsPatch,
   settingsPath: string,
-): Effect.Effect<void, ServerSettingsError> {
+): Effect.Effect<void, ServerSettingsFailure> {
   for (const [id, entry] of Object.entries(patch.secretProviders ?? {})) {
     if (entry === null) continue;
     const isConfig = secretProviderConfigGuards.get(entry.kind);
@@ -329,7 +312,7 @@ function ensureSecretProviderWritesAllowed(
           : `Invalid ${entry.kind} config for secret provider ${id}.`;
     if (problem !== undefined) {
       return Effect.fail(
-        new ServerSettingsError({
+        new ServerSettingsFailure({
           settingsPath,
           operation: "write-secret-provider",
           cause: new Error(problem),
@@ -344,13 +327,13 @@ function ensureProviderInstanceMutationAllowed(
   settings: ServerSettings,
   mutation: ProviderInstanceMutation,
   settingsPath: string,
-): Effect.Effect<void, ServerSettingsError> {
+): Effect.Effect<void, ServerSettingsFailure> {
   if (
     mutation.operation === "create" &&
     Object.hasOwn(settings.providerInstances, mutation.instanceId)
   ) {
     return Effect.fail(
-      new ServerSettingsError({
+      new ServerSettingsFailure({
         settingsPath,
         operation: "create-provider-instance",
         providerInstanceId: mutation.instanceId,
@@ -375,38 +358,38 @@ const changeChatGroups = (
 export class ServerSettingsService extends Context.Service<
   ServerSettingsService,
   {
-    readonly start: Effect.Effect<void, ServerSettingsError>;
+    readonly start: Effect.Effect<void, ServerSettingsFailure>;
 
-    readonly ready: Effect.Effect<void, ServerSettingsError>;
+    readonly ready: Effect.Effect<void, ServerSettingsFailure>;
 
     /** The administrator's policy as clients see it; absent when unmanaged. */
     readonly managedPolicy?: ManagedPolicySummary | undefined;
 
-    readonly getSettings: Effect.Effect<ServerSettings, ServerSettingsError>;
+    readonly getSettings: Effect.Effect<ServerSettings, ServerSettingsFailure>;
 
     readonly updateSettings: (
       patch: ServerSettingsPatch,
-    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+    ) => Effect.Effect<ServerSettings, ServerSettingsFailure>;
 
     readonly updateChatGroups: (
       change: ChatGroupMutation | { action: "merge"; state: ChatGroupSyncState },
-    ) => Effect.Effect<ChatGroupSyncState, ServerSettingsError>;
+    ) => Effect.Effect<ChatGroupSyncState, ServerSettingsFailure>;
 
     readonly updateProviderInstance: (
       mutation: ProviderInstanceMutation,
       patch?: ServerSettingsPatch,
-    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+    ) => Effect.Effect<ServerSettings, ServerSettingsFailure>;
 
     /** One MCP server in a project's overrides, set on the latest settings so no other change is lost. */
     readonly updateProjectMcpServer: (
       projectId: ProjectId,
       name: McpServerName,
       server: McpServerProjectOverride | null,
-    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+    ) => Effect.Effect<ServerSettings, ServerSettingsFailure>;
 
     readonly withSettingsSnapshot: <A, E, R>(
       use: (settings: ServerSettings) => Effect.Effect<A, E, R>,
-    ) => Effect.Effect<A, E | ServerSettingsError, R>;
+    ) => Effect.Effect<A, E | ServerSettingsFailure, R>;
 
     readonly streamChanges: Stream.Stream<ServerSettings>;
 
@@ -438,18 +421,20 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       : {}),
   });
   const currentSettingsRef = yield* Ref.make<ServerSettings>(initialSettings);
+  const changesPubSub = yield* PubSub.unbounded<ServerSettings>();
   const writeSemaphore = yield* Semaphore.make(1);
   const getSettings = Ref.get(currentSettingsRef).pipe(Effect.map(resolveTextGenerationProvider));
 
   const updateTestSettings = (
-    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
-  ): Effect.Effect<ServerSettings, ServerSettingsError> =>
+    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsFailure>,
+  ): Effect.Effect<ServerSettings, ServerSettingsFailure> =>
     writeSemaphore.withPermits(1)(
       Ref.get(currentSettingsRef).pipe(
         Effect.flatMap(update),
         Effect.flatMap(normalizeServerSettings),
         Effect.tap((nextSettings) => Ref.set(currentSettingsRef, nextSettings)),
         Effect.map(resolveTextGenerationProvider),
+        Effect.tap((resolved) => PubSub.publish(changesPubSub, resolved)),
       ),
     );
 
@@ -468,7 +453,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
         Effect.try({
           try: () => changeChatGroups(current, change, actor),
           catch: (cause) =>
-            new ServerSettingsError({
+            new ServerSettingsFailure({
               settingsPath: "test settings",
               operation: "write-file",
               cause,
@@ -490,8 +475,14 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       ),
     withSettingsSnapshot: (use) =>
       writeSemaphore.withPermits(1)(getSettings.pipe(Effect.flatMap(use))),
-    streamChanges: Stream.empty,
-    subscribeChanges: Effect.succeed(Stream.empty),
+    get streamChanges() {
+      return Stream.fromPubSub(changesPubSub);
+    },
+    get subscribeChanges() {
+      return PubSub.subscribe(changesPubSub).pipe(
+        Effect.map((subscription) => Stream.fromSubscription(subscription)),
+      );
+    },
   } satisfies ServerSettingsService["Service"];
 });
 
@@ -549,6 +540,22 @@ export const readServerSettingsFromDisk = Effect.gen(function* () {
     Option.isNone(raw) ? managed.defaults : decodeSettingsFile(raw.value, managed).settings,
   );
 }).pipe(Effect.withSpan("ServerSettings.readServerSettingsFromDisk"));
+
+/** Why the server rejects the settings file on disk and runs on defaults, if it does. */
+export const readServerSettingsFileFailure = Effect.gen(function* () {
+  const { settingsPath } = yield* ServerConfig.ServerConfig;
+  const fs = yield* FileSystem.FileSystem;
+  const { settings: managed } = yield* ManagedPolicy.ManagedPolicy;
+  const raw = yield* fs.readFileString(settingsPath).pipe(Effect.option);
+  if (Option.isNone(raw)) return Option.none<{ settingsPath: string; reason: string }>();
+  const { failure } = decodeSettingsFile(raw.value, managed);
+  if (failure === undefined) return Option.none();
+  const squashed = Cause.squash(failure);
+  return Option.some({
+    settingsPath,
+    reason: squashed instanceof Error ? squashed.message : String(squashed),
+  });
+}).pipe(Effect.withSpan("ServerSettings.readServerSettingsFileFailure"));
 const LegacyProviderSettingsJson = fromLenientJson(
   Schema.Struct({
     providers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
@@ -574,7 +581,13 @@ function readMcpServerSnippet(entry: unknown): unknown {
           ...(sensitive && { sensitive }),
         }))
       : values;
-  const enabled = "enabled" in entry ? { enabled: entry.enabled } : {};
+  // Other agents' configs write `disabled`; an explicit `enabled` still wins.
+  const enabled =
+    "enabled" in entry
+      ? { enabled: entry.enabled }
+      : entry.disabled === true
+        ? { enabled: false }
+        : {};
   if (typeof entry.command === "string") {
     const { args, env } = entry;
     const transport = { type: "stdio", command: entry.command, args, env: variables(env) };
@@ -679,6 +692,7 @@ function decodeSettingsFile(
           defaultRuntimeMode: "approval-required",
           sidebarAutoSettleAfterDays: null,
           sidebarAutoSettleOnMerge: false,
+          promptSuggestionsEnabled: false,
         };
   return { settings, legacy: Exit.isSuccess(legacy) ? legacy.value : undefined, failure };
 }
@@ -984,7 +998,7 @@ const make = Effect.gen(function* () {
   const cacheKey = "settings" as const;
   const changesPubSub = yield* PubSub.unbounded<ServerSettings>();
   const startedRef = yield* Ref.make(false);
-  const startedDeferred = yield* Deferred.make<void, ServerSettingsError>();
+  const startedDeferred = yield* Deferred.make<void, ServerSettingsFailure>();
   const watcherScope = yield* Scope.make("sequential");
   yield* Effect.addFinalizer(() => Scope.close(watcherScope, Exit.void));
 
@@ -994,7 +1008,7 @@ const make = Effect.gen(function* () {
   const readConfigExists = fs.exists(settingsPath).pipe(
     Effect.mapError(
       (cause) =>
-        new ServerSettingsError({
+        new ServerSettingsFailure({
           settingsPath,
           operation: "check-exists",
           cause,
@@ -1005,7 +1019,7 @@ const make = Effect.gen(function* () {
   const readRawConfig = fs.readFileString(settingsPath).pipe(
     Effect.mapError(
       (cause) =>
-        new ServerSettingsError({
+        new ServerSettingsFailure({
           settingsPath,
           operation: "read-file",
           cause,
@@ -1041,7 +1055,7 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(
       (cause) =>
-        new ServerSettingsError({
+        new ServerSettingsFailure({
           settingsPath,
           operation: "write-file",
           cause,
@@ -1144,7 +1158,7 @@ const make = Effect.gen(function* () {
       NodeSqliteClient.readOnly,
       Effect.mapError(
         (cause) =>
-          new ServerSettingsError({
+          new ServerSettingsFailure({
             settingsPath,
             operation: "read-provider-history",
             cause,
@@ -1168,7 +1182,7 @@ const make = Effect.gen(function* () {
             NodeSqliteClient.readOnly,
             Effect.mapError(
               (cause) =>
-                new ServerSettingsError({
+                new ServerSettingsFailure({
                   settingsPath,
                   operation: "read-project-settings",
                   cause,
@@ -1240,7 +1254,7 @@ const make = Effect.gen(function* () {
   );
 
   const materializeSettingsSecrets = Effect.fn("serverSettings.materializeSettingsSecrets")(
-    function* (settings: ServerSettings): Effect.fn.Return<ServerSettings, ServerSettingsError> {
+    function* (settings: ServerSettings): Effect.fn.Return<ServerSettings, ServerSettingsFailure> {
       const storedSecrets = new Map<string, string>();
       const pending = new Map<string, SettingsSecret>();
       mapSettingsSecrets(settings, (secret) => {
@@ -1251,7 +1265,7 @@ const make = Effect.gen(function* () {
         const value = yield* secretStore.get(secret.secretName).pipe(
           Effect.mapError(
             (cause) =>
-              new ServerSettingsError({
+              new ServerSettingsFailure({
                 settingsPath,
                 operation: "read-secret",
                 providerInstanceId: secret.providerInstanceId,
@@ -1271,7 +1285,8 @@ const make = Effect.gen(function* () {
           .get(secretName)
           .pipe(
             Effect.mapError(
-              (cause) => new ServerSettingsError({ settingsPath, operation: "read-secret", cause }),
+              (cause) =>
+                new ServerSettingsFailure({ settingsPath, operation: "read-secret", cause }),
             ),
           );
         if (Option.isSome(value)) mcpSecrets.set(secretName, textDecoder.decode(value.value));
@@ -1299,7 +1314,7 @@ const make = Effect.gen(function* () {
   const bumpSecretWriteGeneration = Effect.sync(() => {
     secretWriteGeneration++;
   });
-  const getMaterializedSettings: Effect.Effect<ServerSettings, ServerSettingsError> =
+  const getMaterializedSettings: Effect.Effect<ServerSettings, ServerSettingsFailure> =
     Effect.suspend(() => {
       const generation = secretWriteGeneration;
       return getSettingsFromCache.pipe(
@@ -1464,7 +1479,7 @@ const make = Effect.gen(function* () {
       secretStore.get(secretName).pipe(
         Effect.mapError(
           (cause) =>
-            new ServerSettingsError({
+            new ServerSettingsFailure({
               settingsPath,
               operation: "read-secret",
               providerInstanceId: change.providerInstanceId,
@@ -1495,7 +1510,7 @@ const make = Effect.gen(function* () {
             ).pipe(
               Effect.mapError(
                 (cause) =>
-                  new ServerSettingsError({
+                  new ServerSettingsFailure({
                     settingsPath,
                     operation:
                       change.kind === "remove"
@@ -1529,13 +1544,13 @@ const make = Effect.gen(function* () {
 
   const updateAndPersistSettings = (
     patch: ServerSettingsPatch,
-    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
-  ): Effect.Effect<ServerSettings, ServerSettingsError> =>
+    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsFailure>,
+  ): Effect.Effect<ServerSettings, ServerSettingsFailure> =>
     writeSemaphore.withPermits(1)(
       Effect.gen(function* () {
         const { settings: current, parseFailure } = yield* reloadSettings;
         if (Option.isSome(parseFailure)) {
-          return yield* new ServerSettingsError({
+          return yield* new ServerSettingsFailure({
             settingsPath,
             operation: "read-file",
             cause: parseFailure.value,
@@ -1553,7 +1568,7 @@ const make = Effect.gen(function* () {
         // Vet before secrets: a variable the policy hides from clients is not one they removed.
         const vetted = managed.vetWrite(current, yield* normalizeServerSettings(updated), patch);
         if (vetted._tag === "Locked") {
-          return yield* new ServerSettingsError({
+          return yield* new ServerSettingsFailure({
             settingsPath,
             operation: "write-managed-setting",
             managedSetting: vetted.path,
@@ -1562,7 +1577,7 @@ const make = Effect.gen(function* () {
         }
         const vettedProviders = managedProviders.vetWrite(current, vetted.settings);
         if (vettedProviders._tag === "Locked") {
-          return yield* new ServerSettingsError({
+          return yield* new ServerSettingsFailure({
             settingsPath,
             operation: "write-managed-setting",
             managedSetting: vettedProviders.path,
@@ -1570,7 +1585,7 @@ const make = Effect.gen(function* () {
           });
         }
         if (vettedProviders._tag === "Disallowed") {
-          return yield* new ServerSettingsError({
+          return yield* new ServerSettingsFailure({
             settingsPath,
             operation: "use-disallowed-provider",
             providerInstanceId: vettedProviders.instanceId,
@@ -1678,7 +1693,7 @@ const make = Effect.gen(function* () {
     yield* fs.makeDirectory(settingsDir, { recursive: true }).pipe(
       Effect.mapError(
         (cause) =>
-          new ServerSettingsError({
+          new ServerSettingsFailure({
             settingsPath,
             operation: "prepare-directory",
             cause,
@@ -1780,7 +1795,7 @@ const make = Effect.gen(function* () {
         Effect.try({
           try: () => changeChatGroups(current, change, actor),
           catch: (cause) =>
-            new ServerSettingsError({ settingsPath, operation: "write-file", cause }),
+            new ServerSettingsFailure({ settingsPath, operation: "write-file", cause }),
         }),
       )).chatGroupSync;
     }),
@@ -1810,3 +1825,21 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(ServerSettingsService, make);
+
+/**
+ * Whether the user turned off `server`'s MCP sign-in notice on this environment, or turned the
+ * agent's own server of that name off.
+ */
+export const mcpSignInNoticeDismissed = (
+  settings: Option.Option<ServerSettingsService["Service"]>,
+  server: string,
+) =>
+  Option.isNone(settings)
+    ? Effect.succeed(false)
+    : settings.value.getSettings.pipe(
+        Effect.map(
+          (current) =>
+            current.dismissedMcpSignIns.includes(server) || isAgentMcpServerOff(current, server),
+        ),
+        Effect.orElseSucceed(() => false),
+      );

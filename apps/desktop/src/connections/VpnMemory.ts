@@ -1,0 +1,54 @@
+import type {
+  DesktopVpnConnection,
+  DesktopVpnHelperStatus,
+  DesktopVpnImportRefusal,
+  DesktopVpnProblem,
+} from "@t3tools/contracts";
+import type * as Fiber from "effect/Fiber";
+import type { VpnStoredDocument } from "./VpnProfileStore.ts";
+
+/** The running session: at most one, because the helper runs one engine at a time. */
+export interface VpnSessionRecord {
+  readonly profileId: string;
+  /** Tunnel addresses before the engine started, so the new one can be told apart. */
+  readonly before: ReadonlySet<string>;
+  /** A prompt that was answered; reset when the helper stops asking. */
+  promptAnswered: boolean;
+  /** A browser sign-in was started since the tunnel was last up: one per attempt, so a second challenge is a refusal. */
+  signedIn: boolean;
+  /** The browser sign-in of a federated profile, while it runs. */
+  browser: Fiber.Fiber<void> | null;
+  /** The link was up and has not been told to stop: whatever ends the session now is a drop. */
+  wasUp: boolean;
+  /** When the link that was up dropped; kept through prompts and answers until it is up again. */
+  droppedAt: string | null;
+}
+
+/** What the module remembers between calls. Nothing here is a secret: those stay in the store. */
+export interface VpnMemory {
+  document: VpnStoredDocument | null;
+  storageFailed: boolean;
+  readonly connections: Map<string, DesktopVpnConnection>;
+  session: VpnSessionRecord | null;
+  /**
+   * The profile whose engine this app started and could not be told to stop, so it may still run.
+   * Cleared only when a stop gets `ok` or `not_running` from the helper. An engine this app did not start is never marked.
+   */
+  engineMayRun: string | null;
+  helper: DesktopVpnHelperStatus;
+  importRefusal: DesktopVpnImportRefusal | null;
+  problem: DesktopVpnProblem | null;
+  polling: boolean;
+}
+
+export const makeMemory = (): VpnMemory => ({
+  document: null,
+  storageFailed: false,
+  connections: new Map(),
+  session: null,
+  engineMayRun: null,
+  helper: "unknown",
+  importRefusal: null,
+  problem: null,
+  polling: false,
+});

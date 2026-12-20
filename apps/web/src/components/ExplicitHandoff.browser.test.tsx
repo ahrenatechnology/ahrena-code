@@ -38,11 +38,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 import { openExplicitHandoffDialog } from "~/state/explicitHandoff";
 
 it("requests handoff preparation only after the builder presses the button", async () => {

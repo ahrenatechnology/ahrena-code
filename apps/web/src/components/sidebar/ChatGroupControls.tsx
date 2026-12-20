@@ -96,9 +96,9 @@ export function ChatStatusTabs(props: {
                           : null;
                 if (next === null) return;
                 event.preventDefault();
-                event.currentTarget.parentElement
-                  ?.querySelectorAll<HTMLButtonElement>("button")
-                  [next]?.focus();
+                const buttons =
+                  event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("button");
+                buttons?.[next]?.focus();
               }}
               className={cn(
                 "flex min-w-0 grow items-center justify-center gap-1 border-b-2 border-transparent px-1 py-2 text-2xs text-muted-foreground @max-[15rem]:px-0.5 outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
