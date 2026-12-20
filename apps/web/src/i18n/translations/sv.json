@@ -24683,5 +24683,6 @@
     ]
   ],
   "2b68ff9d4c1a01a0": "Search #tag in the sidebar to list the chats that use it.",
-  "969bda42a0c00b71": ["A tag can have at most ", ["max"], " characters."]
+  "969bda42a0c00b71": ["A tag can have at most ", ["max"], " characters."],
+  "d38ae2f7d4dd9f4c": "Klar"
 }

@@ -1,6 +1,10 @@
 import { errorDisplayMessage, safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@t3tools/client-runtime/state/runtime";
 import {
   type TagCount,
   countThreadTags,
@@ -180,13 +184,22 @@ export function openThreadTagsDialog(thread: {
   useRequest.setState({ request: { ...thread, key: randomUUID() } });
 }
 
+/** A save that failed. What the server said stays; an interrupt has nothing to say. */
+export function threadTagSaveResult(
+  result: AtomCommandResult<unknown, unknown>,
+): ThreadTagSaveResult {
+  if (result._tag !== "Failure") return { ok: true };
+  // A dropped connection interrupts the command; its text is English machinery, not a message.
+  return {
+    ok: false,
+    error: isAtomCommandInterrupted(result) ? undefined : squashAtomCommandFailure(result),
+  };
+}
+
 function useSendThreadTagChange(): SendThreadTagChange {
   const setTag = useOrchestrationCommand(threadEnvironment.setTag, { reportFailure: false });
   return async ({ environmentId, threadId, tag, tagged }) => {
-    const result = await setTag({ environmentId, input: { threadId, tag, tagged } });
-    return result._tag === "Failure"
-      ? { ok: false, error: squashAtomCommandFailure(result) }
-      : { ok: true };
+    return threadTagSaveResult(await setTag({ environmentId, input: { threadId, tag, tagged } }));
   };
 }
 

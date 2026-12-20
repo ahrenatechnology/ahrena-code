@@ -1,10 +1,13 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { Cause } from "effect";
+import { AsyncResult } from "effect/reactivity";
 
 import { act, fakeTimers, render } from "../../test/render";
 import {
   sendThreadTagChange,
+  threadTagSaveResult,
   ThreadTagsEditor,
   type ThreadTagSaveResult,
 } from "./ThreadTagsDialog";
@@ -49,6 +52,29 @@ describe("ThreadTagsDialog", () => {
         description: "Check the connection and try again.",
       }),
     );
+    toast.mockRestore();
+  });
+
+  it("says to check the connection when the save was only interrupted, and keeps a real error's message", async () => {
+    const toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    const failures = [
+      AsyncResult.failure(Cause.interrupt(1)),
+      AsyncResult.fail(new Error("Chat is gone")),
+    ];
+    await using _screen = await render(
+      editor([], async () => threadTagSaveResult(failures.shift() ?? AsyncResult.success(null))),
+    );
+    const input = page.getByRole("textbox");
+    await input.fill("cliente-x");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(toast.mock.calls[0]?.[0]).toMatchObject({
+      description: "Check the connection and try again.",
+    });
+    await input.fill("cliente-y");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledTimes(2));
+    expect(toast.mock.calls[1]?.[0]).toMatchObject({ description: "Chat is gone" });
     toast.mockRestore();
   });
 

@@ -170,7 +170,7 @@ export function ThreadTagsDialogView(props: {
           </DialogPanel>
           <DialogFooter>
             <Button type="button" onClick={props.onClose}>
-              {gt`Done`}
+              {gt({ context: "closes the chat tags dialog" })`Done`}
             </Button>
           </DialogFooter>
         </form>

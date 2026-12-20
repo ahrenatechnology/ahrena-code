@@ -15,8 +15,10 @@ export function SidebarTaggedEnvironment(props: {
   return (
     <span
       className={cn(
-        "flex h-4 min-w-4 flex-wrap content-start gap-x-1.5 overflow-hidden text-secondary-label text-xs",
+        "flex h-4 flex-wrap content-start gap-x-1.5 overflow-hidden text-secondary-label text-xs",
         props.className,
+        // After the row's classes, whose min-w-0 would let the icon shrink to nothing.
+        "min-w-4",
       )}
     >
       <span className="flex h-4 items-center">{props.icon}</span>
