@@ -1,7 +1,7 @@
 # Wireframe: Auto display name (Settings > Labs > Beta, and every surface that shows Auto)
 
 Issue: #460 (layer: wireframe), sub-issue of #458. Criteria served: #460/AC-1 to AC-4 visually, and #460/AC-6 (the owner approves before any UI code).
-Status: **pending approval** by the design owner (Fernando). See [Approval](#approval).
+Status: **approved** by the design owner (Fernando) on 2026-12-20, as drawn, all 8 design questions decided as recommended. See [Approval](#approval).
 
 #460/AC-1 to AC-4 served: a `Nome do Auto` field below the `Ahrena Auto` toggle that saves to the server setting and is read again after a restart (AC-1); a cleared field makes every surface show `Ahrena Auto` (AC-2); the composer's agent control, the agent shelf and the sidebar coordinator show the resolved name (AC-3); Settings search finds the field (AC-4).
 
@@ -123,7 +123,7 @@ Today an Auto chat shows a bot icon and `Ahrena Auto` (the `Auto · <specialist>
 | `Jarvis`  | `[bot] Jarvis`                                         |
 | Long name | `[bot] Assistente de Opera…` (truncated, status stays) |
 
-`ThreadCoordinator` renders only in the sidebar's chat-groups view (`SidebarThreadRow` shows it when `organizationStatus`, which `Sidebar` sets from `chatGroupsEnabled`); the other view shows no coordinator and is unchanged. The `aria-label` `Coordinating agent: ${name}` carries the resolved name; that key has no pt-BR entry in the catalog today, which this change does not fix. Rows of chats coordinated by a specialist (`Athena`, …) are not Auto and do not change. The first row of the image is the real `ThreadCoordinator` and `ChatStateIndicator` in a card with the row's own classes; the other two reuse the coordinator's markup with the name swapped. The thread title is sample text.
+`ThreadCoordinator` renders only in the sidebar's chat-groups view (`SidebarThreadRow` shows it when `organizationStatus`, which `Sidebar` sets from `chatGroupsEnabled`); the other view shows no coordinator and is unchanged. The `aria-label` `Coordinating agent: ${name}` (pt-BR `Agente coordenador: ${name}`) carries the resolved name. Rows of chats coordinated by a specialist (`Athena`, …) are not Auto and do not change. The first row of the image is the real `ThreadCoordinator` and `ChatStateIndicator` in a card with the row's own classes; the other two reuse the coordinator's markup with the name swapped. The thread title is sample text.
 
 ### Delegation titles
 
@@ -164,18 +164,18 @@ The server Plan is on `main`. The web layer needs the following from it, and `pa
 
 ## Design questions for the owner
 
-1. **Placeholder vs. value for the default.** Drawn: the empty field shows `Ahrena Auto` as a placeholder, so nothing is stored for the default. Alternative: pre-fill `Ahrena Auto` as real text. Recommended: placeholder, because a pre-filled value cannot tell "never set" from "set to the default" and clearing would then be the same as setting it.
-2. **The 40-character stop.** Drawn: `maxLength` plus a counter from 32 characters. Alternatives: the cap with no counter (simpler, silent), or accept any length and show an inline error past 40 (matches "not accepted" literally, adds an invalid state). Recommended: cap plus counter.
-3. **Prompt source line.** #460 lists it among the surfaces, so it is drawn as `Jarvis · global instructions`. The prompt text below it still says `You are Ahrena Auto` (model-facing, out of scope in #458), so the line and the text can disagree. Alternatives: keep the line fixed as `Ahrena Auto · global instructions`, or show `Jarvis (Ahrena Auto) · global instructions`. Recommended: as drawn, because the line labels the agent the person sees, not the file; settle it if the mismatch bothers you.
-4. **Name per environment.** With several environments connected, the sidebar and shelf show each chat's own environment's name. Alternative: one name for all. Recommended: per environment, which is what a server setting gives with no extra machinery; the field already says `Vale para todos os clientes deste servidor`.
-5. **`Ahrena Auto` off.** Drawn as unchanged (state 8), as approved for the persona row. Say if you want the greyed alternative.
-6. **pt-BR copy.** Title `Nome do Auto`, the helper line and the search terms in the Copy table. The helper line says `prateleira de agentes`, the app's own pt-BR word for the shelf, not `estante`.
-7. **Field width for long names.** At `sm:w-72` a name near 40 characters scrolls inside the field (image 04). Alternatives: widen this row's field (about `sm:w-96`) so 40 characters show whole, at the cost of a different width from the neighbouring rows. Recommended: keep `w-72`, because the full name is visible on the surfaces and the counter shows the limit.
-8. **Older servers.** The row stays editable against a server that does not know `autoDisplayName`, as the persona row does. Alternative: gate the row on a capability flag, which #464 did not add. Recommended: no gate in this layer; add one only with a flag on the server.
+1. **Placeholder vs. value for the default.** Drawn: the empty field shows `Ahrena Auto` as a placeholder, so nothing is stored for the default. Alternative: pre-fill `Ahrena Auto` as real text. Recommended: placeholder, because a pre-filled value cannot tell "never set" from "set to the default" and clearing would then be the same as setting it. **Decided 2026-12-20: placeholder.**
+2. **The 40-character stop.** Drawn: `maxLength` plus a counter from 32 characters. Alternatives: the cap with no counter (simpler, silent), or accept any length and show an inline error past 40 (matches "not accepted" literally, adds an invalid state). Recommended: cap plus counter. **Decided 2026-12-20: `maxLength` 40 with the `n/40` counter shown from 32 characters.**
+3. **Prompt source line.** #460 lists it among the surfaces, so it is drawn as `Jarvis · global instructions`. The prompt text below it still says `You are Ahrena Auto` (model-facing, out of scope in #458), so the line and the text can disagree. Alternatives: keep the line fixed as `Ahrena Auto · global instructions`, or show `Jarvis (Ahrena Auto) · global instructions`. Recommended: as drawn, because the line labels the agent the person sees, not the file; settle it if the mismatch bothers you. **Decided 2026-12-20: `<name> · global instructions`, prompt text unchanged.**
+4. **Name per environment.** With several environments connected, the sidebar and shelf show each chat's own environment's name. Alternative: one name for all. Recommended: per environment, which is what a server setting gives with no extra machinery; the field already says `Vale para todos os clientes deste servidor`. **Decided 2026-12-20: per environment.**
+5. **`Ahrena Auto` off.** Drawn as unchanged (state 8), as approved for the persona row. Say if you want the greyed alternative. **Decided 2026-12-20: the row stays editable with Auto off (state 8, unchanged).**
+6. **pt-BR copy.** Title `Nome do Auto`, the helper line and the search terms in the Copy table. The helper line says `prateleira de agentes`, the app's own pt-BR word for the shelf, not `estante`. **Decided 2026-12-20: the pt-BR copy of the Copy table.**
+7. **Field width for long names.** At `sm:w-72` a name near 40 characters scrolls inside the field (image 04). Alternatives: widen this row's field (about `sm:w-96`) so 40 characters show whole, at the cost of a different width from the neighbouring rows. Recommended: keep `w-72`, because the full name is visible on the surfaces and the counter shows the limit. **Decided 2026-12-20: `sm:w-72`.**
+8. **Older servers.** The row stays editable against a server that does not know `autoDisplayName`, as the persona row does. Alternative: gate the row on a capability flag, which #464 did not add. Recommended: no gate in this layer; add one only with a flag on the server. **Decided 2026-12-20: no older-server gate in this layer.**
 
 ## Approval
 
-- Approved by: pending (design owner, Fernando).
-- Date: pending.
-- Chosen: pending.
-- End-to-end skeleton: to be written after approval, `scripts/scenarios/auto-display-name-persists.e2e.ts`, red until the contract and web layers are in.
+- Approved by: Fernando, the design owner.
+- Date: 2026-12-20.
+- Chosen: approved as drawn at a840063327 (before the rebase onto main); all 8 design questions decided as recommended (see each question above).
+- End-to-end skeleton: `scripts/scenarios/auto-display-name-persists.e2e.ts`, red until the contract and web layers are in.
