@@ -99,10 +99,15 @@ export const DesktopVpnConnection = Schema.Union([
     ip: Schema.NullOr(Schema.String.check(Schema.isMaxLength(64))),
     since: Timestamp,
   }),
-  /** The link dropped after being up; `since` is when. */
+  /** The link dropped after being up; `since` is when it dropped. */
   Schema.Struct({ phase: Schema.Literal("reconnecting"), since: Timestamp }),
   Schema.Struct({ phase: Schema.Literal("disconnecting") }),
-  Schema.Struct({ phase: Schema.Literal("error"), reason: DesktopVpnReason }),
+  Schema.Struct({
+    phase: Schema.Literal("error"),
+    reason: DesktopVpnReason,
+    /** True when the error ended a link that was up or reconnecting; absent in older states. */
+    dropped: Schema.optionalKey(Schema.Boolean),
+  }),
 ]);
 export type DesktopVpnConnection = typeof DesktopVpnConnection.Type;
 

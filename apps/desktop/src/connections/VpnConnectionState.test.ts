@@ -45,11 +45,11 @@ describe("connectionFromReport", () => {
     assert.deepStrictEqual(map({ state: "connected" }, previous, null), previous);
   });
 
-  it("infers reconnecting when a connected session goes back to connecting", () => {
+  it("infers reconnecting, stamped with when the link dropped, when a connected session goes back to connecting", () => {
     const previous: DesktopVpnConnection = { phase: "connected", ip: "10.1.2.3", since: EARLIER };
     assert.deepStrictEqual(map({ state: "connecting" }, previous), {
       phase: "reconnecting",
-      since: EARLIER,
+      since: NOW,
     });
   });
 

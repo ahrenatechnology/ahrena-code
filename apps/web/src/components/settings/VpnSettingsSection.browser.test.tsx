@@ -13,17 +13,18 @@ import type {
 import { VpnSettingsSection } from "./VpnSettingsSection";
 
 const profile = (overrides: Partial<VpnProfileView> = {}): VpnProfileView => ({
+  id: "profile-1",
   name: "empresa-prod",
   file: "empresa-prod.ovpn",
   importedOn: "18/12/2026",
   phase: "idle",
-  needsCredentials: true,
-  needsVerificationCode: false,
+  prompt: null,
+  answering: false,
   connected: null,
   reconnecting: null,
   error: null,
   browserSignInNotFinished: false,
-  maxAttempts: 5,
+  previousUsername: null,
   ...overrides,
 });
 
@@ -34,8 +35,9 @@ const view = (overrides: Partial<VpnSectionView> = {}): VpnSectionView => ({
   environments: [
     { environmentId: "env-1", label: "Workstation (SSH)", profileName: "empresa-prod" },
   ],
-  importing: null,
+  importing: false,
   invalidImport: null,
+  unreadable: false,
   ...overrides,
 });
 
@@ -43,12 +45,14 @@ const actionSpies = () =>
   ({
     onImportProfile: vi.fn(),
     onConnect: vi.fn(),
+    onAnswer: vi.fn(),
     onCancel: vi.fn(),
     onDisconnect: vi.fn(),
     onRemoveProfile: vi.fn(),
     onOpenSystemSettings: vi.fn(),
     onCheckHelperAgain: vi.fn(),
     onLinkEnvironment: vi.fn(),
+    onReadAgain: vi.fn(),
   }) satisfies VpnSectionActions;
 
 async function renderVpn(sectionView: VpnSectionView, actions = actionSpies()) {
@@ -59,6 +63,13 @@ async function renderVpn(sectionView: VpnSectionView, actions = actionSpies()) {
 }
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
+
+/** The element that carries the tooltip of a disabled button: its wrapper, since a disabled control takes no pointer. */
+const reasonTrigger = (disabled: ReturnType<typeof button>) => {
+  const wrapper = disabled.element().parentElement;
+  if (wrapper === null) throw new Error("the disabled button has no wrapper");
+  return page.elementLocator(wrapper);
+};
 
 interface StateCase {
   readonly label: string;
@@ -91,9 +102,9 @@ const stateCases: readonly StateCase[] = [
     view: view({
       profiles: [],
       environments: [],
-      importing: { file: "empresa-prod.ovpn" },
+      importing: true,
     }),
-    texts: ["Importando perfil", "Lendo empresa-prod.ovpn e conferindo as diretivas…"],
+    texts: ["Importando perfil", "Escolha o arquivo .ovpn na janela que abriu."],
     buttons: [],
     disabled: ["Importar perfil"],
   },
@@ -126,7 +137,10 @@ const stateCases: readonly StateCase[] = [
   {
     label: "4 another profile connected, Conectar disabled with its reason",
     view: view({
-      profiles: [connectedProfile, profile({ name: "empresa-dev", file: "empresa-dev.ovpn" })],
+      profiles: [
+        connectedProfile,
+        profile({ id: "profile-2", name: "empresa-dev", file: "empresa-dev.ovpn" }),
+      ],
     }),
     texts: ["empresa-dev", "Conectado"],
     buttons: ["Desconectar", "Conectar"],
@@ -142,7 +156,7 @@ const stateCases: readonly StateCase[] = [
   {
     label: "6b waiting for the browser sign-in",
     view: view({
-      profiles: [profile({ phase: "waiting-for-browser", needsCredentials: false })],
+      profiles: [profile({ phase: "waiting-for-browser" })],
     }),
     texts: [
       "Aguardando login no navegador",
@@ -179,14 +193,11 @@ const stateCases: readonly StateCase[] = [
       profiles: [
         profile({
           phase: "reconnecting",
-          reconnecting: { droppedAtTime: "14:30", attempt: 2 },
+          reconnecting: { droppedAtTime: "14:30" },
         }),
       ],
     }),
-    texts: [
-      "Reconectando",
-      "A conexão caiu às 14:30. Tentando reconectar sozinho (tentativa 2 de 5).",
-    ],
+    texts: ["Reconectando", "A conexão caiu às 14:30. Tentando reconectar sozinho."],
     buttons: ["Desconectar"],
   },
   {
@@ -195,7 +206,7 @@ const stateCases: readonly StateCase[] = [
     texts: [
       "Erro",
       "A conexão caiu e não voltou",
-      "Depois de 5 tentativas, o servidor da VPN não respondeu. Confira sua internet e tente novamente. Se continuar, peça ajuda a quem administra a VPN.",
+      "O servidor da VPN não respondeu. Confira sua internet e tente novamente. Se continuar, peça ajuda a quem administra a VPN.",
     ],
     buttons: ["Tentar novamente", "Mais ações"],
   },
@@ -209,13 +220,27 @@ const stateCases: readonly StateCase[] = [
     buttons: ["Informar credenciais"],
   },
   {
-    label: "10 error, server unreachable",
-    view: view({ profiles: [profile({ phase: "error", error: "server-unreachable" })] }),
+    label: "10 error, the helper refused the profile",
+    view: view({ profiles: [profile({ phase: "error", error: "invalid-profile" })] }),
     texts: [
-      "Não foi possível alcançar o servidor da VPN",
-      "Confira sua conexão com a internet e o endereço do servidor no perfil, e tente de novo.",
+      "O ajudante de rede recusou este perfil",
+      "Remova o perfil e importe um arquivo .ovpn corrigido.",
     ],
-    buttons: ["Tentar novamente"],
+    buttons: ["Mais ações"],
+    absent: ["Tentar novamente", "Informar credenciais"],
+  },
+  {
+    label: "7 connected without an address",
+    view: view({
+      profiles: [
+        profile({
+          phase: "connected",
+          connected: { ip: null, sinceTime: "14:02", sinceSpan: "12 min" },
+        }),
+      ],
+    }),
+    texts: ["Conectado", "Conectado desde as 14:02 (há 12 min)"],
+    buttons: ["Desconectar"],
   },
   {
     label: "10 error, engine did not start",
@@ -276,6 +301,31 @@ describe("VpnSettingsSection states", () => {
       "O perfil executa comandos neste computador (up). Por segurança, o Ahrena Code não importa perfis assim.",
     ],
     [{ kind: "duplicate", name: "empresa-prod" }, "Já existe um perfil chamado empresa-prod."],
+    [
+      { kind: "unsupported-directive", directive: "plugin" },
+      "O perfil usa uma diretiva que o Ahrena Code não suporta (plugin).",
+    ],
+    [
+      { kind: "unsupported-directive", directive: null },
+      "O perfil usa uma diretiva que o Ahrena Code não suporta.",
+    ],
+    [
+      { kind: "external-files", directive: null },
+      "O perfil aponta para arquivos fora dele. Use um perfil com os certificados dentro do arquivo.",
+    ],
+    [
+      { kind: "runs-commands", directive: null },
+      "O perfil executa comandos neste computador. Por segurança, o Ahrena Code não importa perfis assim.",
+    ],
+    [{ kind: "duplicate", name: null }, "Já existe um perfil com este nome."],
+    [
+      { kind: "too-many-profiles", max: 64 },
+      "O Ahrena Code guarda até 64 perfis. Remova um antes de importar outro.",
+    ],
+    [
+      { kind: "storage-unavailable" },
+      "Não foi possível guardar o perfil neste computador. Tente de novo.",
+    ],
   ])("names the reason %j of an invalid profile", async (reason, text) => {
     const { screen } = await renderVpn(
       view({ profiles: [], environments: [], invalidImport: { file: "novo.ovpn", reason } }),
@@ -319,7 +369,7 @@ describe("VpnSettingsSection helper and progress", () => {
         profiles: [
           profile({
             phase,
-            reconnecting: phase === "reconnecting" ? { droppedAtTime: "14:30", attempt: 2 } : null,
+            reconnecting: phase === "reconnecting" ? { droppedAtTime: "14:30" } : null,
             connected:
               phase === "disconnecting"
                 ? { ip: "10.8.0.14", sinceTime: "14:02", sinceSpan: "12 min" }
@@ -341,10 +391,24 @@ describe("VpnSettingsSection helper and progress", () => {
 });
 
 describe("VpnSettingsSection credentials prompt (state 5)", () => {
-  it("asks for the credentials of a profile that needs them and sends them once", async () => {
+  const prompting = (
+    prompt: VpnProfileView["prompt"],
+    overrides: Partial<VpnProfileView> = {},
+  ): VpnSectionView => view({ profiles: [profile({ phase: "connecting", prompt, ...overrides })] });
+
+  it("always sends connect on the click, with no dialog of its own", async () => {
     const { screen, actions } = await renderVpn(view());
     await using _screen = screen;
     await userEvent.click(button("Conectar"));
+    expect(actions.onConnect).toHaveBeenCalledExactlyOnceWith("profile-1");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("opens for an auth prompt, shows the connecting row and sends the answer once", async () => {
+    const { screen, actions } = await renderVpn(
+      prompting({ kind: "auth", challenge: null, echo: false }),
+    );
+    await using _screen = screen;
     await expect.element(page.getByRole("dialog")).toBeVisible();
     await expect
       .element(page.getByText("Entrar na VPN empresa-prod", { exact: true }))
@@ -354,69 +418,164 @@ describe("VpnSettingsSection credentials prompt (state 5)", () => {
     await userEvent.fill(page.getByLabelText("Nome de usuário"), "maria");
     await userEvent.fill(page.getByLabelText("Senha"), "not-a-real-password");
     await userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Conectar" }));
-    expect(actions.onConnect).toHaveBeenCalledExactlyOnceWith({
-      profileName: "empresa-prod",
-      credentials: { username: "maria", password: "not-a-real-password", verificationCode: null },
+    expect(actions.onAnswer).toHaveBeenCalledExactlyOnceWith("profile-1", {
+      username: "maria",
+      password: "not-a-real-password",
     });
+    expect(actions.onConnect).not.toHaveBeenCalled();
   });
 
-  it("shows the verification code field only when the profile asks for it", async () => {
+  it("adds the code field and shows the challenge text when the auth prompt carries one", async () => {
     const { screen, actions } = await renderVpn(
-      view({ profiles: [profile({ needsVerificationCode: true })] }),
+      prompting({ kind: "auth", challenge: "Enter the code from your token", echo: false }),
     );
     await using _screen = screen;
-    await userEvent.click(button("Conectar"));
+    await expect.element(page.getByText("Enter the code from your token")).toBeVisible();
+    await expect
+      .element(page.getByLabelText("Código de verificação"))
+      .toHaveAttribute("type", "password");
     await userEvent.fill(page.getByLabelText("Nome de usuário"), "maria");
     await userEvent.fill(page.getByLabelText("Senha"), "not-a-real-password");
     await userEvent.fill(page.getByLabelText("Código de verificação"), "123456");
     await userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Conectar" }));
-    expect(actions.onConnect).toHaveBeenCalledWith({
-      profileName: "empresa-prod",
-      credentials: {
-        username: "maria",
-        password: "not-a-real-password",
-        verificationCode: "123456",
-      },
+    expect(actions.onAnswer).toHaveBeenCalledWith("profile-1", {
+      username: "maria",
+      password: "not-a-real-password",
+      challengeResponse: "123456",
     });
   });
 
-  it("sends nothing when the prompt is cancelled", async () => {
-    const { screen, actions } = await renderVpn(view());
-    await using _screen = screen;
-    await userEvent.click(button("Conectar"));
-    await userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Cancelar" }));
-    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-    expect(actions.onConnect).not.toHaveBeenCalled();
-  });
-
-  it("connects at once when the profile needs no credentials", async () => {
+  it("asks only for the key passphrase on a private key prompt", async () => {
     const { screen, actions } = await renderVpn(
-      view({ profiles: [profile({ needsCredentials: false })] }),
+      prompting({ kind: "private_key", challenge: null, echo: false }),
     );
     await using _screen = screen;
-    await userEvent.click(button("Conectar"));
-    expect(actions.onConnect).toHaveBeenCalledExactlyOnceWith({
-      profileName: "empresa-prod",
-      credentials: null,
+    await expect.element(page.getByLabelText("Nome de usuário")).not.toBeInTheDocument();
+    await expect.element(page.getByLabelText("Código de verificação")).not.toBeInTheDocument();
+    await userEvent.fill(page.getByLabelText("Senha da chave"), "not-a-real-passphrase");
+    await userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Conectar" }));
+    expect(actions.onAnswer).toHaveBeenCalledExactlyOnceWith("profile-1", {
+      password: "not-a-real-passphrase",
     });
   });
 
-  it("reopens the prompt from a refused attempt with the user name kept and the secrets empty", async () => {
-    const { screen, actions } = await renderVpn(view());
+  it("asks only for the code on a dynamic challenge and honours echo", async () => {
+    const { screen, actions } = await renderVpn(
+      prompting({ kind: "dynamic_challenge", challenge: "Code?", echo: true }),
+    );
     await using _screen = screen;
-    await userEvent.click(button("Conectar"));
+    await expect.element(page.getByLabelText("Nome de usuário")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByLabelText("Código de verificação"))
+      .toHaveAttribute("type", "text");
+    await userEvent.fill(page.getByLabelText("Código de verificação"), "123456");
+    await userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Conectar" }));
+    expect(actions.onAnswer).toHaveBeenCalledExactlyOnceWith("profile-1", {
+      challengeResponse: "123456",
+    });
+  });
+
+  it("cannot be submitted while an answer is pending", async () => {
+    const { screen } = await renderVpn(
+      prompting({ kind: "auth", challenge: null, echo: false }, { answering: true }),
+    );
+    await using _screen = screen;
     await userEvent.fill(page.getByLabelText("Nome de usuário"), "maria");
     await userEvent.fill(page.getByLabelText("Senha"), "not-a-real-password");
-    await userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Conectar" }));
+    await expect
+      .element(page.getByRole("dialog").getByRole("button", { name: "Conectar" }))
+      .toBeDisabled();
+  });
+
+  it("sends cancel for the profile when the dialog is cancelled", async () => {
+    const { screen, actions } = await renderVpn(
+      prompting({ kind: "auth", challenge: null, echo: false }),
+    );
+    await using _screen = screen;
+    await userEvent.click(page.getByRole("dialog").getByRole("button", { name: "Cancelar" }));
+    expect(actions.onCancel).toHaveBeenCalledExactlyOnceWith("profile-1");
+    expect(actions.onAnswer).not.toHaveBeenCalled();
+  });
+
+  it("refills the user name of a retry after refused credentials, with the secrets empty", async () => {
+    const { screen, actions } = await renderVpn(
+      view({ profiles: [profile({ phase: "error", error: "credentials-refused" })] }),
+    );
+    await using _screen = screen;
+    await userEvent.click(button("Informar credenciais"));
+    expect(actions.onConnect).toHaveBeenCalledExactlyOnceWith("profile-1");
     await screen.rerender(
       <VpnSettingsSection
-        view={view({ profiles: [profile({ phase: "error", error: "credentials-refused" })] })}
+        view={prompting(
+          { kind: "auth", challenge: null, echo: false },
+          { previousUsername: "maria" },
+        )}
         actions={actions}
       />,
     );
-    await userEvent.click(button("Informar credenciais"));
     await expect.element(page.getByLabelText("Nome de usuário")).toHaveValue("maria");
     await expect.element(page.getByLabelText("Senha")).toHaveValue("");
+  });
+
+  it("opens empty when the view carries no user name to refill", async () => {
+    const { screen } = await renderVpn(prompting({ kind: "auth", challenge: null, echo: false }));
+    await using _screen = screen;
+    await expect.element(page.getByLabelText("Nome de usuário")).toHaveValue("");
+  });
+});
+
+describe("VpnSettingsSection reasons and refusals", () => {
+  it.each([
+    ["Tentar novamente", "connection-lost" as const],
+    ["Informar credenciais", "credentials-refused" as const],
+  ])("explains why %s is disabled while the helper is not approved", async (name, error) => {
+    const { screen } = await renderVpn(
+      view({ helper: "pending", profiles: [profile({ phase: "error", error })] }),
+    );
+    await using _screen = screen;
+    await expect.element(button(name)).toBeDisabled();
+    await userEvent.hover(reasonTrigger(button(name)));
+    await expect
+      .element(page.getByText("Aprove antes o ajudante de rede nos Ajustes do Sistema."))
+      .toBeVisible();
+  });
+
+  it("explains why Try again is disabled while another VPN is busy", async () => {
+    const { screen } = await renderVpn(
+      view({
+        profiles: [
+          profile({ phase: "error", error: "engine-failed" }),
+          { ...connectedProfile, id: "profile-2", name: "lab" },
+        ],
+      }),
+    );
+    await using _screen = screen;
+    await expect.element(button("Tentar novamente")).toBeDisabled();
+    await userEvent.hover(reasonTrigger(button("Tentar novamente")));
+    await expect.element(page.getByText("Desconecte lab primeiro.")).toBeVisible();
+  });
+
+  it("names the file the import refused", async () => {
+    const { screen } = await renderVpn(
+      view({ invalidImport: { file: "novo.ovpn", reason: { kind: "no-server" } } }),
+    );
+    await using _screen = screen;
+    await expect.element(screen.getByText("novo.ovpn", { exact: true })).toBeVisible();
+  });
+
+  it("draws one row with Try again when the first read failed, and reads again on the click", async () => {
+    const { screen, actions } = await renderVpn(
+      view({ unreadable: true, profiles: [], environments: [] }),
+    );
+    await using _screen = screen;
+    await expect
+      .element(screen.getByText("Não foi possível acessar a VPN local. Tente novamente."))
+      .toBeVisible();
+    await expect.element(button("Importar perfil .ovpn")).not.toBeInTheDocument();
+    await expect.element(button("Importar perfil")).not.toBeInTheDocument();
+    await userEvent.click(button("Tentar novamente"));
+    expect(actions.onReadAgain).toHaveBeenCalledOnce();
+    expect(await auditAccessibility(screen.container)).toEqual([]);
   });
 });
 
@@ -441,7 +600,7 @@ describe("VpnSettingsSection remove profile (state 11)", () => {
     await userEvent.click(
       page.getByRole("alertdialog").getByRole("button", { name: "Remover perfil" }),
     );
-    expect(actions.onRemoveProfile).toHaveBeenCalledExactlyOnceWith("empresa-prod");
+    expect(actions.onRemoveProfile).toHaveBeenCalledExactlyOnceWith("profile-1");
   });
 
   it("does not remove a connected profile", async () => {
