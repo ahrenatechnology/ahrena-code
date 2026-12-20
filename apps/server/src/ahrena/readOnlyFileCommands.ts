@@ -1,6 +1,6 @@
 import type { ReadPolicy } from "./readRoots.ts";
 
-// The file readers the read-only shell check lists: ls, cat, head, tail, wc and rg. Each has a
+// The file readers the read-only shell check lists: ls, cat, head, tail and wc. Each has a
 // closed table of the options it accepts and what each takes. An option outside the table refuses the
 // command, so an option whose arity is unknown can never move a path into a value or a value into a
 // path. Long options are matched by their whole name: an abbreviation is not in the table.
@@ -105,9 +105,6 @@ function parseArgs(args: Words, table: OptionTable): Parsed | null {
   return { options, operands };
 }
 
-const named = (parsed: Parsed, ...names: Words): ReadonlyArray<Option> =>
-  parsed.options.filter((option) => names.includes(option.name));
-
 // The values of the options that name a file to read.
 const pathValues = (parsed: Parsed, table: OptionTable): ReadonlyArray<string> =>
   parsed.options.flatMap((option) => {
@@ -210,90 +207,6 @@ const WC: OptionTable = {
   longFlags: ["--bytes", "--chars", "--lines", "--max-line-length", "--words"],
 };
 
-// No `-L` or `--follow` (they follow links out of the roots), `-z` or `--search-zip` (they run a
-// decompressor), `--pre` or `--ignore-file`. No `--hidden` (`-.`), `-u`, `--unrestricted` or
-// `--no-ignore*`: rg skips hidden and gitignored files, and the check keeps it that way.
-const RG: OptionTable = {
-  ...NO_OPTIONS,
-  flags: "iSsnNlcovwxFHIhqaPU0",
-  values: "etTgmABCjMrd",
-  paths: "f",
-  longFlags: [
-    "--ignore-case",
-    "--smart-case",
-    "--case-sensitive",
-    "--line-number",
-    "--no-line-number",
-    "--count",
-    "--count-matches",
-    "--files-with-matches",
-    "--files-without-match",
-    "--only-matching",
-    "--invert-match",
-    "--word-regexp",
-    "--line-regexp",
-    "--fixed-strings",
-    "--files",
-    "--column",
-    "--heading",
-    "--no-heading",
-    "--with-filename",
-    "--no-filename",
-    "--text",
-    "--quiet",
-    "--multiline",
-    "--pcre2",
-    "--stats",
-    "--no-messages",
-    "--null",
-    "--json",
-    "--no-config",
-    "--trim",
-    "--vimgrep",
-  ],
-  longOptional: [],
-  longValues: [
-    "--regexp",
-    "--glob",
-    "--iglob",
-    "--type",
-    "--type-not",
-    "--max-count",
-    "--after-context",
-    "--before-context",
-    "--context",
-    "--max-depth",
-    "--replace",
-    "--threads",
-    "--max-columns",
-    "--color",
-  ],
-  longPaths: ["--file"],
-};
-
-const RG_PATTERN_OPTIONS = ["-e", "-f", "--regexp", "--file"];
-
-// A glob given to rg that does not start with `!` is a whitelist, and a whitelist overrides the hidden
-// and ignore filters: `rg -g .env foo` searches `.env`. Only an exclusion keeps those filters.
-const RG_GLOB_OPTIONS = ["-g", "--glob", "--iglob"];
-
-// The first word of rg is the pattern unless `-e`, `-f`, `--regexp`, `--file` or `--files` is given.
-function isReadOnlyRg(args: Words, policy: ReadPolicy): boolean {
-  const parsed = parseArgs(args, RG);
-  if (parsed === null) return false;
-  if (!named(parsed, ...RG_GLOB_OPTIONS).every((o) => (o.value ?? "").startsWith("!")))
-    return false;
-  const noPattern = named(parsed, ...RG_PATTERN_OPTIONS, "--files").length > 0;
-  if (!noPattern && parsed.operands.length === 0) return false;
-  const paths = noPattern ? parsed.operands : parsed.operands.slice(1);
-  // A search starts at the working directory when no path is given.
-  const roots = paths.length > 0 ? paths : ["."];
-  if (roots.some(policy.isDirectoryOutsideGit)) return false;
-  // rg reads untracked files that are not ignored, whatever their name.
-  if (roots.some(policy.directoryHoldsSecret)) return false;
-  return readsOnly(paths, RG, parsed, policy, { stdinWithoutPath: false });
-}
-
 export const FILE_COMMANDS: ReadonlyMap<string, (args: Words, policy: ReadPolicy) => boolean> =
   new Map([
     ["ls", reader(LS, { stdinWithoutPath: false })],
@@ -301,5 +214,4 @@ export const FILE_COMMANDS: ReadonlyMap<string, (args: Words, policy: ReadPolicy
     ["head", reader(HEAD_TAIL, { stdinWithoutPath: true })],
     ["tail", reader(HEAD_TAIL, { stdinWithoutPath: true })],
     ["wc", reader(WC, { stdinWithoutPath: true })],
-    ["rg", isReadOnlyRg],
   ]);

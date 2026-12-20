@@ -239,7 +239,6 @@ describe("Auto specialist action, read-only lookups", () => {
   it.each([
     "ls -la src",
     "cat README.md",
-    "rg foo | head",
     "git -C src log --oneline",
     "git log --oneline",
     "git status | head",
@@ -260,6 +259,14 @@ describe("Auto specialist action, read-only lookups", () => {
   ])("#478/AC-5 #478/AC-7 counts %j as specialist work even with the run's directory", (input) => {
     expect(isAutoSpecialistAction(command(input), inCheckout)).toBe(true);
   });
+
+  it.each(["rg TODO src", "rg TODO src | head -20", "rg foo", "rg --files"])(
+    "#478/AC-5 counts the rg command %j as specialist work even with the run's directory",
+    (input) => {
+      expect(isAutoSpecialistAction(command(input), inCheckout)).toBe(true);
+      expect(isAutoSpecialistAction(command(`/bin/zsh -lc '${input}'`), inCheckout)).toBe(true);
+    },
+  );
 
   it("#478/AC-5 does not count a file_search item as specialist work", () => {
     expect(isAutoSpecialistAction(produced({ type: "file_search", query: "billing" }))).toBe(false);
@@ -319,15 +326,10 @@ describe("Auto coordination instructions", () => {
       "the working directory, and only when it is inside a git checkout, is the only read root",
     );
     expect(text).toContain(
-      "rg skips hidden and gitignored files; it searches a tracked file that is not hidden, whatever its name, and is refused when its search reaches an untracked file under a secret name; ",
-    );
-    expect(text).not.toContain("only searches tracked files");
-    expect(text).toContain(
-      "ls, cat, head, tail, wc and rg read only paths inside the working directory",
+      "ls, cat, head, tail and wc read only paths inside the working directory",
     );
     expect(text).toContain("no path through /proc, /dev/fd or /dev/stdin");
     expect(text).toContain("such as awk, sed, perl, python, node or ruby, is refused");
-    expect(text).toContain("rg without --pre");
     expect(text).toContain("not even 2>&1 or 2>/dev/null");
     expect(text).toContain("write the whole call on one line, with no newline between commands");
     expect(text).toContain("no $, backticks or backslashes");
@@ -365,8 +367,8 @@ describe("Auto coordination instructions", () => {
 
   it.each([
     "gh run list -w",
-    "rg --pre-glob '*.x' foo",
-    "rg --hostname-bin ./x foo",
+    "rg TODO src | head -20",
+    "rg foo",
     "tail --retry log",
     "git diff -O out",
     "jq -nf prog.jq",
@@ -375,9 +377,7 @@ describe("Auto coordination instructions", () => {
     "cat ~/.aws/credentials",
     "cat /etc/passwd",
     "grep -R foo .",
-    "rg -L foo",
     "grep -rn foo src",
-    "rg --hidden foo",
     "git show HEAD:.env",
     "git -C /etc log -p",
     "git diff /dev/null ~/.config/gh/hosts.yml",
@@ -407,6 +407,26 @@ describe("Auto coordination instructions", () => {
     }
   });
 
+  it("#478/AC-6 lists rg among the refused examples and as an allowed reader nowhere", () => {
+    expect(AUTO_READ_ONLY_REFUSED_EXAMPLES).toContain("rg TODO src | head -20");
+    expect(AUTO_READ_ONLY_ACCEPTED_EXAMPLES.some((example) => /\brg\b/.test(example))).toBe(false);
+    for (const text of [
+      AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
+      AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
+      AUTO_ANSWER_REFUSAL,
+    ]) {
+      expect(text).toContain("`rg TODO src | head -20`");
+      expect(text).toContain(
+        "ls, cat, head, tail and wc read only paths inside the working directory",
+      );
+      expect(text).not.toContain("and rg read only");
+      expect(text).not.toContain("rg skips");
+      expect(text).not.toContain("gitignored");
+      expect(text).not.toContain("rg is the recursive search");
+      expect(text).not.toContain("rg without --pre");
+    }
+  });
+
   it("#478/AC-6 names the one read root and the secret names the check applies", () => {
     for (const text of [AUTO_COORDINATION_NO_ACTION_INSTRUCTION, AUTO_ANSWER_REFUSAL]) {
       expect(text).toContain(
@@ -417,28 +437,21 @@ describe("Auto coordination instructions", () => {
       expect(text).toContain("symlink");
       expect(text).toContain(".env");
       expect(text).toContain("any path with a .git segment");
-      expect(text).toContain("no grep, find or standalone jq");
+      expect(text).toContain("no rg, grep, find or standalone jq");
       expect(text).not.toContain("jq with an inline filter");
     }
   });
 
-  it("#478/AC-6 names each exclusion the check applies to gh run, git diff, rg and tail", () => {
+  it("#478/AC-6 names each exclusion the check applies to gh run, git diff and tail", () => {
     for (const text of [AUTO_COORDINATION_NO_ACTION_INSTRUCTION, AUTO_ANSWER_REFUSAL]) {
       expect(text).toContain("no --web, --watch, -w or -W");
-      expect(text).toContain("rg without --pre, --pre-glob or --hostname-bin");
       expect(text).toContain("tail without -f, -F, --follow or --retry");
-      expect(text).toContain("rg is the recursive search");
-      expect(text).toContain("rg --hidden, -u, --unrestricted, --no-ignore and -. are refused");
-      expect(text).toContain(
-        "rg skips hidden and gitignored files; it searches a tracked file that is not hidden, whatever its name, and is refused when its search reaches an untracked file under a secret name",
-      );
       expect(text).toContain("git log, show, status and diff, and no other git subcommand");
       expect(text).toContain("no --output, --ext-diff, --textconv, --no-index or -O");
       expect(text).toContain(
         "every git operand and any -C directory must resolve inside the working directory",
       );
       expect(text).toContain("a REV:path or a path argument under a secret name is refused");
-      expect(text).toContain("rg of a directory outside a git repository is refused");
     }
   });
 
@@ -568,15 +581,12 @@ describe("Auto answer turn guard, built-in tools", () => {
 describe("Auto answer turn guard, Bash", () => {
   const bash = (command: unknown) => makeAutoAnswerGuard(CHECKOUT, noChildren)("Bash", { command });
 
-  it.each([
-    "gh issue list -R o/r --milestone X",
-    "ls",
-    "ls src",
-    "cat src/a.ts",
-    "rg foo src | head -20",
-  ])("#478/AC-1 #478/AC-7 lets the read-only command %j run", async (command) => {
-    expect(await bash(command)).toBeNull();
-  });
+  it.each(["gh issue list -R o/r --milestone X", "ls", "ls src", "cat src/a.ts"])(
+    "#478/AC-1 #478/AC-7 lets the read-only command %j run",
+    async (command) => {
+      expect(await bash(command)).toBeNull();
+    },
+  );
 
   it.each([
     "gh issue create",
@@ -597,6 +607,13 @@ describe("Auto answer turn guard, Bash", () => {
   ])("#478/AC-2 #478/AC-7 refuses %j", async (command) => {
     expect(await bash(command)).toBe(AUTO_ANSWER_REFUSAL);
   });
+
+  it.each(["rg TODO src", "rg TODO src | head -20", "rg foo", "rg --files", "rg -n foo ./src"])(
+    "#478/AC-2 refuses the rg command %j",
+    async (command) => {
+      expect(await bash(command)).toBe(AUTO_ANSWER_REFUSAL);
+    },
+  );
 
   it("#478/AC-2 refuses a read through a symlink that leaves the checkout", async () => {
     NodeFS.symlinkSync(fixtureBase, NodePath.join(CHECKOUT, "escape"));

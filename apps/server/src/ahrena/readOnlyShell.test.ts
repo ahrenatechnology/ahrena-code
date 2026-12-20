@@ -77,25 +77,31 @@ afterAll(() => {
   NodeFS.rmSync(base, { recursive: true, force: true });
 });
 
-describe("isReadOnlyShellCommand over untracked files and a folder of repositories", () => {
-  it.each(["rg pw", "rg pw .", "rg --files"])(
-    "#478/AC-2 refuses %j when its search reaches an untracked token.txt",
+describe("isReadOnlyShellCommand refuses rg in every form", () => {
+  it.each([
+    "rg TODO src",
+    "rg TODO src | head -20",
+    "rg foo",
+    "rg -n foo ./src",
+    "rg --files",
+    "rg -e foo src",
+    "rg -t ts foo",
+    "rg -g '!*.ts' foo src",
+    "rg foo ignored-directory",
+    "echo x | rg .",
+    "git status && rg foo",
+    "ls ; rg foo",
+  ])(
+    "#478/AC-2 refuses %j, since rg can read inside a gitignored directory it is named",
     (command) => {
-      expect(isReadOnlyShellCommand(command, { cwd: leaky, home })).toBe(false);
+      expect(isReadOnlyShellCommand(command, options)).toBe(false);
     },
   );
+});
 
-  it("#478/AC-2 refuses cat of the same untracked file and accepts rg of a path it does not reach", () => {
+describe("isReadOnlyShellCommand over untracked files and a folder of repositories", () => {
+  it("#478/AC-2 refuses cat of an untracked token.txt", () => {
     expect(isReadOnlyShellCommand("cat token.txt", { cwd: leaky, home })).toBe(false);
-    expect(isReadOnlyShellCommand("rg pw src/a.ts", { cwd: leaky, home })).toBe(true);
-    expect(isReadOnlyShellCommand("rg pw nested", { cwd: leaky, home })).toBe(true);
-  });
-
-  it("#478/AC-2 refuses rg of a directory when git cannot list it", () => {
-    const fake = NodePath.join(base, "fake-git");
-    touch(NodePath.join(fake, ".git", "HEAD"));
-    touch(NodePath.join(fake, "a.ts"));
-    expect(isReadOnlyShellCommand("rg pw", { cwd: fake, home })).toBe(false);
   });
 
   it.each([
@@ -103,9 +109,7 @@ describe("isReadOnlyShellCommand over untracked files and a folder of repositori
     "ls repoB",
     "git -C repoA diff . ../repoB/prod.yml",
     "git -C repoA status",
-    "rg pw repoA",
     "ls",
-    "rg pw",
   ])("#478/AC-2 refuses %j when the working directory is a folder of repositories", (command) => {
     expect(isReadOnlyShellCommand(command, { cwd: folder, home })).toBe(false);
   });
@@ -190,19 +194,6 @@ describe("isReadOnlyShellCommand", () => {
     "cat src/not-yet-written.ts",
     "head -5 src/a.ts",
     "wc -l src/a.ts",
-    "rg foo | wc -l",
-    "rg foo",
-    "rg foo src",
-    "rg -n foo ./src",
-    "rg -t ts foo",
-    "rg -g '!*.ts' foo",
-    "rg -g '!/abs/*.ts' foo src",
-    "rg -A 3 foo src",
-    "rg -e foo src",
-    "rg -f patterns.txt src",
-    "rg --file=patterns.txt src",
-    "rg --files src",
-    "rg -i --glob '!*.ts' foo src",
     "ls -I '*.log' src",
     "git status",
     "git show abc123",
@@ -219,12 +210,7 @@ describe("isReadOnlyShellCommand", () => {
     "git diff main..HEAD",
     "git diff HEAD~1 -- src/a.ts README.md",
     "git log -n 5 -- src",
-    "rg -n foo src | head",
-    "rg -g '!*.min.js' foo src",
     "ls && pwd; cat src/a.ts || echo no",
-    // The first word of rg is the pattern, whatever it looks like.
-    "rg /etc/passwd src",
-    "rg '~/x' src",
   ])("#478/AC-1 accepts %j inside the checkout", (command) => {
     expect(isReadOnlyShellCommand(command, options)).toBe(true);
   });
@@ -244,7 +230,6 @@ describe("isReadOnlyShellCommand", () => {
     "cat ~/Workspace/proj/a.txt",
     "ls -la ~/Workspace",
     "ls /var/log",
-    "rg foo ~/Workspace/proj",
     "git -C ~/Workspace/proj status",
     "grep foo src/a.ts",
     "grep -A 2 foo src/a.ts",
@@ -283,15 +268,12 @@ describe("isReadOnlyShellCommand", () => {
       },
     );
 
-    it.each([
-      "ls ../other",
-      "cat ../other/x.txt",
-      "rg foo ..",
-      "git -C .. status",
-      "git log -- ../other",
-    ])("#478/AC-2 refuses %j, a path beside the checkout", (command) => {
-      expect(isReadOnlyShellCommand(command, workspaceOptions)).toBe(false);
-    });
+    it.each(["ls ../other", "cat ../other/x.txt", "git -C .. status", "git log -- ../other"])(
+      "#478/AC-2 refuses %j, a path beside the checkout",
+      (command) => {
+        expect(isReadOnlyShellCommand(command, workspaceOptions)).toBe(false);
+      },
+    );
 
     it.each(["cat a.txt", "ls ~/Workspace/proj", "git diff . a.txt", "git status"])(
       "#478/AC-1 accepts %j, inside the checkout",
@@ -324,8 +306,6 @@ describe("isReadOnlyShellCommand", () => {
     "wc -l .git/modules/sub/config",
     "ls .git/modules",
     "ls .git/modules/sub",
-    "rg url .git/modules/sub/config",
-    "rg url .git/modules",
     "cat .git/HEAD",
     "cat .git/modules/sub/HEAD",
     "ls src/../.git/modules/sub",
@@ -416,11 +396,6 @@ describe("isReadOnlyShellCommand", () => {
     "grep -r foo /",
     "grep -r foo ~",
     "grep foo README.md /etc/hosts",
-    "rg foo /etc",
-    "rg foo ~",
-    "rg foo ..",
-    "rg --files /",
-    "echo x | rg . /",
     // A secret name, even inside a root.
     "cat ~/.ahrena-code/userdata/logs/token.log",
     "cat ~/Workspace/proj/.env",
@@ -440,7 +415,6 @@ describe("isReadOnlyShellCommand", () => {
     "cat src/.gnupg/x",
     "cat .env.local",
     "grep foo .env",
-    "rg -f .env foo",
     // A symlink that leaves the roots.
     "cat link/data.txt",
     "ls link",
@@ -450,30 +424,24 @@ describe("isReadOnlyShellCommand", () => {
     "cat dangling",
     "cat '~/data.txt'",
     "cat link/new-file.txt",
-    "rg foo link",
     "grep -r foo link",
   ])("#478/AC-2 refuses %j outside the read roots or under a secret name", (command) => {
     expect(isReadOnlyShellCommand(command, options)).toBe(false);
   });
 
-  it.each([
-    "ls",
-    "cat src/a.ts",
-    "ls src",
-    "rg foo",
-    "grep -r foo",
-    "cat 'x'",
-    "head -5 README.md",
-  ])("#478/AC-2 refuses the relative read %j when no checkout is known", (command) => {
-    expect(isReadOnlyShellCommand(command, { home })).toBe(false);
-    expect(isReadOnlyShellCommand(command)).toBe(false);
-  });
+  it.each(["ls", "cat src/a.ts", "ls src", "grep -r foo", "cat 'x'", "head -5 README.md"])(
+    "#478/AC-2 refuses the relative read %j when no checkout is known",
+    (command) => {
+      expect(isReadOnlyShellCommand(command, { home })).toBe(false);
+      expect(isReadOnlyShellCommand(command)).toBe(false);
+    },
+  );
 
   it.each(["/", home, NodePath.dirname(home)])(
     "#478/AC-2 refuses to read the working directory %j when it contains the home",
     (directory) => {
       expect(isReadOnlyShellCommand("ls", { cwd: directory, home })).toBe(false);
-      expect(isReadOnlyShellCommand("rg foo", { cwd: directory, home })).toBe(false);
+      expect(isReadOnlyShellCommand("cat README.md", { cwd: directory, home })).toBe(false);
     },
   );
 
@@ -489,12 +457,6 @@ describe("isReadOnlyShellCommand", () => {
     "grep -nR foo src",
     "grep --dereference-recursive foo src",
     "grep --dereference foo src",
-    "rg -L foo",
-    "rg -L foo src",
-    "rg -nL foo src",
-    "rg --follow foo",
-    "rg --follow foo src",
-    "rg --foll foo",
     "grep -d recurse foo src",
     "grep -d rec foo src",
     "grep -d re foo src",
@@ -512,18 +474,10 @@ describe("isReadOnlyShellCommand", () => {
     "grep -d foo",
     "grep -D read foo src",
     "grep --devices=read foo src",
-    // A grep or rg that names a program, a config or a file list it cannot be checked against.
-    "rg --pre ./x foo",
-    "rg --pre-glob '*.x' foo",
-    "rg --hostname-bin ./x foo",
-    "rg --ignore-file x foo",
-    "rg -z foo",
-    "rg --search-zip foo",
-    "rg --bogus foo",
+    // A grep that names a program, a config or a file list it cannot be checked against.
     "grep --bogus foo src",
     "grep -V",
     "grep",
-    "rg",
     // jq on its own, find, and every command outside the closed list.
     "jq .a f.json",
     "jq -n '.a + 1'",
@@ -620,8 +574,6 @@ describe("isReadOnlyShellCommand", () => {
     "git diff --ext-diff",
     "git branch",
     "git branch -D x",
-    "rg --pre ./x foo",
-    "rg --pre-glob '*.x' foo",
     "tail -f log",
     "aws s3 cp a b",
     "aws s3api get-object --bucket b --key k out",
@@ -649,10 +601,8 @@ describe("isReadOnlyShellCommand", () => {
     "   ",
     "gh api {--method=POST,repos/o/r/issues} {-ftitle=x,-q.id}",
     "find . {-delete,-print}",
-    "rg {--pre=sh,x} .",
     "git log -1 {--output=/tmp/pwn,HEAD}",
     "find *",
-    "rg x *",
     "ls f?",
     "ls [a-z]*",
     "gh api --hostname attacker.example 'x?d=1'",
@@ -780,7 +730,6 @@ describe("isReadOnlyShellCommand", () => {
     "more /proc/self/environ",
     "grep -a . /proc/self/environ",
     "grep -a --file=/proc/self/environ x",
-    "rg -a . /proc/self/environ",
     "jq -R . /proc/self/environ",
     "wc -c /proc/self/environ",
     "ls | cat /proc/self/environ",
@@ -846,7 +795,6 @@ describe("isReadOnlyShellCommand", () => {
     // Recursion from the filesystem root, home, /proc or /sys is a read of files outside the checkout.
     "grep -ra . /proc/self/",
     "grep -ra . /",
-    "rg -a . /proc/self",
     "grep -r foo /",
     "grep -R foo /",
     "grep -R foo /sys",
@@ -878,21 +826,6 @@ describe("isReadOnlyShellCommand", () => {
     "grep --directories recurse foo /",
     "grep --dir=recurse foo /",
     "ls | grep -r foo /",
-    // rg is recursive by default, so every path it names must stay inside the checkout.
-    "rg foo /",
-    "rg foo /etc",
-    "rg foo ~",
-    "rg foo ~/dir",
-    "rg foo ..",
-    "rg foo ../x",
-    "rg foo src/../../x",
-    "rg --files /",
-    "rg -e foo /etc",
-    "rg -a foo /proc",
-    "rg --glob '*.ts' foo /etc",
-    "rg --ignore-file=/etc/x foo",
-    "rg -f/etc/x foo",
-    "echo x | rg . /",
     // A command that runs a program or a script of the caller's choosing is not on the allow list.
     "awk '{print}' f",
     "awk 'BEGIN{system(\"id\")}'",
@@ -913,7 +846,7 @@ describe("isReadOnlyShellCommand", () => {
   });
 
   it.each([
-    // grep is not the recursive tool: every spelling of recursion is refused, rg is.
+    // grep is not the recursive tool: every spelling of recursion is refused.
     "grep -r foo src",
     "grep -r foo",
     "grep -rn foo src",
@@ -925,42 +858,12 @@ describe("isReadOnlyShellCommand", () => {
     "grep -d recurse foo src",
     "grep --directories=recurse foo src",
     "grep --dereference-recursive foo src",
-    // rg stays inside what it skips by default: no hidden, no ignored files.
-    "rg --hidden foo",
-    "rg --hidden foo src",
-    "rg -u foo",
-    "rg -uu foo",
-    "rg -uuu foo",
-    "rg -nuu foo",
-    "rg --unrestricted foo",
-    "rg --no-ignore foo",
-    "rg --no-ignore-vcs foo",
-    "rg --no-ignore-dot foo",
-    "rg --no-ignore-parent foo",
-    "rg --no-ignore-global foo",
-    "rg -. foo",
-    "rg -n. foo",
-    // A positive glob is a whitelist and brings hidden and ignored files back.
-    "rg -g .env foo",
-    "rg -g '*' foo",
-    "rg -g '*.ts' foo",
-    "rg --glob=.env foo",
-    "rg --glob '**/.aws/*' foo",
-    "rg --iglob '*' foo",
-    "rg -g '!x' -g '*' foo",
     // `.git/config` can hold a token in a remote URL, and an explicit path is searched hidden or not.
     "cat .git/config",
     "cat ./.git/config",
     "head .git/config",
     "grep url .git/config",
-    "rg url .git/config",
-    "rg url .git",
     "ls .git",
-    // Outside a git repository rg applies no ignore file, so a directory there is searched whole.
-    "rg foo ~/Workspace/proj",
-    "rg foo ~/Workspace",
-    "rg --files ~/Workspace/proj",
-    "rg foo ~/.ahrena-code/userdata/logs",
   ])("#478/AC-2 refuses the recursive search %j", (command) => {
     expect(isReadOnlyShellCommand(command, options)).toBe(false);
   });

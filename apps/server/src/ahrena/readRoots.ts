@@ -1,5 +1,4 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A synchronous path judgement inside a tool-call hook.
-import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -22,12 +21,6 @@ export interface ReadPolicy {
   readonly readsCwd: boolean;
   // True when the word names a path that may be read.
   readonly canRead: (word: string) => boolean;
-  // True when the word names a directory that has no `.git` in it or above it: ripgrep applies no
-  // ignore file there, so a search of it reads files a repository would have left out.
-  readonly isDirectoryOutsideGit: (word: string) => boolean;
-  // True when the word names a directory that git cannot list, or under which git lists an untracked,
-  // not ignored file with a secret name or a `.git` segment: a search of it reads such a file.
-  readonly directoryHoldsSecret: (word: string) => boolean;
 }
 
 interface Root {
@@ -114,14 +107,6 @@ function resolveReal(path: string): string | null {
   return null;
 }
 
-function isDirectory(path: string): boolean {
-  try {
-    return NodeFS.statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 // The nearest of `path` and its ancestors that holds a `.git` entry (a directory, or a file in a
 // worktree): the top level of the work tree `path` is in, or null when it is in none.
 function workTreeTop(path: string): string | null {
@@ -171,46 +156,6 @@ function logicalPath(word: string, home: string, cwd: string | null): string | n
   return cwd === null ? null : `${cwd}/${word}`;
 }
 
-// Entries `git ls-files` lists under `directory`, or null when git cannot list them. No shell, and no
-// fsmonitor hook from the repository's own configuration.
-function listFiles(directory: string, args: ReadonlyArray<string>): ReadonlyArray<string> | null {
-  const env: NodeJS.ProcessEnv = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
-  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[name];
-  try {
-    const output = NodeChildProcess.execFileSync(
-      "git",
-      ["-c", "core.fsmonitor=false", "-C", directory, "ls-files", "-z", ...args],
-      {
-        encoding: "utf8",
-        env,
-        maxBuffer: 256 * 1024 * 1024,
-        timeout: 20_000,
-        stdio: ["ignore", "pipe", "ignore"],
-      },
-    );
-    return output.split("\0").filter((entry) => entry !== "");
-  } catch {
-    // Git failed or timed out: the caller refuses, and the error text is not kept.
-    return null;
-  }
-}
-
-// Git mode of a submodule entry in `ls-files --stage`.
-const SUBMODULE_MODE = "160000";
-
-// A search of a directory reads what rg does not skip: the untracked files git does not ignore, whatever
-// their name, which the denylist on a path word never sees. A nested repository (listed with a trailing
-// `/`) and a submodule hide their files from the parent's listing, so they are refused too.
-function directoryReachesSecret(directory: string): boolean {
-  const untracked = listFiles(directory, ["--others", "--exclude-standard"]);
-  const staged = listFiles(directory, ["--stage"]);
-  if (untracked === null || staged === null) return true;
-  return (
-    untracked.some((entry) => entry.endsWith("/") || namesSecret(entry)) ||
-    staged.some((entry) => entry.startsWith(SUBMODULE_MODE))
-  );
-}
-
 export function makeReadPolicy(options: ReadRootOptions = {}): ReadPolicy {
   const home = options.home ?? NodeOS.homedir();
   const checkout = checkoutRoot(options.cwd, home);
@@ -231,15 +176,5 @@ export function makeReadPolicy(options: ReadRootOptions = {}): ReadPolicy {
     ]);
   };
 
-  const isDirectoryOutsideGit = (word: string): boolean => {
-    const path = realOf(word);
-    return path !== null && isDirectory(path.real) && workTreeTop(path.real) === null;
-  };
-
-  const directoryHoldsSecret = (word: string): boolean => {
-    const path = realOf(word);
-    return path !== null && isDirectory(path.real) && directoryReachesSecret(path.real);
-  };
-
-  return { readsCwd: checkout !== null, canRead, isDirectoryOutsideGit, directoryHoldsSecret };
+  return { readsCwd: checkout !== null, canRead };
 }

@@ -1,5 +1,4 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A real temp home and checkout, with symlinks, which the policy reads synchronously.
-import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -11,7 +10,6 @@ const base = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(
 const home = NodePath.join(base, "home");
 const cwd = NodePath.join(base, "checkout");
 const outside = NodePath.join(base, "outside");
-const repo = NodePath.join(base, "repo");
 const folder = NodePath.join(base, "folder");
 
 beforeAll(() => {
@@ -22,27 +20,10 @@ beforeAll(() => {
     NodePath.join(home, ".ahrena-code", "userdata", "attachments"),
     NodePath.join(home, "Workspace", "proj"),
     NodePath.join(cwd, ".git"),
-    NodePath.join(repo, "tracked"),
-    NodePath.join(repo, "untracked", "deep"),
-    NodePath.join(repo, "clean"),
     NodePath.join(folder, "repoA", ".git"),
     NodePath.join(folder, "repoB"),
   ])
     NodeFS.mkdirSync(directory, { recursive: true });
-  NodeChildProcess.execFileSync("git", ["init", "--quiet", repo], { stdio: "ignore" });
-  NodeFS.writeFileSync(NodePath.join(repo, "tracked", "token.ts"), "x");
-  NodeFS.writeFileSync(NodePath.join(repo, "clean", "a.ts"), "x");
-  NodeFS.writeFileSync(NodePath.join(repo, "untracked", "deep", "token.txt"), "x");
-  NodeFS.writeFileSync(NodePath.join(repo, "untracked", "a.ts"), "x");
-  NodeFS.writeFileSync(NodePath.join(repo, ".gitignore"), "ignored.key\n");
-  NodeFS.writeFileSync(NodePath.join(repo, "clean", "ignored.key"), "x");
-  NodeChildProcess.execFileSync(
-    "git",
-    ["-C", repo, "add", "tracked/token.ts", "clean/a.ts", ".gitignore"],
-    {
-      stdio: "ignore",
-    },
-  );
   NodeFS.writeFileSync(NodePath.join(folder, "repoB", "prod.yml"), "x");
   NodeFS.symlinkSync(outside, NodePath.join(cwd, "link"));
   NodeFS.symlinkSync(NodePath.join(base, "missing"), NodePath.join(cwd, "dangling"));
@@ -171,39 +152,6 @@ describe("makeReadPolicy", () => {
     "sub/.GIT/modules/x/config",
   ])("refuses %j, a path with a .git segment", (word) => {
     expect(makeReadPolicy({ cwd, home }).canRead(word)).toBe(false);
-  });
-
-  it.each([
-    [".", false],
-    ["src", false],
-    ["src/new.ts", false],
-    ["~/Workspace/proj", true],
-    ["~/.ahrena-code/userdata/logs", true],
-  ])("reads %j as a directory outside a git repository: %j", (word, outsideGit) => {
-    expect(makeReadPolicy({ cwd, home }).isDirectoryOutsideGit(word)).toBe(outsideGit);
-  });
-});
-
-describe("directoryHoldsSecret", () => {
-  const holds = (word: string): boolean =>
-    makeReadPolicy({ cwd: repo, home }).directoryHoldsSecret(word);
-
-  it.each([".", "untracked", "./untracked", NodePath.join(repo, "untracked")])(
-    "is true for %j, which holds an untracked secret-named file",
-    (word) => {
-      expect(holds(word)).toBe(true);
-    },
-  );
-
-  it.each(["clean", "tracked", "clean/a.ts", "untracked/a.ts"])(
-    "is false for %j, which holds none, a tracked name, an ignored one or is a file",
-    (word) => {
-      expect(holds(word)).toBe(false);
-    },
-  );
-
-  it("is true when git cannot list the directory", () => {
-    expect(makeReadPolicy({ cwd, home }).directoryHoldsSecret(".")).toBe(true);
   });
 });
 

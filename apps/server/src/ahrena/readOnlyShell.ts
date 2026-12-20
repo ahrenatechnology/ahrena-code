@@ -1,6 +1,6 @@
 // True only when every simple command of a Bash line is read-only: a tokenizer and a closed allow
 // list, not a shell parser. Allowed: `gh` reads, `git log show status diff`, listed `aws` operations,
-// `pwd`, `echo`, and `ls cat head tail wc rg` on paths inside the checkout (secret names and `.git`
+// `pwd`, `echo`, and `ls cat head tail wc` on paths inside the checkout (secret names and `.git`
 // refused, links resolved). `grep`, `find`, a standalone `jq` and any other command are refused.
 
 import { FILE_COMMANDS } from "./readOnlyFileCommands.ts";
