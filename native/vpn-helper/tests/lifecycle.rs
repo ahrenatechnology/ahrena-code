@@ -207,7 +207,7 @@ fn a_federated_sign_in_answers_the_placeholder_then_surfaces_the_challenge() {
         .answer(PromptKind::DynamicChallenge, None, None, Some(&response))
         .expect("answer");
     wait_for(&env.supervisor, State::Connected);
-    assert_no_secret_in_logs(&env, &[&response]);
+    assert_no_secret_in_logs(&env, &["N/A", "ACS::35001", &response]);
     env.supervisor.stop().expect("stop");
     wait_for(&env.supervisor, State::Idle);
 }

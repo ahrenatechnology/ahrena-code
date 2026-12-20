@@ -75,11 +75,15 @@ export function makeSession(input: VpnSessionInput): VpnSession {
   };
   const send = (request: HelperRequest) => helper.request(request).pipe(Effect.result);
 
-  // Stops the engine this app started. A stop the helper never answers leaves the engine possibly
-  // running: that is remembered, and the stop is sent again before the next Connect or Disconnect.
+  // The engine counts as stopped only on `ok` or `not_running`. Any other reply, or none, leaves it
+  // possibly running: that is remembered, and the stop is sent again before the next Connect or Disconnect.
+  const engineStopped = (outcome: Result.Result<HelperResponse, unknown>) =>
+    outcome._tag === "Success" &&
+    (outcome.success.type === "ok" ||
+      (outcome.success.type === "error" && outcome.success.code === "not_running"));
   const stopEngine = Effect.fn("VpnSession.stopEngine")(function* (id: string) {
     const outcome = yield* send({ type: "stop" });
-    if (outcome._tag === "Failure") memory.engineMayRun = id;
+    if (!engineStopped(outcome)) memory.engineMayRun = id;
     else if (memory.engineMayRun === id) memory.engineMayRun = null;
     return outcome;
   });
@@ -318,7 +322,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     if (session === null || session.profileId !== id) {
       if (memory.engineMayRun === id) {
         const stopped = yield* stopEngine(id);
-        if (stopped._tag === "Success" && connectionOf(id).phase === "error") {
+        if (engineStopped(stopped) && connectionOf(id).phase === "error") {
           setConnection(id, DISCONNECTED);
         }
       } else if (connectionOf(id).phase === "error") setConnection(id, DISCONNECTED);

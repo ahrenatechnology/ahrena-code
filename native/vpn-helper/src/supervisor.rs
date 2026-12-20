@@ -554,6 +554,9 @@ fn handle_line(shared: &Shared, launched: &Launched, line: &str) {
             {
                 session.placeholder_sent = true;
                 let commands = federated_placeholder_commands();
+                let secrets = shared.logger.secrets();
+                secrets.register(FEDERATED_USERNAME);
+                secrets.register(FEDERATED_PASSWORD);
                 if let Some(writer) = session.writer.as_mut() {
                     let _ = send_commands(writer, &commands);
                 }

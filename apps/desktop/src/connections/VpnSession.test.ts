@@ -500,6 +500,26 @@ describe("#447/AC-5 VpnSession engine left running", () => {
     }),
   );
 
+  it.effect("keeps the mark when the helper refuses the stop, and sends the stop again", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({
+        storedDocument: confirmed,
+        federated: makeSignIn().service,
+      });
+      fixture.helper.errorOn = { answer: "no_prompt", stop: "too_many_connections" };
+      yield* waitingFor(fixture, federatedAsk());
+      yield* settle;
+      assert.equal(phaseOf(fixture), "error");
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.equal(fixture.memory.engineMayRun, "atlas");
+      fixture.helper.errorOn = {};
+      yield* fixture.session.disconnect("atlas");
+      assert.equal(stopsSent(fixture).length, 2);
+      assert.isNull(fixture.memory.engineMayRun);
+      assert.equal(phaseOf(fixture), "disconnected");
+    }),
+  );
+
   it.effect("stops the stranded engine before the next Connect starts", () =>
     Effect.gen(function* () {
       const fixture = yield* strandedEngine;

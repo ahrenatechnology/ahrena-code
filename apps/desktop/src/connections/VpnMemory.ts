@@ -28,7 +28,7 @@ export interface VpnMemory {
   session: VpnSessionRecord | null;
   /**
    * The profile whose engine this app started and could not be told to stop, so it may still run.
-   * Cleared once a stop gets any reply from the helper. An engine this app did not start is never marked.
+   * Cleared only when a stop gets `ok` or `not_running` from the helper. An engine this app did not start is never marked.
    */
   engineMayRun: string | null;
   helper: DesktopVpnHelperStatus;
