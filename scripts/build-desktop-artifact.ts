@@ -50,6 +50,11 @@ import {
   VPN_ENGINE_FILE_EXCLUSIONS,
   stageVpnEngine,
 } from "./lib/vpn-engine.ts";
+import {
+  MAC_VPN_HELPER_EXTRA_FILES,
+  VPN_HELPER_FILE_EXCLUSIONS,
+  stageVpnHelper,
+} from "./lib/vpn-helper.ts";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -1032,6 +1037,7 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/apple-speech",
   "!apps/desktop/prod-resources/apple-speech/**/*",
   ...VPN_ENGINE_FILE_EXCLUSIONS,
+  ...VPN_HELPER_FILE_EXCLUSIONS,
   "!apps/desktop/prod-resources/windows-server",
   "!apps/desktop/prod-resources/windows-server/**/*",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz",
@@ -3106,9 +3112,12 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           role: "Viewer",
         },
       ],
-      // Wrap the stock signer but skip the VPN engine binaries: build.sh signed them and the helper pins
-      // their cdhash. A missing identity still fails closed (osx-sign throws and the wrapper does not catch).
+      // Wrap the stock signer but skip the VPN engine, helper and client: their build scripts signed them.
+      // The helper pins their cdhash.
+      // A missing identity still fails closed: osx-sign throws and the wrapper does not catch.
       sign: (yield* Path.Path).join(yield* RepoRoot, "scripts/ahrena-sign-macos.ts"),
+      // The helper and its client go into Contents/MacOS, the launchd plist into Library/LaunchDaemons.
+      extraFiles: [...MAC_VPN_HELPER_EXTRA_FILES],
       ...(macPasskeySigning
         ? {
             entitlements: macPasskeySigning.entitlementsPath,
@@ -4207,6 +4216,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       stageResourcesDir,
       platform: options.platform,
       arch: options.arch,
+    });
+    yield* stageVpnHelper({
+      repoRoot,
+      stageResourcesDir,
+      platform: options.platform,
+      arch: options.arch,
+      signed: options.signed,
     });
   }
 

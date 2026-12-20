@@ -1,5 +1,7 @@
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
+const { spawnSync } = require("node:child_process");
+const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
+const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
 
@@ -378,5 +380,71 @@ test("PR metadata publication rejects unrelated runs and stale or foreign PR hea
         paginate: async () => [{ number: 7 }],
       },
     });
+  }
+});
+
+const releaseJobs = jobs("workflows/ahrena-release.yml");
+const compilesThirdPartyCode = (block) =>
+  /\bcargo\b|build-release\.sh (?:fetch|build-)|native\/vpn-engine\/build\.sh(?! --arch "\$\{\{ matrix\.arch \}\}" --sign-only)/.test(
+    block,
+  );
+
+test("the release candidate compiles third-party code only in jobs with no environment and no secrets (#443)", () => {
+  const compiling = Object.entries(releaseJobs).filter(([, block]) =>
+    compilesThirdPartyCode(block),
+  );
+  const names = compiling.map(([name]) => name);
+  for (const name of ["vpn-engine", "vpn-client", "vpn-helper"])
+    assert.ok(names.includes(name), name);
+  for (const [name, block] of compiling) {
+    assert.doesNotMatch(block, /^ {4}environment:|secrets\./m, name);
+    if (name !== "desktop") assert.match(block, /^ {4}permissions:\n {6}contents: read\n/m, name);
+  }
+});
+
+test("the jobs that hold the signing identity run codesign on checked artifacts and compile nothing (#443)", () => {
+  for (const name of ["vpn-sign", "macos"]) {
+    assert.ok(releaseJobs[name], name);
+    assert.match(releaseJobs[name], /^ {4}environment: release$/m, name);
+    assert.ok(!compilesThirdPartyCode(releaseJobs[name]), `${name} compiles fetched code`);
+  }
+  assert.doesNotMatch(read("workflows/ahrena-release.yml"), /codesign is the only user/);
+});
+
+test("the helper is built from the cdhashes the signing job published, never from the macos job (#443)", () => {
+  const helper = releaseJobs["vpn-helper"];
+  assert.match(helper, /^ {4}needs: \[preflight, vpn-sign\]$/m);
+  assert.match(helper, /needs\.vpn-sign\.outputs\./);
+  assert.match(releaseJobs.macos, /^ {4}needs: \[preflight, vpn-sign, vpn-helper\]$/m);
+});
+
+test("the release guard demands both cdhash pins for a bundle that carries only the helper binary", () => {
+  const guard = /^ {10}helper_found=""\n[\s\S]*?^ {10}fi$(?=\n {6}- name: Notarize)/m.exec(
+    releaseJobs.macos,
+  )?.[0];
+  assert.ok(guard, "the pin guard is in the macos job");
+  const root = mkdtempSync(join(tmpdir(), "release-guard-"));
+  try {
+    const app = join(root, "app");
+    mkdirSync(join(app, "Contents/MacOS"), { recursive: true });
+    writeFileSync(join(app, "Contents/MacOS/ahrena-vpn-helper"), "");
+    const run = (pins) =>
+      spawnSync("bash", ["-c", `set -euo pipefail\n${guard}`], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, app, ...pins },
+      });
+
+    const unpinned = run({});
+    assert.notEqual(unpinned.status, 0);
+    assert.match(unpinned.stdout, /::error::AHRENA_VPN_ENGINE_CDHASH must be set/);
+    assert.doesNotMatch(unpinned.stderr, /unbound variable/);
+
+    const pinned = run({
+      AHRENA_VPN_ENGINE_CDHASH: "a".repeat(40),
+      AHRENA_VPN_CLIENT_CDHASH: "b".repeat(40),
+    });
+    assert.equal(pinned.status, 0, pinned.stdout + pinned.stderr);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
