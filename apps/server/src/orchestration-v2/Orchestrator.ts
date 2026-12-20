@@ -14,6 +14,7 @@ import {
   AUTO_COORDINATION_ACTION_TYPES,
   AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
+  AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
@@ -20145,7 +20146,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           context = withRemainingTopics(
             topics
               ? AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT
-              : "The runtime recorded administrative coordination. There is no selected specialist task and no specialist work was accepted. Answer only the administrative request; ask for clarification if substantive work is needed. You must not run commands, change files, or send messages or comments yourself.",
+              : AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
             topics,
             "resolved",
           );
@@ -20354,7 +20355,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               turnItemTypes: [...AUTO_COORDINATION_ACTION_TYPES],
             })
             .pipe(mapDispatchError(command));
-          if (actions.turnItems.some(isAutoSpecialistAction))
+          // A command item records no directory, so the run's directory judges a relative read.
+          const cwd = yield* resolveCheckpointCwd(projection.thread, run.modelSelection).pipe(
+            mapDispatchError(command),
+          );
+          if (actions.turnItems.some((item) => isAutoSpecialistAction(item, { cwd })))
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,

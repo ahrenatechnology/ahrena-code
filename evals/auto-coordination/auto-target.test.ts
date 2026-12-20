@@ -13,6 +13,7 @@ import {
   PER_PROCESS_INSTRUCTION_DRIVER,
 } from "../../apps/server/src/ahrena/frameworkRuntime.ts";
 import {
+  AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
 } from "../../apps/server/src/ahrena/autoOutcome.ts";
@@ -308,6 +309,23 @@ describe("auto-routes-remaining-topics-after-empty-consult (#298/AC-2)", () => {
   it("is production-shaped: Auto has no task list in front of it", () => {
     expect(found?.tasks).toHaveLength(0);
     expect(autoTurnPrompt(found!)).toContain("Delegated tasks (oldest first): []");
+  });
+});
+
+describe("auto-administrative-read-only-lookup-answers-inline (#478/AC-6)", () => {
+  const found = AUTO_CASES.find(
+    (item) => item.id === "auto-administrative-read-only-lookup-answers-inline",
+  );
+
+  it("pins an inline answer and forbids delegating or continuing the lookup", () => {
+    expect(found?.route).toBe("answer");
+    expect(found?.noRoutes).toEqual(["delegate", "continue"]);
+    expect(found?.turn.text).toMatch(/issues/i);
+  });
+
+  it("carries the production administrative context, which names the read-only lookups", () => {
+    expect(found?.runtimeContext).toBe(AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT);
+    expect(autoTurnPrompt(found!)).toContain("read-only shell lookups");
   });
 });
 
