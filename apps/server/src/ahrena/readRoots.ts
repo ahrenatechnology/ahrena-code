@@ -45,6 +45,12 @@ const isSecretName = (segment: string): boolean => {
   return SECRET_NAMES.some((pattern) => pattern.test(name));
 };
 
+// True when any segment of `text`, split at `/` and `:`, has a secret name. A git argument such as
+// `HEAD:.env` or a pathspec is a path below a repository root this module cannot resolve, so only the
+// names are judged.
+export const namesSecret = (text: string): boolean =>
+  text.split(/[/:]/).some((segment) => segment !== "" && isSecretName(segment));
+
 const contains = (root: string, path: string): boolean =>
   path === root || path.startsWith(root === "/" ? "/" : `${root}/`);
 

@@ -220,6 +220,29 @@ describe("Auto specialist action, read-only lookups", () => {
     },
   );
 
+  const inCheckout = { cwd: CHECKOUT, home: FIXTURE_HOME } as const;
+
+  it.each(["ls -la src", "cat README.md", "rg foo | head", "git -C src log --oneline"])(
+    "#478/AC-5 does not count the file read %j when the run's directory is known",
+    (input) => {
+      expect(isAutoSpecialistAction(command(input), inCheckout)).toBe(false);
+      expect(isAutoSpecialistAction(command(`/bin/zsh -lc '${input}'`), inCheckout)).toBe(false);
+    },
+  );
+
+  it.each([
+    "cat .env",
+    "cat /etc/passwd",
+    "ls ~",
+    "grep -rn foo src",
+    "rg --hidden foo",
+    "git show HEAD:.env",
+    "git -C /etc log -p",
+    "ls > out.txt",
+  ])("#478/AC-5 #478/AC-7 counts %j as specialist work even with the run's directory", (input) => {
+    expect(isAutoSpecialistAction(command(input), inCheckout)).toBe(true);
+  });
+
   it("#478/AC-5 does not count a file_search item as specialist work", () => {
     expect(isAutoSpecialistAction(produced({ type: "file_search", query: "billing" }))).toBe(false);
   });
@@ -319,6 +342,10 @@ describe("Auto coordination instructions", () => {
     "cat /etc/passwd",
     "grep -R foo .",
     "rg -L foo",
+    "grep -rn foo src",
+    "rg --hidden foo",
+    "git show HEAD:.env",
+    "git -C /etc log -p",
   ])("#478/AC-6 names %j as refused in every text, and the check refuses it", (example) => {
     expect(AUTO_READ_ONLY_REFUSED_EXAMPLES).toContain(example);
     expect(isReadOnlyShellCommand(example, { cwd: CHECKOUT, home: FIXTURE_HOME })).toBe(false);
@@ -350,6 +377,14 @@ describe("Auto coordination instructions", () => {
       expect(text).toContain("no --output, --ext-diff, --textconv or -O");
       expect(text).toContain("rg without --pre, --pre-glob or --hostname-bin");
       expect(text).toContain("tail without -f, -F, --follow or --retry");
+      expect(text).toContain("grep -r, -R and --recursive are refused, rg is the recursive search");
+      expect(text).toContain("rg --hidden, -u, --unrestricted, --no-ignore and -. are refused");
+      expect(text).toContain(
+        "rg skips hidden and gitignored files, but searches a tracked file that is not hidden, whatever its name",
+      );
+      expect(text).toContain("git -C reads only a path inside the read roots");
+      expect(text).toContain("a REV:path or a path argument under a secret name is refused");
+      expect(text).toContain("git config --get reads only user.name, user.email and remote.*.url");
     }
   });
 

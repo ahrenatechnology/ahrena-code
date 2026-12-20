@@ -210,11 +210,12 @@ const WC: OptionTable = {
   longFlags: ["--bytes", "--chars", "--lines", "--max-line-length", "--words"],
 };
 
-// No `-R` or `--dereference-recursive` (they follow links), no `-D` or `--devices`. `-d` and
-// `--directories` are listed to be checked: only `read` and `skip` do not recurse.
+// No `-r`, `-R`, `--recursive` or `--dereference-recursive`: rg is the recursive search, and it skips
+// hidden and ignored files. No `-D` or `--devices`. `-d` and `--directories` are listed to be checked:
+// only `read` and `skip` do not recurse.
 const GREP: OptionTable = {
   ...NO_OPTIONS,
-  flags: "abcEFGHhIiLlnoPqrsTUvwxyz",
+  flags: "abcEFGHhIiLlnoPqsTUvwxyz",
   values: "emABCd",
   paths: "f",
   digits: true,
@@ -239,7 +240,6 @@ const GREP: OptionTable = {
     "--silent",
     "--no-messages",
     "--text",
-    "--recursive",
     "--null",
     "--null-data",
     "--initial-tab",
@@ -263,10 +263,11 @@ const GREP: OptionTable = {
 };
 
 // No `-L` or `--follow` (they follow links out of the roots), `-z` or `--search-zip` (they run a
-// decompressor), `--pre` or `--ignore-file`.
+// decompressor), `--pre` or `--ignore-file`. No `--hidden` (`-.`), `-u`, `--unrestricted` or
+// `--no-ignore*`: rg skips hidden and gitignored files, and the check keeps it that way.
 const RG: OptionTable = {
   ...NO_OPTIONS,
-  flags: "iSsnNlcovwxuFHIhqaPU0.",
+  flags: "iSsnNlcovwxFHIhqaPU0",
   values: "etTgmABCjMrd",
   paths: "f",
   longFlags: [
@@ -284,9 +285,6 @@ const RG: OptionTable = {
     "--word-regexp",
     "--line-regexp",
     "--fixed-strings",
-    "--hidden",
-    "--no-ignore",
-    "--no-ignore-vcs",
     "--files",
     "--column",
     "--heading",
@@ -303,7 +301,6 @@ const RG: OptionTable = {
     "--json",
     "--no-config",
     "--trim",
-    "--unrestricted",
     "--vimgrep",
   ],
   longOptional: [],
@@ -326,7 +323,6 @@ const RG: OptionTable = {
   longPaths: ["--file"],
 };
 
-const RECURSIVE_GREP = ["-r", "--recursive"];
 const GREP_PATTERN_OPTIONS = ["-e", "-f", "--regexp", "--file"];
 const NON_RECURSIVE_DIRECTORIES = new Set(["read", "skip"]);
 
@@ -340,15 +336,19 @@ function isReadOnlyGrep(args: Words, policy: ReadPolicy): boolean {
   const hasPattern = named(parsed, ...GREP_PATTERN_OPTIONS).length > 0;
   if (!hasPattern && parsed.operands.length === 0) return false;
   const paths = hasPattern ? parsed.operands : parsed.operands.slice(1);
-  return readsOnly(paths, GREP, parsed, policy, {
-    stdinWithoutPath: named(parsed, ...RECURSIVE_GREP).length === 0,
-  });
+  return readsOnly(paths, GREP, parsed, policy, { stdinWithoutPath: true });
 }
+
+// A glob given to rg that does not start with `!` is a whitelist, and a whitelist overrides the hidden
+// and ignore filters: `rg -g .env foo` searches `.env`. Only an exclusion keeps those filters.
+const RG_GLOB_OPTIONS = ["-g", "--glob", "--iglob"];
 
 // The first word of rg is the pattern unless `-e`, `-f`, `--regexp`, `--file` or `--files` is given.
 function isReadOnlyRg(args: Words, policy: ReadPolicy): boolean {
   const parsed = parseArgs(args, RG);
   if (parsed === null) return false;
+  if (!named(parsed, ...RG_GLOB_OPTIONS).every((o) => (o.value ?? "").startsWith("!")))
+    return false;
   const noPattern = named(parsed, ...GREP_PATTERN_OPTIONS, "--files").length > 0;
   if (!noPattern && parsed.operands.length === 0) return false;
   const paths = noPattern ? parsed.operands : parsed.operands.slice(1);

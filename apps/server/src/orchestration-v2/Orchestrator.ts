@@ -20355,7 +20355,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               turnItemTypes: [...AUTO_COORDINATION_ACTION_TYPES],
             })
             .pipe(mapDispatchError(command));
-          if (actions.turnItems.some(isAutoSpecialistAction))
+          // A command item names no directory, so the run's own judges a relative read.
+          const cwd = yield* resolveCheckpointCwd(projection.thread, run.modelSelection).pipe(
+            mapDispatchError(command),
+          );
+          if (actions.turnItems.some((item) => isAutoSpecialistAction(item, { cwd })))
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,

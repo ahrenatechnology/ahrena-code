@@ -7,6 +7,7 @@ import {
   AWS_READ_ONLY_GETS,
   isReadOnlyShellCommand,
   unwrapShellInvocation,
+  type ReadOnlyShellOptions,
 } from "./readOnlyShell.ts";
 
 export function autoInteractionAllowsCompletion(
@@ -64,15 +65,17 @@ function isProxiedCoordinationTool(input: unknown): boolean {
   return typeof target === "string" && isCoordinationTool(target);
 }
 
-// Server-owned items (workspace preparation, notices) carry no native ref; only the
-// coordinator's provider stamps one, so only its items can be work it did itself.
-// A lookup is not work: a clearly read-only shell command and a file search change nothing. A command
-// item names no working directory, so a file read counts as work unless its path is in a fixed root.
-export function isAutoSpecialistAction(item: OrchestrationV2TurnItem): boolean {
+// Server-owned items carry no native ref; only the coordinator's provider stamps one.
+// A clearly read-only shell command and a file search change nothing. A command item names no
+// directory, so the caller passes the run's `options.cwd`; without it a file read counts as work.
+export function isAutoSpecialistAction(
+  item: OrchestrationV2TurnItem,
+  options: ReadOnlyShellOptions = {},
+): boolean {
   if (item.nativeItemRef === null) return false;
   if (item.type === "file_search") return false;
   if (item.type === "command_execution")
-    return !isReadOnlyShellCommand(unwrapShellInvocation(item.input) ?? item.input);
+    return !isReadOnlyShellCommand(unwrapShellInvocation(item.input) ?? item.input, options);
   if (item.type !== "dynamic_tool")
     return item.type === "file_change" || item.type === "web_search";
   if (item.toolName == null) return true;
@@ -122,6 +125,10 @@ export const AUTO_READ_ONLY_REFUSED_EXAMPLES: ReadonlyArray<string> = [
   "cat /etc/passwd",
   "grep -R foo .",
   "rg -L foo",
+  "grep -rn foo src",
+  "rg --hidden foo",
+  "git show HEAD:.env",
+  "git -C /etc log -p",
 ];
 
 const quoteAll = (commands: ReadonlyArray<string>): string =>
@@ -148,7 +155,14 @@ const READ_ONLY_LOOKUPS = [
   "by their real path, so a symlink that leads out of them is refused, and never a path named for ",
   "a secret (.env, credentials, token, secret, .pem, .key, id_rsa, .netrc, .aws, .ssh, .gnupg); ",
   "a path outside them, such as ~, /etc or the rest of ~/.ahrena-code/userdata, is refused; ",
-  "grep -R, rg -L, --follow, and grep -d with any value but read or skip are refused; ",
+  "grep -r, -R and --recursive are refused, rg is the recursive search, ",
+  "and rg --hidden, -u, --unrestricted, --no-ignore and -. are refused, as is an rg -g, --glob or --iglob ",
+  "that does not start with ! (use -t for a file type); ",
+  "rg skips hidden and gitignored files, but searches a tracked file that is not hidden, whatever its name; ",
+  "rg -L, --follow, and grep -d with any value but read or skip are refused; ",
+  "git -C reads only a path inside the read roots, and --git-dir and --work-tree are refused; ",
+  "a REV:path or a path argument under a secret name is refused; ",
+  "git config --get reads only user.name, user.email and remote.*.url; ",
   "gh --jq filters that name env or ENV are refused; ",
   "no path through /proc, /dev/fd or /dev/stdin; no find or standalone jq, and any other command ",
   "that runs a program or script, such as awk, sed, perl, python, node or ruby, is refused. ",
