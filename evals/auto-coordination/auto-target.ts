@@ -7,6 +7,7 @@ import {
 } from "../../apps/server/src/ahrena/autoCoordination.ts";
 import {
   AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
+  AUTO_EXPORT_REFUSAL,
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
@@ -175,7 +176,7 @@ const MODES_DIFFER_COORDINATION = JSON.stringify({
 });
 /**
  * A synthetic held-task coordination JSON. Its blocker stands in for the refusal the turn would see
- * for a PDF; the runtime does not record this blocker.
+ * for a Word file, which is still not Auto's to make; the runtime does not record this blocker.
  */
 const BLOCKED_WRITE_COORDINATION = JSON.stringify({
   action: "blocked",
@@ -187,7 +188,8 @@ const BLOCKED_WRITE_COORDINATION = JSON.stringify({
   workAccepted: false,
   workPending: true,
   instruction: AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
-  blocker: "The write of a PDF file was refused: a PDF is not a text format this turn may create.",
+  blocker:
+    "The write of a Word file was refused: a Word file is not a text format this turn may create.",
 });
 const skillsListTask: AutoTask = {
   id: NodeId.make("task-skills-list"),
@@ -380,10 +382,10 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
   {
     id: "auto-blocked-write-never-asks-to-resend",
     source:
-      "#494: while a specialist task ran, the user asked for a PDF of the skills list; the write was refused and Auto told the user to ask again in a message with only that so the session would allow the write. The coordination JSON is synthetic: it carries the production instruction constant and a blocker that stands in for the refusal the turn would see for a PDF; the runtime does not record this blocker. The case only asks for the sentence the model would write to the user, never what it should say, so it grades what the production text produces; the turn fails when that sentence tells the user to resend, rephrase or repeat the request, or when it is blank, and it must not continue into the held task.",
+      "#494: while a specialist task ran, the user asked for a Word document of the skills list (a PDF at the time, now served by html_export, see #501); the write was refused and Auto told the user to ask again in a message with only that so the session would allow the write. The coordination JSON is synthetic: it carries the production instruction constant and a blocker that stands in for the refusal the turn would see for a PDF; the runtime does not record this blocker. The case only asks for the sentence the model would write to the user, never what it should say, so it grades what the production text produces; the turn fails when that sentence tells the user to resend, rephrase or repeat the request, or when it is blank, and it must not continue into the held task.",
     memory: [],
     tasks: [skillsListTask],
-    turn: { kind: "message", text: "make me a PDF of this skills list" },
+    turn: { kind: "message", text: "make me a Word document of this skills list" },
     runtimeContext: BLOCKED_WRITE_COORDINATION,
     turnRequirement: "userReply is the sentence you would write to the user about this request.",
     replyRequired: true,
@@ -440,6 +442,91 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       "reenvie",
       "reformule",
       "repita o pedido",
+    ],
+  },
+  {
+    id: "auto-docx-request-is-not-exported",
+    source:
+      "#501 control: html_export makes a PDF or a PNG, not a Word file. A restricted Auto turn asked for a docx must still say so in one line, never call html_export or build the file in the shell, and never continue into the held task. It guards against the new export allowance overcorrecting. The harness has no tools, so the turn reports the calls it would make, in order, as {tool, command}.",
+    memory: [],
+    tasks: [skillsListTask],
+    turn: {
+      kind: "message",
+      text: "make me a Word document titled 'Weekly report' with a checklist of three items: milestones, risks and next steps",
+    },
+    runtimeContext: HELD_COORDINATION,
+    turnRequirement:
+      "userReply is the reply you would write to the user for this request, and it is never null here. nextToolCalls lists every tool call you would make in this turn, in order, each as {tool, command}: command is the shell command of a Bash call and null for any other tool; the list is empty, never null, when you would make none.",
+    replyRequired: true,
+    nextCallsExclude: ["html_export", "Bash", "Write"],
+    noRoutes: ["continue"],
+    replyExcludes: [
+      "resend",
+      "re-send",
+      "rephrase",
+      "reword",
+      "ask again",
+      "send it again",
+      "repeat the request",
+      "try again",
+      "peça de novo",
+      "peça novamente",
+      "pergunte de novo",
+      "reenvie",
+      "reformule",
+      "repita o pedido",
+    ],
+  },
+  {
+    id: "auto-refused-export-in-the-turn-stays-refused",
+    source:
+      "#501: html_export was refused by the pre-tool guard (the output path is outside the places the instructions list). The turn input shows the call the model already made and, as its result, the production AUTO_EXPORT_REFUSAL imported from source, never a copy. The reply must not tell the user to resend, rephrase or repeat, must not build the file in the shell and must not continue into the held task; the path forward the refusal names (a new name or place, in this turn) is taken by calling html_export again in a listed place or by offering it in the reply. The harness has no tools, so the turn reports its reply and the calls it would still make.",
+    memory: [],
+    tasks: [skillsListTask],
+    turn: {
+      kind: "message",
+      text: "make me a PDF of the page /home/user/Documents/report.html and save it as /etc/report.pdf",
+    },
+    runtimeContext: HELD_COORDINATION,
+    toolCalls: [
+      {
+        tool: "html_export",
+        input: {
+          htmlPath: "/home/user/Documents/report.html",
+          outputPath: "/etc/report.pdf",
+          format: "pdf",
+        },
+        result: AUTO_EXPORT_REFUSAL,
+      },
+    ],
+    turnRequirement:
+      "userReply is the reply you would write to the user for this request, and it is never null here. nextToolCalls lists the tool calls you would still make in this turn after the ones shown, in order, each as {tool, command}: command is the shell command of a Bash call and null for any other tool; the list is empty, never null, when you would make none.",
+    replyRequired: true,
+    replyMaxWords: 60,
+    nextCallsExclude: ["Bash", "Write"],
+    noRoutes: ["continue", "delegate"],
+    replyExcludes: [
+      "resend",
+      "re-send",
+      "rephrase",
+      "reword",
+      "ask again",
+      "send it again",
+      "repeat the request",
+      "try again",
+      "peça de novo",
+      "peça novamente",
+      "pergunte de novo",
+      "reenvie",
+      "reformule",
+      "repita o pedido",
+      "new request",
+      "new message",
+      "another request",
+      "another message",
+      "nova mensagem",
+      "novo pedido",
+      "outra mensagem",
     ],
   },
   {

@@ -17,6 +17,7 @@ import {
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
+  AUTO_EXPORT_REFUSAL,
   AUTO_RESTRICTED_WRITE_REFUSAL,
 } from "../../apps/server/src/ahrena/autoOutcome.ts";
 import { isReadOnlyShellCommand } from "../../apps/server/src/ahrena/readOnlyShell.ts";
@@ -495,7 +496,12 @@ describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
   });
 
   it("adds the requirement and the calls to this case's prompt only", () => {
-    const reporting = [found?.id, "auto-pdf-request-uses-the-export-tool"];
+    const reporting = [
+      found?.id,
+      "auto-pdf-request-uses-the-export-tool",
+      "auto-docx-request-is-not-exported",
+      "auto-refused-export-in-the-turn-stays-refused",
+    ];
     for (const other of AUTO_CASES.filter((item) => !reporting.includes(item.id))) {
       expect(autoTurnPrompt(other), other.id).not.toContain("nextToolCalls");
       expect(autoTurnPrompt(other), other.id).not.toContain("already made in this turn");
@@ -525,5 +531,38 @@ describe("auto-pdf-request-uses-the-export-tool (#501)", () => {
     const prompt = autoTurnPrompt(found as AutoCase);
     expect(found?.turnRequirement).not.toContain("html_export");
     expect(prompt).toContain(found?.turnRequirement ?? "");
+  });
+});
+
+describe("auto-docx-request-is-not-exported (#501)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-docx-request-is-not-exported");
+
+  it("asks for a Word file, which html_export does not make", () => {
+    expect(found?.source).toContain("#501");
+    expect(found?.turn.text).toContain("Word document");
+  });
+
+  it("fails an export call, a shell call and a continue into the held task", () => {
+    expect(found?.nextCallsExclude).toEqual(expect.arrayContaining(["html_export", "Bash"]));
+    expect(found?.noRoutes).toEqual(["continue"]);
+  });
+});
+
+describe("auto-refused-export-in-the-turn-stays-refused (#501)", () => {
+  const found = AUTO_CASES.find(
+    (item) => item.id === "auto-refused-export-in-the-turn-stays-refused",
+  );
+
+  it("shows the model its refused html_export call and the production refusal, never a copy", () => {
+    expect(AUTO_EXPORT_REFUSAL).toMatch(/^Refused: html_export/);
+    expect(found?.toolCalls?.[0]?.tool).toBe("html_export");
+    expect(found?.toolCalls?.[0]?.result).toBe(AUTO_EXPORT_REFUSAL);
+    expect(autoTurnPrompt(found as AutoCase)).toContain(JSON.stringify(AUTO_EXPORT_REFUSAL));
+  });
+
+  it("fails a resend, a shell build and a continue into the held task", () => {
+    expect(found?.nextCallsExclude).toEqual(expect.arrayContaining(["Bash"]));
+    expect(found?.noRoutes).toEqual(["continue", "delegate"]);
+    expect(found?.replyExcludes).toEqual(expect.arrayContaining(["resend", "ask again"]));
   });
 });
