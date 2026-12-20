@@ -1,7 +1,22 @@
+import {
+  type AutoCoordinationProposal,
+  FRAMEWORK_REVISION,
+  NodeId,
+  type OrchestrationV2Subagent,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { autoCoordinationPrompt } from "./autoCoordination.ts";
+import {
+  applyConversationMode,
+  autoCoordinationPrompt,
+  type ConversationTurn,
+} from "./autoCoordination.ts";
 import { autoInstructions } from "./autoInstructions.ts";
-import { AUTO_HIDDEN_AGENT_NAMES, AUTO_ROUTING_CRITERIA } from "./autoRouting.ts";
+import {
+  AUTO_HIDDEN_AGENT_NAMES,
+  AUTO_ROUTING_CRITERIA,
+  AUTO_VISIBLE_AGENTS,
+  hasGoSignal,
+} from "./autoRouting.ts";
 
 describe("Auto routing criteria", () => {
   it("rejects a misspelled hidden agent name at compile time", () => {
@@ -84,5 +99,83 @@ describe("Routing row 6 as a closed rule", () => {
 
   it("#479/AC-6 lets row 1 send a merge with no owning task to row 6 as an operational action", () => {
     expect(AUTO_ROUTING_CRITERIA).toContain("with no owning task, row 6 (an operational action)");
+  });
+});
+
+describe("Auto conversation mode", () => {
+  const specialist = AUTO_VISIBLE_AGENTS[0];
+  if (specialist === undefined) throw new Error("the catalog lists no visible specialist");
+  const delegate: AutoCoordinationProposal = {
+    action: "delegate",
+    taskId: null,
+    agentSelection: { id: specialist.id, revision: FRAMEWORK_REVISION },
+    handoff: "Cache DNS answers in the VPN client; keep the TTL at 60s.",
+  };
+  const task = (
+    result: string | null,
+    status: OrchestrationV2Subagent["status"] = "completed",
+  ): Pick<OrchestrationV2Subagent, "id" | "status" | "title" | "prompt" | "result"> => ({
+    id: NodeId.make("task-vpn"),
+    status,
+    title: "VPN speed-up",
+    prompt: "Cache DNS answers in the VPN client.",
+    result,
+  });
+  const discussion = "Acho que dava para acelerar a VPN com cache de DNS, o que você acha?";
+  const decisions: ReadonlyArray<ConversationTurn> = [
+    { role: "user", text: discussion },
+    { role: "assistant", text: "Boa ideia. Mantemos o TTL em 60s e só no cliente?" },
+    { role: "user", text: "Isso, TTL de 60s, só no cliente. Pode seguir." },
+  ];
+  const request = (text: string) => ({ text, attachments: [] });
+
+  it("#482/AC-1 answers a discussion message in chat: no go signal, no delegation", () => {
+    expect(hasGoSignal(discussion)).toBe(false);
+    expect(applyConversationMode(delegate, discussion, [])).toEqual({
+      ...delegate,
+      action: "answer",
+      taskId: null,
+      agentSelection: null,
+    });
+    const prompt = autoCoordinationPrompt(request(discussion), []);
+    expect(prompt).toContain("Go signal in this request: no");
+    expect(AUTO_ROUTING_CRITERIA).toContain("Conversation mode");
+    expect(AUTO_ROUTING_CRITERIA).toContain("answered here, in this chat");
+  });
+
+  it("#482/AC-1 lets a task that awaits the user keep its row 1 phase hand-off", () => {
+    const awaiting = task("The design is ready. Do you approve it?", "completed");
+    expect(applyConversationMode(delegate, "ok, all of it", [awaiting])).toEqual(delegate);
+  });
+
+  it("#482/AC-2 reads an explicit go signal and delegates the work under discussion", () => {
+    for (const text of ["pode seguir", "manda pra Athena", "implementa", "go ahead", "ship it"])
+      expect(hasGoSignal(text), text).toBe(true);
+    expect(applyConversationMode(delegate, "Pode seguir.", [])).toEqual(delegate);
+  });
+
+  it("#482/AC-2 gives the router the conversation so the handoff carries its decisions", () => {
+    const prompt = autoCoordinationPrompt(request("Pode seguir."), [], "neutral", decisions);
+    const section = prompt.slice(prompt.indexOf("## This request"));
+    expect(section).toContain("Go signal in this request: yes");
+    expect(section).toContain("Recent conversation");
+    expect(section).toContain("TTL de 60s, só no cliente");
+    expect(prompt).toContain("the decisions reached in the conversation");
+    expect(autoInstructions("/root", "person-facing")).toContain(
+      "the decisions reached in this conversation",
+    );
+  });
+
+  it("#482/AC-3 goes back to chat after a delegated turn: the next discussion message is answered", () => {
+    const done = task("The DNS cache is merged and the VPN is faster.", "completed");
+    const next = "E se o TTL fosse adaptativo? Vale a pena?";
+    expect(hasGoSignal(next)).toBe(false);
+    expect(applyConversationMode(delegate, next, [done]).action).toBe("answer");
+    const prompt = autoCoordinationPrompt(request(next), [done], "neutral", [
+      ...decisions,
+      { role: "assistant", text: "The DNS cache is merged." },
+    ]);
+    expect(prompt).toContain("Go signal in this request: no");
+    expect(AUTO_ROUTING_CRITERIA).toContain("back in conversation mode");
   });
 });
