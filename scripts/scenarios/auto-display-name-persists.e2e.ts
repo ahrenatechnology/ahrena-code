@@ -102,6 +102,13 @@ test(
     // The screen text is pt-BR, as the wireframe's copy is.
     const open = (target: string | { readonly threadId: string }) =>
       t3.open(target, { language: "pt-BR" });
+    // Opening a page with a language replaces the device's client settings, so Labs asks again, and its page
+    // stays inert until the person acknowledges that its features are unfinished.
+    const openLabs = async () => {
+      await open("/settings/labs");
+      await screen.getByRole("button", "Entendi").tap();
+      await expect(screen.getByLabel("Personalidade do Auto", { exact: true })).toBeVisible();
+    };
 
     // Every surface that shows Auto, in the chat of an Auto thread.
     const expectSurfaces = async (name: string) => {
@@ -128,8 +135,7 @@ test(
     await expectSurfaces(DEFAULT_NAME);
 
     // Set the name: a field below the Ahrena Auto toggle, placeholder is the default.
-    await open("/settings/labs");
-    await screen.getByLabel("Personalidade do Auto", { exact: true }).waitFor({ timeout: 60000 });
+    await openLabs();
     const field = screen.getByLabel("Nome do Auto", { exact: true });
     await expect(field).toBeVisible();
     await expect(field).toHaveValue("");
@@ -145,25 +151,31 @@ test(
     await app.screenshot("field-filled-ada");
 
     // Kept after a reload: the row reads the server value again.
-    await open("/settings/labs");
+    await openLabs();
     await expect(screen.getByLabel("Nome do Auto", { exact: true })).toHaveValue("Ada");
 
     await expectSurfaces("Ada");
 
-    // Clear: an empty field is stored as empty and every surface falls back.
-    await open("/settings/labs");
-    await screen.getByLabel("Nome do Auto", { exact: true }).fill("");
-    await screen.getByLabel("Nome do Auto", { exact: true }).press("Enter");
-    await expect.poll(storedName).toBe("");
-    await expect(screen.getByLabel("Nome do Auto", { exact: true })).toHaveValue("");
+    // Clear: an empty field is stored as the default and every surface falls back.
+    await openLabs();
+    const stored = screen.getByLabel("Nome do Auto", { exact: true });
+    await expect(stored).toHaveValue("Ada");
+    await stored.tap();
+    await browser.keyboard.press("Control+a");
+    await browser.keyboard.press("Backspace");
+    await browser.keyboard.press("Enter");
+    // The server leaves a value equal to its default out of the file.
+    await expect.poll(async () => (await storedName()) ?? "").toBe("");
+    await expect(stored).toHaveValue("");
     await expectSurfaces(DEFAULT_NAME);
 
     // Settings search finds the field.
-    await open("/settings/labs");
+    await openLabs();
     await browser.keyboard.press("Control+k");
-    const palette = screen.getByRole("dialog", "Command palette");
-    await palette.getByRole("combobox").fill("Nome do Auto");
-    await expect(palette.getByRole("option", /Nome do Auto/)).toBeVisible();
+    await screen
+      .getByRole("combobox", "Pesquisar comandos, projetos e threads...")
+      .fill("Nome do Auto");
+    await expect(screen.getByRole("option", /Nome do Auto/).first()).toBeVisible();
     await app.screenshot("settings-search-finds-field");
   },
 );
