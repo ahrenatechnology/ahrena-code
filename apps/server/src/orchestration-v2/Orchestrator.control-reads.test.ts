@@ -4925,7 +4925,7 @@ const ADMINISTRATIVE_CONTEXT =
 const ADMINISTRATIVE_TOPICS_CONTEXT =
   "The runtime recorded administrative coordination for the topic on the block's first line. There is no selected specialist task and no specialist work was accepted. Answer that topic here as an administrative request only; ask for clarification only if that topic itself needs substantive work. For that topic, you must not run commands, change files, or send messages or comments yourself. This limit does not apply to the remaining topics: route each of them as the block says.";
 const DIRECT_ANSWER_CONTEXT =
-  "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears. A message in the user's name goes out only with their explicit ok.";
+  "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
 
 it.effect.each([
   "delegate",

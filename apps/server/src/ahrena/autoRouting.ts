@@ -48,7 +48,6 @@ const AUTO_NOT_FOR: Readonly<Partial<Record<AgentName, string>>> = {
   talos: `${TRIVIAL_EDIT}.`,
 };
 
-/** Phrases the criteria show the user as go signals; each one must be read by `hasGoSignal`. */
 const GO_SIGNAL_EXAMPLES = [
   '"pode seguir"',
   '"manda pra Athena"',
@@ -64,23 +63,32 @@ const GO_SIGNAL = new RegExp(
       "vai em frente",
       "manda (?:ver|bala)",
       "manda(?:r)? (?:isso )?(?:pra|para|pro) \\p{L}+",
-      "implementa(?:r)?",
+      "implementa",
       "go ahead",
       "go for it",
       "ship it",
-      "do it",
       "let's do it",
     ].join("|") +
     ")(?!\\p{L})",
   "iu",
 );
 
+const NEGATION = /(?<!\p{L})(?:não|nao|don't|do not|not yet)(?!\p{L})/iu;
+const NEGATION_WINDOW_WORDS = 3;
+
+function isNegated(before: string): boolean {
+  const words = before.trim().split(/\s+/u).slice(-NEGATION_WINDOW_WORDS).join(" ");
+  return NEGATION.test(words);
+}
+
 /**
  * Whether the user's message is an explicit go signal. Only the current message counts: a go
  * signal covers one delegation, so an earlier one never carries into the next request.
  */
 export function hasGoSignal(text: string): boolean {
-  return GO_SIGNAL.test(text);
+  if (/\?\s*$/u.test(text)) return false;
+  const matches = text.matchAll(new RegExp(GO_SIGNAL.source, "giu"));
+  return [...matches].some((match) => !isNegated(text.slice(0, match.index)));
 }
 
 export const AUTO_START_INLINE = `Auto is an agent in its own right. It delegates only when the work must be narrowed into one closed expertise and carried out inside that discipline: a repository change with its build and review loop, Terraform, security, a full product plan. Not needing a specialist is a reason to do the work here, not a reason to delegate. When in doubt, start the work in this chat and delegate only when a delegation trigger in the routing criteria applies and the user gave a go signal.`;

@@ -131,6 +131,14 @@ describe("Auto conversation mode", () => {
 
   it("#482/AC-1 answers a discussion message in chat: no go signal, no delegation", () => {
     expect(hasGoSignal(discussion)).toBe(false);
+    for (const text of [
+      "Não implementa ainda, só quero pensar junto.",
+      "Ainda não pode seguir, quero discutir o TTL.",
+      "Dá pra implementar cache de DNS na VPN? O que acha?",
+      "How would we do it?",
+      "Don't go ahead yet",
+    ])
+      expect(hasGoSignal(text), text).toBe(false);
     expect(applyConversationMode(delegate, discussion, [])).toEqual({
       ...delegate,
       action: "answer",
@@ -146,6 +154,13 @@ describe("Auto conversation mode", () => {
   it("#482/AC-1 lets a task that awaits the user keep its row 1 phase hand-off", () => {
     const awaiting = task("The design is ready. Do you approve it?", "completed");
     expect(applyConversationMode(delegate, "ok, all of it", [awaiting])).toEqual(delegate);
+  });
+
+  it("#482/AC-3 a task result that ends in a question does not exempt a discussion message", () => {
+    const asking = task("The PR is ready. Quer que eu faça o merge?", "completed");
+    const next = "E se o TTL fosse adaptativo?";
+    expect(applyConversationMode(delegate, next, [asking]).action).toBe("answer");
+    expect(applyConversationMode(delegate, "ok", [asking])).toEqual(delegate);
   });
 
   it("#482/AC-2 reads an explicit go signal and delegates the work under discussion", () => {
