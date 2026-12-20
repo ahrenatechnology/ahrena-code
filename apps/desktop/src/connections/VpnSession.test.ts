@@ -190,3 +190,48 @@ describe("VpnSession stored credentials", () => {
     }),
   );
 });
+
+describe("VpnSession dropped links", () => {
+  const failed = { ...idleReport, state: "failed", failure: "engine_exited" } as const;
+  const up = { ...idleReport, state: "connected" } as const;
+
+  it.effect("marks an error that ends a live connection as dropped", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      yield* waitingFor(fixture, up);
+      assert.equal(phaseOf(fixture), "connected");
+      fixture.helper.report = failed;
+      yield* fixture.session.refresh;
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "engine_exited",
+        dropped: true,
+      });
+    }),
+  );
+
+  it.effect("marks an error that ends a reconnect as dropped", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      yield* waitingFor(fixture, up);
+      fixture.helper.report = { ...idleReport, state: "connecting" };
+      yield* fixture.session.refresh;
+      assert.equal(phaseOf(fixture), "reconnecting");
+      fixture.helper.report = failed;
+      yield* fixture.session.refresh;
+      assert.equal(fixture.session.connectionOf("atlas").phase, "error");
+      assert.equal("dropped" in fixture.session.connectionOf("atlas"), true);
+    }),
+  );
+
+  it.effect("leaves dropped out of an error before the link was ever up", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      yield* waitingFor(fixture, failed);
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "engine_exited",
+      });
+    }),
+  );
+});

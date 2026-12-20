@@ -61,8 +61,13 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     connection: DesktopVpnConnection,
   ) {
     const browser = memory.session?.browser ?? null;
+    const before = connectionOf(id).phase;
+    const wasUp = before === "connected" || before === "reconnecting";
     memory.session = null;
-    setConnection(id, connection);
+    setConnection(
+      id,
+      connection.phase === "error" && wasUp ? { ...connection, dropped: true } : connection,
+    );
     if (browser !== null) yield* Fiber.interrupt(browser);
   });
   const failWith = (
