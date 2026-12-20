@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useState } from "react";
+import { useState, type ReactElement } from "react";
 import { useGT } from "gt-react";
 import { CheckIcon, LibraryIcon, SearchIcon } from "lucide-react";
 import {
+  DEFAULT_AUTO_DISPLAY_NAME,
   DEFAULT_FRAMEWORK_AGENT,
   EMPTY_AGENT_FILTERS,
   matchesAgentFilters,
@@ -41,7 +42,7 @@ import { cn } from "~/lib/utils";
 type AgentId = FrameworkAgentSelection["id"] | null;
 const portraitSrc = (name: string) => `${import.meta.env.BASE_URL}agents/cartoon/${name}.jpg`;
 
-const nameOf = (id: string | null, autoName = "") => {
+const nameOf = (id: string | null, autoName: string) => {
   if (id === AHRENA_AUTO_ID) return autoName;
   const name = FRAMEWORK_AGENTS.find((agent) => agent.id === id)?.name;
   return name ? name[0]!.toUpperCase() + name.slice(1) : "Ahrena";
@@ -58,8 +59,11 @@ export function AgentShelf(props: {
   provider: string;
   busy: boolean;
   compact: boolean;
-}) {
+  /** The resolved Auto name of `environmentId`. */
+  autoName?: string;
+}): ReactElement {
   const gt = useGT();
+  const autoName = props.autoName ?? DEFAULT_AUTO_DISPLAY_NAME;
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<AgentId>(null);
   const [search, setSearch] = useState("");
@@ -214,7 +218,7 @@ export function AgentShelf(props: {
           <LibraryIcon aria-hidden="true" />
         )}
         <span>{currentId === AHRENA_AUTO_ID && currentAgent ? gt`Auto` : gt`Agents`}</span>
-        <span className="max-w-32 truncate">· {nameOf(displayId, gt`Ahrena Auto`)}</span>
+        <span className="max-w-32 truncate">· {nameOf(displayId, autoName)}</span>
       </ComposerControl>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogPopup className="w-[min(960px,calc(100vw-2rem))] max-w-none!">
@@ -277,7 +281,7 @@ export function AgentShelf(props: {
                     setFeedback(null);
                   }}
                 >
-                  <strong>{gt`Ahrena Auto`}</strong>
+                  <strong>{autoName}</strong>
                   <span className="text-xs leading-relaxed text-muted-foreground">{gt`Choose and delegate to the right agent for each step, preserving context.`}</span>
                 </button>
                 {filtersEnabled && agents.length === 0 ? (
@@ -308,7 +312,7 @@ export function AgentShelf(props: {
                         className="size-10 shrink-0 rounded-lg object-cover"
                       />
                       <span className="flex min-w-0 flex-1 flex-col gap-1">
-                        <strong>{nameOf(agent.id)}</strong>
+                        <strong>{nameOf(agent.id, autoName)}</strong>
                         <span className="ahrena-agent-role">{agent.role.replaceAll("-", " ")}</span>
                       </span>
                       {picked === agent.id && (
@@ -354,7 +358,7 @@ export function AgentShelf(props: {
                     className="size-24 rounded-xl object-cover"
                   />
                 )}
-                <h3 className="text-xl font-semibold">{nameOf(picked, gt`Ahrena Auto`)}</h3>
+                <h3 className="text-xl font-semibold">{nameOf(picked, autoName)}</h3>
                 {selected && (
                   <p className="ahrena-agent-role">{selected.role.replaceAll("-", " ")}</p>
                 )}
@@ -365,7 +369,7 @@ export function AgentShelf(props: {
                       gt`Use the standard Ahrena instructions without an Ahrena role.`)}
                 </p>
                 {picked === AHRENA_AUTO_ID && (
-                  <AgentPromptDialog name="auto" source="Ahrena Auto · global instructions" />
+                  <AgentPromptDialog name="auto" source={`${autoName} · global instructions`} />
                 )}
                 {selected && (
                   <AgentPromptDialog

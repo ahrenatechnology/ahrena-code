@@ -16111,6 +16111,12 @@
   "cbff27b770de81c2": "Konfiguration krävs",
   "1c5879d287821457": "Ange som standard",
   "4082cde5252183e6": "Nås på",
+  "9eff526e3f181894": "Auto name",
+  "08b7b82f275493f8": [
+    "The name Auto shows in the composer, the agent shelf and the sidebar. Leave it empty to use Ahrena Auto. Up to ",
+    ["max"],
+    " characters. Applies to every client of this server."
+  ],
   "d64b34892912ad5c": "Neutral",
   "f492ce04ea9b4965": "Product Manager",
   "057a9523528dfadf": "Tech Lead",
@@ -21978,6 +21984,7 @@
   "e43e8519d72ec060": "beta tabs chat browser documents workspace",
   "535729964a8eaf25": "Ahrena experimentella agenter fortsättning",
   "c4a42d5471320ac7": "auto röst stil ton product manager tech lead neutral themis athena",
+  "b39f2a5432e9beb3": "Auto name rename call assistant coordinator display label",
   "743dda5e37bdd614": "beta mappar projektträd klassiskt sidofält",
   "43eeee8c6cc810b8": "beta enkelt sidofält mapprader flera rader gren pull request detaljer",
   "87826b0c9c56666e": "dölj verktygsanrop kommandon redigeringar sökningar arbetslogg aktivitet tyst chatt zen bara slutliga svar",
