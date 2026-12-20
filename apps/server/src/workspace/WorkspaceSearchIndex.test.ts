@@ -10,6 +10,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
+import * as Tracer from "effect/Tracer";
 import { vi } from "vite-plus/test";
 
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -1026,5 +1027,33 @@ it.live("releases a watcher subscription that arrives after the index closes", (
     attempt.resolve({ ok: true, value: unwatch });
     yield* Effect.promise(() => attempt.promise.then(() => undefined));
     expect(unwatch).toHaveBeenCalledTimes(1);
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.live("#485/AC-4 scans the symlink entries without a span per directory", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-search-scan-spans-" });
+    for (const directory of ["a", "b", "c"]) {
+      yield* fileSystem.makeDirectory(path.join(cwd, directory));
+      yield* fileSystem.writeFileString(path.join(cwd, directory, "file.txt"), "x\n");
+    }
+    yield* fileSystem.symlink("a/file.txt", path.join(cwd, "link.txt"));
+
+    const spanNames: Array<string> = [];
+    const tracer = Tracer.make({
+      span: (options) => {
+        spanNames.push(options.name);
+        return new Tracer.NativeSpan(options);
+      },
+    });
+
+    const searchIndex = yield* WorkspaceSearchIndex.make(cwd, "paths");
+    const listing = yield* searchIndex.list().pipe(Effect.withTracer(tracer));
+
+    expect(listing.entries.map((entry) => entry.path)).toContain("link.txt");
+    expect(spanNames).toContain("WorkspaceSearchIndex.scanSymlinkEntries");
+    expect(spanNames).not.toContain("WorkspaceSearchIndex.scanDirectory");
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );

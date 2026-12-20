@@ -19,7 +19,10 @@ import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 
 import * as IdAllocator from "./IdAllocator.ts";
-import type { ProviderAdapterFailureReason } from "./ProviderAdapter.ts";
+import type {
+  ProviderAdapterEventStreamReason,
+  ProviderAdapterFailureReason,
+} from "./ProviderAdapter.ts";
 import * as Schema from "effect/Schema";
 
 export class ContextHandoffBudgetError extends Schema.TaggedError<ContextHandoffBudgetError>()(
@@ -105,6 +108,47 @@ const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
   previous_turn_active: "the previous turn is still running",
   attachment_unreadable: "an attachment could not be read",
 };
+
+// The code is the literal itself, so only a name from this set is ever copied out of a cause.
+const EVENT_STREAM_REASON_CODES: Record<ProviderAdapterEventStreamReason, true> = {
+  session_released_idle_timeout: true,
+  session_released_manual_shutdown: true,
+  session_released_runtime_error: true,
+  session_detached: true,
+  stream_ended_unexpectedly: true,
+  stream_ended_without_terminal: true,
+  event_ingest_failed: true,
+};
+
+/**
+ * The fixed reason of the outermost closed-event-stream error in a cause chain, or undefined.
+ * Reads only the tag and the `reason` literal, never the cause text.
+ */
+function eventStreamReasonCode(cause: unknown): ProviderAdapterEventStreamReason | undefined {
+  const seen = new Set<unknown>();
+  for (let depth = 0; depth < 16 && cause != null && !seen.has(cause); depth++) {
+    seen.add(cause);
+    try {
+      if (Cause.isCause(cause)) {
+        cause = Cause.squash(cause);
+        continue;
+      }
+      if (typeof cause !== "object") return undefined;
+      const { _tag, reason } = cause as Record<string, unknown>;
+      if (
+        _tag === "ProviderAdapterEventStreamError" &&
+        typeof reason === "string" &&
+        Object.hasOwn(EVENT_STREAM_REASON_CODES, reason)
+      ) {
+        return reason as ProviderAdapterEventStreamReason;
+      }
+      cause = (cause as Record<string, unknown>).cause;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
 
 /**
  * Walks a cause chain for curated text without reading arbitrary provider
@@ -358,7 +402,8 @@ export function makeProviderFailure(input: {
     ? REQUEST_TOO_LARGE_MESSAGE
     : (input.message ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
   const message = boundedText(rawMessage, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
-  const rawCode = input.code ?? stringField(input.cause, "code") ?? null;
+  const rawCode =
+    input.code ?? eventStreamReasonCode(input.cause) ?? stringField(input.cause, "code") ?? null;
   const code =
     rawCode === null ? null : boundedText(rawCode, MAX_PROVIDER_FAILURE_CODE_LENGTH) || null;
   const verificationUrl = Option.getOrUndefined(decodeVerificationUrl(input.verificationUrl));

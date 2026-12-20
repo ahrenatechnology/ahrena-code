@@ -42,6 +42,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 import { HttpServer } from "effect/http";
@@ -72,6 +73,7 @@ import * as ProjectStore from "./ProjectStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ContextWindowDetailCache from "./ContextWindowDetailCache.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
@@ -747,6 +749,8 @@ function layerTest(input: {
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
   readonly commandOutputLayer?: Layer.Layer<CommandOutputHub.CommandOutputHub>;
   readonly toolCallSweepGate?: ToolCallSweepGate;
+  /** Every provider event the manager ingests fails to publish. */
+  readonly ingestFails?: boolean;
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -868,7 +872,25 @@ function layerTest(input: {
     Layer.provideMerge(ProjectStore.layer),
     Layer.provide(layerTestDatabase),
   );
-  const layerProviderEventIngestorTest = ProviderEventIngestor.layer.pipe(
+  const failingIngest = (providerSessionId: ProviderSessionId) =>
+    Effect.fail(
+      new ProviderEventIngestor.ProviderEventPublishError({
+        providerSessionId,
+        eventCount: 1,
+        cause: "database is locked token=ingest-secret",
+      }),
+    );
+  const layerProviderEventIngestorTest = (
+    input.ingestFails === true
+      ? Layer.succeed(
+          ProviderEventIngestor.ProviderEventIngestorV2,
+          ProviderEventIngestor.ProviderEventIngestorV2.of({
+            normalize: (ingest) => failingIngest(ingest.providerSessionId),
+            ingestNormalized: (ingest) => failingIngest(ingest.providerSessionId),
+          }),
+        )
+      : ProviderEventIngestor.layer
+  ).pipe(
     Layer.provide(
       Layer.mergeAll(
         ProviderInstanceRegistry.layerEmpty,
@@ -3670,4 +3692,142 @@ it.effect(
         ),
       );
     }).pipe(Effect.scoped),
+);
+
+const isEventStreamError = Schema.is(ProviderAdapter.ProviderAdapterEventStreamError);
+
+type StreamClosure = {
+  readonly manager: ProviderSessionManager.ProviderSessionManagerV2["Service"];
+  readonly providerSessionId: ProviderSessionId;
+  readonly threadId: ThreadId;
+  readonly adapterQueue: Queue.Queue<ProviderAdapter.ProviderAdapterEvent, Cause.Done>;
+  readonly runtime: ProviderAdapter.ProviderAdapterSessionRuntime;
+  readonly now: DateTime.Utc;
+  readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
+};
+
+// Opens a session, subscribes, lets `close` end it, and returns what the subscriber saw fail.
+const closedStream = <E>(
+  close: (closure: StreamClosure) => Effect.Effect<unknown, E>,
+  layerOptions: {
+    readonly ingestFails?: boolean;
+    readonly capabilities?: OrchestrationV2ProviderCapabilities;
+  } = {},
+) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const effect = Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-provider-session-manager-stream-closed-reason");
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const subscription = yield* runtime.subscribeEvents!();
+      const consumer = yield* subscription.events.pipe(
+        Stream.runDrain,
+        Effect.exit,
+        Effect.forkScoped,
+      );
+      const adapterQueue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
+      assert.isDefined(adapterQueue);
+      yield* close({
+        manager,
+        providerSessionId,
+        threadId,
+        adapterQueue: adapterQueue!,
+        runtime,
+        now,
+        idAllocator,
+      });
+      const exit = yield* Fiber.join(consumer);
+      assert.isTrue(Exit.isFailure(exit));
+      return Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
+    });
+    return yield* effect.pipe(
+      Effect.provide(layerTest({ state, idleTimeoutMs: 60_000, ...layerOptions })),
+    );
+  });
+
+// Each failure site tells its subscribers why the stream closed.
+it.effect.each([
+  {
+    name: "an idle release mid-run",
+    reason: "session_released_idle_timeout",
+    close: ({ manager, providerSessionId }: StreamClosure) =>
+      manager.release({ providerSessionId, reason: "idle_timeout" }),
+  },
+  {
+    name: "a manual release",
+    reason: "session_released_manual_shutdown",
+    close: ({ manager, providerSessionId }: StreamClosure) =>
+      manager.release({ providerSessionId, reason: "manual_shutdown" }),
+  },
+  {
+    name: "a runtime-error release",
+    reason: "session_released_runtime_error",
+    close: ({ manager, providerSessionId }: StreamClosure) =>
+      manager.release({ providerSessionId, reason: "runtime_error" }),
+  },
+  {
+    name: "a thread detach",
+    reason: "session_detached",
+    close: ({ manager, providerSessionId, threadId }: StreamClosure) =>
+      manager.detach({ providerSessionId, threadId, detail: "Thread settled." }),
+    // A shared runtime outlives one thread, so only an exclusive session closes on detach.
+    layerOptions: { capabilities: ExclusiveCapabilities },
+  },
+  {
+    name: "a native stream that ends with no error",
+    reason: "stream_ended_unexpectedly",
+    close: ({ adapterQueue }: StreamClosure) => Queue.end(adapterQueue),
+  },
+] as const)("#485/AC-3 $name closes the stream as $reason", (site) =>
+  Effect.gen(function* () {
+    const { close, reason } = site;
+    const failure = yield* closedStream(
+      close,
+      "layerOptions" in site ? site.layerOptions : undefined,
+    );
+    assert.isTrue(isEventStreamError(failure));
+    assert.equal(isEventStreamError(failure) ? failure.reason : undefined, reason);
+    assert.equal(makeProviderFailure({ cause: failure }).code, reason);
+  }),
+);
+
+it.effect("#485/AC-3 an event that fails to ingest closes the stream as event_ingest_failed", () =>
+  Effect.gen(function* () {
+    const failure = yield* closedStream(
+      ({ adapterQueue, runtime, threadId, now, idAllocator }) =>
+        Queue.offer(adapterQueue, {
+          type: "provider_thread.updated",
+          driver: CODEX_DRIVER,
+          sessionScoped: true,
+          providerThread: makeProviderThread({
+            idAllocator,
+            threadId,
+            providerSessionId: runtime.providerSessionId,
+            now,
+          }),
+        }),
+      { ingestFails: true },
+    );
+    assert.isTrue(isEventStreamError(failure));
+    assert.equal(isEventStreamError(failure) ? failure.reason : undefined, "event_ingest_failed");
+    const mapped = makeProviderFailure({ cause: failure });
+    assert.equal(mapped.code, "event_ingest_failed");
+    assert.notInclude(mapped.message, "ingest-secret");
+  }),
 );

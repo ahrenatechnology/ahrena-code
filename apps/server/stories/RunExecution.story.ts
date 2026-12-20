@@ -398,6 +398,9 @@ describe("Spec: Turn Lifecycle & Runtime Requests", () => {
 const errorText = (projection: OrchestrationV2ThreadProjection) =>
   projection.turnItems.flatMap((item) => (item.type === "error" ? [item.failure.message] : []));
 
+const errorCodes = (projection: OrchestrationV2ThreadProjection) =>
+  projection.turnItems.flatMap((item) => (item.type === "error" ? [item.failure.code] : []));
+
 /** High-consequence regression guards migrated from RunExecutionService. */
 describe("Regressions: Run Execution", () => {
   const story = Story.make({ name: "run-execution-regressions" });
@@ -555,6 +558,8 @@ describe("Regressions: Run Execution", () => {
               message.includes("provider event stream closed unexpectedly"),
             ),
           );
+          // The adapter reported its runtime dying, so no release reason is claimed.
+          assert.deepEqual(errorCodes(p), [null]);
           assert.notEqual(p.turnItems.find((item) => item.id === "cmd:tests")?.status, "running");
           assert.equal(p.providerTurns[0]?.tokenUsage?.usedTokens, 125);
           assert.equal(p.providerTurns[0]?.status, "running");
@@ -578,6 +583,27 @@ describe("Regressions: Run Execution", () => {
         assert.equal(p.providerTurns[0]?.status, "interrupted");
         assert.isTrue(
           p.providerThreads.every((providerThread) => providerThread.status === "idle"),
+        );
+        // A native stream that closes with no error says so.
+        assert.deepEqual(errorCodes(p), ["stream_ended_unexpectedly"]);
+      }),
+    );
+  });
+
+  it.effect("[#485] names the missing root terminal when the provider stops mid-run", () => {
+    const t1 = Thread.ref("stream-stopped-no-terminal");
+    return story(
+      Story.runningTurn(t1, "work"),
+      Story.emit(Provider.turnRunning(t1, 100)),
+      Story.emit(Provider.sessionStopped(t1)),
+      Story.call(Provider.interruptTurn, { threadId: t1 }),
+      Story.succeed(Provider.interruptTurn),
+      Story.runs(t1, ["failed"]),
+      Story.projection(t1, (p) => {
+        // The run ended its subscription without a root terminal event.
+        assert.deepEqual(errorCodes(p), ["stream_ended_without_terminal"]);
+        assert.isTrue(
+          errorText(p).every((message) => message.includes("provider event stream closed")),
         );
       }),
     );
