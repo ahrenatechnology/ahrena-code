@@ -24482,5 +24482,9 @@
   "4b0d04596075e4c8": "Every repository uses the default account. Add an override to use another login for one owner or repository.",
   "1c62629150f90c20": "All of this owner's repositories",
   "d474542c17ada902": "Add override",
-  "90f1d23f6384747c": "Could not save the VPN link. Try again."
+  "90f1d23f6384747c": "Could not save the VPN link. Try again.",
+  "4ad03c9432bfc532": "Subagents under sessions",
+  "79f74730c0b17def": "Reset subagents under sessions to default",
+  "a02df8bc336ce426": "List a session's subagents under its card in the sidebar.",
+  "7c8d6c0794053489": "subagents children delegated tree nested threads sidebar card"
 }

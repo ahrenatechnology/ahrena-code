@@ -561,6 +561,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
   },
   {
+    id: "subagent-tree",
+    title: msg("Subagents under sessions"),
+    to: "/settings/general",
+    searchTerms: [msg("subagents children delegated tree nested threads sidebar card")],
+  },
+  {
     id: "central-workspace-tabs",
     title: msg("Central workspace tabs"),
     to: "/settings/labs",
