@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { GET as getLlmsTxt } from "../pages/llms.txt";
-import { GET as getSecurityTxt } from "../pages/.well-known/security.txt";
-import { absoluteUrl, STATIC_PAGES } from "./seo";
+import { GET as getLlmsTxt } from "../src/pages/llms.txt";
+import { GET as getSecurityTxt } from "../src/pages/.well-known/security.txt";
+import { absoluteUrl, STATIC_PAGES } from "../src/lib/seo";
 
 const LEGAL_URL = "https://ahrenatechnology.github.io/ahrena-code/legal/";
 const SECURITY_POLICY_URL = "https://github.com/ahrenatechnology/ahrena-code/security/policy";
@@ -32,7 +32,7 @@ describe("llms.txt", () => {
 
 describe("robots.txt", () => {
   it("names this site's own sitemaps", async () => {
-    const { GET } = await import("../pages/robots.txt");
+    const { GET } = await import("../src/pages/robots.txt");
     const body = await text(() => GET({} as never) as Response);
     expect(body).toContain(`Sitemap: ${absoluteUrl("/sitemap.xml")}`);
     expect(body).not.toContain("t3.codes");
