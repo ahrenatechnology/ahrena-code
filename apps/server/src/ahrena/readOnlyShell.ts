@@ -225,7 +225,7 @@ const RG_RUNS_PROGRAMS = new Set(["--pre", "--pre-glob", "--hostname-bin"]);
 // GNU tail accepts `--f` and `--fo=name` for `--follow`; `-F` is `--follow=name --retry`.
 const TAIL_FOLLOW_LONG = ["--follow", "--retry"];
 const isTailFollow = (arg: string): boolean =>
-  abbreviatesLongOption(arg, TAIL_FOLLOW_LONG) || /^-[A-Za-z]*[fF]/.test(arg);
+  abbreviatesLongOption(arg, TAIL_FOLLOW_LONG) || /^[-+][0-9]*[A-Za-z]*[fF]/.test(arg);
 
 // Operations whose name carries a word that marks a credential or a secret.
 const AWS_REFUSED_SEGMENTS = new Set([
@@ -345,7 +345,11 @@ function isReadOnlyAwsOperation(call: AwsCall): boolean {
   );
 }
 
+// A `file://` or `fileb://` value, alone or after `--option=`, reads a local file into the request.
+const AWS_LOCAL_FILE_VALUE = /^(?:--[^=]*=)?fileb?:\/\//;
+
 function isReadOnlyAws(args: Words): boolean {
+  if (args.some((arg) => AWS_LOCAL_FILE_VALUE.test(arg))) return false;
   if (args.some(isRefusedAwsOption)) return false;
   const call = parseAwsCall(args);
   return call !== null && isReadOnlyAwsOperation(call);

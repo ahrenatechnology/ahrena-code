@@ -191,6 +191,8 @@ describe("isReadOnlyShellCommand", () => {
     "tail --foll=name log",
     "tail -F log",
     "tail --retry log",
+    "tail -5f log",
+    "tail +5f log",
     // Only the allowlisted get operations read; any other get is refused.
     "aws ec2 get-console-output --instance-id i",
     "aws iam get-role --role-name r",
@@ -213,6 +215,14 @@ describe("isReadOnlyShellCommand", () => {
     "aws --foo ec2 describe-instances",
     "aws --region ec2 describe-instances",
     "aws -x ec2 describe-instances",
+    // A file:// or fileb:// value reads a local file into the request, as a value or after "=".
+    "aws ec2 describe-instances --filters file:///etc/passwd",
+    "aws ec2 describe-instances --filters=file:///etc/passwd",
+    "aws ec2 describe-instances --filters fileb://local.bin",
+    "aws ec2 describe-instances --filters=fileb://local.bin",
+    "aws s3api list-buckets --query file://q.jmespath",
+    "aws --query file://q.jmespath ec2 describe-instances",
+    "aws --query=file://q.jmespath ec2 describe-instances",
   ])("#478/AC-2 refuses %j", (command) => {
     expect(isReadOnlyShellCommand(command)).toBe(false);
   });

@@ -242,7 +242,7 @@ describe("Auto coordination instructions", () => {
     expect(text).toContain("jq without env");
     expect(text).toContain("rg without --pre");
     expect(text).toContain("not even 2>&1 or 2>/dev/null");
-    expect(text).toContain("write each command on one line");
+    expect(text).toContain("write the whole call on one line, with no newline between commands");
     expect(text).toContain("no $, backticks or backslashes");
     expect(text).toContain("not even a line continuation or an escape inside double quotes");
     expect(text).toContain("no unquoted globs, braces or parentheses");
@@ -273,6 +273,33 @@ describe("Auto coordination instructions", () => {
     for (const entry of AWS_READ_ONLY_GETS) {
       expect(text).toContain(`aws ${entry}`);
       expect(isReadOnlyShellCommand(`aws ${entry}`)).toBe(true);
+    }
+  });
+
+  it.each([
+    "gh run list -w",
+    "rg --pre-glob '*.x' foo",
+    "rg --hostname-bin ./x foo",
+    "tail --retry log",
+    "git diff -O out",
+  ])("#478/AC-6 names %j as refused in every text, and the check refuses it", (example) => {
+    expect(AUTO_READ_ONLY_REFUSED_EXAMPLES).toContain(example);
+    expect(isReadOnlyShellCommand(example)).toBe(false);
+    for (const text of [
+      AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
+      AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
+      AUTO_ANSWER_REFUSAL,
+    ]) {
+      expect(text).toContain(`\`${example}\``);
+    }
+  });
+
+  it("#478/AC-6 names each exclusion the check applies to gh run, git diff, rg and tail", () => {
+    for (const text of [AUTO_COORDINATION_NO_ACTION_INSTRUCTION, AUTO_ANSWER_REFUSAL]) {
+      expect(text).toContain("no --web, --watch, -w or -W");
+      expect(text).toContain("no --output, --ext-diff, --textconv or -O");
+      expect(text).toContain("rg without --pre, --pre-glob or --hostname-bin");
+      expect(text).toContain("tail without -f, -F, --follow or --retry");
     }
   });
 
