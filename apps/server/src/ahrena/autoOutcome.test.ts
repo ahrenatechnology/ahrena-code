@@ -32,6 +32,7 @@ import {
   hasAutoSpecialistAction,
   isAutoSpecialistAction,
   makeAutoAnswerGuard,
+  makeAutoRestrictedWriteGuard,
   autoInteractionAllowsCompletion,
   autoInteractionPermitsCoordinatorWork,
 } from "./autoOutcome.ts";
@@ -1337,6 +1338,151 @@ describe("Auto answer turn guard selection", () => {
     expect(autoAnswerGuardFor(undefined, "message-1", CWD, noChildren)).toBeUndefined();
     expect(
       autoAnswerGuardFor(interaction("delegate"), "message-1", CWD, noChildren),
+    ).toBeUndefined();
+  });
+});
+
+describe("Auto restricted turn write guard", () => {
+  const interaction = (action: "answer" | "consult" | "blocked" | "continue" | "delegate") => ({
+    taskId: NodeId.make("task"),
+    kind: "status" as const,
+    runtimeDecision: {
+      requestId: MessageId.make("message-1"),
+      action,
+      context: "Runtime decision.",
+    },
+  });
+  const guardFor = (action: "consult" | "blocked", userFiles = true) =>
+    autoAnswerGuardFor(
+      interaction(action),
+      "message-1",
+      SCRATCH,
+      noChildren,
+      ATTACHMENTS,
+      SCRATCH_STATE,
+      { userFiles },
+    );
+  // Behaviour is driven through the write roots of the fixture; the selection through the factory.
+  const installed = (_action: "consult" | "blocked") =>
+    makeAutoRestrictedWriteGuard(SCRATCH, WRITE_ROOTS);
+
+  describe.each(["consult", "blocked"] as const)("on a %s turn", (action) => {
+    it("#494/AC-3 refuses a Write over an existing file before it runs", async () => {
+      const path = NodePath.join(FIXTURE_HOME, "Documents", `existing-${action}.txt`);
+      NodeFS.writeFileSync(path, "before");
+      const reason = await installed(action)("Write", { file_path: path });
+      expect(reason).toBeTypeOf("string");
+      expect(NodeFS.readFileSync(path, "utf8")).toBe("before");
+    });
+
+    it.each(["Edit", "MultiEdit", "NotebookEdit"])(
+      "#494/AC-3 refuses %s of a file the turn did not create",
+      async (tool) => {
+        const path = NodePath.join(FIXTURE_HOME, "Documents", `edit-${action}-${tool}.txt`);
+        NodeFS.writeFileSync(path, "before");
+        const field = tool === "NotebookEdit" ? "notebook_path" : "file_path";
+        expect(await installed(action)(tool, { [field]: path })).toBeTypeOf("string");
+      },
+    );
+
+    it.each([
+      ["a secret folder", () => NodePath.join(FIXTURE_HOME, ".aws", "config.txt")],
+      ["a git checkout", () => NodePath.join(CHECKOUT, "src", "new.md")],
+      ["a symlink into a checkout", () => NodePath.join(SCRATCH, "to-checkout", "new.md")],
+      ["a .git segment", () => NodePath.join(SCRATCH, "sub", ".git", "x.md")],
+      ["a hidden file", () => NodePath.join(FIXTURE_HOME, "Documents", ".hidden.md")],
+      ["a path outside the roots", () => NodePath.join(fixtureBase, "elsewhere", "a.md")],
+      ["a format that is not text", () => NodePath.join(FIXTURE_HOME, "Downloads", "a.pdf")],
+    ])("#494/AC-3 refuses a Write into %s", async (_place, path) => {
+      expect(await installed(action)("Write", { file_path: path() })).toBeTypeOf("string");
+    });
+
+    it("#494/AC-3 allows a new text file in a write root, and an edit of it", async () => {
+      const guard = installed(action);
+      const path = NodePath.join(FIXTURE_HOME, "Downloads", `new-${action}.md`);
+      expect(await guard("Write", { file_path: path })).toBeNull();
+      expect(await guard("Edit", { file_path: path })).toBeNull();
+    });
+
+    it("#494/AC-3 refuses the 21st new file of the turn", async () => {
+      const guard = installed(action);
+      for (let index = 0; index < 20; index += 1)
+        expect(
+          await guard("Write", { file_path: NodePath.join(TMP, `${action}-cap-${index}.txt`) }),
+        ).toBeNull();
+      expect(
+        await guard("Write", { file_path: NodePath.join(TMP, `${action}-cap-20.txt`) }),
+      ).toBeTypeOf("string");
+    });
+
+    it("#494/AC-3 passes everything that is not a file write", async () => {
+      const guard = installed(action);
+      const calls: ReadonlyArray<readonly [string, unknown]> = [
+        ["mcp__ahrena-code__ahrena_thread_send", { threadId: "child-1" }],
+        [
+          "mcp__ahrena-code__tool_call",
+          { name: "ahrena_thread_send", arguments: { threadId: "child-1" } },
+        ],
+        ["mcp__ahrena-code__delegate_task", {}],
+        ["Read", { file_path: "/w/a.ts" }],
+        ["Bash", { command: "git log --oneline -3" }],
+        ["Bash", { command: "git push" }],
+        ["mcp__claude_ai_Slack__slack_send_message", {}],
+      ];
+      for (const [tool, input] of calls) expect(await guard(tool, input), tool).toBeNull();
+    });
+
+    it("#494/AC-3 #494/AC-7 refuses with a text that fits the turn and gives no resend advice", async () => {
+      const reason = await installed(action)("Write", {
+        file_path: NodePath.join(FIXTURE_HOME, ".aws", "x.txt"),
+      });
+      expect(reason).toBeTypeOf("string");
+      expect(reason).not.toContain("direct answer");
+      expect(reason).not.toMatch(/resend|rephrase|repeat|again/i);
+      expect(reason!.length).toBeLessThan(400);
+    });
+  });
+
+  it("#494/AC-3 installs a guard on a consult or a blocked turn of a driver offered user files", () => {
+    expect(guardFor("consult")).toBeTypeOf("function");
+    expect(guardFor("blocked")).toBeTypeOf("function");
+  });
+
+  it("#494/AC-3 installs nothing for a driver that is not offered user files", () => {
+    expect(guardFor("consult", false)).toBeUndefined();
+    expect(guardFor("blocked", false)).toBeUndefined();
+    expect(
+      autoAnswerGuardFor(interaction("consult"), "message-1", SCRATCH, noChildren),
+    ).toBeUndefined();
+  });
+
+  it("#494/AC-3 installs nothing for a continue, a delegate or another request", () => {
+    for (const action of ["continue", "delegate"] as const)
+      expect(
+        autoAnswerGuardFor(
+          interaction(action),
+          "message-1",
+          SCRATCH,
+          noChildren,
+          undefined,
+          undefined,
+          {
+            userFiles: true,
+          },
+        ),
+      ).toBeUndefined();
+    expect(
+      autoAnswerGuardFor(
+        interaction("consult"),
+        "message-2",
+        SCRATCH,
+        noChildren,
+        undefined,
+        undefined,
+        {
+          userFiles: true,
+        },
+      ),
     ).toBeUndefined();
   });
 });

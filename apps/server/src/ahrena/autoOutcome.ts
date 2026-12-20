@@ -622,6 +622,37 @@ function createdPath(toolName: string, toolInput: unknown): string | null {
   return toolName === "Write" ? String(recordOf(toolInput).file_path ?? "") : null;
 }
 
+// Judges a file write the way every guarded Claude turn is held to it: only a new file in a write
+// root (`writeRoots.ts`), at most AUTO_USER_FILES_LIMIT of them per turn, and an edit only of a file
+// this turn created. Null when the call is not a file write; otherwise whether it may run. The
+// created set belongs to the returned function, so one turn keeps one.
+type UserFileWriteCheck = (toolName: string, toolInput: unknown) => boolean | null;
+
+function makeUserFileWriteCheck(
+  cwd: string | null,
+  writeRoots: Omit<WriteRootOptions, "cwd">,
+): UserFileWriteCheck {
+  const policy = makeWritePolicy({ ...writeRoots, cwd });
+  const created = new Set<string>();
+  return (toolName, toolInput) => {
+    const paths = writtenPaths(toolName, toolInput);
+    if (paths === null) return null;
+    if (!paths.every((path) => policy.canWrite(path))) return false;
+    // No await in this function: the existence check and the record are one step.
+    const target = createdPath(toolName, toolInput);
+    if (target === null) {
+      const real = policy.realPath(paths[0] ?? "");
+      return real !== null && created.has(real);
+    }
+    const real = policy.realPath(target);
+    if (real === null) return false;
+    if (created.has(real)) return true;
+    if (created.size >= AUTO_USER_FILES_LIMIT || pathExists(real)) return false;
+    created.add(real);
+    return true;
+  };
+}
+
 // One guard per turn recorded as `answer`: it reads (Bash only when every command is read-only) and
 // creates new files in the write roots (`writeRoots.ts`); it never sends (except to its own child
 // tasks), spawns, or writes elsewhere. It never replaces or edits a file it did not let the turn create.
@@ -632,28 +663,30 @@ export function makeAutoAnswerGuard(
 ): AutoAnswerGuard {
   const { userFiles = true, ...writeRoots } = options;
   const refusal = autoRestrictedInstructions({ userFiles }).answerRefusal;
-  const policy = makeWritePolicy({ ...writeRoots, cwd });
-  const created = new Set<string>();
+  const checkWrite = makeUserFileWriteCheck(cwd, writeRoots);
   return async (toolName, toolInput) => {
     if (isRefusedCall(cwd, toolName, toolInput)) return refusal;
     const send = threadSendFields(toolName, toolInput);
     if (send !== null) return (await sendsToOwnChild(send, isChildTask)) ? null : refusal;
-    const paths = writtenPaths(toolName, toolInput);
-    if (paths === null) return null;
-    if (!paths.every((path) => policy.canWrite(path))) return refusal;
-    // No await from here to the end: the existence check and the record are one step.
-    const target = createdPath(toolName, toolInput);
-    if (target === null) {
-      const real = policy.realPath(paths[0] ?? "");
-      return real !== null && created.has(real) ? null : refusal;
-    }
-    const real = policy.realPath(target);
-    if (real === null) return refusal;
-    if (created.has(real)) return null;
-    if (created.size >= AUTO_USER_FILES_LIMIT || pathExists(real)) return refusal;
-    created.add(real);
-    return null;
+    return checkWrite(toolName, toolInput) === false ? refusal : null;
   };
+}
+
+// Why a file write is refused on a consult, blocked or administrative turn of a driver that is
+// offered user files. It says nothing about the turn's other tools, which this guard never judges.
+const AUTO_RESTRICTED_WRITE_REFUSAL =
+  "Refused: this turn may only create a new text file for the user in the places its instructions list, outside any git checkout and not under a secret, hidden or agent configuration name. It may not replace or edit another file. Say in one line what was not written and why.";
+
+// The pre-tool guard of a consult, blocked or administrative turn: it refuses only a file write the
+// shared check refuses, so a file that would be overwritten never changes. Every other call passes;
+// the post-turn check still judges those turns' other limits.
+export function makeAutoRestrictedWriteGuard(
+  cwd: string | null,
+  options: Omit<WriteRootOptions, "cwd"> = {},
+): AutoAnswerGuard {
+  const checkWrite = makeUserFileWriteCheck(cwd, options);
+  return async (toolName, toolInput) =>
+    checkWrite(toolName, toolInput) === false ? AUTO_RESTRICTED_WRITE_REFUSAL : null;
 }
 
 export function autoAnswerGuardFor(
@@ -666,7 +699,14 @@ export function autoAnswerGuardFor(
   offer: Partial<AutoUserFilesOffer> = {},
 ): AutoAnswerGuard | undefined {
   const decision = interaction?.runtimeDecision;
-  return decision?.requestId === requestId && decision.action === "answer"
-    ? makeAutoAnswerGuard(cwd, isChildTask, { attachmentsDir, scratchRoot, ...offer })
+  if (decision?.requestId !== requestId) return undefined;
+  const writeRoots = { attachmentsDir, scratchRoot };
+  if (decision.action === "answer")
+    return makeAutoAnswerGuard(cwd, isChildTask, { ...writeRoots, ...offer });
+  // Only the driver offered user files writes them, and only its pre-call hook can refuse a write
+  // before it runs. Any other driver keeps the post-turn check alone.
+  return (decision.action === "consult" || decision.action === "blocked") &&
+    offer.userFiles === true
+    ? makeAutoRestrictedWriteGuard(cwd, writeRoots)
     : undefined;
 }
