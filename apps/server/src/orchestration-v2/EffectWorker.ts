@@ -70,6 +70,14 @@ function isNonRetryableProviderTurnControlFailure(effectType: string, errorText:
   );
 }
 
+/** The reason a start failed for good, so a retry would only repeat it. */
+const definitiveStartReason = (cause: Cause.Cause<unknown>): string | undefined => {
+  const failure = Option.getOrUndefined(Cause.findErrorOption(cause));
+  return ProviderTurnStartService.isProviderTurnStartError(failure)
+    ? failure.definitiveReason
+    : undefined;
+};
+
 // Keep an owner for starting runs when persistence or restart cleanup fails.
 const ownsStartingRun = (request: EffectOutbox.OrchestrationEffectV2["request"]) =>
   request.type === "provider-turn.start" ||
@@ -142,10 +150,12 @@ export const layerExecutor: Layer.Layer<
           providerTurnStart.start({ threadId: effect.threadId, runId, willRetry, launchSlot }),
         ),
         Effect.catchCauseIf(
-          (cause) => !willRetry && !Cause.hasInterruptsOnly(cause),
+          (cause) =>
+            !Cause.hasInterruptsOnly(cause) &&
+            (!willRetry || definitiveStartReason(cause) !== undefined),
           (cause) =>
             Effect.logWarning(
-              "Last run start attempt failed",
+              willRetry ? "Run start rejected for good" : "Last run start attempt failed",
               { effectId: effect.id, effectType: effect.request.type, runId },
               cause,
             ).pipe(
@@ -161,11 +171,18 @@ export const layerExecutor: Layer.Layer<
                   ) {
                     return Effect.failCause(cause);
                   }
+                  const reason = failure.definitiveReason;
+                  // Settling the run succeeds the effect, so the outbox schedules no further attempt.
                   return providerTurnStart.failStartingRun({
                     threadId: effect.threadId,
                     runId,
                     attemptId: failure.attemptId,
                     rootNodeId: failure.rootNodeId,
+                    ...(reason === undefined
+                      ? {}
+                      : {
+                          message: ProviderTurnStartService.definitiveStartFailureMessage(reason),
+                        }),
                   });
                 }),
               ),

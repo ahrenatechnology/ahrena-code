@@ -1,0 +1,892 @@
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+import { auditAccessibility } from "../../../test/axe";
+import { render } from "../../../test/render";
+import type {
+  SsmConnectionView,
+  SsmReason,
+  SsmSectionActions,
+  SsmSectionView,
+  SsmSessionCell,
+} from "./connectionsView";
+import { SsmSettingsSection } from "./SsmSettingsSection";
+
+const ports: SsmConnectionView["ports"] = [
+  { localPort: 14720, remotePort: 4720, label: "Ahrena Code da Workstation", state: "responding" },
+  { localPort: 13000, remotePort: 3000, label: "catálogo", state: "responding" },
+  { localPort: 15173, remotePort: 5173, label: "front-end", state: "nothing-listening" },
+  { localPort: 18080, remotePort: 8080, label: "métricas", state: "responding" },
+];
+const outside = ports.map((port) => ({ ...port, state: "outside-tunnel" as const }));
+const validSession: SsmSessionCell = { state: "valid", name: "acme", expiresAtTime: "22:02" };
+const expiredSession: SsmSessionCell = {
+  state: "expired",
+  name: "acme",
+  expiredAtTime: "03:10",
+  expiredSpan: "5 h",
+};
+
+const connection = (overrides: Partial<SsmConnectionView> = {}): SsmConnectionView => ({
+  id: "workstation",
+  name: "Workstation",
+  kind: "ssh-over-ssm",
+  state: "up",
+  sinceTime: "06:11",
+  upSpan: "9 h 50 min",
+  session: validSession,
+  ports,
+  portsRead: { responding: 3, total: 4, readSpan: "6 s" },
+  lastReadTime: null,
+  reason: null,
+  job: null,
+  signIn: null,
+  signInNotFinished: false,
+  pairing: null,
+  proxyCommandLine: null,
+  machine: "i-0a1b2c3d4e5f67890",
+  region: "sa-east-1",
+  user: "ubuntu",
+  ...overrides,
+});
+
+const downExpired = connection({
+  state: "down",
+  sinceTime: "03:11",
+  upSpan: null,
+  session: expiredSession,
+  ports: outside,
+  portsRead: null,
+  lastReadTime: "03:10",
+  reason: {
+    kind: "sso-expired",
+    times: {
+      session: "acme",
+      expiredAtTime: "03:10",
+      expiredSpan: "5 h",
+      droppedAtTime: "03:11",
+    },
+    fromRecord: false,
+  },
+});
+
+const view = (
+  connections: readonly SsmConnectionView[],
+  overrides: Partial<SsmSectionView> = {},
+): SsmSectionView => ({
+  connections,
+  awsSessions: [{ name: "acme", region: "sa-east-1", signedIn: true, expired: false }],
+  regions: ["sa-east-1", "us-east-1"],
+  machinePicker: { status: "idle" },
+  importPanel: { status: "hosts", hosts: [] },
+  ...overrides,
+});
+
+const actionSpies = () =>
+  ({
+    onStart: vi.fn(),
+    onStop: vi.fn(),
+    onReconnect: vi.fn(),
+    onLoginAndStart: vi.fn(),
+    onSignInOnly: vi.fn(),
+    onCancelJob: vi.fn(),
+    onSave: vi.fn(),
+    onRemove: vi.fn(),
+    onSearchMachines: vi.fn(),
+    onOpenImport: vi.fn(),
+    onCopyProxyCommand: vi.fn(),
+    onDismissProxyCommand: vi.fn(),
+    onPair: vi.fn(),
+    onGoToAws: vi.fn(),
+    onSignInActions: {
+      onOpenBrowser: vi.fn(),
+      onCopyCode: vi.fn(),
+      onSelectAccount: vi.fn(),
+      onChooseAccountAndRole: vi.fn(),
+    },
+  }) satisfies SsmSectionActions;
+
+async function renderSsm(sectionView: SsmSectionView, actions = actionSpies()) {
+  const screen = await render(<SsmSettingsSection view={sectionView} actions={actions} />, {
+    locale: "pt-BR",
+  });
+  return { screen, actions };
+}
+
+const button = (name: string) => page.getByRole("button", { name, exact: true });
+
+interface StateCase {
+  readonly label: string;
+  readonly view: SsmSectionView;
+  readonly texts: readonly string[];
+  readonly buttons: readonly string[];
+  readonly disabled?: readonly string[];
+  readonly absent?: readonly string[];
+}
+
+const reasonCase = (label: string, reason: SsmReason, texts: readonly string[]): StateCase => ({
+  label,
+  view: view([connection({ ...downExpired, session: validSession, reason })]),
+  texts: ["Sem conexão", ...texts],
+  buttons: ["Tentar novamente", "Subir o túnel"],
+  absent: ["Entrar na AWS e subir o túnel"],
+});
+
+const stateCases: readonly StateCase[] = [
+  {
+    label: "22 no connection yet",
+    view: view([]),
+    texts: [
+      "SSM",
+      "Conexões com máquinas na AWS, abertas pelo AWS Systems Manager. Não é preciso ter o AWS CLI nem o plugin do Session Manager instalados.",
+      "Nenhuma conexão configurada",
+      "Adicione uma máquina na AWS para abrir uma conexão com ela, ou importe um Host do seu ~/.ssh/config.",
+    ],
+    buttons: ["Adicionar conexão", "Importar do ~/.ssh/config"],
+  },
+  {
+    label: "22 no connection, no AWS session at all",
+    view: view([], { awsSessions: [] }),
+    texts: ["Entre antes na AWS", "Uma conexão usa uma sessão da AWS. Entre na seção acima."],
+    buttons: ["Ir para AWS", "Adicionar conexão", "Importar do ~/.ssh/config"],
+    disabled: ["Adicionar conexão", "Importar do ~/.ssh/config"],
+  },
+  {
+    label: "23 up",
+    view: view([connection()]),
+    texts: [
+      "Workstation",
+      "Conectada",
+      "SSH sobre SSM",
+      "túnel no ar há 9 h 50 min · 4 portas",
+      "TÚNEL",
+      "SESSÃO AWS",
+      "PORTAS",
+      "No ar",
+      "há 9 h 50 min · 4 portas",
+      "Válida",
+      "acme · expira às 22:02",
+      "3 de 4 respondendo",
+      "lido há 6 s",
+      "NO MAC",
+      "NA MÁQUINA",
+      "ESTADO",
+      "O QUE É",
+      "Ahrena Code da Workstation",
+      "Ninguém escuta lá",
+    ],
+    buttons: ["Reconectar", "Parar o túnel", "Mais ações"],
+    absent: ["Subir o túnel", "Entrar na AWS e subir o túnel"],
+  },
+  {
+    label: "23b up, session about to expire",
+    view: view([connection({ session: { state: "expiring", name: "acme", span: "14 min" } })]),
+    texts: [
+      "Expira em 14 min",
+      "acme · o túnel cai junto",
+      "A sessão AWS expira em 14 min",
+      "O túnel cai junto. Entre agora e ele continua no ar.",
+    ],
+    buttons: ["Entrar na AWS", "Parar o túnel"],
+    absent: ["Entrar na AWS e subir o túnel"],
+  },
+  {
+    label: "24 down, SSO expirado",
+    view: view([downExpired]),
+    texts: [
+      "Sem conexão",
+      "sem conexão desde 03:11",
+      "Fora",
+      "desde 03:11 · nenhum processo do túnel",
+      "Expirada há 5 h",
+      "acme · expirou às 03:10",
+      "Sem leitura",
+      "a última é de 03:10",
+      "Túnel fora · SSO expirado há 5 h.",
+      "A sessão acme, que esta conexão usa, expirou às 03:10 e o túnel caiu às 03:11. Entre na AWS e o túnel sobe em seguida.",
+      "Fora do túnel",
+    ],
+    buttons: ["Entrar na AWS e subir o túnel", "Só entrar"],
+    absent: ["Subir o túnel", "Parar o túnel", "Reconectar"],
+  },
+  reasonCase(
+    "25 down, port busy by a process (probe)",
+    { kind: "port-busy", port: 14720, process: "node" },
+    [
+      "Porta 14720 ocupada no Mac por node.",
+      "O node deste Mac segura uma porta que o túnel usa; o encaminhamento não sobe.",
+      "da sonda da porta",
+    ],
+  ),
+  reasonCase("25 failing, port busy (record)", { kind: "port-busy-record" }, [
+    "Porta ocupada no Mac.",
+    "Outro processo deste Mac segura uma porta que o túnel usa. Feche-o e tente de novo.",
+    "de um padrão conhecido no registro desta execução",
+  ]),
+  reasonCase("25 failing, SSM agent offline", { kind: "agent-offline" }, [
+    "Agente SSM da máquina offline.",
+    "A AWS diz que a máquina não está conectada ao SSM: ela pode estar desligada, parada ou sem rede. Ligue-a pelo console da AWS e tente de novo.",
+    "de um padrão conhecido no registro desta execução",
+  ]),
+  reasonCase(
+    "25 failing, expired token in the record",
+    {
+      kind: "sso-expired",
+      times: null,
+      fromRecord: true,
+    },
+    ["Túnel fora · SSO expirado.", "de um padrão conhecido no registro desta execução"],
+  ),
+  reasonCase("25 failing, exit code", { kind: "exit-code", code: 2 }, [
+    "O comando saiu com o código 2.",
+    "Nenhum motivo conhecido apareceu. Os detalhes ficam no Diagnóstico.",
+    "nenhum padrão reconheceu a saída",
+  ]),
+  reasonCase("25 failing, command did not finish", { kind: "exit-code", code: null }, [
+    "O comando de subir não terminou.",
+  ]),
+  {
+    label: "24 down, session without sign-in and no reason",
+    view: view([
+      connection({
+        state: "down",
+        sinceTime: "03:11",
+        session: { state: "none", name: "acme" },
+        ports: outside,
+        portsRead: null,
+        lastReadTime: "03:10",
+      }),
+    ]),
+    texts: ["Sem conexão", "Sem sessão"],
+    buttons: ["Entrar na AWS e subir o túnel"],
+    absent: ["Subir o túnel", "Tentar novamente"],
+  },
+  {
+    label: "26 starting",
+    view: view([
+      connection({
+        state: "starting",
+        upSpan: null,
+        ports: outside,
+        portsRead: null,
+        job: { step: "start", elapsed: "0:16", limit: "3:00", thenStart: false },
+      }),
+    ]),
+    texts: [
+      "Subindo o túnel",
+      "Subindo o túnel…",
+      "A sessão AWS vale até 22:02; agora a conexão abre.",
+      "subindo o túnel",
+      "verificando as portas",
+      "0:16 de 3:00",
+      "Subindo",
+      "abrindo a sessão do SSM",
+    ],
+    buttons: ["Cancelar"],
+    absent: ["Reconectar", "Parar o túnel", "Subir o túnel"],
+  },
+  {
+    label: "26b starting, signing in to AWS with the device code",
+    view: view([
+      connection({
+        state: "starting",
+        upSpan: null,
+        session: expiredSession,
+        ports: outside,
+        portsRead: null,
+        job: { step: "login", elapsed: "0:48", limit: "5:00", thenStart: true },
+        signIn: {
+          sessionName: "acme",
+          state: { kind: "signing-in", userCode: "ABCD-EFGH", codeRemaining: "9:42" },
+        },
+      }),
+    ]),
+    texts: [
+      "Entrando na AWS…",
+      "Aguardando você no navegador. Quando terminar, o túnel sobe sozinho.",
+      "entrando na AWS",
+      "ABCD-EFGH",
+      "0:48 de 5:00",
+    ],
+    buttons: ["Copiar código", "Abrir navegador", "Cancelar"],
+  },
+  {
+    label: "26b sign-in not finished, nothing started",
+    view: view([{ ...downExpired, signInNotFinished: true }]),
+    texts: [
+      "O login na AWS não terminou",
+      'O túnel não foi iniciado. Use "Entrar na AWS e subir o túnel" para tentar de novo.',
+    ],
+    buttons: ["Entrar na AWS e subir o túnel"],
+  },
+  {
+    label: "27 stopping",
+    view: view([
+      connection({
+        state: "stopping",
+        job: { step: "stop", elapsed: "0:03", limit: "1:00", thenStart: false },
+      }),
+    ]),
+    texts: [
+      "Parando o túnel",
+      "parando o túnel",
+      "Parando o túnel…",
+      "As portas deixam de encaminhar para este Mac.",
+    ],
+    buttons: ["Cancelar"],
+    absent: ["Parar o túnel"],
+  },
+  {
+    label: "28 stopped by you",
+    view: view([
+      connection({ state: "stopped", sinceTime: "19:02", upSpan: null, ports: outside }),
+    ]),
+    texts: [
+      "Parada por você",
+      "parada por você",
+      "Túnel parado por você às 19:02.",
+      "A conexão não some: a última leitura fica embaixo, e nada avisa queda até você subir o túnel de novo.",
+      "Parado por você",
+      "às 19:02 · quedas não avisam",
+    ],
+    buttons: ["Subir o túnel"],
+    absent: ["Reconectar", "Parar o túnel"],
+  },
+  {
+    label: "28 stopped by you, the session needs a sign-in",
+    view: view([
+      connection({
+        state: "stopped",
+        sinceTime: "19:02",
+        upSpan: null,
+        session: expiredSession,
+        ports: outside,
+      }),
+    ]),
+    texts: ["Túnel parado por você às 19:02."],
+    buttons: ["Entrar na AWS e subir o túnel"],
+    absent: ["Subir o túnel"],
+  },
+  {
+    label: "41 linked session removed",
+    view: view([
+      connection({
+        state: "stopped",
+        sinceTime: "19:02",
+        upSpan: null,
+        session: { state: "removed", name: "acme" },
+        ports: outside,
+      }),
+    ]),
+    texts: [
+      "Sessão removida",
+      "A sessão da AWS acme foi removida. Escolha outra para usar esta conexão.",
+    ],
+    buttons: ["Escolher sessão"],
+    absent: ["Subir o túnel", "Entrar na AWS e subir o túnel"],
+  },
+  {
+    label: "23 up, port-forward connection, paired",
+    view: view([
+      connection({
+        kind: "port-forward",
+        name: "api-staging",
+        ports: [ports[0]!],
+        user: null,
+        pairing: { environment: "api-staging" },
+      }),
+    ]),
+    texts: ["Porta encaminhada", "pareado como api-staging"],
+    buttons: ["Parar o túnel"],
+  },
+  {
+    label: "23 up, port-forward connection, not paired",
+    view: view([
+      connection({
+        kind: "port-forward",
+        name: "api-staging",
+        ports: [ports[0]!],
+        user: null,
+        pairing: { environment: null },
+      }),
+    ]),
+    texts: ["ainda não pareado"],
+    buttons: ["Parear"],
+  },
+  {
+    label: "38 imported connection, the ProxyCommand line to paste",
+    view: view([
+      connection({
+        proxyCommandLine: "ProxyCommand /opt/ahrena/ssm-proxy %h %p acme sa-east-1",
+      }),
+    ]),
+    texts: [
+      "Cole esta linha no Host do seu ~/.ssh/config",
+      "ProxyCommand /opt/ahrena/ssm-proxy %h %p acme sa-east-1",
+      "Com ela, o ssh e o seu editor abrem esta máquina sem o AWS CLI. O Ahrena Code não altera o arquivo.",
+    ],
+    buttons: ["Copiar linha"],
+  },
+];
+
+describe("SsmSettingsSection states", () => {
+  it.each(stateCases)("draws state $label and has no accessibility violation", async (state) => {
+    const { screen } = await renderSsm(state.view);
+    await using _screen = screen;
+    for (const text of state.texts) {
+      await expect.element(screen.getByText(text, { exact: true }).first()).toBeVisible();
+    }
+    for (const name of state.buttons) {
+      await expect.element(button(name).first()).toBeVisible();
+    }
+    for (const name of state.disabled ?? []) {
+      await expect.element(button(name).first()).toBeDisabled();
+    }
+    for (const name of state.absent ?? []) {
+      await expect.element(button(name)).not.toBeInTheDocument();
+    }
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+  });
+
+  it("draws every forwarded port with its states", async () => {
+    const { screen } = await renderSsm(view([connection()]));
+    await using _screen = screen;
+    await expect
+      .element(
+        page.getByRole("row", { name: /14720.*4720.*Respondendo.*Ahrena Code da Workstation/ }),
+      )
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("row", { name: /15173.*5173.*Ninguém escuta lá.*front-end/ }))
+      .toBeVisible();
+  });
+
+  it.each([
+    ["busy", "Ocupada no Mac"],
+    ["outside-tunnel", "Fora do túnel"],
+  ] as const)("names the port state %s", async (state, text) => {
+    const { screen } = await renderSsm(
+      view([connection({ ports: [{ ...ports[0]!, state }], portsRead: null })]),
+    );
+    await using _screen = screen;
+    await expect.element(screen.getByText(text, { exact: true })).toBeVisible();
+  });
+});
+
+describe("SsmSettingsSection entry points (state 22)", () => {
+  it("hides the header buttons with no connection, since the empty row carries them", async () => {
+    const { screen } = await renderSsm(view([]));
+    await using _screen = screen;
+    await expect.element(button("Adicionar conexão")).toBeEnabled();
+    const row = screen
+      .getByText("Nenhuma conexão configurada")
+      .element()
+      .closest("[data-slot=settings-row]");
+    expect(row?.textContent).toContain("Adicionar conexão");
+    expect(row?.textContent).toContain("Importar do ~/.ssh/config");
+    expect(button("Adicionar conexão").elements()).toHaveLength(1);
+  });
+
+  it("carries both buttons, disabled with a tooltip, and Ir para AWS when there is no session", async () => {
+    const { screen } = await renderSsm(view([], { awsSessions: [] }));
+    await using _screen = screen;
+    await expect.element(button("Adicionar conexão")).toBeDisabled();
+    await expect.element(button("Importar do ~/.ssh/config")).toBeDisabled();
+    await expect.element(button("Ir para AWS")).toBeEnabled();
+    const row = screen
+      .getByText("Entre antes na AWS")
+      .element()
+      .closest("[data-slot=settings-row]");
+    expect(row?.textContent).toContain("Adicionar conexão");
+    expect(row?.textContent).toContain("Ir para AWS");
+    expect(button("Adicionar conexão").elements()).toHaveLength(1);
+  });
+
+  it("moves the buttons to the header once a connection exists", async () => {
+    const { screen } = await renderSsm(view([connection()]));
+    await using _screen = screen;
+    await expect.element(button("Adicionar conexão")).toBeVisible();
+    await expect.element(button("Importar do ~/.ssh/config")).toBeVisible();
+  });
+});
+
+describe("SsmSettingsSection while a job runs (state 26)", () => {
+  const running = {
+    state: "starting",
+    job: { step: "start", elapsed: "0:16", limit: "3:00", thenStart: false },
+  } as const;
+
+  it("leaves only Cancelar clickable on a connection that pairs", async () => {
+    const { screen } = await renderSsm(
+      view([
+        connection({
+          ...running,
+          kind: "port-forward",
+          ports: [ports[0]!],
+          pairing: { environment: null },
+        }),
+      ]),
+    );
+    await using _screen = screen;
+    await expect.element(button("Cancelar")).toBeEnabled();
+    await expect.element(button("Parear")).toBeDisabled();
+  });
+
+  it("leaves only Cancelar clickable beside the ProxyCommand line", async () => {
+    const { screen } = await renderSsm(
+      view([
+        connection({
+          ...running,
+          proxyCommandLine: "ProxyCommand /opt/ahrena/ssm-proxy %h %p acme sa-east-1",
+        }),
+      ]),
+    );
+    await using _screen = screen;
+    await expect.element(button("Cancelar")).toBeEnabled();
+    await expect.element(button("Copiar linha")).toBeDisabled();
+    await expect.element(button("Dispensar")).toBeDisabled();
+  });
+});
+
+describe("SsmSettingsSection stop and remove (states 29 and 40)", () => {
+  it("confirms before stopping and says what keeps running", async () => {
+    const { screen, actions } = await renderSsm(view([connection()]));
+    await using _screen = screen;
+    await userEvent.click(button("Parar o túnel"));
+    await expect
+      .element(page.getByRole("alertdialog").getByText("Parar o túnel de Workstation?"))
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "As 4 portas deixam de encaminhar para este Mac. O que roda na máquina continua rodando, mas você perde o acesso por aqui até subir o túnel de novo.",
+        ),
+      )
+      .toBeVisible();
+    expect(await auditAccessibility(document.body)).toEqual([]);
+    expect(actions.onStop).not.toHaveBeenCalled();
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Parar o túnel" }),
+    );
+    expect(actions.onStop).toHaveBeenCalledExactlyOnceWith("workstation");
+  });
+
+  it("confirms before removing a connection and says the ssh config is not changed", async () => {
+    const { screen, actions } = await renderSsm(view([connection()]));
+    await using _screen = screen;
+    await userEvent.click(button("Mais ações"));
+    await userEvent.click(page.getByRole("menuitem", { name: "Remover conexão" }));
+    await expect
+      .element(page.getByRole("alertdialog").getByText("Remover a conexão Workstation?"))
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "O túnel é parado, se estiver no ar, e a conexão sai deste computador. O seu ~/.ssh/config não é alterado.",
+        ),
+      )
+      .toBeVisible();
+    expect(await auditAccessibility(document.body)).toEqual([]);
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Remover conexão" }),
+    );
+    expect(actions.onRemove).toHaveBeenCalledExactlyOnceWith("workstation");
+  });
+
+  it("offers the ProxyCommand line in the menu for ssh-over-ssm only", async () => {
+    const { screen } = await renderSsm(view([connection()]));
+    await using _screen = screen;
+    await userEvent.click(button("Mais ações"));
+    await expect
+      .element(page.getByRole("menuitem", { name: "Copiar linha do ProxyCommand" }))
+      .toBeVisible();
+    await screen.rerender(
+      <SsmSettingsSection
+        view={view([connection({ kind: "port-forward", ports: [ports[0]!] })])}
+        actions={actionSpies()}
+      />,
+    );
+    await userEvent.click(button("Mais ações"));
+    await expect
+      .element(page.getByRole("menuitem", { name: "Copiar linha do ProxyCommand" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("turns the menu off while a job runs, saying why", async () => {
+    const { screen } = await renderSsm(
+      view([
+        connection({
+          state: "starting",
+          job: { step: "start", elapsed: "0:16", limit: "3:00", thenStart: false },
+        }),
+      ]),
+    );
+    await using _screen = screen;
+    await expect.element(page.getByLabelText("Mais ações")).toBeDisabled();
+  });
+});
+
+describe("SsmSettingsSection add and edit form (states 35 and 36)", () => {
+  it("adds an ssh-over-ssm connection with its forwarded ports, and saves nothing until it is valid", async () => {
+    const { screen, actions } = await renderSsm(view([]));
+    await using _screen = screen;
+    await userEvent.click(button("Adicionar conexão"));
+    await expect.element(page.getByRole("heading", { name: "Adicionar conexão" })).toBeVisible();
+    await expect.element(button("Salvar")).toBeDisabled();
+    await userEvent.fill(page.getByLabelText("Nome", { exact: true }), "Workstation");
+    await userEvent.click(page.getByRole("combobox", { name: "Sessão da AWS" }));
+    await userEvent.click(page.getByRole("option", { name: "acme" }));
+    await expect
+      .element(page.getByRole("combobox", { name: "Região" }))
+      .toHaveTextContent("sa-east-1");
+    await userEvent.fill(page.getByLabelText("Máquina", { exact: true }), "i-0a1b2c3d4e5f67890");
+    await userEvent.fill(page.getByLabelText("Usuário SSH", { exact: true }), "ubuntu");
+    await userEvent.click(button("Adicionar porta"));
+    await userEvent.fill(page.getByLabelText("No Mac"), "14720");
+    await userEvent.fill(page.getByLabelText("Na máquina", { exact: true }), "4720");
+    await userEvent.fill(page.getByLabelText("O que é (opcional)"), "Ahrena Code");
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+    await userEvent.click(button("Salvar"));
+    expect(actions.onSave).toHaveBeenCalledExactlyOnceWith({
+      id: null,
+      draft: {
+        name: "Workstation",
+        kind: "ssh-over-ssm",
+        session: "acme",
+        region: "sa-east-1",
+        machine: "i-0a1b2c3d4e5f67890",
+        user: "ubuntu",
+        forwards: [{ localPort: "14720", remotePort: "4720", label: "Ahrena Code" }],
+        remotePort: "",
+      },
+    });
+  });
+
+  it("fills the form of an existing connection and warns that changes wait for the next start", async () => {
+    const { screen, actions } = await renderSsm(view([connection()]));
+    await using _screen = screen;
+    await userEvent.click(button("Mais ações"));
+    await userEvent.click(page.getByRole("menuitem", { name: "Editar conexão" }));
+    await expect.element(page.getByRole("heading", { name: "Editar conexão" })).toBeVisible();
+    await expect.element(page.getByLabelText("Nome", { exact: true })).toHaveValue("Workstation");
+    await expect
+      .element(page.getByLabelText("Máquina", { exact: true }))
+      .toHaveValue("i-0a1b2c3d4e5f67890");
+    await expect
+      .element(page.getByText("As mudanças valem na próxima vez que o túnel subir."))
+      .toBeVisible();
+    await userEvent.click(button("Salvar"));
+    expect(actions.onSave).toHaveBeenCalledWith(expect.objectContaining({ id: "workstation" }));
+  });
+
+  it("closes the form with Cancelar and saves nothing", async () => {
+    const { screen, actions } = await renderSsm(view([]));
+    await using _screen = screen;
+    await userEvent.click(button("Adicionar conexão"));
+    await userEvent.click(button("Cancelar"));
+    await expect.element(page.getByLabelText("Nome", { exact: true })).not.toBeInTheDocument();
+    expect(actions.onSave).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "loading",
+      { status: "loading", region: "sa-east-1" },
+      ["Procurando máquinas", "Consultando as máquinas gerenciadas em sa-east-1…"],
+    ],
+    [
+      "none found",
+      { status: "none", region: "sa-east-1", session: "acme" },
+      [
+        "Nenhuma máquina encontrada",
+        "Não há máquinas gerenciadas pelo SSM e online em sa-east-1 para esta sessão. Troque a região ou a sessão, ou digite o id.",
+      ],
+    ],
+    [
+      "error",
+      { status: "error", cause: "no-permission" },
+      [
+        "Não foi possível listar as máquinas",
+        "O papel desta sessão não tem permissão para listar as máquinas.",
+      ],
+    ],
+    [
+      "list",
+      {
+        status: "list",
+        machines: [{ id: "i-0a1b2c3d4e5f67890", name: "workstation", platform: "Ubuntu" }],
+      },
+      [],
+    ],
+  ] as const)("shows the machine picker %s", async (_label, machinePicker, texts) => {
+    const { screen, actions } = await renderSsm(view([], { machinePicker }));
+    await using _screen = screen;
+    await userEvent.click(button("Adicionar conexão"));
+    await userEvent.click(page.getByRole("combobox", { name: "Sessão da AWS" }));
+    await userEvent.click(page.getByRole("option", { name: "acme" }));
+    await userEvent.click(button("Buscar máquinas"));
+    expect(actions.onSearchMachines).toHaveBeenCalledWith({ session: "acme", region: "sa-east-1" });
+    for (const text of texts) {
+      await expect.element(page.getByText(text, { exact: true }).first()).toBeVisible();
+    }
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+  });
+
+  it("fills the machine from the picker", async () => {
+    const { screen } = await renderSsm(
+      view([], {
+        machinePicker: {
+          status: "list",
+          machines: [{ id: "i-0a1b2c3d4e5f67890", name: "workstation", platform: "Ubuntu" }],
+        },
+      }),
+    );
+    await using _screen = screen;
+    await userEvent.click(button("Adicionar conexão"));
+    await userEvent.click(page.getByRole("combobox", { name: "Sessão da AWS" }));
+    await userEvent.click(page.getByRole("option", { name: "acme" }));
+    await userEvent.click(button("Buscar máquinas"));
+    await userEvent.click(page.getByRole("combobox", { name: "Máquinas encontradas" }));
+    await expect
+      .element(page.getByRole("option", { name: /i-0a1b2c3d4e5f67890 · Ubuntu · Online/ }))
+      .toBeVisible();
+    await userEvent.click(page.getByRole("option", { name: /workstation/ }));
+    await expect
+      .element(page.getByLabelText("Máquina", { exact: true }))
+      .toHaveValue("i-0a1b2c3d4e5f67890");
+  });
+
+  it("says in the session list which sessions are expired", async () => {
+    const { screen } = await renderSsm(
+      view([], {
+        awsSessions: [
+          { name: "acme", region: "sa-east-1", signedIn: true, expired: false },
+          { name: "acme-sandbox", region: "us-east-1", signedIn: false, expired: true },
+        ],
+      }),
+    );
+    await using _screen = screen;
+    await userEvent.click(button("Adicionar conexão"));
+    await userEvent.click(page.getByRole("combobox", { name: "Sessão da AWS" }));
+    await expect
+      .element(page.getByRole("option", { name: "acme-sandbox (expirada)" }))
+      .toBeVisible();
+    await expect.element(page.getByRole("option", { name: "acme", exact: true })).toBeVisible();
+  });
+
+  it("keeps the search off while the linked session needs a sign-in, saying which", async () => {
+    const { screen } = await renderSsm(
+      view([], {
+        awsSessions: [{ name: "acme", region: "sa-east-1", signedIn: false, expired: true }],
+      }),
+    );
+    await using _screen = screen;
+    await userEvent.click(button("Adicionar conexão"));
+    await userEvent.click(page.getByRole("combobox", { name: "Sessão da AWS" }));
+    await userEvent.click(page.getByRole("option", { name: /acme/ }));
+    await expect.element(button("Buscar máquinas")).toBeDisabled();
+  });
+});
+
+describe("SsmSettingsSection import from ~/.ssh/config (states 37 to 39)", () => {
+  const hosts = [
+    {
+      alias: "workstation",
+      hostname: "i-0a1b2c3d4e5f67890",
+      user: "ubuntu",
+      forwards: [
+        { localPort: 14720, remotePort: 4720 },
+        { localPort: 13000, remotePort: 3000 },
+      ],
+      skippedLines: [],
+    },
+    {
+      alias: "bastion",
+      hostname: "mi-0a1b2c3d4e5f67890",
+      user: null,
+      forwards: [],
+      skippedLines: [12, 14],
+    },
+  ];
+
+  it("opens the panel, previews a Host and opens the form filled in", async () => {
+    const { screen, actions } = await renderSsm(
+      view([], { importPanel: { status: "hosts", hosts } }),
+    );
+    await using _screen = screen;
+    await userEvent.click(button("Importar do ~/.ssh/config"));
+    expect(actions.onOpenImport).toHaveBeenCalledOnce();
+    await expect
+      .element(
+        page.getByText(
+          "O Ahrena Code só lê este arquivo e nunca o altera. Escolha um Host para preencher a conexão.",
+        ),
+      )
+      .toBeVisible();
+    await expect
+      .element(page.getByText("i-0a1b2c3d4e5f67890 · usuário ubuntu · 2 portas"))
+      .toBeVisible();
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+    await userEvent.click(page.getByRole("radio", { name: /workstation/ }));
+    await expect.element(page.getByText("O que será preenchido")).toBeVisible();
+    await userEvent.click(button("Importar"));
+    await expect.element(page.getByRole("heading", { name: "Adicionar conexão" })).toBeVisible();
+    await expect.element(page.getByLabelText("Nome", { exact: true })).toHaveValue("workstation");
+    await expect
+      .element(page.getByLabelText("Máquina", { exact: true }))
+      .toHaveValue("i-0a1b2c3d4e5f67890");
+    await expect.element(page.getByLabelText("Usuário SSH", { exact: true })).toHaveValue("ubuntu");
+    await expect.element(page.getByLabelText("No Mac").first()).toHaveValue("14720");
+  });
+
+  it("names the lines it skipped and still imports the rest", async () => {
+    const { screen } = await renderSsm(view([], { importPanel: { status: "hosts", hosts } }));
+    await using _screen = screen;
+    await userEvent.click(button("Importar do ~/.ssh/config"));
+    await userEvent.click(page.getByRole("radio", { name: /bastion/ }));
+    await expect.element(page.getByText("2 linhas LocalForward foram ignoradas")).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "Não reconhecemos o formato: linhas 12, 14. Adicione essas portas manualmente.",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(button("Importar")).toBeEnabled();
+  });
+
+  it.each([
+    [
+      "no-file",
+      [
+        "~/.ssh/config não encontrado",
+        "Este Mac não tem ~/.ssh/config. Adicione a conexão manualmente.",
+      ],
+    ],
+    [
+      "unreadable",
+      [
+        "Não foi possível ler o ~/.ssh/config",
+        "O Ahrena Code não tem permissão para lê-lo. Confira as permissões do arquivo.",
+      ],
+    ],
+    [
+      "no-usable-host",
+      [
+        "Nenhum Host utilizável",
+        "Nenhum Host do arquivo tem como HostName o id de uma máquina gerenciada (i-… ou mi-…).",
+      ],
+    ],
+  ] as const)("explains why there is nothing to import (%s)", async (status, texts) => {
+    const { screen, actions } = await renderSsm(view([], { importPanel: { status } }));
+    await using _screen = screen;
+    await userEvent.click(button("Importar do ~/.ssh/config"));
+    for (const text of texts) {
+      await expect.element(page.getByText(text, { exact: true })).toBeVisible();
+    }
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+    await userEvent.click(button("Tentar novamente"));
+    expect(actions.onOpenImport).toHaveBeenCalledTimes(2);
+  });
+});
