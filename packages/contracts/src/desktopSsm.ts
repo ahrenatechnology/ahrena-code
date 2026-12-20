@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { PortSchema } from "./baseSchemas.ts";
 import { DesktopAwsRegion, DesktopAwsSessionId } from "./desktopCloud.ts";
@@ -150,6 +151,16 @@ export const DesktopSsmActions = Schema.Struct({
 });
 export type DesktopSsmActions = typeof DesktopSsmActions.Type;
 
+/**
+ * The tunnel process this app owns for a connection. `sessionId` is the AWS session it started
+ * with, which an edit saved meanwhile does not change; `since` is when the process started.
+ */
+export const DesktopSsmTunnel = Schema.Struct({
+  sessionId: DesktopAwsSessionId,
+  since: Schema.String.check(Schema.isMaxLength(40)),
+});
+export type DesktopSsmTunnel = typeof DesktopSsmTunnel.Type;
+
 export const DesktopSsmConnectionView = Schema.Struct({
   config: DesktopSsmConnectionConfig,
   state: DesktopSsmConnectionState,
@@ -159,6 +170,8 @@ export const DesktopSsmConnectionView = Schema.Struct({
   lastError: Schema.NullOr(DesktopSsmError),
   actions: DesktopSsmActions,
   job: Schema.NullOr(DesktopSsmJob),
+  /** Null when no tunnel process lives, which is not the same as a state other than `up`. */
+  tunnel: Schema.NullOr(DesktopSsmTunnel).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
 });
 export type DesktopSsmConnectionView = typeof DesktopSsmConnectionView.Type;
 
@@ -178,11 +191,17 @@ export const DesktopSsmState = Schema.Struct({
   status: Schema.Literals(["disabled", "idle"]),
   connections: Schema.Array(DesktopSsmConnectionView).check(Schema.isMaxLength(64)),
   problem: Schema.NullOr(DesktopSsmProblem),
+  /** The saved connections could not be read; nothing is written over that file. */
+  storeUnreadable: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });
 export type DesktopSsmState = typeof DesktopSsmState.Type;
 
 export const DesktopSsmAction = Schema.Union([
   Schema.Struct({ action: Schema.Literal("save-connection"), config: DesktopSsmConnectionConfig }),
+  Schema.Struct({
+    action: Schema.Literal("update-connection"),
+    config: DesktopSsmConnectionConfig,
+  }),
   Schema.Struct({ action: Schema.Literal("remove-connection"), id: DesktopSsmConnectionId }),
   Schema.Struct({ action: Schema.Literal("start"), id: DesktopSsmConnectionId }),
   Schema.Struct({ action: Schema.Literal("stop"), id: DesktopSsmConnectionId }),

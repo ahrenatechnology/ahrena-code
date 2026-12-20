@@ -86,7 +86,12 @@ const readyState = (
   bindings: [],
 });
 
-const noTunnels: DesktopSsmState = { status: "idle", connections: [], problem: null };
+const noTunnels: DesktopSsmState = {
+  status: "idle",
+  connections: [],
+  problem: null,
+  storeUnreadable: false,
+};
 const ssmMock = (state: DesktopSsmState) =>
   Layer.mock(DesktopSsm.DesktopSsm, {
     getState: Effect.succeed(state),
@@ -260,6 +265,7 @@ const databaseState = (): DesktopSsmState =>
   ({
     status: "idle",
     problem: null,
+    storeUnreadable: false,
     connections: [
       {
         config: {
@@ -278,6 +284,7 @@ const databaseState = (): DesktopSsmState =>
         lastError: null,
         actions: { start: true, stop: false, reconnect: false, loginAndStart: false },
         job: null,
+        tunnel: null,
       },
     ],
   }) as DesktopSsmState;

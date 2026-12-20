@@ -1,4 +1,4 @@
-import { AwsConnectionsSettings } from "./AwsConnectionsSettings";
+import { CloudConnectionsSettings } from "./CloudConnectionsSettings";
 import { VpnConnectionsSettings } from "./VpnConnectionsSettings";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -1992,7 +1992,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           ))
         : null}
       <VpnConnectionsSettings />
-      <AwsConnectionsSettings />
+      <CloudConnectionsSettings />
       <LoadBalancingSettings environments={loadBalancingEnvironments} />
       <PullRequestRoutingSettings environments={loadBalancingEnvironments} />
     </SettingsPageContainer>

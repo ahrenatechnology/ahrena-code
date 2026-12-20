@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
-import type { DesktopSsmConnectionView, DesktopSsmState } from "@t3tools/contracts";
+import type { DesktopSsmConnectionView } from "@t3tools/contracts";
 import { ssmTrayLines, span, short } from "./SsmTrayLines.ts";
 
 const NOW = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-01-01T12:00:00.000Z"));
@@ -20,6 +20,7 @@ const view = (patch: Partial<DesktopSsmConnectionView>): DesktopSsmConnectionVie
     state: "down",
     since: null,
     ports: [],
+    tunnel: null,
     cloud: { sessionId: "s1", state: "valid", expiresAt: null },
     lastError: null,
     actions: { start: true, stop: false, reconnect: false, loginAndStart: false },
@@ -28,9 +29,10 @@ const view = (patch: Partial<DesktopSsmConnectionView>): DesktopSsmConnectionVie
   }) as DesktopSsmConnectionView;
 
 const lines = (...views: DesktopSsmConnectionView[]) =>
-  ssmTrayLines({ status: "idle", connections: views, problem: null } as DesktopSsmState, NOW).map(
-    (line) => line.label,
-  );
+  ssmTrayLines(
+    { status: "idle", connections: views, problem: null, storeUnreadable: false },
+    NOW,
+  ).map((line) => line.label);
 
 it("#444/AC-4 formats spans and holder names", () => {
   assert.equal(span(30_000), "less than 1 min");
@@ -51,6 +53,28 @@ it("#444/AC-4 shows a tunnel that is up with its uptime and port count", () => {
   assert.deepEqual(
     lines(view({ state: "up", since: ago(590), ports: [port, port, port, port] as never })),
     ["Database: Tunnel up for 9 h 50 min · 4 ports"],
+  );
+});
+
+it("#445/AC-2 a tunnel whose process lives but whose far side is silent reads as up with that reason, not as no connection", () => {
+  const port = {
+    localPort: 5433,
+    remotePort: 5432,
+    label: null,
+    probe: "unanswered",
+    holder: null,
+  };
+  assert.deepEqual(
+    lines(
+      view({
+        state: "down",
+        since: ago(1),
+        tunnel: { sessionId: "s1", since: ago(30) },
+        ports: [port] as never,
+        lastError: { reason: "core-not-answering", at: ago(1), exitCode: null, holder: null },
+      }),
+    ),
+    ["Database: Tunnel up for 30 min · 1 ports", "  Tunnel up, the far side is not answering"],
   );
 });
 
@@ -81,7 +105,10 @@ it("#444/AC-4 shows a stopped tunnel, a job in progress and nothing when Labs is
   const job = { kind: "login-and-start", step: "login", state: "running" } as never;
   assert.deepEqual(lines(view({ job })), ["Database: Signing in to AWS · waiting for the browser"]);
   assert.deepEqual(
-    ssmTrayLines({ status: "disabled", connections: [], problem: null } as DesktopSsmState, NOW),
+    ssmTrayLines(
+      { status: "disabled", connections: [], problem: null, storeUnreadable: false },
+      NOW,
+    ),
     [],
   );
 });
