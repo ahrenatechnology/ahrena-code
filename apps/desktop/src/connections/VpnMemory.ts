@@ -16,6 +16,10 @@ export interface VpnSessionRecord {
   promptAnswered: boolean;
   /** The browser sign-in of a federated profile, while it runs. */
   browser: Fiber.Fiber<void> | null;
+  /** The link was up and has not been told to stop: whatever ends the session now is a drop. */
+  wasUp: boolean;
+  /** When the link that was up dropped; kept through prompts and answers until it is up again. */
+  droppedAt: string | null;
 }
 
 /** What the module remembers between calls. Nothing here is a secret: those stay in the store. */

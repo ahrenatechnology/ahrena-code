@@ -21,10 +21,11 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Spinner } from "../ui/spinner";
 import { ConfirmConnectionDialog, DisabledReason, RowMenu } from "./ConnectionsParts";
 import type {
-  VpnCredentials,
+  VpnAnswer,
   VpnInvalidReason,
   VpnProfilePhase,
   VpnProfileView,
+  VpnPromptView,
   VpnSectionActions,
   VpnSectionView,
 } from "./connectionsView";
@@ -85,23 +86,39 @@ function invalidReasonText(reason: VpnInvalidReason, gt: ReturnType<typeof useGT
     case "too-large":
       return gt`The file is too large to be a profile.`;
     case "external-files":
-      return gt`The profile points to files outside it (${{ directive: reason.directive }}). Use a profile with the certificates inside the file.`;
+      return reason.directive === null
+        ? gt`The profile points to files outside it. Use a profile with the certificates inside the file.`
+        : gt`The profile points to files outside it (${{ directive: reason.directive }}). Use a profile with the certificates inside the file.`;
     case "runs-commands":
-      return gt`The profile runs commands on this computer (${{ directive: reason.directive }}). For safety, Ahrena Code does not import profiles like this.`;
+      return reason.directive === null
+        ? gt`The profile runs commands on this computer. For safety, Ahrena Code does not import profiles like this.`
+        : gt`The profile runs commands on this computer (${{ directive: reason.directive }}). For safety, Ahrena Code does not import profiles like this.`;
+    case "unsupported-directive":
+      return reason.directive === null
+        ? gt`The profile uses a directive Ahrena Code does not support.`
+        : gt`The profile uses a directive Ahrena Code does not support (${{ directive: reason.directive }}).`;
     case "duplicate":
-      return gt`A profile named ${{ name: reason.name }} already exists.`;
+      return reason.name === null
+        ? gt`A profile with this name already exists.`
+        : gt`A profile named ${{ name: reason.name }} already exists.`;
+    case "too-many-profiles":
+      return gt`Ahrena Code keeps up to ${{ max: reason.max }} profiles. Remove one before importing another.`;
+    case "storage-unavailable":
+      return gt`Could not save the profile on this computer. Try again.`;
   }
 }
 
 function CredentialsDialog({
   profile,
+  prompt,
   initialUsername,
   onSubmit,
   onCancel,
 }: {
   readonly profile: VpnProfileView;
+  readonly prompt: VpnPromptView;
   readonly initialUsername: string;
-  readonly onSubmit: (credentials: VpnCredentials) => void;
+  readonly onSubmit: (answer: VpnAnswer) => void;
   readonly onCancel: () => void;
 }): ReactElement {
   const gt = useGT();
@@ -109,8 +126,15 @@ function CredentialsDialog({
   const [username, setUsername] = useState(initialUsername);
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
+  const asksAccount = prompt.kind === "auth";
+  const asksPassphrase = prompt.kind === "private_key";
+  const asksCode =
+    prompt.kind === "dynamic_challenge" || (asksAccount && prompt.challenge !== null);
   const ready =
-    username.trim() !== "" && password !== "" && (!profile.needsVerificationCode || code !== "");
+    !profile.answering &&
+    (!asksAccount || (username.trim() !== "" && password !== "")) &&
+    (!asksPassphrase || password !== "") &&
+    (!asksCode || code !== "");
   return (
     <Dialog
       open
@@ -136,42 +160,52 @@ function CredentialsDialog({
               event.preventDefault();
               if (!ready) return;
               onSubmit({
-                username: username.trim(),
-                password,
-                verificationCode: profile.needsVerificationCode ? code : null,
+                ...(asksAccount ? { username: username.trim() } : {}),
+                ...(asksAccount || asksPassphrase ? { password } : {}),
+                ...(asksCode ? { challengeResponse: code } : {}),
               });
+              setPassword("");
+              setCode("");
             }}
           >
-            <div className="grid gap-1.5">
-              <Label htmlFor={`${formId}-username`}>
-                <T>Username</T>
-              </Label>
-              <Input
-                id={`${formId}-username`}
-                autoComplete="off"
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
-              />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor={`${formId}-password`}>
-                <T>Password</T>
-              </Label>
-              <Input
-                id={`${formId}-password`}
-                type="password"
-                autoComplete="off"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </div>
-            {profile.needsVerificationCode ? (
+            {asksAccount ? (
+              <div className="grid gap-1.5">
+                <Label htmlFor={`${formId}-username`}>
+                  <T>Username</T>
+                </Label>
+                <Input
+                  id={`${formId}-username`}
+                  autoComplete="off"
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                />
+              </div>
+            ) : null}
+            {asksAccount || asksPassphrase ? (
+              <div className="grid gap-1.5">
+                <Label htmlFor={`${formId}-password`}>
+                  {asksPassphrase ? gt`Key passphrase` : gt`Password`}
+                </Label>
+                <Input
+                  id={`${formId}-password`}
+                  type="password"
+                  autoComplete="off"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </div>
+            ) : null}
+            {prompt.challenge !== null ? (
+              <p className="text-sm text-foreground">{prompt.challenge}</p>
+            ) : null}
+            {asksCode ? (
               <div className="grid gap-1.5">
                 <Label htmlFor={`${formId}-code`}>
                   <T>Verification code</T>
                 </Label>
                 <Input
                   id={`${formId}-code`}
+                  type={prompt.echo ? "text" : "password"}
                   inputMode="numeric"
                   autoComplete="off"
                   placeholder={gt`6 digits`}
@@ -203,9 +237,11 @@ function CredentialsDialog({
 
 function ProfileAlert({
   profile,
+  retryReason,
   onRetry,
 }: {
   readonly profile: VpnProfileView;
+  readonly retryReason: string | null;
   readonly onRetry: () => void;
 }): ReactElement | null {
   const gt = useGT();
@@ -226,7 +262,7 @@ function ProfileAlert({
   const copy = {
     "connection-lost": {
       title: gt`The connection dropped and did not come back`,
-      description: gt`After ${{ max: profile.maxAttempts }} attempts the VPN server did not answer. Check your internet and try again. If it keeps happening, ask whoever runs the VPN.`,
+      description: gt`The VPN server did not answer. Check your internet and try again. If it keeps happening, ask whoever runs the VPN.`,
       action: gt`Try again`,
     },
     "credentials-refused": {
@@ -234,10 +270,10 @@ function ProfileAlert({
       description: gt`The VPN server did not accept the credentials. Check them and try again. The verification code is valid for only a few seconds.`,
       action: gt`Enter credentials`,
     },
-    "server-unreachable": {
-      title: gt`Could not reach the VPN server`,
-      description: gt`Check your internet connection and the server address in the profile, then try again.`,
-      action: gt`Try again`,
+    "invalid-profile": {
+      title: gt`The network helper refused this profile`,
+      description: gt`Remove the profile and import a corrected .ovpn file.`,
+      action: null,
     },
     "engine-failed": {
       title: gt`The VPN engine did not start`,
@@ -250,11 +286,15 @@ function ProfileAlert({
       <CircleAlertIcon />
       <AlertTitle>{copy.title}</AlertTitle>
       <AlertDescription>{copy.description}</AlertDescription>
-      <AlertAction>
-        <Button size="sm" variant="outline" onClick={onRetry}>
-          {copy.action}
-        </Button>
-      </AlertAction>
+      {copy.action === null ? null : (
+        <AlertAction>
+          <DisabledReason reason={retryReason}>
+            <Button size="sm" variant="outline" disabled={retryReason !== null} onClick={onRetry}>
+              {copy.action}
+            </Button>
+          </DisabledReason>
+        </AlertAction>
+      )}
     </Alert>
   );
 }
@@ -316,12 +356,13 @@ function ProfileRow({
       case "waiting-for-browser":
         return gt`Finish signing in on the page that opened in your browser. The connection continues when you are done.`;
       case "connected":
-        return profile.connected
-          ? gt`IP ${{ ip: profile.connected.ip }} · connected since ${{ time: profile.connected.sinceTime }} (${{ duration: profile.connected.sinceSpan }} ago)`
-          : "";
+        if (profile.connected === null) return "";
+        return profile.connected.ip === null
+          ? gt`Connected since ${{ time: profile.connected.sinceTime }} (${{ duration: profile.connected.sinceSpan }} ago)`
+          : gt`IP ${{ ip: profile.connected.ip }} · connected since ${{ time: profile.connected.sinceTime }} (${{ duration: profile.connected.sinceSpan }} ago)`;
       case "reconnecting":
         return profile.reconnecting
-          ? gt`The connection dropped at ${{ time: profile.reconnecting.droppedAtTime }}. Reconnecting on its own (attempt ${{ attempt: profile.reconnecting.attempt }} of ${{ max: profile.maxAttempts }}).`
+          ? gt`The connection dropped at ${{ time: profile.reconnecting.droppedAtTime }}. Reconnecting on its own.`
           : "";
       case "disconnecting":
         return "";
@@ -332,10 +373,8 @@ function ProfileRow({
   })();
   let control: ReactNode = null;
   if (profile.phase === "idle" || profile.phase === "error") {
-    const label =
-      profile.phase === "error" && profile.error === "credentials-refused" ? null : gt`Connect`;
     control =
-      profile.phase === "idle" && label !== null ? (
+      profile.phase === "idle" ? (
         <DisabledReason reason={connectReason}>
           <Button
             size="sm"
@@ -343,19 +382,19 @@ function ProfileRow({
             disabled={connectReason !== null}
             onClick={() => onStartConnect(profile)}
           >
-            {label}
+            <T>Connect</T>
           </Button>
         </DisabledReason>
       ) : null;
   } else if (profile.phase === "connecting" || profile.phase === "waiting-for-browser") {
     control = (
-      <Button size="sm" variant="outline" onClick={() => actions.onCancel(profile.name)}>
+      <Button size="sm" variant="outline" onClick={() => actions.onCancel(profile.id)}>
         <T>Cancel</T>
       </Button>
     );
   } else if (profile.phase === "connected" || profile.phase === "reconnecting") {
     control = (
-      <Button size="sm" variant="outline" onClick={() => actions.onDisconnect(profile.name)}>
+      <Button size="sm" variant="outline" onClick={() => actions.onDisconnect(profile.id)}>
         <T>Disconnect</T>
       </Button>
     );
@@ -387,7 +426,11 @@ function ProfileRow({
       }
     >
       {showHelperAlert ? <HelperAlert actions={actions} /> : null}
-      <ProfileAlert profile={profile} onRetry={() => onStartConnect(profile)} />
+      <ProfileAlert
+        profile={profile}
+        retryReason={connectReason}
+        onRetry={() => onStartConnect(profile)}
+      />
     </SettingsRow>
   );
 }
@@ -400,21 +443,15 @@ export function VpnSettingsSection({
   readonly actions: VpnSectionActions;
 }): ReactElement {
   const gt = useGT();
-  const [promptFor, setPromptFor] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<string | null>(null);
-  const [usernames, setUsernames] = useState<Readonly<Record<string, string>>>({});
-  const promptProfile = view.profiles.find((profile) => profile.name === promptFor) ?? null;
-  const importing = view.importing !== null;
+  const [removing, setRemoving] = useState<VpnProfileView | null>(null);
+  const promptProfile = view.profiles.find((profile) => profile.prompt !== null) ?? null;
+  const importing = view.importing;
   const listed = view.profiles.length > 0;
   const showHeaderImport =
-    view.platform === "supported" && (listed || importing || view.invalidImport !== null);
-  const startConnect = (profile: VpnProfileView) => {
-    if (profile.needsCredentials) {
-      setPromptFor(profile.name);
-      return;
-    }
-    actions.onConnect({ profileName: profile.name, credentials: null });
-  };
+    view.platform === "supported" &&
+    !view.unreadable &&
+    (listed || importing || view.invalidImport !== null);
+  const startConnect = (profile: VpnProfileView) => actions.onConnect(profile.id);
   return (
     <SettingsSection
       id="connections-vpn"
@@ -438,7 +475,21 @@ export function VpnSettingsSection({
           title={gt`The built-in VPN is available on macOS. Windows and Linux come later.`}
         />
       ) : null}
-      {view.platform === "supported" && !listed && !importing && view.invalidImport === null ? (
+      {view.unreadable ? (
+        <SettingsRow
+          title={gt`Could not access the local VPN. Try again.`}
+          control={
+            <Button size="sm" variant="outline" onClick={actions.onReadAgain}>
+              {gt`Try again`}
+            </Button>
+          }
+        />
+      ) : null}
+      {view.platform === "supported" &&
+      !view.unreadable &&
+      !listed &&
+      !importing &&
+      view.invalidImport === null ? (
         <SettingsRow
           title={gt`No profile imported`}
           description={gt`Import the .ovpn file your VPN provider gave you. The file is read on this computer and credentials are never written to disk.`}
@@ -452,12 +503,12 @@ export function VpnSettingsSection({
       {view.importing ? (
         <SettingsRow
           title={gt`Importing profile`}
-          description={gt`Reading ${{ file: view.importing.file }} and checking its directives…`}
+          description={gt`Choose the .ovpn file in the window that opened.`}
           control={<Spinner />}
         />
       ) : null}
       {view.invalidImport ? (
-        <SettingsRow title={gt`Could not import the profile`}>
+        <SettingsRow title={gt`Could not import the profile`} description={view.invalidImport.file}>
           <Alert variant="error">
             <CircleAlertIcon />
             <AlertTitle>
@@ -475,14 +526,14 @@ export function VpnSettingsSection({
       {view.platform === "supported"
         ? view.profiles.map((profile, index) => (
             <ProfileRow
-              key={profile.name}
+              key={profile.id}
               profile={profile}
               others={view.profiles.filter((other) => other !== profile)}
               helperPending={view.helper === "pending"}
               showHelperAlert={view.helper === "pending" && index === 0}
               actions={actions}
               onStartConnect={startConnect}
-              onAskRemove={(target) => setRemoving(target.name)}
+              onAskRemove={setRemoving}
             />
           ))
         : null}
@@ -516,7 +567,7 @@ export function VpnSettingsSection({
                       <T>No VPN</T>
                     </SelectItem>
                     {view.profiles.map((profile) => (
-                      <SelectItem key={profile.name} value={profile.name}>
+                      <SelectItem key={profile.id} value={profile.name}>
                         {profile.name}
                       </SelectItem>
                     ))}
@@ -534,17 +585,14 @@ export function VpnSettingsSection({
           </T>
         </p>
       ) : null}
-      {promptProfile ? (
+      {promptProfile?.prompt ? (
         <CredentialsDialog
-          key={promptProfile.name}
+          key={`${promptProfile.id}:${promptProfile.prompt.kind}`}
           profile={promptProfile}
-          initialUsername={usernames[promptProfile.name] ?? ""}
-          onCancel={() => setPromptFor(null)}
-          onSubmit={(credentials) => {
-            setUsernames({ ...usernames, [promptProfile.name]: credentials.username });
-            setPromptFor(null);
-            actions.onConnect({ profileName: promptProfile.name, credentials });
-          }}
+          prompt={promptProfile.prompt}
+          initialUsername={promptProfile.previousUsername ?? ""}
+          onCancel={() => actions.onCancel(promptProfile.id)}
+          onSubmit={(answer) => actions.onAnswer(promptProfile.id, answer)}
         />
       ) : null}
       <ConfirmConnectionDialog
@@ -552,12 +600,12 @@ export function VpnSettingsSection({
         onOpenChange={(open) => {
           if (!open) setRemoving(null);
         }}
-        title={gt`Remove profile ${{ name: removing ?? "" }}?`}
+        title={gt`Remove profile ${{ name: removing?.name ?? "" }}?`}
         description={gt`The profile and its environment links leave this computer. The original .ovpn file is not deleted.`}
         cancelLabel={gt`Cancel`}
         confirmLabel={gt`Remove profile`}
         onConfirm={() => {
-          if (removing !== null) actions.onRemoveProfile(removing);
+          if (removing !== null) actions.onRemoveProfile(removing.id);
         }}
       />
     </SettingsSection>

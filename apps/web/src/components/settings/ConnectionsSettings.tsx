@@ -1,5 +1,5 @@
 import { AwsConnectionsSettings } from "./AwsConnectionsSettings";
-import { LocalVpnSettings } from "./LocalVpnSettings";
+import { VpnConnectionsSettings } from "./VpnConnectionsSettings";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -1987,7 +1987,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             />
           ))
         : null}
-      <LocalVpnSettings />
+      <VpnConnectionsSettings />
       <AwsConnectionsSettings />
       <LoadBalancingSettings environments={loadBalancingEnvironments} />
       <PullRequestRoutingSettings environments={loadBalancingEnvironments} />
