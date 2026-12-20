@@ -10,9 +10,10 @@ const MAX_REASON_LENGTH = 240;
 const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, "$1 <redacted>"],
   [
-    /\b(token|secret|password|passwd|api[_-]?key|authorization|credential)s?(\s*[=:]\s*)\S+/gi,
+    /([A-Za-z0-9]*[_-]?(?:token|secret|password|passwd|api[_-]?key|authorization|credential)s?)(["']?\s*[=:]\s*["']?)[^\s"',;&}]+/gi,
     "$1$2<redacted>",
   ],
+  [/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, "<redacted>"],
   [/\b(?:sk|pk|ghp|gho|ghs|xox[abp])[-_][A-Za-z0-9_-]{8,}/g, "<redacted>"],
   [/\b[a-z][a-z0-9+.-]*:\/\/[^\s/@:]+:[^\s/@]+@/gi, "<redacted>@"],
 ];

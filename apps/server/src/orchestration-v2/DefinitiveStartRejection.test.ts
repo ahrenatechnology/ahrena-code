@@ -22,6 +22,17 @@ it("#481/AC-2 bounds a rejection reason and removes credentials", () => {
   assert.isTrue(bounded.endsWith("…"));
 });
 
+it("#481/AC-2 redacts prefixed keys, quoted JSON keys and bare JWTs", () => {
+  assert.equal(boundedRejectionReason("access_token=abc123def456"), "access_token=<redacted>");
+  assert.equal(boundedRejectionReason("accessToken: abc123def456"), "accessToken: <redacted>");
+  assert.equal(boundedRejectionReason('{"password":"hunter2"}'), '{"password":"<redacted>"}');
+  assert.equal(boundedRejectionReason('{"api_key": "abcd1234efgh"}'), '{"api_key": "<redacted>"}');
+  assert.equal(
+    boundedRejectionReason("rejected eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl today"),
+    "rejected <redacted> today",
+  );
+});
+
 it("#481/AC-1 a replayed rejection and a validation rejection are definitive", () => {
   assert.equal(
     definitiveStartRejectionReason(
