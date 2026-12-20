@@ -39,7 +39,7 @@ import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
 import { decodeHtmlAttribute } from "../project/ProjectFaviconResolver.ts";
-import { makeWritePolicy, pathExists, scratchChildOf } from "../ahrena/writeRoots.ts";
+import { judgeExport, makeWritePolicy, pathExists, scratchChildOf } from "../ahrena/writeRoots.ts";
 import { scratchFolderRootOf } from "../project/ManagedProjectFolders.ts";
 import * as ExportFile from "./exportFile.ts";
 import * as HeadlessChrome from "./headlessChrome.ts";
@@ -71,6 +71,15 @@ export class HtmlExportPathRefusedError extends Schema.TaggedError<HtmlExportPat
 ) {
   override get message(): string {
     return `${this.path} is not a place an export may ${this.role === "page" ? "read a page from" : "write to"}. Use a new .pdf or .png file (and an .html page) in ~/Downloads, ~/Desktop, ~/Documents, the system temporary directory, the attachments directory or this chat's scratch folder: outside any git work tree, with no hidden, secret or agent-configuration name.`;
+  }
+}
+
+export class HtmlExportPathNotAbsoluteError extends Schema.TaggedError<HtmlExportPathNotAbsoluteError>()(
+  "HtmlExportPathNotAbsoluteError",
+  { path: Schema.String, role: Schema.Literals(["page", "output"]) },
+) {
+  override get message(): string {
+    return `${this.path.slice(0, 120)} is not an absolute path; pass the full path, such as /Users/<you>/Downloads/report.pdf.`;
   }
 }
 
@@ -242,6 +251,7 @@ export interface HtmlExport {
 }
 
 export type HtmlRenderExportError =
+  | HtmlExportPathNotAbsoluteError
   | HtmlExportPathRefusedError
   | HtmlRenderFileError
   | HtmlRenderFileNotFoundError
@@ -834,19 +844,12 @@ const make = Effect.gen(function* () {
   const scratchRoot = scratchFolderRootOf(config.baseDir);
   // A path in a scratch folder is judged with that chat's folder as the working directory, which
   // the policy still verifies is a real child of the scratch folder, outside any work tree.
-  const judgeExportPath = (
-    word: string,
-    role: "page" | "output",
-    format?: HeadlessChrome.ExportFormat,
-  ) => {
-    if (!path.isAbsolute(word)) return null;
-    const policy = makeWritePolicy({
+  const policyFor = (word: string) =>
+    makeWritePolicy({
       cwd: scratchChildOf(word, scratchRoot),
       scratchRoot,
       attachmentsDir: config.attachmentsDir,
     });
-    return role === "page" ? policy.realPath(word) : policy.exportPath(word, format!);
-  };
 
   const exportDocument = Effect.fn("HtmlRender.exportDocument")(function* (
     input: HtmlRenderSource & {
@@ -855,19 +858,27 @@ const make = Effect.gen(function* () {
       readonly timeout?: Duration.Input | undefined;
     },
   ) {
-    // Both paths are judged first, by the one write policy, so a refusal never starts a browser.
-    const page = "path" in input ? judgeExportPath(input.path, "page") : undefined;
-    const output = judgeExportPath(input.outputPath, "output", input.format);
-    if (page === null && "path" in input) {
-      return yield* new HtmlExportPathRefusedError({ path: input.path, role: "page" });
+    // Both paths are judged first, by the judgement the Auto guard makes, so a refusal never starts a
+    // browser and a path the guard passed is taken here.
+    const judged = judgeExport(
+      {
+        page: "path" in input ? input.path : undefined,
+        output: input.outputPath,
+        format: input.format,
+      },
+      policyFor,
+    );
+    if (judged.outcome === "not-absolute") {
+      return yield* new HtmlExportPathNotAbsoluteError({ path: judged.word, role: judged.role });
     }
-    if (output === null) {
-      return yield* new HtmlExportPathRefusedError({ path: input.outputPath, role: "output" });
+    if (judged.outcome === "refused") {
+      return yield* new HtmlExportPathRefusedError({ path: judged.word, role: judged.role });
     }
+    const { page, output } = judged;
     if (pathExists(output))
       return yield* new ExportFile.HtmlExportOutputExistsError({ path: output });
     // The page is read from the path that was judged, not from the word that named it.
-    const source = yield* readSource(typeof page === "string" ? { path: page } : input);
+    const source = yield* readSource(page === undefined ? input : { path: page });
     // No local image is read for an export: a page that names one is refused, and passes data: URIs.
     const inlined = yield* inlineLocalImages(source, false).pipe(Effect.provideContext(services));
     const executable = yield* previewBrowser.executable;

@@ -20,6 +20,8 @@ import {
   AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_ANSWER_REFUSAL,
+  AUTO_EXPORT_REFUSAL,
+  AUTO_RESTRICTED_WRITE_REFUSAL,
   AUTO_USER_FILES_INSTRUCTION,
   AUTO_READ_ONLY_ACCEPTED_EXAMPLES,
   AUTO_READ_ONLY_REFUSED_EXAMPLES,
@@ -1609,6 +1611,92 @@ describe("Auto restricted turn, html_export", () => {
         await guard(EXPORT_TOOL, args(page("a.html"), page(`${action}-limit-over.pdf`))),
       ).toBeTypeOf("string");
     });
+  });
+
+  describe.each(["answer", "consult", "blocked"] as const)(
+    "on a %s turn, a path the server could not take",
+    (action) => {
+      it.each([
+        ["a relative page", () => args("a.html", page("o.pdf"))],
+        ["a relative output", () => args(page("a.html"), "o.pdf")],
+        ["a dot-relative output", () => args(page("a.html"), "./sub/o.pdf")],
+        ["another account's home", () => args(page("a.html"), "~root/o.pdf")],
+        ["a file URL page", () => args("file:///etc/hosts.html", page("o.pdf"))],
+      ])(
+        "#501/AC-3 refuses %s as not absolute, before the tool runs and before it takes a slot",
+        async (_case, input) => {
+          const guard = installed(action);
+          for (let attempt = 0; attempt < 25; attempt += 1) {
+            const reason = await guard(EXPORT_TOOL, input());
+            expect(reason).toContain("is not an absolute path");
+            expect(reason).toContain("/Users/<you>/Downloads/report.pdf");
+            expect(reason).not.toContain("new text file");
+          }
+          // None of the refusals took one of the turn's slots.
+          for (let index = 0; index < 20; index += 1)
+            expect(
+              await guard(EXPORT_TOOL, args(page("a.html"), page(`${action}-slot-${index}.pdf`))),
+            ).toBeNull();
+          expect(
+            await guard(EXPORT_TOOL, args(page("a.html"), page(`${action}-slot-over.pdf`))),
+          ).toBeTypeOf("string");
+        },
+      );
+
+      it("#501/AC-2 expands ~/ in both paths the way the server does, so a path the guard passes is a path the server takes", async () => {
+        // Only a guard built with a home can be tested against it; a turn's own guard is the same check.
+        const guard = makeAutoAnswerGuard(SCRATCH, noChildren, WRITE_ROOTS);
+        expect(
+          await guard(EXPORT_TOOL, args("~/Documents/p.html", `~/Downloads/${action}-tilde.pdf`)),
+        ).toBeNull();
+        expect(await guard(EXPORT_TOOL, args("~/Documents/p.html", "~/.ssh/tilde.pdf"))).toBeTypeOf(
+          "string",
+        );
+      });
+    },
+  );
+
+  describe("the refusal of an export", () => {
+    const refusedInput = () => args(NodePath.join(CHECKOUT, "src", "a.html"), page("o.pdf"));
+
+    it.each(["answer", "consult", "blocked"] as const)(
+      "#501/AC-3 on a %s turn names html_export's own needs, not a text file, whatever the path",
+      async (action) => {
+        const guard = installed(action);
+        for (const input of [
+          refusedInput(),
+          args(page("a.html"), NodePath.join(CHECKOUT, "o.pdf")),
+          args(page("a.html"), page("api-token.pdf")),
+          args(page("a.html"), page("o.png")),
+        ]) {
+          const direct = await guard(EXPORT_TOOL, input);
+          const relayed = await guard("mcp__ahrena-code__tool_call", {
+            name: "html_export",
+            arguments: input,
+          });
+          for (const reason of [direct, relayed]) {
+            expect(reason).toBe(AUTO_EXPORT_REFUSAL);
+            expect(reason).not.toContain("new text file");
+            expect(reason).not.toMatch(/resend|rephrase|repeat|again/i);
+          }
+        }
+        expect(AUTO_EXPORT_REFUSAL).toContain("an existing .html page");
+        expect(AUTO_EXPORT_REFUSAL).toContain("a new absolute .pdf or .png path");
+        expect(AUTO_EXPORT_REFUSAL).toContain("outside any git checkout");
+        expect(AUTO_EXPORT_REFUSAL).toContain("never ask the user to send another message");
+      },
+    );
+
+    it.each(["consult", "blocked"] as const)(
+      "#501/AC-3 on a %s turn keeps the text-file refusal for a call that is not an export",
+      async (action) => {
+        const guard = installed(action);
+        expect(await guard("Write", { file_path: page(".hidden.txt") })).toBe(
+          AUTO_RESTRICTED_WRITE_REFUSAL,
+        );
+        expect(await guard("Bash", { command: "git push" })).toBe(AUTO_RESTRICTED_WRITE_REFUSAL);
+      },
+    );
   });
 
   describe("after the turn", () => {

@@ -682,7 +682,9 @@ describe("HtmlRender", () => {
         { path: page, outputPath: path.join(directory, "e.html"), role: "output" },
         { path: page, outputPath: "/etc/f.pdf", role: "output" },
         { path: "/etc/hosts.html", outputPath: path.join(directory, "g.pdf"), role: "page" },
-        { path: "file:///etc/hosts.html", outputPath: path.join(directory, "h.pdf"), role: "page" },
+        // `~/` is expanded as the guard expands it, so these are judged, not called relative.
+        { path: page, outputPath: "~/.ssh/i.pdf", role: "output" },
+        { path: "~/.claude/j.html", outputPath: path.join(directory, "j.pdf"), role: "page" },
       ] as const;
 
       for (const refusal of refusals) {
@@ -697,6 +699,36 @@ describe("HtmlRender", () => {
         expect.arrayContaining([".claude", "checkout", "page.html"]),
       );
       expect(yield* fileSystem.exists(path.join(directory, "a.pdf"))).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("#501/AC-3 names a relative path as not absolute, before any browser starts", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const htmlRender = yield* HtmlRender.HtmlRender;
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-relative-" });
+      const page = path.join(directory, "page.html");
+      yield* fileSystem.writeFileString(page, "<!doctype html><p>hi</p>");
+      const cases = [
+        { path: "page.html", outputPath: path.join(directory, "a.pdf"), role: "page" },
+        { path: page, outputPath: "a.pdf", role: "output" },
+        { path: page, outputPath: "./a.pdf", role: "output" },
+        { path: page, outputPath: "~root/a.pdf", role: "output" },
+        { path: "file:///etc/hosts.html", outputPath: path.join(directory, "a.pdf"), role: "page" },
+      ] as const;
+
+      for (const refusal of cases) {
+        const error = yield* htmlRender
+          .exportDocument({ path: refusal.path, outputPath: refusal.outputPath, format: "pdf" })
+          .pipe(Effect.flip);
+        expect(error, refusal.outputPath).toBeInstanceOf(HtmlRender.HtmlExportPathNotAbsoluteError);
+        expect(error).toMatchObject({ role: refusal.role });
+        expect(error.message).toContain("is not an absolute path");
+        expect(error.message).toContain("/Users/<you>/Downloads/report.pdf");
+        expect(error.message).not.toContain("is not a place an export may");
+      }
+      expect(yield* fileSystem.readDirectory(directory)).toEqual(["page.html"]);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

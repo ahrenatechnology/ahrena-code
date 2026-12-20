@@ -422,6 +422,16 @@ it.effect(
         expect(refused.isError, JSON.stringify(args)).toBe(true);
         expect(refused.text, JSON.stringify(args)).toContain("is not a place an export may");
       }
+      // A relative path is named as such, as a request error the model can correct.
+      for (const args of [
+        { htmlPath: "page.html", outputPath: out },
+        { htmlPath: missing, outputPath: "out.pdf" },
+      ]) {
+        const relative = yield* exportWith(args);
+        expect(relative.isError, JSON.stringify(args)).toBe(true);
+        expect(relative.text, JSON.stringify(args)).toContain("is not an absolute path");
+        expect(relative.text, JSON.stringify(args)).toContain("/Users/<you>/Downloads/report.pdf");
+      }
       // A page in a write root that does not exist is the page's problem, not the policy's.
       const absent = yield* exportWith({ htmlPath: missing, outputPath: out });
       expect(absent.isError).toBe(true);

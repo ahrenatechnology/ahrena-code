@@ -236,3 +236,40 @@ export function scratchChildOf(word: string, scratchRoot: string | undefined): s
     ? null
     : NodePath.join(scratchRoot, child);
 }
+
+export type ExportJudgement =
+  | { readonly outcome: "allowed"; readonly page: string | undefined; readonly output: string }
+  | { readonly outcome: "not-absolute"; readonly role: "page" | "output"; readonly word: string }
+  | { readonly outcome: "refused"; readonly role: "page" | "output"; readonly word: string };
+
+// The one judgement of an export's paths, shared by the guard and the server so a path one accepts
+// the other does. `~/` expands as a write's does; a relative word, file URL, `~user` or empty word
+// is not absolute. `policyFor` gives the policy for an absolute word. The page is judged first.
+export function judgeExport(
+  input: {
+    readonly page?: string | undefined;
+    readonly output: string;
+    readonly format: ExportFormat;
+  },
+  policyFor: (absoluteWord: string) => WritePolicy,
+  home: string = NodeOS.homedir(),
+): ExportJudgement {
+  const absolute = (word: string): string | null => {
+    const logical = logicalPath(word, home, null);
+    return logical !== null && NodePath.isAbsolute(logical) ? logical : null;
+  };
+  let page: string | undefined;
+  if (input.page !== undefined) {
+    const word = absolute(input.page);
+    if (word === null) return { outcome: "not-absolute", role: "page", word: input.page };
+    const real = policyFor(word).realPath(word);
+    if (real === null) return { outcome: "refused", role: "page", word: input.page };
+    page = real;
+  }
+  const outputWord = absolute(input.output);
+  if (outputWord === null) return { outcome: "not-absolute", role: "output", word: input.output };
+  const output = policyFor(outputWord).exportPath(outputWord, input.format);
+  return output === null
+    ? { outcome: "refused", role: "output", word: input.output }
+    : { outcome: "allowed", page, output };
+}

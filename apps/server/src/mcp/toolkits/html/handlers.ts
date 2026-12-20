@@ -38,6 +38,7 @@ const toFailure = (error: { readonly _tag: string; readonly message: string }) =
 const EXPORT_REFUSALS = new Set(["HtmlExportPathRefusedError"]);
 const EXPORT_REQUEST_ERRORS = new Set([
   "HtmlExportOutputExistsError",
+  "HtmlExportPathNotAbsoluteError",
   "HtmlRenderFileError",
   "HtmlRenderFileNotFoundError",
   "HtmlRenderFileTooLargeError",

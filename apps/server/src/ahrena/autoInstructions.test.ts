@@ -168,7 +168,9 @@ describe("Auto instruction text never sends the user back to repeat a request", 
 
   it("#501/AC-6 names the export tool for a PDF and a PNG, and still refuses a docx, an xlsx or a script-built document", () => {
     for (const text of RESTRICTED_TEXTS) {
-      expect(text).toContain("call html_export with that file as htmlPath");
+      expect(text).toContain(
+        "call html_export with the absolute path of that file as htmlPath, a new absolute .pdf or .png path in one of those places as outputPath (no ~, no relative path), and the format",
+      );
       expect(text).toContain("scripts off and no network");
       expect(text).toContain("it never replaces a file");
       expect(AutoOutcome.AUTO_USER_FILES_INSTRUCTION).not.toContain("specialist work");
@@ -200,8 +202,12 @@ describe("Auto instruction text never sends the user back to repeat a request", 
       expect(forbid, text).toBeGreaterThanOrEqual(0);
       expect(forbid, text).toBeLessThan(text.indexOf(AutoOutcome.AUTO_USER_FILES_INSTRUCTION));
     }
+    // The allowance spliced into the refusal names html_export, so the ban on Ahrena's tools excepts it.
     expect(AutoOutcome.AUTO_ANSWER_REFUSAL).toContain(
-      "through a connector, the shell or Ahrena's tools",
+      "through a connector, the shell or Ahrena's tools (except html_export for the files below), or change a file other than the files for the user allowed below",
+    );
+    expect(AutoOutcome.AUTO_ANSWER_REFUSAL).not.toContain(
+      "the shell or Ahrena's tools, or change a file",
     );
   });
 });
