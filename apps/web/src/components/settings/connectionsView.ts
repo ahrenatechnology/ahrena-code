@@ -201,14 +201,15 @@ export type SsmSessionCell =
   | {
       readonly state: "expired";
       readonly name: string;
-      readonly expiredAtTime: string;
-      readonly expiredSpan: string;
+      /** `null` when the session does not say when it expired. */
+      readonly expired: { readonly atTime: string; readonly span: string } | null;
     }
   | { readonly state: "none" | "error"; readonly name: string }
   | { readonly state: "removed"; readonly name: string };
 
 export interface SsmPortView {
-  readonly localPort: number;
+  /** `null` until a forwarded port's tunnel is up: the Mac side takes a free port each time. */
+  readonly localPort: number | null;
   readonly remotePort: number;
   readonly label: string | null;
   readonly state: SsmPortState;
@@ -230,17 +231,26 @@ export type SsmReason =
   | { readonly kind: "port-busy"; readonly port: number; readonly process: string }
   | { readonly kind: "port-busy-record" }
   | { readonly kind: "agent-offline" }
+  | { readonly kind: "host-unknown" }
+  | { readonly kind: "key-refused" }
+  | { readonly kind: "core-not-answering" }
   | { readonly kind: "exit-code"; readonly code: number | null };
 
 export type SsmJobStep = "login" | "start" | "stop" | "read";
 
 export interface SsmJobView {
   readonly step: SsmJobStep;
-  /** `m:ss` of the running step, and the step's limit. */
+  /** `m:ss` of the running step, and the step's limit when the desktop sets one. */
   readonly elapsed: string;
-  readonly limit: string;
+  readonly limit: string | null;
   /** The main action of sign-in and start: the start follows the sign-in. */
   readonly thenStart: boolean;
+}
+
+export interface SsmSavedForward {
+  readonly localPort: number;
+  readonly remotePort: number;
+  readonly label: string | null;
 }
 
 export interface SsmConnectionView {
@@ -250,63 +260,60 @@ export interface SsmConnectionView {
   readonly state: SsmState;
   /** `since` of the down state (`03:11`), the stop (`19:02`) or null. */
   readonly sinceTime: string | null;
-  /** How long the tunnel has been up (`9 h 50 min`). */
+  /** How long the tunnel process has been up (`9 h 50 min`); null when none lives. */
   readonly upSpan: string | null;
+  /** A tunnel process lives, whatever its ports answer: a `down` card can still hold one. */
+  readonly tunnelRunning: boolean;
   readonly session: SsmSessionCell;
+  /** What the tunnel forwards now: while it is up, the ports it started with. */
   readonly ports: readonly SsmPortView[];
+  /** What is saved, which the edit form and its conflict check read; `ports` may be older. */
+  readonly saved: {
+    readonly forwards: readonly SsmSavedForward[];
+    /** The one port a `port-forward` reaches on the machine; null for `ssh-over-ssm`. */
+    readonly remotePort: number | null;
+  };
   /** `null` when no probe has read the ports yet. */
-  readonly portsRead: {
-    readonly responding: number;
-    readonly total: number;
-    readonly readSpan: string;
-  } | null;
-  readonly lastReadTime: string | null;
+  readonly portsRead: { readonly responding: number; readonly total: number } | null;
   readonly reason: SsmReason | null;
   readonly job: SsmJobView | null;
   /** State 26b: the sign-in the main action started, shown inside the card. */
   readonly signIn: { readonly sessionName: string; readonly state: AwsSessionState } | null;
   /** The login of a main action ended without finishing (State 26b). */
   readonly signInNotFinished: boolean;
-  /** Pairing of a `port-forward` connection: the environment's name, or null when not paired. */
-  readonly pairing: { readonly environment: string | null } | null;
+  /** What the desktop lets the person do now, narrowed by the wireframe's table of actions. */
+  readonly actions: {
+    readonly start: boolean;
+    readonly stop: boolean;
+    readonly reconnect: boolean;
+    readonly loginAndStart: boolean;
+  };
   /** State 38: the line to paste, shown until dismissed. */
   readonly proxyCommandLine: string | null;
   readonly machine: string;
   readonly region: string;
   readonly user: string | null;
+  /** Kept as it is on save: the form has no field for it. */
+  readonly identityFile: string | null;
 }
-
-export interface SsmMachineOption {
-  readonly id: string;
-  readonly name: string;
-  readonly platform: string;
-}
-
-export type SsmMachineSearchCause = "no-permission" | "network" | "unknown";
-
-export type SsmMachinePicker =
-  | { readonly status: "idle" }
-  | { readonly status: "loading"; readonly region: string }
-  | { readonly status: "list"; readonly machines: readonly SsmMachineOption[] }
-  | { readonly status: "none"; readonly region: string; readonly session: string }
-  | { readonly status: "error"; readonly cause: SsmMachineSearchCause };
 
 export interface SsmImportHost {
   readonly alias: string;
   readonly hostname: string;
   readonly user: string | null;
   readonly forwards: readonly { readonly localPort: number; readonly remotePort: number }[];
-  readonly skippedLines: readonly number[];
+  /** LocalForward lines the desktop could not read, counted for the host. */
+  readonly skippedForwards: number;
+  readonly identityFile: string | null;
 }
 
 export type SsmImportPanel =
   | { readonly status: "hosts"; readonly hosts: readonly SsmImportHost[] }
-  | { readonly status: "no-file" | "unreadable" | "no-usable-host" };
+  | { readonly status: "reading" | "no-file" | "unreadable" | "no-usable-host" };
 
 export interface SsmAwsSessionOption {
   readonly name: string;
   readonly region: string;
-  readonly signedIn: boolean;
   readonly expired: boolean;
 }
 
@@ -323,14 +330,17 @@ export interface SsmConnectionDraft {
     readonly label: string;
   }[];
   readonly remotePort: string;
+  /** Carried from an imported or edited connection; never typed. */
+  readonly identityFile: string | null;
 }
 
 export interface SsmSectionView {
   readonly connections: readonly SsmConnectionView[];
   readonly awsSessions: readonly SsmAwsSessionOption[];
   readonly regions: readonly string[];
-  readonly machinePicker: SsmMachinePicker;
   readonly importPanel: SsmImportPanel;
+  /** The saved connections could not be read: one row with "Try again" replaces the list. */
+  readonly unreadable: boolean;
 }
 
 export interface SsmSectionActions {
@@ -340,16 +350,17 @@ export interface SsmSectionActions {
   readonly onLoginAndStart: (id: string) => void;
   readonly onSignInOnly: (sessionName: string) => void;
   readonly onCancelJob: (id: string) => void;
+  /** Resolves to whether the desktop kept the connection; the form stays open when it did not. */
   readonly onSave: (input: {
     readonly id: string | null;
     readonly draft: SsmConnectionDraft;
-  }) => void;
+    readonly imported: boolean;
+  }) => Promise<boolean>;
   readonly onRemove: (id: string) => void;
-  readonly onSearchMachines: (input: { readonly session: string; readonly region: string }) => void;
+  readonly onReload: () => void;
   readonly onOpenImport: () => void;
   readonly onCopyProxyCommand: (id: string) => void;
   readonly onDismissProxyCommand: (id: string) => void;
-  readonly onPair: (id: string) => void;
   readonly onGoToAws: () => void;
   readonly onSignInActions: AwsSignInPanelActions;
 }

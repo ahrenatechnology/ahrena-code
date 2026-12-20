@@ -6,6 +6,7 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Label } from "../ui/label";
 import { Radio, RadioGroup } from "../ui/radio-group";
+import { Spinner } from "../ui/spinner";
 import type { SsmImportHost, SsmImportPanel as SsmImportPanelView } from "./connectionsView";
 
 type Gt = ReturnType<typeof useGT>;
@@ -31,7 +32,7 @@ function hostLine(host: SsmImportHost, gt: Gt): string {
 
 function Preview({ host }: { readonly host: SsmImportHost }): ReactElement {
   const gt = useGT();
-  const skipped = host.skippedLines.length;
+  const skipped = host.skippedForwards;
   return (
     <div className="space-y-2 rounded-lg border border-border/60 p-3">
       <p className="text-sm font-medium">
@@ -59,7 +60,7 @@ function Preview({ host }: { readonly host: SsmImportHost }): ReactElement {
             )}`}
           </AlertTitle>
           <AlertDescription>
-            {gt`Their format was not recognized: lines ${{ lines: host.skippedLines.join(", ") }}. Add those ports by hand.`}
+            <T>Their format was not recognized. Add those ports by hand.</T>
           </AlertDescription>
         </Alert>
       )}
@@ -80,6 +81,14 @@ export function SsmImportPanel({
 }): ReactElement {
   const gt = useGT();
   const [alias, setAlias] = useState<string | null>(null);
+  if (panel.status === "reading") {
+    return (
+      <div className="flex items-center gap-2 px-3 py-3 text-sm text-muted-foreground sm:px-4">
+        <Spinner />
+        <T>Reading ~/.ssh/config…</T>
+      </div>
+    );
+  }
   if (panel.status !== "hosts") {
     const copy =
       panel.status === "no-file"

@@ -15,7 +15,12 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as Channels from "../channels.ts";
 import { controlSsm, getSsmState, installSsmEvents, refreshSsmState } from "./ssm.ts";
 
-const state: DesktopSsmState = { status: "idle", connections: [], problem: null };
+const state: DesktopSsmState = {
+  status: "idle",
+  connections: [],
+  problem: null,
+  storeUnreadable: false,
+};
 
 const ssmLayer = (overrides: Partial<DesktopSsm.DesktopSsm["Service"]> = {}) =>
   // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the test drives the IPC method alone and the service is exercised in DesktopSsm.test.ts
