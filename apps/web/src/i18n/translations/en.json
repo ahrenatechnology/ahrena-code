@@ -22039,6 +22039,7 @@
   "ff7de17df4c78208": "Clipboard API is unavailable while copying the AWS code.",
   "f40df651bc5d3503": "Failed to copy the AWS code to the clipboard.",
   "fba368ff0369d797": "Could not copy the code",
+  "7f6f6a8f67be4383": "You signed out of AWS",
   "b8470add23e5f263": "Could not reach the desktop app.",
   "918b35e730fabe40": "Another AWS action is in progress.",
   "cebcea4a94843958": "That account or role is no longer available. Sign in again.",

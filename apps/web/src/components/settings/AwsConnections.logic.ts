@@ -238,3 +238,35 @@ export function mapAwsState(
     importable: state.importable.map(({ name, region }) => ({ name, region })),
   };
 }
+
+/**
+ * Follows which sessions were last seen signed in, to tell a sign-out from the state alone.
+ * A sign-out only starts when the person asks; its end, from the screen or the tray, is the
+ * session turning up signed out. A signed-out session with a problem is a sign-in that failed
+ * and dropped its token, not a sign-out, and the first state seen (`previous` null) confirms nothing.
+ */
+export function followSignedInSessions(
+  previous: ReadonlySet<string> | null,
+  state: DesktopAwsState,
+): { readonly signedIn: ReadonlySet<string>; readonly signedOut: boolean } {
+  const signedIn = new Set<string>();
+  let signedOut = false;
+  for (const entry of state.sessions) {
+    switch (entry.status) {
+      case "valid":
+      case "storage-unavailable":
+      case "expired":
+        signedIn.add(entry.id);
+        break;
+      case "signing-in":
+        if (previous?.has(entry.id) === true) signedIn.add(entry.id);
+        break;
+      case "signed-out":
+        if (previous?.has(entry.id) === true && entry.problem === null && state.problem === null) {
+          signedOut = true;
+        }
+        break;
+    }
+  }
+  return { signedIn, signedOut };
+}
