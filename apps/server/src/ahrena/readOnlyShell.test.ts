@@ -4,7 +4,11 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { isReadOnlyShellCommand, unwrapShellInvocation } from "./readOnlyShell.ts";
+import {
+  AWS_READ_ONLY_OPERATIONS,
+  isReadOnlyShellCommand,
+  unwrapShellInvocation,
+} from "./readOnlyShell.ts";
 
 // A hermetic home and checkout: nothing here reads the real home directory.
 const base = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "ro-shell-")));
@@ -26,9 +30,14 @@ beforeAll(() => {
   touch(NodePath.join(cwd, ".env"));
   touch(NodePath.join(cwd, ".git", "HEAD"));
   touch(NodePath.join(cwd, ".git", "config"));
+  touch(NodePath.join(cwd, ".git", "modules", "sub", "config"));
+  touch(NodePath.join(cwd, ".git", "modules", "sub", "HEAD"));
   touch(NodePath.join(home, ".config", "gh", "hosts.yml"));
   touch(NodePath.join(outside, "data.txt"));
   NodeFS.symlinkSync(outside, NodePath.join(cwd, "link"));
+  NodeFS.symlinkSync(outside, NodePath.join(cwd, "src", "esc"));
+  touch(NodePath.join(home, "Workspace", "other", "x.txt"));
+  touch(NodePath.join(home, "Workspace", "repoA", "x.txt"));
   NodeFS.symlinkSync(NodePath.join(outside, "data.txt"), NodePath.join(cwd, "linkfile"));
   NodeFS.symlinkSync(NodePath.join(base, "nowhere"), NodePath.join(cwd, "dangling"));
   NodeFS.symlinkSync(outside, NodePath.join(cwd, "~"));
@@ -63,18 +72,13 @@ describe("isReadOnlyShellCommand", () => {
     "gh api repos/o/r/issues",
     "gh api repos/o/r/issues -X GET",
     "gh api --method=GET repos/o/r/issues",
-    "git show HEAD:README.md",
-    "git config --get user.email",
-    "git status",
-    "git show abc123",
-    "git ls-files",
-    "git rev-parse HEAD",
-    "git config --get user.name",
     "pwd",
     "echo hello",
     "pwd && echo no",
     "aws ec2 describe-instances",
     "aws s3api list-buckets --region us-east-1",
+    "aws ecs list-clusters",
+    "aws logs describe-log-groups --log-group-name-prefix /aws",
     "aws sts get-caller-identity",
     "aws logs get-log-events --log-group-name g --log-stream-name s",
     "aws logs get-query-results --query-id q",
@@ -102,23 +106,9 @@ describe("isReadOnlyShellCommand", () => {
   });
 
   it.each([
-    // The named read roots: the checkout, ~/Workspace, the logs and attachments, /var/log.
-    "ls ~/.ahrena-code/userdata/logs",
-    "ls -la ~/.ahrena-code/userdata/logs",
-    "cat ~/.ahrena-code/userdata/logs/app.log",
-    "tail -n 5 ~/.ahrena-code/userdata/logs/app.log",
-    "head -5 ~/.ahrena-code/userdata/logs/app.log",
-    "wc -l ~/.ahrena-code/userdata/logs/app.log",
-    "grep ERROR ~/.ahrena-code/userdata/logs/app.log",
-    "ls ~/.ahrena-code/userdata/attachments",
-    "cat ~/.ahrena-code/userdata/attachments/note.txt",
-    "ls ~/Workspace/proj",
-    "cat ~/Workspace/proj/a.txt",
-    "ls ~/.ahrena-code/userdata/logs/../logs",
-    "ls /var/log",
+    // The only read root is the checkout.
     "ls",
     "ls -la src",
-    "ls -la ~/Workspace",
     "cat README.md",
     "cat src/a.ts | head",
     "cat src/not-yet-written.ts",
@@ -137,21 +127,17 @@ describe("isReadOnlyShellCommand", () => {
     "rg --file=patterns.txt src",
     "rg --files src",
     "rg -i --glob '!*.ts' foo src",
-    "grep foo src/a.ts",
-    "grep -A 2 foo src/a.ts",
-    "grep -e foo src",
-    "grep -f patterns.txt src/a.ts",
-    "grep --file=patterns.txt src/a.ts",
-    "grep -d read foo src/a.ts",
-    "grep -dskip foo src",
-    "grep --directories=skip foo src",
-    "grep -n environment src/a.ts",
-    "grep foo",
     "ls -I '*.log' src",
+    "git status",
+    "git show abc123",
+    "git show HEAD:README.md",
     "git -C src log --oneline",
-    "git -C ~/Workspace/proj status",
+    "git -C src diff -- a.ts",
+    "git -C src diff -- ../README.md",
+    "git -C src status",
     "git -C . log -1",
     "git show HEAD:src/a.ts",
+    "git diff . src",
     "git diff HEAD~1 -- src/a.ts",
     "git diff HEAD~1",
     "git diff main..HEAD",
@@ -160,17 +146,173 @@ describe("isReadOnlyShellCommand", () => {
     "rg -n foo src | head",
     "rg -g '!*.min.js' foo src",
     "ls && pwd; cat src/a.ts || echo no",
-    // The first word of grep and rg is the pattern, whatever it looks like.
-    "grep /etc/passwd src/a.ts",
+    // The first word of rg is the pattern, whatever it looks like.
     "rg /etc/passwd src",
     "rg '~/x' src",
-  ])("#478/AC-1 accepts %j inside the read roots", (command) => {
+  ])("#478/AC-1 accepts %j inside the checkout", (command) => {
     expect(isReadOnlyShellCommand(command, options)).toBe(true);
   });
 
-  it("#478/AC-1 accepts a log read when only the home is known", () => {
-    expect(isReadOnlyShellCommand("ls ~/.ahrena-code/userdata/logs", { home })).toBe(true);
-    expect(isReadOnlyShellCommand("cat ~/.ahrena-code/userdata/logs/app.log", { home })).toBe(true);
+  // The reduced scope: no extra read root, no grep, no git beyond log, show, status and diff, and no
+  // describe or list operation outside the closed list.
+  it.each([
+    "ls ~/.ahrena-code/userdata/logs",
+    "ls -la ~/.ahrena-code/userdata/logs",
+    "cat ~/.ahrena-code/userdata/logs/app.log",
+    "tail -n 5 ~/.ahrena-code/userdata/logs/app.log",
+    "head -5 ~/.ahrena-code/userdata/logs/app.log",
+    "wc -l ~/.ahrena-code/userdata/logs/app.log",
+    "ls ~/.ahrena-code/userdata/attachments",
+    "cat ~/.ahrena-code/userdata/attachments/note.txt",
+    "ls ~/Workspace/proj",
+    "cat ~/Workspace/proj/a.txt",
+    "ls -la ~/Workspace",
+    "ls /var/log",
+    "rg foo ~/Workspace/proj",
+    "git -C ~/Workspace/proj status",
+    "grep foo src/a.ts",
+    "grep -A 2 foo src/a.ts",
+    "grep -e foo src",
+    "grep -f patterns.txt src/a.ts",
+    "grep -d read foo src/a.ts",
+    "grep foo",
+    "ls | grep foo",
+    "git ls-files",
+    "git rev-parse HEAD",
+    "git config --get user.name",
+    "git config --get user.email",
+    "git branch",
+  ])("#478/AC-2 refuses %j now that the read roots and the commands are narrowed", (command) => {
+    expect(isReadOnlyShellCommand(command, options)).toBe(false);
+    expect(isReadOnlyShellCommand(command, { home })).toBe(false);
+  });
+
+  it.each(["git status", "git log -1", "git show HEAD:README.md"])(
+    "#478/AC-2 refuses %j when no checkout is known",
+    (command) => {
+      expect(isReadOnlyShellCommand(command, { home })).toBe(false);
+      expect(isReadOnlyShellCommand(command)).toBe(false);
+    },
+  );
+
+  // Argos round 11, finding 1: git compares the paths outside a work tree as two files (an implicit
+  // --no-index) when one of them lies outside it. The checkout of these cases sits in ~/Workspace.
+  describe("a checkout inside ~/Workspace", () => {
+    const workspaceOptions = { cwd: NodePath.join(home, "Workspace", "proj"), home } as const;
+
+    it.each(["git diff . ../other", "git diff --stat . ../other", "git -C .. diff repoA other"])(
+      "#478/AC-2 refuses %j, which git would read as a comparison of two paths outside the work tree",
+      (command) => {
+        expect(isReadOnlyShellCommand(command, workspaceOptions)).toBe(false);
+      },
+    );
+
+    it.each([
+      "ls ../other",
+      "cat ../other/x.txt",
+      "rg foo ..",
+      "git -C .. status",
+      "git log -- ../other",
+    ])("#478/AC-2 refuses %j, a path beside the checkout", (command) => {
+      expect(isReadOnlyShellCommand(command, workspaceOptions)).toBe(false);
+    });
+
+    it.each(["cat a.txt", "ls ~/Workspace/proj", "git diff . a.txt", "git status"])(
+      "#478/AC-1 accepts %j, inside the checkout",
+      (command) => {
+        expect(isReadOnlyShellCommand(command, workspaceOptions)).toBe(true);
+      },
+    );
+  });
+
+  // Argos round 11, finding 2: with `-C DIR` git reads a relative operand inside DIR, so it is judged
+  // there, after the links of DIR are resolved, and not against the working directory.
+  it.each([
+    "git -C src diff esc/data.txt .",
+    "git -C src diff -- esc/data.txt",
+    "git -C src log -- esc",
+    "git -C src show esc/data.txt",
+    "git -C src diff esc .",
+    "git -C src log -- ../..",
+  ])("#478/AC-2 judges the operand of %j inside the -C directory", (command) => {
+    expect(isReadOnlyShellCommand(command, options)).toBe(false);
+  });
+
+  // Argos round 11, finding 3: a submodule keeps its configuration, and so its remote URLs, below
+  // `.git/modules`.
+  it.each([
+    "cat .git/modules/sub/config",
+    "cat ./.git/modules/sub/config",
+    "head -5 .git/modules/sub/config",
+    "tail .git/modules/sub/config",
+    "wc -l .git/modules/sub/config",
+    "ls .git/modules",
+    "ls .git/modules/sub",
+    "rg url .git/modules/sub/config",
+    "rg url .git/modules",
+    "cat .git/HEAD",
+    "cat .git/modules/sub/HEAD",
+    "ls src/../.git/modules/sub",
+    "git show HEAD:.git/modules/sub/config",
+    "git diff -- .git/modules/sub/config",
+    "git log -- .git/modules",
+  ])("#478/AC-2 refuses %j, a path below .git", (command) => {
+    expect(isReadOnlyShellCommand(command, options)).toBe(false);
+  });
+
+  it.each([".gitignore", ".github/workflows/x.yml", ".gitattributes"])(
+    "#478/AC-1 does not take %j for a .git segment",
+    (path) => {
+      expect(isReadOnlyShellCommand(`git log -- ${path}`, options)).toBe(true);
+    },
+  );
+
+  // Argos round 11, finding 4: describe and list operations are a closed list of service and
+  // operation, and none of them returns a secret or an environment.
+  it.each([
+    "aws cognito-idp describe-user-pool-client --user-pool-id p --client-id c",
+    "aws lambda list-functions",
+    "aws lambda get-function-configuration --function-name f",
+    "aws ecs describe-task-definition --task-definition t",
+    "aws ecs describe-tasks --cluster c --tasks t",
+    "aws ec2 describe-instance-attribute --instance-id i-1 --attribute userData",
+    "aws ec2 describe-launch-template-versions --launch-template-id lt-1",
+    "aws ssm describe-parameters",
+    "aws ssm list-commands",
+    "aws secretsmanager list-secrets",
+    "aws secretsmanager describe-secret --secret-id x",
+    "aws elasticbeanstalk describe-configuration-settings --application-name a --environment-name e",
+    "aws iam list-access-keys",
+    "aws iam list-service-specific-credentials",
+    "aws kms list-keys",
+    "aws batch describe-job-definitions",
+    "aws codebuild batch-get-projects --names p",
+    "aws ec2 describe-nothing-at-all",
+  ])("#478/AC-2 refuses %j, which is not on the closed list", (command) => {
+    expect(isReadOnlyShellCommand(command)).toBe(false);
+  });
+
+  it.each(AWS_READ_ONLY_OPERATIONS)("#478/AC-1 accepts the listed operation aws %s", (entry) => {
+    expect(isReadOnlyShellCommand(`aws ${entry}`)).toBe(true);
+  });
+
+  it("#478/AC-2 keeps every listed aws operation free of a secret-returning one", () => {
+    const refused = [
+      "cognito-idp describe-user-pool-client",
+      "lambda list-functions",
+      "lambda get-function-configuration",
+      "ecs describe-task-definition",
+      "ecs describe-tasks",
+      "ec2 describe-instance-attribute",
+      "ec2 describe-launch-template-versions",
+    ];
+    for (const entry of refused) expect(AWS_READ_ONLY_OPERATIONS).not.toContain(entry);
+    for (const entry of AWS_READ_ONLY_OPERATIONS) {
+      const [service = "", operation = ""] = entry.split(" ");
+      expect(service).toMatch(/^[a-z0-9-]+$/);
+      expect(operation).toMatch(/^(?:describe|list|get)-[a-z0-9-]+$/);
+      expect(operation).not.toMatch(/token|credential|password|secret|login|access|key/);
+    }
   });
 
   it.each([
@@ -807,7 +949,6 @@ describe("isReadOnlyShellCommand", () => {
     "git log -p -- /etc/passwd",
     "git show ~/.config/gh/hosts.yml",
     "git ls-files -- ../outside",
-    "git -C src diff -- ../README.md",
     // `.git/config` can hold a token in a remote URL.
     "git show HEAD:.git/config",
     "git diff HEAD -- .git/config",

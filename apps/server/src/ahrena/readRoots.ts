@@ -3,9 +3,10 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-// Where the read-only shell check lets a file command read. A path argument is allowed only when its
-// real path (every symlink resolved) lies inside a read root and no segment of it, as written or
-// resolved, carries a secret name. Anything that cannot be resolved is refused.
+// Where the read-only shell check lets a command read: inside the checkout the command runs in, and
+// nowhere else. A path argument is allowed only when its real path (every symlink resolved) lies
+// inside the checkout and no segment of it, as written or resolved, carries a secret name or is
+// `.git`. Anything that cannot be resolved is refused.
 
 export interface ReadRootOptions {
   // The checkout the command runs in. Absent, a relative path and a command that reads the working
@@ -16,7 +17,7 @@ export interface ReadRootOptions {
 }
 
 export interface ReadPolicy {
-  // True when the working directory is a read root, so a command that reads it may run.
+  // True when the working directory is the checkout, so a command that reads it may run.
   readonly readsCwd: boolean;
   // True when the word names a path that may be read.
   readonly canRead: (word: string) => boolean;
@@ -48,18 +49,14 @@ const isSecretName = (segment: string): boolean => {
   return SECRET_NAMES.some((pattern) => pattern.test(name));
 };
 
-// A repository's own configuration holds remote URLs, which can carry a token. `.git` as the last
-// segment is refused too, because a search of the directory reads `.git/config`.
-function namesGitConfig(segments: ReadonlyArray<string>): boolean {
-  return segments.some(
-    (segment, index) =>
-      segment.toLowerCase() === ".git" &&
-      (index === segments.length - 1 || segments[index + 1]?.toLowerCase() === "config"),
-  );
-}
+// A repository's own directory holds remote URLs, which can carry a token, in `.git/config` and in
+// `.git/modules/<submodule>/config`. A path with a `.git` segment, followed by anything or by nothing,
+// is refused whole.
+const namesGitDirectory = (segments: ReadonlyArray<string>): boolean =>
+  segments.some((segment) => segment.toLowerCase() === ".git");
 
 const hasSecretSegment = (segments: ReadonlyArray<string>): boolean =>
-  segments.some(isSecretName) || namesGitConfig(segments);
+  segments.some(isSecretName) || namesGitDirectory(segments);
 
 // True when any segment of `text`, split at `/` and `:`, has a secret name. A git argument such as
 // `HEAD:.env` or a pathspec is a path below a repository root this module cannot resolve, so only the
@@ -159,22 +156,16 @@ function logicalPath(word: string, home: string, cwd: string | null): string | n
 export function makeReadPolicy(options: ReadRootOptions = {}): ReadPolicy {
   const home = options.home ?? NodeOS.homedir();
   const checkout = checkoutRoot(options.cwd, home);
-  const fixed = [
-    NodePath.join(home, "Workspace"),
-    NodePath.join(home, ".ahrena-code", "userdata", "logs"),
-    NodePath.join(home, ".ahrena-code", "userdata", "attachments"),
-    "/var/log",
-  ].map(realRoot);
-  const roots = [checkout, ...fixed].filter((root): root is Root => root !== null);
 
   const canRead = (word: string): boolean => {
     const logical = logicalPath(word, home, checkout?.logical ?? null);
     const real = logical === null ? null : resolveReal(logical);
-    if (logical === null || real === null) return false;
-    const root = roots.find((candidate) => contains(candidate.real, real));
-    if (root === undefined) return false;
-    const names = [...belowRoot(logical, root.logical), ...belowRoot(real, root.real)];
-    return !hasSecretSegment(names);
+    if (checkout === null || logical === null || real === null) return false;
+    if (!contains(checkout.real, real)) return false;
+    return !hasSecretSegment([
+      ...belowRoot(logical, checkout.logical),
+      ...belowRoot(real, checkout.real),
+    ]);
   };
 
   const isDirectoryOutsideGit = (word: string): boolean => {

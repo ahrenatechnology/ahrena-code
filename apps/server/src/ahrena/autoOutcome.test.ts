@@ -31,7 +31,11 @@ import {
   autoInteractionAllowsCompletion,
   autoInteractionPermitsCoordinatorWork,
 } from "./autoOutcome.ts";
-import { AWS_READ_ONLY_GETS, isReadOnlyShellCommand } from "./readOnlyShell.ts";
+import {
+  AWS_READ_ONLY_GETS,
+  AWS_READ_ONLY_OPERATIONS,
+  isReadOnlyShellCommand,
+} from "./readOnlyShell.ts";
 
 const decodeItem = Schema.decodeUnknownSync(OrchestrationV2TurnItem);
 
@@ -188,7 +192,7 @@ describe("Auto specialist action, read-only lookups", () => {
     decodeItem({ ...item("task_status"), ...fields });
   const command = (input: unknown) => produced({ type: "command_execution", input, exitCode: 0 });
 
-  it.each(["gh issue list -R o/r", "git log --oneline", "git status | head", "pwd"])(
+  it.each(["gh issue list -R o/r", "pwd"])(
     "#478/AC-5 does not count the read-only command %j as specialist work",
     (input) => {
       expect(isAutoSpecialistAction(command(input))).toBe(false);
@@ -197,8 +201,8 @@ describe("Auto specialist action, read-only lookups", () => {
 
   it.each([
     "/bin/zsh -lc 'gh issue list -R o/r'",
-    '/bin/bash -lc "git status | head"',
-    "zsh -c 'git log --oneline'",
+    '/bin/bash -lc "pwd && echo done"',
+    "zsh -c 'gh pr view 12'",
   ])("#478/AC-5 does not count the Codex-shaped read-only command %j", (input) => {
     expect(isAutoSpecialistAction(command(input))).toBe(false);
   });
@@ -214,7 +218,15 @@ describe("Auto specialist action, read-only lookups", () => {
     expect(isAutoSpecialistAction(command(input))).toBe(true);
   });
 
-  it.each(["ls", "cat README.md", "rg foo", "cat ~/.aws/credentials", "cat /etc/passwd"])(
+  it.each([
+    "ls",
+    "cat README.md",
+    "rg foo",
+    "git log --oneline",
+    "git status | head",
+    "cat ~/.aws/credentials",
+    "cat /etc/passwd",
+  ])(
     "#478/AC-5 counts the file read %j as specialist work, since the item names no checkout",
     (input) => {
       expect(isAutoSpecialistAction(command(input))).toBe(true);
@@ -223,13 +235,17 @@ describe("Auto specialist action, read-only lookups", () => {
 
   const inCheckout = { cwd: CHECKOUT, home: FIXTURE_HOME } as const;
 
-  it.each(["ls -la src", "cat README.md", "rg foo | head", "git -C src log --oneline"])(
-    "#478/AC-5 does not count the file read %j when the run's directory is known",
-    (input) => {
-      expect(isAutoSpecialistAction(command(input), inCheckout)).toBe(false);
-      expect(isAutoSpecialistAction(command(`/bin/zsh -lc '${input}'`), inCheckout)).toBe(false);
-    },
-  );
+  it.each([
+    "ls -la src",
+    "cat README.md",
+    "rg foo | head",
+    "git -C src log --oneline",
+    "git log --oneline",
+    "git status | head",
+  ])("#478/AC-5 does not count the file read %j when the run's directory is known", (input) => {
+    expect(isAutoSpecialistAction(command(input), inCheckout)).toBe(false);
+    expect(isAutoSpecialistAction(command(`/bin/zsh -lc '${input}'`), inCheckout)).toBe(false);
+  });
 
   it.each([
     "cat .env",
@@ -283,15 +299,21 @@ describe("Auto coordination instructions", () => {
   ])("#478/AC-6 lets the %s turn read and keeps writes and sends forbidden", (_name, text) => {
     expect(text).toContain("read-only shell lookups");
     expect(text).toContain("gh api of an endpoint path with GET only");
-    expect(text).toContain("aws describe-* and list-* operations");
+    expect(text).toContain("aws describe-* and list-* operations only from this closed list");
     expect(text).not.toContain("get- operations");
-    expect(text).toContain("no operation named for a secret, token, password, key, access");
+    expect(text).not.toContain("no operation named for");
+    expect(text).toContain(
+      "cognito-idp describe-user-pool-client, lambda list-functions, ecs describe-task-definition and ec2 describe-instance-attribute are not on it",
+    );
+    expect(text).toContain("no file:// or fileb:// value");
     expect(text).toContain("--with-decryption, --cli-input-json, --cli-input-yaml, --debug");
     expect(text).toContain("--endpoint-url");
     expect(text).toContain("ls, cat, head, tail");
     expect(text).not.toContain("jq with an inline filter");
     expect(text).toContain("gh --jq filters that name env or ENV are refused");
-    expect(text).toContain("read only paths inside the working directory");
+    expect(text).toContain(
+      "ls, cat, head, tail, wc and rg read only paths inside the working directory",
+    );
     expect(text).toContain("no path through /proc, /dev/fd or /dev/stdin");
     expect(text).toContain("such as awk, sed, perl, python, node or ruby, is refused");
     expect(text).toContain("rg without --pre");
@@ -324,7 +346,7 @@ describe("Auto coordination instructions", () => {
       expect(text).toContain(`\`${example}\``);
       expect(isReadOnlyShellCommand(example, { cwd: CHECKOUT, home: FIXTURE_HOME })).toBe(false);
     }
-    for (const entry of AWS_READ_ONLY_GETS) {
+    for (const entry of AWS_READ_ONLY_OPERATIONS) {
       expect(text).toContain(`aws ${entry}`);
       expect(isReadOnlyShellCommand(`aws ${entry}`)).toBe(true);
     }
@@ -352,6 +374,16 @@ describe("Auto coordination instructions", () => {
     "git diff -- ../../../../../.config/gh/hosts.yml /dev/null",
     "cat .git/config",
     "git config --get remote.origin.url",
+    "git ls-files",
+    "git diff . ../other",
+    "git -C .. diff repoA other",
+    "cat .git/modules/sub/config",
+    "cat ~/Workspace/proj/a.txt",
+    "ls /var/log",
+    "aws cognito-idp describe-user-pool-client --user-pool-id p --client-id c",
+    "aws lambda list-functions",
+    "aws ecs describe-task-definition --task-definition t",
+    "aws ec2 describe-instance-attribute --instance-id i-1 --attribute userData",
   ])("#478/AC-6 names %j as refused in every text, and the check refuses it", (example) => {
     expect(AUTO_READ_ONLY_REFUSED_EXAMPLES).toContain(example);
     expect(isReadOnlyShellCommand(example, { cwd: CHECKOUT, home: FIXTURE_HOME })).toBe(false);
@@ -364,15 +396,15 @@ describe("Auto coordination instructions", () => {
     }
   });
 
-  it("#478/AC-6 names the read roots and the secret names the check applies", () => {
+  it("#478/AC-6 names the one read root and the secret names the check applies", () => {
     for (const text of [AUTO_COORDINATION_NO_ACTION_INSTRUCTION, AUTO_ANSWER_REFUSAL]) {
-      expect(text).toContain("the working directory, ~/Workspace");
-      expect(text).toContain("~/.ahrena-code/userdata/logs");
-      expect(text).toContain("~/.ahrena-code/userdata/attachments");
-      expect(text).toContain("/var/log");
+      expect(text).toContain("the working directory is the only read root");
+      expect(text).not.toContain("the working directory, ~/Workspace");
+      expect(text).toContain("another directory of ~/Workspace, /var/log and ~/.ahrena-code");
       expect(text).toContain("symlink");
       expect(text).toContain(".env");
-      expect(text).toContain("no find or standalone jq");
+      expect(text).toContain("any path with a .git segment");
+      expect(text).toContain("no grep, find or standalone jq");
       expect(text).not.toContain("jq with an inline filter");
     }
   });
@@ -380,20 +412,19 @@ describe("Auto coordination instructions", () => {
   it("#478/AC-6 names each exclusion the check applies to gh run, git diff, rg and tail", () => {
     for (const text of [AUTO_COORDINATION_NO_ACTION_INSTRUCTION, AUTO_ANSWER_REFUSAL]) {
       expect(text).toContain("no --web, --watch, -w or -W");
-      expect(text).toContain("no --output, --ext-diff, --textconv or -O");
       expect(text).toContain("rg without --pre, --pre-glob or --hostname-bin");
       expect(text).toContain("tail without -f, -F, --follow or --retry");
-      expect(text).toContain("grep -r, -R and --recursive are refused, rg is the recursive search");
+      expect(text).toContain("rg is the recursive search");
       expect(text).toContain("rg --hidden, -u, --unrestricted, --no-ignore and -. are refused");
       expect(text).toContain(
         "rg skips hidden and gitignored files, but searches a tracked file that is not hidden, whatever its name",
       );
-      expect(text).toContain("git -C reads only a path inside the read roots");
-      expect(text).toContain("a REV:path or a path argument under a secret name is refused");
-      expect(text).toContain("git config --get reads only user.name and user.email");
+      expect(text).toContain("git log, show, status and diff, and no other git subcommand");
+      expect(text).toContain("no --output, --ext-diff, --textconv, --no-index or -O");
       expect(text).toContain(
-        "every path of git diff and any absolute, ~ or .. path argument is read like any other path",
+        "every git operand and any -C directory must resolve inside the working directory",
       );
+      expect(text).toContain("a REV:path or a path argument under a secret name is refused");
       expect(text).toContain("rg of a directory outside a git repository is refused");
     }
   });

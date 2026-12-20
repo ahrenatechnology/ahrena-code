@@ -1,6 +1,6 @@
 import type { ReadPolicy } from "./readRoots.ts";
 
-// The file readers the read-only shell check lists: ls, cat, head, tail, wc, grep and rg. Each has a
+// The file readers the read-only shell check lists: ls, cat, head, tail, wc and rg. Each has a
 // closed table of the options it accepts and what each takes. An option outside the table refuses the
 // command, so an option whose arity is unknown can never move a path into a value or a value into a
 // path. Long options are matched by their whole name: an abbreviation is not in the table.
@@ -210,58 +210,6 @@ const WC: OptionTable = {
   longFlags: ["--bytes", "--chars", "--lines", "--max-line-length", "--words"],
 };
 
-// No `-r`, `-R`, `--recursive` or `--dereference-recursive`: rg is the recursive search, and it skips
-// hidden and ignored files. No `-D` or `--devices`. `-d` and `--directories` are listed to be checked:
-// only `read` and `skip` do not recurse.
-const GREP: OptionTable = {
-  ...NO_OPTIONS,
-  flags: "abcEFGHhIiLlnoPqsTUvwxyz",
-  values: "emABCd",
-  paths: "f",
-  digits: true,
-  longFlags: [
-    "--extended-regexp",
-    "--fixed-strings",
-    "--basic-regexp",
-    "--perl-regexp",
-    "--ignore-case",
-    "--no-ignore-case",
-    "--word-regexp",
-    "--line-regexp",
-    "--invert-match",
-    "--count",
-    "--files-with-matches",
-    "--files-without-match",
-    "--line-number",
-    "--with-filename",
-    "--no-filename",
-    "--only-matching",
-    "--quiet",
-    "--silent",
-    "--no-messages",
-    "--text",
-    "--null",
-    "--null-data",
-    "--initial-tab",
-    "--byte-offset",
-  ],
-  longOptional: ["--color", "--colour"],
-  longValues: [
-    "--regexp",
-    "--max-count",
-    "--after-context",
-    "--before-context",
-    "--context",
-    "--include",
-    "--exclude",
-    "--exclude-dir",
-    "--label",
-    "--binary-files",
-    "--directories",
-  ],
-  longPaths: ["--file", "--exclude-from"],
-};
-
 // No `-L` or `--follow` (they follow links out of the roots), `-z` or `--search-zip` (they run a
 // decompressor), `--pre` or `--ignore-file`. No `--hidden` (`-.`), `-u`, `--unrestricted` or
 // `--no-ignore*`: rg skips hidden and gitignored files, and the check keeps it that way.
@@ -323,21 +271,7 @@ const RG: OptionTable = {
   longPaths: ["--file"],
 };
 
-const GREP_PATTERN_OPTIONS = ["-e", "-f", "--regexp", "--file"];
-const NON_RECURSIVE_DIRECTORIES = new Set(["read", "skip"]);
-
-function isReadOnlyGrep(args: Words, policy: ReadPolicy): boolean {
-  const parsed = parseArgs(args, GREP);
-  if (parsed === null) return false;
-  if (
-    !named(parsed, "-d", "--directories").every((o) => NON_RECURSIVE_DIRECTORIES.has(o.value ?? ""))
-  )
-    return false;
-  const hasPattern = named(parsed, ...GREP_PATTERN_OPTIONS).length > 0;
-  if (!hasPattern && parsed.operands.length === 0) return false;
-  const paths = hasPattern ? parsed.operands : parsed.operands.slice(1);
-  return readsOnly(paths, GREP, parsed, policy, { stdinWithoutPath: true });
-}
+const RG_PATTERN_OPTIONS = ["-e", "-f", "--regexp", "--file"];
 
 // A glob given to rg that does not start with `!` is a whitelist, and a whitelist overrides the hidden
 // and ignore filters: `rg -g .env foo` searches `.env`. Only an exclusion keeps those filters.
@@ -349,7 +283,7 @@ function isReadOnlyRg(args: Words, policy: ReadPolicy): boolean {
   if (parsed === null) return false;
   if (!named(parsed, ...RG_GLOB_OPTIONS).every((o) => (o.value ?? "").startsWith("!")))
     return false;
-  const noPattern = named(parsed, ...GREP_PATTERN_OPTIONS, "--files").length > 0;
+  const noPattern = named(parsed, ...RG_PATTERN_OPTIONS, "--files").length > 0;
   if (!noPattern && parsed.operands.length === 0) return false;
   const paths = noPattern ? parsed.operands : parsed.operands.slice(1);
   // A search starts at the working directory when no path is given.
@@ -364,6 +298,5 @@ export const FILE_COMMANDS: ReadonlyMap<string, (args: Words, policy: ReadPolicy
     ["head", reader(HEAD_TAIL, { stdinWithoutPath: true })],
     ["tail", reader(HEAD_TAIL, { stdinWithoutPath: true })],
     ["wc", reader(WC, { stdinWithoutPath: true })],
-    ["grep", isReadOnlyGrep],
     ["rg", isReadOnlyRg],
   ]);

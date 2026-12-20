@@ -1,7 +1,7 @@
 // True only when every simple command of a Bash line is read-only: a tokenizer and a closed allow
-// list, not a shell parser. Allowed: `gh` and `git` reads, `aws` describe, list and listed gets,
-// `pwd`, `echo`, and `ls cat head tail wc grep rg` on paths inside the read roots of `readRoots.ts`
-// (secret names refused, links resolved). `find`, a standalone `jq` and every other command are refused.
+// list, not a shell parser. Allowed: `gh` reads, `git log show status diff`, listed `aws` operations,
+// `pwd`, `echo`, and `ls cat head tail wc rg` on paths inside the checkout (secret names and `.git`
+// refused, links resolved). `grep`, `find`, a standalone `jq` and any other command are refused.
 
 import { FILE_COMMANDS } from "./readOnlyFileCommands.ts";
 import { makeReadPolicy, namesSecret, type ReadPolicy, type ReadRootOptions } from "./readRoots.ts";
@@ -216,7 +216,7 @@ function isReadOnlyGh(args: Words): boolean {
   return (GH_READS.get(group)?.has(action) ?? false) && ghFlagsAreSafe(flags);
 }
 
-const GIT_READS = new Set(["log", "show", "status", "diff", "ls-files", "rev-parse"]);
+const GIT_READS = new Set(["log", "show", "status", "diff"]);
 // `--no-index` makes `git diff` compare two files anywhere on the disk.
 const GIT_FORBIDDEN_LONG = ["--output", "--ext-diff", "--textconv", "--no-index"];
 
@@ -226,49 +226,36 @@ function isForbiddenGitOption(arg: string): boolean {
   return abbreviatesLongOption(arg, GIT_FORBIDDEN_LONG);
 }
 
-// `git config` reads only the identity: a remote URL can carry a token. A key is matched whole,
-// case-insensitively; `--get-regexp` takes the same literal key, never a pattern, and nothing else
-// follows the key.
-const GIT_CONFIG_KEY = /^user\.(?:name|email)$/i;
-const GIT_CONFIG_GETS = new Set(["--get", "--get-all", "--get-regexp"]);
-
-function isReadOnlyGitConfig(rest: Words): boolean {
-  const [flag, key, ...more] = rest;
-  return (
-    flag !== undefined &&
-    GIT_CONFIG_GETS.has(flag) &&
-    key !== undefined &&
-    more.length === 0 &&
-    GIT_CONFIG_KEY.test(key)
-  );
+interface GitStart {
+  // Where the subcommand is.
+  readonly index: number;
+  // The `-C` directory, which git reads relative operands in; null when none is given.
+  readonly directory: string | null;
 }
 
 // `git -C DIR` points git at another directory, so DIR is read like any path and only one `-C` is taken:
 // a second, relative to the first, could climb out of where the first was judged. `--git-dir`,
 // `--work-tree` and `-c` begin with a dash and are refused as the subcommand.
-function readGitDirectory(args: Words, policy: ReadPolicy): number | null {
+function readGitStart(args: Words, policy: ReadPolicy): GitStart | null {
   let index = 0;
-  let directories = 0;
+  let directory: string | null = null;
   while (args[index] === "-C" || args[index] === "--no-pager") {
     if (args[index] === "-C") {
-      const directory = args[index + 1];
-      directories += 1;
-      if (directory === undefined || directories > 1 || !policy.canRead(directory)) return null;
+      const given = args[index + 1];
+      if (given === undefined || directory !== null || !policy.canRead(given)) return null;
+      directory = given;
       index += 2;
     } else {
       index += 1;
     }
   }
-  return index;
+  return { index, directory };
 }
 
-const isPathLike = (arg: string): boolean =>
-  arg.startsWith("/") || arg.startsWith("~") || arg.split("/").includes("..");
-
-// The words of a git read judged by the read roots: all after `--`, every word of `git diff` (git
-// compares files anywhere on the disk when a path lies outside the repository), and any other word
-// that is absolute, starts with `~` or climbs with `..`. A `REV:path` is judged by name only.
-function gitPathOperands(sub: string, rest: Words): ReadonlyArray<string> {
+// The words of a git read that name a path: every word after `--`, and every other word that is not
+// an option. A revision (`HEAD~1`, `main..HEAD`) is such a word and names a file that does not exist,
+// which the read roots accept; a `REV:path` reads the object database and is judged by name only.
+function gitPathOperands(rest: Words): ReadonlyArray<string> {
   const operands: Array<string> = [];
   let afterDashes = false;
   for (const arg of rest) {
@@ -276,48 +263,88 @@ function gitPathOperands(sub: string, rest: Words): ReadonlyArray<string> {
     else if (afterDashes) operands.push(arg);
     else if (arg.startsWith("-")) continue;
     else if (arg.includes(":") && !/^[/~.]/.test(arg)) continue;
-    else if (sub === "diff" || isPathLike(arg)) operands.push(arg);
+    else operands.push(arg);
   }
   return operands;
 }
 
-// A path read relative to a `-C` directory cannot be judged against the working directory, so it may
-// not climb.
-const climbsOutOfDirectory = (operand: string, directoryGiven: boolean): boolean =>
-  directoryGiven && operand.split("/").includes("..");
+// Where git reads an operand: a relative one below the `-C` directory, any other as written. Judging
+// it against the working directory instead would miss a link inside the `-C` directory that leaves it.
+function gitOperandPath(operand: string, directory: string | null): string {
+  if (directory === null || operand.startsWith("/") || operand.startsWith("~")) return operand;
+  return `${directory}/${operand}`;
+}
 
+// Every operand, and the `-C` directory, must resolve inside the checkout: `git diff` compares two
+// paths as files, with no repository, when one lies outside the work tree, so a single path outside
+// it is enough to read any file the process can.
 function isReadOnlyGit(args: Words, policy: ReadPolicy): boolean {
-  const index = readGitDirectory(args, policy);
-  if (index === null) return false;
-  const sub = args[index];
-  const rest = args.slice(index + 1);
+  if (!policy.readsCwd) return false;
+  const start = readGitStart(args, policy);
+  if (start === null) return false;
+  const sub = args[start.index];
+  const rest = args.slice(start.index + 1);
   if (sub === undefined || sub.startsWith("-") || rest.some(isForbiddenGitOption)) return false;
-  if (sub === "config") return isReadOnlyGitConfig(rest);
   if (!GIT_READS.has(sub)) return false;
   // A revision with a path (`HEAD:.env`) and a pathspec are judged by name.
   if (rest.some((arg) => !arg.startsWith("-") && namesSecret(arg))) return false;
-  const directoryGiven = args.slice(0, index).includes("-C");
-  return gitPathOperands(sub, rest).every(
-    (operand) => !climbsOutOfDirectory(operand, directoryGiven) && policy.canRead(operand),
+  return gitPathOperands(rest).every((operand) =>
+    policy.canRead(gitOperandPath(operand, start.directory)),
   );
 }
 
-// Operations whose name carries a word that marks a credential or a secret.
-const AWS_REFUSED_SEGMENTS = new Set([
-  "token",
-  "credential",
-  "credentials",
-  "password",
-  "secret",
-  "login",
-  "access",
-  "key",
-  "keys",
-]);
+// Every `describe-` and `list-` operation accepted, as `service operation`: a closed list, since a
+// name does not say what an operation returns. None returns a secret, user data or an environment.
+export const AWS_READ_ONLY_LISTS: ReadonlyArray<string> = [
+  "ec2 describe-instances",
+  "ec2 describe-instance-status",
+  "ec2 describe-vpcs",
+  "ec2 describe-subnets",
+  "ec2 describe-security-groups",
+  "ec2 describe-route-tables",
+  "ec2 describe-network-interfaces",
+  "ec2 describe-volumes",
+  "ec2 describe-images",
+  "ec2 describe-regions",
+  "ec2 describe-availability-zones",
+  "ecs list-clusters",
+  "ecs list-services",
+  "ecs list-tasks",
+  "ecs describe-clusters",
+  "ecs describe-services",
+  "logs describe-log-groups",
+  "logs describe-log-streams",
+  "s3api list-buckets",
+  "s3api list-objects-v2",
+  "iam list-roles",
+  "iam list-users",
+  "iam list-groups",
+  "iam list-policies",
+  "iam list-attached-role-policies",
+  "iam list-account-aliases",
+  "rds describe-db-instances",
+  "rds describe-db-clusters",
+  "cloudformation list-stacks",
+  "cloudformation list-stack-resources",
+  "cloudwatch describe-alarms",
+  "cloudwatch list-metrics",
+  "cloudwatch list-dashboards",
+  "elbv2 describe-load-balancers",
+  "elbv2 describe-target-groups",
+  "elbv2 describe-target-health",
+  "eks list-clusters",
+  "eks describe-cluster",
+  "ecr describe-repositories",
+  "dynamodb list-tables",
+  "dynamodb describe-table",
+  "route53 list-hosted-zones",
+  "sqs list-queues",
+  "sns list-topics",
+  "cognito-idp list-user-pools",
+];
 
-// The only `get-` operations accepted, each as `service operation`. Any other `get-` is refused:
-// many of them stream an output file or return a presigned URL. Every `describe-` and `list-`
-// operation is accepted unless its name is refused above.
+// The only `get-` operations accepted. Any other `get-` is refused: many of them stream an output
+// file or return a presigned URL.
 export const AWS_READ_ONLY_GETS: ReadonlyArray<string> = [
   "sts get-caller-identity",
   "logs get-log-events",
@@ -326,6 +353,11 @@ export const AWS_READ_ONLY_GETS: ReadonlyArray<string> = [
   "cloudwatch get-metric-statistics",
   "s3api get-bucket-location",
   "iam get-account-summary",
+];
+
+export const AWS_READ_ONLY_OPERATIONS: ReadonlyArray<string> = [
+  ...AWS_READ_ONLY_LISTS,
+  ...AWS_READ_ONLY_GETS,
 ];
 
 const AWS_REFUSED_OPTIONS = new Set([
@@ -359,7 +391,6 @@ const AWS_VALUED_GLOBAL_OPTIONS = new Set([
   "--cli-connect-timeout",
 ]);
 const AWS_GLOBAL_OPTIONS = new Set([...AWS_FLAGS_WITHOUT_VALUE, ...AWS_VALUED_GLOBAL_OPTIONS]);
-const AWS_DESCRIBE_OR_LIST = /^(describe|list)-[a-z0-9-]+$/;
 
 interface AwsCall {
   readonly service: string;
@@ -412,13 +443,8 @@ function parseAwsCall(args: Words): AwsCall | null {
 const isRefusedAwsOption = (arg: string): boolean =>
   !AWS_GLOBAL_OPTIONS.has(optionName(arg)) && abbreviatesLongOption(arg, [...AWS_REFUSED_OPTIONS]);
 
-function isReadOnlyAwsOperation(call: AwsCall): boolean {
-  const { service, operation } = call;
-  if (operation.split("-").some((segment) => AWS_REFUSED_SEGMENTS.has(segment))) return false;
-  return (
-    AWS_DESCRIBE_OR_LIST.test(operation) || AWS_READ_ONLY_GETS.includes(`${service} ${operation}`)
-  );
-}
+const isReadOnlyAwsOperation = ({ service, operation }: AwsCall): boolean =>
+  AWS_READ_ONLY_OPERATIONS.includes(`${service} ${operation}`);
 
 // A `file://` or `fileb://` value, alone or after `--option=`, reads a local file into the request.
 const AWS_LOCAL_FILE_VALUE = /^(?:--[^=]*=)?fileb?:\/\//;

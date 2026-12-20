@@ -41,10 +41,6 @@ describe("makeReadPolicy", () => {
     "inside",
     "inside/new.ts",
     "src/./../src",
-    "~/Workspace",
-    "~/Workspace/proj/new.txt",
-    "~/.ahrena-code/userdata/logs",
-    "~/.ahrena-code/userdata/attachments/x.png",
     NodePath.join(cwd, "src"),
   ])("reads %j", (word) => {
     expect(policy.canRead(word)).toBe(true);
@@ -55,7 +51,13 @@ describe("makeReadPolicy", () => {
     "~",
     "~/",
     "~/.ahrena-code/userdata",
+    "~/.ahrena-code/userdata/logs",
+    "~/.ahrena-code/userdata/attachments/x.png",
     "~/.ahrena-code",
+    "~/Workspace",
+    "~/Workspace/proj/new.txt",
+    "/var/log",
+    "/var/log/system.log",
     "~user/x",
     "/etc/passwd",
     "/",
@@ -91,7 +93,7 @@ describe("makeReadPolicy", () => {
     const noCheckout = makeReadPolicy({ home });
     expect(noCheckout.readsCwd).toBe(false);
     expect(noCheckout.canRead("src")).toBe(false);
-    expect(noCheckout.canRead("~/Workspace/proj")).toBe(true);
+    expect(noCheckout.canRead("~/Workspace/proj")).toBe(false);
   });
 
   it("uses the process home when none is given", () => {
@@ -105,12 +107,21 @@ describe("makeReadPolicy", () => {
     expect(makeReadPolicy({ cwd: "relative", home }).readsCwd).toBe(false);
   });
 
-  it.each([".git", ".git/config", "./.git/config", "src/../.git/config"])(
-    "refuses %j, a repository's own configuration",
-    (word) => {
-      expect(makeReadPolicy({ cwd, home }).canRead(word)).toBe(false);
-    },
-  );
+  it.each([
+    ".git",
+    ".git/config",
+    "./.git/config",
+    "src/../.git/config",
+    ".git/HEAD",
+    ".git/modules",
+    ".git/modules/sub",
+    ".git/modules/sub/config",
+    "src/../.git/modules/sub/config",
+    "sub/.git",
+    "sub/.GIT/modules/x/config",
+  ])("refuses %j, a path with a .git segment", (word) => {
+    expect(makeReadPolicy({ cwd, home }).canRead(word)).toBe(false);
+  });
 
   it.each([
     [".", false],
@@ -124,11 +135,19 @@ describe("makeReadPolicy", () => {
 });
 
 describe("namesSecret", () => {
-  it.each(["HEAD:.git/config", ".git/config", "a/.git", ".GIT/Config"])("names %j", (text) => {
+  it.each([
+    "HEAD:.git/config",
+    ".git/config",
+    "a/.git",
+    ".GIT/Config",
+    ".git/modules/sub/config",
+    "config/.git/HEAD",
+    "HEAD:.git/modules/sub/config",
+  ])("names %j", (text) => {
     expect(namesSecret(text)).toBe(true);
   });
 
-  it.each(["HEAD:.gitignore", "src/.github/config", ".git-blame-ignore-revs", "config/.git/HEAD"])(
+  it.each(["HEAD:.gitignore", "src/.github/config", ".git-blame-ignore-revs", ".github/config"])(
     "does not name %j",
     (text) => {
       expect(namesSecret(text)).toBe(false);
