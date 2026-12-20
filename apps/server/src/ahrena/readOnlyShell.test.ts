@@ -36,6 +36,14 @@ describe("isReadOnlyShellCommand", () => {
     "aws ec2 describe-instances",
     "aws s3api list-buckets --region us-east-1",
     "aws sts get-caller-identity",
+    "aws logs get-log-events --log-group-name g --log-stream-name s",
+    "aws logs get-query-results --query-id q",
+    "aws cloudwatch get-metric-data --metric-data-queries file.json",
+    "aws cloudwatch get-metric-statistics --namespace N --metric-name m",
+    "aws s3api get-bucket-location --bucket b",
+    "aws iam get-account-summary",
+    "aws --region us-east-1 ec2 describe-instances",
+    "aws --profile dev --no-paginate ec2 describe-instances",
     "aws ec2 describe-instances --instance-ids i-1 --query 'Reservations[*]' --no-paginate",
     "aws ec2 describe-instances --region=us-east-1",
     "gh api 'repos/{owner}/{repo}/issues'",
@@ -183,6 +191,28 @@ describe("isReadOnlyShellCommand", () => {
     "tail --foll=name log",
     "tail -F log",
     "tail --retry log",
+    // Only the allowlisted get operations read; any other get is refused.
+    "aws ec2 get-console-output --instance-id i",
+    "aws iam get-role --role-name r",
+    "aws ssm get-parameter --name /x",
+    "aws s3api get-bucket-policy --bucket b",
+    "aws lambda get-function --function-name f",
+    "aws cloudwatch get-metric-widget-image --metric-widget w",
+    // An allowlisted operation name under another service is not the allowlisted operation.
+    "aws ec2 get-caller-identity",
+    "aws s3api get-log-events --bucket b",
+    // A get that writes a file through an outfile positional.
+    "aws sts get-caller-identity out",
+    "aws logs get-log-events --log-group-name g --log-stream-name s out",
+    "aws logs get-log-events --log-group-name g --outfile out",
+    // An unknown option before the operation must not move the operation token: the real CLI
+    // reads `get-object` as the operation and `list-buckets` as its outfile.
+    "aws s3api --foo get-object list-buckets",
+    "aws s3api --dry-run get-object describe-x",
+    "aws ec2 --foo describe-instances",
+    "aws --foo ec2 describe-instances",
+    "aws --region ec2 describe-instances",
+    "aws -x ec2 describe-instances",
   ])("#478/AC-2 refuses %j", (command) => {
     expect(isReadOnlyShellCommand(command)).toBe(false);
   });

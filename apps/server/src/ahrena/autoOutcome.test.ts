@@ -19,6 +19,8 @@ import {
   AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_ANSWER_REFUSAL,
+  AUTO_READ_ONLY_ACCEPTED_EXAMPLES,
+  AUTO_READ_ONLY_REFUSED_EXAMPLES,
   AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
@@ -29,6 +31,7 @@ import {
   autoInteractionAllowsCompletion,
   autoInteractionPermitsCoordinatorWork,
 } from "./autoOutcome.ts";
+import { AWS_READ_ONLY_GETS, isReadOnlyShellCommand } from "./readOnlyShell.ts";
 
 const decodeItem = Schema.decodeUnknownSync(OrchestrationV2TurnItem);
 
@@ -230,9 +233,10 @@ describe("Auto coordination instructions", () => {
     ["administrative topics", AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT],
   ])("#478/AC-6 lets the %s turn read and keeps writes and sends forbidden", (_name, text) => {
     expect(text).toContain("read-only shell lookups");
-    expect(text).toContain("gh api with GET only");
-    expect(text).toContain("aws describe-, list- and get- operations");
-    expect(text).toContain("except those that return a secret, token, password, key or credential");
+    expect(text).toContain("gh api of an endpoint path with GET only");
+    expect(text).toContain("aws describe-* and list-* operations");
+    expect(text).not.toContain("get- operations");
+    expect(text).toContain("no operation named for a secret, token, password, key, access");
     expect(text).toContain("--with-decryption, --cli-input-json, --cli-input-yaml, --debug");
     expect(text).toContain("--endpoint-url");
     expect(text).toContain("jq without env");
@@ -245,6 +249,43 @@ describe("Auto coordination instructions", () => {
     expect(text).toContain("counts as work and fails this turn");
     expect(text).toContain("must not change files, run commands that write, or send messages");
     expect(text).not.toContain("must not run commands, change files");
+  });
+
+  it.each([
+    ["no action", AUTO_COORDINATION_NO_ACTION_INSTRUCTION],
+    ["held, no action", AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION],
+    ["topics, no action", AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION],
+    ["held topics, no action", AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION],
+    ["administrative", AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT],
+    ["administrative topics", AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT],
+    ["answer refusal", AUTO_ANSWER_REFUSAL],
+  ])("#478/AC-6 pins the %s text to the read-only check", (_name, text) => {
+    expect(AUTO_READ_ONLY_ACCEPTED_EXAMPLES.length).toBeGreaterThan(0);
+    expect(AUTO_READ_ONLY_REFUSED_EXAMPLES.length).toBeGreaterThan(0);
+    for (const example of AUTO_READ_ONLY_ACCEPTED_EXAMPLES) {
+      expect(text).toContain(`\`${example}\``);
+      expect(isReadOnlyShellCommand(example)).toBe(true);
+    }
+    for (const example of AUTO_READ_ONLY_REFUSED_EXAMPLES) {
+      expect(text).toContain(`\`${example}\``);
+      expect(isReadOnlyShellCommand(example)).toBe(false);
+    }
+    for (const entry of AWS_READ_ONLY_GETS) {
+      expect(text).toContain(`aws ${entry}`);
+      expect(isReadOnlyShellCommand(`aws ${entry}`)).toBe(true);
+    }
+  });
+
+  it("#478/AC-6 promises no get operation beyond the allowlist, and no secret read", () => {
+    expect(AWS_READ_ONLY_GETS.length).toBeGreaterThan(0);
+    for (const text of [AUTO_COORDINATION_NO_ACTION_INSTRUCTION, AUTO_ANSWER_REFUSAL]) {
+      const named = [...text.matchAll(/aws ([a-z0-9-]+ get-[a-z0-9-]+)/g)].map((m) => m[1]);
+      for (const entry of named) {
+        if (AUTO_READ_ONLY_REFUSED_EXAMPLES.some((example) => example.includes(entry ?? "")))
+          continue;
+        expect(AWS_READ_ONLY_GETS).toContain(entry);
+      }
+    }
   });
 
   it("#478/AC-6 keeps the routing and held-request clauses", () => {
@@ -387,13 +428,14 @@ describe("Auto answer turn guard, Bash", () => {
 
   it("#478/AC-4 no longer says the shell is refused outright", () => {
     expect(AUTO_ANSWER_REFUSAL).toContain("read-only shell lookups");
+    expect(AUTO_ANSWER_REFUSAL).toContain("aws describe-* and list-* operations");
     expect(AUTO_ANSWER_REFUSAL).toContain("delegate_task");
   });
 
   it("#478/AC-4 states the remaining refusals in the refusal text", () => {
     expect(AUTO_ANSWER_REFUSAL).toContain("one line");
-    expect(AUTO_ANSWER_REFUSAL).toContain("no redirection (not even `2>&1` or `2>/dev/null`)");
-    expect(AUTO_ANSWER_REFUSAL).toContain("no `$`, backticks or backslashes");
+    expect(AUTO_ANSWER_REFUSAL).toContain("no redirection (not even 2>&1 or 2>/dev/null)");
+    expect(AUTO_ANSWER_REFUSAL).toContain("no $, backticks or backslashes");
     expect(AUTO_ANSWER_REFUSAL).toContain("no unquoted globs, braces or parentheses");
   });
 });

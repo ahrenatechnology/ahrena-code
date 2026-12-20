@@ -227,7 +227,7 @@ const TAIL_FOLLOW_LONG = ["--follow", "--retry"];
 const isTailFollow = (arg: string): boolean =>
   abbreviatesLongOption(arg, TAIL_FOLLOW_LONG) || /^-[A-Za-z]*[fF]/.test(arg);
 
-// Operations that write a file or return a credential are named by a word of the operation.
+// Operations whose name carries a word that marks a credential or a secret.
 const AWS_REFUSED_SEGMENTS = new Set([
   "token",
   "credential",
@@ -239,19 +239,20 @@ const AWS_REFUSED_SEGMENTS = new Set([
   "key",
   "keys",
 ]);
-const AWS_REFUSED_OPERATIONS = new Set([
-  "get-object",
-  "get-export",
-  "get-sdk",
-  "get-job-output",
-  "get-password-data",
-  "get-media",
-  "get-media-for-fragment-list",
-  "get-clip",
-  // The only describe, list or get operation that streams an output file and has a boolean
-  // parameter, so `--image-mask out` would pass `out` off as that option's value.
-  "get-tile",
-]);
+
+// The only `get-` operations accepted, each as `service operation`. Any other `get-` is refused:
+// many of them stream an output file or return a presigned URL. Every `describe-` and `list-`
+// operation is accepted unless its name is refused above.
+export const AWS_READ_ONLY_GETS: ReadonlyArray<string> = [
+  "sts get-caller-identity",
+  "logs get-log-events",
+  "logs get-query-results",
+  "cloudwatch get-metric-data",
+  "cloudwatch get-metric-statistics",
+  "s3api get-bucket-location",
+  "iam get-account-summary",
+];
+
 const AWS_REFUSED_OPTIONS = new Set([
   "--outfile",
   "--output-file",
@@ -273,8 +274,7 @@ const AWS_FLAGS_WITHOUT_VALUE = new Set([
 ]);
 // Global options of the AWS CLI that are not refused. Their names are whole words, so `--output`
 // is not read as an abbreviation of `--output-file`.
-const AWS_GLOBAL_OPTIONS = new Set([
-  ...AWS_FLAGS_WITHOUT_VALUE,
+const AWS_VALUED_GLOBAL_OPTIONS = new Set([
   "--output",
   "--query",
   "--region",
@@ -283,46 +283,72 @@ const AWS_GLOBAL_OPTIONS = new Set([
   "--cli-read-timeout",
   "--cli-connect-timeout",
 ]);
-const AWS_READ_OPERATION = /^(describe|list|get)-[a-z0-9-]+$/;
+const AWS_GLOBAL_OPTIONS = new Set([...AWS_FLAGS_WITHOUT_VALUE, ...AWS_VALUED_GLOBAL_OPTIONS]);
+const AWS_DESCRIBE_OR_LIST = /^(describe|list)-[a-z0-9-]+$/;
 
-// The words that are not options or option values. Assumes each `--option` takes a value and an
-// output file is positional, so more than service and operation is refused. A boolean parameter
-// breaks that (see `get-tile`); null when a short flag leaves the next word's role unknown.
-function awsPositionals(args: Words): ReadonlyArray<string> | null {
-  const positionals: Array<string> = [];
+interface AwsCall {
+  readonly service: string;
+  readonly operation: string;
+}
+
+// Skips the global options that may precede the service; null for any other option, since an
+// unknown option's arity would decide which word the CLI reads as the operation.
+function skipAwsGlobals(args: Words): number | null {
+  let index = 0;
+  while ((args[index] ?? "").startsWith("-")) {
+    const name = optionName(args[index] ?? "");
+    if (!AWS_GLOBAL_OPTIONS.has(name)) return null;
+    const hasValue = AWS_VALUED_GLOBAL_OPTIONS.has(name) && !(args[index] ?? "").includes("=");
+    index += hasValue ? 2 : 1;
+  }
+  return index;
+}
+
+// `aws [global options] <service> <operation> [--option value]...`. After the operation every
+// word must be an option or the value of one: a bare word is an output file, so it is refused.
+// A word that follows an option is taken as its value, and null means the line has another shape.
+function parseAwsCall(args: Words): AwsCall | null {
+  const start = skipAwsGlobals(args);
+  if (start === null) return null;
+  const service = args[start];
+  const operation = args[start + 1];
+  if (service === undefined || operation === undefined) return null;
+  if (service.startsWith("-") || operation.startsWith("-")) return null;
+  const options = args.slice(start + 2);
   let takesValue = false;
-  for (const arg of args) {
+  for (const arg of options) {
     if (arg.startsWith("--")) {
+      const name = optionName(arg);
       if (
-        !AWS_FLAGS_WITHOUT_VALUE.has(optionName(arg)) &&
+        !AWS_FLAGS_WITHOUT_VALUE.has(name) &&
         abbreviatesLongOption(arg, [...AWS_FLAGS_WITHOUT_VALUE])
       )
         return null;
       takesValue = !arg.includes("=") && !AWS_FLAGS_WITHOUT_VALUE.has(arg);
     } else if (takesValue) {
       takesValue = false;
-    } else if (arg.startsWith("-")) {
-      return null;
     } else {
-      positionals.push(arg);
+      return null;
     }
   }
-  return positionals;
+  return { service, operation };
 }
 
 const isRefusedAwsOption = (arg: string): boolean =>
   !AWS_GLOBAL_OPTIONS.has(optionName(arg)) && abbreviatesLongOption(arg, [...AWS_REFUSED_OPTIONS]);
 
+function isReadOnlyAwsOperation(call: AwsCall): boolean {
+  const { service, operation } = call;
+  if (operation.split("-").some((segment) => AWS_REFUSED_SEGMENTS.has(segment))) return false;
+  return (
+    AWS_DESCRIBE_OR_LIST.test(operation) || AWS_READ_ONLY_GETS.includes(`${service} ${operation}`)
+  );
+}
+
 function isReadOnlyAws(args: Words): boolean {
   if (args.some(isRefusedAwsOption)) return false;
-  const positionals = awsPositionals(args);
-  if (positionals?.length !== 2) return false;
-  const operation = positionals[1] ?? "";
-  return (
-    AWS_READ_OPERATION.test(operation) &&
-    !AWS_REFUSED_OPERATIONS.has(operation) &&
-    !operation.split("-").some((segment) => AWS_REFUSED_SEGMENTS.has(segment))
-  );
+  const call = parseAwsCall(args);
+  return call !== null && isReadOnlyAwsOperation(call);
 }
 
 const always = (): boolean => true;
