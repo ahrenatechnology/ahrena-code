@@ -13,6 +13,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { publicProxy } from "./publicProxy.ts";
+import { refusingProxy } from "./refusingProxy.ts";
 
 export class HtmlRenderBrowserError extends Schema.TaggedError<HtmlRenderBrowserError>()(
   "HtmlRenderBrowserError",
@@ -191,9 +192,12 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
   readonly executable: string;
   readonly noSandbox: boolean;
   readonly profileDirectory: string;
+  // "public" reaches public hosts through the checked proxy; "none" reaches nothing and resolves
+  // nothing, for a page that must have no route out.
+  readonly network: "public" | "none";
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const proxy = yield* publicProxy.pipe(
+  const proxy = yield* (input.network === "none" ? refusingProxy : publicProxy).pipe(
     Effect.mapError(
       (cause) => new HtmlRenderBrowserError({ reason: "the preview proxy could not start", cause }),
     ),
@@ -217,6 +221,11 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
           "--proxy-bypass-list=<-loopback>",
           // WebRTC would otherwise send UDP, which no proxy carries.
           "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+          // Names never resolve in the browser, and the proxy it is given refuses every connection, so
+          // a connection hint or DNS prefetch has nowhere to go. Only the proxy's own address is kept.
+          ...(input.network === "none"
+            ? ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"]
+            : []),
           ...(input.noSandbox ? ["--no-sandbox"] : []),
           `--user-data-dir=${input.profileDirectory}`,
           "about:blank",
@@ -621,6 +630,7 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
       executable: input.executable,
       noSandbox: input.noSandbox,
       profileDirectory: path.join(directory, "profile"),
+      network: "public",
     });
     const page = yield* browser.openPage(input.width, input.appearance);
     const contentHeight = yield* page.load(pageBody(input.html), input.urlFragment);
@@ -659,6 +669,7 @@ export const measureHtmlHeights = Effect.fn("headlessChrome.measureHtmlHeights")
     executable: input.executable,
     noSandbox: input.noSandbox,
     profileDirectory: path.join(directory, "profile"),
+    network: "public",
   });
   const body = pageBody(input.html);
   return yield* Effect.forEach(
@@ -678,7 +689,8 @@ export type ExportFormat = "pdf" | "png";
 
 /**
  * Renders a page to PDF or PNG bytes with page scripts off and no route out: every request but the
- * page itself is refused, and nothing is written anywhere. A render that does not finish in time
+ * page itself is refused, the browser is given a proxy that refuses every connection and cannot
+ * resolve a name, and nothing is written anywhere. A render that does not finish in time
  * fails, so a caller never waits on a page that cannot settle.
  */
 export const exportHtml = Effect.fn("headlessChrome.exportHtml")(
@@ -695,6 +707,7 @@ export const exportHtml = Effect.fn("headlessChrome.exportHtml")(
       executable: input.executable,
       noSandbox: input.noSandbox,
       profileDirectory: path.join(directory, "profile"),
+      network: "none",
     });
     const page = yield* browser.openPage(EXPORT_WIDTH, "light", true);
     const contentHeight = yield* page.load(pageBody(input.html), "");
