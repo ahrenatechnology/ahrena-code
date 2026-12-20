@@ -1,3 +1,4 @@
+import { ServerConfig } from "../config.ts";
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 
 import {
@@ -13,20 +14,14 @@ import {
 import {
   autoInteractionAllowsCompletion,
   AUTO_COORDINATION_ACTION_TYPES,
-  AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
-  AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
-  AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
-  AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
-  AUTO_COORDINATION_CHILD_GONE_INSTRUCTION,
-  AUTO_COORDINATION_CHILD_GONE_TOPICS_INSTRUCTION,
-  AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
-  AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
-  isAutoSpecialistAction,
+  autoOffersUserFiles,
+  autoRestrictedInstructions,
+  hasAutoSpecialistAction,
 } from "../ahrena/autoOutcome.ts";
+import { scratchFolderRootOf } from "../project/ManagedProjectFolders.ts";
 import {
   AUTO_COORDINATION_MODES_DIFFER_BLOCKER,
-  AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION,
-  AUTO_COORDINATION_MODES_DIFFER_TOPICS_INSTRUCTION,
+  autoModesDifferInstructions,
 } from "../ahrena/autoModesDiffer.ts";
 import {
   delegatedTaskText,
@@ -2066,6 +2061,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     return driver === "codex" || driver === "claudeAgent" ? driver : undefined;
   });
+
+  /**
+   * Whether an Auto turn on this provider instance is offered files for the user. A provider that
+   * cannot be resolved is not offered them: the text that withholds them is the safe one.
+   */
+  const autoTurnOffersUserFiles = (providerInstanceId: ProviderInstanceId) =>
+    providerAdapters.get(providerInstanceId).pipe(
+      Effect.map((adapter) => autoOffersUserFiles(adapter.driver)),
+      Effect.orElseSucceed(() => false),
+    );
 
   /** Unsupported goal controls can become new objectives in native providers. */
   const ensureGoalCommandSupported = Effect.fn("Orchestrator.ensureGoalCommandSupported")(
@@ -20181,6 +20186,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const childGone =
           specialist !== undefined &&
           (specialist.child.deletedAt !== null || specialist.child.archivedAt !== null);
+        const userFilesOffer = {
+          userFiles: yield* autoTurnOffersUserFiles(run.modelSelection.instanceId),
+        };
+        const restricted = autoRestrictedInstructions(userFilesOffer);
+        const modesDifferTexts = autoModesDifferInstructions(userFilesOffer);
         let interaction: NonNullable<OrchestrationV2Run["autoSpecialistInteraction"]>;
         let action: "answer" | "consult" | "continue" | "delegate" | "blocked" =
           command.proposal.action;
@@ -20360,9 +20370,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         } else if (action === "consult" && command.proposal.taskId === null && !active) {
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context = withRemainingTopics(
-            topics
-              ? AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT
-              : AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
+            topics ? restricted.administrativeTopics : restricted.administrative,
             topics,
             "resolved",
           );
@@ -20491,19 +20499,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               workPending: action === "blocked",
               instruction: childGone
                 ? topics
-                  ? AUTO_COORDINATION_CHILD_GONE_TOPICS_INSTRUCTION
-                  : AUTO_COORDINATION_CHILD_GONE_INSTRUCTION
+                  ? restricted.coordinationChildGoneTopics
+                  : restricted.coordinationChildGone
                 : modesDiffer
                   ? topics
-                    ? AUTO_COORDINATION_MODES_DIFFER_TOPICS_INSTRUCTION
-                    : AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION
+                    ? modesDifferTexts.topicsInstruction
+                    : modesDifferTexts.instruction
                   : !topics
                     ? action === "blocked"
-                      ? AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION
-                      : AUTO_COORDINATION_NO_ACTION_INSTRUCTION
+                      ? restricted.coordinationHeldNoAction
+                      : restricted.coordinationNoAction
                     : action === "blocked"
-                      ? AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION
-                      : AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
+                      ? restricted.coordinationHeldTopicsNoAction
+                      : restricted.coordinationTopicsNoAction,
               ...(permissionBlocked
                 ? {
                     blocker:
@@ -20597,7 +20605,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const cwd = yield* resolveCheckpointCwd(projection.thread, run.modelSelection).pipe(
             mapDispatchError(command),
           );
-          if (actions.turnItems.some((item) => isAutoSpecialistAction(item, { cwd })))
+          const serverConfig = yield* Effect.serviceOption(ServerConfig);
+          const attachmentsDir = Option.isSome(serverConfig)
+            ? serverConfig.value.attachmentsDir
+            : undefined;
+          const scratchRoot = Option.isSome(serverConfig)
+            ? scratchFolderRootOf(serverConfig.value.baseDir)
+            : undefined;
+          if (hasAutoSpecialistAction(actions.turnItems, { cwd, attachmentsDir, scratchRoot }))
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,

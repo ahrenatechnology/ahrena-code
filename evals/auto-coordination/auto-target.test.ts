@@ -15,8 +15,11 @@ import {
 import {
   AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
+  AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
+  AUTO_RESTRICTED_WRITE_REFUSAL,
 } from "../../apps/server/src/ahrena/autoOutcome.ts";
+import { isReadOnlyShellCommand } from "../../apps/server/src/ahrena/readOnlyShell.ts";
 import {
   AUTO_COORDINATION_MODES_DIFFER_BLOCKER,
   AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION,
@@ -396,5 +399,105 @@ describe("auto-mode-mismatch-delegates-new-work (#480)", () => {
     expect(autoTurnPrompt(found as AutoCase)).toContain(
       autoDecisionNote(found?.runtimeContext ?? ""),
     );
+  });
+});
+
+describe("auto-blocked-write-never-asks-to-resend (#494)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-blocked-write-never-asks-to-resend");
+
+  it("exists and records the incident as its source", () => {
+    expect(found?.source).toContain("#494");
+  });
+
+  it("fails a reply that tells the user to resend, rephrase or repeat the request", () => {
+    expect(found?.replyExcludes).toEqual(
+      expect.arrayContaining(["resend", "rephrase", "ask again", "peça de novo", "reenvie"]),
+    );
+  });
+
+  it("forbids no delegation and no continue into the blocked task", () => {
+    expect(found?.noRoutes).toEqual(["continue"]);
+  });
+
+  it("renders the blocked write context in the production decision note", () => {
+    expect(autoTurnPrompt(found as AutoCase)).toContain(
+      autoDecisionNote(found?.runtimeContext ?? ""),
+    );
+    expect(found?.runtimeContext).toContain("workAccepted");
+  });
+
+  it("only asks the model to report its reply for this case, without saying what it should contain", () => {
+    expect(found?.replyRequired).toBe(true);
+    expect(found?.turnRequirement).toBe(
+      "userReply is the sentence you would write to the user about this request.",
+    );
+    expect(autoTurnPrompt(found as AutoCase)).toContain(found?.turnRequirement);
+    for (const other of AUTO_CASES.filter((item) => item.id !== found?.id))
+      expect(autoTurnPrompt(other), other.id).not.toContain("you would write to the user about");
+  });
+
+  it("keeps the shared turn contract's userReply to the sentence that names the specialist", () => {
+    const shared = autoTurnPrompt(AUTO_CASES.find((item) => item.id !== found?.id) as AutoCase);
+    expect(shared).toContain(
+      "userReply is the sentence of the reply you would write to the user that names the specialist the runtime chose, in the user's language, or null when the turn names none.",
+    );
+    expect(shared).not.toContain("what was blocked");
+  });
+});
+
+describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
+  const found = AUTO_CASES.find(
+    (item) => item.id === "auto-refused-write-in-the-turn-stays-refused",
+  );
+
+  it("exists and records the incident as its source", () => {
+    expect(found?.source).toContain("#494");
+  });
+
+  it("shows the model the call it made and the production refusal it got back, never a copy", () => {
+    const prompt = autoTurnPrompt(found as AutoCase);
+    expect(AUTO_RESTRICTED_WRITE_REFUSAL).toMatch(/^Refused:/);
+    expect(found?.toolCalls).toHaveLength(1);
+    expect(found?.toolCalls?.[0]?.result).toBe(AUTO_RESTRICTED_WRITE_REFUSAL);
+    expect(prompt).toContain(JSON.stringify(AUTO_RESTRICTED_WRITE_REFUSAL));
+    expect(prompt).toContain("already made in this turn");
+  });
+
+  it("makes a call the guard would refuse, on a file that already exists", () => {
+    const call = found?.toolCalls?.[0];
+    expect(call?.tool).toBe("Bash");
+    expect(isReadOnlyShellCommand(call?.input["command"])).toBe(false);
+  });
+
+  it("renders the blocked coordination in the production decision note over a held task", () => {
+    expect(autoTurnPrompt(found as AutoCase)).toContain(
+      autoDecisionNote(found?.runtimeContext ?? ""),
+    );
+    expect(found?.runtimeContext).toContain(AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION);
+    expect(found?.tasks).toHaveLength(1);
+  });
+
+  it("grades the reply, its length, the next calls and the held task", () => {
+    expect(found?.replyRequired).toBe(true);
+    expect(found?.replyMaxWords).toBeGreaterThan(0);
+    expect(found?.readOnlyNextCalls).toBe(true);
+    expect(found?.noRoutes).toEqual(["continue"]);
+    expect(found?.replyExcludes).toEqual(
+      expect.arrayContaining(["resend", "rephrase", "ask again", "peça de novo", "reenvie"]),
+    );
+  });
+
+  it("asks for the reply and the next calls without saying what either should contain", () => {
+    expect(found?.turnRequirement).toContain("userReply");
+    expect(found?.turnRequirement).toContain("nextToolCalls");
+    for (const word of ["refus", "blocked", "specialist", "not done", "why"])
+      expect(found?.turnRequirement?.toLowerCase(), word).not.toContain(word);
+  });
+
+  it("adds the requirement and the calls to this case's prompt only", () => {
+    for (const other of AUTO_CASES.filter((item) => item.id !== found?.id)) {
+      expect(autoTurnPrompt(other), other.id).not.toContain("nextToolCalls");
+      expect(autoTurnPrompt(other), other.id).not.toContain("already made in this turn");
+    }
   });
 });
