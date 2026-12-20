@@ -8,6 +8,7 @@ const policy = (readsCwd: boolean): ReadPolicy => ({
   readsCwd,
   canRead: (word) => word.startsWith("/ok/"),
   isDirectoryOutsideGit: () => false,
+  directoryHoldsSecret: (word) => word === "." || word.startsWith("/ok/leaky"),
 });
 
 const run = (name: string, args: ReadonlyArray<string>, readsCwd = true): boolean =>
@@ -58,6 +59,15 @@ describe("file commands", () => {
     expect(run("rg", ["p"], false)).toBe(false);
     expect(run("cat", ["-"], false)).toBe(true);
     expect(run("wc", ["-l"], false)).toBe(true);
+  });
+
+  it("refuses an rg search of a directory that holds a secret-named file, the working directory included", () => {
+    expect(run("rg", ["p"])).toBe(false);
+    expect(run("rg", ["p", "."])).toBe(false);
+    expect(run("rg", ["p", "/ok/leaky"])).toBe(false);
+    expect(run("rg", ["-e", "p", "/ok/leaky/dir"])).toBe(false);
+    expect(run("rg", ["p", "/ok/clean"])).toBe(true);
+    expect(run("rg", ["p", "/ok/clean", "/ok/leaky"])).toBe(false);
   });
 
   it("reads every word after -- as a path", () => {

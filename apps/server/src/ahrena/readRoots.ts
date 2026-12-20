@@ -1,16 +1,17 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A synchronous path judgement inside a tool-call hook.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-// Where the read-only shell check lets a command read: inside the checkout the command runs in, and
-// nowhere else. A path argument is allowed only when its real path (every symlink resolved) lies
+// Where the read-only shell check lets a command read: inside the git checkout the command runs in
+// (the top level of its work tree), and nowhere else. A path argument is allowed only when its real path (every symlink resolved) lies
 // inside the checkout and no segment of it, as written or resolved, carries a secret name or is
 // `.git`. Anything that cannot be resolved is refused.
 
 export interface ReadRootOptions {
-  // The checkout the command runs in. Absent, a relative path and a command that reads the working
-  // directory are refused.
+  // The directory the command runs in. Absent, or when it is not inside a git work tree, a relative
+  // path and a command that reads the working directory are refused.
   readonly cwd?: string | null | undefined;
   // The home `~` stands for; the process home when absent.
   readonly home?: string | undefined;
@@ -24,6 +25,9 @@ export interface ReadPolicy {
   // True when the word names a directory that has no `.git` in it or above it: ripgrep applies no
   // ignore file there, so a search of it reads files a repository would have left out.
   readonly isDirectoryOutsideGit: (word: string) => boolean;
+  // True when the word names a directory that git cannot list, or under which git lists an untracked,
+  // not ignored file with a secret name or a `.git` segment: a search of it reads such a file.
+  readonly directoryHoldsSecret: (word: string) => boolean;
 }
 
 interface Root {
@@ -34,10 +38,16 @@ interface Root {
 // Secret names, read case-insensitively against each segment of a path.
 const SECRET_NAMES: ReadonlyArray<RegExp> = [
   /^\.env(\..*)?$/,
+  /^\.envrc$/,
   /credentials/,
   /secret/,
   /token/,
-  /\.(pem|key|p12)$/,
+  /\.(pem|key|p12|pfx|jks|keystore)$/,
+  /\.tfstate(\.backup)?$/,
+  /\.tfvars(\.json)?$/,
+  /kubeconfig/,
+  /^\.(pgpass)$/,
+  /^\.dev\.vars$/,
   /^id_rsa/,
   /^id_ed25519/,
   /^\.(netrc|npmrc|pypirc)$/,
@@ -112,11 +122,12 @@ function isDirectory(path: string): boolean {
   }
 }
 
-// True when `path` or one of its ancestors holds a `.git` entry (a directory, or a file in a worktree).
-function hasGitAbove(path: string): boolean {
+// The nearest of `path` and its ancestors that holds a `.git` entry (a directory, or a file in a
+// worktree): the top level of the work tree `path` is in, or null when it is in none.
+function workTreeTop(path: string): string | null {
   for (let current = path; ; current = NodePath.dirname(current)) {
-    if (exists(NodePath.join(current, ".git"))) return true;
-    if (NodePath.dirname(current) === current) return false;
+    if (exists(NodePath.join(current, ".git"))) return current;
+    if (NodePath.dirname(current) === current) return null;
   }
 }
 
@@ -128,14 +139,21 @@ function realRoot(logical: string): Root | null {
   }
 }
 
-// The working directory counts as a root unless it holds the home (the home itself, one of its
-// ancestors or `/`), which would put the whole home inside a root.
+// The top level of the git work tree the working directory is in is the root. A directory that is in
+// no work tree has none, so a folder of repositories exposes none of them; and a top level that holds
+// the home (the home itself, one of its ancestors or `/`) would put the whole home inside the root.
 function checkoutRoot(cwd: string | null | undefined, home: string): Root | null {
   if (typeof cwd !== "string" || !NodePath.isAbsolute(cwd)) return null;
   const root = realRoot(cwd);
   if (root === null) return null;
+  const top = workTreeTop(root.real);
+  if (top === null) return null;
   const homeReal = realRoot(home)?.real ?? home;
-  return contains(root.real, homeReal) ? null : root;
+  if (contains(top, homeReal)) return null;
+  // The logical top drops as many trailing segments of the working directory as the real one does.
+  const dropped = segmentsOf(root.real).length - segmentsOf(top).length;
+  const kept = segmentsOf(cwd).slice(0, Math.max(0, segmentsOf(cwd).length - dropped));
+  return { logical: `/${kept.join("/")}`, real: top };
 }
 
 // The segments of `path` below `root`, or all of them when it is not under it.
@@ -153,26 +171,75 @@ function logicalPath(word: string, home: string, cwd: string | null): string | n
   return cwd === null ? null : `${cwd}/${word}`;
 }
 
+// Entries `git ls-files` lists under `directory`, or null when git cannot list them. No shell, and no
+// fsmonitor hook from the repository's own configuration.
+function listFiles(directory: string, args: ReadonlyArray<string>): ReadonlyArray<string> | null {
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_OPTIONAL_LOCKS: "0" };
+  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[name];
+  try {
+    const output = NodeChildProcess.execFileSync(
+      "git",
+      ["-c", "core.fsmonitor=false", "-C", directory, "ls-files", "-z", ...args],
+      {
+        encoding: "utf8",
+        env,
+        maxBuffer: 256 * 1024 * 1024,
+        timeout: 20_000,
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    );
+    return output.split("\0").filter((entry) => entry !== "");
+  } catch {
+    // Git failed or timed out: the caller refuses, and the error text is not kept.
+    return null;
+  }
+}
+
+// Git mode of a submodule entry in `ls-files --stage`.
+const SUBMODULE_MODE = "160000";
+
+// A search of a directory reads what rg does not skip: the untracked files git does not ignore, whatever
+// their name, which the denylist on a path word never sees. A nested repository (listed with a trailing
+// `/`) and a submodule hide their files from the parent's listing, so they are refused too.
+function directoryReachesSecret(directory: string): boolean {
+  const untracked = listFiles(directory, ["--others", "--exclude-standard"]);
+  const staged = listFiles(directory, ["--stage"]);
+  if (untracked === null || staged === null) return true;
+  return (
+    untracked.some((entry) => entry.endsWith("/") || namesSecret(entry)) ||
+    staged.some((entry) => entry.startsWith(SUBMODULE_MODE))
+  );
+}
+
 export function makeReadPolicy(options: ReadRootOptions = {}): ReadPolicy {
   const home = options.home ?? NodeOS.homedir();
   const checkout = checkoutRoot(options.cwd, home);
+  const cwd = checkout === null ? null : (options.cwd ?? null);
+
+  const realOf = (word: string): { logical: string; real: string } | null => {
+    const logical = logicalPath(word, home, cwd);
+    const real = logical === null ? null : resolveReal(logical);
+    return logical === null || real === null ? null : { logical, real };
+  };
 
   const canRead = (word: string): boolean => {
-    const logical = logicalPath(word, home, checkout?.logical ?? null);
-    const real = logical === null ? null : resolveReal(logical);
-    if (checkout === null || logical === null || real === null) return false;
-    if (!contains(checkout.real, real)) return false;
+    const path = realOf(word);
+    if (checkout === null || path === null || !contains(checkout.real, path.real)) return false;
     return !hasSecretSegment([
-      ...belowRoot(logical, checkout.logical),
-      ...belowRoot(real, checkout.real),
+      ...belowRoot(path.logical, checkout.logical),
+      ...belowRoot(path.real, checkout.real),
     ]);
   };
 
   const isDirectoryOutsideGit = (word: string): boolean => {
-    const logical = logicalPath(word, home, checkout?.logical ?? null);
-    const real = logical === null ? null : resolveReal(logical);
-    return real !== null && isDirectory(real) && !hasGitAbove(real);
+    const path = realOf(word);
+    return path !== null && isDirectory(path.real) && workTreeTop(path.real) === null;
   };
 
-  return { readsCwd: checkout !== null, canRead, isDirectoryOutsideGit };
+  const directoryHoldsSecret = (word: string): boolean => {
+    const path = realOf(word);
+    return path !== null && isDirectory(path.real) && directoryReachesSecret(path.real);
+  };
+
+  return { readsCwd: checkout !== null, canRead, isDirectoryOutsideGit, directoryHoldsSecret };
 }

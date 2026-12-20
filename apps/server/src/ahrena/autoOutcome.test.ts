@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A real temp directory with a symlink, which the guard reads synchronously.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -48,7 +49,7 @@ const FIXTURE_HOME = NodePath.join(fixtureBase, "home");
 
 beforeAll(() => {
   NodeFS.mkdirSync(NodePath.join(CHECKOUT, "src"), { recursive: true });
-  NodeFS.mkdirSync(NodePath.join(CHECKOUT, ".git"), { recursive: true });
+  NodeChildProcess.execFileSync("git", ["init", "--quiet", CHECKOUT], { stdio: "ignore" });
   NodeFS.mkdirSync(NodePath.join(FIXTURE_HOME, ".ahrena-code", "userdata", "logs"), {
     recursive: true,
   });
@@ -310,7 +311,17 @@ describe("Auto coordination instructions", () => {
     expect(text).toContain("--endpoint-url");
     expect(text).toContain("ls, cat, head, tail");
     expect(text).not.toContain("jq with an inline filter");
-    expect(text).toContain("gh --jq filters that name env or ENV are refused");
+    expect(text).toContain("gh --jq filters that name env, ENV, include or import are refused");
+    expect(text).toContain(".env, .envrc, credentials, token, secret");
+    expect(text).toContain(".pypirc, .npmrc, .pgpass, .dev.vars, *.tfstate, *.tfstate.backup");
+    expect(text).toContain("*.tfvars, *.pfx, *.jks, *.keystore, kubeconfig)");
+    expect(text).toContain(
+      "the working directory, and only when it is inside a git checkout, is the only read root",
+    );
+    expect(text).toContain(
+      "rg skips hidden and gitignored files; it searches a tracked file that is not hidden, whatever its name, and is refused when its search reaches an untracked file under a secret name; ",
+    );
+    expect(text).not.toContain("only searches tracked files");
     expect(text).toContain(
       "ls, cat, head, tail, wc and rg read only paths inside the working directory",
     );
@@ -398,7 +409,9 @@ describe("Auto coordination instructions", () => {
 
   it("#478/AC-6 names the one read root and the secret names the check applies", () => {
     for (const text of [AUTO_COORDINATION_NO_ACTION_INSTRUCTION, AUTO_ANSWER_REFUSAL]) {
-      expect(text).toContain("the working directory is the only read root");
+      expect(text).toContain(
+        "the working directory, and only when it is inside a git checkout, is the only read root",
+      );
       expect(text).not.toContain("the working directory, ~/Workspace");
       expect(text).toContain("another directory of ~/Workspace, /var/log and ~/.ahrena-code");
       expect(text).toContain("symlink");
@@ -417,7 +430,7 @@ describe("Auto coordination instructions", () => {
       expect(text).toContain("rg is the recursive search");
       expect(text).toContain("rg --hidden, -u, --unrestricted, --no-ignore and -. are refused");
       expect(text).toContain(
-        "rg skips hidden and gitignored files, but searches a tracked file that is not hidden, whatever its name",
+        "rg skips hidden and gitignored files; it searches a tracked file that is not hidden, whatever its name, and is refused when its search reaches an untracked file under a secret name",
       );
       expect(text).toContain("git log, show, status and diff, and no other git subcommand");
       expect(text).toContain("no --output, --ext-diff, --textconv, --no-index or -O");

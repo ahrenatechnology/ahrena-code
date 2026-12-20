@@ -287,7 +287,10 @@ function isReadOnlyRg(args: Words, policy: ReadPolicy): boolean {
   if (!noPattern && parsed.operands.length === 0) return false;
   const paths = noPattern ? parsed.operands : parsed.operands.slice(1);
   // A search starts at the working directory when no path is given.
-  if ((paths.length > 0 ? paths : ["."]).some(policy.isDirectoryOutsideGit)) return false;
+  const roots = paths.length > 0 ? paths : ["."];
+  if (roots.some(policy.isDirectoryOutsideGit)) return false;
+  // rg reads untracked files that are not ignored, whatever their name.
+  if (roots.some(policy.directoryHoldsSecret)) return false;
   return readsOnly(paths, RG, parsed, policy, { stdinWithoutPath: false });
 }
 

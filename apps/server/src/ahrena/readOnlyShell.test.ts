@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A real temp home and checkout, with symlinks, which the check reads synchronously.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -18,18 +19,36 @@ const outside = NodePath.join(base, "outside");
 const userdata = NodePath.join(home, ".ahrena-code", "userdata");
 const options = { cwd, home } as const;
 
+// A real repository: the check asks git which untracked files a search of the checkout would reach.
+function initRepository(directory: string): void {
+  NodeFS.mkdirSync(directory, { recursive: true });
+  NodeChildProcess.execFileSync("git", ["init", "--quiet", directory], { stdio: "ignore" });
+}
+
 function touch(path: string, content = "x"): void {
   NodeFS.mkdirSync(NodePath.dirname(path), { recursive: true });
   NodeFS.writeFileSync(path, content);
 }
 
+const leaky = NodePath.join(base, "leaky");
+const folder = NodePath.join(base, "folder");
+
 beforeAll(() => {
+  initRepository(cwd);
+  initRepository(NodePath.join(home, "Workspace", "proj"));
+  touch(NodePath.join(cwd, ".gitignore"), ".env\n");
+  initRepository(leaky);
+  touch(NodePath.join(leaky, "src", "a.ts"));
+  touch(NodePath.join(leaky, "token.txt"));
+  touch(NodePath.join(leaky, "nested", "notes.txt"));
+  initRepository(NodePath.join(folder, "repoA"));
+  initRepository(NodePath.join(folder, "repoB"));
+  touch(NodePath.join(folder, "repoA", "a.txt"));
+  touch(NodePath.join(folder, "repoB", "prod.yml"));
   touch(NodePath.join(cwd, "src", "a.ts"));
   touch(NodePath.join(cwd, "README.md"));
   touch(NodePath.join(cwd, "patterns.txt"));
   touch(NodePath.join(cwd, ".env"));
-  touch(NodePath.join(cwd, ".git", "HEAD"));
-  touch(NodePath.join(cwd, ".git", "config"));
   touch(NodePath.join(cwd, ".git", "modules", "sub", "config"));
   touch(NodePath.join(cwd, ".git", "modules", "sub", "HEAD"));
   touch(NodePath.join(home, ".config", "gh", "hosts.yml"));
@@ -56,6 +75,63 @@ beforeAll(() => {
 
 afterAll(() => {
   NodeFS.rmSync(base, { recursive: true, force: true });
+});
+
+describe("isReadOnlyShellCommand over untracked files and a folder of repositories", () => {
+  it.each(["rg pw", "rg pw .", "rg --files"])(
+    "#478/AC-2 refuses %j when its search reaches an untracked token.txt",
+    (command) => {
+      expect(isReadOnlyShellCommand(command, { cwd: leaky, home })).toBe(false);
+    },
+  );
+
+  it("#478/AC-2 refuses cat of the same untracked file and accepts rg of a path it does not reach", () => {
+    expect(isReadOnlyShellCommand("cat token.txt", { cwd: leaky, home })).toBe(false);
+    expect(isReadOnlyShellCommand("rg pw src/a.ts", { cwd: leaky, home })).toBe(true);
+    expect(isReadOnlyShellCommand("rg pw nested", { cwd: leaky, home })).toBe(true);
+  });
+
+  it("#478/AC-2 refuses rg of a directory when git cannot list it", () => {
+    const fake = NodePath.join(base, "fake-git");
+    touch(NodePath.join(fake, ".git", "HEAD"));
+    touch(NodePath.join(fake, "a.ts"));
+    expect(isReadOnlyShellCommand("rg pw", { cwd: fake, home })).toBe(false);
+  });
+
+  it.each([
+    "cat repoB/prod.yml",
+    "ls repoB",
+    "git -C repoA diff . ../repoB/prod.yml",
+    "git -C repoA status",
+    "rg pw repoA",
+    "ls",
+    "rg pw",
+  ])("#478/AC-2 refuses %j when the working directory is a folder of repositories", (command) => {
+    expect(isReadOnlyShellCommand(command, { cwd: folder, home })).toBe(false);
+  });
+
+  it("#478/AC-2 reads the top level of the work tree from one of its subdirectories", () => {
+    const sub = { cwd: NodePath.join(cwd, "src"), home };
+    expect(isReadOnlyShellCommand("cat ../README.md", sub)).toBe(true);
+    expect(isReadOnlyShellCommand("cat ../../outside/data.txt", sub)).toBe(false);
+  });
+
+  it.each([
+    ".envrc",
+    "terraform.tfstate",
+    "terraform.tfstate.backup",
+    "prod.tfvars",
+    "prod.auto.tfvars.json",
+    ".pgpass",
+    ".dev.vars",
+    "cert.pfx",
+    "app.jks",
+    "release.keystore",
+    "kubeconfig",
+    "my-Kubeconfig.yaml",
+  ])("#478/AC-2 refuses cat of %j", (name) => {
+    expect(isReadOnlyShellCommand(`cat extra/${name}`, options)).toBe(false);
+  });
 });
 
 describe("isReadOnlyShellCommand", () => {
