@@ -353,7 +353,9 @@ export const isCiEnvironment = (env: Readonly<Record<string, string | undefined>
 export const isDoNotTrackSet = (env: Readonly<Record<string, string | undefined>>) =>
   T3CODE_TRUE.includes(env.DO_NOT_TRACK?.trim().toLowerCase() ?? "");
 
-export const isRelayTracingEnabled = (env: Readonly<Record<string, string | undefined>>) => {
+export const isRelayTracingEnabled = (
+  env: Readonly<Record<string, string | undefined>>,
+): boolean => {
   // The published opt-out is AHRENA_CODE_TELEMETRY_ENABLED; it wins over the legacy T3CODE_ name.
   const telemetryPreference = brandEnvironmentValue(env, "T3CODE_TELEMETRY_ENABLED");
   const effective =
