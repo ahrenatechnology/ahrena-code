@@ -6,7 +6,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { formatShortTimestamp } from "../../timestampFormat";
 import { toastManager } from "../ui/toast";
-import { mapAwsState, type AwsViewContext } from "./AwsConnections.logic";
+import { followSignedInSessions, mapAwsState, type AwsViewContext } from "./AwsConnections.logic";
 import { sessionNameFromStartUrl } from "./AwsSettingsSection.logic";
 import type { AwsSectionActions, AwsSectionView } from "./connectionsView";
 
@@ -38,6 +38,7 @@ export function useAwsConnections(): {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const revision = useRef(0);
   const sending = useRef(false);
+  const signedInSessions = useRef<ReadonlySet<string> | null>(null);
   const { copyToClipboard } = useCopyToClipboard<void>({
     target: {
       target: "aws-device-code",
@@ -50,6 +51,9 @@ export function useAwsConnections(): {
   });
 
   const accept = (value: DesktopAwsState) => {
+    const followed = followSignedInSessions(signedInSessions.current, value);
+    signedInSessions.current = followed.signedIn;
+    if (followed.signedOut) toastManager.add({ type: "success", title: gt`You signed out of AWS` });
     setState(value);
     setNowMs(Date.now());
     setChanging((previous) =>
@@ -106,18 +110,19 @@ export function useAwsConnections(): {
     if (sending.current || !bridge?.controlAws) return null;
     sending.current = true;
     const initial = revision.current;
+    let value: DesktopAwsState;
     try {
-      const value = await bridge.controlAws(action);
-      if (revision.current === initial) accept(value);
-      const title = value.problem === null ? undefined : problemTitles[value.problem];
-      if (title !== undefined) toastManager.add({ type: "error", title });
-      return value;
+      value = await bridge.controlAws(action);
     } catch {
+      sending.current = false;
       reportUnreachable();
       return null;
-    } finally {
-      sending.current = false;
     }
+    sending.current = false;
+    if (revision.current === initial) accept(value);
+    const title = value.problem === null ? undefined : problemTitles[value.problem];
+    if (title !== undefined) toastManager.add({ type: "error", title });
+    return value;
   };
 
   const verificationUri = (sessionId: string): string | null =>

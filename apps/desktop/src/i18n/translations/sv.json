@@ -9,7 +9,6 @@
     ". Kommandon i lokala terminaler stoppas, och agenter som körs kan avbrytas."
   ],
   "ca6445ddae9080f7": ["Byt till ", ["requestedApp"]],
-  "744985ab3a0d1e4e": "Avbryt",
   "a1f25b9eb19f653d": ["Det går inte att byta till ", ["requestedApp"]],
   "e596d72661bcd5cc": "Kontrollera att appen fortfarande är installerad och att du har behörighet att öppna den.",
   "bc6141a0927f0417": [
@@ -30,21 +29,15 @@
     " är tillgänglig. Den kan innehålla en korrigering."
   ],
   "72dea87608e4858d": ["Uppdatera till ", ["version"]],
-  "bfdf3746769361c5": [
-    "Laddar ner ",
-    ["version"],
-    ". Ahrena Code startar om när nedladdningen är klar."
-  ],
-  "2b23bff5b9a23fb2": [
-    "Laddar ner ",
-    ["version"],
-    " (",
-    ["percent"],
-    " %). Ahrena Code startar om när nedladdningen är klar."
-  ],
+  "6c20f0e321c37953": ["Laddar ner ", ["version"], "."],
+  "c94fd55a1205c79a": ["Laddar ner ", ["version"], " (", ["percent"], " %)."],
   "542df728e6d87def": "Sök efter uppdateringar på versionssidan.",
   "c53bda742e62e95f": "Öppna versioner",
   "529e5f17ff9eba46": "Din organisations hanterade policy hindrade Ahrena Code från att starta. Skicka informationen nedan till din IT-administratör.",
+  "2a1bb6d6e945a5e9": "Kopiera detaljer",
+  "36376190a4b2e0fa": "Avsluta",
+  "8ac85f6f6b935f15": "Servern skrev ingen utdata.",
+  "279c531f52c47ef4": "Den här versionen av Ahrena Code stöder inte databasens migreringshistorik. Använd den version som senast skrev till databasen eller installera en kompatibel uppdatering.",
   "4b99117c06a10209": ["Version ", ["version"], ". Loggar: ", ["logDir"]],
   "62f4c5f8459167d8": [
     "Version ",
@@ -53,30 +46,35 @@
     ["logDir"]
   ],
   "2640e49b956c0638": "Ahrena Code kunde inte starta",
-  "2a1bb6d6e945a5e9": "Kopiera detaljer",
-  "36376190a4b2e0fa": "Avsluta",
-  "8ac85f6f6b935f15": "Servern skrev ingen utdata.",
-  "279c531f52c47ef4": "Den här versionen av Ahrena Code stöder inte databasens migreringshistorik. Använd den version som senast skrev till databasen eller installera en kompatibel uppdatering.",
   "4f12f349194f1c68": "WSL-backend är fortfarande inte tillgänglig",
   "a7cd80781293a798": "Ahrena Code använder Windows-backend för den här starten och försöker med WSL igen nästa gång appen startar.",
   "1d2cdba7f33a334f": "WSL-backend kunde inte starta",
   "e75e1b7dc0ea739a": "Faller tillbaka på Windows-backend så att Ahrena Code kan öppnas. Aktivera WSL-backend igen i Inställningar > Delning och åtkomst när WSL-distributionen är åtgärdad.",
   "a2c19cf35075639e": "En annan Ahrena Code-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `ahrena update`. Om den äldre startaren inte kan uppdatera kör du `ahrena service uninstall` och installerar eventuellt om med `ahrena service install` från ett aktuellt CLI. Använd `npx t3@latest` om `t3` saknas eller är inaktuellt, och skicka med `--base-dir` med tjänstens Ahrena Code-hemkatalog till varje kommando. Öppna sedan Ahrena Code igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs.",
-  "d63a24f408f9a9ef": [
-    "Ahrena Code Codes bakgrundstjänst använder den här Ahrena Code-hemkatalogen (PID ",
+  "e7f3c3c8a1367eae": [
+    "En annan Ahrena Code-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `ahrena update`. Om den äldre startaren inte kan uppdatera kör du `ahrena service uninstall` och installerar eventuellt om med `ahrena service install` från ett aktuellt CLI. Använd `npx t3@latest` om `t3` saknas eller är inaktuellt, och skicka med `",
+    ["flag"],
+    "` till varje kommando. Öppna sedan Ahrena Code igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+  ],
+  "82fff8fd0b719aac": [
+    "Ahrena Codes bakgrundstjänst använder den här Ahrena Code-hemkatalogen (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Stoppa den med `ahrena service uninstall`, med `--base-dir` satt till den här Ahrena Code-hemkatalogen, och öppna Ahrena Code igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+    "). Stoppa den med `",
+    ["command"],
+    "` och öppna Ahrena Code igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
   ],
-  "9abfbc47a4d254a6": [
-    "Ahrena Code Codes bakgrundstjänst använder den här Ahrena Code-hemkatalogen (PID ",
+  "1668f8b698459e79": [
+    "Ahrena Codes bakgrundstjänst använder den här Ahrena Code-hemkatalogen (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Stoppa den med `ahrena service uninstall`, med `--base-dir` satt till den här Ahrena Code-hemkatalogen, och öppna Ahrena Code igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
+    "). Stoppa den med `",
+    ["command"],
+    "` och öppna Ahrena Code igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
   ],
   "d0fbc4e64a597ec2": [
     "En annan Ahrena Code-server (till exempel `ahrena serve` eller en som startats över SSH) använder den här Ahrena Code-hemkatalogen (PID ",
@@ -97,6 +95,11 @@
   "5fc39e81d8249875": "Environments",
   "e3c934558953f8ae": "Sharing & access",
   "91dc061da90a8c6e": "Quit Ahrena Code",
+  "8d0e24a49eef1cd1": "Kontrollera utvecklingsservern och försök igen.",
+  "84da4a267b180590": "Bygg webbappen till den här mappen. Fönstret laddas om när index.html dyker upp.",
+  "248cca9d2ff58753": "Eget gränssnitt är inte tillgängligt",
+  "54aa046892677e0e": "Försök igen",
+  "986a47a9a75b3176": "Använd det medföljande gränssnittet",
   "f575293597a70237": "Import VPN profile",
   "626df015660c0eea": "This profile connects to these servers:",
   "c8f803cef5dbeee0": "Import it only if you trust where the file came from.",
@@ -171,15 +174,11 @@
   "e0b83984bb26f730": "Stable",
   "401d077e95c45668": "Du har den senaste versionen!",
   "67c7d40aa189adc4": ["Ahrena Code ", ["version"], " är den senaste tillgängliga versionen."],
-  "c38ec1ad5100c82e": "Manuell uppdatering krävs",
-  "7324b630ee4edb58": ["Ahrena Code ", ["version"], " är tillgänglig."],
-  "50423d47fe8e463f": "Den här kopian kan inte installera uppdateringar. Kör AppImage-filen direkt eller installera .deb-paketet på Ubuntu eller Debian.",
-  "9836bb67559ddebc": "Öppna nedladdningssidan",
-  "e821adbeb7085e2f": "Senare",
   "bc180ba81f137d59": "Uppdatering tillgänglig",
   "724314ee5a6e1a94": "En ny version av Ahrena Code är tillgänglig.",
   "045849bffd837033": ["Du kör Ahrena Code ", ["version"], "."],
   "716c7a6c7bba40ad": "Ladda ned",
+  "e821adbeb7085e2f": "Senare",
   "6b1b0f96f8c91702": "Uppdateringen laddas ner",
   "43a2f0c41e5cef2e": "En ny version av Ahrena Code laddas redan ner.",
   "f75123099913c771": ["Ahrena Code ", ["version"], " laddas redan ner."],
@@ -256,15 +255,10 @@
   "5b9857a9cd0e7a6f": "Användarvillkor",
   "da5fddb339325f89": "Guide till anpassade gränssnitt",
   "cb27bf7770f47446": "Lita på och använd",
-  "248cca9d2ff58753": "Eget gränssnitt är inte tillgängligt",
-  "8d0e24a49eef1cd1": "Kontrollera utvecklingsservern och försök igen.",
-  "84da4a267b180590": "Bygg webbappen till den här mappen. Fönstret laddas om när index.html dyker upp.",
-  "54aa046892677e0e": "Försök igen",
-  "986a47a9a75b3176": "Använd det medföljande gränssnittet",
-  "b98a6454af6f04d4": "Med okrypterad HTTP kan andra se din kod och trafiken vid direktuppdateringar. Använd HTTPS eller Tailscale i delade nätverk.",
-  "4a406815f8830c75": "Jämför fingeravtrycket med det som visas i serverns terminal. Fortsätt bara om de stämmer överens och du litar på nätverket.",
   "0b5b18ce5695dd0c": "Gränssnittsserverns identitet har ändrats",
   "15966797423d9820": "Litar du på den här gränssnittsservern?",
+  "b98a6454af6f04d4": "Med okrypterad HTTP kan andra se din kod och trafiken vid direktuppdateringar. Använd HTTPS eller Tailscale i delade nätverk.",
+  "4a406815f8830c75": "Jämför fingeravtrycket med det som visas i serverns terminal. Fortsätt bara om de stämmer överens och du litar på nätverket.",
   "45e4a6de6b15817b": "Inga förslag",
   "65f3b974446a77d7": "Kopiera länk",
   "699e785bd8e7ccee": "Kopiera e-postadress",
@@ -289,5 +283,9 @@
   "f8cbc928042482fa": "Tunnel down: the start command did not finish",
   "c8f890474fc8d0df": ["Tunnel down: the command exited with code ", ["code"]],
   "a99041bf11de0677": "Skrivbordskonfiguration",
-  "4188ef53a7b02ef1": "Bilder"
+  "4188ef53a7b02ef1": "Bilder",
+  "c38ec1ad5100c82e": "Manuell uppdatering krävs",
+  "7324b630ee4edb58": ["Ahrena Code ", ["version"], " är tillgänglig."],
+  "50423d47fe8e463f": "Den här kopian kan inte installera uppdateringar. Kör AppImage-filen direkt eller installera .deb-paketet på Ubuntu eller Debian.",
+  "9836bb67559ddebc": "Öppna nedladdningssidan"
 }

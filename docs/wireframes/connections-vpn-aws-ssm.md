@@ -694,7 +694,7 @@ Settled while applying the approval, recorded as the tech lead's, not the owner'
 ### Change log
 
 - 2026-12-20: VPN state layer (PR for #445), by the tech lead: views and actions are keyed by profile id; the credentials dialog follows the desktop's prompt (`auth`, `private_key`, `dynamic_challenge`), not the click; Importing has no file name; Reconnecting and State 9 carry no attempt numbers; the error causes are credentials refused, helper refused profile (new, no retry), connection lost (any error that ended a live link) and engine did not start, and `server unreachable` is removed; the invalid-profile reasons gain unsupported directive, too many profiles and storage unavailable, and a missing directive or name drops its parenthesis; Connected without an address drops `IP {ip} ·`. Copy rows updated. The design owner's approval above is unchanged.
-- 2026-12-19: decisions 8 and 16 amended and `failed`, 14b and 14c approved as built, by the tech lead (PR #467). Recorded here by the wireframe layer; the design owner's approval above is unchanged.
+- 2026-12-19: decisions 8 and 16 amended and `failed`, 14b and 14c approved as built, by the tech lead (PR #467). Recorded here by the AWS state layer; the design owner's approval above is unchanged.
 
 ### What the end-to-end skeleton asserts
 

@@ -3,9 +3,13 @@ import {
   CheckpointId,
   CheckpointScopeId,
   CommandId,
+  NodeId,
+  ProviderInstanceId,
   ProviderThreadId,
+  RunAttemptId,
   RunId,
   ThreadId,
+  TurnItemId,
   VcsProcessExitError,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -21,9 +25,13 @@ import * as Ref from "effect/Ref";
 import * as SqlError from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
+import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as AutoCoordinationService from "./AutoCoordinationService.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -48,14 +56,18 @@ function makeExecutorLayer(input: {
   >;
   readonly continueAfterRestart?: boolean;
   readonly rollback?: CheckpointRollbackService.CheckpointRollbackServiceV2Shape["execute"];
+  readonly autoCoordination?: AutoCoordinationService.AutoCoordinationService["Service"]["prepare"];
+  readonly failStartingRun?: ProviderTurnStartService.ProviderTurnStartServiceV2Shape["failStartingRun"];
   readonly decorateThreads: (
     threads: ThreadManagementService.ThreadManagementService["Service"],
   ) => ThreadManagementService.ThreadManagementService["Service"];
 }) {
+  const layerDatabase = SqlitePersistence.layerMemory;
   const baseRuntime = ProviderReplayHarness.layerWithRegistry(
     { name: "effect-worker-executor" },
     ProviderAdapterRegistry.layerFromAdapters([]),
     {
+      databaseLayer: layerDatabase,
       runEffectWorker: false,
       settings:
         input.continueAfterRestart === true ? { continueThreadsAfterServerUpdate: true } : {},
@@ -72,25 +84,19 @@ function makeExecutorLayer(input: {
     decoratedThreads,
     Layer.mock(ProjectProviderRecoveryService.ProjectProviderRecoveryService)(input.recovery ?? {}),
     Layer.succeed(AutoCoordinationService.AutoCoordinationService, {
-      prepare: () => Effect.void,
+      prepare: input.autoCoordination ?? (() => Effect.void),
     }),
     ServerSettings.layerTest(
       input.continueAfterRestart === true ? { continueThreadsAfterServerUpdate: true } : {},
     ),
-    Layer.succeed(
-      ProviderTurnControlService.ProviderTurnControlServiceV2,
-      ProviderTurnControlService.ProviderTurnControlServiceV2.of({
-        interrupt: () => Effect.void,
-        steer: () => Effect.void,
-        applyModelSelection: () => Effect.void,
-        applyThreadTitle: () => Effect.void,
-        interruptAndAwaitTerminal: () => Effect.void,
-      }),
+    ProviderTurnControlService.layer.pipe(
+      Layer.provide(McpAppModelContext.layer.pipe(Layer.provide(layerDatabase))),
+      Layer.provide(baseRuntime),
     ),
     Layer.succeed(
       ProviderTurnStartService.ProviderTurnStartServiceV2,
       ProviderTurnStartService.ProviderTurnStartServiceV2.of({
-        failStartingRun: () => Effect.void,
+        failStartingRun: input.failStartingRun ?? (() => Effect.void),
         start: () => Effect.void,
       }),
     ),
@@ -113,6 +119,84 @@ function makeExecutorLayer(input: {
     Layer.provide(Layer.merge(baseRuntime, overrides)),
   );
 }
+
+it.effect(
+  "a 429 delays only that provider and retries rotate parents at the configured capacity",
+  () =>
+    Effect.gen(function* () {
+      const launches = yield* DelegateLaunches.DelegateLaunches;
+      const instance = ProviderInstanceId.make("codex");
+      const context = { timedRetries: new Map<string, number>() };
+      const limit = {
+        id: TurnItemId.make("retry"),
+        providerThreadId,
+        startedAt: yield* DateTime.now,
+        failure: {
+          class: "transport_error",
+          code: "responseStreamDisconnected",
+          message: "exceeded retry limit, last status: 429 Too Many Requests",
+          retryable: true,
+        },
+        retry: { attempt: 1, maxAttempts: null, retryDelayMs: 10_000 },
+      } as const;
+      yield* launches.observe(
+        instance,
+        {
+          ...limit,
+          status: "running",
+          updatedAt: yield* DateTime.now,
+        },
+        context,
+      );
+      const slot = { capacity: 1, release: Effect.void };
+      const started: number[] = [];
+      const first = yield* Deferred.make<void>();
+      const batch = yield* Effect.forEach(
+        [threadId, threadId, ThreadId.make("other-parent")],
+        (parent, index) =>
+          Effect.gen(function* () {
+            const attempt = RunAttemptId.make(String(index));
+            const { valid } = yield* launches.acquire(instance, parent, attempt, slot);
+            assert.isTrue(yield* valid);
+            started.push(index);
+            if (index === 0) yield* Deferred.await(first);
+            yield* launches.finish(attempt, true);
+          }).pipe(Effect.scoped),
+        { concurrency: "unbounded" },
+      ).pipe(Effect.forkScoped);
+      yield* TestClock.adjust(9_999);
+      // A failed continuation emits both a failed retry item and the turn terminal.
+      const failed = { ...limit, status: "failed", updatedAt: yield* DateTime.now } as const;
+      yield* launches.observe(instance, failed, context);
+      yield* launches.observe(
+        instance,
+        { ...failed, id: TurnItemId.make("continuation") },
+        context,
+      );
+      const independent = yield* launches
+        .acquire(ProviderInstanceId.make("other"), threadId, RunAttemptId.make("other"), slot)
+        .pipe(
+          Effect.flatMap((admission) => admission.valid),
+          Effect.scoped,
+        );
+      assert.isTrue(independent);
+      assert.deepEqual(started, []);
+      yield* TestClock.adjust(1);
+      assert.deepEqual(started, [0]);
+      yield* TestClock.adjust("65 seconds");
+      assert.deepEqual(started, [0]);
+      yield* Deferred.succeed(first, undefined);
+      yield* TestClock.adjust(1);
+      assert.deepEqual(started, [0, 2]);
+      yield* TestClock.adjust("1 second");
+      yield* Fiber.join(batch);
+      assert.deepEqual(started, [0, 2, 1]);
+    }).pipe(
+      Effect.provide(
+        DelegateLaunches.layer.pipe(Layer.provide(ProviderInstanceRegistry.layerEmpty)),
+      ),
+    ),
+);
 
 const lockedIndexMessage =
   "Git's index is locked. Wait for other Git operations to finish, then try again.";
@@ -478,5 +562,74 @@ it.effect("blocks a recovery reservation only when executor retries are exhauste
         `provider-recovery.block:${runId}:executor_failed`,
       ]);
     }).pipe(Effect.provide(layer));
+  }),
+);
+
+const startEffect = (): EffectOutbox.OrchestrationEffectV2 => {
+  const timestamp = "2026-01-01T00:00:00.000Z";
+  return {
+    id: `effect:provider-turn-start:${runId}`,
+    commandId: CommandId.make("command:provider-turn-start"),
+    threadId,
+    request: { type: "provider-turn.start", runId },
+    status: "running",
+    attemptCount: 1,
+    availableAt: timestamp,
+    leaseOwner: "test-worker",
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    completedAt: null,
+    lastError: null,
+  };
+};
+
+const startRejection = (definitiveReason: string | undefined) =>
+  new ProviderTurnStartService.ProviderTurnStartError({
+    runId,
+    cause: "synthetic orchestrator rejection",
+    attemptId: RunAttemptId.make("attempt:effect-worker-start"),
+    rootNodeId: NodeId.make("node:effect-worker-start"),
+    ...(definitiveReason === undefined ? {} : { definitiveReason }),
+  });
+
+function runStartAttempt(input: { readonly definitiveReason: string | undefined }) {
+  return Effect.gen(function* () {
+    const settled = yield* Ref.make<ReadonlyArray<{ readonly message?: string | undefined }>>([]);
+    const layer = makeExecutorLayer({
+      autoCoordination: () => startRejection(input.definitiveReason),
+      failStartingRun: ({ message }) => Ref.update(settled, (all) => [...all, { message }]),
+      decorateThreads: (threads) => threads,
+    });
+    const exit = yield* Effect.gen(function* () {
+      const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
+      return yield* Effect.exit(executor.execute(startEffect(), { willRetry: true }));
+    }).pipe(Effect.provide(layer));
+    return { exit, settled: yield* Ref.get(settled) };
+  });
+}
+
+it.effect(
+  "#481/AC-1 #481/AC-2 settles a run start with a definitive rejection on that attempt, with its reason",
+  () =>
+    Effect.gen(function* () {
+      const { exit, settled } = yield* runStartAttempt({
+        definitiveReason: "The Auto request is no longer eligible for coordination.",
+      });
+      // A successful execute is what keeps the outbox from scheduling another attempt.
+      assert.isTrue(Exit.isSuccess(exit));
+      assert.deepEqual(settled, [
+        {
+          message:
+            "Ahrena Code could not start this turn: The Auto request is no longer eligible for coordination.",
+        },
+      ]);
+    }),
+);
+
+it.effect("#481/AC-3 keeps retrying a transient run start failure", () =>
+  Effect.gen(function* () {
+    const { exit, settled } = yield* runStartAttempt({ definitiveReason: undefined });
+    assert.isTrue(Exit.isFailure(exit));
+    assert.deepEqual(settled, []);
   }),
 );

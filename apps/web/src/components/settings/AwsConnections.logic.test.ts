@@ -6,7 +6,12 @@ import type {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { AWS_REGIONS, mapAwsState, type AwsViewContext } from "./AwsConnections.logic";
+import {
+  AWS_REGIONS,
+  followSignedInSessions,
+  mapAwsState,
+  type AwsViewContext,
+} from "./AwsConnections.logic";
 
 const NOW = Date.parse("2026-12-19T14:04:00.000Z");
 
@@ -475,5 +480,76 @@ describe("mapAwsState", () => {
       );
       expect(view?.importable).toEqual([{ name: "corp", region: "eu-west-1" }]);
     });
+  });
+});
+
+describe("followSignedInSessions", () => {
+  const signedIn = (id = "acme") => entry({ id, status: "valid", expiresAt: inSeconds(3600) });
+  const seen = (...ids: string[]): ReadonlySet<string> => new Set(ids);
+
+  it("remembers the sessions seen signed in, whatever kind of signed in", () => {
+    const next = followSignedInSessions(
+      null,
+      state({
+        sessions: [
+          signedIn("a"),
+          entry({ id: "b", status: "storage-unavailable" }),
+          entry({ id: "c", status: "expired" }),
+          entry({ id: "d" }),
+        ],
+      }),
+    );
+    expect([...next.signedIn].toSorted()).toEqual(["a", "b", "c"]);
+  });
+
+  it("confirms a remembered session seen signed out, and forgets it", () => {
+    const next = followSignedInSessions(seen("acme"), state({ sessions: [entry()] }));
+    expect(next).toEqual({ signedIn: new Set(), signedOut: true });
+  });
+
+  it("confirms nothing on the first state, even when it is signed out", () => {
+    const next = followSignedInSessions(null, state({ sessions: [entry()] }));
+    expect(next.signedOut).toBe(false);
+  });
+
+  it("leaves the memory unchanged while the session signs in", () => {
+    const signingIn = state({ sessions: [entry({ status: "signing-in" })] });
+    expect(followSignedInSessions(seen("acme"), signingIn)).toEqual({
+      signedIn: seen("acme"),
+      signedOut: false,
+    });
+    expect(followSignedInSessions(seen(), signingIn)).toEqual({
+      signedIn: seen(),
+      signedOut: false,
+    });
+  });
+
+  it("forgets a session that ends signed out with a problem, without confirming it", () => {
+    const failed = state({ sessions: [entry({ problem: "failed" })] });
+    expect(followSignedInSessions(seen("acme"), failed)).toEqual({
+      signedIn: seen(),
+      signedOut: false,
+    });
+  });
+
+  it("confirms nothing when the state itself carries a problem", () => {
+    const refused = state({ sessions: [entry()], problem: "busy" });
+    expect(followSignedInSessions(seen("acme"), refused)).toEqual({
+      signedIn: seen(),
+      signedOut: false,
+    });
+  });
+
+  it("forgets a removed session without confirming it", () => {
+    expect(followSignedInSessions(seen("acme"), state())).toEqual({
+      signedIn: seen(),
+      signedOut: false,
+    });
+  });
+
+  it("does not confirm a session that was never seen signed in", () => {
+    expect(followSignedInSessions(seen("other"), state({ sessions: [entry()] })).signedOut).toBe(
+      false,
+    );
   });
 });

@@ -1,5 +1,10 @@
 import type { DesktopAwsState, DesktopAwsAction } from "./desktopCloud.ts";
-import type { DesktopSsmState, DesktopSsmAction } from "./desktopSsm.ts";
+import type {
+  DesktopSsmState,
+  DesktopSsmAction,
+  DesktopSsmSshConfigImport,
+  DesktopSsmSshConfigRequest,
+} from "./desktopSsm.ts";
 import type { DesktopVpnState, DesktopVpnAction } from "./desktopVpn.ts";
 import * as Schema from "effect/Schema";
 import type { DatabaseMigrationProgress } from "./server.ts";
@@ -361,6 +366,8 @@ export const DesktopCliCommandStateSchema = Schema.Struct({
   pathSetup: Schema.optionalKey(Schema.Struct({ file: Schema.String, added: Schema.Boolean })),
   /** The app's bundled `t3` launcher, which runs without Node or a PATH entry. */
   launcherPath: Schema.NullOr(Schema.String),
+  /** In WSL-only mode the command is installed in this distro, where the app's server runs. */
+  wslDistro: Schema.optionalKey(Schema.String),
 });
 export type DesktopCliCommandState = typeof DesktopCliCommandStateSchema.Type;
 
@@ -1137,6 +1144,7 @@ export interface DesktopBridge {
   getSsmState?: () => Promise<DesktopSsmState>;
   refreshSsmState?: () => Promise<DesktopSsmState>;
   controlSsm?: (action: DesktopSsmAction) => Promise<DesktopSsmState>;
+  importSsmSshConfig?: (request: DesktopSsmSshConfigRequest) => Promise<DesktopSsmSshConfigImport>;
   onSsmState?: (listener: (state: DesktopSsmState) => void) => () => void;
   controlVpn?: (action: DesktopVpnAction) => Promise<DesktopVpnState>;
   onVpnState?: (listener: (state: DesktopVpnState) => void) => () => void;
@@ -1506,6 +1514,7 @@ export interface LocalApi {
       items: readonly ContextMenuItem<T>[],
       position?: { x: number; y: number },
       source?: ContextMenuSource,
+      options?: { minWidth: number },
     ) => Promise<T | null>;
     close: () => Promise<void>;
   };

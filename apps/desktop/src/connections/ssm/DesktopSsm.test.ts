@@ -15,6 +15,7 @@ import {
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -43,7 +44,9 @@ fs.writeFileSync(path.join(__dirname, "record.json"), JSON.stringify({
   argv: process.argv.slice(2),
   path: process.env.PATH ?? null,
   accessKey: process.env.AWS_SECRET_ACCESS_KEY ?? null,
-  session: process.env.AWS_SSM_START_SESSION_RESPONSE ?? null,
+  session: process.env.AHRENA_SSM_SESSION ?? null,
+  awsVariables: Object.keys(process.env).filter((name) => name.startsWith("AWS_")),
+  response: process.env.AWS_SSM_START_SESSION_RESPONSE ?? null,
   pid: process.pid,
   grandchild: grandchild.pid,
 }));
@@ -61,6 +64,8 @@ const RecordSchema = Schema.Struct({
   path: Schema.NullOr(Schema.String),
   accessKey: Schema.NullOr(Schema.String),
   session: Schema.NullOr(Schema.String),
+  awsVariables: Schema.Array(Schema.String),
+  response: Schema.NullOr(Schema.String),
   pid: Schema.Number,
   grandchild: Schema.Number,
 });
@@ -130,6 +135,7 @@ interface Options {
   readonly initial?: ReadonlyArray<DesktopSsmConnectionConfig>;
   readonly startSessionId?: string;
   readonly probeAs?: "responding" | "outside";
+  readonly packaged?: boolean;
   readonly loadFailsWith?: "io" | "corrupt";
 }
 
@@ -220,10 +226,15 @@ function setup(options: Options = {}) {
     }),
   );
   const environment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
-    isPackaged: true,
+    isPackaged: options.packaged ?? true,
+    dirname: "/App/dist-electron",
+    platform: "darwin",
+    appImagePath: Option.none(),
     resourcesPath: directory,
     rootDir: "/unused",
     processArch: "arm64",
+    baseDir: directory,
+    path: NodePath,
     stateDir: directory,
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]); // The service has dozens of members and the SSM service reads only these.
   // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real settings service is backed by the desktop store; the test supplies a fixed flag
@@ -290,6 +301,19 @@ const writePath = (value: string | undefined): void => {
   else process.env.PATH = value;
 };
 
+const setAwsVariable = (): void => {
+  process.env.AWS_ACCESS_KEY_ID = "AKIAFROMTHESHELL";
+};
+const clearAwsVariable = (): void => {
+  delete process.env.AWS_ACCESS_KEY_ID;
+};
+const withAwsVariable = <A, E, R>(use: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(setAwsVariable),
+    () => use,
+    () => Effect.sync(clearAwsVariable),
+  );
+
 const withEmptyPath = <A, E, R>(use: Effect.Effect<A, E, R>) =>
   Effect.acquireUseRelease(
     Effect.sync(() => {
@@ -331,9 +355,9 @@ describe("#444/AC-1 a tunnel opens from the bundled plugin alone", () => {
             assert.equal(seen.path, "");
             assert.equal(seen.accessKey, SECRET);
             assert.notInclude(JSON.stringify(seen.argv), SECRET);
-            assert.notInclude(JSON.stringify(seen.argv), TOKEN);
             assert.equal(seen.argv[0], "AWS_SSM_START_SESSION_RESPONSE");
-            assert.include(seen.session ?? "", TOKEN);
+            assert.notInclude(JSON.stringify(seen.argv), TOKEN);
+            assert.include(seen.response ?? "", TOKEN);
             assert.equal(h.startCalls[0]?.request.documentName, "AWS-StartPortForwardingSession");
             assert.equal(h.startCalls[0]?.request.parameters["localPortNumber"]?.[0], "51234");
             const shown = JSON.stringify(yield* ssm.getState);
@@ -346,20 +370,26 @@ describe("#444/AC-1 a tunnel opens from the bundled plugin alone", () => {
   );
 
   it.live(
-    "#444/AC-6 an ssh-over-ssm carries the session in the environment of ssh, never in its arguments",
+    "#444/AC-6 an ssh-over-ssm runs ssh with the ssm-proxy command and no AWS variable in its environment",
     () =>
-      run({ initial: [sshOverSsm] }, (h) =>
-        Effect.gen(function* () {
-          const { ssm, scope, until } = yield* h.open;
-          yield* ssm.control(act({ action: "start", id: "workstation" }));
-          yield* until(is("workstation", "up"));
-          const seen = h.record();
-          assert.include(seen.argv, "127.0.0.1:14720:localhost:4720");
-          assert.notInclude(JSON.stringify(seen.argv), TOKEN);
-          assert.include(seen.session ?? "", TOKEN);
-          assert.equal(h.startCalls[0]?.request.documentName, "AWS-StartSSHSession");
-          yield* Scope.close(scope, { _tag: "Success", value: undefined } as never);
-        }),
+      withAwsVariable(
+        run({ initial: [sshOverSsm] }, (h) =>
+          Effect.gen(function* () {
+            const { ssm, scope, until } = yield* h.open;
+            yield* ssm.control(act({ action: "start", id: "workstation" }));
+            yield* until(is("workstation", "up"));
+            const seen = h.record();
+            assert.include(seen.argv, "127.0.0.1:14720:localhost:4720");
+            const proxy = seen.argv.find((arg) => arg.startsWith("ProxyCommand=")) ?? "";
+            assert.match(proxy, /ahrena-ssm-proxy' '%h' '%p' acme sa-east-1$/);
+            assert.deepEqual(seen.awsVariables, []);
+            assert.isNull(seen.session);
+            assert.notInclude(JSON.stringify(seen), TOKEN);
+            assert.notInclude(JSON.stringify(seen), SECRET);
+            assert.equal(h.startCalls.length, 0);
+            yield* Scope.close(scope, { _tag: "Success", value: undefined } as never);
+          }),
+        ),
       ),
   );
 });
@@ -535,6 +565,139 @@ describe("#444/AC-5 sign in, then start", () => {
           assert.equal(h.startCalls.length, 0);
         }),
       ),
+  );
+});
+
+describe("#444/AC-6 an ssh-over-ssm needs the launcher it names", () => {
+  it.live("#444/AC-6 fails with a reason, and starts nothing, when no launcher is installed", () =>
+    run({ initial: [sshOverSsm], packaged: false }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "workstation" }));
+        yield* until(jobIs("workstation", "failed"));
+        assert.equal(view(yield* ssm.getState, "workstation")?.lastError?.reason, "exit-code");
+        assert.isFalse(h.recordExists());
+        assert.equal(h.startCalls.length, 0);
+      }),
+    ),
+  );
+});
+
+const proxyRequest = {
+  v: 1,
+  sessionId: "acme",
+  region: "sa-east-1",
+  targetId: "i-0123456789abcdef0",
+  port: 22,
+} as const;
+
+describe("#444/AC-7 the grant the ssm-proxy command asks for", () => {
+  it.live("#444/AC-7 a saved connection gets an SSH session and nothing else: no environment", () =>
+    run({ initial: [sshOverSsm] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm } = yield* h.open;
+        const reply = yield* ssm.grant(proxyRequest);
+        assert.isTrue(reply.ok);
+        if (!reply.ok) return;
+        assert.deepEqual(Object.keys(reply).sort(), ["ok", "session"]);
+        assert.deepEqual(Object.keys(reply.session).sort(), [
+          "SessionId",
+          "StreamUrl",
+          "TokenValue",
+        ]);
+        assert.equal(reply.session.TokenValue, TOKEN);
+        assert.notInclude(JSON.stringify(reply), SECRET);
+        assert.notInclude(JSON.stringify(reply), "AWS_");
+        assert.equal(h.startCalls[0]?.request.documentName, "AWS-StartSSHSession");
+        assert.deepEqual(h.startCalls[0]?.request.parameters, { portNumber: ["22"] });
+        assert.equal(h.startCalls[0]?.targetId, proxyRequest.targetId);
+        assert.deepEqual(h.awsCalls, []);
+      }),
+    ),
+  );
+
+  it.live(
+    "#444/AC-7 refuses a target, region, session or port that is not a saved ssh-over-ssm connection",
+    () =>
+      run(
+        { initial: [sshOverSsm, { ...portForward, id: "other", targetId: "i-0fedcba9876543210" }] },
+        (h) =>
+          Effect.gen(function* () {
+            const { ssm } = yield* h.open;
+            const refused = { ok: false, reason: "unknown-session" } as const;
+            for (const asked of [
+              { ...proxyRequest, targetId: "i-0aaaaaaaaaaaaaaaa" },
+              { ...proxyRequest, targetId: "i-0fedcba9876543210" },
+              { ...proxyRequest, region: "us-east-1" },
+              { ...proxyRequest, sessionId: "other" },
+              { ...proxyRequest, port: 3389 },
+            ]) {
+              assert.deepEqual(yield* ssm.grant(asked), refused, JSON.stringify(asked));
+            }
+            assert.equal(h.startCalls.length, 0);
+            assert.deepEqual(h.awsCalls, []);
+          }),
+      ),
+  );
+
+  it.live("#444/AC-7 an expired session triggers the sign-in and waits for it", () =>
+    run({ initial: [sshOverSsm], session: "expired" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm } = yield* h.open;
+        const pending = yield* ssm.grant(proxyRequest).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        assert.deepEqual(h.awsCalls, [{ action: "sign-in", sessionId: "acme" }]);
+        assert.equal(h.startCalls.length, 0);
+        yield* h.emit(awsState("valid"));
+        const reply = yield* Fiber.join(pending);
+        assert.isTrue(reply.ok);
+        assert.equal(h.startCalls.length, 1);
+      }),
+    ),
+  );
+
+  it.live("#444/AC-7 a sign-in that ends without a session grants nothing", () =>
+    run({ initial: [sshOverSsm], session: "expired" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm } = yield* h.open;
+        const pending = yield* ssm.grant(proxyRequest).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        yield* h.emit(awsState("expired"));
+        assert.deepEqual(yield* Fiber.join(pending), { ok: false, reason: "sign-in-failed" });
+        assert.equal(h.startCalls.length, 0);
+      }),
+    ),
+  );
+
+  it.effect("#444/AC-7 a sign-in nobody completes times out, is cancelled and grants nothing", () =>
+    run({ initial: [sshOverSsm], session: "expired" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm } = yield* h.open;
+        const pending = yield* ssm.grant(proxyRequest).pipe(Effect.forkChild);
+        yield* TestClock.adjust("301 seconds");
+        assert.deepEqual(yield* Fiber.join(pending), { ok: false, reason: "sign-in-timed-out" });
+        assert.deepEqual(
+          h.awsCalls.map((call) => call.action),
+          ["sign-in", "cancel"],
+        );
+        assert.equal(h.startCalls.length, 0);
+      }),
+    ),
+  );
+
+  it.live("#444/AC-7 refuses while Labs is off", () =>
+    run({ initial: [sshOverSsm] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm } = yield* h.open;
+        assert.deepEqual(yield* ssm.grant({ ...proxyRequest, sessionId: "other" }), {
+          ok: false,
+          reason: "unknown-session",
+        });
+        h.setEnabled(false);
+        assert.deepEqual(yield* ssm.grant(proxyRequest), { ok: false, reason: "disabled" });
+        assert.equal(h.startCalls.length, 0);
+      }),
+    ),
   );
 });
 

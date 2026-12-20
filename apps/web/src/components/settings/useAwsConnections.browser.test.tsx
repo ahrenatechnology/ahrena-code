@@ -294,3 +294,103 @@ describe("useAwsConnections failures reach the person as fixed messages", () => 
     });
   });
 });
+
+describe("useAwsConnections sign-out confirmation", () => {
+  const signedIn = (overrides: Partial<DesktopAwsSessionEntry> = {}) =>
+    entry({
+      status: "valid",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+      activeProfile: { accountId: "123456789012", roleName: "Admin" },
+      ...overrides,
+    });
+  const signingOut = () =>
+    awsState({
+      status: "signing-in",
+      sessions: [entry({ status: "signing-in" })],
+      flow: {
+        sessionId: "acme",
+        step: "working",
+        deviceCode: null,
+        accounts: [],
+        selectedAccountId: null,
+        roles: [],
+      },
+    });
+  const signedOut = (overrides: Partial<DesktopAwsSessionEntry> = {}) =>
+    awsState({ sessions: [entry(overrides)] });
+  const confirmations = (toast: { mock: { calls: ReadonlyArray<ReadonlyArray<unknown>> } }) =>
+    toast.mock.calls.filter(([toastArgs]) => JSON.stringify(toastArgs).includes("Você saiu"));
+
+  it("confirms once the pushed signed-out state arrives, not on the answer that only started it", async () => {
+    using desktop = installDesktop(awsState({ sessions: [signedIn()] }), {
+      control: async () => signingOut(),
+    });
+    const toast = vi.spyOn(toastManager, "add");
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(firstSession(mounted.hooked).state.kind).toBe("valid"));
+    actionsOf(mounted.hooked).onSignOut("acme");
+    await vi.waitFor(() => expect(desktop.controlAws).toHaveBeenCalledOnce());
+    await vi.waitFor(() =>
+      expect(firstSession(mounted.hooked).state).toMatchObject({
+        kind: "choosing",
+        accounts: null,
+      }),
+    );
+    expect(toast).not.toHaveBeenCalled();
+    await desktop.pushState(signedOut());
+    expect(toast).toHaveBeenCalledExactlyOnceWith({ type: "success", title: "Você saiu da AWS" });
+    expect(firstSession(mounted.hooked).state).toMatchObject({ kind: "no-session" });
+  });
+
+  it("confirms a sign-out made from the tray, which sends no action", async () => {
+    using desktop = installDesktop(awsState({ sessions: [signedIn()] }));
+    const toast = vi.spyOn(toastManager, "add");
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.sessions).toHaveLength(1));
+    await desktop.pushState(signingOut());
+    await desktop.pushState(signedOut());
+    expect(desktop.controlAws).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledExactlyOnceWith({ type: "success", title: "Você saiu da AWS" });
+  });
+
+  it("confirms once when the answer and a push both carry the signed-out state", async () => {
+    using desktop = installDesktop(awsState({ sessions: [signedIn()] }), {
+      control: async () => signedOut(),
+    });
+    const toast = vi.spyOn(toastManager, "add");
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.sessions).toHaveLength(1));
+    actionsOf(mounted.hooked).onSignOut("acme");
+    await vi.waitFor(() => expect(confirmations(toast)).toHaveLength(1));
+    await desktop.pushState(signedOut());
+    expect(confirmations(toast)).toHaveLength(1);
+  });
+
+  it("does not confirm a sign-in that ends signed out with a problem", async () => {
+    using desktop = installDesktop(awsState({ sessions: [signedIn()] }));
+    const toast = vi.spyOn(toastManager, "add");
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.sessions).toHaveLength(1));
+    await desktop.pushState(signingOut());
+    await desktop.pushState(signedOut({ problem: "cancelled" }));
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("does not confirm a session that was removed", async () => {
+    using desktop = installDesktop(awsState({ sessions: [signedIn()] }));
+    const toast = vi.spyOn(toastManager, "add");
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.sessions).toHaveLength(1));
+    await desktop.pushState(awsState());
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("does not confirm a first state that is already signed out", async () => {
+    using desktop = installDesktop(awsState({ sessions: [entry()] }));
+    const toast = vi.spyOn(toastManager, "add");
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.sessions).toHaveLength(1));
+    await desktop.pushState(signedOut());
+    expect(toast).not.toHaveBeenCalled();
+  });
+});
