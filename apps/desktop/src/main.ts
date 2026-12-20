@@ -3,6 +3,7 @@ import * as AwsSsoStore from "./cloud/AwsSsoStore.ts";
 import * as DesktopAwsCloud from "./cloud/DesktopAwsCloud.ts";
 import * as DesktopAwsCredentials from "./cloud/DesktopAwsCredentials.ts";
 import * as DesktopSsm from "./connections/ssm/DesktopSsm.ts";
+import * as SsmProxyLayer from "./connections/ssm/proxy/SsmProxyLayer.ts";
 import * as SsmConnectionStore from "./connections/ssm/SsmConnectionStore.ts";
 import * as SsmPortProbe from "./connections/ssm/SsmPortProbe.ts";
 import * as SsmStartSession from "./connections/ssm/SsmStartSession.ts";
@@ -286,6 +287,7 @@ const layerDesktopVpn = DesktopVpn.layer.pipe(
 const layerDesktopApplication = Layer.mergeAll(
   layerDesktopAws,
   layerDesktopSsm,
+  SsmProxyLayer.layer.pipe(Layer.provide(layerDesktopSsm)),
   DesktopLifecycle.layer,
   layerDesktopAppActivation,
   DesktopWebLinks.layer,

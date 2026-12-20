@@ -263,7 +263,11 @@ const make = Effect.gen(function* () {
     for (const record of held.records) {
       if (record.selection === null) continue;
       const exit = yield* Effect.exit(
-        credentials.environment({ sessionId: record.id, ...record.selection }),
+        credentials.environment({
+          sessionId: record.id,
+          accountId: record.selection.accountId,
+          roleName: record.selection.roleName,
+        }),
       );
       if (Exit.isSuccess(exit)) live.add(record.id);
     }
