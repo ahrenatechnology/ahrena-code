@@ -16,6 +16,7 @@ import {
   type ModelSelection,
   type OrchestrationV2CreationSource,
   type ProjectId,
+  type ServerProvider,
   type StartDevelopmentFailureReason,
   type StartDevelopmentRpcError,
   type StartDevelopmentStage,
@@ -32,7 +33,9 @@ import * as Semaphore from "effect/Semaphore";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { providerOptionDescriptors, withoutAgentModePicks } from "../mcp/delegatedTaskModes.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import * as IssueLinkedSessions from "./IssueLinkedSessions.ts";
 import * as IssueService from "./IssueService.ts";
@@ -92,6 +95,20 @@ const reasonOf = (cause: unknown): StartDevelopmentFailureReason =>
 const launchOperationOf = (cause: unknown): string =>
   isLaunchError(cause) ? cause.operation : "none";
 
+const withoutAgentModes = (
+  selection: ModelSelection,
+  providers: ReadonlyArray<ServerProvider>,
+): ModelSelection => {
+  if (selection.options === undefined) return selection;
+  const options = withoutAgentModePicks(
+    selection.options,
+    providerOptionDescriptors(
+      providers.find((provider) => provider.instanceId === selection.instanceId),
+    ),
+  );
+  return { ...selection, options: options ?? [] };
+};
+
 const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const issues = yield* IssueService.IssueService;
@@ -99,6 +116,7 @@ const make = Effect.gen(function* () {
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const threadIssues = yield* ThreadIssueService.ThreadIssueService;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
 
   // A start reads the sessions, then writes one; two starts of one issue must not both read none.
   const locks = new Map<string, { readonly semaphore: Semaphore.Semaphore; holders: number }>();
@@ -244,6 +262,12 @@ const make = Effect.gen(function* () {
               }),
             ),
           );
+        // The thread asks before acting, so it does not start in an agent's own session mode, which an
+        // adapter applies without checking it against approval-required. The project's default is not edited.
+        const launchSelection = withoutAgentModes(
+          model.selection,
+          yield* providerRegistry.getProviders,
+        );
         const launched = yield* threadLaunch
           .launch({
             commandId,
@@ -251,7 +275,7 @@ const make = Effect.gen(function* () {
             title: `${issue.displayKey} ${issue.title}`,
             titleRenamed: true,
             agentSelection: ATHENA_FRAMEWORK_AGENT,
-            modelSelection: model.selection,
+            modelSelection: launchSelection,
             ...STARTED_THREAD_MODE,
             workspaceStrategy: { type: "root" },
             createdBy: "user",

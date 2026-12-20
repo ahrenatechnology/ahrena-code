@@ -38,6 +38,7 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { ServerRuntimeStartupError } from "../serverRuntimeStartup.ts";
 import * as IssueLinkedSessions from "./IssueLinkedSessions.ts";
 import * as IssueService from "./IssueService.ts";
@@ -247,6 +248,7 @@ function makeWorld(input: WorldInput = {}) {
           ? Effect.succeed(issueDetail(input.issueState ?? "open", input.issueBody))
           : Effect.fail(input.trackerFailure),
     } as never),
+    ProviderRegistry.layerEmpty,
     IssueLinkedSessions.layerSql,
   );
 

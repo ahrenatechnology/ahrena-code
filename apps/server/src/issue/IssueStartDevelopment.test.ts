@@ -30,6 +30,7 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as IssueLinkedSessions from "./IssueLinkedSessions.ts";
 import * as IssueService from "./IssueService.ts";
@@ -100,6 +101,8 @@ interface WorldInput {
   readonly issueState?: IssueStateCategory;
   readonly issueBody?: string | null;
   readonly sessions?: ReadonlyArray<IssueLinkedSessions.LinkedSessionRecord>;
+  /** The providers the registry reports, as far as option descriptors go. */
+  readonly providers?: ReadonlyArray<unknown>;
   readonly launchFails?: boolean;
   readonly linkFails?: boolean;
   readonly sendFails?: boolean;
@@ -140,6 +143,9 @@ function makeWorld(input: WorldInput = {}) {
         Layer.mock(ProjectService.ProjectService)({
           listShells: () =>
             Effect.succeed(input.projects ?? [project({ id: "web", repository: "acme/web" })]),
+        }),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({
+          getProviders: Effect.succeed((input.providers ?? []) as never),
         }),
         Layer.mock(IssueService.IssueService)({
           detail: (read) =>
@@ -311,6 +317,45 @@ describe("IssueStartDevelopment", () => {
         expect(world.launches[0]?.modelSelection).toEqual(selection("def"));
       }).pipe(provideWorld(world));
     });
+
+    it.effect.each([
+      ["the caller", "given"],
+      ["the project default", null],
+    ] as const)(
+      "#252/AC-1 launches without an agent's own session mode, from %s",
+      ([_source, given]) => {
+        const withModes = (model: string) =>
+          decodeSelection({
+            instanceId: "codex",
+            model,
+            options: [
+              { id: "_t3/session-mode", value: "bypass" },
+              { id: "agent-mode", value: "yolo" },
+              { id: "effort", value: "high" },
+            ],
+          });
+        const stored = withModes("def");
+        const world = makeWorld({
+          projects: [project({ id: "web", repository: "acme/web", defaultModelSelection: stored })],
+          providers: [
+            {
+              instanceId: "codex",
+              models: [
+                { capabilities: { optionDescriptors: [{ id: "agent-mode", role: "mode" }] } },
+              ],
+            },
+          ],
+        });
+        return Effect.gen(function* () {
+          yield* start(given === null ? null : withModes(given));
+
+          expect(world.launches[0]?.modelSelection.options).toEqual([
+            { id: "effort", value: "high" },
+          ]);
+          expect(stored.options).toHaveLength(3);
+        }).pipe(provideWorld(world));
+      },
+    );
 
     it.effect("#255/AC-1 starts when the only linked sessions are archived or have ended", () => {
       const world = makeWorld({
