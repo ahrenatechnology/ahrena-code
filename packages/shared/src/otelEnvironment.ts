@@ -1,4 +1,4 @@
-import { withLegacyBrandConfig } from "./brandEnvironment.ts";
+import { brandEnvironmentValue, withLegacyBrandConfig } from "./brandEnvironment.ts";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Data from "effect/Data";
@@ -353,8 +353,14 @@ export const isCiEnvironment = (env: Readonly<Record<string, string | undefined>
 export const isDoNotTrackSet = (env: Readonly<Record<string, string | undefined>>) =>
   T3CODE_TRUE.includes(env.DO_NOT_TRACK?.trim().toLowerCase() ?? "");
 
-export const isRelayTracingEnabled = (env: Readonly<Record<string, string | undefined>>) =>
-  Config.all({
+export const isRelayTracingEnabled = (env: Readonly<Record<string, string | undefined>>) => {
+  // The published opt-out is AHRENA_CODE_TELEMETRY_ENABLED; it wins over the legacy T3CODE_ name.
+  const telemetryPreference = brandEnvironmentValue(env, "T3CODE_TELEMETRY_ENABLED");
+  const effective =
+    telemetryPreference === undefined
+      ? env
+      : { ...env, T3CODE_TELEMETRY_ENABLED: telemetryPreference };
+  return Config.all({
     ...sdkFlags,
     telemetry: flag("T3CODE_TELEMETRY_ENABLED", T3CODE_TRUE, T3CODE_FALSE, String),
   }).pipe(
@@ -364,10 +370,11 @@ export const isRelayTracingEnabled = (env: Readonly<Record<string, string | unde
         !isDoNotTrackSet(env) &&
         !(t3.value ?? spec.value ?? false),
     ),
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))),
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(effective))),
     Effect.orDie,
     Effect.runSync,
   );
+};
 
 export type SignalName = "traces" | "metrics" | "logs";
 
