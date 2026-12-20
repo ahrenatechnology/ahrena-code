@@ -566,6 +566,7 @@ export const layerWithOptions = (
           threadId: ThreadId;
           runId: RunId;
           messageId: MessageId;
+          cwd: string | null;
           restartContinuationOfRunId?: RunId;
         }
       >();
@@ -3247,6 +3248,7 @@ export const layerWithOptions = (
                         threadId: input.threadId,
                         runId: input.runId,
                         messageId: input.message.messageId,
+                        cwd: input.runtimePolicy.cwd ?? null,
                         ...(input.restartContinuationOfRunId
                           ? { restartContinuationOfRunId: input.restartContinuationOfRunId }
                           : {}),
@@ -3328,6 +3330,7 @@ export const layerWithOptions = (
                           threadId: input.threadId,
                           runId: input.runId,
                           messageId: input.messageId,
+                          cwd: input.runtimePolicy.cwd ?? null,
                           ...(input.restartContinuationOfRunId
                             ? { restartContinuationOfRunId: input.restartContinuationOfRunId }
                             : {}),
@@ -3693,7 +3696,12 @@ export const layerWithOptions = (
                           turnItemTypes: [...AUTO_COORDINATION_ACTION_TYPES],
                         },
                       );
-                      if (actions.turnItems.some(isAutoSpecialistAction)) return false;
+                      if (
+                        actions.turnItems.some((item) =>
+                          isAutoSpecialistAction(item, { cwd: auto.cwd }),
+                        )
+                      )
+                        return false;
                     }
                     if (interaction?.workPending === true)
                       return autoInteractionAllowsCompletion(interaction);
@@ -3746,7 +3754,9 @@ export const layerWithOptions = (
                         turnItemTypes: [...AUTO_COORDINATION_ACTION_TYPES],
                       })
                       .pipe(
-                        Effect.map(({ turnItems }) => turnItems.some(isAutoSpecialistAction)),
+                        Effect.map(({ turnItems }) =>
+                          turnItems.some((item) => isAutoSpecialistAction(item, { cwd: auto.cwd })),
+                        ),
                         Effect.orElseSucceed(() => false),
                       ));
                   if (accepted === false || accepted === "unavailable")

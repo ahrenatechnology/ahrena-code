@@ -28,6 +28,17 @@ const isoOf = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
 const IN_FLOW = new Set<AwsFlowView["status"]>(["signing-in", "choosing-account", "choosing-role"]);
 
+const activeProfileOf = (
+  selection: AwsSessionRecord["selection"],
+): DesktopAwsSessionEntry["activeProfile"] =>
+  selection === null
+    ? null
+    : {
+        accountId: selection.accountId,
+        roleName: selection.roleName,
+        ...(selection.accountName === undefined ? {} : { accountName: selection.accountName }),
+      };
+
 const entryOf = (record: AwsSessionRecord, input: AwsProjectionInput): DesktopAwsSessionEntry => {
   const { token } = record;
   const inFlow = input.view?.sessionId === record.id && IN_FLOW.has(input.view.status);
@@ -46,7 +57,7 @@ const entryOf = (record: AwsSessionRecord, input: AwsProjectionInput): DesktopAw
     status,
     expiresAt: token === null ? null : isoOf(token.expiresAtMs),
     profiles: record.profiles,
-    activeProfile: input.live.has(record.id) ? record.selection : null,
+    activeProfile: input.live.has(record.id) ? activeProfileOf(record.selection) : null,
     problem:
       input.problems.get(record.id) ??
       (input.storageFailed && token !== null ? "storage-unavailable" : null),

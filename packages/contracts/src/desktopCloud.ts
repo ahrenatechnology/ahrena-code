@@ -12,6 +12,7 @@ export const DesktopAwsRegion = Schema.String.check(
   Schema.isMaxLength(32),
 );
 export const DesktopAwsAccountId = Schema.String.check(Schema.isPattern(/^\d{12}$/));
+export const DesktopAwsAccountName = Schema.String.check(Schema.isMaxLength(256));
 export const DesktopAwsRoleName = Schema.String.check(Schema.isPattern(/^[\w+=,.@-]{1,64}$/));
 
 export const DesktopAwsSetup = Schema.Struct({
@@ -38,7 +39,7 @@ export type DesktopAwsImportableSession = typeof DesktopAwsImportableSession.Typ
 
 export const DesktopAwsAccount = Schema.Struct({
   accountId: DesktopAwsAccountId,
-  accountName: Schema.String.check(Schema.isMaxLength(256)),
+  accountName: DesktopAwsAccountName,
 });
 export type DesktopAwsAccount = typeof DesktopAwsAccount.Type;
 
@@ -63,8 +64,13 @@ export const DesktopAwsSessionEntry = Schema.Struct({
   status: Schema.Literals(["signed-out", "signing-in", "valid", "expired", "storage-unavailable"]),
   expiresAt: Schema.NullOr(Schema.String.check(Schema.isMaxLength(40))),
   profiles: Schema.Array(DesktopAwsProfile).check(Schema.isMaxLength(200)),
+  /** The account name is what AWS listed when the role was chosen; absent when it listed none. */
   activeProfile: Schema.NullOr(
-    Schema.Struct({ accountId: DesktopAwsAccountId, roleName: DesktopAwsRoleName }),
+    Schema.Struct({
+      accountId: DesktopAwsAccountId,
+      roleName: DesktopAwsRoleName,
+      accountName: Schema.optionalKey(DesktopAwsAccountName),
+    }),
   ),
   problem: Schema.NullOr(DesktopAwsProblem),
 });
@@ -78,6 +84,8 @@ export const DesktopAwsFlow = Schema.Struct({
     Schema.Struct({
       userCode: Schema.String.check(Schema.isMaxLength(32)),
       verificationUri: Schema.String.check(Schema.isMaxLength(512)),
+      /** ISO instant AWS stops accepting the code, like a session's `expiresAt`. */
+      expiresAt: Schema.String.check(Schema.isMaxLength(40)),
     }),
   ),
   accounts: Schema.Array(DesktopAwsAccount).check(Schema.isMaxLength(500)),

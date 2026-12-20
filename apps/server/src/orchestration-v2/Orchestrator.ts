@@ -14,11 +14,17 @@ import {
   AUTO_COORDINATION_ACTION_TYPES,
   AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
+  AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
   isAutoSpecialistAction,
 } from "../ahrena/autoOutcome.ts";
+import {
+  AUTO_COORDINATION_MODES_DIFFER_BLOCKER,
+  AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION,
+  AUTO_COORDINATION_MODES_DIFFER_TOPICS_INSTRUCTION,
+} from "../ahrena/autoModesDiffer.ts";
 import {
   delegatedTaskText,
   isSameRoleDelegation,
@@ -20140,7 +20146,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           context = withRemainingTopics(
             topics
               ? AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT
-              : "The runtime recorded administrative coordination. There is no selected specialist task and no specialist work was accepted. Answer only the administrative request; ask for clarification if substantive work is needed. You must not run commands, change files, or send messages or comments yourself.",
+              : AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
             topics,
             "resolved",
           );
@@ -20182,6 +20188,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         } else if (specialist) {
           const { task, child } = specialist;
           let permissionBlocked = false;
+          let modesDiffer = false;
           if (action === "continue") {
             const controls = yield* projectionStore
               .getThreadRecords(child.id, ["runs", "runtimeRequests"])
@@ -20203,17 +20210,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               if (permissionBlocked) action = "blocked";
             }
           }
-          if (action === "continue") {
-            if (
-              !modelSelectionsEqual(run.modelSelection, child.modelSelection) ||
+          if (
+            action === "continue" &&
+            (!modelSelectionsEqual(run.modelSelection, child.modelSelection) ||
               child.runtimeMode !== projection.thread.runtimeMode ||
-              child.interactionMode !== projection.thread.interactionMode
-            )
-              return yield* new OrchestratorDispatchError({
-                commandId: command.commandId,
-                commandType: command.type,
-                cause: "Auto follow-ups must preserve the account, model and permission modes.",
-              });
+              child.interactionMode !== projection.thread.interactionMode)
+          ) {
+            // A follow-up never changes the specialist's account, model or permission modes, so
+            // the request goes to the coordinator instead of failing the turn start. The decision
+            // is recorded as a consult so it never claims accepted work.
+            modesDiffer = true;
+            action = "consult";
+          }
+          if (action === "continue") {
             const followup = {
               type: "message.dispatch" as const,
               commandId: command.commandId,
@@ -20247,17 +20256,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               result: task.result?.slice(0, 4000) ?? null,
               workAccepted: false,
               workPending: action === "blocked",
-              instruction: !topics
-                ? action === "blocked"
-                  ? AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION
-                  : AUTO_COORDINATION_NO_ACTION_INSTRUCTION
-                : action === "blocked"
-                  ? AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION
-                  : AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
+              instruction: modesDiffer
+                ? topics
+                  ? AUTO_COORDINATION_MODES_DIFFER_TOPICS_INSTRUCTION
+                  : AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION
+                : !topics
+                  ? action === "blocked"
+                    ? AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION
+                    : AUTO_COORDINATION_NO_ACTION_INSTRUCTION
+                  : action === "blocked"
+                    ? AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION
+                    : AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
               ...(permissionBlocked
                 ? {
                     blocker:
                       "The specialist has a pending or refused runtime request. No follow-up was sent.",
+                  }
+                : {}),
+              ...(modesDiffer
+                ? {
+                    blocker: AUTO_COORDINATION_MODES_DIFFER_BLOCKER,
                   }
                 : {}),
             }).pipe(mapDispatchError(command));
@@ -20337,7 +20355,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               turnItemTypes: [...AUTO_COORDINATION_ACTION_TYPES],
             })
             .pipe(mapDispatchError(command));
-          if (actions.turnItems.some(isAutoSpecialistAction))
+          // A command item records no directory, so the run's directory judges a relative read.
+          const cwd = yield* resolveCheckpointCwd(projection.thread, run.modelSelection).pipe(
+            mapDispatchError(command),
+          );
+          if (actions.turnItems.some((item) => isAutoSpecialistAction(item, { cwd })))
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,

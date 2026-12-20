@@ -1,0 +1,198 @@
+import type { ReadPolicy } from "./readRoots.ts";
+
+// The file readers the read-only shell check lists: ls, cat, head, tail and wc. Each has a
+// closed table of the options it accepts and what each takes. An option outside the table refuses the
+// command, so an option whose arity is unknown can never move a path into a value or a value into a
+// path. Long options are matched by their whole name: an abbreviation is not in the table.
+
+type Words = ReadonlyArray<string>;
+
+interface OptionTable {
+  // Short flags that take no value, and short options that take a value.
+  readonly flags: string;
+  readonly values: string;
+  // `-5` style counts: digits may sit in a cluster.
+  readonly digits?: boolean;
+  readonly longFlags: Words;
+  // Takes a value only through `--name=value`.
+  readonly longOptional: Words;
+  readonly longValues: Words;
+}
+
+interface Option {
+  readonly name: string;
+  readonly value: string | null;
+}
+
+interface Parsed {
+  readonly options: ReadonlyArray<Option>;
+  readonly operands: ReadonlyArray<string>;
+}
+
+const NO_OPTIONS = {
+  flags: "",
+  values: "",
+  longFlags: [],
+  longOptional: [],
+  longValues: [],
+} as const satisfies OptionTable;
+
+// The options one word holds, and how many following words it took as values.
+interface Read {
+  readonly options: ReadonlyArray<Option>;
+  readonly took: number;
+}
+
+// One `--name[=value]` word. The value is the inline one, or the next word for an option that takes one.
+function readLong(arg: string, next: string | undefined, table: OptionTable): Read | null {
+  const equals = arg.indexOf("=");
+  const name = equals === -1 ? arg : arg.slice(0, equals);
+  const inline = equals === -1 ? null : arg.slice(equals + 1);
+  if (table.longFlags.includes(name))
+    return inline === null ? { options: [{ name, value: null }], took: 0 } : null;
+  if (table.longOptional.includes(name)) return { options: [{ name, value: inline }], took: 0 };
+  if (!table.longValues.includes(name)) return null;
+  if (inline !== null) return { options: [{ name, value: inline }], took: 0 };
+  return next === undefined ? null : { options: [{ name, value: next }], took: 1 };
+}
+
+// One `-abc` cluster: flags, then at most one option that takes the rest of the word or the next one.
+function readCluster(arg: string, next: string | undefined, table: OptionTable): Read | null {
+  const options: Array<Option> = [];
+  for (let index = 1; index < arg.length; index += 1) {
+    const letter = arg.charAt(index);
+    const name = `-${letter}`;
+    if (table.flags.includes(letter) || (table.digits === true && /\d/.test(letter))) {
+      options.push({ name, value: null });
+    } else if (table.values.includes(letter)) {
+      const rest = arg.slice(index + 1);
+      if (rest === "" && next === undefined) return null;
+      options.push({ name, value: rest === "" ? (next ?? "") : rest });
+      return { options, took: rest === "" ? 1 : 0 };
+    } else {
+      return null;
+    }
+  }
+  return { options, took: 0 };
+}
+
+function parseArgs(args: Words, table: OptionTable): Parsed | null {
+  const options: Array<Option> = [];
+  const operands: Array<string> = [];
+  let index = 0;
+  let onlyOperands = false;
+  while (index < args.length) {
+    const arg = args[index] ?? "";
+    index += 1;
+    if (onlyOperands || arg === "-" || !arg.startsWith("-")) {
+      operands.push(arg);
+    } else if (arg === "--") {
+      onlyOperands = true;
+    } else {
+      const next = args[index];
+      const read = arg.startsWith("--")
+        ? readLong(arg, next, table)
+        : readCluster(arg, next, table);
+      if (read === null) return null;
+      options.push(...read.options);
+      index += read.took;
+    }
+  }
+  return { options, operands };
+}
+
+interface Reads {
+  // A name that is not a path is stdin: `cat -`, and a reader given no path.
+  readonly stdinWithoutPath: boolean;
+}
+
+// Every path the command reads is readable; a command given no path reads the working directory, or
+// stdin for a reader that falls back to it.
+function readsOnly(parsed: Parsed, policy: ReadPolicy, reads: Reads): boolean {
+  const files = parsed.operands.filter((path) => path !== "-");
+  if (!files.every(policy.canRead)) return false;
+  return parsed.operands.length > 0 || reads.stdinWithoutPath || policy.readsCwd;
+}
+
+function reader(table: OptionTable, reads: Reads) {
+  return (args: Words, policy: ReadPolicy): boolean => {
+    const parsed = parseArgs(args, table);
+    return parsed !== null && readsOnly(parsed, policy, reads);
+  };
+}
+
+const LS: OptionTable = {
+  ...NO_OPTIONS,
+  flags: "aAbBcCdfFgGhiklmnNopqrRsStuUvxX1",
+  values: "IwT",
+  longFlags: [
+    "--all",
+    "--almost-all",
+    "--human-readable",
+    "--size",
+    "--reverse",
+    "--recursive",
+    "--classify",
+    "--directory",
+    "--inode",
+    "--kibibytes",
+    "--numeric-uid-gid",
+    "--literal",
+    "--no-group",
+    "--group-directories-first",
+    "--full-time",
+    "--si",
+    "--hide-control-chars",
+    "--show-control-chars",
+  ],
+  longOptional: ["--color"],
+  longValues: [
+    "--sort",
+    "--time",
+    "--format",
+    "--time-style",
+    "--width",
+    "--ignore",
+    "--hide",
+    "--block-size",
+  ],
+};
+
+const CAT: OptionTable = {
+  ...NO_OPTIONS,
+  flags: "AbeEnstTuv",
+  longFlags: [
+    "--show-all",
+    "--number-nonblank",
+    "--show-ends",
+    "--number",
+    "--squeeze-blank",
+    "--show-tabs",
+    "--show-nonprinting",
+  ],
+};
+
+// `head` and `tail` take a count as `-5` or `-n 5`. `tail` has no `-f`, `-F`, `--follow` or `--retry`.
+const HEAD_TAIL: OptionTable = {
+  ...NO_OPTIONS,
+  flags: "qvz",
+  values: "nc",
+  digits: true,
+  longFlags: ["--quiet", "--silent", "--verbose", "--zero-terminated"],
+  longValues: ["--lines", "--bytes"],
+};
+
+const WC: OptionTable = {
+  ...NO_OPTIONS,
+  flags: "cmlLw",
+  longFlags: ["--bytes", "--chars", "--lines", "--max-line-length", "--words"],
+};
+
+export const FILE_COMMANDS: ReadonlyMap<string, (args: Words, policy: ReadPolicy) => boolean> =
+  new Map([
+    ["ls", reader(LS, { stdinWithoutPath: false })],
+    ["cat", reader(CAT, { stdinWithoutPath: true })],
+    ["head", reader(HEAD_TAIL, { stdinWithoutPath: true })],
+    ["tail", reader(HEAD_TAIL, { stdinWithoutPath: true })],
+    ["wc", reader(WC, { stdinWithoutPath: true })],
+  ]);

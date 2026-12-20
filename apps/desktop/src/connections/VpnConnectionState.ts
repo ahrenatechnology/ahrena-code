@@ -31,11 +31,11 @@ export interface ConnectionContext {
   readonly ip: string | null;
 }
 
-function connecting(previous: DesktopVpnConnection): DesktopVpnConnection {
+function connecting(previous: DesktopVpnConnection, now: string): DesktopVpnConnection {
   // The helper has no "reconnecting" state: a session that was up and goes back to connecting is one.
-  if (previous.phase === "connected" || previous.phase === "reconnecting") {
-    return { phase: "reconnecting", since: previous.since };
-  }
+  // `since` is when the link dropped, so it is stamped on the way in and kept while reconnecting.
+  if (previous.phase === "reconnecting") return previous;
+  if (previous.phase === "connected") return { phase: "reconnecting", since: now };
   return { phase: "connecting" };
 }
 
@@ -63,7 +63,7 @@ export function connectionFromReport(
       return { phase: "disconnected" };
     case "starting":
     case "connecting":
-      return connecting(context.previous);
+      return connecting(context.previous, context.now);
     case "awaiting_input":
       return awaiting(report);
     case "connected":
