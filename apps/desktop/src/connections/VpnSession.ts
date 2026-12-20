@@ -75,6 +75,15 @@ export function makeSession(input: VpnSessionInput): VpnSession {
   };
   const send = (request: HelperRequest) => helper.request(request).pipe(Effect.result);
 
+  // Stops the engine this app started. A stop the helper never answers leaves the engine possibly
+  // running: that is remembered, and the stop is sent again before the next Connect or Disconnect.
+  const stopEngine = Effect.fn("VpnSession.stopEngine")(function* (id: string) {
+    const outcome = yield* send({ type: "stop" });
+    if (outcome._tag === "Failure") memory.engineMayRun = id;
+    else if (memory.engineMayRun === id) memory.engineMayRun = null;
+    return outcome;
+  });
+
   const endSession = Effect.fn("VpnSession.end")(function* (
     id: string,
     connection: DesktopVpnConnection,
@@ -113,7 +122,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     // Ending the session interrupts its browser fiber; this is that fiber, so it lets go first.
     session.browser = null;
     if (Result.isFailure(outcome)) {
-      yield* send({ type: "stop" });
+      yield* stopEngine(session.profileId);
       return yield* failWith(session.profileId, SIGN_IN_REASONS[outcome.failure.reason]);
     }
     const sent = yield* send({
@@ -123,8 +132,14 @@ export function makeSession(input: VpnSessionInput): VpnSession {
       password: null,
       challengeResponse: outcome.success,
     });
-    if (sent._tag === "Failure") return yield* failWith(session.profileId, "helper_unreachable");
-    if (sent.success.type === "error") return yield* onHelperError(session.profileId, sent.success);
+    if (sent._tag === "Failure") {
+      yield* stopEngine(session.profileId);
+      return yield* failWith(session.profileId, "helper_unreachable");
+    }
+    if (sent.success.type === "error") {
+      yield* stopEngine(session.profileId);
+      return yield* onHelperError(session.profileId, sent.success);
+    }
     setConnection(session.profileId, { phase: "connecting" });
   });
 
@@ -145,7 +160,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
 
   // A second challenge before the tunnel is up is not one this sign-in answered: refuse it.
   const refuseSignIn = Effect.fn("VpnSession.refuseSignIn")(function* (session: VpnSessionRecord) {
-    yield* send({ type: "stop" });
+    yield* stopEngine(session.profileId);
     yield* failWith(session.profileId, "sign_in_refused");
   });
 
@@ -276,6 +291,9 @@ export function makeSession(input: VpnSessionInput): VpnSession {
       return;
     }
     if (profile.hostsConfirmedAt === null && !(yield* confirmFirstConnect(profile))) return;
+    // An engine this app left running is stopped first; the helper stops it asynchronously, so the
+    // start can still answer busy, and the next try finds it gone.
+    if (memory.engineMayRun !== null) yield* stopEngine(memory.engineMayRun);
     const before = yield* probe.addresses;
     const outcome = yield* send({ type: "start", profile: profile.profile });
     if (outcome._tag === "Failure") return yield* failWith(id, "helper_unreachable");
@@ -298,13 +316,18 @@ export function makeSession(input: VpnSessionInput): VpnSession {
   const disconnect = Effect.fn("VpnSession.disconnect")(function* (id: string) {
     const session = memory.session;
     if (session === null || session.profileId !== id) {
-      if (connectionOf(id).phase === "error") setConnection(id, DISCONNECTED);
+      if (memory.engineMayRun === id) {
+        const stopped = yield* stopEngine(id);
+        if (stopped._tag === "Success" && connectionOf(id).phase === "error") {
+          setConnection(id, DISCONNECTED);
+        }
+      } else if (connectionOf(id).phase === "error") setConnection(id, DISCONNECTED);
       else memory.problem = "not-connected";
       return;
     }
     if (session.browser !== null) yield* Fiber.interrupt(session.browser);
     session.browser = null;
-    const outcome = yield* send({ type: "stop" });
+    const outcome = yield* stopEngine(id);
     if (outcome._tag === "Failure") return yield* failWith(id, "helper_unreachable");
     if (outcome.success.type === "error") return yield* onHelperError(id, outcome.success);
     setConnection(id, { phase: "disconnecting" });

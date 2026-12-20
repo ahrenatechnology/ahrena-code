@@ -1,3 +1,4 @@
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -59,13 +60,27 @@ export const makeLayer = (
             fail(error.reason === "port-busy" ? "port_busy" : "unavailable"),
           ),
         );
-        if (!(yield* shell.openExternal(url))) return yield* fail("unavailable");
-        const answer = yield* listener.answer.pipe(Effect.timeoutOption(SIGN_IN_TIMEOUT));
-        if (Option.isNone(answer)) return yield* fail("timed_out");
-        if (Redacted.value(answer.value).length > MAX_ENCODED_ANSWER_LENGTH) {
+        // Opening the browser and waiting for the answer share one deadline. The opener's promise
+        // cannot be cancelled, so it runs apart: a call that never settles holds nothing but itself,
+        // and an answer that comes before it settles still completes the sign-in.
+        const opened = Deferred.makeUnsafe<boolean>();
+        yield* shell.openExternal(url).pipe(
+          Effect.catchCause(() => Effect.succeed(false)),
+          Effect.flatMap((ok) => Deferred.succeed(opened, ok)),
+          Effect.forkDetach,
+        );
+        const refusedToOpen = Deferred.await(opened).pipe(
+          Effect.flatMap((ok) => (ok ? Effect.never : Effect.succeedNone)),
+        );
+        const outcome = yield* Effect.race(listener.answer.pipe(Effect.asSome), refusedToOpen).pipe(
+          Effect.timeoutOption(SIGN_IN_TIMEOUT),
+        );
+        if (Option.isNone(outcome)) return yield* fail("timed_out");
+        if (Option.isNone(outcome.value)) return yield* fail("unavailable");
+        const answer = outcome.value.value;
+        if (Redacted.value(answer).length > MAX_ENCODED_ANSWER_LENGTH)
           return yield* fail("refused");
-        }
-        return answer.value;
+        return answer;
       });
 
       return VpnFederatedSignIn.of({

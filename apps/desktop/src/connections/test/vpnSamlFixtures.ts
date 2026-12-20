@@ -3,6 +3,7 @@ import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import * as NodeZlib from "node:zlib";
 import * as Effect from "effect/Effect";
+import type * as Scope from "effect/Scope";
 import { SAML_PROTOCOL_NAMESPACE } from "../VpnSamlXml.ts";
 
 // What a browser, an identity provider and a free port look like to the sign-in tests.
@@ -14,8 +15,9 @@ export const SAML_REQUEST = NodeZlib.deflateRawSync(authnRequest).toString("base
 export const IDP_URL = `https://portal.sso.example.com/saml/assertion/abc?SAMLRequest=${encodeURIComponent(SAML_REQUEST)}&RelayState=${RELAY_STATE}`;
 const responseXml = (padding = 0) =>
   `<samlp:Response xmlns:samlp="${SAML_PROTOCOL_NAMESPACE}" InResponseTo="${REQUEST_ID}"><a>${"x".repeat(padding)}</a></samlp:Response>`;
-export const answerBase64 = (padding = 0) => Buffer.from(responseXml(padding)).toString("base64");
-export const formFor = (padding = 0, relayState = RELAY_STATE) =>
+export const answerBase64 = (padding = 0): string =>
+  Buffer.from(responseXml(padding)).toString("base64");
+export const formFor = (padding = 0, relayState = RELAY_STATE): string =>
   `SAMLResponse=${encodeURIComponent(answerBase64(padding))}&RelayState=${relayState}`;
 
 export const freePort = Effect.callback<number>((resume) => {
@@ -71,7 +73,7 @@ export const post = (port: number, body: string): Effect.Effect<Reply> =>
   });
 
 /** Takes the port for the length of the scope, as another program would. */
-export const holdPort = (port: number) =>
+export const holdPort = (port: number): Effect.Effect<NodeNet.Server, never, Scope.Scope> =>
   Effect.acquireRelease(
     Effect.callback<NodeNet.Server>((resume) => {
       const holder = NodeNet.createServer();

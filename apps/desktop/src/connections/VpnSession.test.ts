@@ -413,3 +413,131 @@ describe("#447/AC-5 VpnSession browser sign-in", () => {
     }).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
   });
 });
+
+describe("#447/AC-5 VpnSession engine left running", () => {
+  // A sign-in that has its answer but waits for the test, so the helper can be broken first.
+  const gatedSignIn = () => {
+    const gate = Deferred.makeUnsafe<void>();
+    const signIn = makeSignIn(() =>
+      Deferred.await(gate).pipe(Effect.as(Redacted.make(SAML_ANSWER))),
+    );
+    return { signIn, release: Deferred.succeed(gate, undefined) };
+  };
+
+  it.effect("stops the engine when the answer cannot be delivered", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({
+        storedDocument: confirmed,
+        federated: makeSignIn().service,
+      });
+      fixture.helper.unreachableOn = ["answer"];
+      yield* waitingFor(fixture, federatedAsk());
+      yield* settle;
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "helper_unreachable",
+      });
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.engineMayRun);
+    }),
+  );
+
+  it.effect("stops the engine when the helper refuses the answer", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({
+        storedDocument: confirmed,
+        federated: makeSignIn().service,
+      });
+      fixture.helper.errorOn = { answer: "no_prompt" };
+      yield* waitingFor(fixture, federatedAsk());
+      yield* settle;
+      assert.equal(phaseOf(fixture), "error");
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.engineMayRun);
+    }),
+  );
+
+  // The helper goes away between the sign-in and the answer: the answer and the stop both fail.
+  const strandedEngine = Effect.gen(function* () {
+    const { signIn, release } = gatedSignIn();
+    const fixture = yield* makeSessionFixture({
+      storedDocument: confirmed,
+      federated: signIn.service,
+    });
+    yield* waitingFor(fixture, federatedAsk());
+    yield* Deferred.await(signIn.control.started);
+    fixture.helper.unreachable = true;
+    yield* release;
+    yield* settle;
+    fixture.helper.unreachable = false;
+    return fixture;
+  });
+
+  it.effect("remembers the stranded engine, and stops it on the next Disconnect", () =>
+    Effect.gen(function* () {
+      const fixture = yield* strandedEngine;
+      assert.equal(phaseOf(fixture), "error");
+      assert.equal(fixture.memory.engineMayRun, "atlas");
+      assert.equal(stopsSent(fixture).length, 0);
+      yield* fixture.session.disconnect("atlas");
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.engineMayRun);
+      assert.isNull(fixture.memory.problem);
+      assert.equal(phaseOf(fixture), "disconnected");
+    }),
+  );
+
+  it.effect("keeps the mark when the Disconnect cannot reach the helper either", () =>
+    Effect.gen(function* () {
+      const fixture = yield* strandedEngine;
+      fixture.helper.unreachable = true;
+      yield* fixture.session.disconnect("atlas");
+      assert.equal(fixture.memory.engineMayRun, "atlas");
+      fixture.helper.unreachable = false;
+      yield* fixture.session.disconnect("atlas");
+      assert.isNull(fixture.memory.engineMayRun);
+      assert.equal(stopsSent(fixture).length, 1);
+    }),
+  );
+
+  it.effect("stops the stranded engine before the next Connect starts", () =>
+    Effect.gen(function* () {
+      const fixture = yield* strandedEngine;
+      yield* fixture.session.connect("atlas");
+      assert.deepStrictEqual(
+        fixture.requests.map((request) => request.type),
+        ["start", "status", "stop", "start"],
+      );
+      assert.isNull(fixture.memory.engineMayRun);
+      assert.equal(phaseOf(fixture), "connecting");
+    }),
+  );
+
+  it.effect(
+    "ends Connect as busy while the stopped engine winds down, and the next try works",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* strandedEngine;
+        fixture.helper.errorOn = { start: "busy" };
+        yield* fixture.session.connect("atlas");
+        assert.equal(fixture.memory.problem, "busy");
+        assert.isNull(fixture.memory.engineMayRun);
+        assert.equal(fixture.memory.session, null);
+        fixture.helper.errorOn = {};
+        yield* fixture.session.connect("atlas");
+        assert.equal(phaseOf(fixture), "connecting");
+      }),
+  );
+
+  it.effect("never stops an engine this app did not start", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      fixture.helper.errorOn = { start: "busy" };
+      yield* fixture.session.connect("atlas");
+      assert.equal(fixture.memory.problem, "busy");
+      yield* fixture.session.disconnect("atlas");
+      assert.equal(fixture.memory.problem, "not-connected");
+      assert.equal(stopsSent(fixture).length, 0);
+    }),
+  );
+});

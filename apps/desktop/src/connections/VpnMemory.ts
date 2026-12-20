@@ -26,6 +26,11 @@ export interface VpnMemory {
   storageFailed: boolean;
   readonly connections: Map<string, DesktopVpnConnection>;
   session: VpnSessionRecord | null;
+  /**
+   * The profile whose engine this app started and could not be told to stop, so it may still run.
+   * Cleared once a stop gets any reply from the helper. An engine this app did not start is never marked.
+   */
+  engineMayRun: string | null;
   helper: DesktopVpnHelperStatus;
   importRefusal: DesktopVpnImportRefusal | null;
   problem: DesktopVpnProblem | null;
@@ -37,6 +42,7 @@ export const makeMemory = (): VpnMemory => ({
   storageFailed: false,
   connections: new Map(),
   session: null,
+  engineMayRun: null,
   helper: "unknown",
   importRefusal: null,
   problem: null,

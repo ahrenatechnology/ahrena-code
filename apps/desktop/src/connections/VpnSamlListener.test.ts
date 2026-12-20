@@ -5,6 +5,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Logger from "effect/Logger";
 import * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
 import {
@@ -260,4 +261,40 @@ describe("#447/AC-4 the sign-in listener", () => {
       }),
     ),
   );
+});
+
+describe("#447/AC-5 a refused answer leaves a trace", () => {
+  it.live("logs each closed reason once per sign-in, and nothing from the request", () => {
+    const logged: string[] = [];
+    const logger = Logger.make(({ message }) => {
+      logged.push(JSON.stringify(message));
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const listener = yield* listen({
+          port: 0,
+          expected: { requestId: "_req-1", relayState: "relay-1" },
+          page: PAGE,
+        });
+        const refused = [
+          "nothing=here&reflect-me-form=1",
+          `SAMLResponse=${encodeURIComponent(base64("_req-1"))}&RelayState=reflect-me-relay`,
+          `SAMLResponse=${encodeURIComponent(base64("_reflect-me-id"))}&RelayState=relay-1`,
+        ];
+        for (const body of [...refused, ...refused]) {
+          assert.equal((yield* send(listener.port, { body })).status, 400);
+        }
+        const reasons = logged.map((line) => /"reason":"([a-z_]+)"/.exec(line)?.[1]);
+        assert.deepStrictEqual(reasons, [
+          "malformed_form",
+          "relay_state_mismatch",
+          "not_the_pending_request",
+        ]);
+        const everything = logged.join("\n");
+        for (const text of ["reflect-me", "relay-1", base64("_req-1"), "SAMLResponse"]) {
+          assert.notInclude(everything, text);
+        }
+      }),
+    ).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+  });
 });

@@ -40,7 +40,12 @@ interface Browser {
 // A browser that opens the URL and then, when it is told to, posts what the identity provider sends.
 const makeBrowser = (
   port: number,
-  options: { readonly opens?: boolean; readonly post?: string | null } = {},
+  options: {
+    readonly opens?: boolean;
+    readonly post?: string | null;
+    /** The opener never settles, and cannot be cancelled, as a hung call into the system can be. */
+    readonly hangs?: boolean;
+  } = {},
 ): Browser => {
   const opened: string[] = [];
   const reply = Deferred.makeUnsafe<Reply>();
@@ -53,6 +58,7 @@ const makeBrowser = (
         opened.push(String(url));
         yield* Deferred.succeed(signal, undefined);
         if (answer !== null) yield* Deferred.succeed(reply, yield* post(port, answer));
+        if (options.hangs) return yield* Effect.never.pipe(Effect.uninterruptible);
         return options.opens ?? true;
       }),
   });
@@ -183,6 +189,45 @@ describe("#447/AC-5 the wait ends after three minutes", () => {
       yield* TestClock.adjust(SIGN_IN_TIMEOUT);
       const error = yield* Fiber.join(run);
       assert.equal(error.reason, "timed_out");
+      assert.equal(yield* isFree(port), true);
+    }),
+  );
+});
+
+describe("#447/AC-5 a browser that never answers the call to open it", () => {
+  it.effect("ends as timed_out under the same three minutes, and frees the port", () =>
+    Effect.gen(function* () {
+      const port = yield* freePort;
+      const browser = makeBrowser(port, { post: null, hangs: true });
+      const run = yield* Effect.forkChild(Effect.flip(runWith(port, browser)));
+      yield* Deferred.await(browser.signal);
+      yield* Effect.yieldNow;
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust(SIGN_IN_TIMEOUT);
+      const error = yield* Fiber.join(run);
+      assert.equal(error.reason, "timed_out");
+      assert.equal(yield* isFree(port), true);
+    }),
+  );
+
+  it.live("returns on Cancel, and frees the port", () =>
+    Effect.gen(function* () {
+      const port = yield* freePort;
+      const browser = makeBrowser(port, { post: null, hangs: true });
+      const run = yield* Effect.forkChild(runWith(port, browser));
+      yield* Deferred.await(browser.signal);
+      assert.equal(yield* isFree(port), false);
+      yield* Fiber.interrupt(run);
+      assert.equal(yield* isFree(port), true);
+    }),
+  );
+
+  it.live("takes the answer that arrives before the opener has settled", () =>
+    Effect.gen(function* () {
+      const port = yield* freePort;
+      const browser = makeBrowser(port, { hangs: true });
+      const answer = yield* runWith(port, browser);
+      assert.equal(Redacted.value(answer), encodeURIComponent(answerBase64()));
       assert.equal(yield* isFree(port), true);
     }),
   );

@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import { readSignInAnswer } from "./VpnSamlResponse.ts";
 import { SAML_PROTOCOL_NAMESPACE } from "./VpnSamlXml.ts";
 
@@ -13,12 +14,12 @@ const form = (xml: string, more = "") => `SAMLResponse=${encodeURIComponent(base
 const answerFor = (
   body: string,
   wanted: { requestId: string; relayState: string | null } = expected,
-) => Option.map(readSignInAnswer(body, wanted), Redacted.value);
+) => Option.map(Result.getSuccess(readSignInAnswer(body, wanted)), Redacted.value);
 
 describe("#447/AC-9 the answer a sign-in is waiting for", () => {
   it("is the URL-encoded SAMLResponse, held redacted, when it answers this request", () => {
     const xml = response("_req-1", "<a>+/?</a>");
-    const answer = readSignInAnswer(form(xml), expected);
+    const answer = Result.getSuccess(readSignInAnswer(form(xml), expected));
     assert.isTrue(Option.isSome(answer));
     assert.equal(Redacted.value(Option.getOrThrow(answer)), encodeURIComponent(base64(xml)));
     assert.notInclude(String(answer), base64(xml));
@@ -63,7 +64,7 @@ describe("#447/AC-9 the answer a sign-in is waiting for", () => {
     for (const value of [
       "",
       "***",
-      `${good}\n`,
+      `${good}\t`,
       `${good.slice(0, 8)} ${good.slice(8)}`,
       good.slice(1),
       `${good}=`,
@@ -77,5 +78,42 @@ describe("#447/AC-9 the answer a sign-in is waiting for", () => {
     assert.isTrue(
       Option.isNone(answerFor(`SAMLResponse=${encodeURIComponent(bytes.toString("base64"))}`)),
     );
+  });
+});
+
+describe("#447/AC-9 an answer an identity provider wraps in lines", () => {
+  const xml = response("_req-1", `<a>${"x".repeat(400)}</a>`);
+  const wrapped = (eol: string) => base64(xml).replace(/.{76}/g, (line) => `${line}${eol}`);
+
+  it("is taken with CRLF or LF every 76 characters, and forwarded unwrapped", () => {
+    for (const eol of ["\r\n", "\n"]) {
+      const body = `SAMLResponse=${encodeURIComponent(wrapped(eol))}`;
+      assert.equal(answerFor(body).pipe(Option.getOrNull), encodeURIComponent(base64(xml)), eol);
+    }
+  });
+
+  it("still refuses a space, which in a form body is a mis-encoded plus", () => {
+    const spaced = base64(xml).replace(/.{76}/g, (line) => `${line} `);
+    assert.isTrue(Option.isNone(answerFor(`SAMLResponse=${encodeURIComponent(spaced)}`)));
+  });
+});
+
+describe("#447/AC-9 why an answer was refused", () => {
+  const reasonOf = (
+    body: string,
+    wanted: { requestId: string; relayState: string | null } = expected,
+  ) =>
+    Result.match(readSignInAnswer(body, wanted), {
+      onSuccess: () => "accepted",
+      onFailure: (reason) => reason,
+    });
+
+  it("is one closed code, and never the request's own text", () => {
+    const wanted = { requestId: "_req-1", relayState: "relay-1" };
+    assert.equal(reasonOf(""), "malformed_form");
+    assert.equal(reasonOf(form(response("_req-1"), "&Extra=1")), "malformed_form");
+    assert.equal(reasonOf(form(response("_req-1")), wanted), "relay_state_mismatch");
+    assert.equal(reasonOf("SAMLResponse=***"), "malformed_response");
+    assert.equal(reasonOf(form(response("_other"))), "not_the_pending_request");
   });
 });

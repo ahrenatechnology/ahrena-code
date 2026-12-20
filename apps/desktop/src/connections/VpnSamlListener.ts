@@ -3,11 +3,11 @@ import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
-import { MAX_FORM_BYTES, readSignInAnswer } from "./VpnSamlResponse.ts";
+import { MAX_FORM_BYTES, readSignInAnswer, type SignInRefusal } from "./VpnSamlResponse.ts";
 
 export const LOOPBACK_HOST = "127.0.0.1";
 /** A browser opens one or two connections; the rest are somebody else's. */
@@ -123,8 +123,17 @@ export const listen = Effect.fn("VpnSamlListener.listen")(function* (
   const answered = Deferred.makeUnsafe<Redacted.Redacted<string>>();
   const replied = Deferred.makeUnsafe<void>();
   const idleMillis = options.idleMillis ?? DEFAULT_IDLE_MILLIS;
+  const runFork = Effect.runForkWith(yield* Effect.context<never>());
+  const warned = new Set<SignInRefusal>();
   let port = options.port;
   let accepted = false;
+
+  // A page can post over and over: each reason is logged once per sign-in, and only the reason.
+  const warnOnce = (reason: SignInRefusal) => {
+    if (warned.has(reason)) return;
+    warned.add(reason);
+    runFork(Effect.logWarning("The sign-in listener refused a post.", { reason }));
+  };
 
   const accept = (response: NodeHttp.ServerResponse, answer: Redacted.Redacted<string>) => {
     accepted = true;
@@ -141,10 +150,16 @@ export const listen = Effect.fn("VpnSamlListener.listen")(function* (
   };
   const onBody = (response: NodeHttp.ServerResponse, body: Buffer | null) => {
     const form = utf8(body);
-    const answer = form === null ? Option.none() : readSignInAnswer(form, options.expected);
+    const answer =
+      form === null
+        ? Result.fail("malformed_form" as const)
+        : readSignInAnswer(form, options.expected);
     if (accepted) return refuse(response, 409);
-    if (Option.isNone(answer)) return refuse(response, 400);
-    accept(response, answer.value);
+    if (Result.isFailure(answer)) {
+      warnOnce(answer.failure);
+      return refuse(response, 400);
+    }
+    accept(response, answer.success);
   };
   const server = NodeHttp.createServer(
     { maxHeaderSize: MAX_HEADER_BYTES, headersTimeout: idleMillis, requestTimeout: idleMillis },
