@@ -161,7 +161,7 @@ describe("Auto instruction text never sends the user back to repeat a request", 
       expect(text).not.toContain("html_export");
       expect(AutoOutcome.AUTO_USER_FILES_INSTRUCTION).not.toContain("specialist work");
       expect(text).toContain(
-        "A PDF, a PNG, a docx, an xlsx or a document built by a script is not yours to make in this turn: say so in one line, and route a request for one only as the sentences before these allow for this turn, never by sending it to a task whose request is held.",
+        "A PDF, a PNG, a docx, an xlsx or a document built by a script is not yours to make in this turn: say so in one line, and route a request for one only as the rest of this turn's instructions allow, never by sending it to a task whose request is held.",
       );
     }
   });
