@@ -39,7 +39,7 @@ import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
 import { decodeHtmlAttribute } from "../project/ProjectFaviconResolver.ts";
-import { judgeExport, makeWritePolicy, pathExists, scratchChildOf } from "../ahrena/writeRoots.ts";
+import { judgeExport, makeWritePolicy, pathExists } from "../ahrena/writeRoots.ts";
 import { scratchFolderRootOf } from "../project/ManagedProjectFolders.ts";
 import * as ExportFile from "./exportFile.ts";
 import * as HeadlessChrome from "./headlessChrome.ts";
@@ -293,6 +293,8 @@ export class HtmlRender extends Context.Service<
       input: HtmlRenderSource & {
         readonly format: HeadlessChrome.ExportFormat;
         readonly outputPath: string;
+        // The calling thread's working directory: the only scratch folder that is a write root.
+        readonly cwd?: string | undefined;
         readonly timeout?: Duration.Input | undefined;
       },
     ) => Effect.Effect<HtmlExport, HtmlRenderExportError>;
@@ -842,22 +844,22 @@ const make = Effect.gen(function* () {
   });
 
   const scratchRoot = scratchFolderRootOf(config.baseDir);
-  // A path in a scratch folder is judged with that chat's folder as the working directory, which
-  // the policy still verifies is a real child of the scratch folder, outside any work tree.
-  const policyFor = (word: string) =>
-    makeWritePolicy({
-      cwd: scratchChildOf(word, scratchRoot),
-      scratchRoot,
-      attachmentsDir: config.attachmentsDir,
-    });
+  // The calling chat's working directory is the only scratch folder that is a write root; the policy
+  // still verifies it is a real child of the scratch folder, outside any work tree, so a caller with no
+  // directory, or one that is not a scratch child, gets no scratch root at all.
+  const policyFor = (cwd: string | undefined) =>
+    makeWritePolicy({ cwd, scratchRoot, attachmentsDir: config.attachmentsDir });
 
   const exportDocument = Effect.fn("HtmlRender.exportDocument")(function* (
     input: HtmlRenderSource & {
       readonly format: HeadlessChrome.ExportFormat;
       readonly outputPath: string;
+      // The calling thread's working directory, which decides whether a scratch folder is a root.
+      readonly cwd?: string | undefined;
       readonly timeout?: Duration.Input | undefined;
     },
   ) {
+    const policy = policyFor(input.cwd);
     // Both paths are judged first, by the judgement the Auto guard makes, so a refusal never starts a
     // browser and a path the guard passed is taken here.
     const judged = judgeExport(
@@ -866,7 +868,7 @@ const make = Effect.gen(function* () {
         output: input.outputPath,
         format: input.format,
       },
-      policyFor,
+      () => policy,
     );
     if (judged.outcome === "not-absolute") {
       return yield* new HtmlExportPathNotAbsoluteError({ path: judged.word, role: judged.role });

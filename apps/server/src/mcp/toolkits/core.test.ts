@@ -3,11 +3,13 @@ import * as NodeOS from "node:os";
 
 import { expect, it } from "@effect/vitest";
 import {
+  AHRENA_AUTO_ID,
   ChatImageAttachment,
   CommandId,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   EventId,
+  FRAMEWORK_REVISION,
   GitRefName,
   MessageId,
   NodeId,
@@ -66,6 +68,7 @@ import * as EnvironmentHandlers from "./environment/handlers.ts";
 const environmentId = EnvironmentId.make("mcp-core-environment");
 const threadId = ThreadId.make("mcp-core-thread");
 const fullAccessThreadId = ThreadId.make("mcp-core-full-access-thread");
+const autoThreadId = ThreadId.make("mcp-core-auto-thread");
 
 const declaredFailure = (result: McpSchema.CallToolResult) => {
   const text = result.content[0];
@@ -92,6 +95,16 @@ const scope: McpInvocationContext.McpInvocationScope = {
 const exporter: McpInvocationContext.McpInvocationScope = {
   ...scope,
   capabilities: new Set(["orchestration", "user-files"]),
+};
+
+// The same, on a full-access thread and on an Ahrena Auto thread that asks before it acts.
+const fullAccessExporter: McpInvocationContext.McpInvocationScope = {
+  ...exporter,
+  thread: { ...exporter.thread!, threadId: fullAccessThreadId },
+};
+const autoExporter: McpInvocationContext.McpInvocationScope = {
+  ...exporter,
+  thread: { ...exporter.thread!, threadId: autoThreadId },
 };
 
 const clientScope = (
@@ -404,13 +417,13 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
 );
 
 it.effect(
-  "#501/AC-3 html_export refuses a page or an output outside the write roots, in a supervised thread too",
+  "#501/AC-3 html_export refuses a page or an output outside the write roots, in a supervised Auto thread too",
   () =>
     Effect.gen(function* () {
       const server = yield* McpServer.McpServer;
       const exportWith = (
         args: Record<string, string>,
-        caller: McpInvocationContext.McpInvocationScope = exporter,
+        caller: McpInvocationContext.McpInvocationScope = autoExporter,
       ) =>
         server.callTool({ name: "html_export", arguments: { format: "pdf", ...args } }).pipe(
           Effect.provideService(McpInvocationContext.McpInvocationContext, caller),
@@ -455,6 +468,22 @@ it.effect(
       expect(absent.isError).toBe(true);
       expect(absent.text).toContain("does not exist");
       expect(yield* (yield* FileSystem.FileSystem).exists(out)).toBe(false);
+
+      // The server reads the page for the caller, and a supervised thread that is not Ahrena Auto is
+      // not asked first (Claude pre-approves the tool), so it passes html instead of a page path
+      // elsewhere and is refused here, before the paths are judged, whatever the paths are.
+      const denied = yield* exportWith({ htmlPath: missing, outputPath: out }, exporter);
+      expect(denied.isError).toBe(true);
+      expect(denied.text).toContain("only a full-access thread or Ahrena Auto may use it");
+      expect(denied.text).not.toContain("does not exist");
+      // A full-access thread reaches the judgement, as html_render lets it read a page.
+      const fullAccess = yield* exportWith(
+        { htmlPath: "/etc/hosts.html", outputPath: out },
+        fullAccessExporter,
+      );
+      expect(fullAccess.isError).toBe(true);
+      expect(fullAccess.text).toContain("is not a place an export may");
+      expect(yield* (yield* FileSystem.FileSystem).exists(out)).toBe(false);
     }).pipe(
       Effect.provide(
         McpHttpServer.layerHtmlToolkit.pipe(
@@ -470,7 +499,28 @@ it.effect(
                   runtimeMode: "approval-required",
                   activeRunId: RunId.make("mcp-core-run"),
                 }),
+                McpToolAccessTestkit.liveThreadShell(fullAccessThreadId, {
+                  runtimeMode: "full-access",
+                  activeRunId: RunId.make("mcp-core-full-run"),
+                }),
+                McpToolAccessTestkit.liveThreadShell(autoThreadId, {
+                  runtimeMode: "approval-required",
+                  activeRunId: RunId.make("mcp-core-auto-run"),
+                }),
               ],
+              wrapThreads: (real) => ({
+                getThreadShell: (id) =>
+                  real.getThreadShell(id).pipe(
+                    Effect.map((shell) =>
+                      shell !== null && id === autoThreadId
+                        ? {
+                            ...shell,
+                            agentSelection: { id: AHRENA_AUTO_ID, revision: FRAMEWORK_REVISION },
+                          }
+                        : shell,
+                    ),
+                  ),
+              }),
             }),
           ),
           Layer.provideMerge(NodeServices.layer),

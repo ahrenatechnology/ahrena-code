@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- plain local servers stand in for LAN services.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -22,6 +23,7 @@ import * as ExportFile from "./exportFile.ts";
 import * as HeadlessChrome from "./headlessChrome.ts";
 import * as HtmlRender from "./HtmlRender.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
+import { scratchFolderRootOf } from "../project/ManagedProjectFolders.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 
 const TEST_BROWSER_ENV = "T3CODE_TEST_HEADLESS_SHELL";
@@ -656,6 +658,64 @@ describe("HtmlRender", () => {
       }),
   );
 
+  it.live(
+    "#501/AC-5 runs no script in a sandboxed iframe that may be its own process, and opens no connection from it",
+    (ctx) =>
+      Effect.gen(function* () {
+        const executable = (yield* HostProcess.Environment)[TEST_BROWSER_ENV];
+        if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
+        const sockets: Array<NodeNet.Socket> = [];
+        const server = yield* Effect.acquireRelease(
+          Effect.callback<NodeHttp.Server>((resume) => {
+            const listening = NodeHttp.createServer((_request, response) => response.end("LOCAL"));
+            listening.on("connection", (socket) => sockets.push(socket));
+            listening.listen(0, "127.0.0.1", () => resume(Effect.succeed(listening)));
+          }),
+          (listening) =>
+            Effect.callback<void>((resume) => {
+              listening.closeAllConnections();
+              listening.close(() => resume(Effect.void));
+            }),
+        );
+        const address = server.address();
+        const origin = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+        yield* Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const htmlRender = yield* HtmlRender.HtmlRender;
+          const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-oopif-" });
+          // The frame paints itself red from a script, and reaches out before and after. Its pixels are
+          // in the capture, so a script that ran in any process shows in the bytes: the same page with
+          // an inert element in place of the script must be byte for byte the same capture.
+          const page = (body: string) =>
+            [
+              '<!doctype html><html><body style="margin:0">',
+              '<iframe sandbox="allow-scripts" style="border:0;width:300px;height:200px" srcdoc="',
+              "<body style=&quot;margin:0;background:white&quot;>",
+              body,
+              '</body>"></iframe></body></html>',
+            ].join("");
+          const script = [
+            "<script>",
+            `fetch(&quot;${origin}/frame&quot;).catch(function(){});`,
+            `new Image().src=&quot;${origin}/frame.png&quot;;`,
+            "document.body.style.background=&quot;rgb(255,0,0)&quot;;",
+            "</script>",
+          ].join("");
+          const capture = (name: string, html: string) =>
+            htmlRender
+              .exportDocument({ html, format: "png", outputPath: path.join(directory, name) })
+              .pipe(Effect.flatMap((exported) => fileSystem.readFile(exported.path)));
+
+          const inert = yield* capture("inert.png", page("<i hidden></i>"));
+          const scripted = yield* capture("scripted.png", page(script));
+          expect(inert.byteLength).toBeGreaterThan(0);
+          expect(Buffer.from(scripted).equals(Buffer.from(inert))).toBe(true);
+        }).pipe(Effect.scoped, Effect.provide(layerHtmlRender(executable)));
+        expect(sockets).toHaveLength(0);
+      }),
+  );
+
   it.effect("#501/AC-3 refuses an export outside the write roots, before any browser starts", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -700,6 +760,67 @@ describe("HtmlRender", () => {
       );
       expect(yield* fileSystem.exists(path.join(directory, "a.pdf"))).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "#501/AC-3 judges a scratch folder as a root only for the calling chat's own working directory",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const config = yield* ServerConfig.ServerConfig;
+        const htmlRender = yield* HtmlRender.HtmlRender;
+        // The test's base directory sits in the process temporary directory, itself a write root, so
+        // the temporary directory is moved elsewhere to leave the scratch folders as the only roots.
+        const elsewhere = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-tmp-" });
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            for (const name of ["TMPDIR", "TEMP", "TMP"]) vi.stubEnv(name, elsewhere);
+          }),
+          () => Effect.sync(() => vi.unstubAllEnvs()),
+        );
+        const scratch = scratchFolderRootOf(config.baseDir);
+        const mine = path.join(scratch, "2026-12-15-my-report-1a2b");
+        const other = path.join(scratch, "2026-12-15-other-chat-3c4d");
+        yield* Effect.forEach([mine, other], (directory) =>
+          fileSystem.makeDirectory(directory, { recursive: true }),
+        );
+        const html = "<!doctype html><p>hi</p>";
+        const minePage = path.join(mine, "page.html");
+        const otherPage = path.join(other, "page.html");
+        yield* Effect.forEach([minePage, otherPage], (file) =>
+          fileSystem.writeFileString(file, html),
+        );
+        // A taken output stops a judged-allowed export before any browser starts, so it shows the
+        // judgement let the paths through without a browser in this test.
+        const taken = path.join(mine, "taken.pdf");
+        yield* fileSystem.writeFileString(taken, "mine");
+
+        const refusals = [
+          { path: otherPage, outputPath: path.join(mine, "a.pdf"), role: "page" },
+          { path: minePage, outputPath: path.join(other, "b.pdf"), role: "output" },
+        ] as const;
+        for (const refusal of refusals) {
+          const error = yield* htmlRender
+            .exportDocument({ ...refusal, format: "pdf", cwd: mine })
+            .pipe(Effect.flip);
+          expect(error, refusal.outputPath).toBeInstanceOf(HtmlRender.HtmlExportPathRefusedError);
+          expect(error).toMatchObject({ role: refusal.role });
+        }
+        // The caller's own folder is a root.
+        const own = yield* htmlRender
+          .exportDocument({ path: minePage, outputPath: taken, format: "pdf", cwd: mine })
+          .pipe(Effect.flip);
+        expect(own).toBeInstanceOf(ExportFile.HtmlExportOutputExistsError);
+        // A caller whose working directory is no scratch child, or is unknown, has no scratch root.
+        for (const cwd of [undefined, path.join(elsewhere, "work"), scratch]) {
+          const error = yield* htmlRender
+            .exportDocument({ path: minePage, outputPath: taken, format: "pdf", cwd })
+            .pipe(Effect.flip);
+          expect(error, String(cwd)).toBeInstanceOf(HtmlRender.HtmlExportPathRefusedError);
+        }
+        expect(yield* fileSystem.exists(path.join(other, "b.pdf"))).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("#501/AC-3 names a relative path as not absolute, before any browser starts", () =>

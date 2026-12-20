@@ -224,19 +224,6 @@ export function makeWritePolicy(options: WriteRootOptions = {}): WritePolicy {
   return { canWrite: (word) => realPath(word) !== null, realPath, exportPath };
 }
 
-// The child of Ahrena's scratch folder that holds an absolute path, taken as the working directory
-// for a judgement that has none of its own; null for any other path. The policy still checks that it
-// is a real child, outside every work tree, so a path that only looks like one gets no root.
-export function scratchChildOf(word: string, scratchRoot: string | undefined): string | null {
-  if (scratchRoot === undefined || !NodePath.isAbsolute(word)) return null;
-  const [child, ...rest] = NodePath.relative(scratchRoot, NodePath.resolve(word)).split(
-    NodePath.sep,
-  );
-  return child === undefined || child === "" || child === ".." || rest.length === 0
-    ? null
-    : NodePath.join(scratchRoot, child);
-}
-
 export type ExportJudgement =
   | { readonly outcome: "allowed"; readonly page: string | undefined; readonly output: string }
   | { readonly outcome: "not-absolute"; readonly role: "page" | "output"; readonly word: string }
@@ -244,7 +231,7 @@ export type ExportJudgement =
 
 // The one judgement of an export's paths, shared by the guard and the server so a path one accepts
 // the other does. `~/` expands as a write's does; a relative word, file URL, `~user` or empty word
-// is not absolute. `policyFor` gives the policy for an absolute word. The page is judged first.
+// is not absolute. `policyFor` gives the policy for an absolute word; the server gives the calling thread's own. The page is judged first.
 export function judgeExport(
   input: {
     readonly page?: string | undefined;

@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { judgeExport, makeWritePolicy, pathExists, scratchChildOf } from "./writeRoots.ts";
+import { judgeExport, makeWritePolicy, pathExists } from "./writeRoots.ts";
 
 const base = NodeFS.realpathSync(
   NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "write-roots-")),
@@ -532,15 +532,5 @@ describe("judgeExport, the one judgement of an export's two paths", () => {
       outcome: "refused",
       role: "output",
     });
-  });
-});
-
-describe("scratchChildOf", () => {
-  it("names the scratch folder's child that holds a path, and nothing else", () => {
-    expect(scratchChildOf(NodePath.join(scratch, "sub", "page.html"), stateScratch)).toBe(scratch);
-    expect(scratchChildOf(NodePath.join(stateScratch, "page.html"), stateScratch)).toBeNull();
-    expect(scratchChildOf(NodePath.join(outside, "page.html"), stateScratch)).toBeNull();
-    expect(scratchChildOf("page.html", stateScratch)).toBeNull();
-    expect(scratchChildOf(NodePath.join(scratch, "page.html"), undefined)).toBeNull();
   });
 });
