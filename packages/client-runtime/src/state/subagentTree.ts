@@ -4,8 +4,10 @@ import {
   type ProviderInstanceId,
   type ThreadId,
 } from "@t3tools/contracts";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 
+import type { PendingSubagentRequest } from "./models.ts";
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
 
 /** The sidebar card's own status words, so a child reads like any other row. */
@@ -37,7 +39,7 @@ type ChildShell = Pick<
   | "activityRunStatus"
   | "activityRunStartedAt"
   | "status"
-  | "pendingRuntimeRequest"
+  | "blockedOnThreadWait"
   | "pendingBackgroundTasks"
   | "latestRunId"
   | "latestRunCompletedAt"
@@ -59,9 +61,12 @@ function splitAgentTitle(
   return agent && match ? { title: match[2]!, agentId: agent.id } : { title, agentId: null };
 }
 
-function childStatus(child: ChildShell, listedByParent: boolean): SubagentTreeStatus {
-  const request = child.pendingRuntimeRequest;
-  if (request !== null) return request.kind === "user_input" ? "input" : "approval";
+function childStatus(
+  child: ChildShell,
+  request: PendingSubagentRequest | null,
+  listedByParent: boolean,
+): SubagentTreeStatus {
+  if (request !== null) return request === "user_input" ? "input" : "approval";
   // Older servers omit the activity run; fall back to the latest run's status.
   const active =
     child.activityRunStatus !== undefined
@@ -71,11 +76,12 @@ function childStatus(child: ChildShell, listedByParent: boolean): SubagentTreeSt
         child.status === "starting" ||
         child.status === "running" ||
         child.status === "waiting";
-  if (active) return "working";
+  if (active)
+    return child.status === "running" && child.blockedOnThreadWait === true ? "waiting" : "working";
   // A provider-native subagent has no runs of its own; only its parent's task list shows it live.
   if (listedByParent && child.latestRunId === null) return "working";
-  // The run ended but left background work (a shell, its own subagents) it will wake for.
-  if ((child.pendingBackgroundTasks ?? []).length > 0) return "waiting";
+  // The run ended but left work it will wake for; an unmarked shell or monitor is not one.
+  if (backgroundWorkHoldsCompletion(child.pendingBackgroundTasks ?? [])) return "waiting";
   if (child.status === "failed" || child.status === "interrupted" || child.status === "cancelled")
     return "failed";
   return "done";
@@ -86,9 +92,10 @@ function childStatus(child: ChildShell, listedByParent: boolean): SubagentTreeSt
  * on the user always show; finished ones only when they finished after the user's latest message,
  * so the tree shows the current request rather than the thread's whole history.
  */
-export function deriveSubagentTreeRows(
+export function deriveSubagentTreeRows<Child extends ChildShell>(
   parent: ParentShell,
-  children: ReadonlyArray<ChildShell>,
+  children: ReadonlyArray<Child>,
+  requestOf: (child: Child) => PendingSubagentRequest | null,
 ): ReadonlyArray<SubagentTreeRow> {
   const requestAt = parent.latestUserAuthoredMessageAt ?? parent.latestUserMessageAt ?? null;
   const parentTasks = (parent.pendingBackgroundTasks ?? []).flatMap((task) =>
@@ -97,7 +104,7 @@ export function deriveSubagentTreeRows(
   const listedIds = new Set(parentTasks.map((task) => task.childThreadId));
   const rows: Array<SubagentTreeRow & { readonly order: number }> = [];
   for (const child of children) {
-    const status = childStatus(child, listedIds.has(child.id));
+    const status = childStatus(child, requestOf(child), listedIds.has(child.id));
     const completedAt = child.latestRunCompletedAt ?? null;
     if (
       (status === "done" || status === "failed") &&

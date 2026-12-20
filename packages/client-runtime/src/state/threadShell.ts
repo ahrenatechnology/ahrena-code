@@ -1073,7 +1073,7 @@ export function createEnvironmentThreadShellAtoms(input: {
       const next =
         parent === undefined
           ? EMPTY_SUBAGENT_TREE
-          : deriveSubagentTreeRows(parent, children ?? EMPTY_THREADS);
+          : deriveSubagentTreeRows(parent, children ?? EMPTY_THREADS, subagentRequest);
       if (subagentTreeRowsEqual(previous, next)) return previous;
       previous = next;
       return next;

@@ -3,7 +3,8 @@ import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
-import { deriveSubagentTreeRows } from "./subagentTree.ts";
+import { deriveSubagentTreeRows as derive } from "./subagentTree.ts";
+import { subagentRequest } from "./threadShell.ts";
 
 const at = (minute: number) =>
   DateTime.makeUnsafe(`2026-06-20T00:${String(minute).padStart(2, "0")}:00.000Z`);
@@ -18,8 +19,18 @@ const child = (
   title: name,
   createdAt: at(createdMinute),
   activityRunStatus: null,
+  lineage: {
+    ...v2ThreadShell.lineage,
+    parentThreadId: v2ThreadShell.id,
+    relationshipToParent: "subagent",
+  },
   ...fields,
 });
+
+const deriveSubagentTreeRows = (
+  parent: Parameters<typeof derive>[0],
+  children: ReadonlyArray<OrchestrationV2ThreadShell>,
+) => derive(parent, children, subagentRequest);
 
 describe("deriveSubagentTreeRows", () => {
   it("shows live and asking children always, finished ones only for the current request", () => {
@@ -52,7 +63,7 @@ describe("deriveSubagentTreeRows", () => {
       child("background", 4, {
         status: "completed",
         latestRunCompletedAt: at(5),
-        pendingBackgroundTasks: [{ kind: "command", taskId: "shell" }],
+        pendingBackgroundTasks: [{ kind: "command", taskId: "shell", awaited: true }],
       }),
       child("delivered", 12, { status: "completed", latestRunCompletedAt: at(14) }),
       child("failed", 13, { status: "failed", latestRunCompletedAt: at(15) }),
@@ -99,5 +110,67 @@ describe("deriveSubagentTreeRows", () => {
     const legacy = { ...child("legacy", 1, { status: "running" }) };
     delete (legacy as { activityRunStatus?: unknown }).activityRunStatus;
     expect(deriveSubagentTreeRows(v2ThreadShell, [legacy])[0]?.status).toBe("working");
+  });
+
+  it("#334/AC-1 reads a request from the shared subagent rule, not the raw pending request", () => {
+    const parent = { ...v2ThreadShell, latestUserAuthoredMessageAt: at(10) };
+    const finished = { status: "completed", latestRunCompletedAt: at(5) } as const;
+    const rows = deriveSubagentTreeRows(parent, [
+      child("plan", 1, { ...finished, interactionMode: "plan", hasActionableProposedPlan: true }),
+      child("login", 2, {
+        ...finished,
+        pendingBackgroundTasks: [
+          { kind: "command", taskId: "login", awaited: true, needsUserAction: true },
+        ],
+      }),
+      child("refresh", 3, {
+        status: "waiting",
+        activityRunStatus: "waiting",
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("refresh"),
+          kind: "auth_refresh",
+          createdAt: at(13),
+        },
+      }),
+      child("left-over", 4, {
+        ...finished,
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("left-over"),
+          kind: "command",
+          createdAt: at(4),
+        },
+      }),
+    ]);
+    expect(rows.map((row) => [row.threadId, row.status])).toEqual([
+      ["plan", "input"],
+      ["login", "input"],
+      ["refresh", "working"],
+    ]);
+  });
+
+  it("#334/AC-2 keeps a finished child only for the work that holds its completion", () => {
+    const parent = { ...v2ThreadShell, latestUserAuthoredMessageAt: at(10) };
+    const finished = { status: "completed", latestRunCompletedAt: at(5) } as const;
+    const rows = deriveSubagentTreeRows(parent, [
+      child("dev-server", 1, {
+        ...finished,
+        pendingBackgroundTasks: [{ kind: "command", taskId: "dev" }],
+      }),
+      child("awaited", 2, {
+        ...finished,
+        pendingBackgroundTasks: [{ kind: "command", taskId: "build", awaited: true }],
+      }),
+      child("blocked", 3, {
+        status: "running",
+        activityRunStatus: "running",
+        blockedOnThreadWait: true,
+      }),
+      child("busy", 4, { status: "running", activityRunStatus: "running" }),
+    ]);
+    expect(rows.map((row) => [row.threadId, row.status])).toEqual([
+      ["awaited", "waiting"],
+      ["blocked", "waiting"],
+      ["busy", "working"],
+    ]);
   });
 });

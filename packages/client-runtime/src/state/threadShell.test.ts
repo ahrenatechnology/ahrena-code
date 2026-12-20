@@ -1386,6 +1386,37 @@ describe("v2 thread shell lists", () => {
     }
   });
 
+  it("#334/AC-1 shows a finished child with an open plan proposal as input in the parent's tree", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const root = {
+      ...v2ThreadShell,
+      latestUserAuthoredMessageAt: DateTime.makeUnsafe("2026-12-07T10:00:00.000Z"),
+    };
+    const planner = {
+      ...v2ThreadShell,
+      id: ThreadId.make("planner"),
+      status: "completed" as const,
+      interactionMode: "plan" as const,
+      hasActionableProposedPlan: true,
+      activityRunStatus: null,
+      latestRunId: RunId.make("planner-run"),
+      latestRunCompletedAt: DateTime.makeUnsafe("2026-12-07T09:00:00.000Z"),
+      lineage: {
+        ...v2ThreadShell.lineage,
+        parentThreadId: root.id,
+        relationshipToParent: "subagent" as const,
+      },
+    };
+    registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: [root, planner] });
+    const tree = threads.subagentTreeAtom({ environmentId, threadId: root.id });
+    const dispose = registry.mount(tree);
+    expect(registry.get(tree).map((row) => [row.threadId, row.status])).toEqual([
+      [planner.id, "input"],
+    ]);
+    dispose();
+    registry.dispose();
+  });
+
   it("shows a parent's running native subagent when the server omits its idle child shell", () => {
     const { registry, threads, snapshotAtom } = makeHarness();
     const childId = ThreadId.make("native-child");
