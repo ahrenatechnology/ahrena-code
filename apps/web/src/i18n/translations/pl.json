@@ -26499,5 +26499,9 @@
   "4b0d04596075e4c8": "Każde repozytorium używa konta domyślnego. Dodaj nadpisanie, aby użyć innego loginu dla właściciela lub repozytorium.",
   "1c62629150f90c20": "Wszystkie repozytoria tego właściciela",
   "d474542c17ada902": "Dodaj nadpisanie",
-  "90f1d23f6384747c": "Nie udało się zapisać powiązania z VPN. Spróbuj ponownie."
+  "90f1d23f6384747c": "Nie udało się zapisać powiązania z VPN. Spróbuj ponownie.",
+  "4ad03c9432bfc532": "Subagenty pod wątkami",
+  "79f74730c0b17def": "Zresetuj subagenty pod wątkami do domyślnych",
+  "a02df8bc336ce426": "Pokazuj subagenty wątku pod jego kartą w panelu bocznym.",
+  "7c8d6c0794053489": "subagenty podrzędne delegowane drzewo zagnieżdżone wątki panel boczny karta"
 }

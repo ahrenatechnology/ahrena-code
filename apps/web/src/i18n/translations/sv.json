@@ -24631,5 +24631,9 @@
   "f40df651bc5d3503": "Det gick inte att kopiera AWS-koden till urklipp.",
   "fba368ff0369d797": "Det gick inte att kopiera koden",
   "7f6f6a8f67be4383": "Du har loggat ut från AWS",
-  "90f1d23f6384747c": "Det gick inte att spara VPN-länken. Försök igen."
+  "90f1d23f6384747c": "Det gick inte att spara VPN-länken. Försök igen.",
+  "4ad03c9432bfc532": "Subagenter under trådar",
+  "79f74730c0b17def": "Återställ subagenter under trådar till standard",
+  "a02df8bc336ce426": "Visa en tråds subagenter under dess kort i sidofältet.",
+  "7c8d6c0794053489": "subagenter barn delegerade träd nästlade trådar sidofält kort"
 }

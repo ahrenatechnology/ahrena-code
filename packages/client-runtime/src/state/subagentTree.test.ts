@@ -1,0 +1,197 @@
+import { RuntimeRequestId, ThreadId, type OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { describe, expect, it } from "vite-plus/test";
+
+import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
+import { deriveSubagentTreeRows as derive } from "./subagentTree.ts";
+import { subagentRequest } from "./threadShell.ts";
+
+const at = (minute: number) =>
+  DateTime.makeUnsafe(`2026-06-20T00:${String(minute).padStart(2, "0")}:00.000Z`);
+
+const child = (
+  name: string,
+  createdMinute: number,
+  fields: Partial<OrchestrationV2ThreadShell>,
+): OrchestrationV2ThreadShell => ({
+  ...v2ThreadShell,
+  id: ThreadId.make(name),
+  title: name,
+  createdAt: at(createdMinute),
+  activityRunStatus: null,
+  lineage: {
+    ...v2ThreadShell.lineage,
+    parentThreadId: v2ThreadShell.id,
+    relationshipToParent: "subagent",
+  },
+  ...fields,
+});
+
+const deriveSubagentTreeRows = (
+  parent: Parameters<typeof derive>[0],
+  children: ReadonlyArray<OrchestrationV2ThreadShell>,
+) => derive(parent, children, subagentRequest);
+
+describe("deriveSubagentTreeRows", () => {
+  it("shows live and asking children always, finished ones only for the current request", () => {
+    const parent = { ...v2ThreadShell, latestUserAuthoredMessageAt: at(10) };
+    const rows = deriveSubagentTreeRows(parent, [
+      child("old", 1, { status: "completed", latestRunCompletedAt: at(5) }),
+      child("working", 11, {
+        status: "running",
+        activityRunStatus: "running",
+        activityRunStartedAt: at(12),
+      }),
+      child("question", 2, {
+        status: "waiting",
+        activityRunStatus: "waiting",
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("question"),
+          kind: "user_input",
+          createdAt: at(13),
+        },
+      }),
+      child("asks", 3, {
+        status: "waiting",
+        activityRunStatus: "waiting",
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("request"),
+          kind: "command",
+          createdAt: at(13),
+        },
+      }),
+      child("background", 4, {
+        status: "completed",
+        latestRunCompletedAt: at(5),
+        pendingBackgroundTasks: [{ kind: "command", taskId: "shell", awaited: true }],
+      }),
+      child("delivered", 12, { status: "completed", latestRunCompletedAt: at(14) }),
+      child("failed", 13, { status: "failed", latestRunCompletedAt: at(15) }),
+      child("queued-blocked", 14, {
+        status: "queued",
+        activityRunStatus: "running",
+        blockedOnThreadWait: true,
+      }),
+      child("stopped", 15, { status: "interrupted", latestRunCompletedAt: at(16) }),
+      child("cancelled", 16, { status: "cancelled", latestRunCompletedAt: at(16) }),
+    ]);
+    expect(rows.map((row) => [row.threadId, row.status, row.since])).toEqual([
+      ["question", "input", null],
+      ["asks", "approval", null],
+      ["background", "waiting", "2026-06-20T00:05:00.000Z"],
+      ["working", "working", "2026-06-20T00:12:00.000Z"],
+      ["delivered", "done", "2026-06-20T00:14:00.000Z"],
+      ["failed", "failed", "2026-06-20T00:15:00.000Z"],
+      ["queued-blocked", "waiting", null],
+      ["stopped", "failed", "2026-06-20T00:16:00.000Z"],
+      ["cancelled", "failed", "2026-06-20T00:16:00.000Z"],
+    ]);
+  });
+
+  it("shows provider-native subagents the parent still runs, with the agent named in the title", () => {
+    const parent = {
+      ...v2ThreadShell,
+      latestUserAuthoredMessageAt: at(10),
+      pendingBackgroundTasks: [
+        {
+          kind: "subagent" as const,
+          taskId: "native",
+          description: "Aglaia: camada estado",
+          childThreadId: ThreadId.make("native"),
+        },
+        {
+          kind: "subagent" as const,
+          taskId: "omitted",
+          description: "Argos: revisa camada estado",
+          childThreadId: ThreadId.make("omitted"),
+        },
+      ],
+    };
+    const rows = deriveSubagentTreeRows(parent, [
+      child("native", 11, { title: "Aglaia: camada estado", status: "idle", latestRunId: null }),
+    ]);
+    expect(rows.map((row) => [row.threadId, row.title, row.agentId, row.status])).toEqual([
+      ["native", "camada estado", "ahrena-engineering-frontend:aglaia", "working"],
+      ["omitted", "revisa camada estado", "ahrena-engineering-code-review:argos", "working"],
+    ]);
+  });
+
+  it("treats a child as working from the latest run when the server omits its activity run", () => {
+    const legacy = { ...child("legacy", 1, { status: "running" }) };
+    delete (legacy as { activityRunStatus?: unknown }).activityRunStatus;
+    expect(deriveSubagentTreeRows(v2ThreadShell, [legacy])[0]?.status).toBe("working");
+  });
+
+  it("#334/AC-1 reads a request from the shared subagent rule, not the raw pending request", () => {
+    const parent = { ...v2ThreadShell, latestUserAuthoredMessageAt: at(10) };
+    const finished = { status: "completed", latestRunCompletedAt: at(5) } as const;
+    const rows = deriveSubagentTreeRows(parent, [
+      child("plan", 1, { ...finished, interactionMode: "plan", hasActionableProposedPlan: true }),
+      child("login", 2, {
+        ...finished,
+        pendingBackgroundTasks: [
+          { kind: "command", taskId: "login", awaited: true, needsUserAction: true },
+        ],
+      }),
+      child("refresh", 3, {
+        status: "waiting",
+        activityRunStatus: "waiting",
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("refresh"),
+          kind: "auth_refresh",
+          createdAt: at(13),
+        },
+      }),
+      child("left-over", 4, {
+        ...finished,
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("left-over"),
+          kind: "command",
+          createdAt: at(4),
+        },
+      }),
+    ]);
+    expect(rows.map((row) => [row.threadId, row.status])).toEqual([
+      ["plan", "input"],
+      ["login", "input"],
+      ["refresh", "working"],
+    ]);
+  });
+
+  it("#334/AC-2 keeps a finished child only for the work that holds its completion", () => {
+    const parent = { ...v2ThreadShell, latestUserAuthoredMessageAt: at(10) };
+    const finished = { status: "completed", latestRunCompletedAt: at(5) } as const;
+    const rows = deriveSubagentTreeRows(parent, [
+      child("dev-server", 1, {
+        ...finished,
+        pendingBackgroundTasks: [{ kind: "command", taskId: "dev" }],
+      }),
+      child("awaited", 2, {
+        ...finished,
+        pendingBackgroundTasks: [{ kind: "command", taskId: "build", awaited: true }],
+      }),
+      child("blocked", 3, {
+        status: "running",
+        activityRunStatus: "running",
+        blockedOnThreadWait: true,
+      }),
+      child("busy", 4, { status: "running", activityRunStatus: "running" }),
+      child("failed-awaiting", 5, {
+        status: "failed",
+        latestRunCompletedAt: at(5),
+        pendingBackgroundTasks: [{ kind: "command", taskId: "build", awaited: true }],
+      }),
+      child("queued-awaiting", 6, {
+        status: "queued",
+        pendingBackgroundTasks: [{ kind: "command", taskId: "build", awaited: true }],
+      }),
+    ]);
+    expect(rows.map((row) => [row.threadId, row.status])).toEqual([
+      ["awaited", "waiting"],
+      ["blocked", "waiting"],
+      ["busy", "working"],
+      ["failed-awaiting", "failed"],
+      ["queued-awaiting", "waiting"],
+    ]);
+  });
+});
