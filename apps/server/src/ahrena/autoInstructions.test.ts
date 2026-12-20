@@ -166,12 +166,15 @@ describe("Auto instruction text never sends the user back to repeat a request", 
     }
   });
 
-  it("#494/AC-7 claims no PDF or PNG export, says so in one line and never sends it to a held task", () => {
+  it("#501/AC-6 names the export tool for a PDF and a PNG, and still refuses a docx, an xlsx or a script-built document", () => {
     for (const text of RESTRICTED_TEXTS) {
-      expect(text).not.toContain("html_export");
+      expect(text).toContain("call html_export with that file as htmlPath");
+      expect(text).toContain("scripts off and no network");
+      expect(text).toContain("it never replaces a file");
       expect(AutoOutcome.AUTO_USER_FILES_INSTRUCTION).not.toContain("specialist work");
+      // The routing sentence keeps its allowance wording, so it never contradicts the text spliced next to it.
       expect(text).toContain(
-        "A PDF, a PNG, a docx, an xlsx or a document built by a script is not yours to make in this turn: say so in one line, and route a request for one only as the rest of this turn's instructions allow, never by sending it to a task whose request is held.",
+        "A docx, an xlsx or a document built by a script is not yours to make in this turn: say so in one line, and route a request for one only as the rest of this turn's instructions allow, never by sending it to a task whose request is held.",
       );
     }
   });
