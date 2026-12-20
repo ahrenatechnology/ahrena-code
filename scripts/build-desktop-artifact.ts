@@ -70,6 +70,7 @@ import * as Option from "effect/Option";
 import type { PlatformError } from "effect/PlatformError";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -1058,7 +1059,7 @@ export const LINUX_FILE_EXCLUSIONS = [
 
 // Native packages (node-pty, objc-js) ship prebuilds for both Darwin architectures; only universal
 // apps need both. macOS 27 warns that an arm64 app holding x64-only code won't open on macOS 28.
-export function resolveMacFileExclusions(arch?: typeof BuildArch.Type) {
+export function resolveMacFileExclusions(arch?: typeof BuildArch.Type): string[] {
   if (arch === undefined || arch === "universal") {
     return [...MAC_FILE_EXCLUSIONS];
   }
@@ -1089,7 +1090,7 @@ export const WINDOWS_SERVER_ASAR_IGNORE_GLOBS = [
   "**/*.map",
 ] as const;
 
-export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type) {
+export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type): string[] {
   const unusedArch = arch === "arm64" ? "x64" : "arm64";
   const unusedPrebuild = `**/node_modules/node-pty/prebuilds/win32-${unusedArch}`;
   const unusedConpty = `**/node_modules/node-pty/third_party/conpty/*/win10-${unusedArch}`;
@@ -1493,7 +1494,7 @@ export function resolveMergedStageDependencies(input: {
   readonly desktopDependencies: Record<string, string>;
   readonly arch: typeof BuildArch.Type;
   readonly fffNodeVersion: string;
-}) {
+}): Record<string, string> {
   return {
     ...selectCliRuntimeExternalDependencies(input.serverDependencies),
     ...input.desktopDependencies,
@@ -2803,7 +2804,11 @@ export function stageLinuxIconSize(
   targetPng: string,
   iconSize: number,
   verbose: boolean,
-) {
+): Effect.Effect<
+  undefined,
+  LinuxIconResizeError,
+  ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
+> {
   const resize = (command: string) =>
     runCommand(
       ChildProcess.make(command, [sourcePng, "-resize", `${iconSize}x${iconSize}`, targetPng]),

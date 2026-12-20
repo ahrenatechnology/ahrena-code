@@ -594,6 +594,161 @@ describe("#447/AC-5 VpnSession engine left running", () => {
       }),
   );
 
+  it.effect("stops the engine when the status reply is lost", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      yield* fixture.session.connect("atlas");
+      fixture.helper.unreachableOn = ["status"];
+      yield* fixture.session.refresh;
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "helper_unreachable",
+      });
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.engineMayRun);
+    }),
+  );
+
+  it.effect("remembers the engine when the status reply and the stop are both lost", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      yield* fixture.session.connect("atlas");
+      fixture.helper.unreachable = true;
+      yield* fixture.session.refresh;
+      assert.equal(phaseOf(fixture), "error");
+      assert.equal(fixture.memory.engineMayRun, "atlas");
+      fixture.helper.unreachable = false;
+      fixture.requests.length = 0;
+      yield* fixture.session.connect("atlas");
+      assert.deepStrictEqual(
+        fixture.requests.map((request) => request.type),
+        ["stop", "start"],
+      );
+      assert.isNull(fixture.memory.engineMayRun);
+    }),
+  );
+
+  it.effect("stops the engine when the start reply is lost", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      fixture.helper.unreachableOn = ["start"];
+      yield* fixture.session.connect("atlas");
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "helper_unreachable",
+      });
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.engineMayRun);
+    }),
+  );
+
+  it.effect("remembers the engine when the start reply and the stop are both lost", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      fixture.helper.unreachable = true;
+      yield* fixture.session.connect("atlas");
+      assert.equal(phaseOf(fixture), "error");
+      assert.equal(fixture.memory.engineMayRun, "atlas");
+      fixture.helper.unreachable = false;
+      yield* fixture.session.connect("atlas");
+      assert.deepStrictEqual(
+        fixture.requests.map((request) => request.type),
+        ["stop", "start"],
+      );
+      assert.isNull(fixture.memory.engineMayRun);
+      assert.equal(phaseOf(fixture), "connecting");
+    }),
+  );
+
+  it.effect("stops the engine when the stored answer cannot be delivered", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: { profiles: [STORED] } });
+      fixture.helper.unreachableOn = ["answer"];
+      yield* waitingFor(fixture, asking("auth", null));
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "helper_unreachable",
+      });
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.engineMayRun);
+    }),
+  );
+
+  it.effect("stops the engine when the helper refuses the stored answer", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: { profiles: [STORED] } });
+      fixture.helper.errorOn = { answer: "no_prompt" };
+      yield* waitingFor(fixture, asking("auth", null));
+      assert.equal(phaseOf(fixture), "error");
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.engineMayRun);
+    }),
+  );
+
+  it.effect("stops the engine when the person's answer cannot be delivered", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      yield* waitingFor(fixture, asking("auth", null));
+      fixture.helper.unreachableOn = ["answer"];
+      yield* fixture.session.answer(answerWith({ username: USER, password: PASSWORD }));
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "helper_unreachable",
+      });
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.engineMayRun);
+    }),
+  );
+
+  it.effect("stops the engine when the helper refuses the person's answer", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      yield* waitingFor(fixture, asking("auth", null));
+      fixture.helper.errorOn = { answer: "no_prompt" };
+      yield* fixture.session.answer(answerWith({ username: USER, password: PASSWORD }));
+      assert.equal(phaseOf(fixture), "error");
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.engineMayRun);
+    }),
+  );
+
+  it.effect("keeps the session and sends no stop when the answer is invalid", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      yield* waitingFor(fixture, asking("auth", null));
+      fixture.helper.errorOn = { answer: "invalid_answer" };
+      yield* fixture.session.answer(answerWith({ username: USER, password: PASSWORD }));
+      assert.equal(fixture.memory.problem, "invalid-answer");
+      assert.equal(phaseOf(fixture), "awaiting-input");
+      assert.equal(stopsSent(fixture).length, 0);
+      assert.isNotNull(fixture.memory.session);
+    }),
+  );
+
+  it.effect("stops the engine when the helper answers status with an error", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      yield* fixture.session.connect("atlas");
+      fixture.helper.errorOn = { status: "internal" };
+      yield* fixture.session.refresh;
+      assert.equal(phaseOf(fixture), "error");
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.engineMayRun);
+    }),
+  );
+
+  it.effect("sends no stop when the helper says nothing is running", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      yield* fixture.session.connect("atlas");
+      fixture.helper.errorOn = { status: "not_running" };
+      yield* fixture.session.refresh;
+      assert.equal(phaseOf(fixture), "disconnected");
+      assert.equal(stopsSent(fixture).length, 0);
+      assert.isNull(fixture.memory.engineMayRun);
+    }),
+  );
+
   it.effect("never stops an engine this app did not start", () =>
     Effect.gen(function* () {
       const fixture = yield* makeSessionFixture({ storedDocument: confirmed });

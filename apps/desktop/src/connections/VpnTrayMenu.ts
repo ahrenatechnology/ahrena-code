@@ -1,4 +1,9 @@
-import type { DesktopVpnAction, DesktopVpnProfileEntry, DesktopVpnState } from "@t3tools/contracts";
+import {
+  isSignInNotFinished,
+  type DesktopVpnAction,
+  type DesktopVpnProfileEntry,
+  type DesktopVpnState,
+} from "@t3tools/contracts";
 import type { MenuItemConstructorOptions } from "electron";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -31,7 +36,9 @@ const stateLabel = (profile: DesktopVpnProfileEntry): string => {
     case "disconnecting":
       return m(msg("Disconnecting"));
     case "error":
-      return m(msg("Failed"));
+      return isSignInNotFinished(profile.connection.reason)
+        ? m(msg("Disconnected"))
+        : m(msg("Failed"));
   }
 };
 
