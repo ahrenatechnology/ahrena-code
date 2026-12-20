@@ -15,40 +15,55 @@ export type VpnProfilePhase =
 
 export type VpnErrorCause =
   | "credentials-refused"
-  | "server-unreachable"
+  | "invalid-profile"
   | "engine-failed"
   | "connection-lost";
 
+/** What the engine is waiting for; the credentials dialog draws its fields from it. */
+export interface VpnPromptView {
+  readonly kind: "auth" | "private_key" | "dynamic_challenge";
+  /** The server's own text, shown as plain text. */
+  readonly challenge: string | null;
+  /** Whether the code is typed visibly. */
+  readonly echo: boolean;
+}
+
 export interface VpnProfileView {
+  readonly id: string;
   readonly name: string;
   readonly file: string;
   readonly importedOn: string;
   readonly phase: VpnProfilePhase;
-  readonly needsCredentials: boolean;
-  readonly needsVerificationCode: boolean;
+  /** Set while the engine waits for an answer; the row then reads as connecting. */
+  readonly prompt: VpnPromptView | null;
+  /** An answer is on its way to the desktop. */
+  readonly answering: boolean;
   readonly connected: {
-    readonly ip: string;
+    /** `null` when the address could not be read. */
+    readonly ip: string | null;
     readonly sinceTime: string;
     readonly sinceSpan: string;
   } | null;
   readonly reconnecting: {
     readonly droppedAtTime: string;
-    readonly attempt: number;
   } | null;
   readonly error: VpnErrorCause | null;
   /** A federated sign-in ended without a connection; the row is idle again. */
   readonly browserSignInNotFinished: boolean;
-  /** The reconnect attempts the engine makes before it gives up. */
-  readonly maxAttempts: number;
+  /** The user name of the attempt that credentials were refused for, kept for the retry only. */
+  readonly previousUsername: string | null;
 }
 
 export type VpnInvalidReason =
   | { readonly kind: "no-server" }
   | { readonly kind: "not-a-profile" }
   | { readonly kind: "too-large" }
-  | { readonly kind: "external-files"; readonly directive: string }
-  | { readonly kind: "runs-commands"; readonly directive: string }
-  | { readonly kind: "duplicate"; readonly name: string };
+  | { readonly kind: "external-files"; readonly directive: string | null }
+  | { readonly kind: "runs-commands"; readonly directive: string | null }
+  | { readonly kind: "unsupported-directive"; readonly directive: string | null }
+  | { readonly kind: "duplicate"; readonly name: string | null }
+  | { readonly kind: "too-many-profiles"; readonly max: number }
+  | { readonly kind: "storage-unavailable" };
 
 export interface VpnEnvironmentLinkView {
   readonly environmentId: string;
@@ -58,34 +73,39 @@ export interface VpnEnvironmentLinkView {
 
 export interface VpnSectionView {
   readonly platform: "supported" | "unsupported";
+  /** `pending` only while macOS has not approved the helper; any other status leaves Connect enabled. */
   readonly helper: "approved" | "pending";
   readonly profiles: readonly VpnProfileView[];
   readonly environments: readonly VpnEnvironmentLinkView[];
-  readonly importing: { readonly file: string } | null;
+  /** The file picker the desktop opened is waiting for the person. */
+  readonly importing: boolean;
   readonly invalidImport: {
     readonly file: string;
     readonly reason: VpnInvalidReason;
   } | null;
+  /** The first read of the desktop failed: the section shows one row and a way to read again. */
+  readonly unreadable: boolean;
 }
 
-export interface VpnCredentials {
-  readonly username: string;
-  readonly password: string;
-  readonly verificationCode: string | null;
+export interface VpnAnswer {
+  readonly username?: string;
+  readonly password?: string;
+  readonly challengeResponse?: string;
 }
 
 export interface VpnSectionActions {
   readonly onImportProfile: () => void;
-  readonly onConnect: (input: {
-    readonly profileName: string;
-    readonly credentials: VpnCredentials | null;
-  }) => void;
-  readonly onCancel: (profileName: string) => void;
-  readonly onDisconnect: (profileName: string) => void;
-  readonly onRemoveProfile: (profileName: string) => void;
+  readonly onConnect: (profileId: string) => void;
+  readonly onAnswer: (profileId: string, answer: VpnAnswer) => void;
+  /** Cancels a connection that has not finished, and closes the credentials dialog. */
+  readonly onCancel: (profileId: string) => void;
+  readonly onDisconnect: (profileId: string) => void;
+  readonly onRemoveProfile: (profileId: string) => void;
   readonly onOpenSystemSettings: () => void;
   readonly onCheckHelperAgain: () => void;
   readonly onLinkEnvironment: (environmentId: string, profileName: string | null) => void;
+  /** Reads the desktop's state again after the first read failed. */
+  readonly onReadAgain: () => void;
 }
 
 export interface AwsAccountOption {

@@ -56,13 +56,56 @@ export function makeSession(input: VpnSessionInput): VpnSession {
   };
   const send = (request: HelperRequest) => helper.request(request).pipe(Effect.result);
 
+  // The one place a session's connection is shaped by its history: a link that was up and goes back
+  // to connecting is reconnecting, with the time it dropped; a prompt keeps its phase but the drop is
+  // remembered; coming back up forgets it; a stop is no drop.
+  const follow = (
+    session: VpnSessionRecord,
+    connection: DesktopVpnConnection,
+    now: string,
+  ): DesktopVpnConnection => {
+    switch (connection.phase) {
+      case "connected":
+        session.wasUp = true;
+        session.droppedAt = null;
+        return connection;
+      case "disconnecting":
+        session.wasUp = false;
+        session.droppedAt = null;
+        return connection;
+      case "connecting":
+      case "reconnecting":
+      case "awaiting-input":
+      case "awaiting-browser": {
+        if (!session.wasUp) return connection;
+        session.droppedAt ??= connection.phase === "reconnecting" ? connection.since : now;
+        return connection.phase === "connecting" || connection.phase === "reconnecting"
+          ? { phase: "reconnecting", since: session.droppedAt }
+          : connection;
+      }
+      case "disconnected":
+      case "error":
+        return connection;
+    }
+  };
+  const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
+  const resumeConnecting = Effect.fn("VpnSession.resumeConnecting")(function* (
+    session: VpnSessionRecord,
+  ) {
+    setConnection(session.profileId, follow(session, { phase: "connecting" }, yield* nowIso));
+  });
+
   const endSession = Effect.fn("VpnSession.end")(function* (
     id: string,
     connection: DesktopVpnConnection,
   ) {
     const browser = memory.session?.browser ?? null;
+    const wasUp = memory.session?.wasUp ?? false;
     memory.session = null;
-    setConnection(id, connection);
+    setConnection(
+      id,
+      connection.phase === "error" && wasUp ? { ...connection, dropped: true } : connection,
+    );
     if (browser !== null) yield* Fiber.interrupt(browser);
   });
   const failWith = (
@@ -103,10 +146,8 @@ export function makeSession(input: VpnSessionInput): VpnSession {
           if (outcome._tag === "Failure") return failWith(session.profileId, "helper_unreachable");
           if (outcome.success.type === "error")
             return onHelperError(session.profileId, outcome.success);
-          return Effect.sync(() => {
-            session.promptAnswered = true;
-            setConnection(session.profileId, { phase: "connecting" });
-          });
+          session.promptAnswered = true;
+          return resumeConnecting(session);
         }),
       );
     const abandon = Effect.gen(function* () {
@@ -145,7 +186,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     if (outcome._tag === "Failure") return yield* failWith(session.profileId, "helper_unreachable");
     if (outcome.success.type === "error")
       return yield* onHelperError(session.profileId, outcome.success);
-    setConnection(session.profileId, { phase: "connecting" });
+    yield* resumeConnecting(session);
   });
 
   const applyReport = Effect.fn("VpnSession.applyReport")(function* (
@@ -154,8 +195,12 @@ export function makeSession(input: VpnSessionInput): VpnSession {
   ) {
     const id = session.profileId;
     const ip = report.state === "connected" ? yield* addressSince(session.before) : null;
-    const now = DateTime.formatIso(yield* DateTime.now);
-    const connection = connectionFromReport(report, { previous: connectionOf(id), now, ip });
+    const now = yield* nowIso;
+    const connection = follow(
+      session,
+      connectionFromReport(report, { previous: connectionOf(id), now, ip }),
+      now,
+    );
     if (report.state !== "awaiting_input") session.promptAnswered = false;
     if (connection.phase === "disconnected" || connection.phase === "error") {
       if (report.failure !== null)
@@ -242,7 +287,14 @@ export function makeSession(input: VpnSessionInput): VpnSession {
       else yield* onHelperError(id, outcome.success);
       return;
     }
-    memory.session = { profileId: id, before, promptAnswered: false, browser: null };
+    memory.session = {
+      profileId: id,
+      before,
+      promptAnswered: false,
+      browser: null,
+      wasUp: false,
+      droppedAt: null,
+    };
     setConnection(id, { phase: "connecting" });
     yield* startPolling;
   });
@@ -259,7 +311,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     const outcome = yield* send({ type: "stop" });
     if (outcome._tag === "Failure") return yield* failWith(id, "helper_unreachable");
     if (outcome.success.type === "error") return yield* onHelperError(id, outcome.success);
-    setConnection(id, { phase: "disconnecting" });
+    setConnection(id, follow(session, { phase: "disconnecting" }, yield* nowIso));
   });
 
   const rememberAnswer = (action: AnswerAction) =>
@@ -293,7 +345,7 @@ export function makeSession(input: VpnSessionInput): VpnSession {
       return;
     }
     session.promptAnswered = true;
-    setConnection(session.profileId, { phase: "connecting" });
+    yield* resumeConnecting(session);
     // Only the account prompt is remembered: a key passphrase or a challenge answer is never stored.
     if (action.remember && connection.prompt.kind === "auth") yield* rememberAnswer(action);
   });
