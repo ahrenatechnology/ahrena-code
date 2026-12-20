@@ -248,6 +248,9 @@ const AWS_REFUSED_OPERATIONS = new Set([
   "get-media",
   "get-media-for-fragment-list",
   "get-clip",
+  // The only describe, list or get operation that streams an output file and has a boolean
+  // parameter, so `--image-mask out` would pass `out` off as that option's value.
+  "get-tile",
 ]);
 const AWS_REFUSED_OPTIONS = new Set([
   "--outfile",
@@ -282,9 +285,9 @@ const AWS_GLOBAL_OPTIONS = new Set([
 ]);
 const AWS_READ_OPERATION = /^(describe|list|get)-[a-z0-9-]+$/;
 
-// The words that are not options or option values. An output file is always positional, so a
-// command with more than the service and the operation is refused; null when a word is a short flag
-// or an abbreviation of a flag with no value, which would leave the next word's role unknown.
+// The words that are not options or option values. Assumes each `--option` takes a value and an
+// output file is positional, so more than service and operation is refused. A boolean parameter
+// breaks that (see `get-tile`); null when a short flag leaves the next word's role unknown.
 function awsPositionals(args: Words): ReadonlyArray<string> | null {
   const positionals: Array<string> = [];
   let takesValue = false;

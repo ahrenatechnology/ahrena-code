@@ -153,6 +153,8 @@ describe("isReadOnlyShellCommand", () => {
     "aws ecr get-login",
     "aws ecr get-login-password",
     "aws kms list-keys",
+    "aws sagemaker-geospatial get-tile --arn a --image-assets b --target TILE --x 1 --y 1 --z 1 --image-mask /tmp/out.bin",
+    "aws sagemaker-geospatial get-tile --arn a --image-assets b --target TILE --x 1 --y 1 --z 1 --no-image-mask /tmp/out.bin",
     "gh api -X GET -X DELETE repos/o/r/git/refs/heads/main",
     "gh api --method GET --method PUT repos/o/r/issues/1/lock",
     "gh api -XGET -XDELETE repos/o/r/git/refs/heads/main",

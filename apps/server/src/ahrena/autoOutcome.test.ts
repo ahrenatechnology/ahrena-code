@@ -238,7 +238,10 @@ describe("Auto coordination instructions", () => {
     expect(text).toContain("jq without env");
     expect(text).toContain("rg without --pre");
     expect(text).toContain("not even 2>&1 or 2>/dev/null");
-    expect(text).toContain("no unquoted globs or braces");
+    expect(text).toContain("write each command on one line");
+    expect(text).toContain("no $, backticks or backslashes");
+    expect(text).toContain("not even a line continuation or an escape inside double quotes");
+    expect(text).toContain("no unquoted globs, braces or parentheses");
     expect(text).toContain("counts as work and fails this turn");
     expect(text).toContain("must not change files, run commands that write, or send messages");
     expect(text).not.toContain("must not run commands, change files");
@@ -385,6 +388,13 @@ describe("Auto answer turn guard, Bash", () => {
   it("#478/AC-4 no longer says the shell is refused outright", () => {
     expect(AUTO_ANSWER_REFUSAL).toContain("read-only shell lookups");
     expect(AUTO_ANSWER_REFUSAL).toContain("delegate_task");
+  });
+
+  it("#478/AC-4 states the remaining refusals in the refusal text", () => {
+    expect(AUTO_ANSWER_REFUSAL).toContain("one line");
+    expect(AUTO_ANSWER_REFUSAL).toContain("no redirection (not even `2>&1` or `2>/dev/null`)");
+    expect(AUTO_ANSWER_REFUSAL).toContain("no `$`, backticks or backslashes");
+    expect(AUTO_ANSWER_REFUSAL).toContain("no unquoted globs, braces or parentheses");
   });
 });
 
