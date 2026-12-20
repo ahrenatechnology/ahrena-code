@@ -3,7 +3,11 @@ import {
   TOPIC_DELEGATION_HANDOFF,
   withRemainingTopics,
 } from "../ahrena/autoCoordination.ts";
-import { autoInteractionAllowsCompletion } from "../ahrena/autoOutcome.ts";
+import {
+  AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
+  AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
+  autoInteractionAllowsCompletion,
+} from "../ahrena/autoOutcome.ts";
 import * as NodeSqlite from "node:sqlite";
 
 import { assert, it } from "@effect/vitest";
@@ -4920,10 +4924,8 @@ it.effect("blocks reserved recovery after the builder changes its agent", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
-const ADMINISTRATIVE_CONTEXT =
-  "The runtime recorded administrative coordination. There is no selected specialist task and no specialist work was accepted. Answer only the administrative request; ask for clarification if substantive work is needed. You must not run commands, change files, or send messages or comments yourself.";
-const ADMINISTRATIVE_TOPICS_CONTEXT =
-  "The runtime recorded administrative coordination for the topic on the block's first line. There is no selected specialist task and no specialist work was accepted. Answer that topic here as an administrative request only; ask for clarification only if that topic itself needs substantive work. For that topic, you must not run commands, change files, or send messages or comments yourself. This limit does not apply to the remaining topics: route each of them as the block says.";
+const ADMINISTRATIVE_CONTEXT = AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT;
+const ADMINISTRATIVE_TOPICS_CONTEXT = AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT;
 const DIRECT_ANSWER_CONTEXT =
   "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears. A message in the user's name goes out only with their explicit ok.";
 
@@ -5053,7 +5055,8 @@ it.effect.each([
       const saved = (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction!;
       assert.equal(saved.resolution, "coordination");
       assert.equal(saved.runtimeDecision?.action, "consult");
-      assert.include(saved.runtimeDecision?.context, "must not run commands");
+      assert.include(saved.runtimeDecision?.context, "run commands that write");
+      assert.include(saved.runtimeDecision?.context, "read-only shell lookups");
       if (scenario === "consult-empty-topics")
         assert.equal(
           saved.runtimeDecision?.context,
@@ -5634,7 +5637,8 @@ it.effect.each([
         (saved.runtimeDecision?.context ?? "").split("\n")[0],
       );
       assert.equal(recorded.taskId, task.id);
-      assert.include(recorded.instruction, "must not run commands");
+      assert.include(recorded.instruction, "run commands that write");
+      assert.include(recorded.instruction, "read-only shell lookups");
       assert.include(recorded.instruction, "delegate_task");
       if (blockedByPermission && scenario !== "permission-declined-topics") {
         assert.notInclude(
