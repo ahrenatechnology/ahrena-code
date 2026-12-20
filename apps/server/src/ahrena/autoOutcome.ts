@@ -672,21 +672,25 @@ export function makeAutoAnswerGuard(
   };
 }
 
-// Why a file write is refused on a consult, blocked or administrative turn of a driver that is
-// offered user files. It says nothing about the turn's other tools, which this guard never judges.
+// Why a call is refused on a consult, blocked or administrative turn of a driver that is offered
+// user files: a file write the shared check refuses, or a shell command that is not read-only.
 const AUTO_RESTRICTED_WRITE_REFUSAL =
-  "Refused: this turn may only create a new text file for the user in the places its instructions list, outside any git checkout and not under a secret, hidden or agent configuration name. It may not replace or edit another file. Say in one line what was not written and why.";
+  "Refused: this turn may read, including read-only shell lookups, and create a new text file for the user in the places its instructions list; it may not replace or edit another file, run a command that writes, or send. Do not try the same effect through the shell or another tool. If the user asked for it, call delegate_task, or ahrena_thread_send to the task's specialist. Say in one line what was not done and why.";
 
-// The pre-tool guard of a consult, blocked or administrative turn: it refuses only a file write the
-// shared check refuses, so a file that would be overwritten never changes. Every other call passes;
+// The pre-tool guard of a consult, blocked or administrative turn: it refuses a file write the
+// shared check refuses and a shell command that is not read-only, so neither takes effect. Every
+// other call passes, including `ahrena_thread_send` and `delegate_task`, which are the real path;
 // the post-turn check still judges those turns' other limits.
-export function makeAutoRestrictedWriteGuard(
+function makeAutoRestrictedWriteGuard(
   cwd: string | null,
   options: Omit<WriteRootOptions, "cwd"> = {},
 ): AutoAnswerGuard {
   const checkWrite = makeUserFileWriteCheck(cwd, options);
-  return async (toolName, toolInput) =>
-    checkWrite(toolName, toolInput) === false ? AUTO_RESTRICTED_WRITE_REFUSAL : null;
+  return async (toolName, toolInput) => {
+    if (toolName === "Bash" && !isReadOnlyShellCommand(recordOf(toolInput).command, { cwd }))
+      return AUTO_RESTRICTED_WRITE_REFUSAL;
+    return checkWrite(toolName, toolInput) === false ? AUTO_RESTRICTED_WRITE_REFUSAL : null;
+  };
 }
 
 export function autoAnswerGuardFor(

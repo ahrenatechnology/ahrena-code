@@ -32,7 +32,6 @@ import {
   hasAutoSpecialistAction,
   isAutoSpecialistAction,
   makeAutoAnswerGuard,
-  makeAutoRestrictedWriteGuard,
   autoInteractionAllowsCompletion,
   autoInteractionPermitsCoordinatorWork,
 } from "./autoOutcome.ts";
@@ -1362,13 +1361,17 @@ describe("Auto restricted turn write guard", () => {
       SCRATCH_STATE,
       { userFiles },
     );
-  // Behaviour is driven through the write roots of the fixture; the selection through the factory.
-  const installed = (_action: "consult" | "blocked") =>
-    makeAutoRestrictedWriteGuard(SCRATCH, WRITE_ROOTS);
+  // Every behaviour below goes through the factory the driver's turn uses, so the selection and the
+  // guard it builds are tested together. The write roots are the scratch and attachments folders.
+  const installed = (action: "consult" | "blocked") => {
+    const guard = guardFor(action);
+    if (guard === undefined) throw new Error(`no guard installed for a ${action} turn`);
+    return guard;
+  };
 
   describe.each(["consult", "blocked"] as const)("on a %s turn", (action) => {
-    it("#494/AC-3 refuses a Write over an existing file before it runs", async () => {
-      const path = NodePath.join(FIXTURE_HOME, "Documents", `existing-${action}.txt`);
+    it("#494/AC-3 refuses a Write over an existing file under the scratch root before it runs", async () => {
+      const path = NodePath.join(SCRATCH, `existing-${action}.txt`);
       NodeFS.writeFileSync(path, "before");
       const reason = await installed(action)("Write", { file_path: path });
       expect(reason).toBeTypeOf("string");
@@ -1378,7 +1381,7 @@ describe("Auto restricted turn write guard", () => {
     it.each(["Edit", "MultiEdit", "NotebookEdit"])(
       "#494/AC-3 refuses %s of a file the turn did not create",
       async (tool) => {
-        const path = NodePath.join(FIXTURE_HOME, "Documents", `edit-${action}-${tool}.txt`);
+        const path = NodePath.join(SCRATCH, `edit-${action}-${tool}.txt`);
         NodeFS.writeFileSync(path, "before");
         const field = tool === "NotebookEdit" ? "notebook_path" : "file_path";
         expect(await installed(action)(tool, { [field]: path })).toBeTypeOf("string");
@@ -1386,20 +1389,20 @@ describe("Auto restricted turn write guard", () => {
     );
 
     it.each([
-      ["a secret folder", () => NodePath.join(FIXTURE_HOME, ".aws", "config.txt")],
+      ["a secret folder", () => NodePath.join(SCRATCH, ".aws", "config.txt")],
       ["a git checkout", () => NodePath.join(CHECKOUT, "src", "new.md")],
       ["a symlink into a checkout", () => NodePath.join(SCRATCH, "to-checkout", "new.md")],
       ["a .git segment", () => NodePath.join(SCRATCH, "sub", ".git", "x.md")],
-      ["a hidden file", () => NodePath.join(FIXTURE_HOME, "Documents", ".hidden.md")],
-      ["a path outside the roots", () => NodePath.join(fixtureBase, "elsewhere", "a.md")],
-      ["a format that is not text", () => NodePath.join(FIXTURE_HOME, "Downloads", "a.pdf")],
+      ["a hidden file", () => NodePath.join(SCRATCH, ".hidden.md")],
+      ["a path outside the roots", () => NodePath.join("/opt", "elsewhere", "a.md")],
+      ["a format that is not text", () => NodePath.join(SCRATCH, "a.pdf")],
     ])("#494/AC-3 refuses a Write into %s", async (_place, path) => {
       expect(await installed(action)("Write", { file_path: path() })).toBeTypeOf("string");
     });
 
     it("#494/AC-3 allows a new text file in a write root, and an edit of it", async () => {
       const guard = installed(action);
-      const path = NodePath.join(FIXTURE_HOME, "Downloads", `new-${action}.md`);
+      const path = NodePath.join(ATTACHMENTS, `new-${action}.md`);
       expect(await guard("Write", { file_path: path })).toBeNull();
       expect(await guard("Edit", { file_path: path })).toBeNull();
     });
@@ -1408,16 +1411,27 @@ describe("Auto restricted turn write guard", () => {
       const guard = installed(action);
       for (let index = 0; index < 20; index += 1)
         expect(
-          await guard("Write", { file_path: NodePath.join(TMP, `${action}-cap-${index}.txt`) }),
+          await guard("Write", { file_path: NodePath.join(SCRATCH, `${action}-cap-${index}.txt`) }),
         ).toBeNull();
       expect(
-        await guard("Write", { file_path: NodePath.join(TMP, `${action}-cap-20.txt`) }),
+        await guard("Write", { file_path: NodePath.join(SCRATCH, `${action}-cap-20.txt`) }),
       ).toBeTypeOf("string");
     });
 
-    it("#494/AC-3 passes everything that is not a file write", async () => {
+    it("#494/AC-3 refuses a shell command that is not read-only before it runs", async () => {
+      const guard = installed(action);
+      for (const command of ["git push", "echo x > notes.txt", "python3 make.py"]) {
+        const reason = await guard("Bash", { command });
+        expect(reason, command).toBeTypeOf("string");
+        expect(reason).toContain("Do not try the same effect through the shell or another tool.");
+      }
+    });
+
+    it("#494/AC-3 passes a read-only shell lookup and the tools that reach the real path", async () => {
       const guard = installed(action);
       const calls: ReadonlyArray<readonly [string, unknown]> = [
+        ["Bash", { command: "gh issue list" }],
+        ["Bash", { command: "pwd" }],
         ["mcp__ahrena-code__ahrena_thread_send", { threadId: "child-1" }],
         [
           "mcp__ahrena-code__tool_call",
@@ -1425,21 +1439,22 @@ describe("Auto restricted turn write guard", () => {
         ],
         ["mcp__ahrena-code__delegate_task", {}],
         ["Read", { file_path: "/w/a.ts" }],
-        ["Bash", { command: "git log --oneline -3" }],
-        ["Bash", { command: "git push" }],
-        ["mcp__claude_ai_Slack__slack_send_message", {}],
       ];
       for (const [tool, input] of calls) expect(await guard(tool, input), tool).toBeNull();
     });
 
     it("#494/AC-3 #494/AC-7 refuses with a text that fits the turn and gives no resend advice", async () => {
-      const reason = await installed(action)("Write", {
-        file_path: NodePath.join(FIXTURE_HOME, ".aws", "x.txt"),
-      });
-      expect(reason).toBeTypeOf("string");
-      expect(reason).not.toContain("direct answer");
-      expect(reason).not.toMatch(/resend|rephrase|repeat|again/i);
-      expect(reason!.length).toBeLessThan(400);
+      const guard = installed(action);
+      const reasons = [
+        await guard("Write", { file_path: NodePath.join(SCRATCH, ".aws", "x.txt") }),
+        await guard("Bash", { command: "git push" }),
+      ];
+      for (const reason of reasons) {
+        expect(reason).toBeTypeOf("string");
+        expect(reason).not.toContain("direct answer");
+        expect(reason).not.toMatch(/resend|rephrase|repeat|again/i);
+        expect(reason!.length).toBeLessThan(500);
+      }
     });
   });
 
