@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import type { DesktopVpnAction } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
+import * as TestClock from "effect/testing/TestClock";
 import { idleReport, storedProfile } from "./test/vpnFakes.ts";
 import { makeSessionFixture, type SessionFixture } from "./test/vpnUnitFixtures.ts";
 import type { HelperStatusReport } from "./VpnHelperProtocol.ts";
@@ -187,6 +188,117 @@ describe("VpnSession stored credentials", () => {
         false,
       );
       assert.equal(phaseOf(fixture), "awaiting-input");
+    }),
+  );
+});
+
+describe("VpnSession dropped links", () => {
+  const failed = { ...idleReport, state: "failed", failure: "engine_exited" } as const;
+  const up = { ...idleReport, state: "connected" } as const;
+
+  it.effect("marks an error that ends a live connection as dropped", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      yield* waitingFor(fixture, up);
+      assert.equal(phaseOf(fixture), "connected");
+      fixture.helper.report = failed;
+      yield* fixture.session.refresh;
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "engine_exited",
+        dropped: true,
+      });
+    }),
+  );
+
+  it.effect("marks an error that ends a reconnect as dropped", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      yield* waitingFor(fixture, up);
+      fixture.helper.report = { ...idleReport, state: "connecting" };
+      yield* fixture.session.refresh;
+      assert.equal(phaseOf(fixture), "reconnecting");
+      fixture.helper.report = failed;
+      yield* fixture.session.refresh;
+      assert.equal(fixture.session.connectionOf("atlas").phase, "error");
+      assert.equal("dropped" in fixture.session.connectionOf("atlas"), true);
+    }),
+  );
+
+  // A reconnect that stops to ask for a code: the drop must survive the prompt and the answer.
+  const promptDuringReconnect = (fixture: SessionFixture) =>
+    Effect.gen(function* () {
+      yield* waitingFor(fixture, up);
+      yield* TestClock.adjust("10 seconds");
+      fixture.helper.report = { ...idleReport, state: "connecting" };
+      yield* fixture.session.refresh;
+      const droppedAt = fixture.session.connectionOf("atlas");
+      assert.equal(droppedAt.phase, "reconnecting");
+      yield* TestClock.adjust("10 seconds");
+      fixture.helper.report = asking("dynamic_challenge", "Enter the code");
+      yield* fixture.session.refresh;
+      assert.equal(phaseOf(fixture), "awaiting-input");
+      return droppedAt;
+    });
+
+  it.effect("marks an error after a prompt during a reconnect as dropped", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      yield* promptDuringReconnect(fixture);
+      fixture.helper.report = failed;
+      yield* fixture.session.refresh;
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "engine_exited",
+        dropped: true,
+      });
+    }),
+  );
+
+  it.effect("goes back to reconnecting, with the original drop time, after the answer", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      const droppedAt = yield* promptDuringReconnect(fixture);
+      yield* fixture.session.answer(answerWith({ challengeResponse: "123456", remember: false }));
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), droppedAt);
+      fixture.helper.report = { ...idleReport, state: "connecting" };
+      yield* fixture.session.refresh;
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), droppedAt);
+    }),
+  );
+
+  it.effect("stamps a new since, and forgets the drop, when the link comes back", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      const droppedAt = yield* promptDuringReconnect(fixture);
+      yield* TestClock.adjust("10 seconds");
+      fixture.helper.report = up;
+      yield* fixture.session.refresh;
+      const back = fixture.session.connectionOf("atlas");
+      assert.equal(back.phase, "connected");
+      assert.notEqual(
+        back.phase === "connected" ? back.since : "",
+        droppedAt.phase === "reconnecting" ? droppedAt.since : "",
+      );
+      fixture.helper.report = { ...idleReport, state: "connecting" };
+      yield* fixture.session.refresh;
+      const again = fixture.session.connectionOf("atlas");
+      assert.equal(again.phase, "reconnecting");
+      assert.notEqual(
+        again.phase === "reconnecting" ? again.since : "",
+        droppedAt.phase === "reconnecting" ? droppedAt.since : "",
+      );
+    }),
+  );
+
+  it.effect("leaves dropped out of an error before the link was ever up", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      yield* waitingFor(fixture, failed);
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "engine_exited",
+      });
     }),
   );
 });
