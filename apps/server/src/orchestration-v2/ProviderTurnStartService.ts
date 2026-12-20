@@ -134,6 +134,8 @@ export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStart
     cause: Schema.optional(Schema.Defect()),
     attemptId: Schema.optional(RunAttemptId),
     rootNodeId: Schema.optional(NodeId),
+    /** Why the start was refused when a retry cannot change the outcome; set where that is known. */
+    definitiveReason: Schema.optional(Schema.String),
   },
 ) {}
 
@@ -422,6 +424,9 @@ const RESUME_PROMPT = "Continue where you left off.";
 
 const START_GAVE_UP_MESSAGE =
   "Ahrena Code could not start this turn. Send the message again; if it keeps failing, check the server logs.";
+
+export const definitiveStartFailureMessage = (reason: string): string =>
+  `Ahrena Code could not start this turn: ${reason}`;
 
 const startFailureMessage = (error: Error): string => {
   const nestedCause = "cause" in error ? error.cause : undefined;
