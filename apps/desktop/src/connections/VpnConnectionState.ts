@@ -47,11 +47,22 @@ function connected(context: ConnectionContext): DesktopVpnConnection {
   return { phase: "connected", ip: context.ip, since: context.now };
 }
 
+// The most of a challenge that reaches the renderer's state; the contract holds the same bound.
+const MAX_PROMPT_CHALLENGE = 512;
+
 function awaiting(report: HelperStatusReport): DesktopVpnConnection {
   const { prompt } = report;
   if (prompt === null) return { phase: "connecting" };
   if (report.federated && prompt.kind === "dynamic_challenge") return { phase: "awaiting-browser" };
-  return { phase: "awaiting-input", prompt };
+  const challenge =
+    prompt.challenge === null ? null : prompt.challenge.slice(0, MAX_PROMPT_CHALLENGE);
+  return { phase: "awaiting-input", prompt: { ...prompt, challenge } };
+}
+
+// A federated profile has no password to get wrong: a refused answer is a refused sign-in.
+function failureReason(report: HelperStatusReport): DesktopVpnReason {
+  if (report.federated && report.failure === "auth_failed") return "sign_in_refused";
+  return reasonForHelperCode(report.failure);
 }
 
 export function connectionFromReport(
@@ -71,6 +82,6 @@ export function connectionFromReport(
     case "stopping":
       return { phase: "disconnecting" };
     case "failed":
-      return { phase: "error", reason: reasonForHelperCode(report.failure) };
+      return { phase: "error", reason: failureReason(report) };
   }
 }

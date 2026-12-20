@@ -62,7 +62,7 @@ describe("VpnHelperRegistration", () => {
 });
 
 describe("VpnFederatedSignIn", () => {
-  it.effect("is unavailable until the SAML flow is plugged in", () =>
+  it.effect("is unavailable in the layer a test or a platform without the flow uses", () =>
     Effect.gen(function* () {
       const port = yield* VpnPorts.VpnFederatedSignIn;
       const result = yield* port.run({ profileId: "atlas", challenge: null }).pipe(Effect.result);

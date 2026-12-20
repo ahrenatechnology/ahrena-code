@@ -49,25 +49,26 @@ describe("decodeHelperResponse", () => {
     }),
   );
 
-  it.effect("cuts a challenge of 10k characters down to the 512 the screen takes", () =>
-    Effect.gen(function* () {
-      const long = "x".repeat(10_000);
-      const report = yield* decodeHelperResponse(
-        JSON.stringify({
-          type: "status",
-          state: "awaiting_input",
-          prompt: { kind: "auth", challenge: long, echo: false },
-          failure: null,
-          failure_detail: null,
-          federated: false,
-        }),
-      );
-      assert.strictEqual(report.type, "status");
-      if (report.type === "status") {
-        assert.strictEqual(report.prompt?.challenge?.length, 512);
-        assert.strictEqual(report.prompt?.challenge, long.slice(0, 512));
-      }
-    }),
+  it.effect(
+    "keeps a challenge of 10k characters whole, because a sign-in URL must never be cut",
+    () =>
+      Effect.gen(function* () {
+        const long = "x".repeat(10_000);
+        const report = yield* decodeHelperResponse(
+          JSON.stringify({
+            type: "status",
+            state: "awaiting_input",
+            prompt: { kind: "auth", challenge: long, echo: false },
+            failure: null,
+            failure_detail: null,
+            federated: false,
+          }),
+        );
+        assert.strictEqual(report.type, "status");
+        if (report.type === "status") {
+          assert.strictEqual(report.prompt?.challenge, long);
+        }
+      }),
   );
 
   it.effect("decodes an error with its code", () =>

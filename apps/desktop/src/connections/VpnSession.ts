@@ -1,8 +1,14 @@
-import type { DesktopVpnAction, DesktopVpnConnection, DesktopVpnPrompt } from "@t3tools/contracts";
+import type {
+  DesktopVpnAction,
+  DesktopVpnConnection,
+  DesktopVpnPrompt,
+  DesktopVpnReason,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import type * as Scope from "effect/Scope";
 import type * as Semaphore from "effect/Semaphore";
 import { connectionFromReport, reasonForHelperCode } from "./VpnConnectionState.ts";
@@ -13,10 +19,23 @@ import type { VpnConfirmations } from "./VpnProfileDialogs.ts";
 import { inspectProfile } from "./VpnProfileImport.ts";
 import type { VpnProfiles } from "./VpnProfiles.ts";
 import type { VpnStoredProfile } from "./VpnProfileStore.ts";
-import type { VpnFederatedSignIn, VpnHelperRegistration, VpnTunnelProbe } from "./VpnPorts.ts";
+import {
+  VpnFederatedSignInError,
+  type VpnFederatedSignIn,
+  type VpnFederatedSignInFailure,
+  type VpnHelperRegistration,
+  type VpnTunnelProbe,
+} from "./VpnPorts.ts";
 
 const DISCONNECTED: DesktopVpnConnection = { phase: "disconnected" };
 const POLL_INTERVAL = "1 second";
+
+const SIGN_IN_REASONS: Record<VpnFederatedSignInFailure, DesktopVpnReason> = {
+  unavailable: "federated_unavailable",
+  port_busy: "sign_in_port_busy",
+  timed_out: "sign_in_timed_out",
+  refused: "sign_in_refused",
+};
 
 type AnswerAction = Extract<DesktopVpnAction, { readonly action: "answer" }>;
 
@@ -84,45 +103,60 @@ export function makeSession(input: VpnSessionInput): VpnSession {
       Effect.map((after) => [...after].find((address) => !before.has(address)) ?? null),
     );
 
-  // A dynamic challenge answered from the browser sign-in; runs outside the lock until it has a result.
+  // The sign-in of a federated profile runs in its own fiber and outside the lock, so polling and
+  // Cancel go on while the person is in the browser. Only applying its result takes the lock.
+  const applySignIn = Effect.fn("VpnSession.applySignIn")(function* (
+    session: VpnSessionRecord,
+    outcome: Result.Result<Redacted.Redacted<string>, VpnFederatedSignInError>,
+  ) {
+    if (memory.session !== session) return;
+    // Ending the session interrupts its browser fiber; this is that fiber, so it lets go first.
+    session.browser = null;
+    if (Result.isFailure(outcome)) {
+      yield* send({ type: "stop" });
+      return yield* failWith(session.profileId, SIGN_IN_REASONS[outcome.failure.reason]);
+    }
+    const sent = yield* send({
+      type: "answer",
+      prompt: "dynamic_challenge",
+      username: null,
+      password: null,
+      challengeResponse: outcome.success,
+    });
+    if (sent._tag === "Failure") return yield* failWith(session.profileId, "helper_unreachable");
+    if (sent.success.type === "error") return yield* onHelperError(session.profileId, sent.success);
+    setConnection(session.profileId, { phase: "connecting" });
+  });
+
+  const signInAndApply = (session: VpnSessionRecord, challenge: string | null) =>
+    federated
+      .run({
+        profileId: session.profileId,
+        challenge: challenge === null ? null : Redacted.make(challenge),
+      })
+      .pipe(
+        Effect.catchDefect(() =>
+          Effect.fail(new VpnFederatedSignInError({ reason: "unavailable" })),
+        ),
+        Effect.result,
+        Effect.flatMap((outcome) => mutex.withPermits(1)(applySignIn(session, outcome))),
+        Effect.andThen(emit),
+      );
+
+  // A second challenge before the tunnel is up is not one this sign-in answered: refuse it.
+  const refuseSignIn = Effect.fn("VpnSession.refuseSignIn")(function* (session: VpnSessionRecord) {
+    yield* send({ type: "stop" });
+    yield* failWith(session.profileId, "sign_in_refused");
+  });
+
   const startBrowser = Effect.fn("VpnSession.startBrowser")(function* (
     session: VpnSessionRecord,
     challenge: string | null,
   ) {
-    if (session.browser !== null || session.promptAnswered) return;
-    const answer = (response: Redacted.Redacted<string>) =>
-      send({
-        type: "answer",
-        prompt: "dynamic_challenge",
-        username: null,
-        password: null,
-        challengeResponse: response,
-      }).pipe(
-        Effect.flatMap((outcome) => {
-          session.browser = null;
-          if (outcome._tag === "Failure") return failWith(session.profileId, "helper_unreachable");
-          if (outcome.success.type === "error")
-            return onHelperError(session.profileId, outcome.success);
-          return Effect.sync(() => {
-            session.promptAnswered = true;
-            setConnection(session.profileId, { phase: "connecting" });
-          });
-        }),
-      );
-    const abandon = Effect.gen(function* () {
-      session.browser = null;
-      yield* send({ type: "stop" });
-      yield* failWith(session.profileId, "federated_unavailable");
-    });
-    const work = federated.run({ profileId: session.profileId, challenge }).pipe(
-      Effect.matchEffect({
-        onFailure: () => (memory.session === session ? abandon : Effect.void),
-        onSuccess: (response) => (memory.session === session ? answer(response) : Effect.void),
-      }),
-      mutex.withPermits(1),
-      Effect.andThen(emit),
-    );
-    session.browser = yield* Effect.forkIn(work, scope);
+    if (session.browser !== null) return;
+    if (session.signedIn) return yield* refuseSignIn(session);
+    session.signedIn = true;
+    session.browser = yield* Effect.forkIn(signInAndApply(session, challenge), scope);
   });
 
   const answerStored = Effect.fn("VpnSession.answerStored")(function* (
@@ -157,11 +191,19 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     const now = DateTime.formatIso(yield* DateTime.now);
     const connection = connectionFromReport(report, { previous: connectionOf(id), now, ip });
     if (report.state !== "awaiting_input") session.promptAnswered = false;
+    if (report.state === "connected") session.signedIn = false;
     if (connection.phase === "disconnected" || connection.phase === "error") {
       if (report.failure !== null)
         yield* Effect.logWarning("The VPN session failed.", { failure: report.failure });
       return yield* endSession(id, connection);
     }
+    // A federated session signs in at the identity provider: it is never asked for an account.
+    if (
+      report.federated &&
+      connection.phase === "awaiting-input" &&
+      connection.prompt.kind === "auth"
+    )
+      return yield* refuseSignIn(session);
     setConnection(id, connection);
     if (connection.phase === "awaiting-input") yield* answerStored(session, connection.prompt);
     if (connection.phase === "awaiting-browser")
@@ -242,7 +284,13 @@ export function makeSession(input: VpnSessionInput): VpnSession {
       else yield* onHelperError(id, outcome.success);
       return;
     }
-    memory.session = { profileId: id, before, promptAnswered: false, browser: null };
+    memory.session = {
+      profileId: id,
+      before,
+      promptAnswered: false,
+      signedIn: false,
+      browser: null,
+    };
     setConnection(id, { phase: "connecting" });
     yield* startPolling;
   });
