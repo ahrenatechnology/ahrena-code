@@ -195,9 +195,13 @@ reads, and records the session as federated. `status` then reports
 
 In a federated session the helper answers the engine's first credential query
 with AWS's placeholder credentials, and surfaces the engine's CRV1 challenge
-(whose text is the identity provider URL) as a `dynamic_challenge` prompt. The
-app opens the URL, runs the SAML listener and the browser flow (#447), and
-answers with the response it collected. The helper only relays it.
+(whose text is the identity provider URL) as a `dynamic_challenge` prompt. AWS
+writes the challenge's user field as Python's repr of base64 bytes
+(`b'Ti9B'`); the helper accepts that exact wrapper, or plain base64. The app
+opens the URL, runs the SAML listener and the browser flow, and answers with
+the URL-encoded SAMLResponse it collected. The helper only relays it. When a
+connected tunnel re-authenticates, the helper starts the same flow again: it
+answers the placeholder credentials again and surfaces the new challenge.
 
 ## Socket protocol
 

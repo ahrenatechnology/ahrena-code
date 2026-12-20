@@ -9,6 +9,7 @@ describe("makeMemory", () => {
     assert.strictEqual(memory.helper, "unknown");
     assert.strictEqual(memory.storageFailed, false);
     assert.strictEqual(memory.polling, false);
+    assert.strictEqual(memory.engineMayRun, null);
   });
 
   it("gives each module its own connections map", () => {

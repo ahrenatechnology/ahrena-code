@@ -554,6 +554,9 @@ fn handle_line(shared: &Shared, launched: &Launched, line: &str) {
             {
                 session.placeholder_sent = true;
                 let commands = federated_placeholder_commands();
+                let secrets = shared.logger.secrets();
+                secrets.register(FEDERATED_USERNAME);
+                secrets.register(FEDERATED_PASSWORD);
                 if let Some(writer) = session.writer.as_mut() {
                     let _ = send_commands(writer, &commands);
                 }
@@ -603,6 +606,11 @@ fn on_connected(shared: &Shared, launched: &Launched) {
         shared.logger.info("could not delete the temporary profile");
     }
     let mut session = shared.lock();
+    // A tunnel that is up asks for credentials again when it re-authenticates;
+    // a federated one must then answer the placeholder and surface the new
+    // challenge, as it did the first time.
+    session.placeholder_sent = false;
+    session.pending_challenge = None;
     if session.phase != State::Stopping {
         session.phase = State::Connected;
         session.prompt = None;

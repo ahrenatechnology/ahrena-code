@@ -131,6 +131,10 @@ export function makeStoreFake(
 export interface HelperControl {
   report: HelperStatusReport;
   unreachable: boolean;
+  /** Request types the helper cannot be reached for, while the rest go through. */
+  unreachableOn?: ReadonlyArray<HelperRequest["type"]>;
+  /** Request types the helper refuses, with the code it gives. */
+  errorOn?: Partial<Record<HelperRequest["type"], string>>;
 }
 
 export interface HelperFake {
@@ -143,6 +147,10 @@ export function makeHelperFake(control: HelperControl): HelperFake {
   const requests: HelperRequest[] = [];
   const respond = (request: HelperRequest) => {
     requests.push(request);
+    const refusal = control.errorOn?.[request.type];
+    if (refusal !== undefined) {
+      return { type: "error" as const, code: refusal, message: "refused for the test" };
+    }
     if (request.type === "start") {
       control.report = { ...idleReport, state: "starting" };
       return { type: "ok" as const };
@@ -161,7 +169,7 @@ export function makeHelperFake(control: HelperControl): HelperFake {
     requests,
     helper: {
       request: (request) =>
-        control.unreachable
+        control.unreachable || control.unreachableOn?.includes(request.type)
           ? Effect.fail(new VpnHelperClientError({ reason: "unreachable" }))
           : Effect.sync(() => respond(request)),
     },
