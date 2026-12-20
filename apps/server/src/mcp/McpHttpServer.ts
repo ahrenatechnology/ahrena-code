@@ -128,7 +128,12 @@ import {
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
-import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
+import {
+  HtmlExportToolkit,
+  HtmlPreviewTool,
+  HtmlPreviewToolkit,
+  HtmlRenderToolkit,
+} from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { routineSpan } from "@t3tools/shared/observability";
@@ -1627,6 +1632,7 @@ const imageToolRegistration = <Tools extends Record<string, Tool.Any>, A, E, R, 
 
 export const layerHtmlToolkit = Layer.mergeAll(
   servedToolkitRegistration(HtmlRenderToolkit, HtmlHandlers.layerRender),
+  servedToolkitRegistration(HtmlExportToolkit, HtmlHandlers.layerExport),
   imageToolRegistration(registerHtmlPreview(), HtmlHandlers.layerPreview),
 ).pipe(Layer.provide(HtmlRender.layer));
 

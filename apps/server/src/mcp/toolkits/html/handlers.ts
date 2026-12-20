@@ -5,7 +5,12 @@ import * as HtmlRender from "../../../htmlRender/HtmlRender.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { loadCaller } from "../../threadAccess.ts";
-import { HtmlPreviewToolkit, HtmlRenderToolkit, type HtmlToolkit } from "./tools.ts";
+import {
+  HtmlExportToolkit,
+  HtmlPreviewToolkit,
+  HtmlRenderToolkit,
+  type HtmlToolkit,
+} from "./tools.ts";
 
 const INVALID_PAGE_ERRORS = new Set([
   "HtmlRenderFileError",
@@ -27,6 +32,35 @@ const toFailure = (error: { readonly _tag: string; readonly message: string }) =
           : "orchestration_error",
     message: error.message,
   });
+
+// An export reports only these, each with text this server wrote. Anything else (an install, a host
+// or a store failure) is a generic failure: no dependency's error text reaches the caller.
+const EXPORT_REFUSALS = new Set(["HtmlExportPathRefusedError"]);
+const EXPORT_REQUEST_ERRORS = new Set([
+  "HtmlExportOutputExistsError",
+  "HtmlRenderFileError",
+  "HtmlRenderFileNotFoundError",
+  "HtmlRenderFileTooLargeError",
+  "HtmlRenderPrepareError",
+  "HtmlRenderLocalImagesDeniedError",
+  "HtmlRenderImagesNotFoundError",
+  "HtmlRenderImageTooLargeError",
+  "HtmlRenderPageTooLargeError",
+  "HtmlRenderViewportHeightError",
+]);
+
+const toExportFailure = (error: { readonly _tag: string; readonly message: string }) =>
+  EXPORT_REFUSALS.has(error._tag)
+    ? new OrchestratorMcpFailure({ code: "capability_denied", message: error.message })
+    : EXPORT_REQUEST_ERRORS.has(error._tag) || error._tag === "HtmlRenderBrowserError"
+      ? new OrchestratorMcpFailure({
+          code: error._tag === "HtmlRenderBrowserError" ? "orchestration_error" : "invalid_request",
+          message: error.message,
+        })
+      : new OrchestratorMcpFailure({
+          code: "orchestration_error",
+          message: "The export could not be completed.",
+        });
 
 // The server reads the file, and each local image the page names, for the caller, so only a thread
 // that reads files without asking may pass a path or name a local image; a supervised thread
@@ -97,6 +131,25 @@ const handlers = {
       };
     }),
   ),
+  // The paths are judged by the server with the write policy, so a supervised thread may export.
+  html_export: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const htmlRender = yield* HtmlRender.HtmlRender;
+      const exported = yield* htmlRender
+        .exportDocument({
+          path: input.htmlPath,
+          outputPath: input.outputPath,
+          format: input.format,
+        })
+        .pipe(Effect.mapError(toExportFailure));
+      return {
+        path: exported.path,
+        format: exported.format,
+        bytes: exported.bytes,
+        message: "Created. Tell the reader this path.",
+      };
+    }),
+  ),
 } satisfies McpToolAccess.Handlers<typeof HtmlToolkit.tools>;
 
 export const layerPreview = McpToolAccess.toLayer(HtmlPreviewToolkit, {
@@ -105,4 +158,8 @@ export const layerPreview = McpToolAccess.toLayer(HtmlPreviewToolkit, {
 
 export const layerRender = McpToolAccess.toLayer(HtmlRenderToolkit, {
   html_render: handlers.html_render,
+});
+
+export const layerExport = McpToolAccess.toLayer(HtmlExportToolkit, {
+  html_export: handlers.html_export,
 });

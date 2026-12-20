@@ -1,3 +1,6 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeOS from "node:os";
+
 import { expect, it } from "@effect/vitest";
 import {
   ChatImageAttachment,
@@ -391,6 +394,61 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
       ),
     ),
   ),
+);
+
+it.effect(
+  "#501/AC-3 html_export refuses a page or an output outside the write roots, in a supervised thread too",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const exportWith = (args: Record<string, string>) =>
+        server.callTool({ name: "html_export", arguments: { format: "pdf", ...args } }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.map((result) => ({
+            isError: result.isError === true,
+            text: JSON.stringify(result.content),
+          })),
+        );
+      const tmp = NodeOS.tmpdir();
+      const missing = `${tmp}/t3-export-missing-page.html`;
+      const out = `${tmp}/t3-export-never-written.pdf`;
+      for (const args of [
+        { htmlPath: "/etc/hosts.html", outputPath: out },
+        { htmlPath: missing, outputPath: "/etc/t3-export.pdf" },
+        { htmlPath: missing, outputPath: `${tmp}/.claude/x.pdf` },
+      ]) {
+        const refused = yield* exportWith(args);
+        expect(refused.isError, JSON.stringify(args)).toBe(true);
+        expect(refused.text, JSON.stringify(args)).toContain("is not a place an export may");
+      }
+      // A page in a write root that does not exist is the page's problem, not the policy's.
+      const absent = yield* exportWith({ htmlPath: missing, outputPath: out });
+      expect(absent.isError).toBe(true);
+      expect(absent.text).toContain("does not exist");
+      expect(yield* (yield* FileSystem.FileSystem).exists(out)).toBe(false);
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.layerHtmlToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(McpProviderSessions.layer),
+          Layer.provide(ThreadViewers.layer),
+          Layer.provide(PreviewBrowser.layer),
+          Layer.provide(
+            layerCoreSupport({
+              prefix: "t3-mcp-html-export-",
+              seedThreads: [
+                McpToolAccessTestkit.liveThreadShell(threadId, {
+                  runtimeMode: "approval-required",
+                  activeRunId: RunId.make("mcp-core-run"),
+                }),
+              ],
+            }),
+          ),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
 );
 
 it.effect("captures send_to_user results for providers that drop MCP outputs", () =>

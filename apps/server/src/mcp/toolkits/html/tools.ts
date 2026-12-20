@@ -111,8 +111,42 @@ const HtmlRenderTool = Tool.make(HTML_RENDER_TOOL_NAME, {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+// It creates one new file the caller names, so a thread that may not write is refused by the
+// host's own gate; where the file may go is judged by the server with the write-root policy.
+const HtmlExportTool = Tool.make("html_export", {
+  description:
+    "Turn a finished HTML page into a PDF or a PNG file. Write the page to a file first and pass its absolute path as htmlPath, then pass the absolute path of a NEW .pdf or .png file as outputPath. Both must be in ~/Downloads, ~/Desktop, ~/Documents or this chat's scratch folder, outside any git work tree, and the output must not exist. The page is rendered with scripts off and no network, so it must be self-contained static HTML and CSS; images must be data: URIs. A PDF is A4 and follows the page's @page and print CSS; a PNG is 1024px wide.",
+  parameters: Schema.Struct({
+    htmlPath: HtmlPath,
+    outputPath: Schema.String.annotate({
+      description: "Absolute path of the new .pdf or .png file. It must not exist.",
+    }),
+    format: Schema.Literals(["pdf", "png"]),
+  }),
+  success: Schema.Struct({
+    path: Schema.String,
+    format: Schema.Literals(["pdf", "png"]),
+    bytes: Schema.Int,
+    message: Schema.String,
+  }),
+  failure: OrchestratorMcpFailure,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    HtmlRender.HtmlRender,
+  ],
+})
+  .annotate(Tool.Title, "Export HTML to PDF or PNG")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+export const HtmlExportToolkit = Toolkit.make(HtmlExportTool);
+
 export const HtmlPreviewToolkit = Toolkit.make(HtmlPreviewTool);
 
 export const HtmlRenderToolkit = Toolkit.make(HtmlRenderTool);
 
-export const HtmlToolkit = Toolkit.make(HtmlPreviewTool, HtmlRenderTool);
+export const HtmlToolkit = Toolkit.make(HtmlPreviewTool, HtmlRenderTool, HtmlExportTool);

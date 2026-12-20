@@ -534,6 +534,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   ),
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
+  html_export: tool(["Export", "Exporting", "Exported", "an HTML page to a file"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
   ahrena_feedback: tool(["Write", "Writing", "Wrote", "Ahrena Code feedback"], "feedback"),
   tool_search: tool(["Search", "Searching", "Searched", "Ahrena Code tools"], "tool-search"),
