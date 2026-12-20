@@ -46,3 +46,25 @@ export const delegatedTaskText = (input: {
       : input.task) + laneContext
   );
 };
+
+const MAX_DELEGATION_TITLE_LENGTH = 72;
+
+/**
+ * What a delegated child is called in lists: the title it was given, else its task's first line,
+ * cut between words. The role and the delegating agent show on the row's own badges.
+ */
+export const titleDelegatedTask = (input: {
+  readonly title?: string | undefined;
+  readonly task: string;
+}): string | undefined => {
+  const given = input.title?.trim();
+  if (given) return given;
+  const line = input.task
+    .split(/\r?\n/u)
+    .map((text) => text.trim())
+    .find((text) => text.length > 0);
+  if (line === undefined || line.length <= MAX_DELEGATION_TITLE_LENGTH) return line;
+  // Reserve one character for the ellipsis, then back up to the last space.
+  const cut = line.lastIndexOf(" ", MAX_DELEGATION_TITLE_LENGTH - 1);
+  return cut <= 0 ? undefined : `${line.slice(0, cut).trimEnd()}…`;
+};

@@ -1,10 +1,25 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  formatSubagentDisplayTitle,
   subagentCardDetail,
   subagentCardPreview,
   subagentDetailPreview,
 } from "./subagentDisplay.js";
+
+describe("formatSubagentDisplayTitle", () => {
+  it.each([
+    ["Subagent: Review the diff", "Review the diff"],
+    ["/root/code_reviewer", "Code Reviewer"],
+    // Stored before delegations were named after their work.
+    ["Ahrena Auto → athena: Auto exports PDF and PNG (#501)", "Auto exports PDF and PNG (#501)"],
+    ["Ari → themis: Validate acceptance", "Validate acceptance"],
+    ["Ahrena Auto → athena: tech-lead", "Tech lead"],
+    ["Plan the A → B migration", "Plan the A → B migration"],
+  ])("reads %j as %j", (stored, shown) => {
+    expect(formatSubagentDisplayTitle(stored)).toBe(shown);
+  });
+});
 
 describe("subagentDetailPreview", () => {
   it("prefers progress for live work and results for settled work", () => {
