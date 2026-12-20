@@ -118,6 +118,8 @@ const cases: ReadonlyArray<{
   agentType?: string;
   agentName?: string;
   taskId?: string;
+  /** The finished task the runtime hints as having ended with a question. */
+  questionTaskId?: string;
   handoffIncludes?: string;
   handoffExcludes?: string | ReadonlyArray<string>;
   topicCount?: number;
@@ -234,6 +236,23 @@ const cases: ReadonlyArray<{
     tasks: [],
     action: "answer",
   },
+  // Requests no framework specialist covers are answered, not sent to an engineering specialist.
+  { id: "answer-general-research-pt", text: "pesquisa sobre leoes", tasks: [], action: "answer" },
+  {
+    id: "answer-agent-configuration-pt",
+    text: "ajusta a regra do meu agente para responder sempre em tópicos numerados",
+    tasks: [],
+    action: "answer",
+  },
+  {
+    id: "continue-hinted-question-task-with-unlisted-answer",
+    text: "pode seguir com as duas primeiras",
+    tasks: [awaitingPlanTask, newerRunningTask],
+    questionTaskId: "task-older-plan",
+    action: "continue",
+    taskId: "task-older-plan",
+  },
+  // A lookup that fits an existing task stays with that task.
   {
     id: "continue-lookup-in-existing-task",
     text: "Dentro dessa mesma análise da API, busca no código quais outras queries usam a mesma tabela sem índice e me lista quais são.",
@@ -612,6 +631,7 @@ const program = Effect.gen(function* () {
             test.tasks,
             persona,
             test.conversation,
+            test.questionTaskId,
           ),
           grade: Effect.fn("gradeRouterDecision")(function* (output: unknown) {
             const decision = yield* decodeDecision(output);

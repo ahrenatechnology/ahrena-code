@@ -2,9 +2,12 @@ import {
   type AutoCoordinationProposal,
   type AutoPersona,
   FRAMEWORK_REVISION,
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Subagent,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { autoPersonaEntryPreference } from "./autoPersona.ts";
 import {
   AUTO_ROUTING_CRITERIA,
@@ -15,6 +18,127 @@ import {
 } from "./autoRouting.ts";
 
 type RoutingTask = Pick<OrchestrationV2Subagent, "id" | "status" | "title" | "prompt" | "result">;
+
+type QuestionTask = Pick<OrchestrationV2Subagent, "id" | "status" | "result" | "completedAt">;
+
+/** The most recently completed task, when its result ends with a question to the user. */
+export function latestQuestionTask<Task extends QuestionTask>(
+  tasks: ReadonlyArray<Task>,
+): (Task & { readonly completedAt: DateTime.Utc }) | undefined {
+  let latest: (Task & { readonly completedAt: DateTime.Utc }) | undefined;
+  for (const task of tasks) {
+    const { completedAt } = task;
+    if (
+      task.status === "completed" &&
+      completedAt !== null &&
+      (!latest || DateTime.isGreaterThan(completedAt, latest.completedAt))
+    )
+      latest = { ...task, completedAt };
+  }
+  const lastLine = latest?.result
+    ?.split("\n")
+    .map((line) => line.trim())
+    .findLast((line) => line.length > 0);
+  return lastLine?.replace(/[*_`\s]+$/, "").endsWith("?") ? latest : undefined;
+}
+
+const ANSWER_WORDS = new Set([
+  "yes",
+  "no",
+  "ok",
+  "okay",
+  "sim",
+  "nao",
+  "todos",
+  "todas",
+  "nenhum",
+  "nenhuma",
+  "tudo",
+]);
+const NUMBER_LIST = /^\d+[a-z]?(?:\s*(?:,|;|\s+e\s+|\s+and\s+|\s)\s*\d+[a-z]?)*$/;
+
+/** A reply shaped as an answer: yes/no words, one option letter, or numbers and number lists. */
+export function isAnswerShapedReply(text: string): boolean {
+  const normalized = text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[.!]+$/, "")
+    .trim();
+  if (normalized.length === 0 || normalized.length > 40) return false;
+  return ANSWER_WORDS.has(normalized) || /^[a-z]$/.test(normalized) || NUMBER_LIST.test(normalized);
+}
+
+type PersonAuthorship = Pick<OrchestrationV2ConversationMessage, "createdBy"> &
+  Partial<
+    Pick<
+      OrchestrationV2ConversationMessage,
+      "delegatedCompletion" | "notification" | "scheduledTaskId"
+    >
+  >;
+
+/** Written by a person: not by an agent, and not a notification, delegated completion or scheduled task. */
+function isWrittenByPerson(message: PersonAuthorship): boolean {
+  return (
+    message.createdBy === "user" &&
+    message.delegatedCompletion === undefined &&
+    message.notification === undefined &&
+    message.scheduledTaskId === undefined
+  );
+}
+
+/**
+ * The runtime continues the question's task without the model only when the reply is the very
+ * next message a person wrote after the child's result, the child still takes work, and the
+ * reply has an answer's shape. Anything else goes to the model with the task as a hint.
+ */
+export function shortReplyBypassesModel(
+  message: Pick<OrchestrationV2ConversationMessage, "id" | "text" | "createdAt"> &
+    PersonAuthorship & {
+      readonly attachments: ReadonlyArray<unknown>;
+    },
+  asked: QuestionTask & { readonly completedAt: DateTime.Utc },
+  tasks: ReadonlyArray<Pick<OrchestrationV2Subagent, "status">>,
+  evidence: {
+    /** The parent's latest user-role messages; truncated when older ones were left out. */
+    readonly userMessages: ReadonlyArray<
+      Pick<OrchestrationV2ConversationMessage, "id" | "createdAt"> & PersonAuthorship
+    >;
+    readonly messagesTruncated: boolean;
+    readonly child: Pick<
+      OrchestrationV2AppThread,
+      "deletedAt" | "archivedAt" | "settledAt" | "settledOverride"
+    > | null;
+  },
+): boolean {
+  if (!isWrittenByPerson(message)) return false;
+  if (message.text.trimStart().startsWith("/") || message.attachments.length > 0) return false;
+  if (!isAnswerShapedReply(message.text)) return false;
+  if (tasks.some((task) => isOrchestrationV2WorkActive(task.status))) return false;
+  const child = evidence.child;
+  if (
+    child === null ||
+    child.deletedAt !== null ||
+    child.archivedAt !== null ||
+    child.settledOverride === "settled" ||
+    child.settledAt !== null
+  )
+    return false;
+  if (DateTime.isLessThan(message.createdAt, asked.completedAt)) return false;
+  const oldest = evidence.userMessages[0];
+  if (
+    evidence.messagesTruncated &&
+    (oldest === undefined || DateTime.isGreaterThan(oldest.createdAt, asked.completedAt))
+  )
+    return false;
+  return !evidence.userMessages.some(
+    (other) =>
+      other.id !== message.id &&
+      isWrittenByPerson(other) &&
+      DateTime.isGreaterThan(other.createdAt, asked.completedAt),
+  );
+}
 
 const ACTIVE_STATUSES: ReadonlySet<RoutingTask["status"]> = new Set([
   "idle",
@@ -51,9 +175,10 @@ function awaitsUser(task: RoutingTask) {
   return task.result !== null && AWAITING_RESULT.test(task.result.slice(-RESULT_TAIL_CHARS));
 }
 
-function routingTasks(tasks: ReadonlyArray<RoutingTask>) {
+function routingTasks(tasks: ReadonlyArray<RoutingTask>, pinnedTaskId: string | undefined) {
   const newestFirst = tasks.filter((task) => !ACTIVE_STATUSES.has(task.status)).toReversed();
-  const prioritised = new Set([...newestFirst.filter(awaitsUser), ...newestFirst]);
+  const pinned = newestFirst.filter((task) => task.id === pinnedTaskId);
+  const prioritised = new Set([...pinned, ...newestFirst.filter(awaitsUser), ...newestFirst]);
   const finishedKept = new Set([...prioritised].slice(0, RECENT_FINISHED_TASKS));
   return tasks
     .filter((task) => ACTIVE_STATUSES.has(task.status) || finishedKept.has(task))
@@ -162,6 +287,14 @@ export interface ConversationTurn {
 }
 
 /**
+ * Whether the current message lets Auto open a task: an explicit go signal, or a short approval
+ * while a finished task awaits the user. Delegating anywhere else answers in chat instead.
+ */
+export function allowsDelegation(text: string, tasks: ReadonlyArray<RoutingTask>): boolean {
+  return hasGoSignal(text) || (tasks.some(awaitsUser) && isShortApproval(text));
+}
+
+/**
  * Conversation mode in code: the router is a model, so its proposal is checked against the same
  * rule the prompt states. A delegation with no go signal in this request becomes an answer in
  * chat, unless a finished task is waiting for the user's go-ahead and the message is a short approval
@@ -172,12 +305,7 @@ export function applyConversationMode(
   text: string,
   tasks: ReadonlyArray<RoutingTask>,
 ): AutoCoordinationProposal {
-  if (
-    proposal.action !== "delegate" ||
-    hasGoSignal(text) ||
-    (tasks.some(awaitsUser) && isShortApproval(text))
-  )
-    return proposal;
+  if (proposal.action !== "delegate" || allowsDelegation(text, tasks)) return proposal;
   return { ...proposal, action: "answer", taskId: null, agentSelection: null };
 }
 
@@ -197,6 +325,7 @@ export function autoCoordinationPrompt(
   tasks: ReadonlyArray<RoutingTask>,
   persona: AutoPersona = "neutral",
   conversation: ReadonlyArray<ConversationTurn> = [],
+  questionTaskId?: string,
 ): string {
   const entryPreference = autoPersonaEntryPreference(persona);
   return `${ROUTER_CONTRACT}
@@ -209,6 +338,6 @@ ${autoAgentCards()}
 
 ## This request
 Request: ${JSON.stringify({ text: message.text, attachments: message.attachments.map((item) => item.name) })}
-Go signal in this request: ${hasGoSignal(message.text) ? "yes" : "no"}${recentConversation(conversation)}
-Existing tasks (oldest first, active and recent): ${JSON.stringify(routingTasks(tasks).map((task) => ({ taskId: task.id, status: task.status, title: task.title, task: task.prompt.slice(0, PROMPT_CHARS), result: resultSlice(task.result) })))}`;
+Go signal in this request: ${hasGoSignal(message.text) ? "yes" : "no"}${recentConversation(conversation)}${questionTaskId === undefined ? "" : `\nThe latest finished task ${JSON.stringify(questionTaskId)} ended with a question to the user. If the request answers that question, continue that task; otherwise route the request on its own merits.`}
+Existing tasks (oldest first, active and recent): ${JSON.stringify(routingTasks(tasks, questionTaskId).map((task) => ({ taskId: task.id, status: task.status, title: task.title, task: task.prompt.slice(0, PROMPT_CHARS), result: resultSlice(task.result) })))}`;
 }

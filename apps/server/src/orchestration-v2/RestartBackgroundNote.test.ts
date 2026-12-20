@@ -16,10 +16,12 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import {
+  delegatedTaskRuns,
   cancelledTurnItemWork,
   delegatedDeliveryFailedBeforePrompt,
   delegatedDeliveryStartRetry,
   isRestartNoteContinuation,
+  originalTaskRuns,
   pendingRestartCancelledBackgroundWork,
   pendingStoppedDelegatedTasks,
   pendingStoppedPullRequestWatches,
@@ -503,5 +505,28 @@ it("computes per-task bounded backoff for delegated completion wakes that fail b
       turnItems: [errorItem(mixedAttempt2.id, "provider_error")],
     }),
     { retryTaskIds: new Set([taskB, taskC]), delayMs: 30_000 },
+  );
+});
+
+it("splits a child's runs between the original task and each follow-up task with its wakes", () => {
+  const followupId = NodeId.make("task:followup");
+  const original = run(1, claudeThread);
+  const followup = run(2, claudeThread, { delegatedTaskId: followupId, status: "queued" });
+  const followupWake = run(3, claudeThread, { status: "queued" });
+  const originalWake = run(4, claudeThread);
+  const projection = {
+    runs: [original, followup, followupWake, originalWake],
+    messages: [
+      { runId: followupWake.id, delegatedCompletion: { parentRunId: followup.id } },
+      { runId: originalWake.id, delegatedCompletion: { parentRunId: original.id } },
+    ] as never,
+  };
+  assert.deepEqual(
+    originalTaskRuns(projection).map((item) => item.id),
+    [original.id, originalWake.id],
+  );
+  assert.deepEqual(
+    delegatedTaskRuns(projection, followupId).map((item) => item.id),
+    [followup.id, followupWake.id],
   );
 });
