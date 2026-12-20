@@ -942,6 +942,11 @@ export const layerWithOptions = (
             if (Option.getOrElse(backgroundWait, () => false)) {
               capabilities.add("background-wait");
             }
+            const userFiles = yield* registry.get(providerInstanceId).pipe(
+              Effect.map((adapter) => autoOffersUserFiles(adapter.driver)),
+              Effect.option,
+            );
+            if (Option.getOrElse(userFiles, () => false)) capabilities.add("user-files");
             const subagent = yield* projectionStore.getThread(threadId).pipe(
               Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
               Effect.orElseSucceed(() => false),
@@ -970,6 +975,8 @@ export const layerWithOptions = (
                 // A failed capability read cannot tell that the live credential is wrong.
                 (Option.isNone(backgroundWait) ||
                   resolved.capabilities.has("background-wait") === backgroundWait.value) &&
+                (Option.isNone(userFiles) ||
+                  resolved.capabilities.has("user-files") === userFiles.value) &&
                 // A credential issued while the lineage read failed is replaced once it works.
                 (resolved.thread.subagent === true) === subagent
               ) {

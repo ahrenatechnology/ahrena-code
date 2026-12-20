@@ -27,6 +27,7 @@ import {
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import { FetchHttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
@@ -85,6 +86,12 @@ const scope: McpInvocationContext.McpInvocationScope = {
   client: undefined,
   issuedAt: 0,
   capabilities: new Set(["orchestration"]),
+};
+
+// A thread on a provider that is offered user files, which is what html_export is for.
+const exporter: McpInvocationContext.McpInvocationScope = {
+  ...scope,
+  capabilities: new Set(["orchestration", "user-files"]),
 };
 
 const clientScope = (
@@ -401,9 +408,12 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const server = yield* McpServer.McpServer;
-      const exportWith = (args: Record<string, string>) =>
+      const exportWith = (
+        args: Record<string, string>,
+        caller: McpInvocationContext.McpInvocationScope = exporter,
+      ) =>
         server.callTool({ name: "html_export", arguments: { format: "pdf", ...args } }).pipe(
-          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpInvocationContext.McpInvocationContext, caller),
           Effect.provideService(McpSchema.McpServerClient, client),
           Effect.map((result) => ({
             isError: result.isError === true,
@@ -413,6 +423,14 @@ it.effect(
       const tmp = NodeOS.tmpdir();
       const missing = `${tmp}/t3-export-missing-page.html`;
       const out = `${tmp}/t3-export-never-written.pdf`;
+      // A thread on a provider that is not offered user files cannot call it at all: the tool is
+      // not in its list, so the call stops before any path is judged and before a browser starts.
+      const unoffered = yield* Effect.exit(
+        exportWith({ htmlPath: missing, outputPath: out }, scope),
+      );
+      expect(Exit.isFailure(unoffered)).toBe(true);
+      expect(JSON.stringify(unoffered)).toContain("Tool 'html_export' not found");
+      expect(yield* (yield* FileSystem.FileSystem).exists(out)).toBe(false);
       for (const args of [
         { htmlPath: "/etc/hosts.html", outputPath: out },
         { htmlPath: missing, outputPath: "/etc/t3-export.pdf" },

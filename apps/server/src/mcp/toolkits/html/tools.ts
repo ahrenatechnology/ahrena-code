@@ -141,7 +141,7 @@ const HtmlExportTool = Tool.make("html_export", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutUserFiles);
 
 export const HtmlExportToolkit = Toolkit.make(HtmlExportTool);
 
