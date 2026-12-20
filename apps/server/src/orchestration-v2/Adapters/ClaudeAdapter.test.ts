@@ -1104,6 +1104,182 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  describe("pull request approval gate", () => {
+    const PR_TOOL = (name: string) => `mcp__ahrena-code__${name}`;
+    const APPROVAL_REQUIRED = { runtimeMode: "approval-required" } as const;
+    const READ_ONLY_SANDBOX = {
+      type: "readOnly" as const,
+      access: { type: "fullAccess" as const },
+      networkAccess: false,
+    };
+
+    // The options a started turn opens Claude with, with the app's MCP session attached.
+    const openTurn = (
+      runtimePolicy: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy>,
+      launchArgs = "",
+    ) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const h = yield* makeClaudeHarness({
+            settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs },
+            runtimePolicy,
+          });
+          yield* (yield* McpProviderSessions.McpProviderSessions).set(makeMcpSession(h.threadId));
+          yield* h.startTurn("Open the pull request.");
+          return h.claude.latestOptions()!;
+        }),
+      );
+
+    // What the PreToolUse hooks that cover this call decide, as Claude would run them.
+    const decisionsFor = (
+      opened: ClaudeAdapter.ClaudeAgentSdkQueryOptions,
+      toolName: string,
+      toolInput: unknown,
+    ) =>
+      Effect.forEach(
+        (opened.hooks?.PreToolUse ?? [])
+          .filter(
+            (matcher) =>
+              matcher.matcher === undefined || new RegExp(matcher.matcher).test(toolName),
+          )
+          .flatMap((matcher) => matcher.hooks),
+        (hook) =>
+          Effect.promise((signal) =>
+            hook(
+              {
+                hook_event_name: "PreToolUse",
+                tool_name: toolName,
+                tool_input: toolInput,
+                tool_use_id: "toolu-1",
+                session_id: NATIVE_SESSION,
+                transcript_path: "/transcript.jsonl",
+                cwd: "/workspace",
+              },
+              "toolu-1",
+              { signal },
+            ),
+          ),
+      ).pipe(
+        Effect.map((outputs) =>
+          outputs.flatMap((output) => {
+            const specific = (output as { hookSpecificOutput?: { permissionDecision?: string } })
+              .hookSpecificOutput;
+            return specific?.permissionDecision === undefined ? [] : [specific.permissionDecision];
+          }),
+        ),
+      );
+
+    it.effect.each(["pull_request_create", "pull_request_merge"] as const)(
+      "#499/AC-1 asks a person before %s in an approval-required thread",
+      (tool) =>
+        Effect.gen(function* () {
+          const opened = yield* openTurn(APPROVAL_REQUIRED);
+          assert.deepEqual(yield* decisionsFor(opened, PR_TOOL(tool), {}), ["ask"]);
+        }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect.each(["pull_request_create", "pull_request_merge", " pull_request_merge "] as const)(
+      "#499/AC-4 asks a person for a tool_call relay to %j",
+      (target) =>
+        Effect.gen(function* () {
+          const opened = yield* openTurn(APPROVAL_REQUIRED);
+          assert.deepEqual(
+            yield* decisionsFor(opened, PR_TOOL("tool_call"), {
+              name: target,
+              arguments: { number: 7 },
+            }),
+            ["ask"],
+          );
+        }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("#499/AC-2 leaves read-only app tools and relays to other tools unprompted", () =>
+      Effect.gen(function* () {
+        const opened = yield* openTurn(APPROVAL_REQUIRED);
+        assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("pull_request_read"), {}), []);
+        assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("ahrena_thread_list"), {}), []);
+        assert.deepEqual(
+          yield* decisionsFor(opened, PR_TOOL("tool_call"), { name: "pull_request_read" }),
+          [],
+        );
+        assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("tool_call"), {}), []);
+        // The rest of the app's tools stay pre-approved; only the two calls above are put to a person.
+        assert.include(opened.allowedTools ?? [], ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_WILDCARD);
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect.each([
+      ["a launch argument that sets bypassPermissions", "--permission-mode bypassPermissions"],
+      ["a launch argument that skips permissions", "--dangerously-skip-permissions"],
+    ] as const)(
+      "#499/AC-3 asks in a thread started from issue text even with %s",
+      ([_name, launchArgs]) =>
+        Effect.gen(function* () {
+          // issues.startDevelopment launches approval-required in the default interaction mode.
+          const opened = yield* openTurn(
+            { ...APPROVAL_REQUIRED, interactionMode: "default" },
+            launchArgs,
+          );
+          assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("pull_request_create"), {}), [
+            "ask",
+          ]);
+          assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("pull_request_merge"), {}), ["ask"]);
+          assert.deepEqual(
+            yield* decisionsFor(opened, PR_TOOL("tool_call"), { name: "pull_request_merge" }),
+            ["ask"],
+          );
+        }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("#499/AC-1 asks in Plan mode and refuses where approvals are off", () =>
+      Effect.gen(function* () {
+        const plan = yield* openTurn({ ...APPROVAL_REQUIRED, interactionMode: "plan" });
+        assert.deepEqual(yield* decisionsFor(plan, PR_TOOL("pull_request_merge"), {}), ["ask"]);
+        const never = yield* openTurn({ ...APPROVAL_REQUIRED, approvalPolicy: "never" });
+        assert.deepEqual(yield* decisionsFor(never, PR_TOOL("pull_request_create"), {}), ["deny"]);
+        assert.deepEqual(
+          yield* decisionsFor(never, PR_TOOL("tool_call"), { name: "pull_request_merge" }),
+          ["deny"],
+        );
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect.each([
+      ["full access", { runtimeMode: "full-access" }],
+      ["auto", { runtimeMode: "auto" }],
+      ["auto-accept edits", { runtimeMode: "auto-accept-edits" }],
+      ["a read-only sandbox", { ...APPROVAL_REQUIRED, sandboxPolicy: READ_ONLY_SANDBOX }],
+    ] as const)("#499/AC-2 leaves %s as it was", ([_name, runtimePolicy]) =>
+      Effect.gen(function* () {
+        const opened = yield* openTurn(runtimePolicy);
+        assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("pull_request_merge"), {}), []);
+        assert.deepEqual(
+          yield* decisionsFor(opened, PR_TOOL("tool_call"), { name: "pull_request_create" }),
+          [],
+        );
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it("#499/AC-1 reopens a live query when the gate changes under the same policy key", () => {
+      const queryPolicy = ClaudeAdapter.claudeRuntimeQueryPolicyForRuntimePolicy(
+        ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          approvalPolicy: "on-request",
+          cwd: "/workspace",
+        }),
+      );
+      const overrides = { allowedTools: [ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_WILDCARD] };
+      assert.notEqual(
+        ClaudeAdapter.claudeEffectiveQueryPolicyKey(queryPolicy, overrides),
+        ClaudeAdapter.claudeEffectiveQueryPolicyKey(queryPolicy, {
+          ...overrides,
+          pullRequestGate: "ask",
+        }),
+      );
+    });
+  });
+
   // regression: #20413 malformed append-system-prompt / --settings launch args fail before opening
   it.effect.each([
     [

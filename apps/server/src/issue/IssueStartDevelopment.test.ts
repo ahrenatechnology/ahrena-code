@@ -305,6 +305,22 @@ describe("IssueStartDevelopment", () => {
       },
     );
 
+    it.effect(
+      "#499/AC-3 gives the thread no approval policy or sandbox of its own, so the runtime mode alone decides what it is asked",
+      () => {
+        const world = makeWorld();
+        return Effect.gen(function* () {
+          yield* start();
+
+          const launched = world.launches[0];
+          expect(launched).toMatchObject({ runtimeMode: "approval-required" });
+          expect(launched).not.toHaveProperty("approvalPolicy");
+          expect(launched).not.toHaveProperty("sandboxPolicy");
+          expect(launched).not.toHaveProperty("maxRuntimeMode");
+        }).pipe(provideWorld(world));
+      },
+    );
+
     it.effect("#255/AC-1 uses the project's default model when none is given", () => {
       const world = makeWorld({
         projects: [
