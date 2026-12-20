@@ -5,6 +5,10 @@ import {
   type DesktopAwsSessionEntry,
   type DesktopAwsState,
   type DesktopBridge,
+  DesktopVpnProfileId,
+  type DesktopVpnAction,
+  type DesktopVpnConnection,
+  type DesktopVpnState,
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -16,8 +20,8 @@ import { ConnectionsSettings } from "./ConnectionsSettings";
 
 // Red on purpose until the UI wires the desktop VPN, AWS and SSM modules. Page-level, not a
 // scripts/scenarios test: the sections gate on window.desktopBridge, which scenarios cannot supply.
-// The AWS bridge uses the real contract types; the VPN and SSM bridges are placeholders (wireframe
-// assumptions A3 and A7) until their desktop modules land.
+// The VPN and AWS bridges use the real contract types; the SSM bridge is a placeholder (wireframe
+// assumption A7) until its desktop module lands.
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- page-level test with a placeholder desktop bridge; scenarios cannot supply window.desktopBridge.
 vi.mock("../../hooks/useSettings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
@@ -25,21 +29,14 @@ vi.mock("../../hooks/useSettings", async (importOriginal) => ({
     select({
       ...DEFAULT_CLIENT_SETTINGS,
       localVpnIntegrationEnabled: true,
+      localVpnEnvironmentBindings: [],
       cloudConnectionsEnabled: true,
     }),
 }));
 
 type Push = (state: unknown) => void;
 type Placeholder<T = unknown> = () => Promise<T>;
-type PlaceholderKeys =
-  | "getVpnState"
-  | "refreshVpnState"
-  | "controlVpn"
-  | "onVpnState"
-  | "getSsmState"
-  | "refreshSsmState"
-  | "controlSsm"
-  | "onSsmState";
+type PlaceholderKeys = "getSsmState" | "refreshSsmState" | "controlSsm" | "onSsmState";
 
 const idleAws: DesktopAwsState = {
   status: "idle",
@@ -49,18 +46,29 @@ const idleAws: DesktopAwsState = {
   problem: null,
 };
 
-function installDesktop(input: { vpn?: unknown; aws?: DesktopAwsState; ssm?: unknown }) {
+const disabledVpn: DesktopVpnState = {
+  status: "disabled",
+  helper: "unknown",
+  profiles: [],
+  importRefusal: null,
+  problem: null,
+  environments: [],
+  bindings: [],
+};
+
+function installDesktop(input: { vpn?: DesktopVpnState; aws?: DesktopAwsState; ssm?: unknown }) {
   const previous = window.desktopBridge;
   const aws = input.aws ?? idleAws;
-  const push: { vpn?: Push; aws?: (state: DesktopAwsState) => void; ssm?: Push } = {};
-  const controlVpn = vi.fn(async () => input.vpn);
+  const vpn = input.vpn ?? disabledVpn;
+  const push: {
+    vpn?: (state: DesktopVpnState) => void;
+    aws?: (state: DesktopAwsState) => void;
+    ssm?: Push;
+  } = {};
+  const controlVpn = vi.fn(async (_action: DesktopVpnAction) => vpn);
   const controlAws = vi.fn(async (_action: DesktopAwsAction) => aws);
   const controlSsm = vi.fn(async () => input.ssm);
   const bridge: Omit<Partial<DesktopBridge>, PlaceholderKeys> & {
-    getVpnState: Placeholder;
-    refreshVpnState: Placeholder;
-    controlVpn: typeof controlVpn;
-    onVpnState: (listener: Push) => () => void;
     getSsmState: Placeholder;
     refreshSsmState: Placeholder;
     controlSsm: typeof controlSsm;
@@ -69,10 +77,10 @@ function installDesktop(input: { vpn?: unknown; aws?: DesktopAwsState; ssm?: unk
     getLocalEnvironmentEnabled: () => true,
     getLocalEnvironmentBootstraps: () => [],
     getClientSettings: async () => null,
-    getVpnState: async () => input.vpn,
-    refreshVpnState: async () => input.vpn,
+    getVpnState: async () => vpn,
+    refreshVpnState: async () => vpn,
     controlVpn,
-    onVpnState: (listener: Push) => {
+    onVpnState: (listener) => {
       push.vpn = listener;
       return () => {};
     },
@@ -91,7 +99,7 @@ function installDesktop(input: { vpn?: unknown; aws?: DesktopAwsState; ssm?: unk
       return () => {};
     },
   };
-  // The VPN and SSM states and methods are placeholders until the contract layer types them.
+  // The SSM states and methods are placeholders until its contract layer types them.
   window.desktopBridge = bridge as DesktopBridge;
   return {
     push,
@@ -105,29 +113,27 @@ function installDesktop(input: { vpn?: unknown; aws?: DesktopAwsState; ssm?: unk
   };
 }
 
-const vpnProfile = {
-  name: "empresa-prod",
-  file: "empresa-prod.ovpn",
-  importedAt: "2026-12-18T12:00:00.000Z",
-  needsCredentials: true,
-  needsVerificationCode: false,
-  federated: false,
-};
-const vpnState = (phase: "disconnected" | "connecting" | "connected") => ({
-  status: "available",
-  checkedAt: "2026-12-19T14:14:00.000Z",
+const vpnProfileId = DesktopVpnProfileId.make("empresa-prod");
+const vpnState = (connection: DesktopVpnConnection): DesktopVpnState => ({
+  status: "ready",
   helper: "approved",
-  environments: [],
-  bindings: [],
   profiles: [
     {
-      ...vpnProfile,
-      state: phase,
-      phase,
-      ip: phase === "connected" ? "10.8.0.14" : null,
-      connectedAt: phase === "connected" ? "2026-12-19T14:02:00.000Z" : null,
+      id: vpnProfileId,
+      name: "empresa-prod",
+      fileName: "empresa-prod.ovpn",
+      importedAt: "2026-12-18T12:00:00.000Z",
+      federated: false,
+      needsCredentials: true,
+      credentials: "ask",
+      credentialsStored: false,
+      connection,
     },
   ],
+  importRefusal: null,
+  problem: null,
+  environments: [],
+  bindings: [],
 });
 
 const awsSession: DesktopAwsSessionEntry = {
@@ -162,8 +168,8 @@ const awsState = (input: {
 // These cases are red by design: the wireframe layer lands the scenarios before the screens.
 // The state and contract layers of the connections screen turn them green. Remove `.fails` from a case once it
 // passes; `it.fails` then turns red, which is the signal.
-it.fails("connects an imported VPN profile: credentials, then Conectando, then Conectado with IP and since-time", async () => {
-  using desktop = installDesktop({ vpn: vpnState("disconnected") });
+it("connects an imported VPN profile: credentials, then Conectando, then Conectado with IP and since-time", async () => {
+  using desktop = installDesktop({ vpn: vpnState({ phase: "disconnected" }) });
   await using screen = await render(<ConnectionsSettings view="environments" />, {
     locale: "pt-BR",
   });
@@ -172,25 +178,48 @@ it.fails("connects an imported VPN profile: credentials, then Conectando, then C
   await expect.element(screen.getByText("empresa-prod", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("Desconectado", { exact: true })).toBeVisible();
 
-  // State 5: Conectar asks for the credentials; they go to the desktop and nowhere else.
+  // Conectar always sends connect; the desktop's prompt opens the dialog (State 5).
   await userEvent.click(screen.getByRole("button", { name: "Conectar", exact: true }));
+  expect(desktop.controlVpn).toHaveBeenCalledExactlyOnceWith({
+    action: "connect",
+    profileId: vpnProfileId,
+  });
+  await act(async () =>
+    desktop.push.vpn?.(
+      vpnState({
+        phase: "awaiting-input",
+        prompt: { kind: "auth", challenge: null, echo: false },
+      }),
+    ),
+  );
   await userEvent.fill(screen.getByLabelText("Nome de usuário"), "maria");
   await userEvent.fill(screen.getByLabelText("Senha"), "not-a-real-password");
+  expect(await auditAccessibility(screen.container)).toEqual([]);
   await userEvent.click(
     screen.getByRole("dialog").getByRole("button", { name: "Conectar", exact: true }),
   );
-  expect(desktop.controlVpn).toHaveBeenCalledOnce();
-  expect(JSON.stringify(desktop.controlVpn.mock.calls[0])).toContain("empresa-prod");
+  expect(desktop.controlVpn).toHaveBeenLastCalledWith({
+    action: "answer",
+    profileId: vpnProfileId,
+    username: "maria",
+    password: "not-a-real-password",
+    remember: false,
+  });
 
   // State 6, then State 7: the desktop pushes the tunnel coming up, then up.
-  await act(async () => desktop.push.vpn?.(vpnState("connecting")));
+  await act(async () => desktop.push.vpn?.(vpnState({ phase: "connecting" })));
   await expect.element(screen.getByText("Conectando", { exact: true })).toBeVisible();
-  await act(async () => desktop.push.vpn?.(vpnState("connected")));
+  await act(async () =>
+    desktop.push.vpn?.(
+      vpnState({ phase: "connected", ip: "10.8.0.14", since: "2026-12-19T14:02:00.000Z" }),
+    ),
+  );
   await expect.element(screen.getByText("Conectado", { exact: true })).toBeVisible();
   await expect.element(screen.getByText(/IP 10\.8\.0\.14 · conectado desde as/)).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Desconectar", exact: true }))
     .toBeVisible();
+  expect(await auditAccessibility(screen.container)).toEqual([]);
 });
 
 it("signs an expired AWS session in again with the device code, then shows CONTA E PAPEL and the expiry", async () => {

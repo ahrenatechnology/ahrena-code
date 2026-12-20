@@ -22296,24 +22296,22 @@
   "c4955b010c0c6a0a": "Desconectado",
   "b91f12caa708e6ed": "Aguardando login no navegador",
   "ba7deefa8c96da8e": ["Entrar na VPN ", ["name"]],
+  "679092fd4425cf49": "Senha da chave",
   "e34ab03013554433": "6 dígitos",
   "1821de5ce5091b81": "A conexão caiu e não voltou",
-  "39d6bce4f083b4dc": [
-    "Depois de ",
-    ["max"],
-    " tentativas, o servidor da VPN não respondeu. Confira sua internet e tente novamente. Se continuar, peça ajuda a quem administra a VPN."
-  ],
+  "675863fa8844156e": "O servidor da VPN não respondeu. Confira sua internet e tente novamente. Se continuar, peça ajuda a quem administra a VPN.",
   "000edb1e08164e34": "Usuário, senha ou código recusados",
   "3015d97cf69e2f07": "O servidor da VPN não aceitou as credenciais. Confira os dados e tente de novo. O código de verificação vale por poucos segundos.",
   "c146ad14835a8a22": "Informar credenciais",
-  "552c8a217646b331": "Não foi possível alcançar o servidor da VPN",
-  "5b0ae259428e9838": "Confira sua conexão com a internet e o endereço do servidor no perfil, e tente de novo.",
+  "676555b519c9a93e": "O ajudante de rede recusou este perfil",
+  "22704fda52dcb823": "Remova o perfil e importe um arquivo .ovpn corrigido.",
   "c2f02e741639cdd2": "O motor da VPN não iniciou",
   "7cbbe0e05ddd3a0c": "Reinicie o Ahrena Code e tente de novo. Se continuar, abra o Diagnóstico.",
   "589f02aa5e6cdae9": "Aprove antes o ajudante de rede nos Ajustes do Sistema.",
   "a50761b5b96b397b": ["Desconecte ", ["name"], " primeiro."],
   "54b7b0ebc8ad45df": "Autenticando e configurando as rotas. Isso leva alguns segundos.",
   "cc6cd6b6e7d6875c": "Conclua o login na página que abriu no navegador. A conexão continua quando você terminar.",
+  "c0f0a1fffd1f0ccf": ["Conectado desde as ", ["time"], " (há ", ["duration"], ")"],
   "281801acf82454c1": [
     "IP ",
     ["ip"],
@@ -22323,15 +22321,7 @@
     ["duration"],
     ")"
   ],
-  "f1601ba07f9faf71": [
-    "A conexão caiu às ",
-    ["time"],
-    ". Tentando reconectar sozinho (tentativa ",
-    ["attempt"],
-    " de ",
-    ["max"],
-    ")."
-  ],
+  "24fe6ce9bffdb9a1": ["A conexão caiu às ", ["time"], ". Tentando reconectar sozinho."],
   "312a242266311cb9": [["file"], " · importado em ", ["date"]],
   "23728f856fc201f6": "Desconecte antes de remover.",
   "afd7b7d4f4d502b3": "VPN",
@@ -22340,7 +22330,7 @@
   "04488b949e2afa15": "Nenhum perfil importado",
   "bc956a9db199c71f": "Importe o arquivo .ovpn que o seu provedor de VPN forneceu. O arquivo é lido neste computador e as credenciais nunca são gravadas em disco.",
   "36c7e38a05d872bc": "Importando perfil",
-  "11c15557c8187772": ["Lendo ", ["file"], " e conferindo as diretivas…"],
+  "1a51dedbf27f4efd": "Escolha o arquivo .ovpn na janela que abriu.",
   "1495b350602a58ea": "Não foi possível importar o perfil",
   "5637c232b0a58865": ["VPN para ", ["environment"]],
   "a793ec50fa227e49": ["Remover o perfil ", ["name"], "?"],
@@ -22348,19 +22338,33 @@
   "86510f72b1d5b3ea": "O arquivo não define um servidor (diretiva remote). Peça um arquivo .ovpn completo a quem administra a VPN.",
   "42d570f9d9702219": "Este arquivo não é um perfil do OpenVPN.",
   "e54f13ea76fe8f1d": "O arquivo é grande demais para ser um perfil.",
+  "59adedfa3ddd2e82": "O perfil aponta para arquivos fora dele. Use um perfil com os certificados dentro do arquivo.",
   "0da5695bff6a9ec2": [
     "O perfil aponta para arquivos fora dele (",
     ["directive"],
     "). Use um perfil com os certificados dentro do arquivo."
   ],
+  "d530dc8697133efd": "O perfil executa comandos neste computador. Por segurança, o Ahrena Code não importa perfis assim.",
   "778a8ab65160860f": [
     "O perfil executa comandos neste computador (",
     ["directive"],
     "). Por segurança, o Ahrena Code não importa perfis assim."
   ],
+  "3eb549bae90d6df8": "O perfil usa uma diretiva que o Ahrena Code não suporta.",
+  "fc009135305aa645": [
+    "O perfil usa uma diretiva que o Ahrena Code não suporta (",
+    ["directive"],
+    ")."
+  ],
+  "781ceb1fdef93b6d": "Já existe um perfil com este nome.",
   "f91465e8d4323a07": ["Já existe um perfil chamado ", ["name"], "."],
+  "f418637d31f0306b": [
+    "O Ahrena Code guarda até ",
+    ["max"],
+    " perfis. Remova um antes de importar outro."
+  ],
+  "d853b057f418e2a4": "Não foi possível guardar o perfil neste computador. Tente de novo.",
   "545ce1f57252f3c0": "Este perfil pede credenciais. O Ahrena Code as entrega ao motor da VPN e as guarda só na memória, até você desconectar. Nada é gravado em disco.",
-  "81f4dd9973774d67": "Senha",
   "1ef79e9093b542d6": "Código de verificação",
   "ad1e224e064ac322": "O código vem do seu aplicativo autenticador. Este perfil só o pede se a sua VPN usa verificação em duas etapas.",
   "1e73b4f58718a8b8": "O login no navegador não foi concluído",
