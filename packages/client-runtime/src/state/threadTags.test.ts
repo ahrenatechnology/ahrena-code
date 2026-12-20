@@ -3,7 +3,9 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  capThreadList,
   countThreadTags,
+  THREAD_SEARCH_RESULT_LIMIT,
   parseThreadTagQuery,
   suggestThreadTags,
   tagCaseVariant,
@@ -91,5 +93,20 @@ describe("tag editing", () => {
     }
     expect(threadTagProblem("x".repeat(65))).toBe("too-long");
     expect(threadTagProblem("a\nb")).toBe("multiline");
+  });
+});
+
+describe("capThreadList", () => {
+  it("keeps the first chats up to the shared limit and counts the rest", () => {
+    const threads = Array.from({ length: THREAD_SEARCH_RESULT_LIMIT + 7 }, (_, index) => ({
+      id: index,
+    }));
+    const { shown, hiddenCount } = capThreadList(threads, THREAD_SEARCH_RESULT_LIMIT);
+    expect(shown).toEqual(threads.slice(0, THREAD_SEARCH_RESULT_LIMIT));
+    expect(hiddenCount).toBe(7);
+    expect(capThreadList(threads.slice(0, 3), THREAD_SEARCH_RESULT_LIMIT)).toEqual({
+      shown: threads.slice(0, 3),
+      hiddenCount: 0,
+    });
   });
 });

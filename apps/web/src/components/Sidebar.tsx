@@ -78,6 +78,8 @@ import {
 } from "@t3tools/client-runtime/state/thread-search";
 import {
   type TagCount,
+  THREAD_SEARCH_RESULT_LIMIT,
+  capThreadList,
   countThreadTags,
   parseThreadTagQuery,
   tagsNear,
@@ -1710,7 +1712,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               ? {}
               : { environmentLabelOf: searchEnvironmentLabelOf }),
             // Keep the unvirtualized sidebar search list bounded when a query matches a large project name.
-            titleLimit: 50,
+            titleLimit: THREAD_SEARCH_RESULT_LIMIT,
           },
         )
       : {
@@ -1720,12 +1722,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Counted only while a tag search is open, over the chats the sidebar already lists.
   const tagSearchTags =
     tagSearch === null ? EMPTY_TAG_COUNTS : countThreadTags(unfilteredSearchCandidates);
-  const threadSearchResults = [...threadTitleResults, ...threadContentResults].filter(
+  const allThreadSearchResults = [...threadTitleResults, ...threadContentResults].filter(
     (thread) =>
       !chatGroupsEnabled ||
       chatStatusFilter === "all" ||
       chatStatus(thread, chatGroupsNow) === chatStatusFilter,
   );
+  // Only the flat, unvirtualized list is capped; grouped results show no such line.
+  const { shown: threadSearchResults, hiddenCount: hiddenTagResultCount } =
+    tagSearch !== null && !chatGroupsEnabled
+      ? capThreadList(allThreadSearchResults, THREAD_SEARCH_RESULT_LIMIT)
+      : { shown: allThreadSearchResults, hiddenCount: 0 };
   // Only rows listed for their messages show one, and open find on it.
   const threadSearchMatchByKey = new Map(
     threadContentResults.flatMap((thread) => {
@@ -4169,6 +4176,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     );
                   })}
                 </ul>
+                {hiddenTagResultCount > 0 ? (
+                  <p
+                    role="status"
+                    className="px-2 py-2 text-center text-xs text-sidebar-muted-foreground"
+                  >
+                    {gt`${plural(
+                      { count: hiddenTagResultCount },
+                      {
+                        one: part`${{ count: hiddenTagResultCount }} more chat has this tag`,
+                        other: part`${{ count: hiddenTagResultCount }} more chats have this tag`,
+                      },
+                    )}`}
+                  </p>
+                ) : null}
               </DndContext>
             ) : tagSearch !== null ? (
               <ThreadTagSearchEmpty

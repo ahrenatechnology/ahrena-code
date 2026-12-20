@@ -9,6 +9,17 @@ export interface TaggedThread {
 
 const SUGGESTION_LIMIT = 6;
 
+/** Most chats a flat sidebar search lists, for a title match and for a tag match alike. */
+export const THREAD_SEARCH_RESULT_LIMIT = 50;
+
+/** The first `limit` chats, and how many more there are. */
+export function capThreadList<T>(
+  threads: ReadonlyArray<T>,
+  limit: number,
+): { readonly shown: T[]; readonly hiddenCount: number } {
+  return { shown: threads.slice(0, limit), hiddenCount: Math.max(0, threads.length - limit) };
+}
+
 /**
  * `#tag` filters only when the search starts with `#`; the whole rest, spaces included, is the
  * tag. A `#` anywhere else is plain text.

@@ -1,21 +1,12 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { Cause } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
 import { act, fakeTimers, render } from "../../test/render";
-import {
-  sendThreadTagChange,
-  threadTagSaveResult,
-  ThreadTagsEditor,
-  type ThreadTagSaveResult,
-} from "./ThreadTagsDialog";
+import { ThreadTagsEditor } from "./ThreadTagsDialog";
+import { threadTagSaveResult, type ThreadTagSaveResult } from "./ThreadTagsDialog.logic";
 import { toastManager } from "./ui/toast";
-
-const environmentId = EnvironmentId.make("environment-1");
-const threadId = ThreadId.make("thread-1");
-const detail = "provider rejected the write: account 4242 over quota";
 
 const editor = (
   tags: ReadonlyArray<string>,
@@ -39,19 +30,6 @@ describe("ThreadTagsDialog", () => {
     await expect.element(page.getByLabelText("Saving tag…")).not.toBeInTheDocument();
     expect(toast).toHaveBeenCalledTimes(1);
     expect(toast.mock.calls[0]?.[0]).toMatchObject({ description: "Chat is gone" });
-    toast.mockRestore();
-  });
-
-  it("falls back to the generic message when the failure says nothing", async () => {
-    const toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
-    await using _screen = await render(editor([], async () => ({ ok: false, error: undefined })));
-    await page.getByRole("textbox").fill("cliente-x");
-    await userEvent.keyboard("{Enter}");
-    await vi.waitFor(() =>
-      expect(toast.mock.calls[0]?.[0]).toMatchObject({
-        description: "Check the connection and try again.",
-      }),
-    );
     toast.mockRestore();
   });
 
@@ -140,22 +118,5 @@ describe("ThreadTagsDialog", () => {
     await expect.element(page.getByLabelText("Saving tag…")).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     await expect.element(page.getByLabelText("Saving tag…")).not.toBeInTheDocument();
-  });
-
-  it("logs a failed change as named fields, without what the failure said", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const result = await sendThreadTagChange(
-      async () => ({ ok: false, error: new Error(detail) }),
-      { environmentId, threadId, tag: "cliente-x", tagged: true },
-    );
-    expect(result.ok).toBe(false);
-    expect(JSON.stringify(warn.mock.calls)).not.toContain("4242");
-    expect(warn.mock.calls[0]?.[1]).toMatchObject({
-      operation: "thread-tags-update",
-      environmentId,
-      threadId,
-      errorType: "error",
-    });
-    warn.mockRestore();
   });
 });

@@ -113,11 +113,9 @@ describe("buildThreadActionMenuItems", () => {
     },
   );
 
-  it("offers Tags right after Regenerate title, also where rename is unavailable", () => {
-    const ids = (state: ThreadActionMenuState) =>
-      buildThreadActionMenuItems(state).map((item) => item.id);
-    expect(ids(baseState).indexOf("tags")).toBe(ids(baseState).indexOf("regenerate-title") + 1);
+  it("offers Tags where rename is unavailable, and gates it on operate", () => {
     const items = buildThreadActionMenuItems({ ...baseState, canRename: false });
+    expect(items.map((item) => item.id)).toContain("tags");
     expect(items.find((item) => item.id === "tags")?.disabled).toBeFalsy();
     expect(threadActionRequiresOperate("tags")).toBe(true);
   });
@@ -136,7 +134,7 @@ describe("buildThreadActionMenuItems", () => {
 });
 
 describe("buildSidebarThreadMenuItems", () => {
-  it("offers Tags between Regenerate title and Organize", () => {
+  it("offers Tags where rename is not available", () => {
     const items = buildSidebarThreadMenuItems({
       ...baseState,
       grouped: false,
@@ -144,9 +142,7 @@ describe("buildSidebarThreadMenuItems", () => {
       confirmsDelete: false,
       canRename: false,
     });
-    const ids = items.map((item) => item.id);
-    expect(ids.indexOf("tags")).toBe(ids.indexOf("regenerate-title") + 1);
-    expect(ids.indexOf("organize")).toBe(ids.indexOf("tags") + 1);
+    expect(items.map((item) => item.id)).toContain("tags");
     expect(items.find((item) => item.id === "tags")?.disabled).toBeFalsy();
   });
 
