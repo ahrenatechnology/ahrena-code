@@ -17,6 +17,7 @@ import {
   makeDialogFakes,
   makeHelperFake,
   makeStoreFake,
+  type DetectorHold,
   type DialogControl,
   type HelperControl,
 } from "./vpnFakes.ts";
@@ -27,6 +28,8 @@ export interface ProfilesFixtureOptions {
   readonly loadFails?: boolean;
   /** What AWS VPN Client lists on this machine. */
   readonly detected?: ReadonlyArray<AwsVpnClientCandidate>;
+  /** Holds the detector until the test releases it. */
+  readonly detectorHold?: DetectorHold;
 }
 
 export interface ProfilesFixture {
@@ -51,7 +54,7 @@ export function makeProfilesFixture(options: ProfilesFixtureOptions = {}): Profi
       store,
       files,
       confirmations,
-      detector: makeDetectorFake(options.detected),
+      detector: makeDetectorFake(options.detected, options.detectorHold),
     }),
   };
 }
@@ -83,7 +86,7 @@ export function makeSessionFixture(
       store,
       files,
       confirmations,
-      detector: makeDetectorFake(options.detected),
+      detector: makeDetectorFake(options.detected, options.detectorHold),
     });
     const helper: HelperControl = { report: idleReport, unreachable: false };
     const fake = makeHelperFake(helper);

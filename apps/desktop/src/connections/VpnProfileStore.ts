@@ -40,7 +40,7 @@ export interface VpnStoredProfile {
 /** Every profile. One blob holds them all, so one write is one consistent state. */
 export interface VpnStoredDocument {
   readonly profiles: ReadonlyArray<VpnStoredProfile>;
-  /** Names of detected AWS VPN Client profiles the person removed, so detection does not bring them back. Oldest first. */
+  /** Names of profiles the person removed; detection does not add them back. Oldest first. */
   readonly dismissedDetections?: ReadonlyArray<string>;
 }
 

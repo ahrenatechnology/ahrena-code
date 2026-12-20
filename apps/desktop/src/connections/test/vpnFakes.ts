@@ -1,4 +1,5 @@
 // Fakes of the ports around the VPN profiles and session, shared by the unit tests and the harness.
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -177,9 +178,27 @@ export function makeHelperFake(control: HelperControl): HelperFake {
   };
 }
 
+/** A detector that says it has started, then waits until the test lets it finish. */
+export interface DetectorHold {
+  readonly started: Deferred.Deferred<void>;
+  readonly release: Deferred.Deferred<void>;
+}
+
+export const makeDetectorHold = (): DetectorHold => ({
+  started: Deferred.makeUnsafe<void>(),
+  release: Deferred.makeUnsafe<void>(),
+});
+
 /** What AWS VPN Client holds, as the detector hands it over. */
 export function makeDetectorFake(
   candidates: ReadonlyArray<AwsVpnClientCandidate> = [],
+  hold?: DetectorHold,
 ): AwsVpnClientProfiles["Service"] {
-  return { detect: Effect.succeed(candidates) };
+  if (hold === undefined) return { detect: Effect.succeed(candidates) };
+  return {
+    detect: Deferred.succeed(hold.started, undefined).pipe(
+      Effect.andThen(Deferred.await(hold.release)),
+      Effect.as(candidates),
+    ),
+  };
 }

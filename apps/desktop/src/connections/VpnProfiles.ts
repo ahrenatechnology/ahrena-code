@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import type { AwsVpnClientCandidate, AwsVpnClientProfiles } from "./AwsVpnClientProfiles.ts";
 import type { VpnMemory } from "./VpnMemory.ts";
 import type { VpnConfirmations, VpnProfileFiles } from "./VpnProfileDialogs.ts";
@@ -81,7 +82,11 @@ export function makeProfiles({
   confirmations,
   detector,
 }: VpnProfilesInput): VpnProfiles {
-  const load = Effect.gen(function* () {
+  // The document is published only after detection, and a second caller waits here for it, so
+  // detection's save never overwrites an action's write. Never held by an action: no deadlock.
+  const loading = Semaphore.makeUnsafe(1);
+
+  const loadFirst = Effect.gen(function* () {
     if (memory.document !== null) return memory.document;
     const loaded = yield* store.load.pipe(
       Effect.map(Option.getOrElse(() => EMPTY)),
@@ -94,11 +99,17 @@ export function makeProfiles({
       Effect.catchCause(() => Effect.succeed(null)),
     );
     memory.storageFailed = loaded === null;
-    memory.document = loaded;
+    if (loaded === null) return null;
     // Once per app run, and only over a store that can be written back.
-    if (loaded !== null) yield* detect(loaded);
+    yield* detect(loaded);
+    // Detection saves its additions, which publishes them; with none, the document read stands.
+    memory.document ??= loaded;
     return memory.document;
   });
+
+  const load = Effect.suspend(() =>
+    memory.document !== null ? Effect.succeed(memory.document) : loading.withPermits(1)(loadFirst),
+  );
 
   const persist = (document: VpnStoredDocument) =>
     memory.storageFailed

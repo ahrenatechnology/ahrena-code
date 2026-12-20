@@ -1,10 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
 import { DESKTOP_VPN_MAX_PROFILES } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Logger from "effect/Logger";
 import * as Redacted from "effect/Redacted";
 import type { AwsVpnClientCandidate } from "./AwsVpnClientProfiles.ts";
-import { VALID_PROFILE, storedProfile } from "./test/vpnFakes.ts";
+import { VALID_PROFILE, makeDetectorHold, storedProfile } from "./test/vpnFakes.ts";
 import { makeProfilesFixture, type ProfilesFixture } from "./test/vpnUnitFixtures.ts";
 
 const WITH_SECRETS = storedProfile({
@@ -248,6 +250,52 @@ describe("VpnProfiles detection of AWS VPN Client profiles", () => {
       assert.equal(kept?.length, DESKTOP_VPN_MAX_PROFILES);
       assert.equal(kept?.[0], "old-1");
       assert.equal(kept?.at(-1), "atlas");
+    }),
+  );
+
+  it.effect("#519/AC-1 keeps an import made while the first detection is still reading", () =>
+    Effect.gen(function* () {
+      const hold = makeDetectorHold();
+      const fixture = makeProfilesFixture({ detected: [found("acme-prod")], detectorHold: hold });
+      const firstLoad = yield* Effect.forkChild(fixture.profiles.load);
+      yield* Deferred.await(hold.started);
+      const imported = yield* Effect.forkChild(importAtlas(fixture));
+      // Lets the import run as far as it can while the detector is still held.
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(hold.release, undefined);
+      yield* Fiber.join(firstLoad);
+      yield* Fiber.join(imported);
+      const names = fixture.saved.at(-1)?.profiles.map((profile) => profile.name);
+      assert.deepStrictEqual(names, ["acme-prod", "atlas"]);
+      assert.deepStrictEqual(
+        fixture.memory.document?.profiles.map((profile) => profile.name),
+        ["acme-prod", "atlas"],
+      );
+    }),
+  );
+
+  it.effect("#519/AC-1 keeps a removal made while the first detection is still reading", () =>
+    Effect.gen(function* () {
+      const hold = makeDetectorHold();
+      const fixture = makeProfilesFixture({
+        storedDocument: { profiles: [storedProfile()] },
+        detected: [found("acme-prod")],
+        detectorHold: hold,
+      });
+      const firstLoad = yield* Effect.forkChild(fixture.profiles.load);
+      yield* Deferred.await(hold.started);
+      const removed = yield* Effect.forkChild(fixture.profiles.remove("atlas"));
+      // Lets the removal run as far as it can while the detector is still held.
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(hold.release, undefined);
+      yield* Fiber.join(firstLoad);
+      yield* Fiber.join(removed);
+      const last = fixture.saved.at(-1);
+      assert.deepStrictEqual(
+        last?.profiles.map((profile) => profile.name),
+        ["acme-prod"],
+      );
+      assert.deepStrictEqual(last?.dismissedDetections, ["atlas"]);
     }),
   );
 
