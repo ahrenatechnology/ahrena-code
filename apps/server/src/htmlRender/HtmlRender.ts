@@ -20,6 +20,7 @@ import {
   type ThemeAppearance,
 } from "@t3tools/shared/themePalettes";
 import * as Context from "effect/Context";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -38,6 +39,7 @@ import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
 import { decodeHtmlAttribute } from "../project/ProjectFaviconResolver.ts";
+import * as ExportFile from "./exportFile.ts";
 import * as HeadlessChrome from "./headlessChrome.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
@@ -221,6 +223,26 @@ export interface HtmlPreview {
   readonly missingImages?: ReadonlyArray<string>;
 }
 
+export interface HtmlExport {
+  readonly path: string;
+  readonly format: HeadlessChrome.ExportFormat;
+  readonly bytes: number;
+  readonly consoleMessages: ReadonlyArray<HeadlessChrome.ConsoleMessage>;
+}
+
+export type HtmlRenderExportError =
+  | HtmlRenderFileError
+  | HtmlRenderFileNotFoundError
+  | HtmlRenderFileTooLargeError
+  | HtmlRenderPrepareError
+  | PreviewBrowser.PreviewBrowserInstallError
+  | PreviewBrowser.PreviewBrowserInstallingError
+  | PreviewBrowser.PreviewBrowserUnsupportedError
+  | PreviewBrowserHost.PreviewBrowserHostError
+  | HeadlessChrome.HtmlRenderBrowserError
+  | ExportFile.HtmlExportOutputExistsError
+  | ExportFile.HtmlExportWriteError;
+
 export class HtmlRender extends Context.Service<
   HtmlRender,
   {
@@ -244,6 +266,14 @@ export class HtmlRender extends Context.Service<
       | HtmlRenderPrepareError
       | HtmlRenderStoreError
     >;
+    /** Renders a page to a new PDF or PNG file; scripts off, no network, never replaces a file. */
+    readonly exportDocument: (
+      input: HtmlRenderSource & {
+        readonly format: HeadlessChrome.ExportFormat;
+        readonly outputPath: string;
+        readonly timeout?: Duration.Input | undefined;
+      },
+    ) => Effect.Effect<HtmlExport, HtmlRenderExportError>;
     readonly preview: (
       input: HtmlRenderSource & {
         readonly threadId?: ThreadId | undefined;
@@ -789,7 +819,39 @@ const make = Effect.gen(function* () {
     } satisfies HtmlPreview;
   });
 
-  return HtmlRender.of({ prepare, publish, preview });
+  const exportDocument = Effect.fn("HtmlRender.exportDocument")(function* (
+    input: HtmlRenderSource & {
+      readonly format: HeadlessChrome.ExportFormat;
+      readonly outputPath: string;
+      readonly timeout?: Duration.Input | undefined;
+    },
+  ) {
+    const source = yield* readSource(input);
+    // No local image is read for an export: a page that names one is refused, and passes data: URIs.
+    const inlined = yield* inlineLocalImages(source, false).pipe(Effect.provideContext(services));
+    const executable = yield* previewBrowser.executable;
+    let consoleMessages: ReadonlyArray<HeadlessChrome.ConsoleMessage> = [];
+    const written = yield* ExportFile.renderToNewFile({
+      outputPath: input.outputPath,
+      render: launching(executable, (noSandbox) =>
+        HeadlessChrome.exportHtml({
+          executable,
+          noSandbox,
+          html: inlined.html,
+          format: input.format,
+          timeout: input.timeout,
+        }).pipe(Effect.provideContext(services)),
+      ).pipe(
+        Effect.map((rendered) => {
+          consoleMessages = rendered.consoleMessages;
+          return rendered.bytes;
+        }),
+      ),
+    });
+    return { ...written, format: input.format, consoleMessages } satisfies HtmlExport;
+  });
+
+  return HtmlRender.of({ prepare, publish, exportDocument, preview });
 });
 
 export const layer = Layer.effect(HtmlRender, make);

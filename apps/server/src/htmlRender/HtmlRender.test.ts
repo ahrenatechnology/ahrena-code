@@ -13,10 +13,12 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as NodeDgram from "node:dgram";
 import * as NodeHttp from "node:http";
+import type * as NodeNet from "node:net";
 import * as NodeURL from "node:url";
 
 import { resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as HeadlessChrome from "./headlessChrome.ts";
 import * as HtmlRender from "./HtmlRender.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
@@ -49,6 +51,7 @@ const layerHtmlRender = (
   );
 const layerTest = layerHtmlRender();
 
+const PDF_SIGNATURE = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 describe("HtmlRender", () => {
@@ -560,6 +563,119 @@ describe("HtmlRender", () => {
       expect(requests).toEqual([]);
       expect(datagrams).toEqual([]);
     }),
+  );
+
+  it.live("#501/AC-1 writes a non-empty PDF and PNG from a page, with page scripts off", (ctx) =>
+    Effect.gen(function* () {
+      const executable = (yield* HostProcess.Environment)[TEST_BROWSER_ENV];
+      if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
+      yield* Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const htmlRender = yield* HtmlRender.HtmlRender;
+        const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-export-" });
+        const page = path.join(directory, "page.html");
+        // `<p>hi</p>` alone hung the first hardened render: a script callback never ran.
+        yield* fileSystem.writeFileString(
+          page,
+          '<!doctype html><html><body><p>hi</p><script>console.log("script ran")</script></body></html>',
+        );
+
+        const exported = yield* Effect.forEach(["pdf", "png"] as const, (format) =>
+          htmlRender
+            .exportDocument({
+              path: page,
+              format,
+              outputPath: path.join(directory, `out.${format}`),
+            })
+            .pipe(Effect.map((result) => [format, result] as const)),
+        );
+
+        for (const [format, result] of exported) {
+          const bytes = yield* fileSystem.readFile(result.path);
+          expect(bytes.byteLength).toBeGreaterThan(0);
+          expect(result.bytes).toBe(bytes.byteLength);
+          const signature = format === "pdf" ? PDF_SIGNATURE : PNG_BYTES.slice(0, 4);
+          expect(Array.from(bytes.subarray(0, 4))).toEqual(Array.from(signature));
+          expect(result.consoleMessages.map((message) => message.text)).not.toContain("script ran");
+        }
+      }).pipe(Effect.scoped, Effect.provide(layerHtmlRender(executable)));
+    }),
+  );
+
+  it.live(
+    "#501/AC-5 keeps an exported page from opening any connection, by fetch or WebSocket",
+    (ctx) =>
+      Effect.gen(function* () {
+        const executable = (yield* HostProcess.Environment)[TEST_BROWSER_ENV];
+        if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
+        const sockets: Array<NodeNet.Socket> = [];
+        const server = yield* Effect.acquireRelease(
+          Effect.callback<NodeHttp.Server>((resume) => {
+            const listening = NodeHttp.createServer((_request, response) => response.end("LOCAL"));
+            // Any TCP connection counts, so a fetch, an upgrade and a subresource are all caught.
+            listening.on("connection", (socket) => sockets.push(socket));
+            listening.listen(0, "127.0.0.1", () => resume(Effect.succeed(listening)));
+          }),
+          (listening) =>
+            Effect.callback<void>((resume) => {
+              listening.closeAllConnections();
+              listening.close(() => resume(Effect.void));
+            }),
+        );
+        const address = server.address();
+        const origin = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+        yield* Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const htmlRender = yield* HtmlRender.HtmlRender;
+          const directory = yield* fileSystem.makeTempDirectoryScoped({
+            prefix: "t3-html-export-",
+          });
+          const html = [
+            "<!doctype html><html><head>",
+            `<link rel="stylesheet" href="${origin}/style.css">`,
+            `<script src="${origin}/script.js"></script>`,
+            `<script>fetch("${origin}/fetch").catch(() => {}); new WebSocket("ws${origin.slice(4)}/socket");</script>`,
+            `</head><body><img src="${origin}/x.png"><iframe src="${origin}/frame"></iframe>`,
+            `<iframe srcdoc="<script>fetch('${origin}/srcdoc')</script>"></iframe>`,
+            `<iframe src="data:text/html,<script>new WebSocket('ws${origin.slice(4)}/data')</script>"></iframe></body></html>`,
+          ].join("");
+
+          for (const format of ["pdf", "png"] as const) {
+            const exported = yield* htmlRender.exportDocument({
+              html,
+              format,
+              outputPath: path.join(directory, `out.${format}`),
+            });
+            expect(exported.bytes).toBeGreaterThan(0);
+          }
+        }).pipe(Effect.scoped, Effect.provide(layerHtmlRender(executable)));
+        expect(sockets).toHaveLength(0);
+      }),
+  );
+
+  it.live("fails a render that does not finish in its timeout, with a clear message", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-hang-" });
+      // A browser that starts and never answers over the debugging pipe.
+      const hanging = path.join(directory, "browser");
+      yield* fileSystem.writeFileString(hanging, "#!/bin/sh\nexec sleep 600\n");
+      yield* fileSystem.chmod(hanging, 0o755);
+
+      const error = yield* HeadlessChrome.exportHtml({
+        executable: hanging,
+        noSandbox: true,
+        html: "<!doctype html><p>hi</p>",
+        format: "pdf",
+        timeout: "300 millis",
+      }).pipe(Effect.flip);
+
+      expect(error).toBeInstanceOf(HeadlessChrome.HtmlRenderBrowserError);
+      expect(error.message).toMatch(/did not finish rendering within/i);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("reads HTML files and inlines images from paths with spaces and file:/// URIs", () =>
