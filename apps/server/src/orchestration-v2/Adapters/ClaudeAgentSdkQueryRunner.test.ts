@@ -756,6 +756,61 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
     }).pipe(Effect.provide(realQueryRunner)),
   );
 
+  // A CLI that predates `onFailure` ignores "block", so a failing gate hook would let the call run.
+  it.effect(
+    "#499/AC-1 refuses a CLI that cannot block on a failed hook, and says to update it",
+    () =>
+      Effect.gen(function* () {
+        // It answers initialize like a CLI without `hook_on_failure_supported`, then waits for input.
+        const cli = fakeClaudeCli(
+          [
+            "IFS= read -r line",
+            `id=$(printf '%s' "$line" | sed -n 's/.*"request_id":"\\([^"]*\\)".*/\\1/p')`,
+            `printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{}}}\\n' "$id"`,
+            "cat > /dev/null",
+          ].join("\n"),
+        );
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => NodeFS.rmSync(NodePath.dirname(cli), { recursive: true, force: true })),
+        );
+        const runner = yield* ClaudeAgentSdkQueryRunner;
+        const exit = yield* runner
+          .open({
+            threadId: ThreadId.make("thread-fake-cli"),
+            providerSessionId: ProviderSessionId.make("session-fake-cli"),
+            options: {
+              sessionId: "native-session-fake-cli",
+              model: "claude-sonnet-4-6",
+              tools: [],
+              permissionMode: "default",
+              pathToClaudeCodeExecutable: cli,
+              hooks: {
+                PreToolUse: [
+                  {
+                    matcher: "^mcp__ahrena-code__pull_request_merge$",
+                    onFailure: "block",
+                    hooks: [() => Promise.resolve({})],
+                  },
+                ],
+              },
+            },
+          })
+          .pipe(
+            Effect.flatMap((session) => Stream.runDrain(session.messages)),
+            Effect.exit,
+          );
+        assert.isTrue(Exit.isFailure(exit));
+        if (!Exit.isFailure(exit)) return;
+        const message = makeProviderFailure({
+          cause: exit.cause,
+          class: "transport_error",
+        }).message;
+        assert.include(message, "Update Claude Code");
+        assert.include(message, "pull request");
+        assert.notInclude(message, "onFailure");
+      }).pipe(Effect.provide(realQueryRunner)),
+  );
+
   // What Claude Code writes when the session store behind --resume is gone.
   it.effect("names a resumed conversation Claude Code cannot find", () =>
     Effect.gen(function* () {
