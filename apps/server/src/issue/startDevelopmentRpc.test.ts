@@ -185,8 +185,8 @@ function makeWorld(input: WorldInput = {}) {
         linkedThreads: (linkKey) =>
           listLinkedIssueThreads(linkKey).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       });
-      const launchService = Layer.mock(ThreadLaunchService.ThreadLaunchService)({
-        launch: (launch) =>
+      const launchService = Layer.succeed(ThreadLaunchService.ThreadLaunchService, {
+        launch: (launch: ThreadLaunchService.ThreadLaunchInput) =>
           Effect.gen(function* () {
             if (input.launchDisabled === true) return yield* disabledInstance(launch.projectId);
             if (input.launchFails === true) {
@@ -206,9 +206,9 @@ function makeWorld(input: WorldInput = {}) {
               projection: {} as ThreadLaunchService.ThreadLaunchResult["projection"],
             };
           }),
-      });
-      const management = Layer.mock(ThreadManagement.ThreadManagementService)({
-        sendToThread: (send) =>
+      } as never);
+      const management = Layer.succeed(ThreadManagement.ThreadManagementService, {
+        sendToThread: (send: ThreadManagement.ThreadManagementSendInput) =>
           Effect.gen(function* () {
             if (input.sendDisabled === true) return yield* disabledInstance(send.projectId);
             if (input.sendFails === true) {
@@ -226,7 +226,7 @@ function makeWorld(input: WorldInput = {}) {
             ).pipe(Effect.orDie);
             return {} as ThreadManagement.ThreadManagementSendResult;
           }),
-      });
+      } as never);
       return yield* Layer.build(
         Layer.mergeAll(
           Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues),
@@ -238,15 +238,15 @@ function makeWorld(input: WorldInput = {}) {
   );
 
   const outerPorts = Layer.mergeAll(
-    Layer.mock(ProjectService.ProjectService)({
+    Layer.succeed(ProjectService.ProjectService, {
       listShells: () => Effect.succeed(input.projects ?? [project(null)]),
-    }),
-    Layer.mock(IssueService.IssueService)({
+    } as never),
+    Layer.succeed(IssueService.IssueService, {
       detail: () =>
         input.trackerFailure === undefined
           ? Effect.succeed(issueDetail(input.issueState ?? "open", input.issueBody))
           : Effect.fail(input.trackerFailure),
-    }),
+    } as never),
     IssueLinkedSessions.layerSql,
   );
 
