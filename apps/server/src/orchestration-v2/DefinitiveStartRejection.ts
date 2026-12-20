@@ -6,11 +6,12 @@ import {
 } from "./Orchestrator.ts";
 
 const MAX_REASON_LENGTH = 240;
+const MAX_INPUT_LENGTH = 4096;
 
 const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, "$1 <redacted>"],
   [
-    /([A-Za-z0-9]*[_-]?(?:token|secret|password|passwd|api[_-]?key|authorization|credential)s?)(["']?\s*[=:]\s*["']?)[^\s"',;&}]+/gi,
+    /([A-Za-z0-9]{0,32}[_-]?(?:token|secret|password|passwd|api[_-]?key|authorization|credential)s?)(["']?\s*[=:]\s*["']?)[^\s"',;&}]+/gi,
     "$1$2<redacted>",
   ],
   [/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, "<redacted>"],
@@ -25,7 +26,7 @@ const isDispatchError = Schema.is(OrchestratorDispatchError);
 export function boundedRejectionReason(reason: string): string {
   const redacted = SECRET_PATTERNS.reduce(
     (text, [pattern, replacement]) => text.replace(pattern, replacement),
-    reason.replace(/\s+/g, " ").trim(),
+    reason.slice(0, MAX_INPUT_LENGTH).replace(/\s+/g, " ").trim(),
   );
   return redacted.length <= MAX_REASON_LENGTH
     ? redacted

@@ -33,6 +33,12 @@ it("#481/AC-2 redacts prefixed keys, quoted JSON keys and bare JWTs", () => {
   );
 });
 
+it("#481/AC-2 a very long reason is redacted promptly", () => {
+  // The test timeout is the bound: a quadratic pattern runs for seconds on this input.
+  assert.equal(boundedRejectionReason("a".repeat(100_000)).length, 240);
+  assert.isAtMost(boundedRejectionReason("token".repeat(20_000)).length, 240);
+});
+
 it("#481/AC-1 a replayed rejection and a validation rejection are definitive", () => {
   assert.equal(
     definitiveStartRejectionReason(
