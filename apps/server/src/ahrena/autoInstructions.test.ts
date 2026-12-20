@@ -204,6 +204,8 @@ describe("Auto restricted texts by provider driver", () => {
     withheld.coordinationHeldTopicsNoAction,
     withheld.administrative,
     withheld.administrativeTopics,
+    withheld.coordinationChildGone,
+    withheld.coordinationChildGoneTopics,
   ];
 
   it("#494/AC-7 offers user files on the Claude driver only", () => {
@@ -235,6 +237,17 @@ describe("Auto restricted texts by provider driver", () => {
       expect(text).toContain("send messages or comments yourself");
   });
 
+  it("#494/AC-7 keeps main's gone-thread wording for a turn on another provider", () => {
+    expect(
+      withheld.coordinationChildGone.endsWith(
+        "This task's specialist thread is gone: never send anything to it with ahrena_thread_send. Use delegate_task only when the user gave a go signal in this request.",
+      ),
+    ).toBe(true);
+    expect(withheld.coordinationChildGoneTopics).toContain(
+      "Use delegate_task only when the user gave a go signal in this request. This limit does not apply to the remaining topics",
+    );
+  });
+
   it("#494/AC-7 keeps the read-only lookups in the text for another provider", () => {
     for (const text of [
       withheld.answerRefusal,
@@ -255,6 +268,8 @@ describe("Auto restricted texts by provider driver", () => {
       offered.coordinationHeldTopicsNoAction,
       offered.administrative,
       offered.administrativeTopics,
+      offered.coordinationChildGone,
+      offered.coordinationChildGoneTopics,
     ];
     for (const text of claudeTexts) {
       expect(text).toContain(AutoOutcome.AUTO_USER_FILES_INSTRUCTION);
