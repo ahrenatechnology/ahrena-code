@@ -55,7 +55,7 @@ describe("#444/AC-4 the linked AWS session as the connection sees it", () => {
   });
 });
 
-describe("#445/AC-3 a session about to expire", () => {
+describe("#445/AC-2 a session about to expire", () => {
   const at = (offsetMs: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW + offsetMs));
   it.each([
     [15 * 60_000 + 1, "valid"],

@@ -46,7 +46,7 @@ const answering =
     pages[call.nextToken === undefined ? 0 : Number(call.nextToken.slice(1))] ?? {};
 const never: SsmSdkDescribe = () => new Promise<SsmSdkDescribeOutput>(() => {});
 
-describe("#445/AC-5 the managed machines of a session and region", () => {
+describe("#445 the managed machines of a session and region", () => {
   it.effect(
     "asks for the online machines of the region with the role credentials, 50 at a time",
     () => {
@@ -415,7 +415,7 @@ const harness = (
   };
 };
 
-describe("#445/AC-5 the search the person asks for", () => {
+describe("#445/AC-2 the search the person asks for", () => {
   it.effect("lists the machines of the session in the region it was asked for", () => {
     const h = harness(stateWith("valid", "2026-01-01T18:00:00.000Z"));
     return Effect.gen(function* () {

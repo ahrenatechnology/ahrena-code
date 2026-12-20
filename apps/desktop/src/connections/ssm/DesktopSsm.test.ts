@@ -47,7 +47,9 @@ const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const grandchild = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });
-fs.writeFileSync(path.join(__dirname, "record.json"), JSON.stringify({
+const record = path.join(__dirname, "record.json");
+const partial = record + "." + process.pid + ".tmp";
+fs.writeFileSync(partial, JSON.stringify({
   argv: process.argv.slice(2),
   path: process.env.PATH ?? null,
   accessKey: process.env.AWS_SECRET_ACCESS_KEY ?? null,
@@ -57,6 +59,7 @@ fs.writeFileSync(path.join(__dirname, "record.json"), JSON.stringify({
   pid: process.pid,
   grandchild: grandchild.pid,
 }));
+fs.renameSync(partial, record);
 if ((process.env.AWS_SSM_START_SESSION_RESPONSE ?? "").includes("exit-3")) {
   console.error("Token has expired");
   grandchild.kill();
@@ -1060,7 +1063,7 @@ describe("#445/AC-2 the tunnel keeps the session it started with", () => {
   );
 });
 
-describe("#445/AC-3 an unreadable saved file, told apart from a refused save", () => {
+describe("#445/AC-2 an unreadable saved file, told apart from a refused save", () => {
   it.effect("a store that cannot be read says so, and a readable one does not", () =>
     Effect.gen(function* () {
       const unreadable = yield* run({ loadFailsWith: "corrupt" }, (h) =>
@@ -1324,9 +1327,9 @@ describe("#445/AC-2 a session's tunnels stop when the session expires", () => {
   );
 });
 
-describe("#445/AC-4 a start or a stop that does not finish", () => {
+describe("#445/AC-2 a start or a stop that does not finish", () => {
   it.effect(
-    "#445/AC-4 a start that hangs times out at 3:00 with no process, State 25's sentence and a timed-out job",
+    "a start that hangs times out at 3:00 with no process, State 25's sentence and a timed-out job",
     () =>
       run({ warm: true, initial: [portForward], startHangs: true }, (h) =>
         Effect.gen(function* () {
@@ -1351,7 +1354,7 @@ describe("#445/AC-4 a start or a stop that does not finish", () => {
       ),
   );
 
-  it.effect("#445/AC-4 cancel works in a start whose tunnel is not up yet", () =>
+  it.effect("cancel works in a start whose tunnel is not up yet", () =>
     run({ warm: true, initial: [portForward], startHangs: true }, (h) =>
       Effect.gen(function* () {
         const { ssm, until } = yield* h.open;
@@ -1365,7 +1368,7 @@ describe("#445/AC-4 a start or a stop that does not finish", () => {
     ),
   );
 
-  it.effect("#445/AC-4 cancel works in the read step and leaves no process", () =>
+  it.effect("cancel works in the read step and leaves no process", () =>
     run({ warm: true, initial: [portForward], probeAs: "outside" }, (h) =>
       Effect.gen(function* () {
         const opened = yield* h.open;
@@ -1384,7 +1387,7 @@ describe("#445/AC-4 a start or a stop that does not finish", () => {
   );
 
   it.effect(
-    "#445/AC-4 a stop that does not finish in 30 s says so, never stopped, while the process lives; it lands in State 28 when the process ends",
+    "a stop that does not finish in 30 s says so, never stopped, while the process lives; it lands in State 28 when the process ends",
     () =>
       run({ warm: true, initial: [portForward], ...hungOn }, (h) =>
         Effect.gen(function* () {
@@ -1412,7 +1415,7 @@ describe("#445/AC-4 a start or a stop that does not finish", () => {
   );
 
   it.effect(
-    "#445/AC-4 a reconnect whose stop times out ends then, starts no second tunnel and keeps the one that lives",
+    "a reconnect whose stop times out ends then, starts no second tunnel and keeps the one that lives",
     () =>
       run({ warm: true, initial: [portForward], ...hungOn }, (h) =>
         Effect.gen(function* () {
@@ -1433,7 +1436,7 @@ describe("#445/AC-4 a start or a stop that does not finish", () => {
       ),
   );
 
-  it.effect("#445/AC-4 a job always ends: a cleanup stop that hangs is given up after 30 s", () =>
+  it.effect("#445 a job always ends: a cleanup stop that hangs is given up after 30 s", () =>
     run({ warm: true, initial: [portForward], probeAs: "outside", ...hungOn }, (h) =>
       Effect.gen(function* () {
         const { ssm, until } = yield* h.open;
@@ -1472,8 +1475,8 @@ const closeWithin = (scope: Scope.Closeable, seconds: number, tickMillis: number
     yield* Effect.raceFirst(Deferred.await(closed), drive);
   });
 
-describe("#445/AC-4 quitting the app while a step runs closes the scope", () => {
-  it.effect("#445/AC-4 a login step", () =>
+describe("#445 quitting the app while a step runs closes the scope", () => {
+  it.effect("a login step", () =>
     run({ warm: true, initial: [portForward], session: "expired" }, (h) =>
       Effect.gen(function* () {
         const { ssm, scope, until } = yield* h.open;
@@ -1485,7 +1488,7 @@ describe("#445/AC-4 quitting the app while a step runs closes the scope", () => 
     ),
   );
 
-  it.effect("#445/AC-4 a start step", () =>
+  it.effect("a start step", () =>
     run({ warm: true, initial: [portForward], startHangs: true }, (h) =>
       Effect.gen(function* () {
         const { ssm, scope, until } = yield* h.open;
@@ -1497,7 +1500,7 @@ describe("#445/AC-4 quitting the app while a step runs closes the scope", () => 
     ),
   );
 
-  it.effect("#445/AC-4 a read step, which leaves no plugin process behind", () =>
+  it.effect("a read step, which leaves no plugin process behind", () =>
     run({ warm: true, initial: [portForward], probeAs: "outside" }, (h) =>
       Effect.gen(function* () {
         const opened = yield* h.open;
@@ -1513,7 +1516,7 @@ describe("#445/AC-4 quitting the app while a step runs closes the scope", () => 
     ),
   );
 
-  it.effect("#445/AC-4 a stop step that does not finish, once its process ends", () =>
+  it.effect("a stop step that does not finish, once its process ends", () =>
     run({ warm: true, initial: [portForward], ...hungOn }, (h) =>
       Effect.gen(function* () {
         const { ssm, scope, until } = yield* h.open;
@@ -1542,8 +1545,8 @@ const stoppedThenStart = (h: ReturnType<typeof setup>) =>
     return opened;
   });
 
-describe("#445/AC-4 a start that ends in failure replaces the stop the person made", () => {
-  it.effect("#445/AC-4 from State 28, a start that times out is State 25, not State 28", () =>
+describe("#445/AC-2 a start that ends in failure replaces the stop the person made", () => {
+  it.effect("from State 28, a start that times out is State 25, not State 28", () =>
     run({ warm: true, initial: [portForward], startOutcomes: ["ok", "hang"] }, (h) =>
       Effect.gen(function* () {
         const { ssm, until } = yield* stoppedThenStart(h);
@@ -1559,7 +1562,7 @@ describe("#445/AC-4 a start that ends in failure replaces the stop the person ma
     ),
   );
 
-  it.effect("#445/AC-4 from State 28, a start that fails shows its reason", () =>
+  it.effect("from State 28, a start that fails shows its reason", () =>
     run({ warm: true, initial: [portForward], startOutcomes: ["ok", "offline"] }, (h) =>
       Effect.gen(function* () {
         const { ssm, until } = yield* stoppedThenStart(h);
@@ -1572,7 +1575,7 @@ describe("#445/AC-4 a start that ends in failure replaces the stop the person ma
     ),
   );
 
-  it.effect("#445/AC-4 from State 28, a tunnel that never answers is State 25", () =>
+  it.effect("from State 28, a tunnel that never answers is State 25", () =>
     run({ warm: true, initial: [portForward] }, (h) =>
       Effect.gen(function* () {
         const { ssm, until } = yield* stoppedThenStart(h);
@@ -1588,7 +1591,7 @@ describe("#445/AC-4 a start that ends in failure replaces the stop the person ma
     ),
   );
 
-  it.effect("#445/AC-4 a reconnect whose start times out is State 25", () =>
+  it.effect("a reconnect whose start times out is State 25", () =>
     run({ warm: true, initial: [portForward], startOutcomes: ["ok", "hang"] }, (h) =>
       Effect.gen(function* () {
         const { ssm, until } = yield* h.open;
@@ -1605,7 +1608,7 @@ describe("#445/AC-4 a start that ends in failure replaces the stop the person ma
     ),
   );
 
-  it.effect("#445/AC-4 a reconnect whose start fails shows its reason", () =>
+  it.effect("a reconnect whose start fails shows its reason", () =>
     run({ warm: true, initial: [portForward], startOutcomes: ["ok", "offline"] }, (h) =>
       Effect.gen(function* () {
         const { ssm, until } = yield* h.open;
@@ -1620,44 +1623,40 @@ describe("#445/AC-4 a start that ends in failure replaces the stop the person ma
     ),
   );
 
-  it.effect(
-    "#445/AC-4 from State 28, cancelling a start that has not spawned returns to State 28",
-    () =>
-      run({ warm: true, initial: [portForward], startOutcomes: ["ok", "hang"] }, (h) =>
-        Effect.gen(function* () {
-          const { ssm, until } = yield* stoppedThenStart(h);
-          yield* ssm.control(act({ action: "start", id: "api" }));
-          yield* until(stepIs("api", "start"));
-          yield* ssm.control(act({ action: "cancel", id: "api" }));
-          yield* until(jobIs("api", "canceled"));
-          const shown = view(yield* ssm.getState, "api");
-          assert.equal(shown?.state, "stopped");
-          assert.isNull(shown?.lastError);
-        }),
-      ),
+  it.effect("from State 28, cancelling a start that has not spawned returns to State 28", () =>
+    run({ warm: true, initial: [portForward], startOutcomes: ["ok", "hang"] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* stoppedThenStart(h);
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(stepIs("api", "start"));
+        yield* ssm.control(act({ action: "cancel", id: "api" }));
+        yield* until(jobIs("api", "canceled"));
+        const shown = view(yield* ssm.getState, "api");
+        assert.equal(shown?.state, "stopped");
+        assert.isNull(shown?.lastError);
+      }),
+    ),
   );
 
-  it.effect(
-    "#445/AC-4 from State 28, cancelling a start in its read step returns to State 28",
-    () =>
-      run({ warm: true, initial: [portForward] }, (h) =>
-        Effect.gen(function* () {
-          const { ssm, until, recorded } = yield* stoppedThenStart(h);
-          h.clearRecord();
-          h.setProbe("outside");
-          yield* ssm.control(act({ action: "start", id: "api" }));
-          yield* until(stepIs("api", "read"));
-          yield* recorded;
-          yield* ssm.control(act({ action: "cancel", id: "api" }));
-          yield* until(jobIs("api", "canceled"));
-          const shown = view(yield* ssm.getState, "api");
-          assert.equal(shown?.state, "stopped");
-          assert.isNull(shown?.tunnel);
-        }),
-      ),
+  it.effect("from State 28, cancelling a start in its read step returns to State 28", () =>
+    run({ warm: true, initial: [portForward] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until, recorded } = yield* stoppedThenStart(h);
+        h.clearRecord();
+        h.setProbe("outside");
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(stepIs("api", "read"));
+        yield* recorded;
+        yield* ssm.control(act({ action: "cancel", id: "api" }));
+        yield* until(jobIs("api", "canceled"));
+        const shown = view(yield* ssm.getState, "api");
+        assert.equal(shown?.state, "stopped");
+        assert.isNull(shown?.tunnel);
+      }),
+    ),
   );
 
-  it.effect("#445/AC-4 a start that fails again for another reason shows the newer reason", () =>
+  it.effect("a start that fails again for another reason shows the newer reason", () =>
     run({ warm: true, initial: [portForward], startOutcomes: ["offline"] }, (h) =>
       Effect.gen(function* () {
         const { ssm, until } = yield* h.open;
@@ -1674,7 +1673,7 @@ describe("#445/AC-4 a start that ends in failure replaces the stop the person ma
     ),
   );
 
-  it.effect("#445/AC-4 a start that works after a failed one clears the reason", () =>
+  it.effect("a start that works after a failed one clears the reason", () =>
     run({ warm: true, initial: [portForward], startOutcomes: ["offline"] }, (h) =>
       Effect.gen(function* () {
         const { ssm, until } = yield* h.open;

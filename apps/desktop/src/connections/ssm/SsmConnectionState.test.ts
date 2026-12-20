@@ -486,7 +486,7 @@ describe("#445/AC-2 one state when the session a live tunnel started with has ex
     assert.isNull(view.lastError?.session);
   });
 
-  it("#445/AC-4 a stop that did not finish in its time reads as a tunnel that still lives, never as stopped", () => {
+  it("#445/AC-2 a stop that did not finish in its time reads as a tunnel that still lives, never as stopped", () => {
     const timedOut = { ...running("stop", "stop"), state: "timed-out" as const };
     const { view } = deriveConnection(
       base({ ...answering(), job: timedOut, jobAlive: false, stoppedAt: null }),
@@ -507,7 +507,7 @@ describe("#445/AC-2 one state when the session a live tunnel started with has ex
     assert.isNull(gone.view.tunnel);
   });
 
-  it("#445/AC-4 a tunnel whose session ended is State 24 even when its stop did not finish, on the view and on the tray", () => {
+  it("#445/AC-2 a tunnel whose session ended is State 24 even when its stop did not finish, on the view and on the tray", () => {
     const timedOut = { ...running("stop", "stop"), state: "timed-out" as const };
     const ended = deriveConnection(
       base({

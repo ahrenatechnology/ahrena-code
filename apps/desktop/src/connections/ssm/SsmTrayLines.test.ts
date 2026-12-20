@@ -200,7 +200,7 @@ it("#445/AC-2 a drop whose session names no time, or whose reason came from the 
   );
 });
 
-it("#445/AC-4 a stop that did not finish says so beneath a tunnel that is still up", () => {
+it("#445/AC-2 a stop that did not finish says so beneath a tunnel that is still up", () => {
   const port = {
     localPort: 5433,
     remotePort: 5432,

@@ -767,7 +767,7 @@ describe("#445/AC-2 the import panel", () => {
   });
 });
 
-describe("#445/AC-2 #445/AC-4 what the card says when the desktop ends or fails a tunnel", () => {
+describe("#445/AC-2 what the card says when the desktop ends or fails a tunnel", () => {
   const droppedBy = { sessionId: "acme", expiredAt: ago(7 * 60) };
 
   it("names the session and the time of a drop the desktop made, with no claim of a record", () => {
