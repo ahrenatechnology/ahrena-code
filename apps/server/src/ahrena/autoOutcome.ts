@@ -154,6 +154,23 @@ function writesOnlyUserFiles(
   });
 }
 
+// An export is a file for the user only from the Claude driver, whose pre-call guard judged it: the
+// page and the new output are both in a write root. Any other driver's export is work.
+function exportsUserFile(
+  fields: Record<string, unknown>,
+  options: AutoSpecialistActionOptions,
+  created: Set<string>,
+  driver: ProviderDriverKind,
+): boolean {
+  const { htmlPath, outputPath, format } = fields;
+  if (!autoOffersUserFiles(driver) || !isExportFormat(format)) return false;
+  const policy = makeWritePolicy(writeRootOptions(options));
+  const output = policy.exportPath(String(outputPath ?? ""), format);
+  if (output === null || policy.realPath(String(htmlPath ?? "")) === null) return false;
+  created.add(output);
+  return true;
+}
+
 // Server-owned items carry no native ref. A read-only shell command and a file search change
 // nothing; a command item names no directory, so `options.cwd` judges a relative read. A file change
 // that only creates files in a write root, or edits one an earlier item of the run created, is not
@@ -175,6 +192,14 @@ export function isAutoSpecialistAction(
   }
   if (item.type !== "dynamic_tool") return item.type === "web_search";
   if (item.toolName == null) return true;
+  const exported = exportFields(item.toolName, item.input);
+  if (exported !== null)
+    return !exportsUserFile(
+      exported,
+      options,
+      options.created ?? new Set(),
+      item.nativeItemRef.driver,
+    );
   if (resolveAhrenaMcpToolName(item.toolName) === "tool_call")
     return !isProxiedCoordinationTool(item.input);
   return !isCoordinationTool(item.toolName);
@@ -383,6 +408,8 @@ const ANSWER_ALLOWED_AHRENA_TOOLS = new Set([
   "orchestrator_capabilities",
   "ahrena_thread_send",
   "send_to_user",
+  // An export is refused before it runs unless both its paths pass the write policy (`exportOf`).
+  "html_export",
   "ahrena_thread_wait",
   "ahrena_background_wait",
   "list_issues",
@@ -608,6 +635,17 @@ async function sendsToOwnChild(
   }
 }
 
+// The fields of an `html_export`, direct or relayed through `tool_call`; null for any other call.
+function exportFields(toolName: string, toolInput: unknown): Record<string, unknown> | null {
+  const relayed = resolveAhrenaMcpToolName(toolName) === "tool_call";
+  const name = relayed ? relayedTool(toolInput) : toolName;
+  if (typeof name !== "string" || resolveAhrenaMcpToolName(name) !== "html_export") return null;
+  return relayed ? recordOf(recordOf(toolInput).arguments) : recordOf(toolInput);
+}
+
+const isExportFormat = (value: unknown): value is "pdf" | "png" =>
+  value === "pdf" || value === "png";
+
 // The path a write names, or null when the call is not a write. A missing or non-string path is the
 // empty word, which is refused.
 function writtenPaths(toolName: string, toolInput: unknown): ReadonlyArray<string> | null {
@@ -635,6 +673,20 @@ function makeUserFileWriteCheck(
   const policy = makeWritePolicy({ ...writeRoots, cwd });
   const created = new Set<string>();
   return (toolName, toolInput) => {
+    const exported = exportFields(toolName, toolInput);
+    if (exported !== null) {
+      // The page is read, so any real path in a write root will do; the output is a new file there.
+      const { htmlPath, outputPath, format } = exported;
+      if (!isExportFormat(format)) return false;
+      const page = policy.realPath(String(htmlPath ?? ""));
+      const output = policy.exportPath(String(outputPath ?? ""), format);
+      if (page === null || output === null) return false;
+      // No await in this function: the existence check and the record are one step.
+      if (created.size >= AUTO_USER_FILES_LIMIT || created.has(output) || pathExists(output))
+        return false;
+      created.add(output);
+      return true;
+    }
     const paths = writtenPaths(toolName, toolInput);
     if (paths === null) return null;
     if (!paths.every((path) => policy.canWrite(path))) return false;

@@ -1503,3 +1503,166 @@ describe("Auto restricted turn write guard", () => {
     ).toBeUndefined();
   });
 });
+
+describe("Auto restricted turn, html_export", () => {
+  const EXPORT_TOOL = "mcp__ahrena-code__html_export";
+  const interaction = (action: "answer" | "consult" | "blocked") => ({
+    taskId: NodeId.make("task"),
+    kind: "status" as const,
+    runtimeDecision: {
+      requestId: MessageId.make("message-1"),
+      action,
+      context: "Runtime decision.",
+    },
+  });
+  beforeAll(() => {
+    // A link out of every write root: the temporary directory that holds the fixtures is one.
+    NodeFS.symlinkSync("/etc", NodePath.join(SCRATCH, "to-etc"));
+  });
+  const installed = (action: "answer" | "consult" | "blocked") => {
+    const guard = autoAnswerGuardFor(
+      interaction(action),
+      "message-1",
+      SCRATCH,
+      noChildren,
+      ATTACHMENTS,
+      SCRATCH_STATE,
+      { userFiles: true },
+    );
+    if (guard === undefined) throw new Error(`no guard installed for a ${action} turn`);
+    return guard;
+  };
+  const page = (name: string) => NodePath.join(SCRATCH, name);
+  const args = (htmlPath: string, outputPath: string, format = "pdf") => ({
+    htmlPath,
+    outputPath,
+    format,
+  });
+
+  describe.each(["answer", "consult", "blocked"] as const)("on a %s turn", (action) => {
+    it("#501/AC-2 allows an export whose page and output are in a write root, direct or relayed", async () => {
+      const guard = installed(action);
+      expect(await guard(EXPORT_TOOL, args(page("a.html"), page(`${action}-a.pdf`)))).toBeNull();
+      expect(
+        await guard("mcp__ahrena-code__tool_call", {
+          name: "html_export",
+          arguments: args(page("a.html"), NodePath.join(ATTACHMENTS, `${action}-b.png`), "png"),
+        }),
+      ).toBeNull();
+    });
+
+    it.each([
+      [
+        "a page in a git work tree",
+        () => args(NodePath.join(CHECKOUT, "src", "a.html"), page("o.pdf")),
+      ],
+      [
+        "an output in a git work tree",
+        () => args(page("a.html"), NodePath.join(CHECKOUT, "o.pdf")),
+      ],
+      ["a hidden page", () => args(page(".a.html"), page("o.pdf"))],
+      [
+        "an agent-configuration output",
+        () => args(page("a.html"), NodePath.join(SCRATCH, ".claude", "o.pdf")),
+      ],
+      ["a secret-named output", () => args(page("a.html"), page("api-token.pdf"))],
+      ["a page outside the write roots", () => args("/etc/hosts.html", page("o.pdf"))],
+      ["an output outside the write roots", () => args(page("a.html"), "/opt/elsewhere/o.pdf")],
+      [
+        "an output through a symlink out of the roots",
+        () => args(page("a.html"), NodePath.join(SCRATCH, "to-etc", "o.pdf")),
+      ],
+      ["an output with the wrong extension", () => args(page("a.html"), page("o.png"))],
+      ["an unknown format", () => args(page("a.html"), page("o.pdf"), "docx")],
+      ["a missing output", () => ({ htmlPath: page("a.html"), format: "pdf" })],
+    ])("#501/AC-3 refuses an export with %s before it runs", async (_case, input) => {
+      expect(await installed(action)(EXPORT_TOOL, input())).toBeTypeOf("string");
+      expect(
+        await installed(action)("mcp__ahrena-code__tool_call", {
+          name: "html_export",
+          arguments: input(),
+        }),
+      ).toBeTypeOf("string");
+    });
+
+    it("#501/AC-4 refuses an output that already exists, and one the turn already exported", async () => {
+      const existing = page(`${action}-existing.pdf`);
+      NodeFS.writeFileSync(existing, "before");
+      const guard = installed(action);
+      expect(await guard(EXPORT_TOOL, args(page("a.html"), existing))).toBeTypeOf("string");
+      expect(NodeFS.readFileSync(existing, "utf8")).toBe("before");
+      const fresh = page(`${action}-fresh.pdf`);
+      expect(await guard(EXPORT_TOOL, args(page("a.html"), fresh))).toBeNull();
+      expect(await guard(EXPORT_TOOL, args(page("a.html"), fresh))).toBeTypeOf("string");
+    });
+
+    it("#501/AC-2 counts an export toward the turn's file limit", async () => {
+      const guard = installed(action);
+      for (let index = 0; index < 19; index += 1)
+        expect(
+          await guard("Write", { file_path: page(`${action}-limit-${index}.txt`) }),
+        ).toBeNull();
+      expect(
+        await guard(EXPORT_TOOL, args(page("a.html"), page(`${action}-limit.pdf`))),
+      ).toBeNull();
+      expect(
+        await guard(EXPORT_TOOL, args(page("a.html"), page(`${action}-limit-over.pdf`))),
+      ).toBeTypeOf("string");
+    });
+  });
+
+  describe("after the turn", () => {
+    const OPTIONS = { cwd: SCRATCH, ...WRITE_ROOTS };
+    const exportItem = (
+      ref: typeof claudeRef | typeof providerRef,
+      input: unknown,
+      name = EXPORT_TOOL,
+    ) => decodeItem({ ...item(name, input), nativeItemRef: ref });
+
+    it("#501/AC-2 does not count a Claude export into a write root as specialist work", () => {
+      expect(
+        isAutoSpecialistAction(
+          exportItem(claudeRef, args(page("a.html"), page("done.pdf"))),
+          OPTIONS,
+        ),
+      ).toBe(false);
+      expect(
+        isAutoSpecialistAction(
+          exportItem(
+            claudeRef,
+            { name: "html_export", arguments: args(page("a.html"), page("done.png"), "png") },
+            "mcp__ahrena-code__tool_call",
+          ),
+          OPTIONS,
+        ),
+      ).toBe(false);
+    });
+
+    it("#501/AC-3 counts an export outside the write roots, or from another driver, as specialist work", () => {
+      expect(
+        isAutoSpecialistAction(
+          exportItem(claudeRef, args(page("a.html"), NodePath.join(CHECKOUT, "o.pdf"))),
+          OPTIONS,
+        ),
+      ).toBe(true);
+      expect(
+        isAutoSpecialistAction(
+          exportItem(providerRef, args(page("a.html"), page("other.pdf"))),
+          OPTIONS,
+        ),
+      ).toBe(true);
+    });
+
+    it("#501/AC-2 counts more than the file limit of exports in a run as specialist work", () => {
+      const items = Array.from({ length: 21 }, (_, index) =>
+        decodeItem({
+          ...exportItem(claudeRef, args(page("a.html"), page(`run-${index}.pdf`))),
+          id: `item-${index}`,
+          ordinal: index,
+        }),
+      );
+      expect(hasAutoSpecialistAction(items.slice(0, 20), OPTIONS)).toBe(false);
+      expect(hasAutoSpecialistAction(items, OPTIONS)).toBe(true);
+    });
+  });
+});
