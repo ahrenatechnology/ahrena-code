@@ -20756,6 +20756,7 @@
     ]
   ],
   "d16bd38dfaba7cbf": "Fora",
+  "c4dc2135aad50a78": ["desde ", ["time"], " · fechando o túnel"],
   "4d83ad89e6121715": ["desde ", ["time"], " · nenhum processo do túnel"],
   "9b5daf6d9363baad": "Subindo",
   "a17c37b8838827d6": "abrindo a sessão do SSM",
@@ -20801,6 +20802,8 @@
   "6de30d74a97cd93b": "Entrar na AWS",
   "db4ef9ac261a5e61": "O login na AWS não terminou",
   "2cade2ccec3470f2": "O túnel não foi iniciado. Use \"Entrar na AWS e subir o túnel\" para tentar de novo.",
+  "c070a8f1dae0d007": "O túnel não parou.",
+  "6bc9ee8a7bc989bf": "O comando de parar não terminou a tempo, então o túnel continua no ar. Tente de novo.",
   "c8a89c0b026235c5": "A conexão não some: a última leitura fica embaixo, e nada avisa queda até você subir o túnel de novo.",
   "5419566b888c7819": "Escolher sessão",
   "2c2f7c76c0c68a48": "Cole esta linha no Host do seu ~/.ssh/config",

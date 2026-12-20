@@ -264,6 +264,10 @@ export interface SsmConnectionView {
   readonly upSpan: string | null;
   /** A tunnel process lives, whatever its ports answer: a `down` card can still hold one. */
   readonly tunnelRunning: boolean;
+  /** The desktop is closing the process because its AWS session ended: the tunnel is down already. */
+  readonly tunnelEnded: boolean;
+  /** A stop ran out of its time and the process still lives. */
+  readonly stopNotFinished: boolean;
   readonly session: SsmSessionCell;
   /** What the tunnel forwards now: while it is up, the ports it started with. */
   readonly ports: readonly SsmPortView[];

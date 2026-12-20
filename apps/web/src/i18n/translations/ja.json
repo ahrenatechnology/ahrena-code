@@ -19813,6 +19813,7 @@
     ]
   ],
   "d16bd38dfaba7cbf": "Down",
+  "c4dc2135aad50a78": [["time"], "から · トンネルを閉じています"],
   "4d83ad89e6121715": ["since ", ["time"], " · no tunnel process"],
   "9b5daf6d9363baad": "Starting",
   "a17c37b8838827d6": "opening the SSM session",
@@ -19858,6 +19859,8 @@
   "6de30d74a97cd93b": "Sign in to AWS",
   "db4ef9ac261a5e61": "The AWS sign-in did not finish",
   "2cade2ccec3470f2": "The tunnel was not started. Use \"Sign in to AWS and start the tunnel\" to try again.",
+  "c070a8f1dae0d007": "トンネルが停止しませんでした。",
+  "6bc9ee8a7bc989bf": "停止コマンドが時間内に完了しなかったため、トンネルはまだ動作しています。もう一度お試しください。",
   "c8a89c0b026235c5": "The connection does not go away: the last reading stays below, and nothing warns about a drop until you start the tunnel again.",
   "5419566b888c7819": "Choose session",
   "2c2f7c76c0c68a48": "Add this line to the Host in your ~/.ssh/config",

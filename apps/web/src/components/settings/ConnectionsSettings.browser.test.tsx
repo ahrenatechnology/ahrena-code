@@ -352,6 +352,7 @@ it("shows SSO expirado and the main action for a down SSM connection, then Conec
         at: "2026-12-19T06:11:00.000Z",
         exitCode: null,
         holder: null,
+        session: null,
       },
       actions: { start: true, stop: false, reconnect: true, loginAndStart: true },
     }),
@@ -414,7 +415,12 @@ it("shows SSO expirado and the main action for a down SSM connection, then Conec
     desktop.push.ssm?.(
       ssmState({
         state: "up",
-        tunnel: { sessionId: "acme", since: "2026-12-19T06:11:00.000Z" },
+        tunnel: {
+          sessionId: "acme",
+          since: "2026-12-19T06:11:00.000Z",
+          ended: false,
+          stopFailed: false,
+        },
         ports: ssmPorts("responding"),
         cloud: { sessionId: "acme", state: "valid", expiresAt: "2026-12-19T22:02:00.000Z" },
         actions: { start: false, stop: true, reconnect: true, loginAndStart: false },

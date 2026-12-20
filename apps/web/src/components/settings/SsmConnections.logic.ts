@@ -118,6 +118,24 @@ function reasonOf(
   const resolve = context.resolve ?? m;
   switch (error.reason) {
     case "sso-expired": {
+      // The desktop's own drop names the session and when it ended, so the card owes no record.
+      const dropped = error.session;
+      if (dropped !== null) {
+        const droppedAtMs = instantOf(dropped.expiredAt);
+        return {
+          kind: "sso-expired",
+          times:
+            dropped.expiredAt === null || droppedAtMs === null
+              ? null
+              : {
+                  session: dropped.sessionId,
+                  expiredAtTime: context.formatTime(dropped.expiredAt),
+                  expiredSpan: formatSpan(minutesBetween(droppedAtMs, context.nowMs), resolve),
+                  droppedAtTime: context.formatTime(error.at),
+                },
+          fromRecord: false,
+        };
+      }
       const fromRecord = view.cloud.state !== "expired";
       const expiredAtMs = instantOf(entry?.expiresAt ?? null);
       if (fromRecord || entry?.expiresAt == null || expiredAtMs === null) {
@@ -209,6 +227,8 @@ function connectionView(
         ? null
         : formatSpan(minutesBetween(upSinceMs, context.nowMs), context.resolve ?? m),
     tunnelRunning: view.tunnel !== null,
+    tunnelEnded: view.tunnel?.ended === true,
+    stopNotFinished: view.tunnel?.stopFailed === true,
     session: sessionCell(view, entry, context),
     ports: view.ports.map((port) => ({
       localPort: port.localPort,

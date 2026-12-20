@@ -72,6 +72,8 @@ const baseConnection = (overrides: Partial<SsmConnectionView> = {}): SsmConnecti
     remotePort: null,
   },
   tunnelRunning: true,
+  tunnelEnded: false,
+  stopNotFinished: false,
   portsRead: { responding: 3, total: 4 },
   reason: null,
   job: null,
@@ -89,6 +91,8 @@ const baseConnection = (overrides: Partial<SsmConnectionView> = {}): SsmConnecti
 const downExpired = connection({
   state: "down",
   tunnelRunning: false,
+  tunnelEnded: false,
+  stopNotFinished: false,
   sinceTime: "03:11",
   upSpan: null,
   session: expiredSession,
@@ -522,6 +526,8 @@ describe("SsmSettingsSection states", () => {
           sinceTime: "03:11",
           upSpan: "10 min",
           tunnelRunning: true,
+          tunnelEnded: false,
+          stopNotFinished: false,
           portsRead: null,
           reason: { kind: "core-not-answering" },
           actions: { start: true, stop: true, reconnect: true, loginAndStart: false },
@@ -537,6 +543,67 @@ describe("SsmSettingsSection states", () => {
     await expect.element(screen.getByText("Fora", { exact: true })).not.toBeInTheDocument();
     await expect.element(screen.getByText(/nenhum processo do túnel/)).not.toBeInTheDocument();
     expect(await auditAccessibility(screen.container)).toEqual([]);
+  });
+
+  it("draws a tunnel the desktop is closing for its expired session as down, closing the tunnel", async () => {
+    const { screen } = await renderSsm(
+      view([
+        connection({
+          state: "failing",
+          sinceTime: "03:11",
+          upSpan: null,
+          tunnelRunning: true,
+          tunnelEnded: true,
+          portsRead: null,
+          reason: {
+            kind: "sso-expired",
+            times: {
+              session: "acme",
+              expiredAtTime: "03:10",
+              expiredSpan: "1 min",
+              droppedAtTime: "03:11",
+            },
+            fromRecord: false,
+          },
+          actions: { start: false, stop: true, reconnect: false, loginAndStart: true },
+        }),
+      ]),
+    );
+    await using _screen = screen;
+    await expect.element(screen.getByText("Fora", { exact: true }).first()).toBeVisible();
+    await expect
+      .element(screen.getByText("desde 03:11 · fechando o túnel", { exact: true }))
+      .toBeVisible();
+    await expect.element(screen.getByText("No ar", { exact: true })).not.toBeInTheDocument();
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+  });
+
+  it("says a stop did not finish while the tunnel still runs, and offers Tentar novamente", async () => {
+    const { screen, actions } = await renderSsm(
+      view([
+        connection({
+          stopNotFinished: true,
+          actions: { start: false, stop: true, reconnect: true, loginAndStart: false },
+        }),
+      ]),
+    );
+    await using _screen = screen;
+    await expect.element(screen.getByText("O túnel não parou.", { exact: true })).toBeVisible();
+    await expect
+      .element(
+        screen.getByText(
+          "O comando de parar não terminou a tempo, então o túnel continua no ar. Tente de novo.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+    await expect.element(screen.getByText("Parado por você")).not.toBeInTheDocument();
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+    await userEvent.click(button("Tentar novamente"));
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Parar o túnel" }),
+    );
+    expect(actions.onStop).toHaveBeenCalledExactlyOnceWith("workstation");
   });
 
   it("draws every forwarded port with its states", async () => {

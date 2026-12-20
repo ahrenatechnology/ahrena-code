@@ -46,7 +46,12 @@ const connection = (
   job: null,
   tunnel:
     (overrides.state ?? "down") === "up"
-      ? { sessionId: cfg.sessionId, since: "2026-12-19T06:11:00.000Z" }
+      ? {
+          sessionId: cfg.sessionId,
+          since: "2026-12-19T06:11:00.000Z",
+          ended: false,
+          stopFailed: false,
+        }
       : null,
   ...overrides,
 });
@@ -447,12 +452,18 @@ describe("useSsmConnections stopping tunnels of a session", () => {
   it("stops a tunnel whose process lives although its ports stopped answering", async () => {
     const silent = connection({
       state: "down",
-      tunnel: { sessionId: "acme", since: "2026-12-19T06:11:00.000Z" },
+      tunnel: {
+        sessionId: "acme",
+        since: "2026-12-19T06:11:00.000Z",
+        ended: false,
+        stopFailed: false,
+      },
       lastError: {
         reason: "core-not-answering",
         at: "2026-12-19T07:00:00.000Z",
         exitCode: null,
         holder: null,
+        session: null,
       },
       actions: { start: true, stop: true, reconnect: true, loginAndStart: false },
     });
