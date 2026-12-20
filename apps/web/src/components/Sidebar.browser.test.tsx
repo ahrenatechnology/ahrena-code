@@ -41,7 +41,11 @@ import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
-import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
+import {
+  __setClientSettingsForTests,
+  getClientSettings,
+  persistClientSettingsPatch,
+} from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
@@ -1558,11 +1562,7 @@ describe("sidebar thread card layout", () => {
     expect(vi.mocked(useSubagentTree).mock.calls.every(([ref]) => ref === null)).toBe(true);
 
     await act(() =>
-      __setClientSettingsForTests({
-        ...DEFAULT_CLIENT_SETTINGS,
-        sidebarWorkingShelfEnabled: false,
-        sidebarSubagentTreeEnabled: true,
-      }),
+      persistClientSettingsPatch({ sidebarSubagentTreeEnabled: true }, async () => {}),
     );
 
     await expect
