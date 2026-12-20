@@ -4,8 +4,7 @@ import {
   withRemainingTopics,
 } from "../ahrena/autoCoordination.ts";
 import {
-  AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
-  AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
+  autoRestrictedInstructions,
   autoInteractionAllowsCompletion,
   autoInteractionPermitsCoordinatorWork,
 } from "../ahrena/autoOutcome.ts";
@@ -101,6 +100,8 @@ const CONTINUE_TOPICS_MESSAGE =
 const TOPICS_LEAKING_HANDOFF = `Scope note: this is the first of three deliverables; the other two (${AUTO_TOPICS[1]}, and ${AUTO_TOPICS[2]}) are handled elsewhere.`;
 const AUTO_TOPICS_MESSAGE =
   "Three things: the issue button, the Workflow entry and the context size.";
+const claudeInstanceId = ProviderInstanceId.make("claude");
+const claudeModelSelection = { instanceId: claudeInstanceId, model: "claude-sonnet-4-5" };
 // A test arms this to make the adapter's capability reads fail or report other capabilities.
 const adapterFault: {
   capabilities?: ReturnType<ProviderAdapter.ProviderAdapter["Service"]["getCapabilities"]>;
@@ -111,6 +112,11 @@ const adapter = {
   getCapabilities: () => adapterFault.capabilities ?? Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for metadata controls"),
+} as ProviderAdapter.ProviderAdapter["Service"];
+const claudeAdapter = {
+  ...adapter,
+  instanceId: claudeInstanceId,
+  driver: ProviderDriverKind.make("claudeAgent"),
 } as ProviderAdapter.ProviderAdapter["Service"];
 const layerDatabase = SqlitePersistence.layerMemory;
 const makeTestLayer = (
@@ -125,7 +131,7 @@ const makeTestLayer = (
     EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
     ProviderReplayHarness.layerWithRegistry(
       { name: "control-reads" },
-      ProviderAdapterRegistry.layerFromAdapters([adapter]),
+      ProviderAdapterRegistry.layerFromAdapters([adapter, claudeAdapter]),
       {
         databaseLayer: layerDatabase,
         runEffectWorker: false,
@@ -4929,8 +4935,11 @@ it.effect("blocks reserved recovery after the builder changes its agent", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
-const ADMINISTRATIVE_CONTEXT = AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT;
-const ADMINISTRATIVE_TOPICS_CONTEXT = AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT;
+// The runs here are on the Codex adapter, which is offered no user files; the Claude run is below.
+const ADMINISTRATIVE_CONTEXT = autoRestrictedInstructions({ userFiles: false }).administrative;
+const ADMINISTRATIVE_TOPICS_CONTEXT = autoRestrictedInstructions({
+  userFiles: false,
+}).administrativeTopics;
 const DIRECT_ANSWER_CONTEXT =
   "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
 
@@ -7191,5 +7200,67 @@ it.effect(
         results.map((transfer) => transfer.sourcePoint.runId).toSorted(),
         [childRun.id, followupRun.id].toSorted(),
       );
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  ["codex", modelSelection, false],
+  ["claudeAgent", claudeModelSelection, true],
+] as const)(
+  "#494/AC-7 Auto's restricted text offers user files only on the Claude driver (%s)",
+  ([, selection, offersUserFiles]) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make(`runtime-auto-driver-${selection.instanceId}`);
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`driver:create:${selection.instanceId}`),
+        threadId,
+        projectId: ProjectId.make("project:runtime"),
+        title: "Auto request",
+        modelSelection: selection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        agentSelection: DEFAULT_FRAMEWORK_AGENT,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`driver:first:${selection.instanceId}`),
+        threadId,
+        messageId: MessageId.make(`driver:first:${selection.instanceId}`),
+        text: "Which agents are available?",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+      });
+      const first = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+      yield* orchestrator.dispatch({
+        type: "auto.request.resolve",
+        commandId: CommandId.make(`driver:route:${selection.instanceId}`),
+        threadId,
+        runId: first.id,
+        attemptId: first.activeAttemptId!,
+        childThreadId: null,
+        proposal: {
+          action: "consult",
+          taskId: null,
+          agentSelection: null,
+          handoff: "Explain available roles.",
+        },
+      });
+      const context = (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction!
+        .runtimeDecision?.context;
+      assert.equal(
+        context,
+        autoRestrictedInstructions({ userFiles: offersUserFiles }).administrative,
+      );
+      assert.equal(context?.includes("files for the user"), offersUserFiles);
+      assert.include(context, "read-only shell lookups");
     }).pipe(Effect.provide(layerTest)),
 );
