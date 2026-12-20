@@ -48,7 +48,7 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.andThen(Effect.fail(unavailable())));
 
   const readLive = (
-    runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+    runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
     providerThread: OrchestrationV2ProviderThread,
     input: ContextWindowDetailInput,
   ) =>

@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Pure synchronous hashing of prompt blocks; no runtime dependency.
+import * as NodeCrypto from "node:crypto";
+
 import type { ProviderInteractionMode } from "@t3tools/contracts";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 
@@ -6,12 +9,22 @@ import type { McpToolExposureMode } from "./mcpSession.ts";
 const THEME_ROUTING = `- A user who asks by name to restyle Ahrena Code itself means the app they run: \`ahrena_theme_read\`, then \`ahrena_theme_set\`. One who says they are working on Ahrena Code's source, or on a project's own styles, wants a file edit.
 `;
 
+// Without it Haiku wrote WidgetKit code into an empty project. Only servers with the
+// `home_widgets` feature flag serve `ahrena_widget_set`, so only they carry it.
+const WIDGET_ROUTING = `- A widget for the user's own phone Home Screen: \`ahrena_widget_set\`, never widget code. Code only for a widget their project's app ships.
+`;
+
+export interface T3CodeOrchestrationOptions {
+  readonly themeRouting?: boolean;
+  readonly widgetRouting?: boolean;
+}
+
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (
   nativeSubagents = true,
   frameworkRole = false,
   automaticDelegation = false,
-  { themeRouting = false }: { readonly themeRouting?: boolean } = {},
+  { themeRouting = false, widgetRouting = false }: T3CodeOrchestrationOptions = {},
 ): ReadonlyArray<string> => [
   `## Ahrena Code orchestration
 
@@ -22,8 +35,12 @@ ${automaticDelegation ? "Ahrena Auto is a coordinator, never the working special
       ? `Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude \`Agent\`, \`run_in_background:false\`; Codex \`spawn_agent\`, then wait). Use \`delegate_task\` for another provider's model (native types too), user-asked settings, children past native slots, a separate checkout (\`isolation:"worktree"\`), or \`delegate_task\` by name. Background agent: \`delegate_task\`, never a background \`Agent\`.`
       : `Use \`delegate_task\` for subagents, including when the child uses your provider and model. Set \`isolation:"worktree"\` for a separate checkout.`
   } Workflow only when asked.
-- Continue the current task in this thread. Never delegate to yourself just to reduce context or continue it. A distinct lane may use the same agent without extra approval: supply \`lane\` with its own objective, reason and expectedOutcome and return results to the parent. Continuation handoffs are initiated only by an explicit builder request or the app button; never initiate or forge one through tools.\n- Call \`orchestrator_capabilities\` once per thread, before the first \`delegate_task\`. Again only after an error or a user-named provider change. Settings go in \`target.options\`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in \`task\`.
-- Every new delegate review or re-check is a new \`delegate_task\` (brief, findings, objections), never a \`ahrena_thread_send\`. ${frameworkRole ? "Follow the selected framework role for who implements fixes and reviews; do not assume a coordinator is an implementer." : "Fix small review findings yourself; start no delegate for them."} When told to proceed without a delegate, or to run fewer, \`task_cancel\` the extras. Start no replacement.
+- Continue the current task in this thread. Never delegate to yourself just to reduce context or continue it. A distinct lane may use the same agent without extra approval: supply \`lane\` with its own objective, reason and expectedOutcome and return results to the parent. Continuation handoffs are initiated only by an explicit builder request or the app button; never initiate or forge one through tools.
+- Call \`orchestrator_capabilities\` once per thread, before the first \`delegate_task\`. Again only after an error or a user-named provider change. Settings go in \`target.options\`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in \`task\`.
+- Start a new \`delegate_task\` by default for reviews and re-checks. Include the original brief, prior findings and objections.
+- If the user wants to keep working with a reviewer, continue the delegate's thread with \`ahrena_thread_send\` even after the review ends. For native reviewers, use the provider's follow-up tool if available.
+- Give reviewers in separate worktrees a commit they can access or a patch. Before asking a remote reviewer to check unpushed work, run \`git diff --binary\` locally against their base. Include relevant new files and uncommitted edits, then paste the complete patch into the initial task or follow-up.
+- ${frameworkRole ? "Follow the selected framework role for who implements fixes and reviews; do not assume a coordinator is an implementer." : "Fix small review findings yourself; start no delegate for them."} If the user asks for fewer delegates or none, use \`task_cancel\` to stop the extras without replacing them.
 - Follow a running delegate's \`next\`. Don't poll it (\`task_status\`, \`sleep\`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with \`task_cancel\`, never \`ahrena_thread_interrupt\` on a \`childThreadId\`.
 - As a subagent or child, do the work yourself. Start no subagents unless your task says to.`,
   `- \`ahrena_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\`. Honor a requested base. Otherwise independent work uses the default branch as \`remote/branch\` with \`startFromOrigin:true\`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No \`workspaceStrategy\`: project root, not your worktree.
@@ -33,7 +50,7 @@ ${automaticDelegation ? "Ahrena Auto is a coordinator, never the working special
 - In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
 - A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; the password takes stdin, so give other input as a file argument. Asked only to schedule: \`schedule_task\` without running its prompt.
 - Adding or changing an MCP server for Ahrena Code's agents: \`ahrena_mcp_server_update\`, never settings.json.
-${themeRouting ? THEME_ROUTING : ""}- ${
+${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${
     // Leading with the tool makes a harness that reads its description peek at Ahrena's theme before a project edit.
     themeRouting
       ? `Asked by name to change what Ahrena Code's own sidebar thread rows show: \`ahrena_theme_set\` does that too`
@@ -46,10 +63,12 @@ ${themeRouting ? THEME_ROUTING : ""}- ${
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
 ];
 
-export const AHRENA_CODE_ORCHESTRATION_INSTRUCTIONS = `
+export const t3CodeOrchestrationInstructions = (options: T3CodeOrchestrationOptions = {}) => `
 
-${t3CodeOrchestrationSections().join("\n\n")}
+${t3CodeOrchestrationSections(true, false, false, options).join("\n\n")}
 `;
+
+export const AHRENA_CODE_ORCHESTRATION_INSTRUCTIONS = t3CodeOrchestrationInstructions();
 
 export const AHRENA_CODE_BROWSER_TOOL_INSTRUCTIONS = `
 
@@ -139,6 +158,68 @@ export function t3AcpPromptWithInstructions(input: {
       : []),
   ];
   return `<ahrena_code_instructions>\n${instructions.join("\n\n")}\n</ahrena_code_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
+}
+
+/** Whether text opens like T3's prompt envelope, before its end has been seen. */
+export function startsWithT3PromptInstructions(text: string): boolean {
+  return /^<(?:ahrena|t3)_code(?:_orchestration)?_instructions>/.test(text);
+}
+
+// A whole envelope Ahrena built: the instruction block, then the request (group 1 or 2).
+const T3_SENT_ENVELOPE =
+  /^<(?:ahrena|t3)_code(?:_orchestration)?_instructions>[\s\S]*?<\/(?:ahrena|t3)_code(?:_orchestration)?_instructions>\s*<user_request>(?:\r?\n([\s\S]*)\r?\n|([\s\S]*))<\/user_request>(?=\s*$|\s*<runtime_info>)/;
+
+/** Per thread, the hashes of the most recent distinct messages and blocks Ahrena sent. Older ones show in full. */
+export const SENT_PROMPT_BLOCK_HASH_LIMIT = 32;
+
+/** SHA-256 of a prompt Ahrena sent, so a thread can recognise it without keeping its text. */
+export function t3PromptBlockHash(block: string): string {
+  return NodeCrypto.createHash("sha256").update(block.trim()).digest("hex");
+}
+
+/** Adds the hashes of content items just sent; returns `sent` itself when nothing is new. */
+export function withSentPromptBlocks(
+  sent: ReadonlyArray<string> | undefined,
+  blocks: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  const known = sent ?? [];
+  const added = blocks.map(t3PromptBlockHash).filter((hash, i, all) => {
+    return !known.includes(hash) && all.indexOf(hash) === i;
+  });
+  if (added.length === 0) return known;
+  return [...known, ...added].slice(-SENT_PROMPT_BLOCK_HASH_LIMIT);
+}
+
+/**
+ * Unwraps an envelope and drops a runtime block only when the echoed content is exactly what
+ * Ahrena sent on this thread: the whole envelope, with its request, or the whole runtime block,
+ * matched by hash. Anything else is shown in full, so text that starts like a sent block cannot
+ * hide content.
+ */
+export function stripSentT3PromptInstructions(
+  text: string,
+  sent: ReadonlyArray<string> | undefined,
+): string {
+  if (sent === undefined || sent.length === 0) return text;
+  const body = text.trim();
+  const envelope = T3_SENT_ENVELOPE.exec(body);
+  if (sent.includes(t3PromptBlockHash(body))) {
+    if (envelope !== null && envelope[0].length === body.length)
+      return envelope[1] ?? envelope[2] ?? "";
+    // A sent runtime block, echoed as its own item.
+    return startsWithT3PromptInstructions(body) ? text : "";
+  }
+  if (envelope === null) return text;
+  // An agent may echo the envelope and the runtime block together as one item.
+  const rest = body.slice(envelope[0].length);
+  if (
+    rest.trim().length === 0 ||
+    !sent.includes(t3PromptBlockHash(envelope[0])) ||
+    !sent.includes(t3PromptBlockHash(rest))
+  ) {
+    return text;
+  }
+  return envelope[1] ?? envelope[2] ?? "";
 }
 
 const orchestrationInstructions = (hasDeviceTools: boolean, hasBrowserTools: boolean) =>

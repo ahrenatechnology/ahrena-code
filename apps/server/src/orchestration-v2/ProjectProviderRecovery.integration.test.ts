@@ -19,13 +19,14 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as Option from "effect/Option";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 import * as Harness from "../../testkit/ProviderReplayHarness.ts";
 
 const environmentId = EnvironmentId.make("recovery-pipeline-environment");
@@ -39,11 +40,11 @@ const selection = (instanceId: ProviderInstanceId) => ({ instanceId, model: "gpt
 function refusingAdapter(
   instanceId: ProviderInstanceId,
   sent: string[],
-): ProviderAdapter.ProviderAdapterV2["Service"] {
+): ProviderAdapter.ProviderAdapter["Service"] {
   return {
     instanceId,
     driver,
-    getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+    getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
     openSession: (input) =>
       Effect.gen(function* () {
@@ -55,7 +56,7 @@ function refusingAdapter(
           status: "ready",
           cwd: input.runtimePolicy.cwd ?? "/fixture",
           model: input.modelSelection.model,
-          capabilities: CodexProviderCapabilitiesV2,
+          capabilities: CodexProviderCapabilities,
           extensionStatuses: [],
           createdAt: now,
           updatedAt: now,
@@ -67,7 +68,7 @@ function refusingAdapter(
           providerSessionId: input.providerSessionId,
           providerSession,
           events: Stream.never,
-          ensureThread: (thread: ProviderAdapter.ProviderAdapterV2EnsureThreadInput) =>
+          ensureThread: (thread: ProviderAdapter.ProviderAdapterEnsureThreadInput) =>
             Effect.succeed({
               id: ProviderThreadId.make(`fixture:${instanceId}:${thread.threadId}`),
               driver,
@@ -92,10 +93,10 @@ function refusingAdapter(
             }),
           resumeThread: ({
             providerThread,
-          }: Parameters<ProviderAdapter.ProviderAdapterV2SessionRuntime["resumeThread"]>[0]) =>
+          }: Parameters<ProviderAdapter.ProviderAdapterSessionRuntime["resumeThread"]>[0]) =>
             Effect.succeed(providerThread),
           startTurn: (
-            turn: Parameters<ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"]>[0],
+            turn: Parameters<ProviderAdapter.ProviderAdapterSessionRuntime["startTurn"]>[0],
           ) =>
             Effect.gen(function* () {
               sent.push(instanceId);
@@ -112,7 +113,7 @@ function refusingAdapter(
                 },
               });
             }),
-        } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime;
+        } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime;
       }),
   };
 }
@@ -196,6 +197,29 @@ it.effect.each(projectProviderRecoveryPipelineScenarios)(
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const threadId = ThreadId.make("recovery-pipeline-thread");
+      // Turn start reads the workspace root from the project store.
+      const at = "2026-03-24T00:00:00.000Z";
+      yield* (yield* ProjectStore.ProjectStoreV2).apply({
+        aggregateKind: "project",
+        aggregateId: projectId,
+        occurredAt: at,
+        commandId: null,
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        sequence: 1,
+        eventId: EventId.make("recovery-project-created"),
+        type: "project.created",
+        payload: {
+          projectId,
+          title: "Recovery fixture",
+          workspaceRoot: "/fixture",
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: at,
+          updatedAt: at,
+        },
+      });
       yield* orchestrator.dispatch({
         type: "thread.create",
         commandId: CommandId.make("recovery-create"),
