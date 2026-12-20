@@ -276,6 +276,14 @@ export interface ConversationTurn {
 }
 
 /**
+ * Whether the current message lets Auto open a task: an explicit go signal, or a short approval
+ * while a finished task awaits the user. Delegating anywhere else answers in chat instead.
+ */
+export function allowsDelegation(text: string, tasks: ReadonlyArray<RoutingTask>): boolean {
+  return hasGoSignal(text) || (tasks.some(awaitsUser) && isShortApproval(text));
+}
+
+/**
  * Conversation mode in code: the router is a model, so its proposal is checked against the same
  * rule the prompt states. A delegation with no go signal in this request becomes an answer in
  * chat, unless a finished task is waiting for the user's go-ahead and the message is a short approval
@@ -286,12 +294,7 @@ export function applyConversationMode(
   text: string,
   tasks: ReadonlyArray<RoutingTask>,
 ): AutoCoordinationProposal {
-  if (
-    proposal.action !== "delegate" ||
-    hasGoSignal(text) ||
-    (tasks.some(awaitsUser) && isShortApproval(text))
-  )
-    return proposal;
+  if (proposal.action !== "delegate" || allowsDelegation(text, tasks)) return proposal;
   return { ...proposal, action: "answer", taskId: null, agentSelection: null };
 }
 

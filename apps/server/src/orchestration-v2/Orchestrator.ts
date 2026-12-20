@@ -3,6 +3,7 @@ import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
 import {
   acceptedDelegationContext,
   acceptedFollowupContext,
+  allowsDelegation,
   AUTO_UNAPPLIED_PROPOSAL_CONTEXT,
   autoRecoveryText,
   splitTopics,
@@ -16,6 +17,8 @@ import {
   AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
   AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
+  AUTO_COORDINATION_CHILD_GONE_INSTRUCTION,
+  AUTO_COORDINATION_CHILD_GONE_TOPICS_INSTRUCTION,
   AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
   isAutoSpecialistAction,
@@ -1894,6 +1897,8 @@ function sessionsReleasedByFreshContext(
 }
 
 const FRESH_CONTEXT_DETACH_REASON = "Started a fresh session.";
+const GONE_CHILD_NOTE =
+  "The specialist's thread is gone (archived or deleted): do not send anything to it with ahrena_thread_send.";
 
 function uniqueSessions(
   sessions: ReadonlyArray<OrchestrationV2ProviderSession>,
@@ -20161,6 +20166,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? { task, child: taskChild, agent: taskAgent }
             : undefined;
         const topics = splitTopics(command.proposal.topics);
+        const childGone =
+          specialist !== undefined &&
+          (specialist.child.deletedAt !== null || specialist.child.archivedAt !== null);
         let interaction: NonNullable<OrchestrationV2Run["autoSpecialistInteraction"]>;
         let action: "answer" | "consult" | "continue" | "delegate" | "blocked" =
           command.proposal.action;
@@ -20222,14 +20230,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             context: acceptedDelegationContext(agentSelection.id, topics),
           };
         });
-        // A request the child cannot take becomes a new task for the same specialist, and the
-        // parent sees why.
-        const redelegateWithNotice = Effect.fn("Orchestrator.autoRedelegateWithNotice")(function* (
+        // The parent sees why a follow-up the child cannot take was not delivered.
+        const followupNotice = Effect.fn("Orchestrator.autoFollowupNotice")(function* (
           child: OrchestrationV2AppThread,
           agent: (typeof FRAMEWORK_AGENTS)[number],
           reason: string,
+          outcome: string,
         ) {
-          const delegated = yield* delegateTo({ id: agent.id, revision: FRAMEWORK_REVISION });
           const now = yield* DateTime.now;
           const pendingItems = (yield* Ref.get(events)).flatMap((event) =>
             event.type === "turn-item.updated" ? [event.payload] : [],
@@ -20258,13 +20265,65 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               type: "system_notice",
               status: "completed",
               title: "Follow-up not delivered",
-              message: `The request could not be sent to ${agent.id} (child ${child.id}): ${reason.replace(/[.!?\s]+$/, "")}. It was delegated as a new task.`,
+              message: `The request could not be sent to ${agent.id} (child ${child.id}): ${reason.replace(/[.!?\s]+$/, "")}. ${outcome}`,
               startedAt: now,
               completedAt: now,
               updatedAt: now,
             },
           });
+        });
+        // A request the child cannot take becomes a new task for the same specialist, when the
+        // current message allows delegating.
+        const redelegateWithNotice = Effect.fn("Orchestrator.autoRedelegateWithNotice")(function* (
+          child: OrchestrationV2AppThread,
+          agent: (typeof FRAMEWORK_AGENTS)[number],
+          reason: string,
+        ) {
+          const delegated = yield* delegateTo({ id: agent.id, revision: FRAMEWORK_REVISION });
+          yield* followupNotice(child, agent, reason, "It was delegated as a new task.");
           return delegated;
+        });
+        // The coordinator answers in chat, with the finished task's result as reference.
+        const answerHere = Effect.fn("Orchestrator.autoAnswerHere")(function* (
+          { task, child, agent }: NonNullable<typeof specialist>,
+          note: string | null,
+        ) {
+          const reference =
+            task.result === null
+              ? ""
+              : `\nSpecialist task, for reference: ${yield* encodeAutoCoordinationContext({
+                  taskId: task.id,
+                  childThreadId: child.id,
+                  specialist: agent.id,
+                  result: task.result.slice(0, 4000),
+                }).pipe(mapDispatchError(command))}`;
+          return {
+            interaction: {
+              taskId: parentNodeId,
+              kind: "status" as const,
+              resolution: "coordination" as const,
+            },
+            context: withRemainingTopics(
+              `${directAnswerContext}${reference}${note === null ? "" : `\n${note}`}`,
+              topics,
+              "resolved",
+            ),
+          };
+        });
+        const answerWithNotice = Effect.fn("Orchestrator.autoAnswerWithNotice")(function* (
+          chosen: NonNullable<typeof specialist>,
+          reason: string,
+        ) {
+          yield* followupNotice(
+            chosen.child,
+            chosen.agent,
+            reason,
+            "Auto answers here instead of delegating.",
+          );
+          return yield* answerHere(
+            chosen,
+            "The follow-up to its specialist was not delivered: do not resend it with ahrena_thread_send.",
+          );
         });
         if (
           action === "answer" &&
@@ -20290,20 +20349,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               cause: "Auto delegation requires a canonical specialist proposal.",
             });
           ({ interaction, context } = yield* delegateTo(command.proposal.agentSelection));
-        } else if (
-          specialist &&
-          (action === "continue" || action === "consult") &&
-          (specialist.child.deletedAt !== null || specialist.child.archivedAt !== null)
-        ) {
+        } else if (specialist && action === "continue" && childGone) {
           // A deleted or archived child takes no work. A settled one is not gone: a message reopens it.
-          action = "delegate";
-          ({ interaction, context } = yield* redelegateWithNotice(
-            specialist.child,
-            specialist.agent,
+          const reason =
             specialist.child.deletedAt !== null
               ? "its thread was deleted"
-              : "its thread was archived",
-          ));
+              : "its thread was archived";
+          if (allowsDelegation(message.text, projection.subagents)) {
+            action = "delegate";
+            ({ interaction, context } = yield* redelegateWithNotice(
+              specialist.child,
+              specialist.agent,
+              reason,
+            ));
+          } else {
+            action = "answer";
+            ({ interaction, context } = yield* answerWithNotice(specialist, reason));
+          }
         } else if (
           specialist &&
           command.proposal.action === "consult" &&
@@ -20315,18 +20377,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // A finished task holds no pending work, so the coordinator answers and may act on it.
           // Status, not result: after a restart this must not read as accepted specialist work.
           action = "answer";
-          interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
-          const reference = yield* encodeAutoCoordinationContext({
-            taskId: specialist.task.id,
-            childThreadId: specialist.child.id,
-            specialist: specialist.agent.id,
-            result: specialist.task.result.slice(0, 4000),
-          }).pipe(mapDispatchError(command));
-          context = withRemainingTopics(
-            `${directAnswerContext}\nFinished specialist task, for reference: ${reference}`,
-            topics,
-            "resolved",
-          );
+          ({ interaction, context } = yield* answerHere(
+            specialist,
+            childGone ? GONE_CHILD_NOTE : null,
+          ));
         } else if (specialist) {
           const { task, child, agent } = specialist;
           let permissionBlocked = false;
@@ -20395,12 +20449,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               interaction = { taskId: task.id, kind: "followup" };
               context = acceptedFollowupContext(agent.id, child.id, topics);
             } else {
-              action = "delegate";
-              ({ interaction, context } = yield* redelegateWithNotice(
-                child,
-                agent,
-                dispatchRefusalReason(refusal),
-              ));
+              const reason = dispatchRefusalReason(refusal);
+              if (allowsDelegation(message.text, projection.subagents)) {
+                action = "delegate";
+                ({ interaction, context } = yield* redelegateWithNotice(child, agent, reason));
+              } else {
+                action = "answer";
+                ({ interaction, context } = yield* answerWithNotice(specialist, reason));
+              }
             }
           } else {
             interaction = {
@@ -20418,17 +20474,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               result: task.result?.slice(0, 4000) ?? null,
               workAccepted: false,
               workPending: action === "blocked",
-              instruction: modesDiffer
+              instruction: childGone
                 ? topics
-                  ? AUTO_COORDINATION_MODES_DIFFER_TOPICS_INSTRUCTION
-                  : AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION
-                : !topics
-                  ? action === "blocked"
-                    ? AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION
-                    : AUTO_COORDINATION_NO_ACTION_INSTRUCTION
-                  : action === "blocked"
-                    ? AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION
-                    : AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
+                  ? AUTO_COORDINATION_CHILD_GONE_TOPICS_INSTRUCTION
+                  : AUTO_COORDINATION_CHILD_GONE_INSTRUCTION
+                : modesDiffer
+                  ? topics
+                    ? AUTO_COORDINATION_MODES_DIFFER_TOPICS_INSTRUCTION
+                    : AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION
+                  : !topics
+                    ? action === "blocked"
+                      ? AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION
+                      : AUTO_COORDINATION_NO_ACTION_INSTRUCTION
+                    : action === "blocked"
+                      ? AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION
+                      : AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
               ...(permissionBlocked
                 ? {
                     blocker:
@@ -20440,6 +20500,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     blocker: AUTO_COORDINATION_MODES_DIFFER_BLOCKER,
                   }
                 : {}),
+              ...(childGone ? { blocker: GONE_CHILD_NOTE } : {}),
             }).pipe(mapDispatchError(command));
             context = withRemainingTopics(
               coordination,

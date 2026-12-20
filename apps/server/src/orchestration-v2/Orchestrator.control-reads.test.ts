@@ -6545,8 +6545,10 @@ it.effect.each([
   }).pipe(Effect.provide(layerTest)),
 );
 
-// A finished specialist is not a lane for unrelated work: the coordinator may answer itself,
-// and a child that is gone or refuses the send gets the request as a fresh delegation.
+// A finished specialist is not a lane for unrelated work: the coordinator may answer itself.
+// A follow-up a gone or refusing child cannot take becomes a fresh delegation only when the
+// message allows delegating (go signal, or a short approval of a task awaiting the user);
+// otherwise Auto answers in chat (conversation mode) and says the follow-up was not delivered.
 it.effect.each([
   "consult-finished",
   "consult-finished-held-task",
@@ -6555,9 +6557,14 @@ it.effect.each([
   "continue-archived",
   "continue-deleted",
   "continue-archived-topics",
+  "continue-archived-approval",
+  "continue-archived-no-go",
+  "continue-deleted-no-go",
   "consult-archived",
+  "consult-archived-failed",
   "consult-settled-failed",
   "continue-send-refused",
+  "continue-send-refused-no-go",
 ] as const)("Auto runtime reroutes requests about a finished specialist (%s)", (scenario) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -6611,7 +6618,9 @@ it.effect.each([
     const task = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
     const childThreadId = task.childThreadId!;
     const childRun = (yield* projections.getThreadRecords(childThreadId, ["runs"])).runs[0]!;
-    const failed = scenario === "consult-settled-failed";
+    const failed = scenario.endsWith("failed");
+    const asking = scenario.endsWith("approval");
+    const noGo = scenario.endsWith("no-go");
     yield* eventSink.write({
       commandId: CommandId.make(`reroute-${scenario}:first-settled`),
       events: [
@@ -6654,6 +6663,24 @@ it.effect.each([
       ],
     });
     const child = yield* projections.getThread(childThreadId);
+    if (!failed) {
+      // The completion path records its own placeholder result; the scenario sets the real one.
+      const completed = (yield* projections.getThreadRecords(threadId, ["subagents"]))
+        .subagents[0]!;
+      yield* projections.apply({
+        id: EventId.make(`reroute-${scenario}:task-result`),
+        type: "subagent.updated",
+        threadId,
+        nodeId: task.id,
+        occurredAt: now,
+        payload: {
+          ...completed,
+          result: asking
+            ? "Lions live in prides. Should I fix the formatting too?"
+            : "Lions live in prides.",
+        },
+      });
+    }
     if (scenario === "consult-finished-held-task")
       // A follow-up held in the child's queue keeps the child busy.
       yield* projections.apply({
@@ -6695,36 +6722,38 @@ it.effect.each([
         type: "thread.metadata-updated",
         threadId: childThreadId,
         occurredAt: now,
-        payload:
-          scenario === "continue-archived" ||
-          scenario === "continue-archived-topics" ||
-          scenario === "consult-archived"
-            ? { ...child, archivedAt: now }
-            : scenario === "continue-deleted"
-              ? { ...child, deletedAt: now }
-              : scenario === "continue-send-refused"
-                ? {
-                    ...child,
-                    explicitHandoff: {
-                      intentId: CommandId.make(`reroute-${scenario}:handoff`),
-                      builderSessionId: "builder",
-                      expiresAt: "2099-01-01T00:00:00.000Z",
-                      sourceRunId: childRun.id,
-                      targetThreadId: ThreadId.make(`reroute-${scenario}:elsewhere`),
-                      reason: "This task continues in",
-                      summary: "This task continues in",
-                      status: "committed" as const,
-                    },
-                  }
-                : { ...child, settledOverride: "settled" as const, settledAt: now },
+        payload: scenario.includes("archived")
+          ? { ...child, archivedAt: now }
+          : scenario.includes("deleted")
+            ? { ...child, deletedAt: now }
+            : scenario.includes("send-refused")
+              ? {
+                  ...child,
+                  explicitHandoff: {
+                    intentId: CommandId.make(`reroute-${scenario}:handoff`),
+                    builderSessionId: "builder",
+                    expiresAt: "2099-01-01T00:00:00.000Z",
+                    sourceRunId: childRun.id,
+                    targetThreadId: ThreadId.make(`reroute-${scenario}:elsewhere`),
+                    reason: "This task continues in",
+                    summary: "This task continues in",
+                    status: "committed" as const,
+                  },
+                }
+              : { ...child, settledOverride: "settled" as const, settledAt: now },
       });
     const childBefore = yield* projections.getThreadRecords(childThreadId, ["messages"]);
 
-    yield* send("second", "The output formatting is bad, let's fix it");
+    const consult = scenario.startsWith("consult");
+    const secondText = asking
+      ? "sim"
+      : consult || noGo || scenario === "continue-settled"
+        ? "The output formatting is bad, let's fix it"
+        : "The output formatting is bad, go ahead and fix it";
+    yield* send("second", secondText);
     const second = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
       (item) => item.id !== first.id,
     )!;
-    const consult = scenario.startsWith("consult");
     yield* orchestrator.dispatch({
       type: "auto.request.resolve",
       commandId: CommandId.make(`reroute-${scenario}:second-route`),
@@ -6764,7 +6793,14 @@ it.effect.each([
       assert.isFalse(autoInteractionPermitsCoordinatorWork(saved, second.userMessageId));
       return;
     }
-    if (scenario === "consult-finished") {
+    if (scenario === "consult-archived-failed") {
+      assert.lengthOf(subagents, 1);
+      assert.equal(saved.runtimeDecision?.action, "consult");
+      assert.include(saved.runtimeDecision?.context, "thread is gone");
+      assert.include(saved.runtimeDecision?.context, "never send anything to it");
+      return;
+    }
+    if (scenario === "consult-finished" || scenario === "consult-archived") {
       assert.equal(saved.runtimeDecision?.action, "answer");
       // A restart must not mistake the answer for accepted specialist work.
       assert.equal(saved.kind, "status");
@@ -6773,6 +6809,32 @@ it.effect.each([
       assert.include(saved.runtimeDecision?.context, `"taskId":"${task.id}"`);
       assert.isTrue(autoInteractionPermitsCoordinatorWork(saved, second.userMessageId));
       assert.lengthOf(subagents, 1);
+      assert.equal(
+        saved.runtimeDecision?.context.includes("do not send anything to it"),
+        scenario === "consult-archived",
+      );
+      return;
+    }
+    const notices = (yield* projections.getThreadRecords(threadId, ["turnItems"])).turnItems.filter(
+      (item) => item.id === `auto-followup:${second.id}:notice`,
+    );
+    assert.lengthOf(notices, 1);
+    const reason = scenario.includes("deleted")
+      ? "its thread was deleted"
+      : scenario.includes("send-refused")
+        ? "This task continues in"
+        : "its thread was archived";
+    assert.include(JSON.stringify(notices), reason);
+    if (noGo) {
+      assert.equal(saved.runtimeDecision?.action, "answer");
+      assert.lengthOf(subagents, 1);
+      assert.include(JSON.stringify(notices), "Auto answers here instead of delegating.");
+      assert.notInclude(JSON.stringify(notices), "delegated as a new task");
+      assert.equal(saved.kind, "status");
+      assert.equal(saved.taskId, second.rootNodeId);
+      assert.include(saved.runtimeDecision?.context, `"taskId":"${task.id}"`);
+      assert.include(saved.runtimeDecision?.context, "Lions live in prides.");
+      assert.isTrue(autoInteractionPermitsCoordinatorWork(saved, second.userMessageId));
       return;
     }
     assert.equal(saved.runtimeDecision?.action, "delegate");
@@ -6787,21 +6849,9 @@ it.effect.each([
     if (scenario !== "continue-archived-topics")
       assert.include(
         (yield* projections.getThreadRecords(fresh.childThreadId!, ["messages"])).messages[0]?.text,
-        "The output formatting is bad, let's fix it",
+        secondText,
       );
-    const notices = (yield* projections.getThreadRecords(threadId, ["turnItems"])).turnItems.filter(
-      (item) => item.id === `auto-followup:${second.id}:notice`,
-    );
-    assert.lengthOf(notices, 1);
     assert.include(JSON.stringify(notices), "It was delegated as a new task.");
-    assert.include(
-      JSON.stringify(notices),
-      scenario === "continue-deleted"
-        ? "its thread was deleted"
-        : scenario === "continue-send-refused"
-          ? "This task continues in"
-          : "its thread was archived",
-    );
     if (scenario === "continue-archived-topics") {
       const delegatedPrompt = (yield* projections.getThreadRecords(fresh.childThreadId!, [
         "messages",
