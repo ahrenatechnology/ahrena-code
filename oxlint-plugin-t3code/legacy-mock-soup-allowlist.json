@@ -338,7 +338,6 @@
   "apps/web/src/components/settings/AddProviderInstanceDialog.environment.browser.test.tsx",
   "apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx",
   "apps/web/src/components/settings/AutoPersonaRow.browser.test.tsx",
-  "apps/web/src/components/settings/AwsCloudSettings.browser.test.tsx",
   "apps/web/src/components/settings/CaptureShortcutConfig.browser.test.tsx",
   "apps/web/src/components/settings/CloudVoiceConfiguration.browser.test.tsx",
   "apps/web/src/components/settings/DiagnosticsSettings.logic.test.ts",

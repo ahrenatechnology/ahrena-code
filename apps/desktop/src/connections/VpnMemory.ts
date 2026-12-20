@@ -31,8 +31,9 @@ export interface VpnMemory {
   readonly connections: Map<string, DesktopVpnConnection>;
   session: VpnSessionRecord | null;
   /**
-   * The profile whose engine this app started and could not be told to stop, so it may still run.
-   * Cleared only when a stop gets `ok` or `not_running` from the helper. An engine this app did not start is never marked.
+   * The profile whose engine this app started, or whose `start` reply it lost so the engine may or may
+   * not have started, and could not be told to stop, so it may still run.
+   * Cleared only when a stop gets `ok` or `not_running` from the helper. A refused `start` marks nothing.
    */
   engineMayRun: string | null;
   helper: DesktopVpnHelperStatus;
