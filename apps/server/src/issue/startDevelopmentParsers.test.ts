@@ -108,6 +108,8 @@ const TRIGGERS: ReadonlyArray<readonly [string, string]> = [
   ["a slash command", "run /compact now"],
   ["a slash skill", "run /deploy now"],
   ["a slash command armed by a mention", "@/deploy now"],
+  ["a slash skill after script punctuation", "完成。/deploy now"],
+  ["a slash skill ended and followed by script punctuation", "run /deploy。/x"],
 ];
 
 const FIELDS = ["title", "url", "body"] as const;
@@ -231,6 +233,9 @@ describe("separating what a parser would read", () => {
     ["a slash command", "run /compact now", "run / compact now"],
     ["a slash command that closes the text", "run /compact", "run / compact"],
     ["a path, a url and a division", "a/b https://x.y/z 4/2 /a/b", "a/b https://x.y/z 4/2 /a/b"],
+    ["a slash after script punctuation", "完成。/deploy now", "完成。/ deploy now"],
+    ["a slash before script punctuation", "run /deploy。/x", "run / deploy。/ x"],
+    ["a path after script punctuation", "完成。/a/b", "完成。/a/b"],
   ])("#252/AC-8 handles %s", (_name, text, expected) => {
     expect(separateParserTriggers(text)).toBe(expected);
   });

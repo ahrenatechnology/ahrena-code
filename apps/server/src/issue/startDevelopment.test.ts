@@ -274,7 +274,7 @@ describe("first message", () => {
 
   it("#252/AC-8 tells the model which spaces the quotation carries, and that an author's own space looks the same", () => {
     expect(ATHENA_START_INSTRUCTIONS).toMatch(
-      /extra spaces: one after a currency sign directly followed by a character that is not whitespace; one after an at sign directly followed by a character that is not whitespace, unless the sign follows a letter from A to Z or a to z, a digit or one of `_ \. \+ -`; one after a slash that starts a word of two or more characters with no other slash in it; and one between `\]` and `\(`/,
+      /extra spaces: one after a currency sign directly followed by a character that is not whitespace; one after an at sign directly followed by a character that is not whitespace, unless the sign follows a letter from A to Z or a to z, a digit or one of `_ \. \+ -`; one after a slash that starts a word of two or more characters with no other slash in it, where the slash follows whitespace, the start of a line or CJK, fullwidth or Arabic punctuation, and the word may end at such punctuation; and one between `\]` and `\(`/,
     );
     expect(ATHENA_START_INSTRUCTIONS).toMatch(
       /A space the author wrote looks the same, so read the issue itself when the exact text matters\. Nothing else is changed/,
