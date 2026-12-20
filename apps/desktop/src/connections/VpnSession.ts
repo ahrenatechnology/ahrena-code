@@ -280,7 +280,10 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     const session = memory.session;
     if (session === null) return;
     const outcome = yield* send({ type: "status" });
-    if (outcome._tag === "Failure") return yield* failWith(session.profileId, "helper_unreachable");
+    if (outcome._tag === "Failure") {
+      yield* stopEngine(session.profileId);
+      return yield* failWith(session.profileId, "helper_unreachable");
+    }
     if (outcome.success.type === "status") return yield* applyReport(session, outcome.success);
     if (outcome.success.type === "error")
       return yield* onHelperError(session.profileId, outcome.success);
@@ -347,7 +350,10 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     if (memory.engineMayRun !== null) yield* stopEngine(memory.engineMayRun);
     const before = yield* probe.addresses;
     const outcome = yield* send({ type: "start", profile: profile.profile });
-    if (outcome._tag === "Failure") return yield* failWith(id, "helper_unreachable");
+    if (outcome._tag === "Failure") {
+      yield* stopEngine(id);
+      return yield* failWith(id, "helper_unreachable");
+    }
     if (outcome.success.type === "error") {
       if (outcome.success.code === "busy") memory.problem = "busy";
       else yield* onHelperError(id, outcome.success);
