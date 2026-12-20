@@ -16,7 +16,13 @@ import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 
 import {
+  AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
+  AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_ANSWER_REFUSAL,
+  AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
+  AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
+  AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
+  AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
   autoAnswerGuardFor,
   isAutoSpecialistAction,
   makeAutoAnswerGuard,
@@ -105,13 +111,13 @@ describe("Auto turn item provenance", () => {
       ...overrides,
     });
 
-  it.each(["command_execution", "file_change", "file_search", "web_search"] as const)(
+  it.each(["command_execution", "file_change", "web_search"] as const)(
     "counts a %s the coordinator's provider produced as specialist work",
     (type) => {
       const base = { ...item("task_status"), type };
       const produced =
         type === "command_execution"
-          ? { input: "ls" }
+          ? { input: "pnpm test" }
           : type === "file_change"
             ? { fileName: "billing.ts" }
             : { query: "billing" };
@@ -152,6 +158,75 @@ describe("Auto turn item provenance", () => {
     expect(
       isAutoSpecialistAction(decodeItem({ ...item("slack_search"), nativeItemRef: null })),
     ).toBe(false);
+  });
+});
+
+describe("Auto specialist action, read-only lookups", () => {
+  const produced = (fields: Record<string, unknown>) =>
+    decodeItem({ ...item("task_status"), ...fields });
+  const command = (input: unknown) => produced({ type: "command_execution", input, exitCode: 0 });
+
+  it.each(["gh issue list -R o/r", "ls", "git log --oneline", "cat README.md | head"])(
+    "#478/AC-5 does not count the read-only command %j as specialist work",
+    (input) => {
+      expect(isAutoSpecialistAction(command(input))).toBe(false);
+    },
+  );
+
+  it("#478/AC-5 does not count a file_search item as specialist work", () => {
+    expect(isAutoSpecialistAction(produced({ type: "file_search", query: "billing" }))).toBe(false);
+  });
+
+  it.each([
+    "gh issue create -R o/r --title x",
+    "gh api -X POST repos/o/r/issues",
+    "ls > file",
+    "find . -exec rm {} \\;",
+    "pnpm test",
+    "ls; rm -rf x",
+    "",
+  ])("#478/AC-5 #478/AC-7 still counts the command %j as specialist work", (input) => {
+    expect(isAutoSpecialistAction(command(input))).toBe(true);
+  });
+
+  it("#478/AC-5 still counts a file change and a web search as specialist work", () => {
+    expect(isAutoSpecialistAction(produced({ type: "file_change", fileName: "a.ts" }))).toBe(true);
+    expect(isAutoSpecialistAction(produced({ type: "web_search", query: "billing" }))).toBe(true);
+  });
+
+  it("#478/AC-5 keeps a server-owned command out of the count, read-only or not", () => {
+    expect(isAutoSpecialistAction({ ...command("gh issue create"), nativeItemRef: null })).toBe(
+      false,
+    );
+  });
+});
+
+describe("Auto coordination instructions", () => {
+  it.each([
+    ["no action", AUTO_COORDINATION_NO_ACTION_INSTRUCTION],
+    ["held, no action", AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION],
+    ["topics, no action", AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION],
+    ["held topics, no action", AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION],
+    ["administrative", AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT],
+    ["administrative topics", AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT],
+  ])("#478/AC-6 lets the %s turn read and keeps writes and sends forbidden", (_name, text) => {
+    expect(text).toContain("read-only shell lookups");
+    expect(text).toContain("gh, git and aws read subcommands");
+    expect(text).toContain("must not change files, run commands that write, or send messages");
+    expect(text).not.toContain("must not run commands, change files");
+  });
+
+  it("#478/AC-6 keeps the routing and held-request clauses", () => {
+    expect(AUTO_COORDINATION_NO_ACTION_INSTRUCTION).toContain("ahrena_thread_send");
+    expect(AUTO_COORDINATION_NO_ACTION_INSTRUCTION).toContain("delegate_task");
+    expect(AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION).toContain("pending or refused");
+    expect(AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION).not.toContain("ahrena_thread_send");
+    for (const text of [
+      AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
+      AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
+      AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
+    ])
+      expect(text).toContain("This limit does not apply to the remaining topics");
   });
 });
 
@@ -256,18 +331,24 @@ describe("Auto answer turn guard, Bash", () => {
   const bash = (command: unknown) => makeAutoAnswerGuard(CWD, noChildren)("Bash", { command });
 
   it.each(["gh issue list -R o/r --milestone X", "ls"])(
-    "#478/AC-1 lets the read-only command %j run",
+    "#478/AC-1 #478/AC-7 lets the read-only command %j run",
     async (command) => {
       expect(await bash(command)).toBeNull();
     },
   );
 
-  it.each(["gh issue create", "ls > file", "echo $(rm -rf x)", "", undefined, 42])(
-    "#478/AC-2 refuses %j",
-    async (command) => {
-      expect(await bash(command)).toBe(AUTO_ANSWER_REFUSAL);
-    },
-  );
+  it.each([
+    "gh issue create",
+    "gh api -X POST repos/o/r/issues",
+    "ls > file",
+    "find . -exec rm {} \\;",
+    "echo $(rm -rf x)",
+    "",
+    undefined,
+    42,
+  ])("#478/AC-2 #478/AC-7 refuses %j", async (command) => {
+    expect(await bash(command)).toBe(AUTO_ANSWER_REFUSAL);
+  });
 
   it("#478/AC-2 refuses a Bash call with no command", async () => {
     expect(await makeAutoAnswerGuard(CWD, noChildren)("Bash", {})).toBe(AUTO_ANSWER_REFUSAL);

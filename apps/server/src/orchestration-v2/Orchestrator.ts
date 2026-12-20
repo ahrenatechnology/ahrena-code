@@ -14,6 +14,7 @@ import {
   AUTO_COORDINATION_ACTION_TYPES,
   AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
+  AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
@@ -20140,7 +20141,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           context = withRemainingTopics(
             topics
               ? AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT
-              : "The runtime recorded administrative coordination. There is no selected specialist task and no specialist work was accepted. Answer only the administrative request; ask for clarification if substantive work is needed. You must not run commands, change files, or send messages or comments yourself.",
+              : AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
             topics,
             "resolved",
           );

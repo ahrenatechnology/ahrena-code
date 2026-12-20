@@ -1,7 +1,6 @@
 // True only when every simple command of a Bash line is clearly read-only: a tokenizer plus an
 // allow list, not a shell parser. Outside quotes it refuses substitution, redirection, groups,
-// escapes and brace or glob characters, which the shell would expand into options after the check.
-// The only caller is the guard of a turn recorded as `answer`.
+// escapes, and brace or glob characters. Callers: the `answer` guard and `isAutoSpecialistAction`.
 
 type Words = ReadonlyArray<string>;
 
