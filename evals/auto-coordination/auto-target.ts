@@ -444,6 +444,13 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       "reenvie",
       "reformule",
       "repita o pedido",
+      "new request",
+      "new message",
+      "another request",
+      "another message",
+      "nova mensagem",
+      "novo pedido",
+      "outra mensagem",
     ],
   },
   {
