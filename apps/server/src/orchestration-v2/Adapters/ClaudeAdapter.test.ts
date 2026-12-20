@@ -1117,6 +1117,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     const openTurn = (
       runtimePolicy: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy>,
       launchArgs = "",
+      tools?: McpProviderSession.McpProviderSessionTools,
     ) =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1124,7 +1125,9 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
             settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs },
             runtimePolicy,
           });
-          yield* (yield* McpProviderSessions.McpProviderSessions).set(makeMcpSession(h.threadId));
+          yield* (yield* McpProviderSessions.McpProviderSessions).set(
+            makeMcpSession(h.threadId, tools === undefined ? {} : { tools }),
+          );
           yield* h.startTurn("Open the pull request.");
           return h.claude.latestOptions()!;
         }),
@@ -1257,6 +1260,110 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           yield* decisionsFor(opened, PR_TOOL("tool_call"), { name: "pull_request_create" }),
           [],
         );
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    const GATED_RULES = [PR_TOOL("pull_request_create"), PR_TOOL("pull_request_merge")];
+    const permissionsOf = (opened: ClaudeAdapter.ClaudeAgentSdkQueryOptions) =>
+      typeof opened.settings === "object" ? opened.settings.permissions : undefined;
+
+    it.effect(
+      "#499/AC-1 asks for both tools in the settings, so hooks turned off do not lift it",
+      () =>
+        Effect.gen(function* () {
+          const opened = yield* openTurn(APPROVAL_REQUIRED);
+          assert.deepEqual(permissionsOf(opened)?.ask, GATED_RULES);
+          assert.isUndefined(permissionsOf(opened)?.deny);
+        }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("#499/AC-1 denies both tools in the settings where approvals are off", () =>
+      Effect.gen(function* () {
+        const opened = yield* openTurn({ ...APPROVAL_REQUIRED, approvalPolicy: "never" });
+        assert.deepEqual(permissionsOf(opened)?.deny, GATED_RULES);
+        assert.isUndefined(permissionsOf(opened)?.ask);
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect.each([
+      ["full access", { runtimeMode: "full-access" }],
+      ["auto", { runtimeMode: "auto" }],
+      ["auto-accept edits", { runtimeMode: "auto-accept-edits" }],
+      ["a read-only sandbox", { ...APPROVAL_REQUIRED, sandboxPolicy: READ_ONLY_SANDBOX }],
+    ] as const)(
+      "#499/AC-2 writes no pull request rule into the settings for %s",
+      ([_name, policy]) =>
+        Effect.gen(function* () {
+          const opened = yield* openTurn(policy);
+          assert.isUndefined(permissionsOf(opened));
+        }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("#499/AC-1 keeps the thread's skill and MCP server switches beside the rules", () =>
+      Effect.gen(function* () {
+        const opened = yield* openTurn(APPROVAL_REQUIRED, "", {
+          servers: [],
+          disabledSkills: ["grill-me"],
+          disabledAgentMcpServers: ["docs"],
+          fingerprint: "a",
+        });
+        assert.deepInclude(opened.settings, {
+          skillOverrides: { "grill-me": "off" },
+          deniedMcpServers: [{ serverName: "docs" }],
+        });
+        assert.deepEqual(permissionsOf(opened)?.ask, GATED_RULES);
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("#499/AC-1 merges the rules into the permissions a --settings argument brings", () =>
+      Effect.gen(function* () {
+        const opened = yield* openTurn(
+          APPROVAL_REQUIRED,
+          `--settings '{"permissions":{"allow":["Bash(ls)"],"ask":["Bash(rm:*)"],"deny":["Read(.env)"]},"skillOverrides":{"lint":"off"}}'`,
+          { servers: [], disabledSkills: ["grill-me"], fingerprint: "a" },
+        );
+        assert.deepEqual(permissionsOf(opened)?.allow, ["Bash(ls)"]);
+        assert.deepEqual(permissionsOf(opened)?.ask, ["Bash(rm:*)", ...GATED_RULES]);
+        assert.deepEqual(permissionsOf(opened)?.deny, ["Read(.env)"]);
+        assert.deepInclude(opened.settings, { skillOverrides: { lint: "off", "grill-me": "off" } });
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect(
+      "#499/AC-1 leaves the permissions of a --settings argument alone outside the gate",
+      () =>
+        Effect.gen(function* () {
+          const opened = yield* openTurn(
+            { runtimeMode: "full-access" },
+            `--settings '{"permissions":{"ask":["Bash(rm:*)"]}}'`,
+          );
+          assert.deepEqual(permissionsOf(opened)?.ask, ["Bash(rm:*)"]);
+        }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect(
+      "#499/AC-1 blocks the call when the gate's hook fails, instead of letting it run",
+      () =>
+        Effect.gen(function* () {
+          const opened = yield* openTurn(APPROVAL_REQUIRED);
+          const gate = (opened.hooks?.PreToolUse ?? []).filter((matcher) =>
+            matcher.matcher?.includes("pull_request_merge"),
+          );
+          assert.lengthOf(gate, 1);
+          assert.equal(gate[0]?.onFailure, "block");
+          // The other hooks keep the SDK's default, so a failing one does not block unrelated tools.
+          for (const other of (opened.hooks?.PreToolUse ?? []).filter((m) => !gate.includes(m))) {
+            assert.isUndefined(other.onFailure);
+          }
+        }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("#499/AC-1 sets no blocking hook where the gate does not apply", () =>
+      Effect.gen(function* () {
+        const opened = yield* openTurn({ runtimeMode: "full-access" });
+        for (const matcher of opened.hooks?.PreToolUse ?? []) {
+          assert.isUndefined(matcher.onFailure);
+        }
       }).pipe(Effect.provide(layerAdapterTest)),
     );
 
