@@ -59,7 +59,8 @@ const base = (over: Partial<DeriveInput> = {}): DeriveInput => ({
   jobAlive: false,
   stoppedAt: null,
   failure: null,
-  tunnel: { alive: false, since: null, sessionId: null },
+  failureRenewed: false,
+  tunnel: { alive: false, since: null, sessionId: null, end: null },
   ports: [port(14720, "outside"), port(13000, "outside")],
   cloud: valid,
   now: T0,
@@ -67,7 +68,7 @@ const base = (over: Partial<DeriveInput> = {}): DeriveInput => ({
   ...over,
 });
 const answering = (): Partial<DeriveInput> => ({
-  tunnel: { alive: true, since: SINCE, sessionId: "acme" },
+  tunnel: { alive: true, since: SINCE, sessionId: "acme", end: null },
   ports: [port(14720, "responding"), port(13000, "responding")],
 });
 const running = (kind: DesktopSsmJob["kind"], step: DesktopSsmJob["step"]): DesktopSsmJob => ({
@@ -133,6 +134,7 @@ describe("#444/AC-4 the connection state, derived", () => {
       reason: "ssm-agent-offline" as DesktopSsmReason,
       at: "2026-11-02T11:58:00.000Z",
       exitCode: 255,
+      session: null,
     };
     const { view } = deriveConnection(base({ failure }));
     assert.equal(view.state, "failing");
@@ -142,6 +144,7 @@ describe("#444/AC-4 the connection state, derived", () => {
       at: failure.at,
       exitCode: 255,
       holder: null,
+      session: null,
     });
     assert.equal(deriveConnection(base({ failure, ...answering() })).view.state, "up");
   });
@@ -150,7 +153,7 @@ describe("#444/AC-4 the connection state, derived", () => {
     const { view } = deriveConnection(
       base({
         stoppedAt: "2026-11-02T11:00:00.000Z",
-        failure: { reason: "exit-code", at: "x", exitCode: 1 },
+        failure: { reason: "exit-code", at: "x", exitCode: 1, session: null },
       }),
     );
     assert.equal(view.state, "stopped");
@@ -172,7 +175,12 @@ describe("#444/AC-4 the connection state, derived", () => {
       base({
         now: T0 + 120_000,
         memo: second.memo,
-        failure: { reason: "exit-code", at: "2026-11-02T12:01:30.000Z", exitCode: 2 },
+        failure: {
+          reason: "exit-code",
+          at: "2026-11-02T12:01:30.000Z",
+          exitCode: 2,
+          session: null,
+        },
       }),
     );
     assert.equal(third.view.since, "2026-11-02T12:01:30.000Z");
@@ -181,7 +189,11 @@ describe("#444/AC-4 the connection state, derived", () => {
   it("#444/AC-4 a tunnel with no forwards is up while its process lives", () => {
     const bare = { ...config, forwards: [] };
     const { view } = deriveConnection(
-      base({ config: bare, ports: [], tunnel: { alive: true, since: SINCE, sessionId: "acme" } }),
+      base({
+        config: bare,
+        ports: [],
+        tunnel: { alive: true, since: SINCE, sessionId: "acme", end: null },
+      }),
     );
     assert.equal(view.state, "up");
   });
@@ -192,6 +204,7 @@ describe("#444/AC-4 the reason, in the order of the closed list", () => {
     reason: "host-unknown" as DesktopSsmReason,
     at: "2026-11-02T11:58:00.000Z",
     exitCode: 255,
+    session: null,
   };
 
   it("#444/AC-4 (1) the linked session expired wins over everything, and offers login-and-start", () => {
@@ -236,13 +249,14 @@ describe("#444/AC-4 the reason, in the order of the closed list", () => {
       at: view.since ?? "",
       exitCode: null,
       holder: "node",
+      session: null,
     });
   });
 
   it("#444/AC-4 (3) the tunnel up and nothing answering on the far side", () => {
     const { view } = deriveConnection(
       base({
-        tunnel: { alive: true, since: SINCE, sessionId: "acme" },
+        tunnel: { alive: true, since: SINCE, sessionId: "acme", end: null },
         ports: [port(14720, "unanswered"), port(13000, "unanswered")],
         failure,
       }),
@@ -251,7 +265,7 @@ describe("#444/AC-4 the reason, in the order of the closed list", () => {
     assert.equal(view.lastError?.reason, "core-not-answering");
     const partly = deriveConnection(
       base({
-        tunnel: { alive: true, since: SINCE, sessionId: "acme" },
+        tunnel: { alive: true, since: SINCE, sessionId: "acme", end: null },
         ports: [port(14720, "unanswered"), port(13000, "responding")],
       }),
     ).view;
@@ -259,13 +273,18 @@ describe("#444/AC-4 the reason, in the order of the closed list", () => {
   });
 
   it("#445/AC-2 a tunnel whose process lives but whose ports stopped answering is down, can still be stopped, and is published as running", () => {
-    const silentTunnel = { alive: true, since: SINCE, sessionId: "acme" };
+    const silentTunnel = { alive: true, since: SINCE, sessionId: "acme", end: null };
     const { view } = deriveConnection(
       base({ tunnel: silentTunnel, ports: [port(14720, "unanswered"), port(13000, "unanswered")] }),
     );
     assert.equal(view.state, "down");
     assert.equal(view.lastError?.reason, "core-not-answering");
-    assert.deepEqual(view.tunnel, { sessionId: "acme", since: SINCE });
+    assert.deepEqual(view.tunnel, {
+      sessionId: "acme",
+      since: SINCE,
+      ended: false,
+      stopFailed: false,
+    });
     assert.isTrue(view.actions.stop, "the process is alive, so stop is accepted");
     assert.isTrue(view.actions.reconnect);
     const gone = deriveConnection(base()).view;
@@ -280,7 +299,7 @@ describe("#444/AC-4 the reason, in the order of the closed list", () => {
   it("#445/AC-2 the running tunnel's session is the one it started with, not the saved one", () => {
     const edited = { ...config, sessionId: "beta" };
     const { view } = deriveConnection(
-      base({ config: edited, tunnel: { alive: true, since: SINCE, sessionId: "acme" } }),
+      base({ config: edited, tunnel: { alive: true, since: SINCE, sessionId: "acme", end: null } }),
     );
     assert.equal(view.config.sessionId, "beta");
     assert.equal(view.tunnel?.sessionId, "acme");
@@ -292,6 +311,7 @@ describe("#444/AC-4 the reason, in the order of the closed list", () => {
       at: failure.at,
       exitCode: 255,
       holder: null,
+      session: null,
     });
     const busyInLog = deriveConnection(
       base({
@@ -356,5 +376,133 @@ describe("#444/AC-4 the patterns, only in the bytes the run wrote", () => {
     const filler = "x".repeat(64);
     assert.equal(reasonFromBytes(bytes(head + filler), 0, filler.length), "exit-code");
     assert.equal(reasonFromBytes(bytes(head + filler), 0), "key-refused");
+  });
+});
+
+describe("#445/AC-2 one state when the session a live tunnel started with has expired", () => {
+  const endedAt = "2026-11-02T07:00:00.000Z";
+  const end = { sessionId: "acme", expiredAt: endedAt };
+  const lives = (over: Partial<DeriveInput["tunnel"]> = {}): DeriveInput["tunnel"] => ({
+    alive: true,
+    since: SINCE,
+    sessionId: "acme",
+    end,
+    ...over,
+  });
+  const expiredLink: CloudLookup = {
+    cloud: { sessionId: "acme", state: "expired", expiresAt: endedAt },
+    loginPossible: true,
+  };
+
+  it.each([
+    ["silent", [port(14720, "unanswered"), port(13000, "unanswered")]],
+    ["answering", [port(14720, "responding"), port(13000, "responding")]],
+  ] as const)(
+    "#445/AC-2 a live process with %s ports is down with the expiry, not up, and the tunnel stays published",
+    (_name, ports) => {
+      const { view } = deriveConnection(base({ tunnel: lives(), ports, cloud: expiredLink }));
+      assert.equal(view.state, "down");
+      assert.deepEqual(view.lastError, {
+        reason: "sso-expired",
+        at: view.since ?? "",
+        exitCode: null,
+        holder: null,
+        session: end,
+      });
+      assert.deepEqual(view.tunnel, {
+        sessionId: "acme",
+        since: SINCE,
+        ended: true,
+        stopFailed: false,
+      });
+      assert.isTrue(view.actions.stop, "Sign out and Remove session still stop it");
+      assert.isTrue(view.actions.loginAndStart);
+    },
+  );
+
+  it("#445/AC-2 the expiry is the started session's: an edited session that expired does not name a valid tunnel", () => {
+    const edited = { ...config, sessionId: "beta" };
+    const betaExpired: CloudLookup = {
+      cloud: { sessionId: "beta", state: "expired", expiresAt: endedAt },
+      loginPossible: true,
+    };
+    const silent = [port(14720, "unanswered"), port(13000, "unanswered")];
+    const validTunnel = deriveConnection(
+      base({
+        config: edited,
+        tunnel: lives({ end: null }),
+        ports: silent,
+        cloud: betaExpired,
+      }),
+    ).view;
+    assert.equal(validTunnel.lastError?.reason, "core-not-answering");
+    assert.isFalse(validTunnel.tunnel?.ended);
+    const dead = deriveConnection(
+      base({
+        config: edited,
+        tunnel: lives({ end: { sessionId: "acme", expiredAt: endedAt } }),
+        ports: silent,
+        cloud: valid,
+      }),
+    ).view;
+    assert.equal(dead.lastError?.reason, "sso-expired");
+    assert.equal(dead.lastError?.session?.sessionId, "acme");
+  });
+
+  it("#445/AC-2 a drop the desktop made carries its session, and the expiry of a session that was renewed is no reason any more", () => {
+    const drop = {
+      reason: "sso-expired" as const,
+      at: "2026-11-02T07:00:10.000Z",
+      exitCode: null,
+      session: end,
+    };
+    const dropped = deriveConnection(base({ failure: drop })).view;
+    assert.equal(dropped.state, "failing");
+    assert.notEqual(dropped.state, "stopped");
+    assert.deepEqual(dropped.lastError, {
+      reason: "sso-expired",
+      at: drop.at,
+      exitCode: null,
+      holder: null,
+      session: end,
+    });
+    const editedAway = deriveConnection(
+      base({ config: { ...config, sessionId: "beta" }, failure: drop }),
+    ).view;
+    assert.equal(editedAway.lastError?.session?.sessionId, "acme");
+    const renewed = deriveConnection(base({ failure: drop, failureRenewed: true })).view;
+    assert.equal(renewed.state, "failing");
+    assert.isNull(renewed.lastError);
+    assert.isTrue(renewed.actions.start);
+    assert.isFalse(renewed.actions.loginAndStart);
+  });
+
+  it("#445/AC-2 a reason found in a run's record names no session", () => {
+    const { view } = deriveConnection(
+      base({ failure: { reason: "sso-expired", at: "x", exitCode: 1, session: null } }),
+    );
+    assert.equal(view.lastError?.reason, "sso-expired");
+    assert.isNull(view.lastError?.session);
+  });
+
+  it("#445/AC-4 a stop that did not finish in its time reads as a tunnel that still lives, never as stopped", () => {
+    const timedOut = { ...running("stop", "stop"), state: "timed-out" as const };
+    const { view } = deriveConnection(
+      base({ ...answering(), job: timedOut, jobAlive: false, stoppedAt: null }),
+    );
+    assert.equal(view.state, "up");
+    assert.isTrue(view.tunnel?.stopFailed);
+    assert.isTrue(view.actions.stop);
+    const reconnecting = deriveConnection(
+      base({ ...answering(), job: { ...timedOut, kind: "reconnect" } }),
+    ).view;
+    assert.isTrue(reconnecting.tunnel?.stopFailed, "a reconnect stopped at its first step too");
+    const startTimedOut = deriveConnection(
+      base({ ...answering(), job: { ...timedOut, kind: "start", step: "start" } }),
+    ).view;
+    assert.isFalse(startTimedOut.tunnel?.stopFailed);
+    const gone = deriveConnection(base({ job: timedOut, stoppedAt: "2026-11-02T12:00:00.000Z" }));
+    assert.equal(gone.view.state, "stopped");
+    assert.isNull(gone.view.tunnel);
   });
 });

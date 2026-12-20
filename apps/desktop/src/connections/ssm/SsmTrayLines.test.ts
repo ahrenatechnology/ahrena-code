@@ -6,6 +6,13 @@ import { ssmTrayLines, span, short } from "./SsmTrayLines.ts";
 const NOW = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-01-01T12:00:00.000Z"));
 const ago = (minutes: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW - minutes * 60_000));
 
+const clockOf = (iso: string): string =>
+  DateTime.formatLocal(DateTime.makeUnsafe(iso), {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+
 const view = (patch: Partial<DesktopSsmConnectionView>): DesktopSsmConnectionView =>
   ({
     config: {
@@ -69,9 +76,15 @@ it("#445/AC-2 a tunnel whose process lives but whose far side is silent reads as
       view({
         state: "down",
         since: ago(1),
-        tunnel: { sessionId: "s1", since: ago(30) },
+        tunnel: { sessionId: "s1", since: ago(30), ended: false, stopFailed: false },
         ports: [port] as never,
-        lastError: { reason: "core-not-answering", at: ago(1), exitCode: null, holder: null },
+        lastError: {
+          reason: "core-not-answering",
+          at: ago(1),
+          exitCode: null,
+          holder: null,
+          session: null,
+        },
       }),
     ),
     ["Database: Tunnel up for 30 min · 1 ports", "  Tunnel up, the far side is not answering"],
@@ -82,7 +95,13 @@ it("#444/AC-4 names the reason beneath a tunnel that is down", () => {
   assert.deepEqual(
     lines(
       view({
-        lastError: { reason: "sso-expired", at: ago(1), exitCode: null, holder: null },
+        lastError: {
+          reason: "sso-expired",
+          at: ago(1),
+          exitCode: null,
+          holder: null,
+          session: { sessionId: "s1", expiredAt: ago(14) },
+        },
         cloud: { sessionId: "s1", state: "expired", expiresAt: ago(14) },
       }),
     ),
@@ -90,12 +109,24 @@ it("#444/AC-4 names the reason beneath a tunnel that is down", () => {
   );
   assert.deepEqual(
     lines(
-      view({ lastError: { reason: "port-busy", at: ago(1), exitCode: null, holder: "postgres" } }),
+      view({
+        lastError: {
+          reason: "port-busy",
+          at: ago(1),
+          exitCode: null,
+          holder: "postgres",
+          session: null,
+        },
+      }),
     )[1],
     "  Port busy on this Mac by postgres",
   );
   assert.deepEqual(
-    lines(view({ lastError: { reason: "exit-code", at: ago(1), exitCode: 3, holder: null } }))[1],
+    lines(
+      view({
+        lastError: { reason: "exit-code", at: ago(1), exitCode: 3, holder: null, session: null },
+      }),
+    )[1],
     "  Tunnel down: the command exited with code 3",
   );
 });
@@ -115,7 +146,77 @@ it("#444/AC-4 shows a stopped tunnel, a job in progress and nothing when Labs is
 
 it("#444/AC-4 never prints a log line or a credential", () => {
   const text = lines(
-    view({ lastError: { reason: "exit-code", at: ago(1), exitCode: 1, holder: null } }),
+    view({
+      lastError: { reason: "exit-code", at: ago(1), exitCode: 1, holder: null, session: null },
+    }),
   ).join("\n");
   assert.notInclude(text, "AKIA");
+});
+
+it("#445/AC-2 a tunnel on an expired session reads as down with the expiry, the same as the card, even while its process still lives", () => {
+  const expired = {
+    reason: "sso-expired",
+    at: ago(1),
+    exitCode: null,
+    holder: null,
+    session: { sessionId: "s1", expiredAt: ago(5) },
+  } as const;
+  assert.deepEqual(
+    lines(
+      view({
+        state: "down",
+        since: ago(1),
+        tunnel: { sessionId: "s1", since: ago(300), ended: true, stopFailed: false },
+        lastError: expired,
+      }),
+    ),
+    [`Database: No connection since ${clockOf(ago(1))}`, "  Tunnel down: SSO expired 5 min ago"],
+  );
+});
+
+it("#445/AC-2 a drop whose session names no time, or whose reason came from the run's record, says no time", () => {
+  assert.equal(
+    lines(
+      view({
+        lastError: {
+          reason: "sso-expired",
+          at: ago(1),
+          exitCode: null,
+          holder: null,
+          session: { sessionId: "s1", expiredAt: null },
+        },
+      }),
+    )[1],
+    "  Tunnel down: SSO expired",
+  );
+  assert.equal(
+    lines(
+      view({
+        lastError: { reason: "sso-expired", at: ago(1), exitCode: 1, holder: null, session: null },
+        cloud: { sessionId: "s1", state: "expired", expiresAt: ago(14) },
+      }),
+    )[1],
+    "  Tunnel down: SSO expired",
+  );
+});
+
+it("#445/AC-4 a stop that did not finish says so beneath a tunnel that is still up", () => {
+  const port = {
+    localPort: 5433,
+    remotePort: 5432,
+    label: null,
+    probe: "responding",
+    holder: null,
+  };
+  assert.deepEqual(
+    lines(
+      view({
+        state: "up",
+        since: ago(30),
+        ports: [port] as never,
+        tunnel: { sessionId: "s1", since: ago(30), ended: false, stopFailed: true },
+      }),
+    ),
+    ["Database: Tunnel up for 30 min · 1 ports", "  The tunnel did not stop in time"],
+  );
 });

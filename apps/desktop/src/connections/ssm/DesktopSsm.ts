@@ -13,6 +13,8 @@ import type {
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -32,7 +34,7 @@ import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
 import { DesktopAwsCredentials } from "../../cloud/DesktopAwsCredentials.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
-import { cloudLookup, signInVerdict } from "./SsmCloudLink.ts";
+import { cloudLookup, credentialsLive, endOf, signInVerdict } from "./SsmCloudLink.ts";
 import { SsmConnectionStore } from "./SsmConnectionStore.ts";
 import {
   deriveConnection,
@@ -102,12 +104,21 @@ const JOBS: Readonly<Record<DesktopSsmJobKind, readonly [DesktopSsmStep, ...Desk
   reconnect: ["stop", "start", "read"],
   "login-and-start": ["login", "start", "read"],
 };
-const STEP_TIMEOUT_SECONDS: Readonly<Record<DesktopSsmStep, number | null>> = {
+/**
+ * A stop ends its process with SIGTERM and, after 3 s, SIGKILL: half a minute is far past that,
+ * and short enough that a stop that did not finish is something the person still waits on.
+ */
+const STOP_TIMEOUT_SECONDS = 30;
+const START_TIMEOUT_SECONDS = 180;
+const STEP_TIMEOUT_SECONDS: Readonly<Record<DesktopSsmStep, number>> = {
   login: 300,
-  stop: null,
-  start: null,
+  stop: STOP_TIMEOUT_SECONDS,
+  start: START_TIMEOUT_SECONDS,
   read: 60,
 };
+
+/** Who asked for the process to end: the first cause wins, except that the person's always does. */
+type StopCause = "person" | "expiry" | "internal";
 
 const DISABLED: DesktopSsmState = {
   status: "disabled",
@@ -124,7 +135,7 @@ interface Runtime {
   jobFiber: Fiber.Fiber<unknown, unknown> | null;
   tunnel: Fiber.Fiber<unknown, unknown> | null;
   tunnelSince: string | null;
-  stopping: boolean;
+  stopCause: StopCause | null;
   localPorts: ReadonlyArray<number>;
   /** The config the running tunnel was started with; an edit saved meanwhile applies on the next start. */
   started: DesktopSsmConnectionConfig | null;
@@ -142,7 +153,7 @@ const freshRuntime = (): Runtime => ({
   jobFiber: null,
   tunnel: null,
   tunnelSince: null,
-  stopping: false,
+  stopCause: null,
   localPorts: [],
   started: null,
   probes: new Map(),
@@ -252,10 +263,17 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       jobAlive: runtime.jobFiber !== null,
       stoppedAt: runtime.stoppedAt,
       failure: runtime.failure,
+      failureRenewed:
+        runtime.failure?.session != null &&
+        credentialsLive(aws, runtime.failure.session.sessionId, now),
       tunnel: {
         alive: runtime.tunnel !== null,
         since: runtime.tunnelSince,
         sessionId: runtime.started?.sessionId ?? null,
+        end:
+          runtime.tunnel !== null && runtime.started !== null
+            ? endOf(aws, runtime.started.sessionId, now)
+            : null,
       },
       ports: portViews(runtime.started ?? config, runtime),
       cloud: cloudLookup(aws, config.sessionId, now),
@@ -284,29 +302,57 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     );
 
   /** Ends the owned process tree and waits until it is gone. */
-  const stopTunnel = (runtime: Runtime) =>
+  const stopTunnel = (runtime: Runtime, cause: StopCause) =>
     Effect.suspend(() => {
       const fiber = runtime.tunnel;
       if (fiber === null) return Effect.void;
-      runtime.stopping = true;
+      if (cause === "person" || runtime.stopCause === null) runtime.stopCause = cause;
       return Fiber.interrupt(fiber);
     });
+
+  /**
+   * The wait for a stop, which gives up after its time limit and leaves the stop running. It is
+   * written with two fibers because it also runs where the job's own fiber is already interrupted
+   * (a cancel): there an interruptible region would be cut short at once, so the waiting stays
+   * uninterruptible and only the fibers it forks are interruptible.
+   */
+  const stopTunnelWithin = Effect.fn("DesktopSsm.stopTunnelWithin")(function* (
+    runtime: Runtime,
+    cause: StopCause,
+  ) {
+    const done = yield* Deferred.make<void>();
+    yield* Effect.interruptible(
+      stopTunnel(runtime, cause).pipe(Effect.ensuring(Deferred.succeed(done, undefined))),
+    ).pipe(Effect.forkIn(scope));
+    const timer = yield* Effect.interruptible(
+      Effect.sleep(Duration.seconds(STOP_TIMEOUT_SECONDS)).pipe(
+        Effect.andThen(Deferred.succeed(done, undefined)),
+      ),
+    ).pipe(Effect.forkIn(scope));
+    yield* Deferred.await(done);
+    yield* Fiber.interrupt(timer);
+  });
 
   const onTunnelExit = (runtime: Runtime) => (exit: Exit.Exit<number, unknown>) =>
     Effect.gen(function* () {
       const at = isoOf(yield* Clock.currentTimeMillis);
-      const unexpected = !runtime.stopping;
+      const cause = runtime.stopCause;
       runtime.tunnel = null;
       runtime.tunnelSince = null;
       runtime.started = null;
-      runtime.stopping = false;
+      runtime.stopCause = null;
       runtime.probes = new Map();
-      if (unexpected) {
+      if (cause === null) {
         runtime.failure = {
           reason: reasonFromBytes(outputBytes(runtime), 0),
           at,
           exitCode: Exit.isSuccess(exit) ? exit.value : null,
+          session: null,
         };
+      } else if (cause === "person") {
+        // A stop that ran out of time is the person's still: it lands here when the process ends.
+        runtime.stoppedAt = at;
+        runtime.failure = null;
       }
       runtime.output = [];
       runtime.outputBytes = 0;
@@ -318,7 +364,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     reason: Failure["reason"],
   ) {
     const at = isoOf(yield* Clock.currentTimeMillis);
-    runtime.failure = { reason, at, exitCode: null };
+    runtime.failure = { reason, at, exitCode: null, session: null };
     return yield* new SsmJobFailure({ state: "failed" });
   });
 
@@ -327,7 +373,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     runtime: Runtime,
   ) {
     // A start over a tunnel whose process lives (its ports stopped answering) replaces it.
-    yield* stopTunnel(runtime);
+    yield* stopTunnel(runtime, "internal");
     const aws = yield* cloud.getState;
     const entry = aws.sessions.find((candidate) => candidate.id === config.sessionId);
     const profile = entry?.status === "valid" ? entry.activeProfile : null;
@@ -368,21 +414,26 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       sshPath: options.sshPath,
       knownHostsPath: path.join(environment.stateDir, "ssm_known_hosts"),
     });
-    runtime.output = [];
-    runtime.outputBytes = 0;
-    runtime.stoppedAt = null;
-    runtime.failure = null;
-    runtime.localPorts = spec.localPorts;
-    runtime.started = config;
-    runtime.tunnelSince = isoOf(yield* Clock.currentTimeMillis);
-    runtime.tunnel = yield* runTunnelProcess({
-      spec,
-      credentials: config.kind === "ssh-over-ssm" ? {} : env,
-      onOutput: (chunk) => appendOutput(runtime, chunk),
-    }).pipe(
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      Effect.onExit(onTunnelExit(runtime)),
-      Effect.forkIn(scope),
+    const since = isoOf(yield* Clock.currentTimeMillis);
+    // The process and its record in `runtime` come together: a time limit or a cancel that lands
+    // between them would leave a process nothing could stop.
+    yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        runtime.output = [];
+        runtime.outputBytes = 0;
+        runtime.stoppedAt = null;
+        runtime.failure = null;
+        runtime.localPorts = spec.localPorts;
+        runtime.started = config;
+        runtime.tunnelSince = since;
+        runtime.tunnel = yield* restore(
+          runTunnelProcess({
+            spec,
+            credentials: config.kind === "ssh-over-ssm" ? {} : env,
+            onOutput: (chunk) => appendOutput(runtime, chunk),
+          }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
+        ).pipe(Effect.onExit(onTunnelExit(runtime)), Effect.forkIn(scope));
+      }),
     );
   });
 
@@ -417,7 +468,12 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
           Clock.currentTimeMillis.pipe(
             Effect.map((now) => {
               if (runtime.failure === null) {
-                runtime.failure = { reason: "exit-code", at: isoOf(now), exitCode: null };
+                runtime.failure = {
+                  reason: "exit-code",
+                  at: isoOf(now),
+                  exitCode: null,
+                  session: null,
+                };
               }
               return false;
             }),
@@ -430,7 +486,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   };
 
   const stopStep = Effect.fn("DesktopSsm.stopStep")(function* (runtime: Runtime) {
-    yield* stopTunnel(runtime);
+    yield* stopTunnel(runtime, "person");
     runtime.stoppedAt = isoOf(yield* Clock.currentTimeMillis);
     runtime.failure = null;
   });
@@ -537,10 +593,27 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     };
   });
 
+  /** A start that ran out of time is State 25's "did not finish"; a stop that did leaves its process as it is. */
+  const timedOut = Effect.fn("DesktopSsm.timedOut")(function* (
+    step: DesktopSsmStep,
+    runtime: Runtime,
+  ) {
+    if (step === "start") {
+      const at = isoOf(yield* Clock.currentTimeMillis);
+      runtime.failure = { reason: "exit-code", at, exitCode: null, session: null };
+    }
+    return yield* new SsmJobFailure({ state: "timed-out" });
+  });
+
   const runStep = (step: DesktopSsmStep, config: DesktopSsmConnectionConfig, runtime: Runtime) => {
     if (step === "login") return loginStep(config);
-    if (step === "stop") return stopStep(runtime);
-    return step === "start" ? startStep(config, runtime) : readStep(runtime);
+    if (step === "read") return readStep(runtime);
+    return (step === "stop" ? stopStep(runtime) : startStep(config, runtime)).pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.seconds(STEP_TIMEOUT_SECONDS[step]),
+        orElse: () => timedOut(step, runtime),
+      }),
+    );
   };
 
   const enterStep = Effect.fn("DesktopSsm.enterStep")(function* (
@@ -559,17 +632,18 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     yield* notify;
   });
 
-  const finishJob =
-    (kind: DesktopSsmJobKind, runtime: Runtime) =>
-    (exit: Exit.Exit<"succeeded" | "failed" | "timed-out">) =>
-      Effect.gen(function* () {
-        const state = Exit.isSuccess(exit) ? exit.value : "canceled";
-        if (state !== "succeeded" && kind !== "stop") yield* stopTunnel(runtime);
-        const at = isoOf(yield* Clock.currentTimeMillis);
-        if (runtime.job !== null) runtime.job = { ...runtime.job, state, endedAt: at };
-        runtime.jobFiber = null;
-        yield* notify;
-      });
+  const finishJob = (runtime: Runtime) => (exit: Exit.Exit<"succeeded" | "failed" | "timed-out">) =>
+    Effect.gen(function* () {
+      const state = Exit.isSuccess(exit) ? exit.value : "canceled";
+      // A stop step already ends the process; waiting on it again would only hold the job open.
+      if (state !== "succeeded" && runtime.job?.step !== "stop") {
+        yield* stopTunnelWithin(runtime, "internal");
+      }
+      const at = isoOf(yield* Clock.currentTimeMillis);
+      if (runtime.job !== null) runtime.job = { ...runtime.job, state, endedAt: at };
+      runtime.jobFiber = null;
+      yield* notify;
+    });
 
   const jobBody = Effect.fn("DesktopSsm.jobBody")(function* (
     kind: DesktopSsmJobKind,
@@ -584,7 +658,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       return "succeeded" as const;
     }).pipe(
       Effect.catchTags({ SsmJobFailure: (failure) => Effect.succeed(failure.state) }),
-      Effect.onExit(finishJob(kind, runtime)),
+      Effect.onExit(finishJob(runtime)),
     );
   });
 
@@ -633,7 +707,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   const stopOne = Effect.fn("DesktopSsm.stopOne")(function* (id: string) {
     const runtime = runtimeOf(id);
     if (runtime.jobFiber !== null) yield* Fiber.interrupt(runtime.jobFiber);
-    yield* stopTunnel(runtime);
+    yield* stopTunnel(runtime, "internal");
   });
 
   const stopAll = Effect.suspend(() =>
@@ -717,6 +791,25 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     return yield* getState;
   });
 
+  /**
+   * Stops the tunnels whose session's credentials have ended. Each is read against the wall clock
+   * when it is acted on, so a session renewed in time keeps its tunnel, and each stop runs on its
+   * own, so a process slow to die holds back no other.
+   */
+  const dropExpired = Effect.gen(function* () {
+    const aws = yield* cloud.getState;
+    const now = yield* Clock.currentTimeMillis;
+    for (const runtime of runtimes.values()) {
+      const { tunnel, started } = runtime;
+      if (tunnel === null || started === null || runtime.stopCause !== null) continue;
+      const end = endOf(aws, started.sessionId, now);
+      if (end === null) continue;
+      runtime.stopCause = "expiry";
+      runtime.failure = { reason: "sso-expired", at: isoOf(now), exitCode: null, session: end };
+      yield* stopTunnelWithin(runtime, "expiry").pipe(Effect.forkIn(scope));
+    }
+  });
+
   const configure = Effect.gen(function* () {
     if (!(yield* enabled)) yield* stopAll;
   });
@@ -742,11 +835,17 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     ),
   );
   for (const config of saved) connections.set(config.id, config);
-  yield* cloud.subscribe((state) => PubSub.publish(awsStates, state).pipe(Effect.andThen(notify)));
+  yield* cloud.subscribe((state) =>
+    PubSub.publish(awsStates, state).pipe(Effect.andThen(dropExpired), Effect.andThen(notify)),
+  );
   yield* Scope.addFinalizer(scope, stopAll);
   yield* Effect.forever(
     Effect.sleep(PROBE_EVERY).pipe(
-      Effect.andThen(Effect.suspend(() => (hasLiveTunnel() ? refresh : Effect.void))),
+      Effect.andThen(
+        Effect.suspend(() =>
+          hasLiveTunnel() ? dropExpired.pipe(Effect.andThen(refresh)) : Effect.void,
+        ),
+      ),
     ),
   ).pipe(Effect.forkIn(scope));
 

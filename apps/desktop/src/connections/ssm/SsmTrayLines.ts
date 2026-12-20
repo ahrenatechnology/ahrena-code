@@ -46,8 +46,14 @@ const progress = (view: DesktopSsmConnectionView): string | null => {
 const status = (view: DesktopSsmConnectionView, now: number): string => {
   const working = progress(view);
   if (working !== null) return working;
-  // A tunnel whose process lives is up for the person even when its far side is silent.
-  const upSince = view.state === "up" ? view.since : (view.tunnel?.since ?? null);
+  // A tunnel whose process lives is up for the person even when its far side is silent, unless
+  // its session ended: then the desktop is already stopping it.
+  const upSince =
+    view.state === "up"
+      ? view.since
+      : view.tunnel !== null && !view.tunnel.ended
+        ? view.tunnel.since
+        : null;
   if (upSince !== null) {
     return m(
       msg`Tunnel up for ${{ span: span(now - epoch(upSince)) }} · ${{ count: String(view.ports.length) }} ports`,
@@ -62,6 +68,7 @@ const status = (view: DesktopSsmConnectionView, now: number): string => {
 
 const reason = (view: DesktopSsmConnectionView, now: number): string | null => {
   const error = view.lastError;
+  if (view.tunnel?.stopFailed === true) return m(msg("The tunnel did not stop in time"));
   if (view.state === "up") {
     const silent = view.ports.some((port) => port.probe === "unanswered");
     return silent ? m(msg("Tunnel up, the far side is not answering")) : null;
@@ -69,7 +76,7 @@ const reason = (view: DesktopSsmConnectionView, now: number): string | null => {
   if (error === null || view.state === "stopped") return null;
   switch (error.reason) {
     case "sso-expired": {
-      const expiresAt = view.cloud.expiresAt;
+      const expiresAt = error.session?.expiredAt ?? null;
       return expiresAt === null
         ? m(msg("Tunnel down: SSO expired"))
         : m(msg`Tunnel down: SSO expired ${{ span: span(now - epoch(expiresAt)) }} ago`);

@@ -273,6 +273,7 @@
   "801f19652c853236": "Parada por você",
   "8fcaccf5d1f72e7d": ["Sem conexão desde ", ["time"]],
   "3c1fd8b29e97d7ba": "Sem conexão",
+  "27fb8229b8c61fab": "A parada do túnel não terminou a tempo",
   "c5704a4c54023b3d": "Túnel no ar, núcleo de lá parado",
   "70a1db8e2337fd8b": "Túnel fora: SSO expirado",
   "34d119e715d0e85e": ["Túnel fora: SSO expirado há ", ["span"]],

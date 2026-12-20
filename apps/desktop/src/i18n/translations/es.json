@@ -274,6 +274,7 @@
   "801f19652c853236": "Stopped by you",
   "8fcaccf5d1f72e7d": ["No connection since ", ["time"]],
   "3c1fd8b29e97d7ba": "No connection",
+  "27fb8229b8c61fab": "El túnel no se detuvo a tiempo",
   "c5704a4c54023b3d": "Tunnel up, the far side is not answering",
   "70a1db8e2337fd8b": "Tunnel down: SSO expired",
   "34d119e715d0e85e": ["Tunnel down: SSO expired ", ["span"], " ago"],
