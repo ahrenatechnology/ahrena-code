@@ -113,7 +113,6 @@ const cases: ReadonlyArray<{
   id: string;
   text: string;
   tasks: Parameters<typeof autoCoordinationPrompt>[1];
-  /** The earlier turns of the chat, oldest first, as the router prompt carries them. */
   conversation?: Parameters<typeof autoCoordinationPrompt>[3];
   action: string | ReadonlyArray<string>;
   agentType?: string;
