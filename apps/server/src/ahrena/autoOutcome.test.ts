@@ -20,6 +20,7 @@ import {
   AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_ANSWER_REFUSAL,
+  AUTO_USER_FILES_INSTRUCTION,
   AUTO_READ_ONLY_ACCEPTED_EXAMPLES,
   AUTO_READ_ONLY_REFUSED_EXAMPLES,
   AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
@@ -27,6 +28,8 @@ import {
   AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
   autoAnswerGuardFor,
+  autoRestrictedInstructions,
+  hasAutoSpecialistAction,
   isAutoSpecialistAction,
   makeAutoAnswerGuard,
   autoInteractionAllowsCompletion,
@@ -46,10 +49,34 @@ const fixtureBase = NodeFS.realpathSync(
 );
 const CHECKOUT = NodePath.join(fixtureBase, "checkout");
 const FIXTURE_HOME = NodePath.join(fixtureBase, "home");
+// The session scratchpad: a working directory that is in no git work tree.
+const SCRATCH_STATE = NodePath.join(fixtureBase, "state", "scratch");
+const SCRATCH = NodePath.join(SCRATCH_STATE, "2026-12-15-make-a-list-9f9f");
+const ATTACHMENTS = NodePath.join(fixtureBase, "attachments");
+const TMP = NodePath.join(fixtureBase, "tmp");
+const WRITE_ROOTS = {
+  home: FIXTURE_HOME,
+  scratchRoot: SCRATCH_STATE,
+  attachmentsDir: ATTACHMENTS,
+  tmpDirs: [TMP],
+};
 
 beforeAll(() => {
   NodeFS.mkdirSync(NodePath.join(CHECKOUT, "src"), { recursive: true });
   NodeChildProcess.execFileSync("git", ["init", "--quiet", CHECKOUT], { stdio: "ignore" });
+  for (const directory of [
+    NodePath.join(SCRATCH, "sub"),
+    NodePath.join(FIXTURE_HOME, "Downloads"),
+    NodePath.join(FIXTURE_HOME, "Documents"),
+    NodePath.join(FIXTURE_HOME, ".aws"),
+    NodePath.join(FIXTURE_HOME, ".claude", "hooks"),
+    ATTACHMENTS,
+    TMP,
+    NodePath.join(fixtureBase, "elsewhere"),
+  ])
+    NodeFS.mkdirSync(directory, { recursive: true });
+  NodeFS.symlinkSync(CHECKOUT, NodePath.join(SCRATCH, "to-checkout"));
+  NodeFS.symlinkSync(NodePath.join(fixtureBase, "elsewhere"), NodePath.join(SCRATCH, "to-outside"));
   NodeFS.mkdirSync(NodePath.join(FIXTURE_HOME, ".ahrena-code", "userdata", "logs"), {
     recursive: true,
   });
@@ -63,6 +90,13 @@ const driver = ProviderDriverKind.make("codex");
 
 // The coordinator's provider stamps a native reference on every item it produces.
 const providerRef = { driver, nativeId: "native-item", strength: "strong" } as const;
+
+// The file changes below are produced by this driver, the only one whose `create` Ahrena credits.
+const claudeRef = {
+  driver: ProviderDriverKind.make("claudeAgent"),
+  nativeId: "native-item",
+  strength: "strong",
+} as const;
 
 const item = (toolName: string, input: unknown = {}) =>
   decodeItem({
@@ -336,7 +370,9 @@ describe("Auto coordination instructions", () => {
     expect(text).toContain("not even a line continuation or an escape inside double quotes");
     expect(text).toContain("no unquoted globs, braces or parentheses");
     expect(text).toContain("counts as work and fails this turn");
-    expect(text).toContain("must not change files, run commands that write, or send messages");
+    expect(text).toContain(
+      "must not change files other than the files for the user allowed below, run commands that write, or send messages",
+    );
     expect(text).not.toContain("must not run commands, change files");
   });
 
@@ -521,8 +557,22 @@ it.each(["answer", "consult", "continue", "delegate", "blocked"] as const)(
 
 const CWD = "/w";
 const noChildren = async () => false;
+const scratchGuard = () => makeAutoAnswerGuard(SCRATCH, noChildren, WRITE_ROOTS);
 
 describe("Auto answer turn guard", () => {
+  it("#494/AC-1 refuses a delete or a move however the call is made", async () => {
+    const documents = NodePath.join(FIXTURE_HOME, "Documents", "report.html");
+    const calls: ReadonlyArray<readonly [string, unknown]> = [
+      ["Delete", { file_path: documents }],
+      ["Move", { file_path: documents, destination: documents }],
+      ["Bash", { command: `rm ${documents}` }],
+      ["Bash", { command: `mv ${documents} ${documents}.old` }],
+    ];
+    for (const [tool, input] of calls) {
+      expect(await scratchGuard()(tool, input)).toBe(AUTO_ANSWER_REFUSAL);
+    }
+  });
+
   // A lookup under `answer` must not become a send, reply or write, however the tool is named.
   it.each([
     ["snake case", "mcp__claude_ai_Slack__slack_send_message", {}],
@@ -543,16 +593,19 @@ describe("Auto answer turn guard", () => {
     expect(await makeAutoAnswerGuard(CWD, noChildren)(name, input)).toBeNull();
   });
 
-  it("#232/AC-1 allows one file and refuses a second distinct file, however often it returns", async () => {
-    const guard = makeAutoAnswerGuard(CWD, noChildren);
-    expect(await guard("Write", { file_path: "/w/a.md" })).toBeNull();
-    expect(await guard("Write", { file_path: "/w/b.md" })).toBe(AUTO_ANSWER_REFUSAL);
-    expect(await guard("Edit", { file_path: "/w/a.md" })).toBeNull();
-    expect(await guard("NotebookEdit", { notebook_path: "/w/n.ipynb" })).toBe(AUTO_ANSWER_REFUSAL);
-    // A new turn gets a new guard, so its first write is allowed again.
-    expect(
-      await makeAutoAnswerGuard(CWD, noChildren)("Write", { file_path: "/w/b.md" }),
-    ).toBeNull();
+  it("#494/AC-1 puts no limit on how many files a turn writes in the write roots", async () => {
+    const guard = scratchGuard();
+    for (const name of ["report.html", "page.htm", "data.csv", "notes.md"])
+      expect(await guard("Write", { file_path: NodePath.join(SCRATCH, name) }), name).toBeNull();
+    expect(await guard("Edit", { file_path: "report.html" })).toBeNull();
+    expect(await guard("Write", { file_path: NodePath.join(SCRATCH, "n.json") })).toBeNull();
+    // A notebook is not one of the text formats.
+    expect(await guard("Write", { file_path: NodePath.join(SCRATCH, "n.ipynb") })).toBe(
+      AUTO_ANSWER_REFUSAL,
+    );
+    expect(await guard("NotebookEdit", { notebook_path: NodePath.join(SCRATCH, "n.ipynb") })).toBe(
+      AUTO_ANSWER_REFUSAL,
+    );
   });
 });
 
@@ -742,54 +795,523 @@ describe("Auto answer turn guard, tool names", () => {
   });
 });
 
-describe("Auto answer turn guard, the one file", () => {
-  // The single file stays inside the working directory and off agent configuration.
+describe("Auto answer turn guard, write roots", () => {
   it.each([
-    "/etc/hosts",
-    "../outside.md",
-    "/w/.claude/settings.json",
-    "/w/.mcp.json",
-    "/w/pkg/AGENTS.md",
-    "/w/.github/workflows/ci.yml",
-    "/w/sub/../.claude/x",
-    "/wx/a.md",
-  ])("#232/AC-1 refuses a write to %s", async (path) => {
-    expect(await makeAutoAnswerGuard(CWD, noChildren)("Write", { file_path: path })).toBe(
+    ["the scratchpad, absolute", () => NodePath.join(SCRATCH, "report.md")],
+    ["the scratchpad, relative", () => "report.html"],
+    ["~/Downloads", () => NodePath.join(FIXTURE_HOME, "Downloads", "report.md")],
+    ["~/Documents", () => NodePath.join(FIXTURE_HOME, "Documents", "report.md")],
+    ["the attachments directory", () => NodePath.join(ATTACHMENTS, "report.md")],
+    ["the temporary directory", () => NodePath.join(TMP, "report.md")],
+  ])("#494/AC-1 #494/AC-8 allows a write to %s", async (_place, path) => {
+    expect(await scratchGuard()("Write", { file_path: path() })).toBeNull();
+  });
+
+  it.each([
+    ["a checkout, absolute", () => NodePath.join(CHECKOUT, "src", "a.ts"), SCRATCH],
+    ["a checkout that is the working directory, relative", () => "src/a.ts", CHECKOUT],
+    ["a checkout through a symlink", () => NodePath.join(SCRATCH, "to-checkout", "a.ts"), SCRATCH],
+    ["~/.aws", () => NodePath.join(FIXTURE_HOME, ".aws", "credentials"), SCRATCH],
+    ["a .git segment", () => NodePath.join(SCRATCH, "sub", ".git", "config"), SCRATCH],
+    ["a path outside the roots", () => NodePath.join(fixtureBase, "elsewhere", "a.md"), SCRATCH],
+    ["a symlink out of the roots", () => NodePath.join(SCRATCH, "to-outside", "a.md"), SCRATCH],
+    ["a path outside the roots when the directory is unknown", () => "/w/a.md", null],
+    ["a settings file of the agent", () => ".claude/settings.json", SCRATCH],
+    ["a local settings file of the agent", () => ".claude/settings.local.json", SCRATCH],
+    ["an MCP configuration", () => NodePath.join(SCRATCH, ".mcp.json"), SCRATCH],
+    ["an agent instruction file", () => NodePath.join(SCRATCH, "sub", "AGENTS.md"), SCRATCH],
+    [
+      "a CLAUDE.md in a root other than the directory",
+      () => NodePath.join(TMP, "CLAUDE.md"),
+      SCRATCH,
+    ],
+    ["a codex configuration", () => NodePath.join(ATTACHMENTS, ".codex", "config.toml"), SCRATCH],
+    ["a workflow", () => NodePath.join(SCRATCH, ".github", "workflows", "ci.yml"), SCRATCH],
+    [
+      "a workflow action",
+      () => NodePath.join(FIXTURE_HOME, "Documents", ".github", "actions", "a.yml"),
+      SCRATCH,
+    ],
+    ["agent configuration reached through ..", () => "sub/../.claude/x", SCRATCH],
+    [
+      "a working directory that is a secret folder",
+      () => "config",
+      NodePath.join(FIXTURE_HOME, ".aws"),
+    ],
+  ])("#494/AC-2 #494/AC-3 #494/AC-8 refuses a write to %s", async (_place, path, cwd) => {
+    const guard = makeAutoAnswerGuard(cwd, noChildren, WRITE_ROOTS);
+    for (const [tool, field] of [
+      ["Write", "file_path"],
+      ["Edit", "file_path"],
+      ["NotebookEdit", "notebook_path"],
+    ] as const)
+      expect(await guard(tool, { [field]: path() }), tool).toBe(AUTO_ANSWER_REFUSAL);
+  });
+});
+
+describe("Auto answer turn guard, file formats", () => {
+  it.each(["report.pdf", "report.png", "run.sh", "x.terminal", "noextension", ".profile"])(
+    "#494/AC-3 refuses a write of %s in a write root",
+    async (name) => {
+      for (const path of [
+        NodePath.join(SCRATCH, name),
+        NodePath.join(FIXTURE_HOME, "Downloads", name),
+      ])
+        expect(await scratchGuard()("Write", { file_path: path }), path).toBe(AUTO_ANSWER_REFUSAL);
+    },
+  );
+
+  it("#494/AC-3 refuses a write in a working directory that is not the session scratch folder", async () => {
+    const elsewhere = NodePath.join(fixtureBase, "elsewhere");
+    const guard = makeAutoAnswerGuard(elsewhere, noChildren, WRITE_ROOTS);
+    expect(await guard("Write", { file_path: "report.html" })).toBe(AUTO_ANSWER_REFUSAL);
+    expect(await guard("Write", { file_path: NodePath.join(elsewhere, "report.html") })).toBe(
+      AUTO_ANSWER_REFUSAL,
+    );
+  });
+});
+
+describe("Auto answer turn guard, files that already exist", () => {
+  const fresh = (name: string) => NodePath.join(SCRATCH, `overwrite-${name}`);
+  const existing = (name: string) => {
+    const path = fresh(name);
+    NodeFS.writeFileSync(path, "before");
+    return path;
+  };
+
+  it("#494/AC-1 refuses a Write to a file that existed before the turn", async () => {
+    const path = existing("write.txt");
+    expect(await scratchGuard()("Write", { file_path: path })).toBe(AUTO_ANSWER_REFUSAL);
+    const documents = NodePath.join(FIXTURE_HOME, "Documents", "overwrite-write.txt");
+    NodeFS.writeFileSync(documents, "before");
+    expect(await scratchGuard()("Write", { file_path: documents })).toBe(AUTO_ANSWER_REFUSAL);
+  });
+
+  it.each(["Edit", "MultiEdit", "NotebookEdit"])(
+    "#494/AC-1 refuses %s of a file that existed before the turn",
+    async (tool) => {
+      const path = existing(`${tool}.txt`);
+      const field = tool === "NotebookEdit" ? "notebook_path" : "file_path";
+      expect(await scratchGuard()(tool, { [field]: path })).toBe(AUTO_ANSWER_REFUSAL);
+    },
+  );
+
+  it("#494/AC-1 refuses an Edit of a file this guard did not create, even one that does not exist", async () => {
+    expect(await scratchGuard()("Edit", { file_path: fresh("never.txt") })).toBe(
       AUTO_ANSWER_REFUSAL,
     );
   });
 
-  it("#232/AC-1 allows a file inside the working directory, absolute or relative", async () => {
-    expect(
-      await makeAutoAnswerGuard(CWD, noChildren)("Write", { file_path: "/w/notes/a.md" }),
-    ).toBeNull();
-    expect(
-      await makeAutoAnswerGuard(CWD, noChildren)("Edit", { file_path: "notes/a.md" }),
-    ).toBeNull();
+  it("#494/AC-1 allows a Write, an Edit and a Write again of the same new file in one turn", async () => {
+    const path = fresh("new.txt");
+    const guard = scratchGuard();
+    expect(await guard("Write", { file_path: path })).toBeNull();
+    NodeFS.writeFileSync(path, "created by the turn");
+    expect(await guard("Edit", { file_path: path })).toBeNull();
+    expect(await guard("MultiEdit", { file_path: path })).toBeNull();
+    expect(await guard("Write", { file_path: path })).toBeNull();
   });
 
-  it("#232/AC-1 refuses a write that a symlink inside the working directory sends outside it", async () => {
-    const base = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "answer-guard-"));
-    try {
-      const root = NodePath.join(base, "work");
-      const outside = NodePath.join(base, "outside");
-      NodeFS.mkdirSync(root);
-      NodeFS.mkdirSync(outside);
-      NodeFS.symlinkSync(outside, NodePath.join(root, "link"));
-      NodeFS.symlinkSync(NodePath.join(outside, "missing"), NodePath.join(root, "dangling"));
-      const guard = makeAutoAnswerGuard(root, noChildren);
-      expect(await guard("Write", { file_path: "link/new.md" })).toBe(AUTO_ANSWER_REFUSAL);
-      expect(await guard("Write", { file_path: "dangling" })).toBe(AUTO_ANSWER_REFUSAL);
-      expect(await guard("Write", { file_path: "notes/new.md" })).toBeNull();
-    } finally {
-      NodeFS.rmSync(base, { recursive: true, force: true });
+  it("#494/AC-1 does not carry a created file over to another guard", async () => {
+    const path = fresh("other-turn.txt");
+    expect(await scratchGuard()("Write", { file_path: path })).toBeNull();
+    NodeFS.writeFileSync(path, "created by the first turn");
+    expect(await scratchGuard()("Write", { file_path: path })).toBe(AUTO_ANSWER_REFUSAL);
+    expect(await scratchGuard()("Edit", { file_path: path })).toBe(AUTO_ANSWER_REFUSAL);
+  });
+
+  it("#494/AC-1 creates one file once when two Writes race", async () => {
+    const path = fresh("race.txt");
+    const guard = scratchGuard();
+    const [first, second] = await Promise.all([
+      guard("Write", { file_path: path }),
+      guard("Write", { file_path: path }),
+    ]);
+    expect([first, second]).toEqual([null, null]);
+  });
+
+  it("#494/AC-1 refuses the 21st new file of a turn, and still lets the turn rewrite its own files", async () => {
+    const guard = scratchGuard();
+    const paths = Array.from({ length: 21 }, (_, index) => fresh(`cap-${index}.txt`));
+    for (const path of paths.slice(0, 20))
+      expect(await guard("Write", { file_path: path }), path).toBeNull();
+    expect(await guard("Write", { file_path: paths[20] })).toBe(AUTO_ANSWER_REFUSAL);
+    expect(await guard("Write", { file_path: paths[0] })).toBeNull();
+    expect(await guard("Edit", { file_path: paths[19] })).toBeNull();
+  });
+
+  it("#494/AC-1 tells the model to create new files only, in the instruction and the refusal", () => {
+    for (const text of [AUTO_USER_FILES_INSTRUCTION, AUTO_ANSWER_REFUSAL])
+      expect(text).toContain("new file");
+  });
+});
+
+describe("Auto specialist action, files written for the user", () => {
+  const OPTIONS = { cwd: SCRATCH, ...WRITE_ROOTS };
+  const fileChange = (fileName: string, changes?: ReadonlyArray<Record<string, string>>) =>
+    decodeItem({
+      ...item("task_status"),
+      nativeItemRef: claudeRef,
+      type: "file_change",
+      fileName,
+      ...(changes === undefined ? {} : { changes }),
+    });
+  const written = (path: string) =>
+    fileChange(NodePath.basename(path), [{ operation: "create", path }]);
+
+  // The same check runs under consult, blocked and administrative coordination.
+  it("#494/AC-1 does not count a file change whose every path is in a write root", () => {
+    expect(isAutoSpecialistAction(written(NodePath.join(SCRATCH, "report.html")), OPTIONS)).toBe(
+      false,
+    );
+    expect(
+      isAutoSpecialistAction(
+        fileChange("a.csv", [
+          { operation: "create", path: NodePath.join(SCRATCH, "a.csv") },
+          { operation: "create", path: NodePath.join(FIXTURE_HOME, "Downloads", "b.csv") },
+        ]),
+        OPTIONS,
+      ),
+    ).toBe(false);
+  });
+
+  it.each(["report.pdf", "report.png", "run.sh", "x.terminal", "noextension"])(
+    "#494/AC-3 counts a create of %s in a write root as specialist work",
+    (name) => {
+      expect(isAutoSpecialistAction(written(NodePath.join(SCRATCH, name)), OPTIONS)).toBe(true);
+      expect(
+        isAutoSpecialistAction(written(NodePath.join(FIXTURE_HOME, "Downloads", name)), OPTIONS),
+      ).toBe(true);
+    },
+  );
+
+  it("#494/AC-3 counts a write in a working directory that is not the session scratch folder as specialist work", () => {
+    const elsewhere = NodePath.join(fixtureBase, "elsewhere");
+    expect(
+      isAutoSpecialistAction(written(NodePath.join(elsewhere, "report.html")), {
+        ...OPTIONS,
+        cwd: elsewhere,
+      }),
+    ).toBe(true);
+  });
+
+  it.each(["delete", "move"])(
+    "#494/AC-1 counts a %s of a file in a write root as specialist work",
+    (operation) => {
+      const path = NodePath.join(FIXTURE_HOME, "Documents", "report.html");
+      expect(
+        isAutoSpecialistAction(fileChange("report.html", [{ operation, path }]), OPTIONS),
+      ).toBe(true);
+      expect(
+        isAutoSpecialistAction(
+          fileChange("report.html", [{ operation, path, oldPath: path }]),
+          OPTIONS,
+        ),
+      ).toBe(true);
+      expect(
+        isAutoSpecialistAction(
+          decodeItem({
+            ...item("task_status"),
+            type: "file_change",
+            fileName: "report.html",
+            operation,
+            changes: [{ operation: "create", path }],
+          }),
+          OPTIONS,
+        ),
+      ).toBe(true);
+      expect(
+        isAutoSpecialistAction(
+          decodeItem({ ...item("task_status"), type: "file_change", fileName: path, operation }),
+          OPTIONS,
+        ),
+      ).toBe(true);
+      expect(
+        isAutoSpecialistAction(
+          fileChange("mixed", [
+            { operation: "create", path: NodePath.join(SCRATCH, "ok.html") },
+            { operation, path },
+          ]),
+          OPTIONS,
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it("#494/AC-1 counts an add as specialist work: nothing shows the file did not exist", () => {
+    for (const path of [
+      NodePath.join(SCRATCH, "report.html"),
+      NodePath.join(FIXTURE_HOME, "Downloads", "report.html"),
+    ]) {
+      expect(
+        isAutoSpecialistAction(fileChange("report.html", [{ operation: "add", path }]), OPTIONS),
+        path,
+      ).toBe(true);
     }
   });
 
-  it("#232/AC-1 refuses every file write when the working directory is unknown", async () => {
-    expect(await makeAutoAnswerGuard(null, noChildren)("Write", { file_path: "/w/a.md" })).toBe(
-      AUTO_ANSWER_REFUSAL,
+  it.each(["edit", "update", "modify"])(
+    "#494/AC-1 counts a %s of a file this run did not create as specialist work",
+    (operation) => {
+      for (const path of [
+        NodePath.join(FIXTURE_HOME, "Downloads", "report.html"),
+        NodePath.join(SCRATCH, "report.html"),
+      ]) {
+        expect(
+          isAutoSpecialistAction(fileChange("report.html", [{ operation, path }]), OPTIONS),
+          path,
+        ).toBe(true);
+      }
+    },
+  );
+
+  it("#494/AC-1 counts an item-level edit of a file this run did not create as specialist work", () => {
+    const path = NodePath.join(FIXTURE_HOME, "Downloads", "report.html");
+    expect(
+      isAutoSpecialistAction(
+        decodeItem({
+          ...item("task_status"),
+          type: "file_change",
+          fileName: path,
+          operation: "edit",
+        }),
+        OPTIONS,
+      ),
+    ).toBe(true);
+  });
+
+  it("#494/AC-1 counts a file change that names no operation as specialist work", () => {
+    expect(isAutoSpecialistAction(fileChange("report.html"), OPTIONS)).toBe(true);
+  });
+
+  describe("across the items of one run", () => {
+    const at = (ordinal: number, operation: string, path: string) =>
+      decodeItem({
+        ...item("task_status"),
+        id: `item-${ordinal}`,
+        nativeItemRef: claudeRef,
+        ordinal,
+        type: "file_change",
+        fileName: NodePath.basename(path),
+        changes: [{ operation, path }],
+      });
+    const report = NodePath.join(FIXTURE_HOME, "Downloads", "report.html");
+
+    it.each(["edit", "update", "modify"])(
+      "#494/AC-1 counts a %s after an add as work, and not after an earlier create of the same run",
+      (operation) => {
+        expect(
+          hasAutoSpecialistAction([at(1, "create", report), at(2, operation, report)], OPTIONS),
+        ).toBe(false);
+        expect(
+          hasAutoSpecialistAction([at(1, "add", report), at(2, operation, report)], OPTIONS),
+        ).toBe(true);
+      },
     );
+
+    it("#494/AC-1 judges the items in order, whatever order they arrive in", () => {
+      expect(
+        hasAutoSpecialistAction([at(2, "edit", report), at(1, "create", report)], OPTIONS),
+      ).toBe(false);
+      expect(
+        hasAutoSpecialistAction([at(1, "edit", report), at(2, "create", report)], OPTIONS),
+      ).toBe(true);
+    });
+
+    it("#494/AC-1 counts an edit of another file than the one the run created", () => {
+      const other = NodePath.join(FIXTURE_HOME, "Downloads", "other.html");
+      expect(
+        hasAutoSpecialistAction([at(1, "create", report), at(2, "edit", other)], OPTIONS),
+      ).toBe(true);
+    });
+
+    it("#494/AC-1 does not carry a created file from one run to another", () => {
+      expect(hasAutoSpecialistAction([at(1, "create", report)], OPTIONS)).toBe(false);
+      expect(hasAutoSpecialistAction([at(1, "edit", report)], OPTIONS)).toBe(true);
+    });
+
+    it("#494/AC-1 counts a run that creates more than 20 files as specialist work", () => {
+      const files = Array.from({ length: 21 }, (_, index) =>
+        at(index + 1, "create", NodePath.join(SCRATCH, `many-${index}.md`)),
+      );
+      expect(hasAutoSpecialistAction(files.slice(0, 20), OPTIONS)).toBe(false);
+      expect(hasAutoSpecialistAction(files, OPTIONS)).toBe(true);
+    });
+  });
+
+  describe("a create counts as a new file only from the Claude driver", () => {
+    const from = (driverKind: string, ordinal: number, operation: string, path: string) =>
+      decodeItem({
+        ...item("task_status"),
+        id: `item-${ordinal}`,
+        nativeItemRef: { ...claudeRef, driver: ProviderDriverKind.make(driverKind) },
+        ordinal,
+        type: "file_change",
+        fileName: NodePath.basename(path),
+        changes: [{ operation, path }],
+      });
+    const inRoot = NodePath.join(SCRATCH, "report.html");
+
+    it.each(["opencode", "acp", "codex", "pi", "cursor"])(
+      "#494/AC-1 counts a create from the %s driver in a write root as specialist work",
+      (driverKind) => {
+        expect(isAutoSpecialistAction(from(driverKind, 1, "create", inRoot), OPTIONS)).toBe(true);
+        expect(hasAutoSpecialistAction([from(driverKind, 1, "create", inRoot)], OPTIONS)).toBe(
+          true,
+        );
+      },
+    );
+
+    it("#494/AC-1 still counts a create from the Claude driver in a write root as a direct answer", () => {
+      expect(isAutoSpecialistAction(from("claudeAgent", 1, "create", inRoot), OPTIONS)).toBe(false);
+    });
+
+    it("#494/AC-1 credits an edit only after a Claude create of the same path", () => {
+      expect(
+        hasAutoSpecialistAction(
+          [from("claudeAgent", 1, "create", inRoot), from("opencode", 2, "edit", inRoot)],
+          OPTIONS,
+        ),
+      ).toBe(false);
+      expect(
+        hasAutoSpecialistAction(
+          [from("opencode", 1, "create", inRoot), from("claudeAgent", 2, "edit", inRoot)],
+          OPTIONS,
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it("#494/AC-1 counts an update that carries an oldPath as a move, and a delete or an unknown operation as work", () => {
+    const path = NodePath.join(SCRATCH, "report.html");
+    const old = NodePath.join(SCRATCH, "old.html");
+    expect(
+      isAutoSpecialistAction(
+        fileChange("report.html", [{ operation: "update", path, oldPath: old }]),
+        OPTIONS,
+      ),
+    ).toBe(true);
+    for (const operation of ["delete", "move", "copy", "rename", "chmod"])
+      expect(
+        isAutoSpecialistAction(fileChange("report.html", [{ operation, path }]), OPTIONS),
+        operation,
+      ).toBe(true);
+  });
+
+  it("#494/AC-1 still does not count a create in a write root", () => {
+    const path = NodePath.join(FIXTURE_HOME, "Documents", "report.html");
+    expect(
+      isAutoSpecialistAction(fileChange("report.html", [{ operation: "create", path }]), OPTIONS),
+    ).toBe(false);
+    expect(
+      isAutoSpecialistAction(
+        decodeItem({
+          ...item("task_status"),
+          nativeItemRef: claudeRef,
+          type: "file_change",
+          fileName: path,
+          operation: "create",
+        }),
+        OPTIONS,
+      ),
+    ).toBe(false);
+  });
+
+  it.each([
+    ["a settings file of the agent", NodePath.join(SCRATCH, ".claude", "settings.json")],
+    ["an MCP configuration", NodePath.join(SCRATCH, ".mcp.json")],
+    ["an agent instruction file", NodePath.join(FIXTURE_HOME, "Downloads", "AGENTS.md")],
+    ["a workflow", NodePath.join(SCRATCH, ".github", "workflows", "ci.yml")],
+    ["a provider workspace configuration", NodePath.join(SCRATCH, ".kiro", "settings", "mcp.json")],
+    ["a hidden folder of a root", NodePath.join(FIXTURE_HOME, "Documents", ".pi", "settings.json")],
+    ["a working directory that is a secret folder", NodePath.join(FIXTURE_HOME, ".aws", "config")],
+  ])("#494/AC-3 counts a file change in %s as specialist work", (_place, path) => {
+    expect(isAutoSpecialistAction(written(path), OPTIONS)).toBe(true);
+    expect(
+      isAutoSpecialistAction(written(path), {
+        ...OPTIONS,
+        cwd: NodePath.join(FIXTURE_HOME, ".aws"),
+      }),
+    ).toBe(true);
+  });
+
+  it("#494/AC-3 counts a write as specialist work when the working directory is agent configuration", () => {
+    const cwd = NodePath.join(FIXTURE_HOME, ".claude");
+    for (const path of [NodePath.join(cwd, "settings.json"), NodePath.join(cwd, "hooks", "x.sh")]) {
+      expect(isAutoSpecialistAction(written(path), { ...OPTIONS, cwd })).toBe(true);
+    }
+  });
+
+  it.each([
+    ["a checkout", NodePath.join(CHECKOUT, "src", "a.ts")],
+    ["a checkout through a symlink", NodePath.join(SCRATCH, "to-checkout", "a.ts")],
+    ["~/.aws", NodePath.join(FIXTURE_HOME, ".aws", "credentials")],
+    ["a path outside the roots", NodePath.join(fixtureBase, "elsewhere", "a.md")],
+  ])("#494/AC-2 #494/AC-3 counts a file change in %s as specialist work", (_place, path) => {
+    expect(isAutoSpecialistAction(written(path), OPTIONS)).toBe(true);
+    expect(
+      isAutoSpecialistAction(
+        fileChange("mixed", [
+          { operation: "create", path: NodePath.join(SCRATCH, "ok.html") },
+          { operation: "edit", path },
+        ]),
+        OPTIONS,
+      ),
+    ).toBe(true);
+  });
+
+  it("#494/AC-2 counts a file change in a checkout that is the working directory as work", () => {
+    expect(isAutoSpecialistAction(fileChange("a.ts"), { ...OPTIONS, cwd: CHECKOUT })).toBe(true);
+  });
+
+  it("#494/AC-5 #494/AC-6 keeps interpreters and outbound effects as work", () => {
+    const command = (input: string) =>
+      decodeItem({ ...item("task_status"), type: "command_execution", input, exitCode: 0 });
+    for (const input of [
+      "python3 make_pdf.py",
+      "node -e 1",
+      "pandoc a.md -o a.pdf",
+      "gh issue create",
+    ])
+      expect(isAutoSpecialistAction(command(input), OPTIONS), input).toBe(true);
+    expect(isAutoSpecialistAction(item("mcp__slack__post_message"), OPTIONS)).toBe(true);
+  });
+});
+
+describe("Auto answer turn guard text by provider driver", () => {
+  it("#494/AC-7 refuses with the text that offers user files unless the turn's driver withholds them", async () => {
+    const offered = makeAutoAnswerGuard(CWD, noChildren, { userFiles: true });
+    const withheld = makeAutoAnswerGuard(CWD, noChildren, { userFiles: false });
+    const refused = { command: "git push" };
+    expect(await offered("Bash", refused)).toBe(AUTO_ANSWER_REFUSAL);
+    const reason = await withheld("Bash", refused);
+    expect(reason).toBe(autoRestrictedInstructions({ userFiles: false }).answerRefusal);
+    expect(reason).not.toContain("files for the user");
+    expect(reason).toContain("Never ask the user to resend, rephrase or repeat a request");
+  });
+
+  it("#494/AC-7 hands the driver's choice to the guard autoAnswerGuardFor builds", async () => {
+    const interaction = {
+      taskId: NodeId.make("task"),
+      kind: "result" as const,
+      runtimeDecision: {
+        requestId: MessageId.make("message-1"),
+        action: "answer" as const,
+        context: "Runtime decision.",
+      },
+    };
+    const guard = autoAnswerGuardFor(
+      interaction,
+      "message-1",
+      CWD,
+      noChildren,
+      undefined,
+      undefined,
+      {
+        userFiles: false,
+      },
+    );
+    expect(await guard?.("Bash", { command: "git push" })).not.toContain("files for the user");
   });
 });
 
@@ -808,6 +1330,9 @@ describe("Auto answer turn guard selection", () => {
     expect(autoAnswerGuardFor(interaction("answer"), "message-1", CWD, noChildren)).toBeTypeOf(
       "function",
     );
+    expect(
+      autoAnswerGuardFor(interaction("answer"), "message-1", CWD, noChildren, ATTACHMENTS),
+    ).toBeTypeOf("function");
     expect(autoAnswerGuardFor(interaction("answer"), "message-2", CWD, noChildren)).toBeUndefined();
     expect(autoAnswerGuardFor(undefined, "message-1", CWD, noChildren)).toBeUndefined();
     expect(

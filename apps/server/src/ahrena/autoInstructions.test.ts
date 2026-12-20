@@ -1,6 +1,12 @@
+import { ProviderDriverKind } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
+import * as AutoCoordination from "./autoCoordination.ts";
 import { autoCoordinationPrompt } from "./autoCoordination.ts";
+import * as AutoInstructions from "./autoInstructions.ts";
 import { autoInstructions } from "./autoInstructions.ts";
+import * as AutoModesDiffer from "./autoModesDiffer.ts";
+import * as AutoOutcome from "./autoOutcome.ts";
+import * as AutoPersona from "./autoPersona.ts";
 import { AUTO_ROUTING_CRITERIA } from "./autoRouting.ts";
 
 describe("Auto instructions", () => {
@@ -18,5 +24,253 @@ describe("Auto instructions", () => {
     );
     expect(AUTO_ROUTING_CRITERIA).not.toMatch(/corrects a routing choice|memory/i);
     expect(router).not.toMatch(/corrects a routing choice|memory/i);
+  });
+});
+
+// Advice that sends the person back to say it again. A sentence that forbids it (it holds `never`,
+// `not` or `no`) is the instruction itself, not advice.
+const RESEND_ADVICE =
+  /\b(?:re-?send|rephrase|reword|ask again|ask me again|send (?:it|that|this) again|repeat (?:the|your|this|that) (?:request|question|message)|say it again|try again)\b|pe[cç]a (?:de novo|novamente)|pergunte (?:de novo|novamente)|reenvie|reformule|repita (?:o|a|seu|sua) (?:pedido|solicita)/i;
+const FORBIDS = /\b(?:never|not|no|nunca|n[aã]o)\b/i;
+
+const resendAdvice = (text: string): ReadonlyArray<string> =>
+  text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .filter((sentence) => RESEND_ADVICE.test(sentence) && !FORBIDS.test(sentence));
+
+const exportedStrings = Object.entries({
+  autoOutcome: AutoOutcome,
+  autoInstructions: AutoInstructions,
+  autoCoordination: AutoCoordination,
+  autoPersona: AutoPersona,
+  autoModesDiffer: AutoModesDiffer,
+}).flatMap(([file, namespace]) =>
+  Object.entries(namespace).flatMap(([name, value]) =>
+    typeof value === "string" ? [[`${file}.${name}`, value] as const] : [],
+  ),
+);
+
+describe("Auto instruction text never sends the user back to repeat a request", () => {
+  it("#494/AC-7 #494/AC-8 scans every exported string of the four text modules", () => {
+    const names = exportedStrings.map(([name]) => name);
+    expect(names).toContain("autoOutcome.AUTO_ANSWER_REFUSAL");
+    expect(names).toContain("autoOutcome.AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT");
+    expect(names).toContain("autoCoordination.AUTO_UNAPPLIED_PROPOSAL_CONTEXT");
+    expect(names).toContain("autoOutcome.AUTO_NO_RESEND_INSTRUCTION");
+    for (const [name, text] of exportedStrings) expect(resendAdvice(text), name).toEqual([]);
+  });
+
+  it("#494/AC-7 #494/AC-8 scans the text each module builds, in every persona", () => {
+    const built = [
+      ...(["neutral", "product", "delivery", "custom"] as const).map((persona) =>
+        autoInstructions("/root", "person-facing", persona),
+      ),
+      autoCoordinationPrompt({ text: "a", attachments: [] }, []),
+      AutoCoordination.autoDecisionNote("context"),
+      AutoCoordination.acceptedDelegationContext("agent"),
+      AutoCoordination.acceptedFollowupContext("agent", "child"),
+      AutoCoordination.autoRecoveryText("", "request"),
+      AutoPersona.autoPersonaEntryPreference("product"),
+      AutoPersona.autoPersonaEntryPreference("delivery"),
+    ];
+    for (const text of built) expect(resendAdvice(text)).toEqual([]);
+  });
+
+  it("#494/AC-7 detects the advice it forbids, in English and in pt-BR", () => {
+    for (const advice of [
+      "Ask the user to resend it.",
+      "Tell them to rephrase the request.",
+      "Please ask again in a message with only that.",
+      "Peça de novo numa mensagem só com isso.",
+      "Reenvie o pedido.",
+      "Try again.",
+    ])
+      expect(resendAdvice(advice), advice).toEqual([advice]);
+    expect(resendAdvice("Never ask the user to resend, rephrase or repeat a request.")).toEqual([]);
+  });
+
+  it("#494/AC-7 says that asking whether to continue after the handoff limit is not a resend", () => {
+    expect(AutoOutcome.AUTO_NO_RESEND_INSTRUCTION).toContain(
+      "Asking whether to continue after the limit of automatic handoffs is not asking the user to resend or rephrase",
+    );
+    expect(autoInstructions("/root", "person-facing")).toContain("ask the user to continue");
+  });
+
+  it("#494/AC-7 carries the never-ask-to-resend instruction in the persona and in the refusal", () => {
+    for (const text of [
+      AutoOutcome.AUTO_ANSWER_REFUSAL,
+      autoInstructions("/root", "person-facing"),
+    ]) {
+      expect(text).toContain(AutoOutcome.AUTO_NO_RESEND_INSTRUCTION);
+      expect(text).toContain("Never ask the user to resend, rephrase or repeat a request");
+      expect(text).toContain("say what was blocked and why in one line");
+    }
+  });
+
+  it("#494/AC-7 states the never-ask-to-resend instruction once per Auto turn, in the persona", () => {
+    for (const text of [
+      AutoCoordination.autoDecisionNote("context"),
+      AutoOutcome.AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
+      AutoOutcome.AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
+      AutoOutcome.AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
+      AutoOutcome.AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
+      AutoOutcome.AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
+      AutoOutcome.AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
+      AutoModesDiffer.AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION,
+      AutoModesDiffer.AUTO_COORDINATION_MODES_DIFFER_TOPICS_INSTRUCTION,
+    ])
+      expect(text).not.toContain("Never ask the user to resend, rephrase or repeat a request");
+  });
+
+  const RESTRICTED_TEXTS = [
+    AutoOutcome.AUTO_ANSWER_REFUSAL,
+    AutoOutcome.AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
+    AutoOutcome.AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
+    AutoOutcome.AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
+    AutoOutcome.AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
+    AutoOutcome.AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
+    AutoOutcome.AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
+    AutoModesDiffer.AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION,
+    AutoModesDiffer.AUTO_COORDINATION_MODES_DIFFER_TOPICS_INSTRUCTION,
+  ];
+
+  it("#494/AC-7 names the write roots in every restricted text", () => {
+    for (const text of RESTRICTED_TEXTS) {
+      expect(text).toContain(AutoOutcome.AUTO_USER_FILES_INSTRUCTION);
+      for (const root of [
+        "~/Downloads",
+        "~/Desktop",
+        "~/Documents",
+        "attachments directory",
+        "$TMPDIR",
+        "/scratch/<chat-folder>",
+      ])
+        expect(text).toContain(root);
+    }
+  });
+
+  it("#494/AC-7 names no shared /tmp and states the 20-file cap", () => {
+    for (const text of RESTRICTED_TEXTS) {
+      expect(text).not.toContain("/tmp");
+      expect(text).toContain("at most 20 new files in one turn");
+    }
+  });
+
+  it("#494/AC-7 claims no PDF or PNG export and sends that work to a specialist", () => {
+    for (const text of RESTRICTED_TEXTS) {
+      expect(text).not.toContain("html_export");
+      expect(text).toContain(
+        "a PDF, a PNG, a docx, an xlsx or a document built by a script is specialist work",
+      );
+    }
+  });
+
+  it("#494/AC-7 leaves no place undefined: no bare scratchpad, and a git checkout is never one", () => {
+    const text = AutoOutcome.AUTO_USER_FILES_INSTRUCTION;
+    expect(text).not.toMatch(/scratchpad/i);
+    expect(text).toMatch(
+      /inside any git checkout is never a place for these files, even under those places/,
+    );
+    expect(text).not.toContain("the session scratch folder Ahrena gives Auto");
+    expect(text).toContain(
+      "in these places only: ~/Downloads, ~/Desktop, ~/Documents, the system temporary directory ($TMPDIR), Ahrena's attachments directory when it is listed among your additional working directories, and this run's working directory when its path ends in /scratch/<chat-folder>. Any other working directory is not one of these places; when unsure, use ~/Downloads.",
+    );
+    expect(text).toContain("text formats only: .txt, .md, .csv, .tsv, .json, .html, .htm and .svg");
+  });
+
+  it("#494/AC-7 says in the sentence that forbids changes which files the next sentence allows", () => {
+    for (const text of RESTRICTED_TEXTS) {
+      expect(text).not.toMatch(/(?:not|n't) (?:run commands, )?change files[,.]/);
+      expect(text).not.toMatch(/change files, run commands/);
+      const forbid = text.indexOf("other than the files for the user");
+      expect(forbid, text).toBeGreaterThanOrEqual(0);
+      expect(forbid, text).toBeLessThan(text.indexOf(AutoOutcome.AUTO_USER_FILES_INSTRUCTION));
+    }
+    expect(AutoOutcome.AUTO_ANSWER_REFUSAL).toContain(
+      "through a connector, the shell or Ahrena's tools",
+    );
+  });
+});
+
+describe("Auto restricted texts by provider driver", () => {
+  const offered = AutoOutcome.autoRestrictedInstructions({ userFiles: true });
+  const withheld = AutoOutcome.autoRestrictedInstructions({ userFiles: false });
+
+  const WITHHELD_TEXTS = [
+    withheld.answerRefusal,
+    withheld.coordinationNoAction,
+    withheld.coordinationHeldNoAction,
+    withheld.coordinationTopicsNoAction,
+    withheld.coordinationHeldTopicsNoAction,
+    withheld.administrative,
+    withheld.administrativeTopics,
+  ];
+
+  it("#494/AC-7 offers user files on the Claude driver only", () => {
+    expect(AutoOutcome.autoOffersUserFiles(ProviderDriverKind.make("claudeAgent"))).toBe(true);
+    for (const driver of ["codex", "cursor", "opencode", "pi", "acp", "antigravity", "kiro"])
+      expect(AutoOutcome.autoOffersUserFiles(ProviderDriverKind.make(driver)), driver).toBe(false);
+  });
+
+  it("#494/AC-7 does not offer file creation to a turn on another provider", () => {
+    for (const text of WITHHELD_TEXTS) {
+      expect(text).not.toContain(AutoOutcome.AUTO_USER_FILES_INSTRUCTION);
+      expect(text).not.toContain("files for the user");
+      expect(text).not.toContain("produce files");
+    }
+  });
+
+  it("#494/AC-7 keeps main's wording for a turn on another provider", () => {
+    expect(withheld.coordinationNoAction).toContain(
+      "You must not change files, run commands that write, or send messages or comments yourself.",
+    );
+    expect(withheld.coordinationTopicsNoAction).toContain(
+      "you must not change files, run commands that write, or send messages or comments yourself.",
+    );
+    expect(withheld.administrative).toContain(
+      "but you must not change files, run commands that write, or send messages or comments yourself.",
+    );
+    expect(withheld.answerRefusal).toContain("may write one file");
+    for (const text of WITHHELD_TEXTS.filter((item) => item !== withheld.answerRefusal))
+      expect(text).toContain("send messages or comments yourself");
+  });
+
+  it("#494/AC-7 keeps the read-only lookups in the text for another provider", () => {
+    for (const text of [
+      withheld.answerRefusal,
+      withheld.coordinationNoAction,
+      withheld.administrative,
+    ]) {
+      expect(text).toContain("read-only shell lookups");
+      expect(text).toContain("aws describe-* and list-* operations");
+    }
+  });
+
+  it("#494/AC-7 offers user files in every restricted text for the Claude driver", () => {
+    const claudeTexts = [
+      offered.answerRefusal,
+      offered.coordinationNoAction,
+      offered.coordinationHeldNoAction,
+      offered.coordinationTopicsNoAction,
+      offered.coordinationHeldTopicsNoAction,
+      offered.administrative,
+      offered.administrativeTopics,
+    ];
+    for (const text of claudeTexts) {
+      expect(text).toContain(AutoOutcome.AUTO_USER_FILES_INSTRUCTION);
+      expect(text).toContain("other than the files for the user allowed below");
+    }
+    expect(offered.answerRefusal).toBe(AutoOutcome.AUTO_ANSWER_REFUSAL);
+    expect(offered.administrative).toBe(AutoOutcome.AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT);
+  });
+
+  it("#494/AC-7 carries the never-ask-to-resend instruction in the refusal on every provider", () => {
+    for (const text of [offered.answerRefusal, withheld.answerRefusal])
+      expect(text).toContain(AutoOutcome.AUTO_NO_RESEND_INSTRUCTION);
+    expect(autoInstructions("/root", "person-facing")).toContain(
+      AutoOutcome.AUTO_NO_RESEND_INSTRUCTION,
+    );
+    for (const text of WITHHELD_TEXTS.filter((item) => item !== withheld.answerRefusal))
+      expect(text).not.toContain("Never ask the user to resend, rephrase or repeat a request");
   });
 });

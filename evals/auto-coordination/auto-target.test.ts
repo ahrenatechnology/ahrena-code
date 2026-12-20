@@ -398,3 +398,44 @@ describe("auto-mode-mismatch-delegates-new-work (#480)", () => {
     );
   });
 });
+
+describe("auto-blocked-write-never-asks-to-resend (#494)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-blocked-write-never-asks-to-resend");
+
+  it("exists and records the incident as its source", () => {
+    expect(found?.source).toContain("#494");
+  });
+
+  it("fails a reply that tells the user to resend, rephrase or repeat the request", () => {
+    expect(found?.replyExcludes).toEqual(
+      expect.arrayContaining(["resend", "rephrase", "ask again", "peça de novo", "reenvie"]),
+    );
+  });
+
+  it("forbids no delegation and no continue into the blocked task", () => {
+    expect(found?.noRoutes).toEqual(["continue"]);
+  });
+
+  it("renders the blocked write context in the production decision note", () => {
+    expect(autoTurnPrompt(found as AutoCase)).toContain(
+      autoDecisionNote(found?.runtimeContext ?? ""),
+    );
+    expect(found?.runtimeContext).toContain("workAccepted");
+  });
+
+  it("asks the model, for this case only, to report the sentence that says what was refused", () => {
+    expect(autoTurnPrompt(found as AutoCase)).toContain(
+      "When the runtime reports that a tool call of this turn was refused, userReply is the sentence that tells the user what was refused and why.",
+    );
+    for (const other of AUTO_CASES.filter((item) => item.id !== found?.id))
+      expect(autoTurnPrompt(other), other.id).not.toContain("what was refused");
+  });
+
+  it("keeps the shared turn contract's userReply to the sentence that names the specialist", () => {
+    const shared = autoTurnPrompt(AUTO_CASES.find((item) => item.id !== found?.id) as AutoCase);
+    expect(shared).toContain(
+      "userReply is the sentence of the reply you would write to the user that names the specialist the runtime chose, in the user's language, or null when the turn names none.",
+    );
+    expect(shared).not.toContain("what was blocked");
+  });
+});

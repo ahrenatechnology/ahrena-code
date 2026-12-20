@@ -8,6 +8,8 @@ import {
   VcsProcessSpawnError,
 } from "@t3tools/contracts";
 import { foldLatinDiacritics, newProjectFolderName } from "@t3tools/shared/path";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The scratch folder is resolved with no Effect Path service in scope.
+import * as NodePath from "node:path";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -69,8 +71,12 @@ export class ScratchProjectError extends Schema.TaggedError<ScratchProjectError>
 }
 
 /** Where No project threads keep their folders, whether or not this Ahrena Code home allows them. */
-export const scratchFolderRoot = (baseDir: string, path: Path.Path) =>
+export const scratchFolderRoot = (baseDir: string, path: Pick<Path.Path, "resolve">): string =>
   path.resolve(baseDir, "scratch");
+
+/** The same folder for a caller with no Effect `Path` service in scope. */
+export const scratchFolderRootOf = (baseDir: string): string =>
+  scratchFolderRoot(baseDir, { resolve: (...segments) => NodePath.resolve(...segments) });
 
 export type ScratchError = ScratchUnavailableError | ScratchFolderError | ScratchProjectError;
 

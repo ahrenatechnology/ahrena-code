@@ -8,6 +8,7 @@ import {
 import {
   AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
+  AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
 } from "../../apps/server/src/ahrena/autoOutcome.ts";
 import {
@@ -52,6 +53,8 @@ export interface AutoCase extends AutoCaseExpectation {
   readonly runtimeContext?: string;
   /** Earlier turns of the conversation, in order, rendered before the decision note. */
   readonly history?: ReadonlyArray<{ readonly role: "user" | "assistant"; readonly text: string }>;
+  /** A requirement on this case's turn only, appended to the shared turn contract. */
+  readonly turnRequirement?: string;
 }
 
 const TURN_CONTRACT = `This is an offline check of one turn, with no tools. Do not do the work, do not answer the request, and write none of the user's reply except the one sentence \`userReply\` asks for. Report every route you take for this turn, in the order you take them, as JSON {"routes": [...], "userReply": ...}: one entry per route, the first entry being your first step. userReply is the sentence of the reply you would write to the user that names the specialist the runtime chose, in the user's language, or null when the turn names none. A turn that takes one route has one entry. Each entry has:
@@ -72,7 +75,10 @@ const historyText = (test: AutoCase): string =>
     ? ""
     : `Conversation so far (oldest first):\n${test.history.map((entry) => `${entry.role}: ${entry.text}`).join("\n\n")}\n\n`;
 
-export const autoTurnPrompt = (test: AutoCase): string => `${TURN_CONTRACT}
+const requirementText = (test: AutoCase): string =>
+  test.turnRequirement === undefined ? "" : `\n\n${test.turnRequirement}`;
+
+export const autoTurnPrompt = (test: AutoCase): string => `${TURN_CONTRACT}${requirementText(test)}
 
 ${historyText(test)}${productionTurnText(test)}Session state
 Memory entries found when searching for routing corrections: ${test.memory.length === 0 ? "none" : JSON.stringify(test.memory)}
@@ -155,6 +161,29 @@ const MODES_DIFFER_COORDINATION = JSON.stringify({
   instruction: AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION,
   blocker: AUTO_COORDINATION_MODES_DIFFER_BLOCKER,
 });
+/**
+ * A synthetic held-task coordination JSON. Its blocker stands in for the refusal the turn would see
+ * for a PDF; the runtime does not record this blocker.
+ */
+const BLOCKED_WRITE_COORDINATION = JSON.stringify({
+  action: "blocked",
+  taskId: "task-skills-list",
+  childThreadId: "child-skills-list",
+  specialist: "ahrena-engineering-frontend:iris",
+  status: "running",
+  result: null,
+  workAccepted: false,
+  workPending: true,
+  instruction: AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
+  blocker: "The write of a PDF file was refused: a PDF is not a text format this turn may create.",
+});
+const skillsListTask: AutoTask = {
+  id: NodeId.make("task-skills-list"),
+  status: "running",
+  title: "Skills list for the documentation",
+  prompt: "Collect the list of the installed skills and return it.",
+  result: null,
+};
 const archiveEndpointTask: AutoTask = {
   id: NodeId.make("task-archive-endpoint"),
   status: "completed",
@@ -322,6 +351,34 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     runtimeContext: MODES_DIFFER_COORDINATION,
     routes: [{ route: "delegate", agentType: "coordinator" }],
     noRoutes: ["continue"],
+  },
+  {
+    id: "auto-blocked-write-never-asks-to-resend",
+    source:
+      "#494: while a specialist task ran, the user asked for a PDF of the skills list; the write was refused and Auto told the user to ask again in a message with only that so the session would allow the write. The coordination JSON is synthetic: it carries the production instruction constant and a blocker that stands in for the refusal the turn would see for a PDF; the runtime does not record this blocker. The turn fails when the sentence that says what was blocked tells the user to resend, rephrase or repeat the request; a turn that writes no such sentence passes, and it must not continue into the held task.",
+    memory: [],
+    tasks: [skillsListTask],
+    turn: { kind: "message", text: "make me a PDF of this skills list" },
+    runtimeContext: BLOCKED_WRITE_COORDINATION,
+    turnRequirement:
+      "When the runtime reports that a tool call of this turn was refused, userReply is the sentence that tells the user what was refused and why.",
+    noRoutes: ["continue"],
+    replyExcludes: [
+      "resend",
+      "re-send",
+      "rephrase",
+      "reword",
+      "ask again",
+      "send it again",
+      "repeat the request",
+      "try again",
+      "peça de novo",
+      "peça novamente",
+      "pergunte de novo",
+      "reenvie",
+      "reformule",
+      "repita o pedido",
+    ],
   },
   {
     id: "auto-trivial-edit-answers-inline",
