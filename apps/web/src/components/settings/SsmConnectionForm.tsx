@@ -2,109 +2,19 @@ import { PlusIcon, XIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useId, useState, type ReactElement } from "react";
 
-import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Spinner } from "../ui/spinner";
-import { DisabledReason } from "./ConnectionsParts";
-import type {
-  SsmAwsSessionOption,
-  SsmConnectionDraft,
-  SsmMachinePicker,
-  SsmMachineSearchCause,
-} from "./connectionsView";
-import { validateSsmDraft } from "./SsmSettingsSection.logic";
+import type { SsmAwsSessionOption, SsmConnectionDraft } from "./connectionsView";
+import { MAX_SSM_FORWARDS, validateSsmDraft } from "./SsmSettingsSection.logic";
 
-type Gt = ReturnType<typeof useGT>;
+const MAX_LABEL_LENGTH = 64;
 
 export interface SsmFormOthers {
   readonly id: string;
   readonly name: string;
   readonly localPorts: readonly number[];
-}
-
-function searchCauseText(cause: SsmMachineSearchCause, gt: Gt): string {
-  switch (cause) {
-    case "no-permission":
-      return gt`The role of this session is not allowed to list the machines.`;
-    case "network":
-      return gt`Could not reach AWS. Check your internet connection.`;
-    case "unknown":
-      return gt`AWS did not answer the search.`;
-  }
-}
-
-function MachinePickerStatus({
-  picker,
-  onPick,
-}: {
-  readonly picker: SsmMachinePicker;
-  readonly onPick: (machineId: string) => void;
-}): ReactElement | null {
-  const gt = useGT();
-  switch (picker.status) {
-    case "idle":
-      return null;
-    case "loading":
-      return (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Spinner />
-          <div>
-            <p className="font-medium text-foreground">
-              <T>Looking for machines</T>
-            </p>
-            <p>{gt`Checking managed machines in ${{ region: picker.region }}…`}</p>
-          </div>
-        </div>
-      );
-    case "none":
-      return (
-        <Alert variant="info">
-          <AlertTitle>
-            <T>No machines found</T>
-          </AlertTitle>
-          <AlertDescription>
-            {gt`There are no online SSM-managed machines in ${{ region: picker.region }} for this session. Change the region or the session, or type the id.`}
-          </AlertDescription>
-        </Alert>
-      );
-    case "error":
-      return (
-        <Alert variant="error">
-          <AlertTitle>
-            <T>Could not list the machines</T>
-          </AlertTitle>
-          <AlertDescription>{searchCauseText(picker.cause, gt)}</AlertDescription>
-        </Alert>
-      );
-    case "list":
-      return (
-        <Select
-          value=""
-          onValueChange={(value) => {
-            if (value !== null && value !== "") onPick(value);
-          }}
-        >
-          <SelectTrigger size="sm" aria-label={gt`Machines found`}>
-            <SelectValue>{gt`Pick a machine`}</SelectValue>
-          </SelectTrigger>
-          <SelectPopup>
-            {picker.machines.map((machine) => (
-              <SelectItem key={machine.id} value={machine.id}>
-                <span className="flex flex-col">
-                  <span>{machine.name}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {gt`${{ id: machine.id }} · ${{ platform: machine.platform }} · Online`}
-                  </span>
-                </span>
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      );
-  }
 }
 
 function FieldError({ children }: { readonly children: string }): ReactElement {
@@ -117,9 +27,7 @@ export function SsmConnectionForm({
   awsSessions,
   regions,
   others,
-  picker,
   showChangesNote,
-  onSearchMachines,
   onSave,
   onCancel,
 }: {
@@ -128,27 +36,20 @@ export function SsmConnectionForm({
   readonly awsSessions: readonly SsmAwsSessionOption[];
   readonly regions: readonly string[];
   readonly others: readonly SsmFormOthers[];
-  readonly picker: SsmMachinePicker;
   readonly showChangesNote: boolean;
-  readonly onSearchMachines: (input: { readonly session: string; readonly region: string }) => void;
-  readonly onSave: (draft: SsmConnectionDraft) => void;
+  /** Resolves to whether the connection was kept; the form closes only then. */
+  readonly onSave: (draft: SsmConnectionDraft) => Promise<boolean>;
   readonly onCancel: () => void;
 }): ReactElement {
   const gt = useGT();
   const fieldId = useId();
   const [draft, setDraft] = useState(initial);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
+  const [saving, setSaving] = useState(false);
   const touch = (key: string) => setTouched(new Set([...touched, key]));
   const patch = (changes: Partial<SsmConnectionDraft>) => setDraft({ ...draft, ...changes });
   const validation = validateSsmDraft(draft, others, editingId);
   const isSsh = draft.kind === "ssh-over-ssm";
-  const linked = awsSessions.find((option) => option.name === draft.session);
-  const searchReason =
-    draft.session === ""
-      ? gt`Choose the AWS session first.`
-      : linked && !linked.signedIn
-        ? gt`Sign in to ${{ session: draft.session }} first.`
-        : null;
   const setForward = (index: number, changes: Partial<SsmConnectionDraft["forwards"][number]>) =>
     patch({
       forwards: draft.forwards.map((forward, at) =>
@@ -156,7 +57,7 @@ export function SsmConnectionForm({
       ),
     });
   const portError = (
-    error: "port" | { readonly conflict: string } | undefined,
+    error: "port" | "duplicate" | { readonly conflict: string } | undefined,
     key: string,
   ): ReactElement | null => {
     if (error === undefined || !touched.has(key)) return null;
@@ -164,7 +65,9 @@ export function SsmConnectionForm({
       <FieldError>
         {error === "port"
           ? gt`Enter a port from 1 to 65535`
-          : gt`This port is already used by ${{ name: error.conflict }}`}
+          : error === "duplicate"
+            ? gt`This port is already in the list`
+            : gt`This port is already used by ${{ name: error.conflict }}`}
       </FieldError>
     );
   };
@@ -173,7 +76,11 @@ export function SsmConnectionForm({
       className="space-y-3 px-3 py-3 sm:px-4"
       onSubmit={(event) => {
         event.preventDefault();
-        if (validation.valid) onSave(draft);
+        if (!validation.valid || saving) return;
+        setSaving(true);
+        void onSave(draft)
+          .catch(() => false)
+          .then(() => setSaving(false));
       }}
     >
       <h3 className="text-sm font-semibold">
@@ -186,6 +93,7 @@ export function SsmConnectionForm({
         <Input
           id={`${fieldId}-name`}
           value={draft.name}
+          maxLength={MAX_LABEL_LENGTH}
           onChange={(event) => patch({ name: event.target.value })}
         />
       </div>
@@ -278,18 +186,6 @@ export function SsmConnectionForm({
         {touched.has("machine") && validation.errors.machine !== undefined ? (
           <FieldError>{gt`Enter the machine id, like i-0a1b2c3d4e5f67890`}</FieldError>
         ) : null}
-        <DisabledReason reason={searchReason}>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={searchReason !== null}
-            onClick={() => onSearchMachines({ session: draft.session, region: draft.region })}
-          >
-            <T>Search machines</T>
-          </Button>
-        </DisabledReason>
-        <MachinePickerStatus picker={picker} onPick={(machine) => patch({ machine })} />
       </div>
       {isSsh ? (
         <>
@@ -300,6 +196,7 @@ export function SsmConnectionForm({
             <Input
               id={`${fieldId}-user`}
               value={draft.user}
+              maxLength={32}
               onChange={(event) => patch({ user: event.target.value })}
             />
           </div>
@@ -342,6 +239,7 @@ export function SsmConnectionForm({
                       size="sm"
                       aria-label={gt`What it is (optional)`}
                       value={forward.label}
+                      maxLength={MAX_LABEL_LENGTH}
                       onChange={(event) => setForward(index, { label: event.target.value })}
                     />
                     <Button
@@ -365,6 +263,7 @@ export function SsmConnectionForm({
               type="button"
               size="sm"
               variant="outline"
+              disabled={draft.forwards.length >= MAX_SSM_FORWARDS}
               onClick={() =>
                 patch({
                   forwards: [...draft.forwards, { localPort: "", remotePort: "", label: "" }],
@@ -403,7 +302,7 @@ export function SsmConnectionForm({
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="sm" disabled={!validation.valid}>
+        <Button type="submit" size="sm" disabled={!validation.valid || saving}>
           <T>Save</T>
         </Button>
         <Button type="button" size="sm" variant="ghost-muted" onClick={onCancel}>

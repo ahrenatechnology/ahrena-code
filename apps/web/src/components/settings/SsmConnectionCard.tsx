@@ -20,7 +20,6 @@ import type {
   SsmState,
 } from "./connectionsView";
 import { SettingsRow } from "./settingsLayout";
-import { sessionNeedsSignIn, ssmActionsFor } from "./SsmSettingsSection.logic";
 
 type Gt = ReturnType<typeof useGT>;
 type BadgeVariant = "success" | "error" | "info" | "secondary" | "outline" | "warning";
@@ -154,10 +153,12 @@ function sessionCell(
         detail: gt`${{ session: cell.name }} · the tunnel drops with it`,
       };
     case "expired":
-      return {
-        value: gt`Expired ${{ span: cell.expiredSpan }} ago`,
-        detail: gt`${{ session: cell.name }} · expired at ${{ time: cell.expiredAtTime }}`,
-      };
+      return cell.expired === null
+        ? { value: gt`Expired`, detail: cell.name }
+        : {
+            value: gt`Expired ${{ span: cell.expired.span }} ago`,
+            detail: gt`${{ session: cell.name }} · expired at ${{ time: cell.expired.atTime }}`,
+          };
     case "none":
     case "error":
       return { value: gt`No session`, detail: cell.name };
@@ -171,18 +172,10 @@ function portsCell(
   gt: Gt,
 ): { readonly value: string; readonly detail: string | null } {
   const read = connection.portsRead;
-  if (read === null) {
-    return {
-      value: gt`No reading`,
-      detail:
-        connection.lastReadTime === null
-          ? null
-          : gt`the last one is from ${{ time: connection.lastReadTime }}`,
-    };
-  }
+  if (read === null) return { value: gt`No reading`, detail: null };
   return {
     value: gt`${{ responding: read.responding }} of ${{ total: read.total }} responding`,
-    detail: gt`read ${{ span: read.readSpan }} ago`,
+    detail: null,
   };
 }
 
@@ -207,7 +200,11 @@ function reasonCopy(
   switch (reason.kind) {
     case "sso-expired":
       return reason.times === null
-        ? { title: gt`Tunnel down · SSO expired.`, description: null, source: record }
+        ? {
+            title: gt`Tunnel down · SSO expired.`,
+            description: null,
+            source: reason.fromRecord ? record : null,
+          }
         : {
             title: gt`Tunnel down · SSO expired ${{ span: reason.times.expiredSpan }} ago.`,
             description: gt`The session ${{ session: reason.times.session }}, which this connection uses, expired at ${{ time: reason.times.expiredAtTime }} and the tunnel dropped at ${{ time2: reason.times.droppedAtTime }}. Sign in to AWS and the tunnel comes up right after.`,
@@ -231,6 +228,20 @@ function reasonCopy(
         description: gt`AWS says the machine is not connected to SSM: it may be off, stopped or without network. Turn it on in the AWS console and try again.`,
         source: record,
       };
+    case "host-unknown":
+      return {
+        title: gt`Tunnel down · host unknown in ~/.ssh/config.`,
+        description: null,
+        source: null,
+      };
+    case "key-refused":
+      return { title: gt`Tunnel down · SSH key refused.`, description: null, source: null };
+    case "core-not-answering":
+      return {
+        title: gt`Tunnel up, the far side is not answering.`,
+        description: null,
+        source: null,
+      };
     case "exit-code":
       return {
         title:
@@ -245,20 +256,22 @@ function reasonCopy(
 
 function ReasonAlert({
   reason,
-  needsSignIn,
+  canLoginAndStart,
+  canReconnect,
   sessionName,
   connectionId,
   actions,
 }: {
   readonly reason: SsmReason;
-  readonly needsSignIn: boolean;
+  readonly canLoginAndStart: boolean;
+  readonly canReconnect: boolean;
   readonly sessionName: string;
   readonly connectionId: string;
   readonly actions: SsmSectionActions;
 }): ReactElement {
   const gt = useGT();
   const copy = reasonCopy(reason, gt);
-  const signInActions = reason.kind === "sso-expired" && needsSignIn;
+  const signInActions = reason.kind === "sso-expired" && canLoginAndStart;
   return (
     <Alert variant="error">
       <CircleAlertIcon />
@@ -271,22 +284,24 @@ function ReasonAlert({
           )}
         </AlertDescription>
       )}
-      <AlertAction>
-        {signInActions ? (
-          <>
-            <Button size="sm" variant="outline" onClick={() => actions.onSignInOnly(sessionName)}>
-              <T>Sign in only</T>
+      {signInActions || canReconnect ? (
+        <AlertAction>
+          {signInActions ? (
+            <>
+              <Button size="sm" variant="outline" onClick={() => actions.onSignInOnly(sessionName)}>
+                <T>Sign in only</T>
+              </Button>
+              <Button size="sm" onClick={() => actions.onLoginAndStart(connectionId)}>
+                <T>Sign in to AWS and start the tunnel</T>
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" variant="outline" onClick={() => actions.onReconnect(connectionId)}>
+              <T>Try again</T>
             </Button>
-            <Button size="sm" onClick={() => actions.onLoginAndStart(connectionId)}>
-              <T>Sign in to AWS and start the tunnel</T>
-            </Button>
-          </>
-        ) : (
-          <Button size="sm" variant="outline" onClick={() => actions.onReconnect(connectionId)}>
-            <T>Try again</T>
-          </Button>
-        )}
-      </AlertAction>
+          )}
+        </AlertAction>
+      ) : null}
     </Alert>
   );
 }
@@ -336,7 +351,9 @@ function JobBand({
           )}
         </div>
         <span className="text-xs tabular-nums text-muted-foreground">
-          {gt`${{ elapsed: job.elapsed }} of ${{ limit: job.limit }}`}
+          {job.limit === null
+            ? job.elapsed
+            : gt`${{ elapsed: job.elapsed }} of ${{ limit: job.limit }}`}
         </span>
         <Button size="sm" variant="outline" onClick={() => actions.onCancelJob(connection.id)}>
           <T>Cancel</T>
@@ -366,15 +383,7 @@ function JobBand({
   );
 }
 
-function PortsTable({
-  connection,
-  running,
-  onPair,
-}: {
-  readonly connection: SsmConnectionView;
-  readonly running: boolean;
-  readonly onPair: () => void;
-}): ReactElement {
+function PortsTable({ connection }: { readonly connection: SsmConnectionView }): ReactElement {
   const gt = useGT();
   const faded = connection.state !== "up";
   return (
@@ -398,9 +407,9 @@ function PortsTable({
         </TableHeader>
         <TableBody>
           {connection.ports.map((port) => (
-            <TableRow key={`${port.localPort}:${port.remotePort}`}>
+            <TableRow key={`${port.localPort ?? "-"}:${port.remotePort}`}>
               <TableCell>
-                <span className="tabular-nums">{port.localPort}</span>
+                <span className="tabular-nums">{port.localPort ?? "-"}</span>
               </TableCell>
               <TableCell>
                 <span className="tabular-nums">{port.remotePort}</span>
@@ -410,27 +419,7 @@ function PortsTable({
                   {portStateLabel(port.state, gt)}
                 </Badge>
               </TableCell>
-              <TableCell className="whitespace-normal">
-                <div className="flex flex-wrap items-center gap-2">
-                  {port.label ?? ""}
-                  {connection.kind === "port-forward" && connection.pairing ? (
-                    connection.pairing.environment === null ? (
-                      <>
-                        <span className="text-xs text-muted-foreground">
-                          <T>not paired yet</T>
-                        </span>
-                        <Button size="xs" variant="outline" disabled={running} onClick={onPair}>
-                          <T>Pair</T>
-                        </Button>
-                      </>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">
-                        {gt`paired as ${{ environment: connection.pairing.environment }}`}
-                      </span>
-                    )
-                  ) : null}
-                </div>
-              </TableCell>
+              <TableCell className="whitespace-normal">{port.label ?? ""}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -453,13 +442,12 @@ export function SsmConnectionCard({
   readonly onEdit: () => void;
 }): ReactElement {
   const gt = useGT();
-  const needsSignIn = sessionNeedsSignIn(connection.session);
   const sessionRemoved = connection.session.state === "removed";
-  const available = ssmActionsFor(connection.state, needsSignIn);
+  const available = connection.actions;
   const running = connection.state === "starting" || connection.state === "stopping";
   const signInPending = connection.state === "starting" && connection.job?.step === "login";
   const reasonAlertHoldsSignIn =
-    connection.reason?.kind === "sso-expired" && needsSignIn && !running;
+    connection.reason?.kind === "sso-expired" && available.loginAndStart && !running;
   const tunnel = tunnelCell(connection, gt);
   const session = sessionCell(connection.session, gt);
   const ports = portsCell(connection, gt);
@@ -467,24 +455,28 @@ export function SsmConnectionCard({
     <div className="flex flex-wrap items-center justify-end gap-2">
       {connection.state === "up" ? (
         <>
-          <Button size="sm" variant="outline" onClick={() => actions.onReconnect(connection.id)}>
-            <T>Reconnect</T>
-          </Button>
-          <Button size="sm" variant="outline" onClick={onAskStop}>
-            <T>Stop the tunnel</T>
-          </Button>
+          {available.reconnect ? (
+            <Button size="sm" variant="outline" onClick={() => actions.onReconnect(connection.id)}>
+              <T>Reconnect</T>
+            </Button>
+          ) : null}
+          {available.stop ? (
+            <Button size="sm" variant="outline" onClick={onAskStop}>
+              <T>Stop the tunnel</T>
+            </Button>
+          ) : null}
         </>
       ) : null}
-      {!reasonAlertHoldsSignIn && !sessionRemoved && !running && connection.state !== "up" ? (
+      {!reasonAlertHoldsSignIn && !running && connection.state !== "up" ? (
         available.loginAndStart ? (
           <Button size="sm" onClick={() => actions.onLoginAndStart(connection.id)}>
             <T>Sign in to AWS and start the tunnel</T>
           </Button>
-        ) : (
+        ) : available.start ? (
           <Button size="sm" onClick={() => actions.onStart(connection.id)}>
             <T>Start the tunnel</T>
           </Button>
-        )
+        ) : null
       ) : null}
       <DisabledReason reason={running ? gt`Wait for the tunnel to finish.` : null}>
         <RowMenu disabled={running}>
@@ -556,7 +548,8 @@ export function SsmConnectionCard({
         {connection.reason !== null && !running ? (
           <ReasonAlert
             reason={connection.reason}
-            needsSignIn={needsSignIn}
+            canLoginAndStart={available.loginAndStart}
+            canReconnect={available.reconnect}
             sessionName={connection.session.name}
             connectionId={connection.id}
             actions={actions}
@@ -595,13 +588,7 @@ export function SsmConnectionCard({
           <Cell label={gt`AWS SESSION`} value={session.value} detail={session.detail} />
           <Cell label={gt`PORTS`} value={ports.value} detail={ports.detail} />
         </div>
-        {connection.ports.length > 0 ? (
-          <PortsTable
-            connection={connection}
-            running={running}
-            onPair={() => actions.onPair(connection.id)}
-          />
-        ) : null}
+        {connection.ports.length > 0 ? <PortsTable connection={connection} /> : null}
         {connection.proxyCommandLine === null ? null : (
           <div className="space-y-1 rounded-lg border border-border/60 p-3">
             <div className="flex items-start justify-between gap-2">

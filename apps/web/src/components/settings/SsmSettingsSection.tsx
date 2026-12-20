@@ -11,7 +11,7 @@ import type {
   SsmSectionView,
 } from "./connectionsView";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
-import { draftFromImportedHost } from "./SsmSettingsSection.logic";
+import { draftFromConnection, draftFromImportedHost } from "./SsmSettingsSection.logic";
 import { SsmConnectionCard } from "./SsmConnectionCard";
 import { SsmConnectionForm } from "./SsmConnectionForm";
 import { SsmImportPanel } from "./SsmImportPanel";
@@ -19,6 +19,7 @@ import { SsmImportPanel } from "./SsmImportPanel";
 interface FormState {
   readonly editingId: string | null;
   readonly initial: SsmConnectionDraft;
+  readonly imported: boolean;
 }
 
 type Gt = ReturnType<typeof useGT>;
@@ -43,28 +44,8 @@ const EMPTY_DRAFT: SsmConnectionDraft = {
   user: "",
   forwards: [],
   remotePort: "",
+  identityFile: null,
 };
-
-function draftFromConnection(connection: SsmConnectionView): SsmConnectionDraft {
-  return {
-    name: connection.name,
-    kind: connection.kind,
-    session: connection.session.state === "removed" ? "" : connection.session.name,
-    region: connection.region,
-    machine: connection.machine,
-    user: connection.user ?? "",
-    forwards:
-      connection.kind === "ssh-over-ssm"
-        ? connection.ports.map((port) => ({
-            localPort: String(port.localPort),
-            remotePort: String(port.remotePort),
-            label: port.label ?? "",
-          }))
-        : [],
-    remotePort:
-      connection.kind === "port-forward" ? String(connection.ports[0]?.remotePort ?? "") : "",
-  };
-}
 
 export function SsmSettingsSection({
   view,
@@ -84,16 +65,23 @@ export function SsmSettingsSection({
   const others = view.connections.map((connection) => ({
     id: connection.id,
     name: connection.name,
-    localPorts: connection.ports.map((port) => port.localPort),
+    localPorts:
+      connection.kind === "ssh-over-ssm"
+        ? connection.ports.flatMap((port) => (port.localPort === null ? [] : [port.localPort]))
+        : [],
   }));
   const openImported = (host: SsmImportHost) => {
     setImporting(false);
-    setForm({ editingId: null, initial: draftFromImportedHost(host, defaultRegion) });
+    setForm({
+      editingId: null,
+      initial: draftFromImportedHost(host, defaultRegion),
+      imported: true,
+    });
   };
   const editedConnection = form?.editingId
     ? view.connections.find((connection) => connection.id === form.editingId)
     : undefined;
-  const empty = view.connections.length === 0;
+  const empty = view.connections.length === 0 && !view.unreadable;
   const entryButtons = (
     <div className="flex flex-wrap items-center gap-2">
       <DisabledReason reason={gateReason}>
@@ -115,7 +103,11 @@ export function SsmSettingsSection({
           variant="outline"
           disabled={noSession}
           onClick={() =>
-            setForm({ editingId: null, initial: { ...EMPTY_DRAFT, region: defaultRegion } })
+            setForm({
+              editingId: null,
+              initial: { ...EMPTY_DRAFT, region: defaultRegion },
+              imported: false,
+            })
           }
         >
           <T>Add connection</T>
@@ -128,8 +120,18 @@ export function SsmSettingsSection({
       id="connections-ssm"
       title={gt`SSM`}
       description={gt`Connections to machines on AWS, opened through AWS Systems Manager. You do not need the AWS CLI or the Session Manager plugin installed.`}
-      headerAction={empty ? null : entryButtons}
+      headerAction={empty || view.unreadable ? null : entryButtons}
     >
+      {view.unreadable ? (
+        <SettingsRow
+          title={gt`Could not read the saved SSM connections. Try again.`}
+          control={
+            <Button size="sm" variant="outline" onClick={actions.onReload}>
+              {gt`Try again`}
+            </Button>
+          }
+        />
+      ) : null}
       {empty ? (
         noSession ? (
           <SettingsRow
@@ -160,7 +162,11 @@ export function SsmSettingsSection({
           onAskStop={() => setStopping(connection)}
           onAskRemove={() => setRemoving(connection)}
           onEdit={() =>
-            setForm({ editingId: connection.id, initial: draftFromConnection(connection) })
+            setForm({
+              editingId: connection.id,
+              initial: draftFromConnection(connection),
+              imported: false,
+            })
           }
         />
       ))}
@@ -180,13 +186,16 @@ export function SsmSettingsSection({
           awsSessions={view.awsSessions}
           regions={view.regions}
           others={others}
-          picker={view.machinePicker}
           showChangesNote={editedConnection?.state === "up"}
-          onSearchMachines={actions.onSearchMachines}
           onCancel={() => setForm(null)}
-          onSave={(draft) => {
-            actions.onSave({ id: form.editingId, draft });
-            setForm(null);
+          onSave={async (draft) => {
+            const kept = await actions.onSave({
+              id: form.editingId,
+              draft,
+              imported: form.imported,
+            });
+            if (kept) setForm(null);
+            return kept;
           }}
         />
       ) : null}

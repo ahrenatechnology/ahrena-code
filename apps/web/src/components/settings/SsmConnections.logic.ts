@@ -1,0 +1,357 @@
+import {
+  DesktopSsmConnectionConfig,
+  type DesktopAwsSessionEntry,
+  type DesktopAwsState,
+  type DesktopSsmConnectionView,
+  type DesktopSsmPortView,
+  type DesktopSsmSshConfigImport,
+  type DesktopSsmState,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+
+import { m, type MessageResolver } from "../../i18n/messages";
+import { formatCountdown, formatSpan } from "./connectionsFormat.logic";
+import type {
+  AwsSectionView,
+  SsmAwsSessionOption,
+  SsmConnectionDraft,
+  SsmConnectionView,
+  SsmImportHost,
+  SsmImportPanel,
+  SsmJobView,
+  SsmPortState,
+  SsmReason,
+  SsmSectionView,
+  SsmSessionCell,
+} from "./connectionsView";
+import { parsePort } from "./SsmSettingsSection.logic";
+
+export interface SsmViewContext {
+  readonly nowMs: number;
+  /** Formats an ISO instant as the time of day the person reads (`22:02`). */
+  readonly formatTime: (iso: string) => string;
+  readonly aws: DesktopAwsState | null;
+  readonly awsView: AwsSectionView | null;
+  /** The ProxyCommand line asked for each connection, by id. */
+  readonly proxyLines: Readonly<Record<string, string>>;
+  readonly importPanel: SsmImportPanel;
+  /** The first read of the saved connections failed. */
+  readonly readFailed: boolean;
+  readonly resolve?: MessageResolver;
+}
+
+const MS_PER_MINUTE = 60_000;
+const MAX_ID_LENGTH = 63;
+const LOGIN_NEEDED = new Set(["expired", "expiring", "never", "unknown"]);
+const isConfig = Schema.is(DesktopSsmConnectionConfig);
+
+const PORT_STATE: Record<DesktopSsmPortView["probe"], SsmPortState> = {
+  responding: "responding",
+  unanswered: "nothing-listening",
+  busy: "busy",
+  outside: "outside-tunnel",
+};
+
+const minutesBetween = (fromMs: number, toMs: number): number =>
+  Math.max(0, Math.floor((toMs - fromMs) / MS_PER_MINUTE));
+
+const instantOf = (iso: string | null): number | null => {
+  if (iso === null) return null;
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? null : ms;
+};
+
+function sessionCell(
+  view: DesktopSsmConnectionView,
+  entry: DesktopAwsSessionEntry | undefined,
+  context: SsmViewContext,
+): SsmSessionCell {
+  const name = view.cloud.sessionId;
+  const resolve = context.resolve ?? m;
+  const expiresAtMs = instantOf(view.cloud.expiresAt);
+  switch (view.cloud.state) {
+    case "valid":
+      return {
+        state: "valid",
+        name,
+        expiresAtTime:
+          view.cloud.expiresAt === null ? "" : context.formatTime(view.cloud.expiresAt),
+      };
+    case "expiring":
+      return {
+        state: "expiring",
+        name,
+        span: formatSpan(minutesBetween(context.nowMs, expiresAtMs ?? context.nowMs), resolve),
+      };
+    case "expired": {
+      const expiredAtMs = instantOf(entry?.expiresAt ?? null);
+      return {
+        state: "expired",
+        name,
+        expired:
+          entry?.expiresAt == null || expiredAtMs === null
+            ? null
+            : {
+                atTime: context.formatTime(entry.expiresAt),
+                span: formatSpan(minutesBetween(expiredAtMs, context.nowMs), resolve),
+              },
+      };
+    }
+    case "never":
+    case "unknown":
+      return { state: "none", name };
+    case "unavailable":
+      return { state: "error", name };
+    case "not-found":
+      return { state: "removed", name };
+  }
+}
+
+function reasonOf(
+  view: DesktopSsmConnectionView,
+  entry: DesktopAwsSessionEntry | undefined,
+  context: SsmViewContext,
+): SsmReason | null {
+  const error = view.lastError;
+  if (error === null) return null;
+  const resolve = context.resolve ?? m;
+  switch (error.reason) {
+    case "sso-expired": {
+      const fromRecord = view.cloud.state !== "expired";
+      const expiredAtMs = instantOf(entry?.expiresAt ?? null);
+      if (fromRecord || entry?.expiresAt == null || expiredAtMs === null) {
+        return { kind: "sso-expired", times: null, fromRecord };
+      }
+      return {
+        kind: "sso-expired",
+        times: {
+          session: view.cloud.sessionId,
+          expiredAtTime: context.formatTime(entry.expiresAt),
+          expiredSpan: formatSpan(minutesBetween(expiredAtMs, context.nowMs), resolve),
+          droppedAtTime: context.formatTime(error.at),
+        },
+        fromRecord: false,
+      };
+    }
+    case "port-busy": {
+      const busy = view.ports.find((port) => port.probe === "busy" && port.localPort !== null);
+      return busy?.localPort != null && error.holder !== null
+        ? { kind: "port-busy", port: busy.localPort, process: error.holder }
+        : { kind: "port-busy-record" };
+    }
+    case "ssm-agent-offline":
+      return { kind: "agent-offline" };
+    case "host-unknown":
+      return { kind: "host-unknown" };
+    case "key-refused":
+      return { kind: "key-refused" };
+    case "core-not-answering":
+      return { kind: "core-not-answering" };
+    case "exit-code":
+      return { kind: "exit-code", code: error.exitCode };
+  }
+}
+
+function jobOf(view: DesktopSsmConnectionView, context: SsmViewContext): SsmJobView | null {
+  const job = view.job;
+  if (job === null || job.state !== "running") return null;
+  const startedMs = instantOf(job.stepStartedAt) ?? context.nowMs;
+  return {
+    step: job.step,
+    elapsed: formatCountdown((context.nowMs - startedMs) / 1000),
+    limit: job.stepTimeoutSeconds === null ? null : formatCountdown(job.stepTimeoutSeconds),
+    thenStart: job.kind === "login-and-start",
+  };
+}
+
+function signInNotFinished(view: DesktopSsmConnectionView): boolean {
+  const job = view.job;
+  return (
+    job !== null &&
+    job.kind === "login-and-start" &&
+    job.step === "login" &&
+    job.state !== "running" &&
+    job.state !== "succeeded" &&
+    LOGIN_NEEDED.has(view.cloud.state)
+  );
+}
+
+function connectionView(
+  view: DesktopSsmConnectionView,
+  context: SsmViewContext,
+): SsmConnectionView {
+  const { config } = view;
+  const entry = context.aws?.sessions.find((candidate) => candidate.id === view.cloud.sessionId);
+  const job = jobOf(view, context);
+  const signIn =
+    job?.step === "login"
+      ? context.awsView?.sessions.find((session) => session.name === view.cloud.sessionId)
+      : undefined;
+  const sinceMs = instantOf(view.since);
+  const missing = view.cloud.state === "not-found";
+  const responding = view.ports.filter((port) => port.probe === "responding").length;
+  return {
+    id: config.id,
+    name: config.label,
+    kind: config.kind,
+    state: view.state,
+    sinceTime: view.since === null || view.state === "up" ? null : context.formatTime(view.since),
+    upSpan:
+      view.state === "up" && sinceMs !== null
+        ? formatSpan(minutesBetween(sinceMs, context.nowMs), context.resolve ?? m)
+        : null,
+    session: sessionCell(view, entry, context),
+    ports: view.ports.map((port) => ({
+      localPort: port.localPort,
+      remotePort: port.remotePort,
+      label: port.label,
+      state: PORT_STATE[port.probe],
+    })),
+    portsRead:
+      view.state === "up" && view.ports.length > 0
+        ? { responding, total: view.ports.length }
+        : null,
+    reason: reasonOf(view, entry, context),
+    job,
+    signIn: signIn === undefined ? null : { sessionName: signIn.name, state: signIn.state },
+    signInNotFinished: signInNotFinished(view),
+    actions: {
+      start: view.actions.start && !view.actions.loginAndStart && !missing,
+      stop: view.actions.stop,
+      reconnect: view.actions.reconnect && !missing,
+      loginAndStart: view.actions.loginAndStart && !missing,
+    },
+    proxyCommandLine: context.proxyLines[config.id] ?? null,
+    machine: config.targetId,
+    region: config.region,
+    user: config.kind === "ssh-over-ssm" ? config.sshUser : null,
+    identityFile: config.kind === "ssh-over-ssm" ? (config.identityFile ?? null) : null,
+  };
+}
+
+const sessionOptions = (aws: DesktopAwsState | null): readonly SsmAwsSessionOption[] =>
+  (aws?.sessions ?? []).map((entry) => ({
+    name: entry.id,
+    region: entry.setup.region,
+    expired: entry.status === "expired",
+  }));
+
+/** Maps what the desktop publishes into what the SSM section draws; `null` while its module is disabled. */
+export function mapSsmState(
+  state: DesktopSsmState | null,
+  context: SsmViewContext,
+): SsmSectionView | null {
+  if (state?.status === "disabled") return null;
+  const connections = state?.connections ?? [];
+  return {
+    connections: connections.map((view) => connectionView(view, context)),
+    awsSessions: sessionOptions(context.aws),
+    regions: context.awsView?.regions ?? [],
+    importPanel: context.importPanel,
+    unreadable:
+      state === null
+        ? context.readFailed
+        : state.problem === "storage-unavailable" && connections.length === 0,
+  };
+}
+
+/** The ids of the tunnels of one AWS session that are up now. */
+export function openTunnelIds(state: DesktopSsmState | null, sessionId: string): readonly string[] {
+  return (state?.connections ?? [])
+    .filter((view) => view.state === "up" && view.config.sessionId === sessionId)
+    .map((view) => view.config.id);
+}
+
+/** Puts the number of open tunnels on each AWS session, which only this state knows. */
+export function withOpenTunnels(
+  view: AwsSectionView,
+  state: DesktopSsmState | null,
+): AwsSectionView {
+  return {
+    ...view,
+    sessions: view.sessions.map((session) => ({
+      ...session,
+      openTunnels: openTunnelIds(state, session.name).length,
+    })),
+  };
+}
+
+/** A connection id the contract accepts, made from the name and unique among `taken`. */
+export function idFromName(name: string, taken: Iterable<string>): string {
+  const used = new Set(taken);
+  const slug =
+    name
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+/, "")
+      .slice(0, MAX_ID_LENGTH)
+      .replace(/-+$/, "") || "connection";
+  if (!used.has(slug)) return slug;
+  for (let n = 2; ; n++) {
+    const suffix = `-${n}`;
+    const candidate = `${slug.slice(0, MAX_ID_LENGTH - suffix.length).replace(/-+$/, "")}${suffix}`;
+    if (!used.has(candidate)) return candidate;
+  }
+}
+
+/** The config the draft stands for, or `null` when the contract would reject it. */
+export function configFromDraft(
+  draft: SsmConnectionDraft,
+  id: string,
+): DesktopSsmConnectionConfig | null {
+  const base = {
+    id,
+    label: draft.name.trim(),
+    sessionId: draft.session,
+    region: draft.region,
+    targetId: draft.machine.trim(),
+  };
+  if (draft.kind === "port-forward") {
+    const remotePort = parsePort(draft.remotePort);
+    if (remotePort === null) return null;
+    const config = { ...base, kind: "port-forward" as const, remotePort };
+    return isConfig(config) ? config : null;
+  }
+  const forwards = [];
+  for (const forward of draft.forwards) {
+    const localPort = parsePort(forward.localPort);
+    const remotePort = parsePort(forward.remotePort);
+    if (localPort === null || remotePort === null) return null;
+    const label = forward.label.trim();
+    forwards.push(label === "" ? { localPort, remotePort } : { localPort, remotePort, label });
+  }
+  const config = {
+    ...base,
+    kind: "ssh-over-ssm" as const,
+    sshUser: draft.user.trim(),
+    ...(draft.identityFile === null ? {} : { identityFile: draft.identityFile }),
+    forwards,
+  };
+  return isConfig(config) ? config : null;
+}
+
+const SKIPPED_FORWARD_REASONS = new Set(["invalid-forward", "forward-not-local"]);
+
+/** What the import panel draws for the desktop's read of `~/.ssh/config`. */
+export function importPanelFrom(result: DesktopSsmSshConfigImport): SsmImportPanel {
+  if (result.status === "missing") return { status: "no-file" };
+  if (result.status !== "ok") return { status: "unreadable" };
+  const hosts: SsmImportHost[] = [];
+  for (const host of result.hosts) {
+    if (host.config.kind !== "ssh-over-ssm") continue;
+    hosts.push({
+      alias: host.alias,
+      hostname: host.config.targetId,
+      user: host.config.sshUser,
+      forwards: host.config.forwards.map(({ localPort, remotePort }) => ({
+        localPort,
+        remotePort,
+      })),
+      skippedForwards: result.issues.filter(
+        (issue) => issue.alias === host.alias && SKIPPED_FORWARD_REASONS.has(issue.reason),
+      ).length,
+      identityFile: host.config.identityFile ?? null,
+    });
+  }
+  return hosts.length === 0 ? { status: "no-usable-host" } : { status: "hosts", hosts };
+}

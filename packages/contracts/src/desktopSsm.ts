@@ -183,6 +183,10 @@ export type DesktopSsmState = typeof DesktopSsmState.Type;
 
 export const DesktopSsmAction = Schema.Union([
   Schema.Struct({ action: Schema.Literal("save-connection"), config: DesktopSsmConnectionConfig }),
+  Schema.Struct({
+    action: Schema.Literal("update-connection"),
+    config: DesktopSsmConnectionConfig,
+  }),
   Schema.Struct({ action: Schema.Literal("remove-connection"), id: DesktopSsmConnectionId }),
   Schema.Struct({ action: Schema.Literal("start"), id: DesktopSsmConnectionId }),
   Schema.Struct({ action: Schema.Literal("stop"), id: DesktopSsmConnectionId }),

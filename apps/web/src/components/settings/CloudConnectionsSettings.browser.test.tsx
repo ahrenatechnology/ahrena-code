@@ -5,6 +5,8 @@ import {
   type DesktopAwsSessionEntry,
   type DesktopAwsState,
   type DesktopBridge,
+  type DesktopSsmAction,
+  type DesktopSsmState,
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -14,7 +16,7 @@ import { auditAccessibility } from "../../../test/axe";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { act, render } from "../../../test/render";
 import { toastManager } from "../ui/toast";
-import { AwsConnectionsSettings } from "./AwsConnectionsSettings";
+import { CloudConnectionsSettings } from "./CloudConnectionsSettings";
 
 /** Sets the device-local Labs flag through the settings store the section reads. */
 const setCloudConnectionsEnabled = (cloudConnectionsEnabled: boolean) =>
@@ -73,7 +75,7 @@ const signedIn = entry({
 
 function installDesktop(
   initial: DesktopAwsState,
-  options: { reply?: (action: DesktopAwsAction) => DesktopAwsState } = {},
+  options: { reply?: (action: DesktopAwsAction) => DesktopAwsState; ssm?: DesktopSsmState } = {},
 ) {
   const previous = window.desktopBridge;
   setCloudConnectionsEnabled(true);
@@ -81,7 +83,13 @@ function installDesktop(
   const unsubscribe = vi.fn();
   const controlAws = vi.fn(async (action: DesktopAwsAction) => options.reply?.(action) ?? initial);
   const openExternal = vi.fn(async (_url: string) => true);
+  const ssm = options.ssm ?? { status: "idle" as const, connections: [], problem: null };
+  const controlSsm = vi.fn(async (_action: DesktopSsmAction) => ssm);
   const bridge: Partial<DesktopBridge> = {
+    getSsmState: async () => ssm,
+    refreshSsmState: async () => ssm,
+    controlSsm,
+    onSsmState: () => () => {},
     getAwsState: async () => initial,
     refreshAwsState: async () => initial,
     controlAws,
@@ -94,6 +102,7 @@ function installDesktop(
   window.desktopBridge = bridge as DesktopBridge;
   return {
     controlAws,
+    controlSsm,
     openExternal,
     unsubscribe,
     pushState: (value: DesktopAwsState) => act(async () => push?.(value)),
@@ -107,9 +116,9 @@ function installDesktop(
 }
 
 const button = (name: string) => page.getByRole("button", { name, exact: true });
-const renderSection = () => render(<AwsConnectionsSettings />, { locale: "pt-BR" });
+const renderSection = () => render(<CloudConnectionsSettings />, { locale: "pt-BR" });
 
-describe("AwsConnectionsSettings availability", () => {
+describe("CloudConnectionsSettings availability", () => {
   it("draws nothing when the Labs flag is off", async () => {
     using _desktop = installDesktop(awsState({ sessions: [entry()] }));
     setCloudConnectionsEnabled(false);
@@ -133,7 +142,7 @@ describe("AwsConnectionsSettings availability", () => {
   });
 });
 
-describe("AwsConnectionsSettings sign-in drives the desktop through its contract", () => {
+describe("CloudConnectionsSettings sign-in drives the desktop through its contract", () => {
   it("adds a session named after the start URL and signs it in, in that order", async () => {
     using desktop = installDesktop(awsState());
     await using screen = await renderSection();
@@ -294,7 +303,7 @@ describe("AwsConnectionsSettings sign-in drives the desktop through its contract
   });
 });
 
-describe("AwsConnectionsSettings change account or role", () => {
+describe("CloudConnectionsSettings change account or role", () => {
   it("offers the pairs the session knows and sends the choice without signing in again", async () => {
     using desktop = installDesktop(awsState({ sessions: [signedIn] }));
     await using _screen = await renderSection();
@@ -326,7 +335,7 @@ describe("AwsConnectionsSettings change account or role", () => {
   });
 });
 
-describe("AwsConnectionsSettings states from the desktop", () => {
+describe("CloudConnectionsSettings states from the desktop", () => {
   it("says the sign-in is not saved when the OS cannot store it, and has no accessibility violation", async () => {
     using _desktop = installDesktop(
       awsState({
@@ -357,7 +366,7 @@ describe("AwsConnectionsSettings states from the desktop", () => {
   });
 });
 
-describe("AwsConnectionsSettings when the desktop call fails", () => {
+describe("CloudConnectionsSettings when the desktop call fails", () => {
   const detail = "AccessDeniedException: arn:aws:iam::123456789012:role/Secret token=abc123";
 
   it("tells the person the desktop is unreachable and nothing of the failure's own text", async () => {
@@ -403,5 +412,71 @@ describe("AwsConnectionsSettings when the desktop call fails", () => {
     await vi.waitFor(() => expect(toast).toHaveBeenCalled());
     expect(JSON.stringify(toast.mock.calls)).not.toContain("abc123");
     expect(screen.container.textContent).not.toContain("abc123");
+  });
+});
+
+const upTunnel = (id: string, sessionId: string): DesktopSsmState["connections"][number] => ({
+  config: {
+    id,
+    label: id,
+    kind: "port-forward",
+    sessionId,
+    region: "sa-east-1",
+    targetId: "i-0a1b2c3d4e5f67890",
+    remotePort: 3000,
+  },
+  state: "up",
+  since: "2026-12-19T06:11:00.000Z",
+  ports: [{ localPort: 51000, remotePort: 3000, label: null, probe: "responding", holder: null }],
+  cloud: { sessionId, state: "valid", expiresAt: "2100-01-01T00:00:00.000Z" },
+  lastError: null,
+  actions: { start: false, stop: true, reconnect: true, loginAndStart: false },
+  job: null,
+});
+
+const awsRowMenu = () =>
+  page.getByRole("row", { name: /^AWS acme/ }).getByRole("button", { name: "Mais ações" });
+
+describe("CloudConnectionsSettings closes the open tunnels of a session first", () => {
+  const withTunnels: DesktopSsmState = {
+    status: "idle",
+    connections: [upTunnel("web", "acme"), upTunnel("api", "acme"), upTunnel("other", "lab")],
+    problem: null,
+  };
+
+  it("stops each tunnel of the session, then signs out, after the person confirms", async () => {
+    using desktop = installDesktop(awsState({ sessions: [signedIn] }), { ssm: withTunnels });
+    await using _screen = await renderSection();
+    await userEvent.click(awsRowMenu());
+    await userEvent.click(page.getByRole("menuitem", { name: "Sair" }));
+    await userEvent.click(button("Sair e fechar túneis"));
+    await vi.waitFor(() =>
+      expect(desktop.controlAws).toHaveBeenCalledWith({ action: "sign-out", sessionId: "acme" }),
+    );
+    expect(desktop.controlSsm.mock.calls.map(([action]) => action)).toEqual([
+      { action: "stop", id: "web" },
+      { action: "stop", id: "api" },
+    ]);
+    const signOut = desktop.controlAws.mock.calls.findIndex(([a]) => a.action === "sign-out");
+    expect(Math.max(...desktop.controlSsm.mock.invocationCallOrder)).toBeLessThan(
+      desktop.controlAws.mock.invocationCallOrder[signOut] ?? 0,
+    );
+  });
+
+  it("stops the tunnels before it removes the session", async () => {
+    using desktop = installDesktop(awsState({ sessions: [signedIn] }), { ssm: withTunnels });
+    await using _screen = await renderSection();
+    await userEvent.click(awsRowMenu());
+    await userEvent.click(page.getByRole("menuitem", { name: "Remover sessão" }));
+    await vi.waitFor(() =>
+      expect(desktop.controlAws).toHaveBeenCalledWith({
+        action: "remove-session",
+        sessionId: "acme",
+      }),
+    );
+    expect(desktop.controlSsm.mock.calls.map(([action]) => action)).toEqual([
+      { action: "stop", id: "web" },
+      { action: "stop", id: "api" },
+    ]);
   });
 });

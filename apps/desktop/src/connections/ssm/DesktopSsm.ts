@@ -121,6 +121,8 @@ interface Runtime {
   tunnelSince: string | null;
   stopping: boolean;
   localPorts: ReadonlyArray<number>;
+  /** The config the running tunnel was started with; an edit saved meanwhile applies on the next start. */
+  started: DesktopSsmConnectionConfig | null;
   probes: ReadonlyMap<number, SsmPortOutcome>;
   stoppedAt: string | null;
   failure: Failure | null;
@@ -137,6 +139,7 @@ const freshRuntime = (): Runtime => ({
   tunnelSince: null,
   stopping: false,
   localPorts: [],
+  started: null,
   probes: new Map(),
   stoppedAt: null,
   failure: null,
@@ -245,7 +248,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       stoppedAt: runtime.stoppedAt,
       failure: runtime.failure,
       tunnel: { alive: runtime.tunnel !== null, since: runtime.tunnelSince },
-      ports: portViews(config, runtime),
+      ports: portViews(runtime.started ?? config, runtime),
       cloud: cloudLookup(aws, config.sessionId, now),
       now,
       memo: runtime.memo,
@@ -285,6 +288,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       const unexpected = !runtime.stopping;
       runtime.tunnel = null;
       runtime.tunnelSince = null;
+      runtime.started = null;
       runtime.stopping = false;
       runtime.probes = new Map();
       if (unexpected) {
@@ -357,6 +361,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     runtime.stoppedAt = null;
     runtime.failure = null;
     runtime.localPorts = spec.localPorts;
+    runtime.started = config;
     runtime.tunnelSince = isoOf(yield* Clock.currentTimeMillis);
     runtime.tunnel = yield* runTunnelProcess({
       spec,
@@ -645,6 +650,22 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     if (yield* persist([...connections.values(), config])) connections.set(config.id, config);
   });
 
+  const updateConnection = Effect.fn("DesktopSsm.updateConnection")(function* (
+    config: DesktopSsmConnectionConfig,
+  ) {
+    const aws = yield* cloud.getState;
+    if (!connections.has(config.id)) return yield* setProblem("unknown-connection");
+    if (runtimeOf(config.id).jobFiber !== null) return yield* setProblem("busy");
+    if (!aws.sessions.some((entry) => entry.id === config.sessionId))
+      return yield* setProblem("unknown-session");
+    const others = [...connections.values()].filter((other) => other.id !== config.id);
+    if (hasPortConflict(config, others)) return yield* setProblem("port-conflict");
+    const next = [...connections.values()].map((known) =>
+      known.id === config.id ? config : known,
+    );
+    if (yield* persist(next)) connections.set(config.id, config);
+  });
+
   const removeConnection = Effect.fn("DesktopSsm.removeConnection")(function* (id: string) {
     if (!connections.has(id)) return yield* setProblem("unknown-connection");
     yield* stopOne(id);
@@ -658,6 +679,8 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     switch (action.action) {
       case "save-connection":
         return saveConnection(action.config);
+      case "update-connection":
+        return updateConnection(action.config);
       case "remove-connection":
         return removeConnection(action.id);
       case "cancel":

@@ -752,3 +752,115 @@ describe("#444/AC-6 an unreadable store is never written over", () => {
       ),
   );
 });
+
+describe("#445/AC-2 an edit replaces a saved connection", () => {
+  it.effect(
+    "#445/AC-2 update-connection refuses what save-connection refuses, ignoring the connection itself",
+    () =>
+      run({ initial: [sshOverSsm, { ...portForward, id: "other" }] }, (h) =>
+        Effect.gen(function* () {
+          const { ssm } = yield* h.open;
+          const problem = (config: DesktopSsmConnectionConfig) =>
+            ssm
+              .control(act({ action: "update-connection", config }))
+              .pipe(Effect.map((s) => s.problem));
+          assert.equal(yield* problem({ ...portForward, id: "nobody" }), "unknown-connection");
+          assert.equal(yield* problem({ ...sshOverSsm, sessionId: "nobody" }), "unknown-session");
+          assert.equal(
+            yield* problem({ ...sshOverSsm, forwards: [{ localPort: 14720, remotePort: 22 }] }),
+            null,
+          );
+          assert.equal(
+            yield* problem({
+              ...sshOverSsm,
+              forwards: [
+                { localPort: 14721, remotePort: 22 },
+                { localPort: 14721, remotePort: 23 },
+              ],
+            }),
+            "port-conflict",
+          );
+          yield* ssm.control(
+            act({
+              action: "save-connection",
+              config: {
+                ...sshOverSsm,
+                id: "second",
+                forwards: [{ localPort: 15000, remotePort: 22 }],
+              },
+            }),
+          );
+          assert.equal(
+            yield* problem({ ...sshOverSsm, forwards: [{ localPort: 15000, remotePort: 22 }] }),
+            "port-conflict",
+          );
+          assert.equal(
+            yield* ssm
+              .control(act({ action: "save-connection", config: sshOverSsm }))
+              .pipe(Effect.map((s) => s.problem)),
+            "connection-exists",
+          );
+        }),
+      ),
+  );
+
+  it.effect("#445/AC-2 update-connection persists the new config in place", () =>
+    run({ initial: [sshOverSsm] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm } = yield* h.open;
+        const next = { ...sshOverSsm, label: "Renamed", sshUser: "ops" };
+        const state = yield* ssm.control(act({ action: "update-connection", config: next }));
+        assert.isNull(state.problem);
+        assert.deepEqual(h.saved(), [next]);
+        assert.equal(view(state, "workstation")?.config.label, "Renamed");
+        assert.lengthOf(state.connections, 1);
+      }),
+    ),
+  );
+
+  it.live(
+    "#445/AC-2 update-connection leaves a running tunnel alone and refuses while a job runs",
+    () =>
+      run({ initial: [portForward] }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until } = yield* h.open;
+          yield* ssm.control(act({ action: "start", id: "api" }));
+          yield* until(is("api", "up"));
+          const { pid } = h.record();
+          const next = { ...portForward, label: "API v2" };
+          const state = yield* ssm.control(act({ action: "update-connection", config: next }));
+          assert.isNull(state.problem);
+          assert.equal(view(state, "api")?.state, "up");
+          assert.isTrue(alive(pid));
+          assert.deepEqual(h.saved(), [next]);
+          yield* ssm.control(act({ action: "stop", id: "api" }));
+          yield* until(is("api", "stopped"));
+        }),
+      ),
+  );
+
+  it.effect("#445/AC-2 update-connection is refused with busy while a job runs", () =>
+    run({ initial: [portForward], session: "expired" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm } = yield* h.open;
+        yield* ssm.control(act({ action: "login-and-start", id: "api" }));
+        const state = yield* ssm.control(
+          act({ action: "update-connection", config: { ...portForward, label: "X" } }),
+        );
+        assert.equal(state.problem, "busy");
+        assert.deepEqual(h.saved(), [portForward]);
+      }),
+    ),
+  );
+
+  it.effect("#445/AC-2 an unreadable store is never written over by an update", () =>
+    run({ loadFailsWith: "corrupt" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm } = yield* h.open;
+        const state = yield* ssm.control(act({ action: "update-connection", config: sshOverSsm }));
+        assert.equal(state.problem, "storage-unavailable");
+        assert.equal(h.saveCalls(), 0);
+      }),
+    ),
+  );
+});
