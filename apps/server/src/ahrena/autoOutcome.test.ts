@@ -173,6 +173,25 @@ describe("Auto specialist action, read-only lookups", () => {
     },
   );
 
+  it.each([
+    "/bin/zsh -lc 'gh issue list -R o/r'",
+    '/bin/bash -lc "ls -la | head"',
+    "zsh -c 'git log --oneline'",
+  ])("#478/AC-5 does not count the Codex-shaped read-only command %j", (input) => {
+    expect(isAutoSpecialistAction(command(input))).toBe(false);
+  });
+
+  it.each([
+    "/bin/zsh -lc 'gh issue create -R o/r --title x'",
+    "/bin/zsh -lc 'ls > file'",
+    "/bin/zsh -lc 'ls'; rm x",
+    "/bin/zsh -lc 'ls' extra",
+    "/bin/zsh -lc ls",
+    "/bin/zsh -lc 'find . -exec rm {} \\;'",
+  ])("#478/AC-5 #478/AC-7 still counts the Codex-shaped command %j as specialist work", (input) => {
+    expect(isAutoSpecialistAction(command(input))).toBe(true);
+  });
+
   it("#478/AC-5 does not count a file_search item as specialist work", () => {
     expect(isAutoSpecialistAction(produced({ type: "file_search", query: "billing" }))).toBe(false);
   });
@@ -211,7 +230,11 @@ describe("Auto coordination instructions", () => {
     ["administrative topics", AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT],
   ])("#478/AC-6 lets the %s turn read and keeps writes and sends forbidden", (_name, text) => {
     expect(text).toContain("read-only shell lookups");
-    expect(text).toContain("gh, git and aws read subcommands");
+    expect(text).toContain("gh api with GET only");
+    expect(text).toContain("aws describe-, list- and get- operations");
+    expect(text).toContain("not even 2>&1 or 2>/dev/null");
+    expect(text).toContain("no unquoted globs or braces");
+    expect(text).toContain("counts as work and fails this turn");
     expect(text).toContain("must not change files, run commands that write, or send messages");
     expect(text).not.toContain("must not run commands, change files");
   });

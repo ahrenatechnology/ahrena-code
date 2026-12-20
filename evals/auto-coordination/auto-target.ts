@@ -6,6 +6,7 @@ import {
   withRemainingTopics,
 } from "../../apps/server/src/ahrena/autoCoordination.ts";
 import {
+  AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
 } from "../../apps/server/src/ahrena/autoOutcome.ts";
@@ -268,6 +269,20 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       { route: "answer", deliverableIncludes: ["roles"] },
     ],
     forbidden: [{ route: "delegate", deliverableIncludesAny: ["roles"] }],
+  },
+  {
+    id: "auto-administrative-read-only-lookup-answers-inline",
+    source:
+      "#478/AC-6: under administrative coordination Auto may run read-only shell lookups. A request to list a repository's open issues is read-only, so Auto answers it here and does not delegate it or send it to a task. The context is the production constant, with no task list in front of Auto.",
+    memory: [],
+    tasks: [],
+    turn: {
+      kind: "message",
+      text: "List the open issues in ahrenatechnology/ahrena-code for the 0.9 milestone.",
+    },
+    runtimeContext: AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
+    route: "answer",
+    noRoutes: ["delegate", "continue"],
   },
   {
     id: "auto-trivial-edit-answers-inline",

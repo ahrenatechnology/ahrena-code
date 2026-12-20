@@ -265,6 +265,18 @@ const AWS_FLAGS_WITHOUT_VALUE = new Set([
   "--no-cli-auto-prompt",
   "--cli-auto-prompt",
 ]);
+// Global options of the AWS CLI that are not refused. Their names are whole words, so `--output`
+// is not read as an abbreviation of `--output-file`.
+const AWS_GLOBAL_OPTIONS = new Set([
+  ...AWS_FLAGS_WITHOUT_VALUE,
+  "--output",
+  "--query",
+  "--region",
+  "--profile",
+  "--color",
+  "--cli-read-timeout",
+  "--cli-connect-timeout",
+]);
 const AWS_READ_OPERATION = /^(describe|list|get)-[a-z0-9-]+$/;
 
 // The words that are not options or option values. An output file is always positional, so a
@@ -292,8 +304,11 @@ function awsPositionals(args: Words): ReadonlyArray<string> | null {
   return positionals;
 }
 
+const isRefusedAwsOption = (arg: string): boolean =>
+  !AWS_GLOBAL_OPTIONS.has(optionName(arg)) && abbreviatesLongOption(arg, [...AWS_REFUSED_OPTIONS]);
+
 function isReadOnlyAws(args: Words): boolean {
-  if (args.some((arg) => abbreviatesLongOption(arg, [...AWS_REFUSED_OPTIONS]))) return false;
+  if (args.some(isRefusedAwsOption)) return false;
   const positionals = awsPositionals(args);
   if (positionals?.length !== 2) return false;
   const operation = positionals[1] ?? "";
@@ -305,6 +320,9 @@ function isReadOnlyAws(args: Words): boolean {
 }
 
 const always = (): boolean => true;
+
+// `jq -n env` and `jq -n '$ENV'` print the process environment.
+const JQ_READS_ENVIRONMENT = /\$ENV\b|\benv\b/;
 
 const COMMANDS: ReadonlyMap<string, (args: Words) => boolean> = new Map([
   ["gh", isReadOnlyGh],
@@ -318,7 +336,7 @@ const COMMANDS: ReadonlyMap<string, (args: Words) => boolean> = new Map([
   ["head", always],
   ["grep", always],
   ["wc", always],
-  ["jq", always],
+  ["jq", (args) => !args.some((arg) => JQ_READS_ENVIRONMENT.test(arg))],
   ["pwd", always],
   ["echo", always],
 ]);
@@ -331,4 +349,32 @@ export function isReadOnlyShellCommand(command: unknown): boolean {
   if (typeof command !== "string") return false;
   const segments = splitSegments(command);
   return segments !== null && segments.every(isReadOnlySegment);
+}
+
+// `sh|bash|zsh` at an absolute or bare path, then `-c` or `-lc`: the shape Codex records for a
+// command it ran. The rest must be quoted pieces only.
+const SHELL_INVOCATION = /^(?:\/(?:[\w.-]+\/)*)?(?:sh|bash|zsh)\s+-l?c\s+/u;
+
+// Reads the quoted pieces that make up the script, `"a "'b'" c"` being one word. Nothing may sit
+// outside a quote, and a double-quoted piece may hold no escape or expansion.
+function readQuotedPieces(text: string): string | null {
+  let script = "";
+  let index = 0;
+  while (index < text.length) {
+    const quote = text.charAt(index);
+    const end = quote === "'" || quote === '"' ? text.indexOf(quote, index + 1) : -1;
+    if (end === -1) return null;
+    const body = text.slice(index + 1, end);
+    if (quote === '"' && UNSAFE_IN_DOUBLE_QUOTES.test(body)) return null;
+    script += body;
+    index = end + 1;
+  }
+  return script === "" ? null : script;
+}
+
+// The script of `<shell> -lc <quoted script>` with nothing after it, or null for any other shape.
+export function unwrapShellInvocation(command: unknown): string | null {
+  if (typeof command !== "string") return null;
+  const wrapper = SHELL_INVOCATION.exec(command);
+  return wrapper === null ? null : readQuotedPieces(command.slice(wrapper[0].length).trimEnd());
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isReadOnlyShellCommand } from "./readOnlyShell.ts";
+import { isReadOnlyShellCommand, unwrapShellInvocation } from "./readOnlyShell.ts";
 
 describe("isReadOnlyShellCommand", () => {
   it.each([
@@ -42,6 +42,13 @@ describe("isReadOnlyShellCommand", () => {
     "rg x 'src/*.ts'",
     'echo "a*b"',
     "ls ~",
+    "aws ec2 describe-instances --output json",
+    "aws ec2 describe-instances --output=json",
+    "aws ec2 describe-instances --query 'Reservations[*].Instances[*].InstanceId' --output text",
+    "aws ec2 describe-instances --profile dev --region us-east-1 --color off",
+    "aws ec2 describe-instances --cli-read-timeout 5 --cli-connect-timeout 5",
+    "jq -r .environment f.json",
+    "jq .a f.json",
   ])("#478/AC-1 accepts %j", (command) => {
     expect(isReadOnlyShellCommand(command)).toBe(true);
   });
@@ -150,6 +157,16 @@ describe("isReadOnlyShellCommand", () => {
     "aws ec2 describe-instances --deb",
     "aws ssm get-parameters-by-path --path / --with-dec",
     "aws ec2 describe-instances --outf out",
+    "aws ec2 describe-instances --outfile out",
+    "aws ec2 describe-instances --output-file out",
+    "aws ec2 describe-instances --out out",
+    "aws ec2 describe-instances --output json --outf out",
+    "jq -n env",
+    "jq -n '$ENV'",
+    "jq -n '$ENV.PATH'",
+    "jq -n 'env | keys'",
+    "jq -n 'env.HOME'",
+    "jq --null-input '$ENV' ",
     "aws ec2 describe-instances --no-pag out",
     "aws ec2 describe-instances --no-sign out",
     "tail --fo log",
@@ -167,4 +184,39 @@ describe("isReadOnlyShellCommand", () => {
       expect(isReadOnlyShellCommand(command)).toBe(false);
     },
   );
+});
+
+describe("unwrapShellInvocation", () => {
+  it.each([
+    ["/bin/zsh -lc 'gh issue list -R o/r'", "gh issue list -R o/r"],
+    ["/bin/bash -lc 'ls -la'", "ls -la"],
+    ['zsh -c "ls -la"', "ls -la"],
+    ["/usr/bin/sh -c 'git status'", "git status"],
+    ['/bin/zsh -lc "gh issue list --search "\'`x`\'" -L 3"', "gh issue list --search `x` -L 3"],
+  ])("#478/AC-5 unwraps %j", (command, script) => {
+    expect(unwrapShellInvocation(command)).toBe(script);
+  });
+
+  it.each([
+    "/bin/zsh -lc 'ls' extra",
+    "/bin/zsh -lc 'ls'; rm x",
+    "/bin/zsh -lc 'ls' | sh",
+    "/bin/zsh -lc ls",
+    "/bin/zsh -lc 'ls",
+    "/bin/zsh -x -lc 'ls'",
+    "/bin/zsh -l -c 'ls'",
+    "/bin/zsh -lc",
+    "/bin/zsh -lc ''",
+    "./zsh -lc 'ls'",
+    "fish -c 'ls'",
+    "env zsh -lc 'ls'",
+    '/bin/zsh -lc "echo $HOME"',
+    '/bin/zsh -lc "echo \\"x\\""',
+    "ls",
+    "",
+    42,
+    undefined,
+  ])("#478/AC-5 does not unwrap %j", (command) => {
+    expect(unwrapShellInvocation(command)).toBeNull();
+  });
 });

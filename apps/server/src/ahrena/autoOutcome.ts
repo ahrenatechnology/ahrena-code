@@ -3,7 +3,7 @@ import type { OrchestrationV2Run, OrchestrationV2TurnItem } from "@t3tools/contr
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { resolveAhrenaMcpToolName } from "@t3tools/shared/t3McpToolPresentation";
-import { isReadOnlyShellCommand } from "./readOnlyShell.ts";
+import { isReadOnlyShellCommand, unwrapShellInvocation } from "./readOnlyShell.ts";
 
 export function autoInteractionAllowsCompletion(
   interaction: OrchestrationV2Run["autoSpecialistInteraction"],
@@ -66,7 +66,8 @@ function isProxiedCoordinationTool(input: unknown): boolean {
 export function isAutoSpecialistAction(item: OrchestrationV2TurnItem): boolean {
   if (item.nativeItemRef === null) return false;
   if (item.type === "file_search") return false;
-  if (item.type === "command_execution") return !isReadOnlyShellCommand(item.input);
+  if (item.type === "command_execution")
+    return !isReadOnlyShellCommand(unwrapShellInvocation(item.input) ?? item.input);
   if (item.type !== "dynamic_tool")
     return item.type === "file_change" || item.type === "web_search";
   if (item.toolName == null) return true;
@@ -79,7 +80,7 @@ export const AUTO_SPECIALIST_WORK_FAILURE_MESSAGE =
   "Auto ran commands, file changes or other tools itself instead of handing the work to a specialist. Their effects, for example a message or comment already sent, may already exist. Check them before the request is repeated.";
 
 const READ_ONLY_LOOKUPS =
-  "read-only shell lookups such as gh, git and aws read subcommands and ls, cat, rg";
+  "read-only shell lookups (gh issue, pr and run list or view, gh pr checks and diff, gh api with GET only, git log, show, status, diff, ls-files and rev-parse, aws describe-, list- and get- operations, and ls, cat, head, tail without -f, grep, rg, find without -exec or -delete, wc, jq, pwd, echo; join them only with | && || or ;, and write each with no redirection (not even 2>&1 or 2>/dev/null), no $ or backticks, and no unquoted globs or braces; a command written any other way counts as work and fails this turn)";
 
 export const AUTO_COORDINATION_NO_ACTION_INSTRUCTION = `You may read, including ${READ_ONLY_LOOKUPS}, and report this task's status from what you already have or read. You must not change files, run commands that write, or send messages or comments yourself. If the request asks for any of those, send it to this task's specialist with ahrena_thread_send; use delegate_task only for new work that no existing specialist task covers.`;
 
