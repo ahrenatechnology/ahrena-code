@@ -7,6 +7,9 @@ import {
   ANDROID_PLAY_STORE_URL,
   GITHUB_REPOSITORY_URL,
   IOS_APP_STORE_URL,
+  LEGAL_URL,
+  PRIVACY_POLICY_URL,
+  SECURITY_POLICY_URL,
 } from "../lib/site";
 import { MARKETING_STATS } from "../lib/stats";
 import { type JsonLd, jsonLdGraph, organizationJsonLd, websiteJsonLd } from "../lib/seo";
@@ -192,9 +195,9 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
             <a href={downloadHref}>{t.download}</a>
             <a href={IOS_APP_STORE_URL} target="_blank" rel="noopener noreferrer">{t.iosApp}</a>
             <a href={ANDROID_PLAY_STORE_URL} target="_blank" rel="noopener noreferrer">{t.androidApp}</a>
-            <a href="/terms-of-service">{t.terms}</a>
-            <a href="/privacy-policy">{t.privacy}</a>
-            <a href="/security-policy">{t.security}</a>
+            <a href={LEGAL_URL}>{t.terms}</a>
+            <a href={PRIVACY_POLICY_URL}>{t.privacy}</a>
+            <a href={SECURITY_POLICY_URL}>{t.security}</a>
           </div>
         </div>
       </footer>
@@ -648,10 +651,6 @@ const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
     .footer-inner {
       padding-left: 20px;
       padding-right: 20px;
-    }
-
-    .legal-document-page .nav {
-      display: none;
     }
 
     /* The trigger sits near the left on narrow screens, so the menu opens rightward. */
