@@ -169,6 +169,60 @@ const sendFor = (
     return batches;
   });
 
+const SentApiKey = Schema.fromJsonString(Schema.Struct({ api_key: Schema.String }));
+const decodeSentApiKey = Schema.decodeEffect(SentApiKey);
+
+interface CapturedRequest {
+  readonly url: string;
+  readonly apiKey: string;
+}
+
+/** Records one event with the given endpoint settings, flushes, and returns every request sent. */
+const requestsSentWith = (endpoint: {
+  readonly T3CODE_TELEMETRY_KEY?: string;
+  readonly T3CODE_TELEMETRY_HOST?: string;
+}) =>
+  Effect.gen(function* () {
+    const requests: Array<CapturedRequest> = [];
+    const client = HttpClient.make((request) =>
+      Effect.gen(function* () {
+        const body =
+          request.body._tag === "Uint8Array"
+            ? yield* decodeSentApiKey(new TextDecoder().decode(request.body.body)).pipe(
+                Effect.orDie,
+              )
+            : { api_key: "" };
+        requests.push({ url: request.url, apiKey: body.api_key });
+        return yield* respondWithStatus(200)(request);
+      }),
+    );
+    const runtimeLayer = AnalyticsService.layer.pipe(
+      Layer.provideMerge(
+        ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-telemetry-endpoint-" }),
+      ),
+      Layer.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ T3CODE_TELEMETRY_ENABLED: true, ...endpoint }),
+        ),
+      ),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(HostProcess.Platform, "linux"),
+          Layer.succeed(HostProcess.Architecture, "arm64"),
+          Layer.succeed(HttpClient.HttpClient, client),
+          ManagedPolicy.layerTest(),
+        ),
+      ),
+    );
+
+    yield* Effect.gen(function* () {
+      const analytics = yield* AnalyticsService.AnalyticsService;
+      yield* analytics.record("test.endpoint", { index: 1 });
+      yield* analytics.flush;
+    }).pipe(Effect.provide(runtimeLayer));
+    return requests;
+  });
+
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService test", (it) => {
   it.effect("waits for desktop shell consent and honors a late telemetry opt-out", () =>
     Effect.gen(function* () {
@@ -424,6 +478,33 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       }).pipe(Effect.provide(layerRuntime));
 
       assert.deepEqual(capturedPaths, []);
+    }),
+  );
+  it.effect("#350/AC-2 sends nothing to any host when no ingest key is configured", () =>
+    Effect.gen(function* () {
+      const withHostOnly = yield* requestsSentWith({ T3CODE_TELEMETRY_HOST: "http://localhost" });
+      const withNothing = yield* requestsSentWith({});
+      const withBlankKey = yield* requestsSentWith({
+        T3CODE_TELEMETRY_KEY: "  ",
+        T3CODE_TELEMETRY_HOST: "http://localhost",
+      });
+
+      assert.deepEqual(withHostOnly, []);
+      assert.deepEqual(withNothing, []);
+      assert.deepEqual(withBlankKey, []);
+    }),
+  );
+
+  it.effect("#350/AC-3 posts the batch to the configured host with the configured key", () =>
+    Effect.gen(function* () {
+      const requests = yield* requestsSentWith({
+        T3CODE_TELEMETRY_KEY: "phc_configured_key",
+        T3CODE_TELEMETRY_HOST: "https://analytics.example.test",
+      });
+
+      assert.deepEqual(requests, [
+        { url: "https://analytics.example.test/batch/", apiKey: "phc_configured_key" },
+      ]);
     }),
   );
 });

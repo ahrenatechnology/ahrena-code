@@ -1,3 +1,7 @@
+import * as DesktopAwsCloud from "../cloud/DesktopAwsCloud.ts";
+import * as DesktopSsm from "../connections/ssm/DesktopSsm.ts";
+import * as DesktopVpn from "../connections/DesktopVpn.ts";
+import * as DesktopConnectionsTray from "../connections/DesktopConnectionsTray.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -32,6 +36,7 @@ import * as DesktopApp from "./DesktopApp.ts";
 import * as DesktopAppActivation from "./DesktopAppActivation.ts";
 import * as DesktopAppIdentity from "./DesktopAppIdentity.ts";
 import * as DesktopClerk from "./DesktopClerk.ts";
+import * as DesktopCustomFrontend from "./DesktopCustomFrontend.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopLegacyLocalStorage from "./DesktopLegacyLocalStorage.ts";
 import * as DesktopLifecycle from "./DesktopLifecycle.ts";
@@ -64,6 +69,7 @@ import * as DesktopConnectionCatalogStore from "./DesktopConnectionCatalogStore.
 import * as DesktopIpc from "../ipc/DesktopIpc.ts";
 import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopManagedPolicy from "./DesktopManagedPolicy.ts";
+import * as DesktopClockFormat from "./DesktopClockFormat.ts";
 import * as DesktopPrimaryPaste from "./DesktopPrimaryPaste.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 import * as DesktopSshPasswordPrompts from "../ssh/DesktopSshPasswordPrompts.ts";
@@ -142,7 +148,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           relaunch: () => Effect.void,
         }),
         Effect.provideService(DesktopClerk.DesktopClerk, {
-          configure: Effect.void,
+          configure: () => Effect.void,
         } as DesktopClerk.DesktopClerk["Service"]),
         Effect.provideService(ElectronSafeStorage.ElectronSafeStorage, {
           selectedStorageBackend: Effect.succeedNone,
@@ -207,6 +213,10 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
     return yield* runApp.pipe(
       Effect.provide(
         Layer.mergeAll(
+          Layer.mock(DesktopCustomFrontend.DesktopCustomFrontend, {
+            current: () => undefined,
+            start: Effect.void,
+          }),
           Layer.mock(BrowserImport.BrowserImport, {}),
           Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {}),
           Layer.mock(DesktopBackendConfiguration.DesktopBackendConfiguration, {}),
@@ -214,6 +224,16 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           Layer.mock(DesktopClientSettings.DesktopClientSettings, {}),
           Layer.mock(DesktopConnectionCatalogStore.DesktopConnectionCatalogStore, {}),
           Layer.mock(DesktopIpc.DesktopIpc, {}),
+          Layer.mock(DesktopVpn.DesktopVpn, {}),
+          Layer.mock(DesktopAwsCloud.DesktopAwsCloud, {
+            subscribe: () => Effect.void,
+            configure: Effect.void,
+          }),
+          Layer.mock(DesktopSsm.DesktopSsm, {
+            subscribe: () => Effect.void,
+            configure: Effect.void,
+          }),
+          Layer.mock(DesktopConnectionsTray.DesktopConnectionsTray, {}),
           Layer.mock(DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth, {
             getBearerToken: stub
               .record("token")
@@ -228,6 +248,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           }),
           Layer.mock(DesktopManagedPolicy.DesktopManagedPolicy, {}),
           Layer.succeed(DesktopPrimaryPaste.DesktopPrimaryPaste, { enabled: true }),
+          Layer.succeed(DesktopClockFormat.DesktopClockFormat, { hourCycle: undefined }),
           Layer.mock(DesktopSshEnvironment.DesktopSshEnvironment, {}),
           Layer.mock(DesktopSshPasswordPrompts.DesktopSshPasswordPrompts, {}),
           Layer.mock(DesktopTelemetryPublisher.DesktopTelemetryPublisher, {}),

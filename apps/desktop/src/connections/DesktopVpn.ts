@@ -1,0 +1,187 @@
+import {
+  type DesktopVpnAction,
+  type DesktopVpnProfileEntry,
+  DesktopVpnState,
+  EnvironmentId,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as DesktopConnectionCatalogStore from "../app/DesktopConnectionCatalogStore.ts";
+import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
+import { VpnHelperClient } from "./VpnHelperClient.ts";
+import { makeMemory, type VpnMemory } from "./VpnMemory.ts";
+import { VpnConfirmations, VpnProfileFiles } from "./VpnProfileDialogs.ts";
+import { VpnProfileStore, type VpnStoredProfile } from "./VpnProfileStore.ts";
+import { makeProfiles, type VpnProfiles } from "./VpnProfiles.ts";
+import { VpnFederatedSignIn, VpnHelperRegistration, VpnTunnelProbe } from "./VpnPorts.ts";
+import { makeSession, type VpnSession } from "./VpnSession.ts";
+
+const CatalogLabels = Schema.Struct({
+  targets: Schema.Array(Schema.Struct({ environmentId: EnvironmentId, label: Schema.String })),
+  removedEnvironmentIds: Schema.optionalKey(Schema.Array(EnvironmentId)),
+});
+const decodeCatalogLabels = Schema.decodeEffect(Schema.fromJsonString(CatalogLabels));
+const emptyCatalog: typeof CatalogLabels.Type = { targets: [], removedEnvironmentIds: [] };
+
+export class DesktopVpn extends Context.Service<
+  DesktopVpn,
+  {
+    readonly changes: Stream.Stream<void>;
+    readonly control: (action: DesktopVpnAction) => Effect.Effect<DesktopVpnState>;
+    readonly getState: Effect.Effect<DesktopVpnState>;
+    readonly refresh: Effect.Effect<DesktopVpnState>;
+  }
+>()("@t3tools/desktop/connections/DesktopVpn") {}
+
+const entryOf = (profile: VpnStoredProfile, session: VpnSession): DesktopVpnProfileEntry => ({
+  id: profile.id,
+  name: profile.name,
+  fileName: profile.fileName,
+  importedAt: profile.importedAt,
+  federated: profile.federated,
+  needsCredentials: profile.needsCredentials,
+  credentials: profile.credentials,
+  credentialsStored: profile.secrets !== null,
+  connection: session.connectionOf(profile.id),
+});
+
+interface Dispatch {
+  readonly memory: VpnMemory;
+  readonly profiles: VpnProfiles;
+  readonly session: VpnSession;
+  readonly registration: VpnHelperRegistration["Service"];
+}
+
+// Runs one action. The caller holds the lock and has cleared the previous problem.
+const dispatch = (parts: Dispatch, action: DesktopVpnAction): Effect.Effect<void> => {
+  const { memory, profiles, session, registration } = parts;
+  switch (action.action) {
+    case "import":
+      return profiles.importProfile();
+    case "remove":
+      return memory.session?.profileId === action.profileId
+        ? Effect.sync(() => (memory.problem = "busy"))
+        : profiles.remove(action.profileId);
+    case "connect":
+      return session.connect(action.profileId);
+    case "disconnect":
+      return session.disconnect(action.profileId);
+    case "answer":
+      return session.answer(action);
+    case "set-credential-mode":
+      return profiles.setMode(action.profileId, action.mode);
+    case "forget-credentials":
+      return profiles.forget(action.profileId);
+    case "check-helper":
+      return registration.status.pipe(Effect.map((status) => void (memory.helper = status)));
+    case "open-helper-settings":
+      return registration.openSettings;
+  }
+};
+
+const make = Effect.gen(function* () {
+  const platform = yield* HostProcess.Platform;
+  const settings = yield* DesktopClientSettings.DesktopClientSettings;
+  const catalog = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+  const registration = yield* VpnHelperRegistration;
+  const scope = yield* Scope.Scope;
+  const changes = yield* PubSub.sliding<void>(1);
+  const mutex = yield* Semaphore.make(1);
+  const memory = makeMemory();
+  const emit = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
+  const confirmations = yield* VpnConfirmations;
+  const profiles = makeProfiles({
+    memory,
+    store: yield* VpnProfileStore,
+    files: yield* VpnProfileFiles,
+    confirmations,
+  });
+  const session = makeSession({
+    memory,
+    profiles,
+    helper: yield* VpnHelperClient,
+    probe: yield* VpnTunnelProbe,
+    federated: yield* VpnFederatedSignIn,
+    registration,
+    confirmations,
+    mutex,
+    emit,
+    scope,
+  });
+  const enabled = settings.get.pipe(
+    Effect.map((value) => Option.isSome(value) && value.value.localVpnIntegrationEnabled),
+    Effect.orElseSucceed(() => false),
+  );
+  const gate = Effect.gen(function* () {
+    if (!(yield* enabled)) return "disabled" as const;
+    return platform === "darwin" ? null : ("unsupported" as const);
+  });
+  const labels = catalog.get.pipe(
+    Effect.flatMap((value) =>
+      Option.isSome(value) ? decodeCatalogLabels(value.value) : Effect.succeed(emptyCatalog),
+    ),
+    Effect.orElseSucceed(() => emptyCatalog),
+  );
+  const snapshot: Effect.Effect<DesktopVpnState> = Effect.gen(function* () {
+    const blocked = yield* gate;
+    const base = {
+      helper: "unknown",
+      profiles: [],
+      importRefusal: null,
+      problem: null,
+      environments: [],
+      bindings: [],
+    } as const;
+    if (blocked !== null) return { ...base, status: blocked };
+    if (memory.helper === "unknown") memory.helper = yield* registration.status;
+    const document = yield* profiles.load;
+    const current = yield* settings.get.pipe(Effect.orElseSucceed(() => Option.none()));
+    const catalogLabels = yield* labels;
+    return {
+      status: "ready",
+      helper: memory.helper,
+      profiles: (document?.profiles ?? []).map((profile) => entryOf(profile, session)),
+      importRefusal: memory.importRefusal,
+      problem: memory.problem ?? (memory.storageFailed ? "storage-unavailable" : null),
+      environments: catalogLabels.targets.filter(
+        (target) => !catalogLabels.removedEnvironmentIds?.includes(target.environmentId),
+      ),
+      bindings: Option.isSome(current) ? current.value.localVpnEnvironmentBindings : [],
+    };
+  });
+  const control = Effect.fn("DesktopVpn.control")(function* (action: DesktopVpnAction) {
+    yield* mutex.withPermits(1)(
+      Effect.gen(function* () {
+        memory.problem = null;
+        if ((yield* gate) === null)
+          yield* dispatch({ memory, profiles, session, registration }, action);
+      }),
+    );
+    yield* emit;
+    return yield* snapshot;
+  });
+  const refresh = Effect.gen(function* () {
+    if ((yield* gate) === null) {
+      yield* session.refresh;
+      memory.helper = yield* registration.status;
+    }
+    yield* emit;
+    return yield* snapshot;
+  });
+  return DesktopVpn.of({
+    changes: Stream.fromPubSub(changes),
+    control,
+    getState: snapshot,
+    refresh,
+  });
+});
+
+export const layer = Layer.effect(DesktopVpn, make);

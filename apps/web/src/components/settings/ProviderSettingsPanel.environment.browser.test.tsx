@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { auditAccessibility } from "../../../test/axe";
 import { act, render } from "../../../test/render";
 
 const state = vi.hoisted(() => ({
@@ -271,7 +272,14 @@ describe("EnvironmentProviderSettings routing", () => {
         },
       },
     };
-    await using _screen = await render(panel());
+    await using screen = await render(panel());
+    await expect.element(page.getByRole("switch", { name: "Enable Work" }).first()).toBeVisible();
+    // TODO(#367): target-size, the provider enable switches are smaller than 24px (ui/switch.tsx)
+    expect(
+      await auditAccessibility(screen.container, [
+        { rule: "target-size", selector: '[role="switch"][data-slot="switch"]' },
+      ]),
+    ).toEqual([]);
     await userEvent.click(page.getByRole("switch", { name: "Enable Work" }).first());
 
     expect(state.mutateProviderInstance).toHaveBeenCalledWith(
@@ -319,6 +327,36 @@ describe("EnvironmentProviderSettings routing", () => {
       environmentId,
       input: { instanceId, elicitationId: action.elicitationId },
     });
+  });
+
+  it("lists an ACP instance once when its id is a built-in driver's default id", async () => {
+    await setup();
+    const instanceId = ProviderInstanceId.make("antigravity");
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [instanceId]: {
+          driver: ProviderDriverKind.make("acpRegistry"),
+          enabled: true,
+          displayName: "Antigravity",
+          config: { source: "local", commandPath: "/path/to/acp-agent", commandArgs: ["acp"] },
+        },
+      },
+    };
+    await setProviders([
+      {
+        ...provider(),
+        instanceId,
+        driver: ProviderDriverKind.make("acpRegistry"),
+        displayName: "Antigravity",
+      },
+    ]);
+    await using _screen = await render(panel());
+    await expect
+      .element(page.getByRole("switch", { name: "Enable Antigravity" }).first())
+      .toBeVisible();
+
+    expect(page.getByRole("switch", { name: "Enable Antigravity" }).elements()).toHaveLength(1);
   });
 
   it("lets a signed-out managed Codex account switch to the existing CLI", async () => {
@@ -370,6 +408,27 @@ describe("EnvironmentProviderSettings routing", () => {
 });
 
 describe("EnvironmentProviderSettings instance removal", () => {
+  it("offers delete for an ACP instance whose id is a built-in driver's default id", async () => {
+    await setup();
+    const instanceId = ProviderInstanceId.make("antigravity");
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [instanceId]: {
+          driver: ProviderDriverKind.make("acpRegistry"),
+          enabled: true,
+          displayName: "Antigravity",
+          config: { source: "local", commandPath: "/path/to/acp-agent", commandArgs: ["acp"] },
+        },
+      },
+    };
+    await using _screen = await render(panel({ targetInstanceId: instanceId }));
+
+    await expect
+      .element(page.getByRole("button", { name: `Delete instance ${instanceId}` }))
+      .toBeVisible();
+  });
+
   it("deletes a custom instance only once the user confirms", async () => {
     await setup();
     state.settings = {
@@ -394,6 +453,15 @@ describe("EnvironmentProviderSettings instance removal", () => {
       }),
     );
   });
+  it("lets a provider manager without settings access turn on automatic CLI updates", async () => {
+    await setup();
+    state.canWriteSettings = false;
+    await using _screen = await render(panel());
+    await userEvent.click(page.getByRole("switch", { name: "Automatically update provider CLIs" }));
+
+    expect(state.updateSettings).toHaveBeenCalledWith({ autoUpdateProviders: true });
+  });
+
   it("records the latest server checkedAt on refresh completion after a concurrent provider push", async () => {
     await setup();
     const initial = provider();

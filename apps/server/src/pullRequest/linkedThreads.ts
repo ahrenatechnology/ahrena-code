@@ -61,15 +61,17 @@ export const listLinkedPullRequestThreads = Effect.fn("listLinkedPullRequestThre
         END
       ORDER BY "updatedAt" DESC, id ASC
     `.pipe(NodeSqliteClient.readOnly);
-    const threads = rows
-      .filter((row) => threadPullRequestKeysEqual(row, key))
-      .map(({ id, projectId, title, archivedAt, settled }) => ({
-        id,
-        projectId,
-        title,
-        archivedAt,
-        settled: settled === 1,
-      }));
+    // Links stored before a forge's key canonicalization widened can name one pull request twice.
+    const matching = new Map(
+      rows.filter((row) => threadPullRequestKeysEqual(row, key)).map((row) => [row.id, row]),
+    );
+    const threads = [...matching.values()].map(({ id, projectId, title, archivedAt, settled }) => ({
+      id,
+      projectId,
+      title,
+      archivedAt,
+      settled: settled === 1,
+    }));
     return yield* decodeLinkedThreads({ threads });
   },
   Effect.mapError(
@@ -144,6 +146,23 @@ export function makeLinkedThreadsChangeDetector() {
   const tracked = new Map<ThreadId, TrackedThread | null>();
   // Last activity of each thread with visible links.
   const activeAt = new Map<ThreadId, number>();
+  // The parent of each subagent thread seen, so a subagent's activity reaches the thread it works for.
+  const subagentParent = new Map<ThreadId, ThreadId>();
+  // The nearest ancestor along the subagent chain that an answer lists, or `unseen` when the walk
+  // reaches one not seen since startup, which may be listed already.
+  const listedAncestor = (threadId: ThreadId): ThreadId | "unseen" | null => {
+    const seen = new Set<ThreadId>([threadId]);
+    for (
+      let parent = subagentParent.get(threadId);
+      parent !== undefined && !seen.has(parent);
+      parent = subagentParent.get(parent)
+    ) {
+      seen.add(parent);
+      if (!tracked.has(parent)) return "unseen";
+      if ((tracked.get(parent) ?? null) !== null) return parent;
+    }
+    return null;
+  };
   const active = (threadId: ThreadId, at: DateTime.Utc): boolean => {
     const previous = activeAt.get(threadId);
     if (previous === undefined) return false;
@@ -156,6 +175,11 @@ export function makeLinkedThreadsChangeDetector() {
     // The projection stamps every non-thread event as the thread's activity. A thread not seen
     // since startup may be linked already, since history is not replayed.
     if (!event.type.startsWith("thread.")) {
+      // A listed thread reads as running or waiting while a subagent of it, at any depth, does.
+      const ancestor =
+        (tracked.get(event.threadId) ?? null) === null ? listedAncestor(event.threadId) : null;
+      if (ancestor === "unseen") return "reordered";
+      if (ancestor !== null) return active(ancestor, event.occurredAt) ? "reordered" : null;
       if (!tracked.has(event.threadId)) return "reordered";
       return active(event.threadId, event.occurredAt) ? "reordered" : null;
     }
@@ -178,13 +202,22 @@ export function makeLinkedThreadsChangeDetector() {
     const view = linkedThreadsView(next);
     const known = tracked.has(event.threadId) || event.type === "thread.created";
     const previous = linkedThreadsView(tracked.get(event.threadId) ?? null);
+    const ancestor = view === null ? listedAncestor(event.threadId) : null;
     if (event.type === "thread.deleted") tracked.delete(event.threadId);
     else tracked.set(event.threadId, view === null ? null : next);
+    if (event.type !== "thread.deleted" && thread.lineage.relationshipToParent === "subagent") {
+      if (thread.lineage.parentThreadId !== null) {
+        subagentParent.set(event.threadId, thread.lineage.parentThreadId);
+      }
+    } else {
+      subagentParent.delete(event.threadId);
+    }
     if (view === null) activeAt.delete(event.threadId);
     if (!known || view !== previous) {
       if (view !== null) activeAt.set(event.threadId, DateTime.toEpochMillis(thread.updatedAt));
       return "changed";
     }
-    return active(event.threadId, thread.updatedAt) ? "reordered" : null;
+    if (ancestor === "unseen") return "reordered";
+    return active(ancestor ?? event.threadId, thread.updatedAt) ? "reordered" : null;
   };
 }

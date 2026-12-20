@@ -7,6 +7,7 @@ export type ThreadListStatus =
   | "offline"
   | "approval"
   | "input"
+  | "action"
   | "request"
   | "preparing"
   | "working"
@@ -21,16 +22,21 @@ export type ThreadListStatusInput = Pick<
   | "hasPendingUserInput"
   | "pendingSubagentRequest"
   | "pendingGuestMessageCount"
+  | "latestRunAsksUser"
   | "runtime"
   | "blockedOnThreadWait"
   | "connectionPhase"
   | "remoteWorking"
 > & {
   readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
+  /** Absent for callers that only show the live state; the question rule then does not apply. */
+  readonly latestRun?: EnvironmentThreadShell["latestRun"] | undefined;
+  readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest"> | undefined;
 };
 
 export type ThreadUnseenCompletionInput = Pick<EnvironmentThreadShell, "latestRun"> & {
   readonly lastVisitedAt?: string | null | undefined;
+  readonly source?: Pick<EnvironmentThreadShell["source"], "latestRunQuiet"> | undefined;
 };
 
 export type ThreadListRowStatusInput = ThreadListStatusInput & ThreadUnseenCompletionInput;
@@ -41,6 +47,8 @@ export function hasUnseenCompletion(thread: ThreadUnseenCompletionInput): boolea
   if (thread.latestRun?.status === "interrupted" || thread.latestRun?.status === "cancelled") {
     return false;
   }
+  // A scheduled check that said nothing has no result to mark Done.
+  if (thread.source?.latestRunQuiet === true) return false;
   const completedAtMs = Date.parse(completedAt);
   if (Number.isNaN(completedAtMs)) return false;
   if (!thread.lastVisitedAt) return false;
@@ -49,17 +57,59 @@ export function hasUnseenCompletion(thread: ThreadUnseenCompletionInput): boolea
   return completedAtMs > lastVisitedAtMs;
 }
 
-export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadListStatus {
+const ACTIVE_RUNTIME_STATUSES: ReadonlyArray<string> = [
+  "queued",
+  "preparing",
+  "starting",
+  "running",
+  "waiting",
+];
+
+/**
+ * The agent ended its turn asking the user something in its reply text. It holds only while that
+ * run is the latest one and nothing is active: a new run, the user's answer, ends it.
+ */
+export function asksUserAfterCompletedRun(thread: ThreadListStatusInput): boolean {
+  return (
+    thread.latestRunAsksUser === true &&
+    thread.latestRun?.status === "completed" &&
+    !thread.remoteWorking &&
+    !ACTIVE_RUNTIME_STATUSES.includes(thread.runtime?.status ?? "")
+  );
+}
+
+/** Input with no question to answer: the agent waits on work only the user can finish. */
+export function waitsOnlyOnUserAction(
+  thread: Pick<
+    ThreadListStatusInput,
+    "pendingSubagentRequest" | "source" | "pendingBackgroundTasks"
+  >,
+): boolean {
+  return (
+    thread.pendingSubagentRequest !== "user_input" &&
+    thread.source?.pendingRuntimeRequest?.kind !== "user_input" &&
+    (thread.pendingBackgroundTasks ?? []).some((task) => task.needsUserAction === true)
+  );
+}
+
+export function resolveThreadRequest(thread: ThreadListStatusInput) {
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
     return "approval";
   }
   if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
-    return "input";
+    return waitsOnlyOnUserAction(thread) ? "action" : "input";
   }
   // A guest is waiting on the owner; the agent's own requests come first.
   if ((thread.pendingGuestMessageCount ?? 0) > 0) {
     return "request";
   }
+  if (asksUserAfterCompletedRun(thread)) return "input";
+  return null;
+}
+
+export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadListStatus {
+  const request = resolveThreadRequest(thread);
+  if (request) return request;
   const connectionStatus = resolveThreadConnectionStatus(thread);
   if (connectionStatus !== null) return connectionStatus;
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
@@ -104,6 +154,7 @@ export function shouldRecedeThreadListRow(input: {
     input.isActive ||
     input.isSelected ||
     input.status === "input" ||
+    input.status === "action" ||
     input.status === "request"
   ) {
     return false;

@@ -1,4 +1,4 @@
-import type { ServerSettings, ServerSettingsError } from "@t3tools/contracts";
+import type { ServerSettings, ServerSettingsFailure } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Stream from "effect/Stream";
@@ -31,7 +31,7 @@ export const makeProviderSnapshotSettingsSource = Effect.fn(
   "snapshotSettings.makeProviderSnapshotSettingsSource",
 )(function* <Settings>(provider: Settings): Effect.fn.Return<
   {
-    readonly getSettings: Effect.Effect<ProviderSnapshotSettings<Settings>, ServerSettingsError>;
+    readonly getSettings: Effect.Effect<ProviderSnapshotSettings<Settings>, ServerSettingsFailure>;
     readonly streamSettings: Stream.Stream<ProviderSnapshotSettings<Settings>>;
   },
   never,

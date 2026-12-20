@@ -1,3 +1,4 @@
+import * as ClientState from "@t3tools/client-runtime/state/client-state";
 import { Connection } from "@t3tools/client-runtime/connection";
 import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
 import { PullRequestDiffLoader } from "@t3tools/client-runtime/state/pull-requests";
@@ -29,7 +30,7 @@ const tracedConnectionRequests = new Map([
   ["/api/orchestration/shell", "HTTP shell snapshot"],
 ]);
 
-const relayOrigin = new URL(RELAY_URL).origin;
+const relayOrigin = RELAY_URL === "" ? null : new URL(RELAY_URL).origin;
 const relayConnectPath = /^\/v1\/environments\/[^/]+\/connect$/;
 let tracedRequestCount = 0;
 
@@ -83,7 +84,7 @@ const traceStartupFetch: typeof platformFetch = (input, init) => {
   if (endpoint === null) return platformFetch(input, init);
   const path = endpoint.pathname;
   const request =
-    endpoint.origin === relayOrigin
+    relayOrigin !== null && endpoint.origin === relayOrigin
       ? path === "/v1/client/dpop-token"
         ? "Ahrena Connect DPoP token"
         : relayConnectPath.test(path)
@@ -151,6 +152,7 @@ export const serverConfigOptions = {
   omitKeybindings: true,
   sparseSettings: true,
   usageLimitSources: true,
+  hostPressure: true,
   usageLimitsCommand: true,
   providerCatalogsOnDemand: true,
   providerCatalogDigests: true,
@@ -158,14 +160,19 @@ export const serverConfigOptions = {
   modelCapabilityProfiles: true,
 } as const;
 
+const layerClientState = ClientState.layer();
+
 // Background-work leases ride on the environment connections, like apps/mobile's.
-const layerConnection = Layer.mergeAll(
-  BackgroundActivity.layerReporter,
-  ShellSnapshotLoader.layer,
-  BoundedThreadSnapshotLoader.layer,
-  PullRequestDiffLoader.layer,
-  ThreadHistoryController.layer,
-).pipe(
+const layerConnection = layerClientState.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(
+      BackgroundActivity.layerReporter,
+      ShellSnapshotLoader.layer,
+      BoundedThreadSnapshotLoader.layer,
+      PullRequestDiffLoader.layer,
+      ThreadHistoryController.layer,
+    ),
+  ),
   Layer.provideMerge(
     Connection.layerWithOptions({
       routeOrder: Platform.OS === "android" ? "saved" : "responsive",

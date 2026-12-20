@@ -1,0 +1,76 @@
+Raise the auth buffers so an AWS Client VPN federated (SAML) sign-in fits.
+ahrenatechnology/ahrena-code#447
+
+Why: with `auth-federate` the client answers the server's CRV1 challenge by
+sending `CRV1::<state>::<SAML response>` as the password. That response is
+several KiB (the app helper accepts up to 16 KiB). OpenVPN 2.6.24 cannot
+carry it, and it fails silently at four separate limits, so all four are
+raised together:
+
+  USER_PASS_LEN          128 -> 20480  password/username copy through the
+                                       management interface (the `password`
+                                       command truncates to this length).
+  command_line_new()    1024 -> 32768  management input line; a longer line
+                                       is dropped without an error.
+  OPTION_PARM_SIZE       256 -> 32768  parse_line() rejects a quoted argument
+                                       longer than this, and the management
+                                       interface parses its commands with it.
+  TLS_CHANNEL_BUF_SIZE  2048 -> 32768  plaintext TLS buffer that key method 2
+                                       writes username and password into.
+
+Applies to openvpn 2.6.24 with `patch -p1` from the source root. When the
+version in pins.json changes, re-check each limit before carrying this over.
+Licensed like OpenVPN itself (GPLv2).
+
+diff -ru a/src/openvpn/common.h b/src/openvpn/common.h
+--- a/src/openvpn/common.h
++++ b/src/openvpn/common.h
+@@ -66,7 +66,7 @@
+  * maximum size of a single TLS message (cleartext).
+  * This parameter must be >= PUSH_BUNDLE_SIZE
+  */
+-#define TLS_CHANNEL_BUF_SIZE 2048
++#define TLS_CHANNEL_BUF_SIZE 32768
+ 
+ /* TLS control buffer minimum size
+  *
+diff -ru a/src/openvpn/manage.c b/src/openvpn/manage.c
+--- a/src/openvpn/manage.c
++++ b/src/openvpn/manage.c
+@@ -2589,7 +2589,7 @@
+          * Allocate helper objects for command line input and
+          * command output from/to the socket.
+          */
+-        man->connection.in = command_line_new(1024);
++        man->connection.in = command_line_new(32768);
+         man->connection.out = buffer_list_new();
+ 
+         /*
+diff -ru a/src/openvpn/misc.h b/src/openvpn/misc.h
+--- a/src/openvpn/misc.h
++++ b/src/openvpn/misc.h
+@@ -63,11 +63,7 @@
+     bool protected;
+ 
+ /* max length of username/password */
+-#ifdef ENABLE_PKCS11
+-#define USER_PASS_LEN 4096
+-#else
+-#define USER_PASS_LEN 128
+-#endif
++#define USER_PASS_LEN 20480
+     /* Note that username and password are expected to be null-terminated */
+     char username[USER_PASS_LEN];
+     char password[USER_PASS_LEN];
+diff -ru a/src/openvpn/options.h b/src/openvpn/options.h
+--- a/src/openvpn/options.h	2026-12-19 04:48:42
++++ b/src/openvpn/options.h	2026-12-19 04:48:42
+@@ -54,7 +54,7 @@
+ /*
+  * Max size of options line and parameter.
+  */
+-#define OPTION_PARM_SIZE 256
++#define OPTION_PARM_SIZE 32768
+ #define OPTION_LINE_SIZE 256
+ 
+ extern const char title_string[];

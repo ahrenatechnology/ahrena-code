@@ -1,3 +1,13 @@
+import { getAwsState, refreshAwsState, controlAws, installCloudEvents } from "./methods/cloud.ts";
+import {
+  getSsmState,
+  refreshSsmState,
+  controlSsm,
+  importSsmSshConfig,
+  installSsmEvents,
+} from "./methods/ssm.ts";
+import { getVpnState, refreshVpnState, controlVpn } from "./methods/vpn.ts";
+import * as DesktopConnectionsTray from "../connections/DesktopConnectionsTray.ts";
 import { startFileDrag } from "./methods/fileDrag.ts";
 import * as Effect from "effect/Effect";
 
@@ -42,6 +52,9 @@ import {
 } from "./methods/updates.ts";
 import {
   getAppBranding,
+  isCustomFrontend,
+  restoreBundledFrontend,
+  chooseCustomFrontend,
   getDatabaseMigrationProgress,
   getLocalEnvironmentBootstraps,
   getLocalEnvironmentBearerToken,
@@ -59,6 +72,8 @@ import {
   pasteAsText,
   probeRemoteEditors,
   revealWindow,
+  allowThreadPopout,
+  revealThreadPopout,
   pickFolder,
   toLocalBackendPath,
   pickProjectFavicon,
@@ -99,6 +114,19 @@ import {
 export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* installNotificationBadge();
+  yield* (yield* DesktopConnectionsTray.DesktopConnectionsTray).configure;
+  yield* ipc.handle(getAwsState);
+  yield* ipc.handle(refreshAwsState);
+  yield* ipc.handle(controlAws);
+  yield* installCloudEvents();
+  yield* ipc.handle(getSsmState);
+  yield* ipc.handle(refreshSsmState);
+  yield* ipc.handle(controlSsm);
+  yield* ipc.handle(importSsmSshConfig);
+  yield* installSsmEvents();
+  yield* ipc.handle(getVpnState);
+  yield* ipc.handle(controlVpn);
+  yield* ipc.handle(refreshVpnState);
   yield* PreviewIpc.installPreviewEventForwarding();
 
   yield* ipc.handle(AppActivationIpc.setReady);
@@ -108,6 +136,9 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handleSync(takeLegacyLocalStorage);
   yield* ipc.handle(completeLegacyLocalStorage);
   yield* ipc.handleSync(getAppBranding);
+  yield* ipc.handleSync(isCustomFrontend);
+  yield* ipc.handle(restoreBundledFrontend);
+  yield* ipc.handle(chooseCustomFrontend);
   yield* ipc.handle(getDatabaseMigrationProgress);
   yield* installRelayTelemetryEnabled();
   yield* ipc.handleSync(getSystemLocale);
@@ -177,6 +208,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(appleSpeechTranscribe);
   yield* ipc.handle(pasteAsText);
   yield* ipc.handle(revealWindow);
+  yield* ipc.handle(allowThreadPopout);
+  yield* ipc.handle(revealThreadPopout);
   yield* ipc.handle(syncHtmlFullscreen);
   yield* ipc.handle(probeRemoteEditors);
   yield* ipc.handle(getUpdateState);

@@ -11,12 +11,15 @@ import {
 import {
   ClientSettingsSchema,
   ClaudeSettings,
+  DEFAULT_AUTO_DISPLAY_NAME,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
   requiredScopesForServerSettingsPatch,
+  resolveAutoDisplayName,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
+  resolveReportedProviderEnabled,
   ServerSettings,
   ServerSettingsPatch,
   withIdleCompaction,
@@ -37,6 +40,64 @@ const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
+
+describe("Auto display name setting", () => {
+  it("#459/AC-1 defaults to empty on a server that never set it", () => {
+    expect(decodeServerSettings({}).autoDisplayName).toBe("");
+    expect(DEFAULT_SERVER_SETTINGS.autoDisplayName).toBe("");
+  });
+
+  it("#459/AC-1 trims the stored name", () => {
+    expect(decodeServerSettings({ autoDisplayName: "  Ari  " }).autoDisplayName).toBe("Ari");
+    expect(decodeServerSettingsPatch({ autoDisplayName: "  Ari  " }).autoDisplayName).toBe("Ari");
+  });
+
+  it("#459/AC-1 accepts forty characters and refuses forty-one", () => {
+    expect(decodeServerSettings({ autoDisplayName: "a".repeat(40) }).autoDisplayName).toHaveLength(
+      40,
+    );
+    expect(() => decodeServerSettings({ autoDisplayName: "a".repeat(41) })).toThrow();
+    expect(() => decodeServerSettingsPatch({ autoDisplayName: "a".repeat(41) })).toThrow();
+  });
+
+  it("#459/AC-1 needs only the settings scope", () => {
+    expect(requiredScopesForServerSettingsPatch({ autoDisplayName: "Ari" })).toEqual(
+      requiredScopesForServerSettingsPatch({ frameworkAutoEnabled: false }),
+    );
+  });
+
+  it("#459/AC-2 #459/AC-4 resolves the default, a set name and a cleared name", () => {
+    expect(DEFAULT_AUTO_DISPLAY_NAME).toBe("Ahrena Auto");
+    expect(resolveAutoDisplayName(decodeServerSettings({}))).toBe("Ahrena Auto");
+    expect(resolveAutoDisplayName(decodeServerSettings({ autoDisplayName: "Ari" }))).toBe("Ari");
+    expect(resolveAutoDisplayName(decodeServerSettings({ autoDisplayName: "" }))).toBe(
+      "Ahrena Auto",
+    );
+    expect(resolveAutoDisplayName(decodeServerSettings({ autoDisplayName: "   " }))).toBe(
+      "Ahrena Auto",
+    );
+  });
+});
+
+describe("Auto persona setting", () => {
+  it("#326/AC-1 defaults to neutral on a server that never set it", () => {
+    expect(decodeServerSettings({}).autoPersona).toBe("neutral");
+    expect(DEFAULT_SERVER_SETTINGS.autoPersona).toBe("neutral");
+  });
+
+  it("#326/AC-3 accepts each persona in a server settings patch and refuses an unknown one", () => {
+    for (const persona of ["neutral", "product", "delivery", "custom"] as const) {
+      expect(decodeServerSettingsPatch({ autoPersona: persona }).autoPersona).toBe(persona);
+    }
+    expect(() => decodeServerSettingsPatch({ autoPersona: "founder" })).toThrow();
+  });
+
+  it("#326/AC-3 treats the persona as a server setting that needs only the settings scope", () => {
+    expect(requiredScopesForServerSettingsPatch({ autoPersona: "product" })).toEqual(
+      requiredScopesForServerSettingsPatch({ frameworkAutoEnabled: false }),
+    );
+  });
+});
 
 describe("storage cleanup settings", () => {
   it("keeps cleanup disabled for existing installations", () => {
@@ -296,6 +357,67 @@ describe("ServerSettings project overrides across versions", () => {
       defaultAutoPull: false,
       addedByNewerServer: { mode: "kept" },
     });
+  });
+});
+
+describe("resolveReportedProviderEnabled", () => {
+  const instanceId = ProviderInstanceId.make("grok");
+  const projectId = ProjectId.make("project-a");
+  const grok = { driver: ProviderDriverKind.make("grok"), enabled: true };
+  const settings: ServerSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    providerInstances: { [instanceId]: grok },
+  };
+  // Older servers omit `availability`.
+  const live = {
+    instanceId,
+    driver: "grok",
+    enabled: true,
+    installed: true,
+    auth: { status: "authenticated" },
+  };
+
+  it("keeps a legacy Grok an older server still runs selectable", () => {
+    expect(resolveReportedProviderEnabled(settings, null, live)).toBe(true);
+    expect(
+      resolveReportedProviderEnabled(settings, null, { ...live, auth: { status: "unknown" } }),
+    ).toBe(true);
+    expect(
+      resolveReportedProviderEnabled(settings, null, {
+        ...live,
+        auth: { status: "unauthenticated" },
+      }),
+    ).toBe(false);
+    expect(
+      resolveReportedProviderEnabled(settings, null, {
+        ...live,
+        installed: false,
+        availability: "unavailable",
+      }),
+    ).toBe(false);
+  });
+
+  it("still honors every off switch for a live legacy Grok", () => {
+    const off = (instance: ServerSettings["providerInstances"][ProviderInstanceId]) =>
+      resolveReportedProviderEnabled(
+        { ...settings, providerInstances: { [instanceId]: instance } },
+        null,
+        live,
+      );
+    expect(off({ ...grok, enabled: false })).toBe(false);
+    expect(off({ driver: grok.driver, config: { enabled: false } })).toBe(false);
+    expect(
+      resolveReportedProviderEnabled(
+        {
+          ...settings,
+          projectSettingsOverrides: {
+            [projectId]: { providerInstances: { [instanceId]: { enabled: false } } },
+          },
+        },
+        projectId,
+        live,
+      ),
+    ).toBe(false);
   });
 });
 

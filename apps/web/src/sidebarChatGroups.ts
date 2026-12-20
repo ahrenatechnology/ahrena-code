@@ -2,7 +2,10 @@ import type { ClientSettings } from "@t3tools/contracts/settings";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+import {
+  asksUserAfterCompletedRun,
+  resolveThreadListStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 
 export const PINNED_CHAT_GROUP_ID = "__ahrena_pinned__";
 export type ChatGroup = ClientSettings["sidebarChatGroups"][number];
@@ -12,11 +15,13 @@ const chatKey = (thread: EnvironmentThreadShell) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
 export function chatStatus(thread: EnvironmentThreadShell, now: string): ChatStatus {
-  const status = resolveThreadListStatus(thread);
+  // A question in the reply text is the softest request: a snooze or a settle by the user holds it.
+  const status = resolveThreadListStatus({ ...thread, latestRunAsksUser: false });
   if (status === "approval" || status === "input" || status === "request") return "attention";
   if (effectiveSnoozed(thread, { now })) return "snoozed";
   if (status === "working" || status === "preparing" || status === "waiting") return "working";
   if (thread.settledOverride === "settled") return "settled";
+  if (asksUserAfterCompletedRun(thread)) return "attention";
   if (status === "failed" || status === "limited" || status === "offline") return "problem";
   return "idle";
 }

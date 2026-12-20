@@ -1,0 +1,61 @@
+import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import { beforeEach, vi } from "vite-plus/test";
+
+const { getLoginItemSettingsMock, setLoginItemSettingsMock } = vi.hoisted(() => ({
+  getLoginItemSettingsMock: vi.fn(),
+  setLoginItemSettingsMock: vi.fn(),
+}));
+
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Electron is a native module that cannot load under Node; the test only checks the login-item calls the adapter makes.
+vi.mock("electron", () => ({
+  app: {
+    getLoginItemSettings: getLoginItemSettingsMock,
+    setLoginItemSettings: setLoginItemSettingsMock,
+  },
+}));
+
+import * as ElectronLoginItems from "./ElectronLoginItems.ts";
+
+const SERVICE = "technology.ahrena.code.vpn-helper.plist";
+
+describe("ElectronLoginItems", () => {
+  beforeEach(() => {
+    getLoginItemSettingsMock.mockReset();
+    setLoginItemSettingsMock.mockReset();
+  });
+
+  it.effect("reads the status of a daemon service", () =>
+    Effect.gen(function* () {
+      getLoginItemSettingsMock.mockReturnValue({ status: "requires-approval" });
+      const items = yield* ElectronLoginItems.ElectronLoginItems;
+      assert.equal(yield* items.daemonStatus(SERVICE), "requires-approval");
+      assert.deepEqual(getLoginItemSettingsMock.mock.calls, [
+        [{ type: "daemonService", serviceName: SERVICE }],
+      ]);
+    }).pipe(Effect.provide(ElectronLoginItems.layer)),
+  );
+
+  it.effect("registers the daemon and returns the status afterwards", () =>
+    Effect.gen(function* () {
+      getLoginItemSettingsMock.mockReturnValue({ status: "enabled" });
+      const items = yield* ElectronLoginItems.ElectronLoginItems;
+      assert.equal(yield* items.registerDaemon(SERVICE), "enabled");
+      assert.deepEqual(setLoginItemSettingsMock.mock.calls, [
+        [{ type: "daemonService", serviceName: SERVICE, openAtLogin: true }],
+      ]);
+    }).pipe(Effect.provide(ElectronLoginItems.layer)),
+  );
+
+  it.effect("reports not-found when Electron throws or sends a status it does not know", () =>
+    Effect.gen(function* () {
+      const items = yield* ElectronLoginItems.ElectronLoginItems;
+      getLoginItemSettingsMock.mockImplementation(() => {
+        throw new Error("unsupported");
+      });
+      assert.equal(yield* items.daemonStatus(SERVICE), "not-found");
+      getLoginItemSettingsMock.mockReturnValue({ status: "something-new" });
+      assert.equal(yield* items.daemonStatus(SERVICE), "not-found");
+    }).pipe(Effect.provide(ElectronLoginItems.layer)),
+  );
+});

@@ -40,8 +40,286 @@ jobs:
             const result = await assertCandidateSource({ github, context, version: process.env.RELEASE_VERSION, expectedSha: process.env.EXPECTED_SHA });
             await core.summary.addHeading('Approved candidate source').addCodeBlock(JSON.stringify(result, null, 2), 'json').write();
 
-  macos:
+  # No crate and no engine source is compiled in a VM that holds the signing identity. The macos job
+  # still installs the npm workspace and runs the packager there, as on main. The engine, the VPN
+  # helper client and the VPN helper are built from fetched crates and sources in jobs with no
+  # environment, no secrets and a read-only token, so nothing they run (build scripts, proc macros,
+  # the compiler, pnpm lifecycle scripts) can reach the signing material. Their output is untrusted:
+  # the jobs that sign check the hash published below and accept exactly the files they expect
+  # (#443). The helper pins the cdhashes of the signed engine and client, which exist only after
+  # signing, so the order is:
+  #   vpn-engine, vpn-client (build, unsigned)  ->  vpn-sign (codesign engine and client, publish
+  #   their cdhashes)  ->  vpn-helper (build, pinned)  ->  macos (codesign the helper, package).
+  # The cdhashes and the team id cross jobs as outputs; they are public values, not secrets.
+  vpn-engine:
     needs: preflight
+    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    # One output per architecture: a matrix job keeps a single value per output name.
+    outputs:
+      engine_sha256_arm64: ${{ steps.pack.outputs.engine_sha256_arm64 }}
+      engine_sha256_x64: ${{ steps.pack.outputs.engine_sha256_x64 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci-deps
+      # Keyed by the pinned versions and checksums; the fetch re-verifies whatever the cache returns.
+      - name: Restore pinned VPN engine sources
+        id: vpn_engine_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            native/vpn-engine/.cache/${{ matrix.arch }}
+            !native/vpn-engine/.cache/${{ matrix.arch }}/ssm-plugin.tar.gz
+          key: vpn-engine-sources-${{ matrix.arch }}-${{ hashFiles('native/vpn-engine/pins.json', 'native/vpn-engine/keys/openvpn-release.asc') }}
+      - name: Fetch and verify the pinned VPN engine sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v gpg >/dev/null || { echo "::error::gpg is required to verify the OpenVPN signature"; exit 1; }
+          node scripts/vpn-engine.ts fetch --arch "${{ matrix.arch }}" --dir "native/vpn-engine/.cache/${{ matrix.arch }}"
+      # Saved right after the fetch, before any build step runs.
+      - name: Save pinned VPN engine sources
+        if: steps.vpn_engine_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            native/vpn-engine/.cache/${{ matrix.arch }}
+            !native/vpn-engine/.cache/${{ matrix.arch }}/ssm-plugin.tar.gz
+          key: ${{ steps.vpn_engine_cache.outputs.cache-primary-key }}
+      - name: Build the VPN engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          native/vpn-engine/build.sh --arch "${{ matrix.arch }}" --no-fetch
+      - name: Pack the engine and publish its hash
+        id: pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          hash="$(native/vpn-engine/engine-archive.sh pack "native/vpn-engine/dist/${{ matrix.arch }}" "$RUNNER_TEMP/vpn-engine-${{ matrix.arch }}.tar")"
+          echo "engine_sha256_${{ matrix.arch }}=$hash" >> "$GITHUB_OUTPUT"
+          echo "engine ${{ matrix.arch }} sha256: $hash"
+          cp "$RUNNER_TEMP/vpn-engine-${{ matrix.arch }}.tar" "vpn-engine-${{ matrix.arch }}.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ahrena-code-vpn-engine-${{ matrix.arch }}
+          path: vpn-engine-${{ matrix.arch }}.tar
+          if-no-files-found: error
+      # GPL source offer: the exact OpenVPN, OpenSSL and plugin tarballs, our patches and the build scripts, once per release.
+      - if: matrix.arch == 'arm64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ahrena-code-engine-sources
+          path: native/vpn-engine/dist/sources
+          if-no-files-found: error
+
+  vpn-client:
+    needs: preflight
+    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      client_sha256_arm64: ${{ steps.pack.outputs.client_sha256_arm64 }}
+      client_sha256_x64: ${{ steps.pack.outputs.client_sha256_x64 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Fetch the VPN helper crates
+        shell: bash
+        run: native/vpn-helper/build-release.sh fetch --arch "${{ matrix.arch }}"
+      # No team id and no pins: the client carries none, and the helper's pin on it is taken after it is signed.
+      - name: Build the VPN helper client
+        shell: bash
+        run: native/vpn-helper/build-release.sh build-client --arch "${{ matrix.arch }}"
+      - name: Publish the client hash
+        id: pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          hash="$(shasum -a 256 "native/vpn-helper/dist/${{ matrix.arch }}/vpn-helper-client" | awk '{ print $1 }')"
+          echo "client_sha256_${{ matrix.arch }}=$hash" >> "$GITHUB_OUTPUT"
+          echo "client ${{ matrix.arch }} sha256: $hash"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ahrena-code-vpn-client-${{ matrix.arch }}
+          path: native/vpn-helper/dist/${{ matrix.arch }}/vpn-helper-client
+          if-no-files-found: error
+
+  # Signs the engine and the client with codesign alone, on binaries whose hash was checked, and
+  # publishes their cdhashes and the team id for the helper build. It compiles nothing.
+  vpn-sign:
+    needs: [preflight, vpn-engine, vpn-client]
+    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    environment: release
+    outputs:
+      team_id: ${{ steps.publish.outputs.team_id }}
+      engine_cdhash_arm64: ${{ steps.publish.outputs.engine_cdhash_arm64 }}
+      engine_cdhash_x64: ${{ steps.publish.outputs.engine_cdhash_x64 }}
+      client_cdhash_arm64: ${{ steps.publish.outputs.client_cdhash_arm64 }}
+      client_cdhash_x64: ${{ steps.publish.outputs.client_cdhash_x64 }}
+      signed_sha256_arm64: ${{ steps.publish.outputs.signed_sha256_arm64 }}
+      signed_sha256_x64: ${{ steps.publish.outputs.signed_sha256_x64 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      # Vite+ only, installed fresh: this job holds the signing secrets, so it reads no cache entry.
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          install: "false"
+          use-cache: "false"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ahrena-code-vpn-engine-${{ matrix.arch }}
+          path: ${{ runner.temp }}/vpn-engine-artifact
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ahrena-code-vpn-client-${{ matrix.arch }}
+          path: ${{ runner.temp }}/vpn-client-artifact
+      # First thing done with the build jobs' output: compare it with the hash each published, then
+      # accept only the engine's two binaries and the client's one file.
+      - name: Verify the engine and the client
+        shell: bash
+        env:
+          ENGINE_SHA256: ${{ needs.vpn-engine.outputs[format('engine_sha256_{0}', matrix.arch)] }}
+          CLIENT_SHA256: ${{ needs.vpn-client.outputs[format('client_sha256_{0}', matrix.arch)] }}
+        run: |
+          set -euo pipefail
+          native/vpn-engine/engine-archive.sh unpack "$RUNNER_TEMP/vpn-engine-artifact/vpn-engine-${{ matrix.arch }}.tar" "$ENGINE_SHA256" "native/vpn-engine/dist/${{ matrix.arch }}"
+          native/vpn-helper/build-release.sh stage --arch "${{ matrix.arch }}" --kind client --file "$RUNNER_TEMP/vpn-client-artifact/vpn-helper-client" --sha256 "$CLIENT_SHA256"
+      - name: Import the signing identity
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          .github/scripts/import-signing-identity.sh "$RUNNER_TEMP/vpn-signing.keychain-db" > "$RUNNER_TEMP/vpn-signing-identity"
+      # No secret in this step's environment: the identity sits in the keychain the previous step made.
+      - name: Sign the VPN engine and client
+        shell: bash
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/vpn-signing.keychain-db"
+          identity="$(cat "$RUNNER_TEMP/vpn-signing-identity")"
+          native/vpn-engine/build.sh --arch "${{ matrix.arch }}" --sign-only --sign-identity "$identity" --keychain "$keychain"
+          native/vpn-helper/build-release.sh sign-client --arch "${{ matrix.arch }}" --sign-identity "$identity" --keychain "$keychain"
+      - name: Publish the cdhashes and the signed binaries
+        id: publish
+        shell: bash
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          [[ "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || { echo "::error::APPLE_TEAM_ID is not a 10-character team id"; exit 1; }
+          set -a
+          source "native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env"
+          source "native/vpn-helper/dist/${{ matrix.arch }}/client-cdhash.env"
+          set +a
+          for pin in AHRENA_VPN_ENGINE_CDHASH AHRENA_VPN_CLIENT_CDHASH; do
+            [[ "${!pin:-}" =~ ^[0-9a-f]+$ ]] || { echo "::error::$pin is not a cdhash"; exit 1; }
+          done
+          COPYFILE_DISABLE=1 tar -cf "$RUNNER_TEMP/vpn-signed-${{ matrix.arch }}.tar" "native/vpn-engine/dist/${{ matrix.arch }}" "native/vpn-helper/dist/${{ matrix.arch }}"
+          signed_sha="$(shasum -a 256 "$RUNNER_TEMP/vpn-signed-${{ matrix.arch }}.tar" | awk '{ print $1 }')"
+          {
+            echo "team_id=$APPLE_TEAM_ID"
+            echo "engine_cdhash_${{ matrix.arch }}=$AHRENA_VPN_ENGINE_CDHASH"
+            echo "client_cdhash_${{ matrix.arch }}=$AHRENA_VPN_CLIENT_CDHASH"
+            echo "signed_sha256_${{ matrix.arch }}=$signed_sha"
+          } >> "$GITHUB_OUTPUT"
+          echo "engine cdhash: $AHRENA_VPN_ENGINE_CDHASH"
+          echo "client cdhash: $AHRENA_VPN_CLIENT_CDHASH"
+          cp "$RUNNER_TEMP/vpn-signed-${{ matrix.arch }}.tar" "vpn-signed-${{ matrix.arch }}.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ahrena-code-vpn-signed-${{ matrix.arch }}
+          path: vpn-signed-${{ matrix.arch }}.tar
+          if-no-files-found: error
+
+  # Builds the helper pinned to the signed engine and client. Like the other build jobs it has no
+  # environment and no secrets; the cdhashes and the team id it reads are public job outputs.
+  vpn-helper:
+    needs: [preflight, vpn-sign]
+    if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      helper_sha256_arm64: ${{ steps.pack.outputs.helper_sha256_arm64 }}
+      helper_sha256_x64: ${{ steps.pack.outputs.helper_sha256_x64 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Fetch the VPN helper crates
+        shell: bash
+        run: native/vpn-helper/build-release.sh fetch --arch "${{ matrix.arch }}"
+      - name: Build the VPN helper
+        shell: bash
+        env:
+          APPLE_TEAM_ID: ${{ needs.vpn-sign.outputs.team_id }}
+          AHRENA_VPN_ENGINE_CDHASH: ${{ needs.vpn-sign.outputs[format('engine_cdhash_{0}', matrix.arch)] }}
+          AHRENA_VPN_CLIENT_CDHASH: ${{ needs.vpn-sign.outputs[format('client_cdhash_{0}', matrix.arch)] }}
+        run: native/vpn-helper/build-release.sh build-helper --arch "${{ matrix.arch }}"
+      - name: Publish the helper hash
+        id: pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          hash="$(shasum -a 256 "native/vpn-helper/dist/${{ matrix.arch }}/ahrena-vpn-helper" | awk '{ print $1 }')"
+          echo "helper_sha256_${{ matrix.arch }}=$hash" >> "$GITHUB_OUTPUT"
+          echo "helper ${{ matrix.arch }} sha256: $hash"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ahrena-code-vpn-helper-${{ matrix.arch }}
+          path: native/vpn-helper/dist/${{ matrix.arch }}/ahrena-vpn-helper
+          if-no-files-found: error
+
+  macos:
+    needs: [preflight, vpn-sign, vpn-helper]
     if: github.repository == 'ahrenatechnology/ahrena-code' && github.ref == 'refs/heads/main'
     strategy:
       fail-fast: false
@@ -54,22 +332,56 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     environment: release
+    # The signing secrets are written on the steps that use them, not here, so the dependency
+    # install and every other step run without them.
     env:
       RELEASE_VERSION: ${{ inputs.version }}
-      CSC_LINK: ${{ secrets.CSC_LINK }}
-      CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-      APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-      MACOS_PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
       T3CODE_DESKTOP_UPDATE_REPOSITORY: ahrenatechnology/ahrena-code
+      AHRENA_CODE_TELEMETRY_KEY: ${{ vars.AHRENA_ANALYTICS_PROJECT_TOKEN }}
+      AHRENA_CODE_TELEMETRY_HOST: https://us.i.posthog.com
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      # The vpn-engine job runs third-party code and can write cache entries, so this job, which
+      # holds the signing secrets, installs Vite+ and the packages without reading any.
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          use-cache: "false"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ahrena-code-vpn-signed-${{ matrix.arch }}
+          path: ${{ runner.temp }}/vpn-signed-artifact
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ahrena-code-vpn-helper-${{ matrix.arch }}
+          path: ${{ runner.temp }}/vpn-helper-artifact
+      # The signed engine and client come from the vpn-sign job, the helper from an untrusted build
+      # job: compare each with the hash its job published before it is used. This job compiles nothing.
+      - name: Verify and unpack the VPN engine, client and helper
+        shell: bash
+        env:
+          SIGNED_SHA256: ${{ needs.vpn-sign.outputs[format('signed_sha256_{0}', matrix.arch)] }}
+          HELPER_SHA256: ${{ needs.vpn-helper.outputs[format('helper_sha256_{0}', matrix.arch)] }}
+        run: |
+          set -euo pipefail
+          signed="$RUNNER_TEMP/vpn-signed-artifact/vpn-signed-${{ matrix.arch }}.tar"
+          [[ "$SIGNED_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::The vpn-sign job published no hash"; exit 1; }
+          [[ "$(shasum -a 256 "$signed" | awk '{ print $1 }')" == "$SIGNED_SHA256" ]] || { echo "::error::The signed engine and client differ from the hash vpn-sign published"; exit 1; }
+          tar -xf "$signed"
+          native/vpn-helper/build-release.sh stage --arch "${{ matrix.arch }}" --kind helper --file "$RUNNER_TEMP/vpn-helper-artifact/ahrena-vpn-helper" --sha256 "$HELPER_SHA256"
+          # The packager reads the engine cdhashes from the environment.
+          cat "native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env" >> "$GITHUB_ENV"
       - name: Validate release prerequisites
         shell: bash
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          MACOS_PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
         run: |
           set -euo pipefail
           [[ "$RELEASE_VERSION" =~ ^0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
@@ -98,8 +410,34 @@ jobs:
         run: |
           curl --fail --silent --show-error https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
           security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$HOME/Library/Keychains/login.keychain-db"
-      - uses: ./.github/actions/setup-ci-deps
+      - name: Import the signing identity
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          .github/scripts/import-signing-identity.sh "$RUNNER_TEMP/vpn-signing.keychain-db" > "$RUNNER_TEMP/vpn-signing-identity"
+      # Only codesign runs here, on the helper whose hash was checked. The signing secrets are not in this
+      # step's environment: the identity is in the keychain the previous step made.
+      - name: Sign the VPN helper
+        shell: bash
+        env:
+          AHRENA_VPN_CLIENT_CDHASH: ${{ needs.vpn-sign.outputs[format('client_cdhash_{0}', matrix.arch)] }}
+        run: |
+          set -euo pipefail
+          native/vpn-helper/build-release.sh sign-helper --arch "${{ matrix.arch }}" --sign-identity "$(cat "$RUNNER_TEMP/vpn-signing-identity")" --keychain "$RUNNER_TEMP/vpn-signing.keychain-db"
+          cat "native/vpn-helper/dist/${{ matrix.arch }}/helper-cdhash.env"
+          # The packager checks the signed client against this pin.
+          grep '^AHRENA_VPN_CLIENT_CDHASH=' "native/vpn-helper/dist/${{ matrix.arch }}/helper-cdhash.env" >> "$GITHUB_ENV"
       - name: Build signed candidate with upstream packager
+        env:
+          AHRENA_REQUIRE_VPN_ENGINE: "true"
+          AHRENA_REQUIRE_VPN_HELPER: "true"
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch "${{ matrix.arch }}" --build-version "$RELEASE_VERSION" --signed --keep-stage --output-dir release-candidate
       - name: Verify signature and notarization
@@ -108,7 +446,42 @@ jobs:
           codesign --verify --deep --strict "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
           spctl --assess --type execute --verbose "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
           xcrun stapler validate "$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
+      - name: Verify the VPN engine in the candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/ahrena-verify/Ahrena Code.app"
+          set -a; source "native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env"; set +a
+          native/vpn-engine/verify-binary.sh "$app/Contents/Resources/vpn/openvpn" technology.ahrena.code.openvpn "$AHRENA_VPN_ENGINE_CDHASH"
+          native/vpn-engine/verify-binary.sh "$app/Contents/Resources/ssm/session-manager-plugin" technology.ahrena.code.ssm-plugin "$AHRENA_SSM_PLUGIN_CDHASH"
+          set -a; source "native/vpn-helper/dist/${{ matrix.arch }}/helper-cdhash.env"; set +a
+          native/vpn-engine/verify-binary.sh "$app/Contents/MacOS/ahrena-vpn-helper" technology.ahrena.code.vpn-helper "$AHRENA_VPN_HELPER_CDHASH"
+          native/vpn-engine/verify-binary.sh "$app/Contents/MacOS/vpn-helper-client" technology.ahrena.code.vpn-client "$AHRENA_VPN_CLIENT_CDHASH"
+          # The plist launchd reads must be in the app and must point at the helper's packaged place.
+          plist="$app/Contents/Library/LaunchDaemons/technology.ahrena.code.vpn-helper.plist"
+          [[ -f "$plist" ]] || { echo "::error::The candidate has no VPN helper launchd plist"; exit 1; }
+          [[ "$(plutil -extract BundleProgram raw "$plist")" == "Contents/MacOS/ahrena-vpn-helper" ]] || { echo "::error::The helper plist BundleProgram does not name Contents/MacOS/ahrena-vpn-helper"; exit 1; }
+          # Fail closed: key the pin check on what the built candidate carries, not on an opt-in
+          # variable. A plist under LaunchDaemons or any vpn-helper binary in the bundle means both
+          # pins must be set and non-blank.
+          helper_found=""
+          if compgen -G "$app/Contents/Library/LaunchDaemons/*.plist" >/dev/null; then
+            helper_found="a LaunchDaemons plist"
+          elif [[ -n "$(find "$app" -name '*vpn-helper*' -print -quit)" ]]; then
+            helper_found="a vpn-helper binary"
+          fi
+          if [[ -n "$helper_found" ]]; then
+            echo "The candidate carries the VPN helper ($helper_found); requiring both cdhash pins."
+            for pin in AHRENA_VPN_ENGINE_CDHASH AHRENA_VPN_CLIENT_CDHASH; do
+              value="${!pin:-}"
+              [[ -n "${value//[[:space:]]/}" ]] || { echo "::error::$pin must be set and non-blank when the app bundles the VPN helper"; exit 1; }
+            done
+          fi
       - name: Notarize and staple the distribution image
+        # APPLE_API_KEY is the AuthKey.p8 path that the validation step exported.
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           for image in release-candidate/*.dmg; do
             xcrun notarytool submit "$image" --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
@@ -119,7 +492,7 @@ jobs:
       - name: Record artifact checksums
         run: |
           node .github/scripts/ahrena-release.cjs release-candidate mac "${{ matrix.arch }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ahrena-code-macos-${{ matrix.arch }}-candidate
           path: |
@@ -129,6 +502,12 @@ jobs:
             release-candidate/latest*.yml
             release-candidate/RELEASE_MANIFEST.json
             release-candidate/SHA256SUMS
+          if-no-files-found: error
+      # The engine cdhash the helper build pinned, kept next to the candidate for the release record.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ahrena-code-vpn-engine-cdhash-${{ matrix.arch }}
+          path: native/vpn-engine/dist/${{ matrix.arch }}/engine-cdhash.env
           if-no-files-found: error
 
   desktop:
@@ -162,6 +541,8 @@ jobs:
     env:
       RELEASE_VERSION: ${{ inputs.version }}
       T3CODE_DESKTOP_UPDATE_REPOSITORY: ahrenatechnology/ahrena-code
+      AHRENA_CODE_TELEMETRY_KEY: ${{ vars.AHRENA_ANALYTICS_PROJECT_TOKEN }}
+      AHRENA_CODE_TELEMETRY_HOST: https://us.i.posthog.com
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -170,7 +551,10 @@ jobs:
         run: |
           [[ "$RELEASE_VERSION" =~ ^0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
           node --input-type=module -e 'import fs from "node:fs"; for (const path of ["package.json", "apps/server/package.json", "apps/desktop/package.json", "apps/web/package.json", "packages/contracts/package.json"]) { const pkg = JSON.parse(fs.readFileSync(path)); pkg.version = process.env.RELEASE_VERSION; fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + "\n"); }'
+      # Builds the installers and updater feeds that are signed and published later: no earlier cache entry is read.
       - uses: ./.github/actions/setup-ci-deps
+        with:
+          use-cache: "false"
       - name: Install Linux build libraries
         if: runner.os == 'Linux'
         run: |
@@ -191,7 +575,7 @@ jobs:
         run: |
           node .github/scripts/ahrena-release.cjs release-candidate "${{ matrix.platform }}" "${{ matrix.arch }}"
           if [[ -d release-cli ]]; then node .github/scripts/ahrena-release.cjs release-cli linux "${{ matrix.arch }}"; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ahrena-code-${{ matrix.platform }}-${{ matrix.arch }}-candidate
           path: |
@@ -210,7 +594,7 @@ jobs:
 
   publish:
     if: inputs.publish
-    needs: [preflight, macos, desktop]
+    needs: [preflight, vpn-engine, macos, desktop]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release
@@ -220,45 +604,60 @@ jobs:
     env:
       RELEASE_VERSION: ${{ inputs.version }}
       EXPECTED_SHA: ${{ inputs.expected_sha }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-ci-deps
-        with:
-          install: "false"
+      # No Vite+ here: the steps run node's built-ins, github-script and gh on the runner's own tools, and
+      # the release token reaches only the steps that call gh.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: ahrena-code-*-candidate
           path: downloaded-candidates
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ahrena-code-engine-sources
+          path: engine-sources
       - name: Verify provenance and assemble updater feeds
         run: node .github/scripts/ahrena-release-promotion.cjs downloaded-candidates release-assets
       - name: Revalidate the approved source before publication
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         with:
           script: |
-            const { assertCandidateSource } = require('./.github/scripts/ahrena-release.cjs');
-            await assertCandidateSource({ github, context, version: process.env.RELEASE_VERSION, expectedSha: process.env.EXPECTED_SHA });
+            const { assertPublishSource } = require('./.github/scripts/ahrena-release.cjs');
+            await assertPublishSource({ github, context, version: process.env.RELEASE_VERSION, expectedSha: process.env.EXPECTED_SHA });
+      - name: Assemble the source offer from the pinned checkout
+        run: native/vpn-engine/engine-sources.sh assemble engine-sources "$RUNNER_TEMP/engine-source-offer"
       - name: Create draft and upload the exact verified artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "Ahrena Code $RELEASE_VERSION" --generate-notes
           gh release upload "v$RELEASE_VERSION" release-assets/* --repo "$GITHUB_REPOSITORY"
+          # GPLv2 corresponding source for the bundled OpenVPN: tarballs checked against the pins, plus patches and scripts from this checkout.
+          tar -C "$RUNNER_TEMP/engine-source-offer" -czf "engine-sources-$RELEASE_VERSION.tar.gz" .
+          gh release upload "v$RELEASE_VERSION" "engine-sources-$RELEASE_VERSION.tar.gz" --repo "$GITHUB_REPOSITORY"
       - name: Verify uploaded bytes before making the release visible
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           verify_dir="$RUNNER_TEMP/release-upload-verification"
           gh release download "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --dir "$verify_dir"
           cmp release-assets/SHA256SUMS "$verify_dir/SHA256SUMS"
           (cd "$verify_dir" && sha256sum --check "$GITHUB_WORKSPACE/release-assets/SHA256SUMS")
       - name: Publish the verified release and updater feeds
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh release edit "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest
       - name: Verify the published tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           actual_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$RELEASE_VERSION" --jq '.object.sha')"
           test "$actual_sha" = "$GITHUB_SHA"
           gh release view "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,tagName > published-release.json
           node --input-type=module -e 'import fs from "node:fs"; const release = JSON.parse(fs.readFileSync("published-release.json")); if (release.isDraft || release.isPrerelease || release.tagName !== "v" + process.env.RELEASE_VERSION) throw new Error("Published release metadata differs from the approved cut");'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ahrena-code-published-release-evidence
           path: |

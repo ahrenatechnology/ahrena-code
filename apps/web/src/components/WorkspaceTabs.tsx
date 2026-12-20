@@ -25,7 +25,11 @@ import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 
 import { useClientSettings, getClientSettings } from "~/hooks/useSettings";
 import { contextMenuSourceOf } from "~/contextMenuSource";
+import { openCommandPalette } from "~/commandPaletteBus";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
+import { useChosenProjectScope } from "~/hooks/useChosenProjectScope";
+import { useSidebarProjectGroups } from "~/hooks/useSidebarProjectGroups";
+import { scopedGroupsForNewChat, startNewChat } from "~/lib/startNewChat";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
@@ -50,6 +54,7 @@ import {
 import {
   useWorkspaceTabsStore,
   cycleWorkspaceTabs,
+  openDraftAsWorkspaceTab,
   workspaceTabId,
   workspaceTargetKey,
   type WorkspaceTab,
@@ -63,6 +68,7 @@ import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from "./ui/menu
 import { addBrowserSurface } from "./preview/addBrowserSurface";
 import { toastManager } from "./ui/toast";
 import { flushWorkspaceTimelinePositions } from "./chat/timelineScrollAnchoring";
+import { workspaceTabsWheelScrollDelta } from "./WorkspaceTabs.logic";
 
 function activateTab(tab: WorkspaceTab) {
   const store = useWorkspaceTabsStore.getState();
@@ -100,7 +106,10 @@ export function WorkspaceTabs({
     ref ? selectThreadRightPanelState(state.byThreadKey, ref) : null,
   );
   const title = shell?.title ?? gt`New chat`;
-  const { handleNewThread, defaultProjectRef } = useHandleNewThread();
+  const newThreadContext = useHandleNewThread();
+  const projectGroups = useSidebarProjectGroups();
+  const { scopeGroups, chosenProjectGroups } = useChosenProjectScope(projectGroups);
+  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const browserAvailable = usePreviewAvailable(ref?.environmentId ?? null);
   const canBrowse = useEnvironmentScope(ref?.environmentId ?? null, AuthPreviewOperateScope);
   const openPreview = useAtomCommand(previewEnvironment.open);
@@ -110,6 +119,29 @@ export function WorkspaceTabs({
     projectCwd: null,
     canShareWithGuest: false,
   });
+
+  // The sidebar's New chat decision and picker; the draft it starts opens as a tab.
+  function startNewChatTab() {
+    if (!getClientSettings().centralWorkspaceTabsEnabled) return;
+    void startNewChat({
+      shiftKey: false,
+      scopedProjectGroups: scopedGroupsForNewChat({
+        boringSidebarEnabled,
+        chosenProjectGroups,
+        viewed: newThreadContext.activeThread ?? newThreadContext.activeDraftThread,
+      }),
+      scopeGroupCount: scopeGroups.length,
+      projectGroupCount: projectGroups.length,
+      context: {
+        activeDraftThread: newThreadContext.activeDraftThread,
+        activeThread: newThreadContext.activeThread ?? undefined,
+        defaultProjectRef: newThreadContext.defaultProjectRef,
+        handleNewThread: newThreadContext.handleNewThread,
+      },
+      openPicker: () => openCommandPalette({ open: "new-thread-in", openAsTab: true }),
+      onDraftReady: openDraftAsWorkspaceTab,
+    });
+  }
 
   async function focus(tab: WorkspaceTab) {
     if (!getClientSettings().centralWorkspaceTabsEnabled) return;
@@ -348,6 +380,26 @@ export function WorkspaceTabs({
       ?.querySelector<HTMLElement>('[aria-selected="true"]')
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [enabled, activeId, stripTabs.length]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- React registers wheel listeners as passive, and a passive listener cannot cancel the vertical scroll
+  useEffect(() => {
+    const strip = tabListRef.current;
+    if (!enabled || !strip) return;
+    const onWheel = (event: WheelEvent) => {
+      const delta = workspaceTabsWheelScrollDelta({
+        deltaX: event.deltaX,
+        deltaY: event.deltaY,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        scrollWidth: strip.scrollWidth,
+        clientWidth: strip.clientWidth,
+      });
+      if (delta === null) return;
+      event.preventDefault();
+      strip.scrollLeft += delta;
+    };
+    strip.addEventListener("wheel", onWheel, { passive: false });
+    return () => strip.removeEventListener("wheel", onWheel);
+  }, [enabled]);
   if (!enabled) return null;
   return (
     <div
@@ -360,7 +412,7 @@ export function WorkspaceTabs({
     >
       <div
         ref={tabListRef}
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [&::-webkit-scrollbar]:h-1"
+        className="workspace-tab-strip flex min-w-0 flex-1 items-start gap-1 self-stretch overflow-x-auto overflow-y-hidden"
         role="tablist"
         aria-label={gt`Workspace tabs`}
       >
@@ -471,18 +523,7 @@ export function WorkspaceTabs({
           <PlusIcon />
         </MenuTrigger>
         <MenuPopup align="end">
-          <MenuItem
-            disabled={!defaultProjectRef}
-            onClick={() => {
-              if (getClientSettings().centralWorkspaceTabsEnabled && defaultProjectRef)
-                void handleNewThread(defaultProjectRef, {
-                  onDraftReady: (draftId) =>
-                    useWorkspaceTabsStore
-                      .getState()
-                      .requestNewTab(workspaceTabId({ kind: "draft", draftId })),
-                });
-            }}
-          >
+          <MenuItem onClick={startNewChatTab}>
             <T>New chat</T>
           </MenuItem>
           <MenuItem

@@ -1,5 +1,5 @@
 import { autoInstructions } from "./autoInstructions.ts";
-// @effect-diagnostics nodeBuiltinImport:off -- Node-only immutable archive installer; callers own the Effect lifecycle.
+// oxlint-disable effecttsgo/node-builtin-import -- Node-only immutable archive installer; callers own the Effect lifecycle.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -7,6 +7,7 @@ import * as NodeZlib from "node:zlib";
 import {
   FRAMEWORK_AGENTS,
   AHRENA_AUTO_ID,
+  type AutoPersona,
   FRAMEWORK_REVISION,
   type FrameworkAgentSelection,
 } from "@t3tools/contracts";
@@ -84,6 +85,7 @@ export function splitFrameworkContext(text: string, maxBytes = 3600): string[] {
 export async function frameworkInstructions(
   selection: FrameworkAgentSelection | null | undefined,
   stateDirectory: string,
+  persona: AutoPersona = "neutral",
 ): Promise<string | undefined> {
   if (selection === undefined) return undefined;
   if (selection === null)
@@ -103,7 +105,7 @@ export async function frameworkInstructions(
   const files = unpack();
   const communication = frameworkPersonFacingText();
   if (selection.id === AHRENA_AUTO_ID) {
-    return autoInstructions(root, communication);
+    return autoInstructions(root, communication, persona);
   }
   if (!agent) throw new Error("Unknown framework agent");
   const source = files[agent.source];

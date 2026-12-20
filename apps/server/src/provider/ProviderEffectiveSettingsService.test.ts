@@ -308,7 +308,7 @@ it.effect("a provider that exposes no file reads none", () =>
   ),
 );
 
-// Codex launch behaviour: CodexAdapterV2.createCodexAdapterV2 and CodexDriver resolve the home from
+// Codex launch behaviour: CodexAdapter.createCodexAdapter and CodexDriver resolve the home from
 // the instance's homePath, then CODEX_HOME in the merged environment, then ~/.codex, and a shadow
 // home replaces all three as the CODEX_HOME the app-server runs with.
 it.effect("Codex reads config.toml from the instance home, then CODEX_HOME, then ~/.codex", () =>
