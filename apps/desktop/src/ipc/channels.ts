@@ -176,6 +176,7 @@ export const AWS_STATE_CHANNEL = "desktop:cloud:aws:state";
 export const GET_SSM_STATE_CHANNEL = "desktop:cloud:ssm:get-state";
 export const REFRESH_SSM_STATE_CHANNEL = "desktop:cloud:ssm:refresh";
 export const CONTROL_SSM_CHANNEL = "desktop:cloud:ssm:control";
+export const IMPORT_SSM_SSH_CONFIG_CHANNEL = "desktop:cloud:ssm:import-ssh-config";
 export const SSM_STATE_CHANNEL = "desktop:cloud:ssm:state";
 
 export const IS_CUSTOM_FRONTEND_CHANNEL = "desktop:is-custom-frontend";
