@@ -4308,7 +4308,7 @@ it.effect.each([
         assert.include(recovered[0]!.text, "Explain the existing findings");
         assert.include(
           recovered[0]!.text,
-          "When in doubt, start the work in this chat and delegate only when a delegation trigger in the routing criteria applies.",
+          "When in doubt, start the work in this chat and delegate only when a delegation trigger in the routing criteria applies and the user gave a go signal.",
           "#298/AC-4 starts inline",
         );
         assert.notMatch(
@@ -4927,7 +4927,7 @@ it.effect("blocks reserved recovery after the builder changes its agent", () =>
 const ADMINISTRATIVE_CONTEXT = AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT;
 const ADMINISTRATIVE_TOPICS_CONTEXT = AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT;
 const DIRECT_ANSWER_CONTEXT =
-  "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears. A message in the user's name goes out only with their explicit ok.";
+  "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
 
 it.effect.each([
   "delegate",
@@ -4942,6 +4942,7 @@ it.effect.each([
   "planner-claude",
   "planner-stopped",
   "planner-read-failure",
+  "planner-no-go-signal",
   "planner-restart",
   "planner-restart-missing",
   "planner-restart-cycle",
@@ -5016,7 +5017,9 @@ it.effect.each([
                 ? "What does useMemo do?"
                 : scenario === "delegate-topics"
                   ? AUTO_TOPICS_MESSAGE
-                  : "Investigate an API failure",
+                  : scenario === "planner-no-go-signal"
+                    ? "Investigate an API failure"
+                    : "Investigate an API failure, pode seguir.",
       attachments: scenario === "steer-compact" ? [] : attachments,
       createdBy: "user",
       creationSource: "web",
@@ -5212,6 +5215,21 @@ it.effect.each([
         assert.equal(proposals, 0);
         assert.isUndefined(
           (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction,
+        );
+        return;
+      }
+      if (scenario === "planner-no-go-signal") {
+        yield* prepare(first.id);
+        assert.equal(proposals, 1);
+        assert.equal(
+          (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction
+            ?.runtimeDecision?.action,
+          "answer",
+          "#482/AC-1 a delegate proposal with no go signal becomes an answer",
+        );
+        assert.lengthOf(
+          (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents,
+          0,
         );
         return;
       }

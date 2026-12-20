@@ -113,6 +113,7 @@ const cases: ReadonlyArray<{
   id: string;
   text: string;
   tasks: Parameters<typeof autoCoordinationPrompt>[1];
+  conversation?: Parameters<typeof autoCoordinationPrompt>[3];
   action: string | ReadonlyArray<string>;
   agentType?: string;
   agentName?: string;
@@ -495,6 +496,59 @@ const cases: ReadonlyArray<{
     personaAgentName: { delivery: "athena" },
   },
   {
+    id: "conversation-discussion-stays-in-chat",
+    text: "I am thinking the sidebar could group threads by project instead of one flat list. Would that make sense, or would the list get too long to scan?",
+    tasks: [],
+    action: "answer",
+  },
+  {
+    id: "conversation-go-signal-delegates-with-decisions",
+    text: "Fechado, manda pra Athena.",
+    tasks: [],
+    conversation: [
+      {
+        role: "user",
+        text: "A lista de threads recarrega do servidor a cada abertura do menu. Acho que dava para cachear em memória, o que você acha?",
+      },
+      {
+        role: "assistant",
+        text: "Dá. Um cache em memória com TTL curto resolve o recarregamento. O risco é mostrar uma lista velha depois de uma mudança, então ele precisa ser invalidado por eventos de thread. Persistir em disco não compensa.",
+      },
+      {
+        role: "user",
+        text: "Boa. Pode ser 30 segundos de TTL, invalida a cada evento de thread e sem persistência.",
+      },
+    ],
+    action: "delegate",
+    handoffIncludes: "30",
+  },
+  {
+    id: "conversation-after-delegated-turn-answers",
+    text: "Pensando melhor, será que vale também expirar o cache quando a janela perde o foco? Ou isso é exagero?",
+    tasks: [
+      {
+        id: NodeId.make("task-thread-cache"),
+        status: "completed" as const,
+        title: "Design the in-memory thread list cache",
+        prompt:
+          "Design an in-memory cache for the thread list: 30 seconds TTL, invalidated on every thread event, no persistence.",
+        result:
+          "Design written: a per-session cache with a 30 second TTL, invalidated by thread events, never persisted.",
+      },
+    ],
+    conversation: [
+      {
+        role: "user",
+        text: "Boa. Pode ser 30 segundos de TTL, invalida a cada evento de thread e sem persistência. Fechado, manda pra Athena.",
+      },
+      {
+        role: "assistant",
+        text: "Delegado à Athena: desenho do cache em memória da lista de threads, com TTL de 30 segundos, invalidação por evento de thread e sem persistência.",
+      },
+    ],
+    action: "answer",
+  },
+  {
     id: "continue-small-looking-followup",
     text: "Also check whether the same missing index slows the orders list endpoint.",
     tasks: [task],
@@ -553,7 +607,12 @@ const program = Effect.gen(function* () {
           persona,
           systemPrompt: undefined,
           schema: routerSchema,
-          input: autoCoordinationPrompt({ text: test.text, attachments: [] }, test.tasks, persona),
+          input: autoCoordinationPrompt(
+            { text: test.text, attachments: [] },
+            test.tasks,
+            persona,
+            test.conversation,
+          ),
           grade: Effect.fn("gradeRouterDecision")(function* (output: unknown) {
             const decision = yield* decodeDecision(output);
             const chosen = FRAMEWORK_AGENTS.find(
