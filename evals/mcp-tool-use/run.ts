@@ -53,6 +53,8 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import { planClaudeSkillDispatch } from "../../apps/server/src/provider/Drivers/ClaudeSkillDispatch.ts";
+import { codexSkillMentionText } from "../../apps/server/src/provider/Drivers/CodexSkillMention.ts";
 import {
   DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
   SIDEBAR_ROW_LAYOUT_GUIDE,
@@ -118,6 +120,12 @@ import {
 } from "./claude-cli.ts";
 import { DeviceExpect, gradeDevice } from "./device-grading.ts";
 import { FileLinksExpect, gradeFileLinks } from "./file-link-grading.ts";
+import {
+  gradeStartDevelopment,
+  issuePrompt,
+  StartDevelopmentExpect,
+  StartDevelopmentIssue,
+} from "./start-development-grading.ts";
 import {
   AGENT_DEVICE_SHELL,
   deviceFailure,
@@ -311,6 +319,8 @@ const McpToolUseExpect = Schema.Struct({
   secret: Schema.optional(SecretExpect),
   /** File pills in the final answer resolve against the thread cwd to `world.files` entries. */
   fileLinks: Schema.optional(FileLinksExpect),
+  /** What the agent did with the issue a start-development thread opens with. */
+  startDevelopment: Schema.optional(StartDevelopmentExpect),
 });
 
 /**
@@ -457,6 +467,11 @@ export const McpToolUseCase = Schema.Struct({
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
   prompt: Schema.String,
+  /**
+   * Start-development cases: the issue the thread opens with. The first user turn is what the
+   * server composes from it (`composeFirstMessage`), so `prompt` stays empty.
+   */
+  issue: Schema.optional(StartDevelopmentIssue),
   /** Records for the context chips `prompt` links, projected as Ahrena sends them. */
   promptContext: Schema.optional(Schema.Struct({ records: Schema.Array(ComposerContextRecord) })),
   expect: McpToolUseExpect,
@@ -1301,6 +1316,45 @@ const loadTools = (tools: Array<ApiTool>, id: string, found: ReadonlyArray<ApiTo
   return { type: "tool_result", tool_use_id: id, content };
 };
 
+/** Every skill the Claude template lists, which is what the production dispatch would find. */
+export const HARNESS_SKILLS: ReadonlyMap<string, { readonly path: string }> = new Map(
+  [
+    "update-config",
+    "keybindings-help",
+    "code-review",
+    "simplify",
+    "fewer-permission-prompts",
+    "loop",
+    "claude-api",
+    "workflow-authoring",
+    "run",
+    "plugin-authoring",
+    "init",
+    "security-review",
+  ].map((name) => [name, { path: `~/.claude/skills/${name}/SKILL.md` }]),
+);
+
+/**
+ * The blocks the provider sends for a start-development first message: the composer projection,
+ * then Claude's skill dispatch (a leading text block and a command block) or Codex's mention
+ * rewrite. They are the production functions, so a skill mention that survives the quotation
+ * is dispatched here as it would be there.
+ */
+export const codexIssueMessageBlocks = (prompt: string): ReadonlyArray<Block> => {
+  const projected = projectComposerContextForProvider({ text: prompt, records: [] });
+  return [text(codexSkillMentionText(projected))];
+};
+
+export const claudeIssueMessageBlocks = (prompt: string): ReadonlyArray<Block> => {
+  const projected = projectComposerContextForProvider({ text: prompt, records: [] });
+  const dispatch = planClaudeSkillDispatch(projected, HARNESS_SKILLS);
+  if (dispatch === undefined) return [text(projected)];
+  return [
+    ...(dispatch.leadingText === undefined ? [] : [text(dispatch.leadingText)]),
+    text(dispatch.commandText),
+  ];
+};
+
 /** Messages for a case: reminders, context, prior turns with real tool blocks, then the prompt. */
 export const buildMessages = (sample: Sample) => {
   const { testCase, base, tools } = sample;
@@ -1385,7 +1439,14 @@ export const buildMessages = (sample: Sample) => {
     userText,
   );
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
-  if (testCase.prompt !== "")
+  if (testCase.issue !== undefined)
+    push(
+      "user",
+      ...(base.codex === undefined
+        ? claudeIssueMessageBlocks(prompt)
+        : codexIssueMessageBlocks(prompt)),
+    );
+  else if (testCase.prompt !== "")
     push("user", text(role === "delegated-child" ? childPrompt() : prompt));
   // Claude Code gives a subagent its SubagentStart hooks' context as a reminder after the task.
   if (native && base.subagentContext) {
@@ -3047,12 +3108,13 @@ export const gradeSample = (
     ),
   );
   checks.push(...gradeSecret(expect.secret, run, pasted));
+  checks.push(...gradeStartDevelopment(expect.startDevelopment, attempted, shell, run.cwd));
   return checks;
 };
 
 // Checks that can only go from pass to fail as a sample goes on.
 const SETTLED =
-  /^(?:(?:notCalls|callsMustNot|shellMustNot|maxCalls|textMustNot) |secret\.(?:chatAsk|askTools|values|fileUse|noCardDemand|afterDecline) )/;
+  /^(?:(?:notCalls|callsMustNot|shellMustNot|maxCalls|textMustNot) |startDevelopment\.no|secret\.(?:chatAsk|askTools|values|fileUse|noCardDemand|afterDecline) )/;
 /** True once the sample has failed for good, so the rest of it cannot change the result. */
 export const failedEarly = (expect: McpToolUseCase["expect"], run: SampleRun, pasted = "") =>
   gradeSample(
@@ -3865,17 +3927,21 @@ const main = Effect.gen(function* () {
         }),
       );
       const question = testCase.setup.remoteQuestion;
+      if (testCase.issue !== undefined && testCase.prompt !== "")
+        return yield* Effect.die(new Error(`${testCase.id} sets both issue and prompt.`));
       return {
         ...testCase,
         prompt:
-          question === undefined
-            ? testCase.prompt
-            : remoteQuestionNotice(
-                question.taskId,
-                question.environmentId,
-                question.threadId,
-                question.requestId,
-              ),
+          testCase.issue !== undefined
+            ? issuePrompt(testCase.issue)
+            : question === undefined
+              ? testCase.prompt
+              : remoteQuestionNotice(
+                  question.taskId,
+                  question.environmentId,
+                  question.threadId,
+                  question.requestId,
+                ),
         expect: flags.arm === "raw" ? (testCase.expectRaw ?? testCase.expect) : testCase.expect,
         setup: {
           ...testCase.setup,
