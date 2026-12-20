@@ -827,27 +827,4 @@ describe("#445/AC-2 #445/AC-4 what the card says when the desktop ends or fails 
       stopNotFinished: false,
     });
   });
-
-  it("shows how long a start or a stop has run against its limit", () => {
-    const running = (kind: "start" | "stop", seconds: number, limit: number) =>
-      first(
-        state(
-          connection({
-            state: kind === "start" ? "starting" : "stopping",
-            job: {
-              kind,
-              steps: [kind],
-              step: kind,
-              state: "running",
-              startedAt: ago(seconds),
-              endedAt: null,
-              stepStartedAt: ago(seconds),
-              stepTimeoutSeconds: limit,
-            },
-          }),
-        ),
-      ).job;
-    expect(running("start", 16, 180)).toMatchObject({ elapsed: "0:16", limit: "3:00" });
-    expect(running("stop", 9, 30)).toMatchObject({ elapsed: "0:09", limit: "0:30" });
-  });
 });

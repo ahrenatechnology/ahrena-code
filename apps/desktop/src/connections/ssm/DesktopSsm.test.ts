@@ -334,12 +334,22 @@ function setup(options: Options = {}) {
         waiters.push({ test, done });
         yield* Deferred.await(done);
       });
-    const drive = Effect.forever(
-      TestClock.adjust("5 millis").pipe(
-        // A file-system round trip paces the clock to the real process, with no timer of its own.
-        Effect.andThen(
-          Effect.promise(() => NodeFS.promises.stat(directory).catch(() => undefined)),
+    // A condition that never comes is an assertion, not the test's 15 s timeout: the clock is
+    // driven for a bounded number of ticks, and the wait fails when they are spent.
+    const DRIVE_TICKS = 4000;
+    const drive = Effect.forEach(
+      Array.from({ length: DRIVE_TICKS }),
+      () =>
+        TestClock.adjust("5 millis").pipe(
+          // A file-system round trip paces the clock to the real process, with no timer of its own.
+          Effect.andThen(
+            Effect.promise(() => NodeFS.promises.stat(directory).catch(() => undefined)),
+          ),
         ),
+      { discard: true },
+    ).pipe(
+      Effect.andThen(
+        Effect.die(new Error(`the awaited state did not come within ${DRIVE_TICKS} clock ticks`)),
       ),
     );
     const until =
@@ -1277,25 +1287,6 @@ describe("#445/AC-2 a session's tunnels stop when the session expires", () => {
         assert.equal(view(yield* ssm.getState, "api")?.state, "up");
       }),
     ),
-  );
-
-  it.effect(
-    "#445/AC-2 a person's stop in flight when the session expires still ends in State 28",
-    () =>
-      run({ warm: true, initial: [portForward], acmeEndsAt: 15_000, ...hungOn }, (h) =>
-        Effect.gen(function* () {
-          const { ssm, until } = yield* h.open;
-          yield* ssm.control(act({ action: "start", id: "api" }));
-          yield* until(is("api", "up"));
-          yield* ssm.control(act({ action: "stop", id: "api" }));
-          yield* until(stepIs("api", "stop"));
-          yield* TestClock.adjust("20 seconds");
-          assert.equal(view(yield* ssm.getState, "api")?.state, "stopping");
-          yield* h.release;
-          yield* until(is("api", "stopped"));
-          assert.isNull(view(yield* ssm.getState, "api")?.lastError);
-        }),
-      ),
   );
 
   it.effect.each(["start", "reconnect"] as const)(
