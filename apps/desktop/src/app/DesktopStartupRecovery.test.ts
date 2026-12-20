@@ -149,7 +149,7 @@ it.effect("installs the build the update action downloaded, not the one it offer
             } as unknown as ElectronApp.ElectronApp["Service"]),
             Layer.succeed(ElectronShell.ElectronShell, {
               openExternal: (url: unknown) => Deferred.succeed(opened, url).pipe(Effect.as(true)),
-            } as unknown as ElectronShell.ElectronShell["Service"]),
+            } as ElectronShell.ElectronShell["Service"]),
             Layer.succeed(ElectronTheme.ElectronTheme, {
               shouldUseDarkColors: Effect.succeed(false),
             } as ElectronTheme.ElectronTheme["Service"]),
