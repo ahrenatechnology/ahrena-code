@@ -8,17 +8,15 @@ import type { ReadPolicy } from "./readRoots.ts";
 type Words = ReadonlyArray<string>;
 
 interface OptionTable {
-  // Short flags that take no value, and short options that take a value or a path.
+  // Short flags that take no value, and short options that take a value.
   readonly flags: string;
   readonly values: string;
-  readonly paths: string;
   // `-5` style counts: digits may sit in a cluster.
   readonly digits?: boolean;
   readonly longFlags: Words;
   // Takes a value only through `--name=value`.
   readonly longOptional: Words;
   readonly longValues: Words;
-  readonly longPaths: Words;
 }
 
 interface Option {
@@ -34,11 +32,9 @@ interface Parsed {
 const NO_OPTIONS = {
   flags: "",
   values: "",
-  paths: "",
   longFlags: [],
   longOptional: [],
   longValues: [],
-  longPaths: [],
 } as const satisfies OptionTable;
 
 // The options one word holds, and how many following words it took as values.
@@ -55,7 +51,7 @@ function readLong(arg: string, next: string | undefined, table: OptionTable): Re
   if (table.longFlags.includes(name))
     return inline === null ? { options: [{ name, value: null }], took: 0 } : null;
   if (table.longOptional.includes(name)) return { options: [{ name, value: inline }], took: 0 };
-  if (!table.longValues.includes(name) && !table.longPaths.includes(name)) return null;
+  if (!table.longValues.includes(name)) return null;
   if (inline !== null) return { options: [{ name, value: inline }], took: 0 };
   return next === undefined ? null : { options: [{ name, value: next }], took: 1 };
 }
@@ -68,7 +64,7 @@ function readCluster(arg: string, next: string | undefined, table: OptionTable):
     const name = `-${letter}`;
     if (table.flags.includes(letter) || (table.digits === true && /\d/.test(letter))) {
       options.push({ name, value: null });
-    } else if (table.values.includes(letter) || table.paths.includes(letter)) {
+    } else if (table.values.includes(letter)) {
       const rest = arg.slice(index + 1);
       if (rest === "" && next === undefined) return null;
       options.push({ name, value: rest === "" ? (next ?? "") : rest });
@@ -105,15 +101,6 @@ function parseArgs(args: Words, table: OptionTable): Parsed | null {
   return { options, operands };
 }
 
-// The values of the options that name a file to read.
-const pathValues = (parsed: Parsed, table: OptionTable): ReadonlyArray<string> =>
-  parsed.options.flatMap((option) => {
-    const isPath = option.name.startsWith("--")
-      ? table.longPaths.includes(option.name)
-      : table.paths.includes(option.name.slice(1));
-    return isPath && option.value !== null ? [option.value] : [];
-  });
-
 interface Reads {
   // A name that is not a path is stdin: `cat -`, and a reader given no path.
   readonly stdinWithoutPath: boolean;
@@ -121,22 +108,16 @@ interface Reads {
 
 // Every path the command reads is readable; a command given no path reads the working directory, or
 // stdin for a reader that falls back to it.
-function readsOnly(
-  paths: ReadonlyArray<string>,
-  table: OptionTable,
-  parsed: Parsed,
-  policy: ReadPolicy,
-  reads: Reads,
-): boolean {
-  const files = [...pathValues(parsed, table), ...paths].filter((path) => path !== "-");
+function readsOnly(parsed: Parsed, policy: ReadPolicy, reads: Reads): boolean {
+  const files = parsed.operands.filter((path) => path !== "-");
   if (!files.every(policy.canRead)) return false;
-  return paths.length > 0 || reads.stdinWithoutPath || policy.readsCwd;
+  return parsed.operands.length > 0 || reads.stdinWithoutPath || policy.readsCwd;
 }
 
 function reader(table: OptionTable, reads: Reads) {
   return (args: Words, policy: ReadPolicy): boolean => {
     const parsed = parseArgs(args, table);
-    return parsed !== null && readsOnly(parsed.operands, table, parsed, policy, reads);
+    return parsed !== null && readsOnly(parsed, policy, reads);
   };
 }
 

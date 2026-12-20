@@ -38,9 +38,7 @@ beforeAll(() => {
   initRepository(NodePath.join(home, "Workspace", "proj"));
   touch(NodePath.join(cwd, ".gitignore"), ".env\n");
   initRepository(leaky);
-  touch(NodePath.join(leaky, "src", "a.ts"));
   touch(NodePath.join(leaky, "token.txt"));
-  touch(NodePath.join(leaky, "nested", "notes.txt"));
   initRepository(NodePath.join(folder, "repoA"));
   initRepository(NodePath.join(folder, "repoB"));
   touch(NodePath.join(folder, "repoA", "a.txt"));
