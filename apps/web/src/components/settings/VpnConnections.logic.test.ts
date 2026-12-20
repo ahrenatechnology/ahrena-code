@@ -202,8 +202,22 @@ describe("mapVpnState phases", () => {
   });
 
   it("returns to idle with the browser warning, never an error, when the sign-in did not finish", () => {
-    const view = phaseOf({ phase: "error", reason: "federated_unavailable" });
-    expect(view).toMatchObject({ phase: "idle", error: null, browserSignInNotFinished: true });
+    for (const reason of [
+      "federated_unavailable",
+      "sign_in_port_busy",
+      "sign_in_timed_out",
+      "sign_in_refused",
+    ] as const) {
+      for (const dropped of [undefined, true]) {
+        const connection: DesktopVpnConnection =
+          dropped === undefined ? { phase: "error", reason } : { phase: "error", reason, dropped };
+        expect(phaseOf(connection)).toMatchObject({
+          phase: "idle",
+          error: null,
+          browserSignInNotFinished: true,
+        });
+      }
+    }
   });
 });
 
@@ -222,13 +236,6 @@ describe("mapVpnState error causes", () => {
   it("reads a dropped link as connection lost", () => {
     expect(cause("engine_exited", true)).toBe("connection-lost");
     expect(cause("management_timeout", true)).toBe("connection-lost");
-  });
-
-  it("reads a browser sign-in that ended without a tunnel as a failed engine, or a lost link", () => {
-    for (const reason of ["sign_in_port_busy", "sign_in_timed_out", "sign_in_refused"] as const) {
-      expect(cause(reason)).toBe("engine-failed");
-      expect(cause(reason, true)).toBe("connection-lost");
-    }
   });
 
   it("reads a refused profile as its own cause", () => {
