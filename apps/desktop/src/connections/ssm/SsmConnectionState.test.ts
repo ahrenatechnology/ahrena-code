@@ -14,6 +14,7 @@ import {
   type CloudLookup,
   type DeriveInput,
 } from "./SsmConnectionState.ts";
+import { ssmTrayLines } from "./SsmTrayLines.ts";
 
 // The table is the Ahrena Console's `deriveConnection` and `LOG_PATTERNS` suite, rewritten for
 // this app's inputs: the process Ahrena Code owns and a probe of each forwarded local port take
@@ -504,5 +505,31 @@ describe("#445/AC-2 one state when the session a live tunnel started with has ex
     const gone = deriveConnection(base({ job: timedOut, stoppedAt: "2026-11-02T12:00:00.000Z" }));
     assert.equal(gone.view.state, "stopped");
     assert.isNull(gone.view.tunnel);
+  });
+
+  it("#445/AC-4 a tunnel whose session ended is State 24 even when its stop did not finish, on the view and on the tray", () => {
+    const timedOut = { ...running("stop", "stop"), state: "timed-out" as const };
+    const ended = deriveConnection(
+      base({
+        ...answering(),
+        tunnel: {
+          alive: true,
+          since: SINCE,
+          sessionId: "acme",
+          end: { sessionId: "acme", expiredAt: SINCE },
+        },
+        job: timedOut,
+        jobAlive: false,
+      }),
+    ).view;
+    assert.isTrue(ended.tunnel?.ended);
+    assert.isFalse(ended.tunnel?.stopFailed);
+    assert.equal(ended.lastError?.reason, "sso-expired");
+    const tray = ssmTrayLines(
+      { status: "idle", connections: [ended], problem: null, storeUnreadable: false },
+      T0,
+    ).map((line) => line.label);
+    assert.isTrue(tray.some((line) => line.includes("SSO expired")));
+    assert.isFalse(tray.some((line) => line.includes("did not stop")));
   });
 });

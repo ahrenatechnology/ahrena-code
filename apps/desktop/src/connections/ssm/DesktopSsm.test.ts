@@ -16,6 +16,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
@@ -32,7 +33,11 @@ import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts"
 import { make } from "./DesktopSsm.ts";
 import { SsmConnectionStore, SsmConnectionStoreError } from "./SsmConnectionStore.ts";
 import { SsmPortProbe } from "./SsmPortProbe.ts";
-import { SsmStartSession, type SsmStartSessionInput } from "./SsmStartSession.ts";
+import {
+  SsmStartSession,
+  SsmStartSessionError,
+  type SsmStartSessionInput,
+} from "./SsmStartSession.ts";
 
 const SECRET = "secret-access-key-of-the-role-9f8e7d";
 const TOKEN = "session-token-of-the-ssm-session-1a2b3c";
@@ -165,6 +170,8 @@ interface Options {
   readonly acmeEndsAt?: number;
   /** A start of the SSM session that never answers. */
   readonly startHangs?: boolean;
+  /** What each call of the SSM start does, in order; a call past the list succeeds. */
+  readonly startOutcomes?: ReadonlyArray<"ok" | "hang" | "offline">;
   /** The first N tunnel processes end only when `release` is called, after their signal. */
   readonly hangFirstSpawns?: number;
   /** A real process needs real time: while a wait runs, the test clock is advanced in small steps. */
@@ -229,8 +236,11 @@ function setup(options: Options = {}) {
     SsmStartSession,
     SsmStartSession.of({
       start: (input) => {
+        const outcome = options.startOutcomes?.[startCalls.length] ?? "ok";
         startCalls.push(input);
-        if (options.startHangs === true) return Effect.never;
+        if (options.startHangs === true || outcome === "hang") return Effect.never;
+        if (outcome === "offline")
+          return Effect.fail(new SsmStartSessionError({ reason: "target-offline" }));
         return Effect.succeed({
           sessionId: options.startSessionId ?? "dev-0abc",
           tokenValue: Redacted.make(TOKEN),
@@ -1435,6 +1445,244 @@ describe("#445/AC-4 a start or a stop that does not finish", () => {
         const shown = view(yield* ssm.getState, "api");
         assert.isTrue(shown?.actions.start, "no job holds the connection any more");
         assert.isNotNull(shown?.tunnel, "and the card shows the process as it is");
+      }),
+    ),
+  );
+});
+
+/**
+ * Closing the service scope is the app quitting. It must finish by itself, with the clock moved at
+ * most `seconds`: a close that needs more is reported as an assertion, not as the test's timeout.
+ */
+const closeWithin = (scope: Scope.Closeable, seconds: number, tickMillis: number) =>
+  Effect.gen(function* () {
+    const closed = yield* Deferred.make<void>();
+    yield* Scope.close(scope, Exit.void).pipe(
+      Effect.ensuring(Deferred.succeed(closed, undefined)),
+      Effect.forkDetach,
+    );
+    const drive = Effect.forEach(
+      Array.from({ length: Math.ceil((seconds * 1000) / tickMillis) }),
+      () =>
+        TestClock.adjust(tickMillis).pipe(
+          Effect.andThen(Effect.promise(() => NodeFS.promises.stat("/").catch(() => undefined))),
+        ),
+      { discard: true },
+    ).pipe(Effect.andThen(Effect.die(new Error("the scope did not close within its limit"))));
+    yield* Effect.raceFirst(Deferred.await(closed), drive);
+  });
+
+describe("#445/AC-4 quitting the app while a step runs closes the scope", () => {
+  it.effect("#445/AC-4 a login step", () =>
+    run({ warm: true, initial: [portForward], session: "expired" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, scope, until } = yield* h.open;
+        yield* ssm.control(act({ action: "login-and-start", id: "api" }));
+        yield* until(stepIs("api", "login"));
+        yield* closeWithin(scope, 20, 5);
+        assert.isFalse(h.recordExists());
+      }),
+    ),
+  );
+
+  it.effect("#445/AC-4 a start step", () =>
+    run({ warm: true, initial: [portForward], startHangs: true }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, scope, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(stepIs("api", "start"));
+        yield* closeWithin(scope, 20, 5);
+        assert.isFalse(h.recordExists());
+      }),
+    ),
+  );
+
+  it.effect("#445/AC-4 a read step, which leaves no plugin process behind", () =>
+    run({ warm: true, initial: [portForward], probeAs: "outside" }, (h) =>
+      Effect.gen(function* () {
+        const opened = yield* h.open;
+        const { ssm, scope, until, recorded } = opened;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(stepIs("api", "read"));
+        yield* recorded;
+        const { pid, grandchild } = h.record();
+        yield* closeWithin(scope, 20, 5);
+        assert.isFalse(alive(pid));
+        assert.isFalse(alive(grandchild));
+      }),
+    ),
+  );
+
+  it.effect("#445/AC-4 a stop step that does not finish, once its process ends", () =>
+    run({ warm: true, initial: [portForward], ...hungOn }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, scope, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(is("api", "up"));
+        const { pid } = h.record();
+        yield* ssm.control(act({ action: "stop", id: "api" }));
+        yield* until(stepIs("api", "stop"));
+        yield* h.release;
+        yield* closeWithin(scope, 20, 5);
+        assert.isFalse(alive(pid));
+      }),
+    ),
+  );
+});
+
+/** A connection the person stopped (State 28), whose next start then ends in `outcome`. */
+const stoppedThenStart = (h: ReturnType<typeof setup>) =>
+  Effect.gen(function* () {
+    const opened = yield* h.open;
+    const { ssm, until } = opened;
+    yield* ssm.control(act({ action: "start", id: "api" }));
+    yield* until(is("api", "up"));
+    yield* ssm.control(act({ action: "stop", id: "api" }));
+    yield* until(is("api", "stopped"));
+    return opened;
+  });
+
+describe("#445/AC-4 a start that ends in failure replaces the stop the person made", () => {
+  it.effect("#445/AC-4 from State 28, a start that times out is State 25, not State 28", () =>
+    run({ warm: true, initial: [portForward], startOutcomes: ["ok", "hang"] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* stoppedThenStart(h);
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(stepIs("api", "start"));
+        yield* TestClock.adjust("180 seconds");
+        yield* until(jobIs("api", "timed-out"));
+        const shown = view(yield* ssm.getState, "api");
+        assert.equal(shown?.state, "failing");
+        assert.equal(shown?.lastError?.reason, "exit-code");
+        assert.isNull(shown?.lastError?.exitCode);
+      }),
+    ),
+  );
+
+  it.effect("#445/AC-4 from State 28, a start that fails shows its reason", () =>
+    run({ warm: true, initial: [portForward], startOutcomes: ["ok", "offline"] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* stoppedThenStart(h);
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(jobIs("api", "failed"));
+        const shown = view(yield* ssm.getState, "api");
+        assert.equal(shown?.state, "failing");
+        assert.equal(shown?.lastError?.reason, "ssm-agent-offline");
+      }),
+    ),
+  );
+
+  it.effect("#445/AC-4 from State 28, a tunnel that never answers is State 25", () =>
+    run({ warm: true, initial: [portForward] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* stoppedThenStart(h);
+        h.setProbe("outside");
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(stepIs("api", "read"));
+        yield* TestClock.adjust("60 seconds");
+        yield* until(jobIs("api", "failed"));
+        const shown = view(yield* ssm.getState, "api");
+        assert.equal(shown?.state, "failing");
+        assert.equal(shown?.lastError?.reason, "exit-code");
+      }),
+    ),
+  );
+
+  it.effect("#445/AC-4 a reconnect whose start times out is State 25", () =>
+    run({ warm: true, initial: [portForward], startOutcomes: ["ok", "hang"] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(is("api", "up"));
+        yield* ssm.control(act({ action: "reconnect", id: "api" }));
+        yield* until(stepIs("api", "start"));
+        yield* TestClock.adjust("180 seconds");
+        yield* until(jobIs("api", "timed-out"));
+        const shown = view(yield* ssm.getState, "api");
+        assert.equal(shown?.state, "failing");
+        assert.equal(shown?.lastError?.reason, "exit-code");
+      }),
+    ),
+  );
+
+  it.effect("#445/AC-4 a reconnect whose start fails shows its reason", () =>
+    run({ warm: true, initial: [portForward], startOutcomes: ["ok", "offline"] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(is("api", "up"));
+        yield* ssm.control(act({ action: "reconnect", id: "api" }));
+        yield* until(jobIs("api", "failed"));
+        const shown = view(yield* ssm.getState, "api");
+        assert.equal(shown?.state, "failing");
+        assert.equal(shown?.lastError?.reason, "ssm-agent-offline");
+      }),
+    ),
+  );
+
+  it.effect(
+    "#445/AC-4 from State 28, cancelling a start that has not spawned returns to State 28",
+    () =>
+      run({ warm: true, initial: [portForward], startOutcomes: ["ok", "hang"] }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until } = yield* stoppedThenStart(h);
+          yield* ssm.control(act({ action: "start", id: "api" }));
+          yield* until(stepIs("api", "start"));
+          yield* ssm.control(act({ action: "cancel", id: "api" }));
+          yield* until(jobIs("api", "canceled"));
+          const shown = view(yield* ssm.getState, "api");
+          assert.equal(shown?.state, "stopped");
+          assert.isNull(shown?.lastError);
+        }),
+      ),
+  );
+
+  it.effect(
+    "#445/AC-4 from State 28, cancelling a start in its read step returns to State 28",
+    () =>
+      run({ warm: true, initial: [portForward] }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until, recorded } = yield* stoppedThenStart(h);
+          h.clearRecord();
+          h.setProbe("outside");
+          yield* ssm.control(act({ action: "start", id: "api" }));
+          yield* until(stepIs("api", "read"));
+          yield* recorded;
+          yield* ssm.control(act({ action: "cancel", id: "api" }));
+          yield* until(jobIs("api", "canceled"));
+          const shown = view(yield* ssm.getState, "api");
+          assert.equal(shown?.state, "stopped");
+          assert.isNull(shown?.tunnel);
+        }),
+      ),
+  );
+
+  it.effect("#445/AC-4 a start that fails again for another reason shows the newer reason", () =>
+    run({ warm: true, initial: [portForward], startOutcomes: ["offline"] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(jobIs("api", "failed"));
+        assert.equal(view(yield* ssm.getState, "api")?.lastError?.reason, "ssm-agent-offline");
+        h.setProbe("outside");
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(stepIs("api", "read"));
+        yield* TestClock.adjust("60 seconds");
+        yield* until(jobIs("api", "failed"));
+        assert.equal(view(yield* ssm.getState, "api")?.lastError?.reason, "exit-code");
+      }),
+    ),
+  );
+
+  it.effect("#445/AC-4 a start that works after a failed one clears the reason", () =>
+    run({ warm: true, initial: [portForward], startOutcomes: ["offline"] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(jobIs("api", "failed"));
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(is("api", "up"));
+        assert.isNull(view(yield* ssm.getState, "api")?.lastError);
       }),
     ),
   );

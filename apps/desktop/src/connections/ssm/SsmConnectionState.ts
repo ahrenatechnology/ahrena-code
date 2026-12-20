@@ -164,9 +164,17 @@ function errorOf(i: DeriveInput, since: string | null, nowIso: string): DesktopS
   };
 }
 
-/** A stop, alone or the first step of a reconnect, ran out of time and its process still lives. */
+/**
+ * A stop, alone or the first step of a reconnect, ran out of time and its process still lives.
+ * A tunnel whose session ended is State 24 whatever else is true of it: that reason wins on the
+ * card and on the tray, so a stop that did not finish speaks only for a tunnel that has not ended.
+ */
 const stopFailed = (i: DeriveInput): boolean =>
-  i.tunnel.alive && !i.jobAlive && i.job?.state === "timed-out" && i.job.step === "stop";
+  i.tunnel.alive &&
+  i.tunnel.end === null &&
+  !i.jobAlive &&
+  i.job?.state === "timed-out" &&
+  i.job.step === "stop";
 
 function actionsOf(i: DeriveInput, state: DesktopSsmConnectionState) {
   const idle = !i.jobAlive;

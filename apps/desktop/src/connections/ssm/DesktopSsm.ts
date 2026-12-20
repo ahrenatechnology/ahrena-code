@@ -301,6 +301,12 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       Effect.map((state) => state.connections.find((candidate) => candidate.config.id === id)),
     );
 
+  /** A failure is newer than the stop the person made before it: the connection is no longer stopped. */
+  const recordFailure = (runtime: Runtime, failure: Failure) => {
+    runtime.failure = failure;
+    runtime.stoppedAt = null;
+  };
+
   /** Ends the owned process tree and waits until it is gone. */
   const stopTunnel = (runtime: Runtime, cause: StopCause) =>
     Effect.suspend(() => {
@@ -311,10 +317,9 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     });
 
   /**
-   * The wait for a stop, which gives up after its time limit and leaves the stop running. It is
-   * written with two fibers because it also runs where the job's own fiber is already interrupted
-   * (a cancel): there an interruptible region would be cut short at once, so the waiting stays
-   * uninterruptible and only the fibers it forks are interruptible.
+   * The wait for a stop, which gives up after its limit and leaves the stop running. It waits
+   * uninterruptibly (a cancel has already interrupted the job) on fibers detached from the service
+   * scope: a fiber forked into a closing scope never starts, so the wait would have no limit.
    */
   const stopTunnelWithin = Effect.fn("DesktopSsm.stopTunnelWithin")(function* (
     runtime: Runtime,
@@ -323,12 +328,12 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     const done = yield* Deferred.make<void>();
     yield* Effect.interruptible(
       stopTunnel(runtime, cause).pipe(Effect.ensuring(Deferred.succeed(done, undefined))),
-    ).pipe(Effect.forkIn(scope));
+    ).pipe(Effect.forkDetach);
     const timer = yield* Effect.interruptible(
       Effect.sleep(Duration.seconds(STOP_TIMEOUT_SECONDS)).pipe(
         Effect.andThen(Deferred.succeed(done, undefined)),
       ),
-    ).pipe(Effect.forkIn(scope));
+    ).pipe(Effect.forkDetach);
     yield* Deferred.await(done);
     yield* Fiber.interrupt(timer);
   });
@@ -343,12 +348,12 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       runtime.stopCause = null;
       runtime.probes = new Map();
       if (cause === null) {
-        runtime.failure = {
+        recordFailure(runtime, {
           reason: reasonFromBytes(outputBytes(runtime), 0),
           at,
           exitCode: Exit.isSuccess(exit) ? exit.value : null,
           session: null,
-        };
+        });
       } else if (cause === "person") {
         // A stop that ran out of time is the person's still: it lands here when the process ends.
         runtime.stoppedAt = at;
@@ -364,7 +369,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     reason: Failure["reason"],
   ) {
     const at = isoOf(yield* Clock.currentTimeMillis);
-    runtime.failure = { reason, at, exitCode: null, session: null };
+    recordFailure(runtime, { reason, at, exitCode: null, session: null });
     return yield* new SsmJobFailure({ state: "failed" });
   });
 
@@ -421,8 +426,6 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       Effect.gen(function* () {
         runtime.output = [];
         runtime.outputBytes = 0;
-        runtime.stoppedAt = null;
-        runtime.failure = null;
         runtime.localPorts = spec.localPorts;
         runtime.started = config;
         runtime.tunnelSince = since;
@@ -467,20 +470,26 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
         orElse: () =>
           Clock.currentTimeMillis.pipe(
             Effect.map((now) => {
-              if (runtime.failure === null) {
-                runtime.failure = {
+              if (runtime.tunnel !== null) {
+                recordFailure(runtime, {
                   reason: "exit-code",
                   at: isoOf(now),
                   exitCode: null,
                   session: null,
-                };
+                });
               }
               return false;
             }),
           ),
       }),
       Effect.flatMap((ready) =>
-        ready ? Effect.void : Effect.fail(new SsmJobFailure({ state: "failed" })),
+        ready
+          ? Effect.sync(() => {
+              // A tunnel that answers ends what the last stop or failure said of this connection.
+              runtime.stoppedAt = null;
+              runtime.failure = null;
+            })
+          : Effect.fail(new SsmJobFailure({ state: "failed" })),
       ),
     );
   };
@@ -600,7 +609,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   ) {
     if (step === "start") {
       const at = isoOf(yield* Clock.currentTimeMillis);
-      runtime.failure = { reason: "exit-code", at, exitCode: null, session: null };
+      recordFailure(runtime, { reason: "exit-code", at, exitCode: null, session: null });
     }
     return yield* new SsmJobFailure({ state: "timed-out" });
   });
@@ -805,7 +814,12 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       const end = endOf(aws, started.sessionId, now);
       if (end === null) continue;
       runtime.stopCause = "expiry";
-      runtime.failure = { reason: "sso-expired", at: isoOf(now), exitCode: null, session: end };
+      recordFailure(runtime, {
+        reason: "sso-expired",
+        at: isoOf(now),
+        exitCode: null,
+        session: end,
+      });
       yield* stopTunnelWithin(runtime, "expiry").pipe(Effect.forkIn(scope));
     }
   });

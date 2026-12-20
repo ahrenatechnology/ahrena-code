@@ -841,6 +841,25 @@ describe("#445/AC-2 #445/AC-4 what the card says when the desktop ends or fails 
       ),
     );
     expect(stuck).toMatchObject({ tunnelEnded: false, stopNotFinished: true });
+    const endedAndStuck = first(
+      state(
+        connection({
+          state: "failing",
+          tunnel: { sessionId: "acme", since: ago(600), ended: true, stopFailed: false },
+          job: {
+            kind: "stop",
+            steps: ["stop"],
+            step: "stop",
+            state: "timed-out",
+            startedAt: ago(5),
+            endedAt: ago(4),
+            stepStartedAt: ago(5),
+            stepTimeoutSeconds: 30,
+          },
+        }),
+      ),
+    );
+    expect(endedAndStuck).toMatchObject({ tunnelEnded: true, stopNotFinished: false });
     expect(first(state(connection()))).toMatchObject({
       tunnelEnded: false,
       stopNotFinished: false,
