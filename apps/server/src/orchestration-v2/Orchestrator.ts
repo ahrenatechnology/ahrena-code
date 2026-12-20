@@ -20166,7 +20166,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.proposal.action;
         let context: string;
         const directAnswerContext =
-          "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears. A message in the user's name goes out only with their explicit ok.";
+          "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
         // Held follow-ups and runs a user started directly in the child keep it busy too.
         const autoChildBusy = Effect.fn("Orchestrator.autoChildBusy")(function* (
           child: OrchestrationV2AppThread,

@@ -8,7 +8,9 @@ import {
 } from "@t3tools/contracts";
 import { autoInteractionAllowsCompletion } from "../ahrena/autoOutcome.ts";
 import {
+  applyConversationMode,
   autoCoordinationPrompt,
+  type ConversationTurn,
   latestQuestionTask,
   shortReplyBypassesModel,
 } from "../ahrena/autoCoordination.ts";
@@ -28,6 +30,7 @@ import { makeProjectProviderAccess } from "./ProjectProviderAccess.ts";
 
 // Enough of the parent's latest user-role messages to see past completion wakes.
 const RECENT_USER_MESSAGES = 50;
+const RECENT_CONVERSATION_MESSAGES = 13;
 
 export class AutoCoordinationService extends Context.Service<
   AutoCoordinationService,
@@ -80,6 +83,17 @@ export const layer = Layer.effect(
           const tasks = records.subagents.filter(
             (task) => task.origin === "app_owned" && task.childThreadId !== null,
           );
+          const recent = yield* projections.getThreadRecords(threadId, ["messages"], {
+            messageRoles: ["user", "assistant"],
+            recentMessageLimit: RECENT_CONVERSATION_MESSAGES,
+          });
+          const conversation: ReadonlyArray<ConversationTurn> = recent.messages
+            .filter((item) => item.id !== message.id && item.text.trim() !== "")
+            .flatMap((item) =>
+              item.role === "user" || item.role === "assistant"
+                ? [{ role: item.role, text: item.text }]
+                : [],
+            );
           let sourceRunId = run.restartContinuationOfRunId;
           let accepted: OrchestrationV2Run["autoSpecialistInteraction"];
           const visited = new Set<RunId>();
@@ -183,12 +197,14 @@ export const layer = Layer.effect(
                           message,
                           tasks,
                           currentSettings.autoPersona,
+                          conversation,
                           asked?.id,
                         ),
                       });
                     }),
                   );
-          const selected = tasks.find((task) => task.id === proposal.taskId);
+          const decision = applyConversationMode(proposal, message.text, tasks);
+          const selected = tasks.find((task) => task.id === decision.taskId);
           yield* threads.dispatch({
             type: "auto.request.resolve",
             commandId: CommandId.make(`auto-route:${run.id}`),
@@ -196,8 +212,8 @@ export const layer = Layer.effect(
             runId,
             attemptId: run.activeAttemptId,
             childThreadId:
-              proposal.action === "continue" ? (selected?.childThreadId ?? null) : null,
-            proposal,
+              decision.action === "continue" ? (selected?.childThreadId ?? null) : null,
+            proposal: decision,
           });
         }).pipe(
           Effect.mapError((cause) => {

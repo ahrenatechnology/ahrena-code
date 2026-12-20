@@ -665,7 +665,13 @@ describe("the question hint in the routing prompt", () => {
     const newerAwaiting = ["a1", "a2", "a3", "a4"].map((id) =>
       task(id, "completed", "Ready to merge."),
     );
-    const prompt = autoCoordinationPrompt(request, [asked, ...newerAwaiting], "neutral", "asked");
+    const prompt = autoCoordinationPrompt(
+      request,
+      [asked, ...newerAwaiting],
+      "neutral",
+      [],
+      "asked",
+    );
     expect(prompt).toContain(
       'The latest finished task "asked" ended with a question to the user. If the request answers that question, continue that task; otherwise route the request on its own merits.',
     );
