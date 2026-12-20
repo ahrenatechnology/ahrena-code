@@ -198,6 +198,7 @@ import {
 import { CheckpointServiceV2 } from "./CheckpointService.ts";
 import {
   CanRememberProjectApproval,
+  CommandPolicyCapabilityUnsupportedError,
   CommandPolicyV2,
   followUpOwnerRun,
   goalCommandStopsActiveRun,
@@ -1187,9 +1188,20 @@ function legacyPullRequestLink(
 
 const encodeAutoCoordinationContext = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-function dispatchRefusalReason(error: OrchestratorDispatchError): string {
+const isCommandPolicyRefusal = Schema.is(CommandPolicyCapabilityUnsupportedError);
+
+/**
+ * Why the child refused a follow-up, or undefined when the dispatch failed for another reason.
+ * `dispatchMessage` states a refusal as text, or as a policy refusal for the child's provider or
+ * runtime mode. Any other cause is a failure, such as a storage read, that the command reports so
+ * it can be retried; its message is internal and never reaches the chat.
+ */
+function followupRefusalReason(error: OrchestratorDispatchError): string | undefined {
   if (typeof error.cause === "string") return error.cause;
-  return error.cause instanceof Error ? error.cause.message : error.message;
+  if (isCommandPolicyRefusal(error.cause)) return "its provider cannot take a queued message";
+  if (isRuntimePolicyAboveCeilingError(error.cause))
+    return "its runtime mode is above the limit allowed here";
+  return undefined;
 }
 
 const DELEGATED_RESULT_INLINE_BYTES = 16_000;
@@ -20325,6 +20337,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             "The follow-up to its specialist was not delivered: do not resend it with ahrena_thread_send.",
           );
         });
+        // A follow-up the child cannot take becomes a new task when the message allows delegating,
+        // and otherwise an answer in chat.
+        const rerouteFollowup = Effect.fn("Orchestrator.autoRerouteFollowup")(function* (
+          chosen: NonNullable<typeof specialist>,
+          reason: string,
+        ) {
+          if (allowsDelegation(message.text, projection.subagents))
+            return {
+              action: "delegate" as const,
+              ...(yield* redelegateWithNotice(chosen.child, chosen.agent, reason)),
+            };
+          return { action: "answer" as const, ...(yield* answerWithNotice(chosen, reason)) };
+        });
         if (
           action === "answer" &&
           command.proposal.taskId === null &&
@@ -20355,17 +20380,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             specialist.child.deletedAt !== null
               ? "its thread was deleted"
               : "its thread was archived";
-          if (allowsDelegation(message.text, projection.subagents)) {
-            action = "delegate";
-            ({ interaction, context } = yield* redelegateWithNotice(
-              specialist.child,
-              specialist.agent,
-              reason,
-            ));
-          } else {
-            action = "answer";
-            ({ interaction, context } = yield* answerWithNotice(specialist, reason));
-          }
+          ({ action, interaction, context } = yield* rerouteFollowup(specialist, reason));
         } else if (
           specialist &&
           command.proposal.action === "consult" &&
@@ -20434,29 +20449,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             };
             const queuedEvents = yield* Ref.get(events);
             const queuedEffects = yield* Ref.get(effects);
-            const refusal = yield* dispatchMessage(followup, events, effects).pipe(
+            const refusalReason = yield* dispatchMessage(followup, events, effects).pipe(
               Effect.as(undefined),
               Effect.catchTags({
-                OrchestratorDispatchError: (error) =>
-                  Ref.set(events, queuedEvents).pipe(
-                    Effect.andThen(Ref.set(effects, queuedEffects)),
-                    Effect.as(error),
-                  ),
+                OrchestratorDispatchError: (error) => {
+                  const reason = followupRefusalReason(error);
+                  return reason === undefined
+                    ? Effect.fail(error)
+                    : Ref.set(events, queuedEvents).pipe(
+                        Effect.andThen(Ref.set(effects, queuedEffects)),
+                        Effect.as(reason),
+                      );
+                },
               }),
             );
-            if (refusal === undefined) {
+            if (refusalReason === undefined) {
               yield* recordSubagentFollowup(followup, events).pipe(mapDispatchError(command));
               interaction = { taskId: task.id, kind: "followup" };
               context = acceptedFollowupContext(agent.id, child.id, topics);
             } else {
-              const reason = dispatchRefusalReason(refusal);
-              if (allowsDelegation(message.text, projection.subagents)) {
-                action = "delegate";
-                ({ interaction, context } = yield* redelegateWithNotice(child, agent, reason));
-              } else {
-                action = "answer";
-                ({ interaction, context } = yield* answerWithNotice(specialist, reason));
-              }
+              ({ action, interaction, context } = yield* rerouteFollowup(
+                specialist,
+                refusalReason,
+              ));
             }
           } else {
             interaction = {

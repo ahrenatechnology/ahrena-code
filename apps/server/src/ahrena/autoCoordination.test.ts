@@ -465,7 +465,15 @@ const reply = (
   text: string,
   attachments: ReadonlyArray<{ name: string }> = [],
   createdAt = "2026-12-15T10:05:00Z",
-) => ({ id: MessageId.make("reply"), text, attachments, createdAt: at(createdAt) });
+  author: object = {},
+) => ({
+  id: MessageId.make("reply"),
+  text,
+  attachments,
+  createdAt: at(createdAt),
+  createdBy: "user" as const,
+  ...author,
+});
 
 const personMessage = (id: string, createdAt: string, extra: object = {}) => ({
   id: MessageId.make(id),
@@ -510,6 +518,7 @@ const bypasses = (
     tasks?: ReadonlyArray<ReturnType<typeof finished>>;
     attachments?: ReadonlyArray<{ name: string }>;
     evidence?: ReturnType<typeof evidence>;
+    author?: object;
   } = {},
 ) => {
   const tasks = options.tasks ?? [finished("a")];
@@ -517,7 +526,7 @@ const bypasses = (
   return asked === undefined
     ? false
     : shortReplyBypassesModel(
-        reply(text, options.attachments),
+        reply(text, options.attachments, undefined, options.author),
         asked,
         tasks,
         options.evidence ?? evidence(),
@@ -644,6 +653,16 @@ describe("shortReplyBypassesModel", () => {
       null,
     ])
       expect(bypasses("todos", { evidence: evidence({ child: gone }) })).toBe(false);
+  });
+
+  it("does not decide when a person did not write the reply itself", () => {
+    for (const author of [
+      { createdBy: "agent" },
+      { notification: {} },
+      { delegatedCompletion: { parentRunId: "run", generation: 1, taskIds: ["a"] } },
+      { scheduledTaskId: "task" },
+    ])
+      expect(bypasses("ok", { author }), JSON.stringify(author)).toBe(false);
   });
 
   it("does not decide for slash commands, attachments or while another task is active", () => {

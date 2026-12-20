@@ -70,27 +70,40 @@ export function isAnswerShapedReply(text: string): boolean {
   return ANSWER_WORDS.has(normalized) || /^[a-z]$/.test(normalized) || NUMBER_LIST.test(normalized);
 }
 
+type PersonAuthorship = Pick<OrchestrationV2ConversationMessage, "createdBy"> &
+  Partial<
+    Pick<
+      OrchestrationV2ConversationMessage,
+      "delegatedCompletion" | "notification" | "scheduledTaskId"
+    >
+  >;
+
+/** Written by a person: not by an agent, and not a notification, delegated completion or scheduled task. */
+function isWrittenByPerson(message: PersonAuthorship): boolean {
+  return (
+    message.createdBy === "user" &&
+    message.delegatedCompletion === undefined &&
+    message.notification === undefined &&
+    message.scheduledTaskId === undefined
+  );
+}
+
 /**
  * The runtime continues the question's task without the model only when the reply is the very
  * next message a person wrote after the child's result, the child still takes work, and the
  * reply has an answer's shape. Anything else goes to the model with the task as a hint.
  */
 export function shortReplyBypassesModel(
-  message: Pick<OrchestrationV2ConversationMessage, "id" | "text" | "createdAt"> & {
-    readonly attachments: ReadonlyArray<unknown>;
-  },
+  message: Pick<OrchestrationV2ConversationMessage, "id" | "text" | "createdAt"> &
+    PersonAuthorship & {
+      readonly attachments: ReadonlyArray<unknown>;
+    },
   asked: QuestionTask & { readonly completedAt: DateTime.Utc },
   tasks: ReadonlyArray<Pick<OrchestrationV2Subagent, "status">>,
   evidence: {
     /** The parent's latest user-role messages; truncated when older ones were left out. */
     readonly userMessages: ReadonlyArray<
-      Pick<OrchestrationV2ConversationMessage, "id" | "createdAt" | "createdBy"> &
-        Partial<
-          Pick<
-            OrchestrationV2ConversationMessage,
-            "delegatedCompletion" | "notification" | "scheduledTaskId"
-          >
-        >
+      Pick<OrchestrationV2ConversationMessage, "id" | "createdAt"> & PersonAuthorship
     >;
     readonly messagesTruncated: boolean;
     readonly child: Pick<
@@ -99,6 +112,7 @@ export function shortReplyBypassesModel(
     > | null;
   },
 ): boolean {
+  if (!isWrittenByPerson(message)) return false;
   if (message.text.trimStart().startsWith("/") || message.attachments.length > 0) return false;
   if (!isAnswerShapedReply(message.text)) return false;
   if (tasks.some((task) => isOrchestrationV2WorkActive(task.status))) return false;
@@ -121,10 +135,7 @@ export function shortReplyBypassesModel(
   return !evidence.userMessages.some(
     (other) =>
       other.id !== message.id &&
-      other.createdBy === "user" &&
-      other.delegatedCompletion === undefined &&
-      other.notification === undefined &&
-      other.scheduledTaskId === undefined &&
+      isWrittenByPerson(other) &&
       DateTime.isGreaterThan(other.createdAt, asked.completedAt),
   );
 }

@@ -71,7 +71,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
 const decodeRecordedCoordinationContext = Schema.decodeUnknownEffect(
@@ -101,10 +101,14 @@ const CONTINUE_TOPICS_MESSAGE =
 const TOPICS_LEAKING_HANDOFF = `Scope note: this is the first of three deliverables; the other two (${AUTO_TOPICS[1]}, and ${AUTO_TOPICS[2]}) are handled elsewhere.`;
 const AUTO_TOPICS_MESSAGE =
   "Three things: the issue button, the Workflow entry and the context size.";
+// A test arms this to make the adapter's capability reads fail or report other capabilities.
+const adapterFault: {
+  capabilities?: ReturnType<ProviderAdapter.ProviderAdapter["Service"]["getCapabilities"]>;
+} = {};
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+  getCapabilities: () => adapterFault.capabilities ?? Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for metadata controls"),
 } as ProviderAdapter.ProviderAdapter["Service"];
@@ -6861,6 +6865,140 @@ it.effect.each([
       assert.include(saved.runtimeDecision?.context, CONTINUE_TOPICS[1]);
     }
   }).pipe(Effect.provide(layerTest)),
+);
+
+// The follow-up queues behind the child's running turn, which reads the adapter's capabilities.
+// Only the child refusing the follow-up reroutes it; a failed read fails the command for a retry.
+it.effect.each(["capabilities-read-fails", "queueing-unsupported"] as const)(
+  "Auto follow-up to a running specialist when the %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make(`runtime-auto-followup-${scenario}`);
+      const now = yield* DateTime.now;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`followup-${scenario}:create`),
+        threadId,
+        projectId: ProjectId.make("project:runtime"),
+        title: "Auto request",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        agentSelection: DEFAULT_FRAMEWORK_AGENT,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const send = (name: string, text: string) =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`followup-${scenario}:${name}`),
+          threadId,
+          messageId: MessageId.make(`followup-${scenario}:${name}`),
+          text,
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "start_immediately" },
+        });
+      yield* send("first", "Investigate an API failure");
+      const first = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+      yield* orchestrator.dispatch({
+        type: "auto.request.resolve",
+        commandId: CommandId.make(`followup-${scenario}:route`),
+        threadId,
+        runId: first.id,
+        attemptId: first.activeAttemptId!,
+        childThreadId: null,
+        proposal: {
+          action: "delegate",
+          taskId: null,
+          agentSelection: ATHENA_FRAMEWORK_AGENT,
+          handoff: "Diagnose the failure.",
+        },
+      });
+      const task = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
+      const childThreadId = task.childThreadId!;
+      const childRun = (yield* projections.getThreadRecords(childThreadId, ["runs"])).runs[0]!;
+      yield* eventSink.write({
+        commandId: CommandId.make(`followup-${scenario}:child-running`),
+        events: [
+          {
+            id: EventId.make(`followup-${scenario}:child-running`),
+            type: "run.updated",
+            threadId: childThreadId,
+            runId: childRun.id,
+            occurredAt: now,
+            payload: { ...childRun, status: "running", startedAt: now },
+          },
+          {
+            id: EventId.make(`followup-${scenario}:parent-completed`),
+            type: "run.updated",
+            threadId,
+            runId: first.id,
+            occurredAt: now,
+            payload: { ...first, status: "completed", completedAt: now },
+          },
+        ],
+      });
+      yield* send("second", "Include the API history");
+      const second = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
+        (item) => item.id !== first.id,
+      )!;
+      const childBefore = yield* projections.getThreadRecords(childThreadId, ["messages", "runs"]);
+      adapterFault.capabilities =
+        scenario === "capabilities-read-fails"
+          ? Effect.fail(
+              new ProviderAdapter.ProviderAdapterCapabilitiesError({
+                driver: ProviderDriverKind.make("codex"),
+              }),
+            )
+          : Effect.succeed({
+              ...CodexProviderCapabilities,
+              turns: { ...CodexProviderCapabilities.turns, supportsQueuedMessages: false },
+            });
+      const exit = yield* Effect.exit(
+        orchestrator.dispatch({
+          type: "auto.request.resolve",
+          commandId: CommandId.make(`followup-${scenario}:second-route`),
+          threadId,
+          runId: second.id,
+          attemptId: second.activeAttemptId!,
+          childThreadId,
+          proposal: {
+            action: "continue",
+            taskId: task.id,
+            agentSelection: null,
+            handoff: "Continue the diagnosis.",
+          },
+        }),
+      ).pipe(Effect.ensuring(Effect.sync(() => delete adapterFault.capabilities)));
+
+      const subagents = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents;
+      const notices = (yield* projections.getThreadRecords(threadId, [
+        "turnItems",
+      ])).turnItems.filter((item) => item.id === `auto-followup:${second.id}:notice`);
+      const childAfter = yield* projections.getThreadRecords(childThreadId, ["messages", "runs"]);
+      assert.lengthOf(subagents, 1);
+      assert.lengthOf(childAfter.messages, childBefore.messages.length);
+      assert.lengthOf(childAfter.runs, childBefore.runs.length);
+      if (scenario === "capabilities-read-fails") {
+        assert.isTrue(Exit.isFailure(exit));
+        assert.lengthOf(notices, 0);
+        return;
+      }
+      // The child's provider cannot queue a message: a refusal, so Auto answers in chat.
+      assert.isTrue(Exit.isSuccess(exit));
+      assert.lengthOf(notices, 1);
+      assert.include(JSON.stringify(notices), "Follow-up not delivered");
+      assert.notInclude(JSON.stringify(notices), "cannot satisfy");
+      const saved = (yield* projections.getRun(threadId, second.id))!.autoSpecialistInteraction!;
+      assert.equal(saved.runtimeDecision?.action, "answer");
+    }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect(
