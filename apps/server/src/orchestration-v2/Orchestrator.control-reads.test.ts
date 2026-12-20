@@ -6451,5 +6451,15 @@ it.effect.each([
       "#480/AC-2 Auto is told why the specialist was not continued",
     );
     assert.include(recorded.blocker, "new delegation", "#480/AC-2 Auto is told what to do next");
+    assert.notInclude(
+      recorded.instruction,
+      "send it to this task's specialist",
+      "#480/AC-2 the instruction does not send the request to the mismatched specialist",
+    );
+    assert.include(
+      recorded.instruction,
+      "delegate_task",
+      "#480/AC-2 the instruction points Auto to a new delegation",
+    );
   }).pipe(Effect.provide(layerTest)),
 );

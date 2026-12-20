@@ -1176,6 +1176,12 @@ function legacyPullRequestLink(
 
 const encodeAutoCoordinationContext = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
+const AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION =
+  "You may only report this task's status from what you already have. You must not run commands, change files, or send messages or comments yourself, and you must not send this request to this task's specialist with ahrena_thread_send: its model or permission modes differ from this thread's. If the request asks for any action, use delegate_task to start new work under the current modes, or tell the person why the specialist was not continued.";
+
+const AUTO_COORDINATION_MODES_DIFFER_TOPICS_INSTRUCTION =
+  "For the topic on the block's first line you may only report this task's status from what you already have; you must not run commands, change files, or send messages or comments yourself, and you must not send that topic to this task's specialist with ahrena_thread_send: its model or permission modes differ from this thread's. If that topic asks for any action, use delegate_task to start new work under the current modes, or tell the person why the specialist was not continued. This limit does not apply to the remaining topics: route each of them as the block says.";
+
 const DELEGATED_RESULT_INLINE_BYTES = 16_000;
 const QUEUED_TURN_STEER_WINDOW_MS = 5 * 60_000;
 
@@ -20250,13 +20256,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               result: task.result?.slice(0, 4000) ?? null,
               workAccepted: false,
               workPending: action === "blocked",
-              instruction: !topics
-                ? action === "blocked"
-                  ? AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION
-                  : AUTO_COORDINATION_NO_ACTION_INSTRUCTION
-                : action === "blocked"
-                  ? AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION
-                  : AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
+              instruction: modesDiffer
+                ? topics
+                  ? AUTO_COORDINATION_MODES_DIFFER_TOPICS_INSTRUCTION
+                  : AUTO_COORDINATION_MODES_DIFFER_INSTRUCTION
+                : !topics
+                  ? action === "blocked"
+                    ? AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION
+                    : AUTO_COORDINATION_NO_ACTION_INSTRUCTION
+                  : action === "blocked"
+                    ? AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION
+                    : AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
               ...(permissionBlocked
                 ? {
                     blocker:
