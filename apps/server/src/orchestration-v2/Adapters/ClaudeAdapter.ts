@@ -7007,7 +7007,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         const interruptedTurns = yield* Ref.make(new Set<OrchestrationV2ProviderTurn["id"]>());
         const steeredTurns = yield* Ref.make(new Set<OrchestrationV2ProviderTurn["id"]>());
         const queryContext = yield* Ref.make<ClaudeLiveQueryContext | null>(null);
-        // The current turn's refusal guard; a turn the runtime did not record as `answer` has none.
+        // The current turn's pre-call refusal guard. A turn recorded as `answer` has the full guard; a
+        // consult or blocked turn has the narrower one (a file write the user-files check refuses, a
+        // shell command that is not read-only). Any other turn has none.
         let autoAnswerGuard: ProviderAdapter.ProviderAdapterTurnInput["autoAnswerGuard"];
         // Wake buffers replay result frames, so ledger growth is measured once on arrival.
         const resultLedgerUsage = new WeakMap<SDKMessage, ClaudeLedgerUsage>();

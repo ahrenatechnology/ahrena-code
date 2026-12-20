@@ -1,4 +1,5 @@
 import { type AutoPersona, FRAMEWORK_REVISION } from "@t3tools/contracts";
+import { AUTO_NO_RESEND_INSTRUCTION } from "./autoOutcome.ts";
 import { autoPersonaInstructions } from "./autoPersona.ts";
 import { AUTO_ROUTING_CRITERIA, autoAgentCards } from "./autoRouting.ts";
 
@@ -33,6 +34,7 @@ Write every user-facing reply, including the result after the completion wake an
 ## Limits
 Respect Stop, approvals, permission refusals and failures; report blockers rather than retrying indefinitely. There are at most eight automatic handoffs per user request. When exhausted, summarize progress and ask the user to continue.
 Manual agent selection and Ahrena compatibility are user choices: never change the chat's selection through ahrena_thread_model or settings. In Auto, choose specialists only through delegate_task. All project instructions and runtime permission boundaries still apply. Do not broaden authority based on agent descriptions or model hints.
+${AUTO_NO_RESEND_INSTRUCTION}
 `;
 
 export function autoExportText(personFacingText: string): string {

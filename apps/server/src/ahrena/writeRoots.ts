@@ -1,0 +1,211 @@
+// oxlint-disable effecttsgo/node-builtin-import -- A synchronous path judgement inside a tool-call hook.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import {
+  belowRoot,
+  contains,
+  hasSecretSegment,
+  isMissing,
+  logicalPath,
+  realRoot,
+  resolveReal,
+  segmentsOf,
+  workTreeTop,
+  type Root,
+} from "./readRoots.ts";
+
+// Write roots: the session scratch folder child that is the working directory, the attachments
+// directory, ~/Downloads, ~/Desktop, ~/Documents and the process temporary directory. A path is allowed
+// by its real path, outside any work tree, in a text format, with no hidden, secret, `.git` or
+// agent-configuration segment below its root. Any other working directory, such as ~/.config, is no root.
+
+export interface WriteRootOptions {
+  readonly cwd?: string | null | undefined;
+  readonly home?: string | undefined;
+  readonly attachmentsDir?: string | undefined;
+  // Ahrena's own scratch folder, where each chat gets a folder named from its request. The name of a
+  // working directory that is a direct child of it is not judged against the secret names: it is a
+  // slug of what the person wrote, not a place a secret lives.
+  readonly scratchRoot?: string | undefined;
+  // The temporary directories; only the process one when absent, never the shared `/tmp`. Each is taken
+  // by its real path, so a link such as macOS `/tmp` is judged where it leads, and is dropped when its
+  // own path names a secret or agent configuration or when it holds the home.
+  readonly tmpDirs?: ReadonlyArray<string> | undefined;
+}
+
+export interface WritePolicy {
+  readonly canWrite: (word: string) => boolean;
+  // The real path a write to `word` would reach, or null when the policy refuses it.
+  readonly realPath: (word: string) => string | null;
+}
+
+// True unless the path is known to be missing. Something, even a link, at the real path is a yes, and
+// so is a path that cannot be examined (no permission, a loop): only a missing file or folder is a
+// no, so the check fails closed. A synchronous check, so a caller can judge and record a path with no
+// await between the two.
+export function pathExists(real: string): boolean {
+  try {
+    NodeFS.lstatSync(real);
+    return true;
+  } catch (error) {
+    return !isMissing(error);
+  }
+}
+
+// The file formats a turn may create for the user, compared in lower case. A path with any other
+// extension, none, or only a dot-name (`.profile`) is refused: the formats that can run or configure
+// something (a script, a property list, a terminal profile) are never among them.
+const TEXT_EXTENSIONS = new Set([".txt", ".md", ".csv", ".tsv", ".json", ".html", ".htm", ".svg"]);
+
+const hasTextExtension = (path: string): boolean =>
+  TEXT_EXTENSIONS.has(NodePath.extname(path).toLowerCase());
+
+const HOME_FOLDERS = ["Downloads", "Desktop", "Documents"] as const;
+
+// Agent and editor configuration, hooks, workflows and build scripts: a write there changes what
+// later runs do, and a later session loads a settings file from the folder it starts in. A deny list
+// by the owner's decision; a file it does not name is not protected, which is why `hasHiddenSegment`
+// refuses every dot-segment below a root as well.
+const AGENT_DIRECTORIES = new Set([
+  ".claude",
+  ".codex",
+  ".cursor",
+  ".git",
+  ".husky",
+  ".gemini",
+  ".windsurf",
+  ".agents",
+  ".vscode",
+  ".idea",
+  ".devcontainer",
+  ".opencode",
+]);
+const AGENT_FILES = new Set([
+  ".mcp.json",
+  "claude.md",
+  "agents.md",
+  "gemini.md",
+  "claude.local.md",
+  "agents.override.md",
+  "opencode.json",
+  "opencode.jsonc",
+  ".cursorrules",
+  ".gitmodules",
+  ".envrc",
+  "lefthook.yml",
+  "lefthook.yaml",
+  ".lefthook.yml",
+  ".pre-commit-config.yaml",
+  "package.json",
+  "makefile",
+]);
+
+// True when any segment starts with a dot: provider workspace configuration (`.kiro`, `.pi`, `.agent`,
+// `.github/copilot-instructions.md`) lives in dot-folders no list can keep complete.
+const hasHiddenSegment = (segments: ReadonlyArray<string>): boolean =>
+  segments.some((segment) => segment.startsWith("."));
+
+// True when a path's segments name agent configuration: one of the folders anywhere, one of the
+// files as the last segment, or `.github/workflows` and `.github/actions`.
+function namesAgentConfig(segments: ReadonlyArray<string>): boolean {
+  const names = segments.map((segment) => segment.toLowerCase());
+  if (names.some((name) => AGENT_DIRECTORIES.has(name))) return true;
+  if (AGENT_FILES.has(names[names.length - 1] ?? "")) return true;
+  return names.some(
+    (name, index) =>
+      name === ".github" && (names[index + 1] === "workflows" || names[index + 1] === "actions"),
+  );
+}
+
+// The segments of a path below the home when it lies under it, all of them otherwise.
+const belowHome = (path: string, home: string): ReadonlyArray<string> =>
+  belowRoot(path, contains(home, path) ? home : "/");
+
+// True when the root is a direct child of Ahrena's scratch folder, by the real path of both and by
+// the folder the logical path sits in, so a link elsewhere that points into the scratch folder is not.
+function isScratchChild(root: Root, scratchDir: string | undefined): boolean {
+  if (scratchDir === undefined) return false;
+  const scratchReal = realRoot(scratchDir)?.real;
+  const parent = realRoot(NodePath.dirname(root.logical))?.real;
+  return (
+    scratchReal !== undefined &&
+    NodePath.dirname(root.real) === scratchReal &&
+    parent === scratchReal
+  );
+}
+
+// A root whose own path, as written or resolved, carries a secret or `.git` segment, or names agent
+// configuration below the home, is no root: only the segments below a root are judged later, so a
+// working directory such as `~/.aws` or `~/.claude` would let every file in it through. The last
+// segment of a scratch folder's child is the chat's slug and is not judged against the secret names.
+function cleanRoot(root: Root | null, home: string, scratchDir?: string | undefined): Root | null {
+  if (root === null) return null;
+  const homeReal = realRoot(home)?.real ?? home;
+  const ownSegments = isScratchChild(root, scratchDir)
+    ? [...segmentsOf(root.logical).slice(0, -1), ...segmentsOf(root.real).slice(0, -1)]
+    : [...segmentsOf(root.logical), ...segmentsOf(root.real)];
+  const belowTheHome = [belowHome(root.logical, home), belowHome(root.real, homeReal)];
+  return hasSecretSegment(ownSegments) || belowTheHome.some(namesAgentConfig) ? null : root;
+}
+
+function scratchRoot(
+  cwd: string | null | undefined,
+  home: string,
+  scratchDir?: string | undefined,
+): Root | null {
+  if (typeof cwd !== "string" || !NodePath.isAbsolute(cwd)) return null;
+  const root = cleanRoot(realRoot(cwd), home, scratchDir);
+  if (root === null || !isScratchChild(root, scratchDir) || workTreeTop(root.real) !== null)
+    return null;
+  const homeReal = realRoot(home)?.real ?? home;
+  return contains(root.real, homeReal) ? null : root;
+}
+
+// A temporary directory is no root when it holds the home: every file of the account would be one.
+function tmpRoot(directory: string, home: string): Root | null {
+  const root = cleanRoot(realRoot(directory), home);
+  const homeReal = realRoot(home)?.real ?? home;
+  return root === null || contains(root.real, homeReal) ? null : root;
+}
+
+function writeRoots(options: WriteRootOptions, home: string): ReadonlyArray<Root> {
+  const candidates: Array<Root | null> = [
+    scratchRoot(options.cwd, home, options.scratchRoot),
+    ...HOME_FOLDERS.map((name) => realRoot(NodePath.join(home, name))),
+    options.attachmentsDir === undefined ? null : cleanRoot(realRoot(options.attachmentsDir), home),
+    ...(options.tmpDirs ?? [NodeOS.tmpdir()]).map((directory) => tmpRoot(directory, home)),
+  ];
+  return candidates.filter((root): root is Root => root !== null);
+}
+
+export function makeWritePolicy(options: WriteRootOptions = {}): WritePolicy {
+  const home = options.home ?? NodeOS.homedir();
+  const cwd =
+    typeof options.cwd === "string" && NodePath.isAbsolute(options.cwd) ? options.cwd : null;
+  const roots = writeRoots(options, home);
+
+  const realPath = (word: string): string | null => {
+    const logical = logicalPath(
+      word,
+      home,
+      scratchRoot(cwd, home, options.scratchRoot) === null ? null : cwd,
+    );
+    const real = logical === null ? null : resolveReal(logical);
+    if (logical === null || real === null) return null;
+    if (!hasTextExtension(real) || !hasTextExtension(logical)) return null;
+    if (workTreeTop(real) !== null) return null;
+    const root = roots.find((candidate) => contains(candidate.real, real));
+    if (root === undefined) return null;
+    const below = [belowRoot(logical, root.logical), belowRoot(real, root.real)];
+    return below.some(
+      (segments) =>
+        hasHiddenSegment(segments) || hasSecretSegment(segments) || namesAgentConfig(segments),
+    )
+      ? null
+      : real;
+  };
+
+  return { canWrite: (word) => realPath(word) !== null, realPath };
+}

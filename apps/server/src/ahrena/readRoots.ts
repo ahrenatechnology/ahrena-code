@@ -23,7 +23,7 @@ export interface ReadPolicy {
   readonly canRead: (word: string) => boolean;
 }
 
-interface Root {
+export interface Root {
   readonly logical: string;
   readonly real: string;
 }
@@ -58,7 +58,7 @@ const isSecretName = (segment: string): boolean => {
 const namesGitDirectory = (segments: ReadonlyArray<string>): boolean =>
   segments.some((segment) => segment.toLowerCase() === ".git");
 
-const hasSecretSegment = (segments: ReadonlyArray<string>): boolean =>
+export const hasSecretSegment = (segments: ReadonlyArray<string>): boolean =>
   segments.some(isSecretName) || namesGitDirectory(segments);
 
 // True when any segment of `text`, split at `/` and `:`, has a secret name. A git argument such as
@@ -67,13 +67,13 @@ const hasSecretSegment = (segments: ReadonlyArray<string>): boolean =>
 export const namesSecret = (text: string): boolean =>
   hasSecretSegment(text.split(/[/:]/).filter((segment) => segment !== ""));
 
-const contains = (root: string, path: string): boolean =>
+export const contains = (root: string, path: string): boolean =>
   path === root || path.startsWith(root === "/" ? "/" : `${root}/`);
 
-const segmentsOf = (path: string): ReadonlyArray<string> =>
+export const segmentsOf = (path: string): ReadonlyArray<string> =>
   path.split("/").filter((segment) => segment !== "");
 
-function isMissing(error: unknown): boolean {
+export function isMissing(error: unknown): boolean {
   const code = typeof error === "object" && error !== null ? Reflect.get(error, "code") : undefined;
   return code === "ENOENT" || code === "ENOTDIR";
 }
@@ -90,7 +90,7 @@ function exists(path: string): boolean {
 // The real path of `path`, resolving the nearest existing ancestor and appending the rest; null when
 // it cannot be resolved (a dangling link, a loop, a `..` past what exists). The native `realpath` is
 // used because the JS one folds `link/..` lexically before it follows the link.
-function resolveReal(path: string): string | null {
+export function resolveReal(path: string): string | null {
   const parts = path.split("/");
   const tail: Array<string> = [];
   for (let end = parts.length; end > 0; end -= 1) {
@@ -109,14 +109,14 @@ function resolveReal(path: string): string | null {
 
 // The nearest of `path` and its ancestors that holds a `.git` entry (a directory, or a file in a
 // worktree): the top level of the work tree `path` is in, or null when it is in none.
-function workTreeTop(path: string): string | null {
+export function workTreeTop(path: string): string | null {
   for (let current = path; ; current = NodePath.dirname(current)) {
     if (exists(NodePath.join(current, ".git"))) return current;
     if (NodePath.dirname(current) === current) return null;
   }
 }
 
-function realRoot(logical: string): Root | null {
+export function realRoot(logical: string): Root | null {
   try {
     return { logical, real: NodeFS.realpathSync.native(logical) };
   } catch {
@@ -142,13 +142,13 @@ function checkoutRoot(cwd: string | null | undefined, home: string): Root | null
 }
 
 // The segments of `path` below `root`, or all of them when it is not under it.
-function belowRoot(path: string, root: string): ReadonlyArray<string> {
+export function belowRoot(path: string, root: string): ReadonlyArray<string> {
   return contains(root, path) ? segmentsOf(path.slice(root.length)) : segmentsOf(path);
 }
 
 // The absolute path a word names before any link is resolved, or null when it names none: `~` and
 // `~/x` stand for the home, `~user` is another account's home, a relative word needs the checkout.
-function logicalPath(word: string, home: string, cwd: string | null): string | null {
+export function logicalPath(word: string, home: string, cwd: string | null): string | null {
   if (word === "" || word.includes("\0")) return null;
   if (word === "~" || word.startsWith("~/")) return `${home}${word.slice(1)}`;
   if (word.startsWith("~")) return null;
