@@ -98,14 +98,16 @@ fn parse_password(rest: &str) -> Event {
 }
 
 /// `... ['CRV1:<flags>:<state id>:<base64 user>:<text>']`. The text may hold
-/// colons, so it is the rest of the line.
+/// colons, so it is the rest of the line. AWS Client VPN writes the user as
+/// Python's repr of the base64 bytes, `b'Ti9B'`; the wrapper is accepted only
+/// when both its ends are there.
 fn parse_crv1(rest: &str) -> Option<PendingChallenge> {
     let start = rest.find("CRV1:")? + "CRV1:".len();
     let body = rest[start..].trim_end().trim_end_matches("']");
     let mut parts = body.splitn(4, ':');
     let (flags, state_id, user, text) =
         (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-    let username = String::from_utf8(BASE64.decode(user).ok()?).ok()?;
+    let username = String::from_utf8(BASE64.decode(unwrap_bytes_repr(user)?).ok()?).ok()?;
     // A control character would let the user name or state id end the
     // management command it is placed in and start another.
     let has_control = |text: &str| text.chars().any(char::is_control);
@@ -122,6 +124,16 @@ fn parse_crv1(rest: &str) -> Option<PendingChallenge> {
         text: text.to_owned(),
         echo: flags.split(',').any(|f| f == "E"),
     })
+}
+
+/// The base64 inside an exact `b'...'` wrapper; text without the wrapper is
+/// returned as it is. A wrapper with one end missing is not a user field.
+fn unwrap_bytes_repr(field: &str) -> Option<&str> {
+    match (field.strip_prefix("b'"), field.ends_with('\'')) {
+        (Some(inner), true) => inner.strip_suffix('\''),
+        (None, false) => Some(field),
+        _ => None,
+    }
 }
 
 /// `SC:<echo>,<text>` after the prompt marks a static challenge.
@@ -417,6 +429,48 @@ mod tests {
             "Open https://sso.test/login?x=1:2 and paste"
         );
         assert!(challenge.echo);
+    }
+
+    // The line AWS Client VPN sends: the user field is Python's bytes repr of base64 "N/A".
+    const AWS_CRV1_LINE: &str = ">PASSWORD:Verification Failed: 'Auth' ['CRV1:R:instance-1/7207504838773445552/1fed7aad-0000:b'Ti9B':https://portal.sso.us-west-2.amazonaws.com/saml/assertion/abc?SAMLRequest=fVJNc5%2Bx&RelayState=r1']";
+
+    #[test]
+    fn parses_the_challenge_aws_sends_with_a_bytes_wrapped_user() {
+        let Event::DynamicChallenge(challenge) = parse_line(AWS_CRV1_LINE) else {
+            panic!("expected a dynamic challenge");
+        };
+        assert_eq!(
+            challenge.state_id,
+            "instance-1/7207504838773445552/1fed7aad-0000"
+        );
+        assert_eq!(challenge.username, "N/A");
+        assert_eq!(
+            challenge.text,
+            "https://portal.sso.us-west-2.amazonaws.com/saml/assertion/abc?SAMLRequest=fVJNc5%2Bx&RelayState=r1"
+        );
+        assert!(!challenge.echo);
+    }
+
+    #[test]
+    fn the_bytes_wrapper_is_exact_both_ends_or_neither() {
+        for user in [
+            "b'Ti9B",
+            "Ti9B'",
+            "b\"Ti9B\"",
+            "B'Ti9B'",
+            "b'Ti9B''",
+            "b'b'Ti9B''",
+        ] {
+            let line = format!(
+                ">PASSWORD:Verification Failed: 'Auth' ['CRV1:R:sid:{user}:https://idp.test/x']"
+            );
+            assert_eq!(parse_line(&line), Event::AuthFailed, "{user}");
+        }
+        let plain = ">PASSWORD:Verification Failed: 'Auth' ['CRV1:R:sid:Ti9B:https://idp.test/x']";
+        let Event::DynamicChallenge(challenge) = parse_line(plain) else {
+            panic!("plain base64 is still accepted");
+        };
+        assert_eq!(challenge.username, "N/A");
     }
 
     #[test]

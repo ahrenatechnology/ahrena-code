@@ -65,6 +65,9 @@ function errorCause(reason: DesktopVpnReason, dropped: boolean): VpnErrorCause {
     case "internal":
     case "helper_unreachable":
     case "federated_unavailable":
+    case "sign_in_port_busy":
+    case "sign_in_timed_out":
+    case "sign_in_refused":
     case "unknown":
       return dropped ? "connection-lost" : "engine-failed";
   }
@@ -137,7 +140,12 @@ function rowOf(connection: DesktopVpnConnection, context: VpnViewContext): Row {
       return { phase: "disconnecting", rest: {} };
     case "error":
       // A sign-in in the browser that did not finish leaves the row idle with a warning, never an error.
-      if (connection.reason === "federated_unavailable") {
+      if (
+        connection.reason === "federated_unavailable" ||
+        connection.reason === "sign_in_port_busy" ||
+        connection.reason === "sign_in_timed_out" ||
+        connection.reason === "sign_in_refused"
+      ) {
         return { phase: "idle", rest: { browserSignInNotFinished: true } };
       }
       return {

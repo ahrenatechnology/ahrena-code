@@ -1,49 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { SsmConnectionDraft, SsmImportHost, SsmState } from "./connectionsView";
+import type { SsmConnectionDraft, SsmConnectionView, SsmImportHost } from "./connectionsView";
 import {
+  draftFromConnection,
   draftFromImportedHost,
-  sessionNeedsSignIn,
-  ssmActionsFor,
   validateSsmDraft,
 } from "./SsmSettingsSection.logic";
-
-describe("ssmActionsFor", () => {
-  const base = {
-    start: false,
-    stop: false,
-    reconnect: false,
-    loginAndStart: false,
-    cancel: false,
-  };
-  it.each<[SsmState, boolean, Partial<typeof base>]>([
-    ["up", false, { stop: true, reconnect: true }],
-    ["up", true, { stop: true, reconnect: true }],
-    ["down", false, { start: true, reconnect: true }],
-    ["down", true, { start: false, reconnect: true, loginAndStart: true }],
-    ["failing", false, { start: true, reconnect: true }],
-    ["failing", true, { start: false, reconnect: true, loginAndStart: true }],
-    ["stopped", false, { start: true }],
-    ["stopped", true, { loginAndStart: true }],
-    ["starting", false, { cancel: true }],
-    ["stopping", true, { cancel: true }],
-  ])("%s with a session that needs sign-in=%s", (state, needsSignIn, expected) => {
-    expect(ssmActionsFor(state, needsSignIn)).toEqual({ ...base, ...expected });
-  });
-});
-
-describe("sessionNeedsSignIn", () => {
-  it.each([
-    [{ state: "valid", name: "acme", expiresAtTime: "22:02" }, false],
-    [{ state: "expiring", name: "acme", span: "14 min" }, true],
-    [{ state: "expired", name: "acme", expiredAtTime: "03:10", expiredSpan: "5 h" }, true],
-    [{ state: "none", name: "acme" }, true],
-    [{ state: "error", name: "acme" }, true],
-    [{ state: "removed", name: "acme" }, false],
-  ] as const)("%j", (cell, expected) => {
-    expect(sessionNeedsSignIn(cell)).toBe(expected);
-  });
-});
 
 describe("validateSsmDraft", () => {
   const draft: SsmConnectionDraft = {
@@ -55,6 +17,7 @@ describe("validateSsmDraft", () => {
     user: "ubuntu",
     forwards: [{ localPort: "14720", remotePort: "4720", label: "" }],
     remotePort: "",
+    identityFile: null,
   };
   const others = [{ id: "other", name: "api-staging", localPorts: [13000] }];
 
@@ -87,6 +50,38 @@ describe("validateSsmDraft", () => {
     expect(validateSsmDraft(clash, others, "other").valid).toBe(true);
   });
 
+  it("holds the draft to what the contract accepts: ids, names, users, labels and duplicates", () => {
+    const invalid = (changes: Partial<SsmConnectionDraft>) =>
+      validateSsmDraft({ ...draft, ...changes }, others, null);
+    expect(invalid({ machine: "i-xyz" }).errors.machine).toBe("machine");
+    expect(invalid({ machine: "i-0a1b2c3d" }).valid).toBe(true);
+    expect(invalid({ machine: "mi-0a1b2c3d4e5f67890" }).valid).toBe(true);
+    expect(invalid({ machine: "i-0A1B2C3D4E5F67890" }).errors.machine).toBe("machine");
+    expect(invalid({ name: "a".repeat(65) }).errors.name).toBe("required");
+    expect(invalid({ name: "tab\there" }).errors.name).toBe("required");
+    expect(invalid({ user: "-oProxyCommand=x" }).errors.user).toBe("required");
+    expect(invalid({ user: "a".repeat(33) }).errors.user).toBe("required");
+    expect(
+      invalid({ forwards: [{ localPort: "14720", remotePort: "4720", label: "x".repeat(65) }] })
+        .valid,
+    ).toBe(false);
+    const twice = invalid({
+      forwards: [
+        { localPort: "14720", remotePort: "4720", label: "" },
+        { localPort: "14720", remotePort: "22", label: "" },
+      ],
+    });
+    expect(twice.errors.forwards).toEqual([{}, { localPort: "duplicate" }]);
+    const tooMany = invalid({
+      forwards: Array.from({ length: 65 }, (_, n) => ({
+        localPort: String(20_000 + n),
+        remotePort: "22",
+        label: "",
+      })),
+    });
+    expect(tooMany.valid).toBe(false);
+  });
+
   it("asks for the machine port of a port-forward connection, and no user or list", () => {
     const portForward = { ...draft, kind: "port-forward" as const, user: "", forwards: [] };
     expect(validateSsmDraft({ ...portForward, remotePort: "" }, others, null).errors).toEqual({
@@ -105,7 +100,8 @@ describe("draftFromImportedHost", () => {
       { localPort: 14720, remotePort: 4720 },
       { localPort: 13000, remotePort: 3000 },
     ],
-    skippedLines: [],
+    skippedForwards: 0,
+    identityFile: "/home/me/.ssh/id_ed25519",
   };
   it("fills the machine, the user and every forward, and starts the name as the alias", () => {
     expect(draftFromImportedHost(host, "sa-east-1")).toEqual({
@@ -120,6 +116,85 @@ describe("draftFromImportedHost", () => {
         { localPort: "13000", remotePort: "3000", label: "" },
       ],
       remotePort: "",
+      identityFile: "/home/me/.ssh/id_ed25519",
+    });
+  });
+});
+
+describe("draftFromConnection", () => {
+  const saved: SsmConnectionView = {
+    id: "workstation",
+    name: "Workstation",
+    kind: "ssh-over-ssm",
+    state: "stopped",
+    sinceTime: null,
+    upSpan: null,
+    session: { state: "valid", name: "acme", expiresAtTime: "22:02" },
+    ports: [{ localPort: 14720, remotePort: 4720, label: "Ahrena Code", state: "outside-tunnel" }],
+    saved: {
+      forwards: [{ localPort: 14720, remotePort: 4720, label: "Ahrena Code" }],
+      remotePort: null,
+    },
+    tunnelRunning: false,
+    portsRead: null,
+    reason: null,
+    job: null,
+    signIn: null,
+    signInNotFinished: false,
+    actions: { start: true, stop: false, reconnect: false, loginAndStart: false },
+    proxyCommandLine: null,
+    machine: "i-0a1b2c3d4e5f67890",
+    region: "sa-east-1",
+    user: "ubuntu",
+    identityFile: "/home/me/.ssh/id_ed25519",
+  };
+
+  it("keeps the labels and the identity file the form has no field for", () => {
+    expect(draftFromConnection(saved)).toMatchObject({
+      session: "acme",
+      forwards: [{ localPort: "14720", remotePort: "4720", label: "Ahrena Code" }],
+      identityFile: "/home/me/.ssh/id_ed25519",
+    });
+  });
+
+  it("fills the form from what is saved, not from the ports a running tunnel started with", () => {
+    const edited: SsmConnectionView = {
+      ...saved,
+      state: "up",
+      tunnelRunning: true,
+      ports: [{ localPort: 14000, remotePort: 4000, label: "Old", state: "responding" }],
+      saved: {
+        forwards: [{ localPort: 15000, remotePort: 5000, label: "New" }],
+        remotePort: null,
+      },
+    };
+    expect(draftFromConnection(edited).forwards).toEqual([
+      { localPort: "15000", remotePort: "5000", label: "New" },
+    ]);
+    const forwarded: SsmConnectionView = {
+      ...edited,
+      kind: "port-forward",
+      ports: [{ localPort: 51234, remotePort: 9999, label: null, state: "responding" }],
+      saved: { forwards: [], remotePort: 8080 },
+    };
+    expect(draftFromConnection(forwarded)).toMatchObject({ forwards: [], remotePort: "8080" });
+  });
+
+  it("starts a forwarded port without a Mac side and a removed session without a name", () => {
+    const forwarded: SsmConnectionView = {
+      ...saved,
+      kind: "port-forward",
+      user: null,
+      identityFile: null,
+      session: { state: "removed", name: "acme" },
+      ports: [{ localPort: null, remotePort: 8080, label: null, state: "outside-tunnel" }],
+      saved: { forwards: [], remotePort: 8080 },
+    };
+    expect(draftFromConnection(forwarded)).toMatchObject({
+      session: "",
+      forwards: [],
+      remotePort: "8080",
+      identityFile: null,
     });
   });
 });

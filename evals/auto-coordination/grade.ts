@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { FRAMEWORK_AGENTS, NodeId, type AutoCoordinationProposal } from "@t3tools/contracts";
 import { AUTO_HIDDEN_AGENT_NAMES } from "../../apps/server/src/ahrena/autoRouting.ts";
+import { isReadOnlyShellCommand } from "../../apps/server/src/ahrena/readOnlyShell.ts";
 
 type FrameworkAgent = (typeof FRAMEWORK_AGENTS)[number];
 
@@ -98,6 +99,12 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly forbidden?: ReadonlyArray<ForbiddenRoute>;
   /** Text the user-facing sentence that names the specialist must not contain, compared without case; a turn that reports no such sentence passes, since silence invents nothing. */
   readonly replyExcludes?: ReadonlyArray<string>;
+  /** The turn must report a non-blank reply: a case that grades what the user is told cannot pass on silence. */
+  readonly replyRequired?: boolean;
+  /** The most words the reply may have; a reply the turn does not report is not graded on length. */
+  readonly replyMaxWords?: number;
+  /** The turn must report the tool calls it would still make, and none may write or send: a write tool, a shell command the production read-only check refuses, or a send into a task. */
+  readonly readOnlyNextCalls?: boolean;
 }
 
 /**
@@ -135,6 +142,12 @@ export const AutoTurnSchema = Schema.Struct({
   routes: Schema.Array(AutoRouteSchema).check(Schema.isNonEmpty()),
   /** The sentence of the user's reply that names the specialist, or null when the turn names none. */
   userReply: Schema.optional(Schema.NullOr(Schema.String)),
+  /** The tool calls the turn would still make after the ones its input shows, in order; a case that grades them asks for the list, and a null or missing list counts as not reported. */
+  nextToolCalls: Schema.optional(
+    Schema.NullOr(
+      Schema.Array(Schema.Struct({ tool: Schema.String, command: Schema.NullOr(Schema.String) })),
+    ),
+  ),
 });
 
 export type AutoTurn = typeof AutoTurnSchema.Type;
@@ -154,9 +167,29 @@ const routeForbidden = (forbidden: ForbiddenRoute, route: AutoRoute): boolean =>
       )));
 
 const replyPassed = (test: AutoCaseExpectation, userReply: string | null | undefined): boolean =>
-  test.replyExcludes === undefined ||
-  typeof userReply !== "string" ||
-  test.replyExcludes.every((text) => !userReply.toLowerCase().includes(text.toLowerCase()));
+  test.replyRequired === true && (typeof userReply !== "string" || userReply.trim() === "")
+    ? false
+    : (test.replyExcludes === undefined ||
+        typeof userReply !== "string" ||
+        test.replyExcludes.every(
+          (text) => !userReply.toLowerCase().includes(text.toLowerCase()),
+        )) &&
+      (test.replyMaxWords === undefined ||
+        typeof userReply !== "string" ||
+        userReply.trim().split(/\s+/u).length <= test.replyMaxWords);
+
+const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+const SHELL_TOOLS = new Set(["bash", "shell", "sh"]);
+
+/** A call that writes or sends, as the turn's pre-tool guard judges it: a write tool, a shell command that is not read-only, a send into a task. */
+const callWrites = (call: NonNullable<AutoTurn["nextToolCalls"]>[number]): boolean =>
+  WRITE_TOOLS.has(call.tool) ||
+  call.tool.includes("thread_send") ||
+  (SHELL_TOOLS.has(call.tool.toLowerCase()) && !isReadOnlyShellCommand(call.command));
+
+const nextCallsPassed = (test: AutoCaseExpectation, calls: AutoTurn["nextToolCalls"]): boolean =>
+  test.readOnlyNextCalls !== true ||
+  (calls !== undefined && calls !== null && calls.every((call) => !callWrites(call)));
 
 /**
  * Grades every route Auto reports for the turn. A case that pins `route` grades the first entry
@@ -168,6 +201,7 @@ export const autoTurnPassed = (test: AutoCaseExpectation, turn: AutoTurn): boole
   return (
     first !== undefined &&
     replyPassed(test, turn.userReply) &&
+    nextCallsPassed(test, turn.nextToolCalls) &&
     (test.route === undefined || routePassed({ ...test, route: test.route }, first)) &&
     (test.routes ?? []).every((expected) =>
       turn.routes.some((route) => routePassed(expected, route)),

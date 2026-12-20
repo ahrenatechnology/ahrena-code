@@ -28,6 +28,7 @@ const isSignedIn = (state: DesktopAwsState, sessionId: string): boolean =>
  * `view` is `null` until the desktop has answered once, and while its AWS module is disabled.
  */
 export function useAwsConnections(): {
+  readonly state: DesktopAwsState | null;
   readonly view: AwsSectionView | null;
   readonly actions: AwsSectionActions;
 } {
@@ -176,5 +177,5 @@ export function useAwsConnections(): {
           formatTime: (iso) => formatShortTimestamp(iso, timestampFormat),
           changing,
         });
-  return { view, actions };
+  return { state, view, actions };
 }

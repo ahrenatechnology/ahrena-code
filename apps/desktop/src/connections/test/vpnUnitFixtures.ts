@@ -48,6 +48,8 @@ export function makeProfilesFixture(options: ProfilesFixtureOptions = {}): Profi
 
 export interface SessionFixtureOptions extends ProfilesFixtureOptions {
   readonly helperStatus?: DesktopVpnHelperStatus;
+  /** The browser sign-in; by default one that is never available. */
+  readonly federated?: VpnPorts.VpnFederatedSignIn["Service"];
 }
 
 export interface SessionFixture extends ProfilesFixture {
@@ -75,7 +77,9 @@ export function makeSessionFixture(
       profiles,
       helper: fake.helper,
       probe: { addresses: Effect.succeed(new Set<string>()) },
-      federated: { run: () => Effect.fail(new VpnPorts.VpnFederatedUnavailable()) },
+      federated: options.federated ?? {
+        run: () => Effect.fail(new VpnPorts.VpnFederatedSignInError({ reason: "unavailable" })),
+      },
       registration: {
         status: Effect.succeed(status),
         register: Effect.succeed(status),

@@ -71,8 +71,15 @@ export interface DeriveInput {
   readonly jobAlive: boolean;
   readonly stoppedAt: string | null;
   readonly failure: Failure | null;
-  /** The tunnel process this app owns, and when it started. */
-  readonly tunnel: { readonly alive: boolean; readonly since: string | null };
+  /**
+   * The tunnel process this app owns, when it started and the session it started with (an edit
+   * saved meanwhile applies on the next start).
+   */
+  readonly tunnel: {
+    readonly alive: boolean;
+    readonly since: string | null;
+    readonly sessionId: string | null;
+  };
   readonly ports: ReadonlyArray<DesktopSsmPortView>;
   readonly cloud: CloudLookup;
   readonly now: number;
@@ -128,7 +135,8 @@ function actionsOf(i: DeriveInput, state: DesktopSsmConnectionState) {
   const idle = !i.jobAlive;
   return {
     start: idle && state !== "up",
-    stop: idle && state === "up",
+    // A tunnel whose process lives is stopped, whatever its ports answer.
+    stop: idle && i.tunnel.alive,
     reconnect: idle && state !== "stopped",
     loginAndStart:
       idle &&
@@ -155,6 +163,9 @@ export function deriveConnection(i: DeriveInput): {
     lastError: down ? errorOf(i, since, nowIso) : null,
     actions: actionsOf(i, state),
     job: i.job === null ? null : { ...i.job, steps: [...i.job.steps] },
+    tunnel: i.tunnel.alive
+      ? { sessionId: i.tunnel.sessionId ?? i.config.sessionId, since: i.tunnel.since ?? nowIso }
+      : null,
   };
   return { view, memo: { state, since } };
 }

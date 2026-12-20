@@ -59,7 +59,7 @@ const base = (over: Partial<DeriveInput> = {}): DeriveInput => ({
   jobAlive: false,
   stoppedAt: null,
   failure: null,
-  tunnel: { alive: false, since: null },
+  tunnel: { alive: false, since: null, sessionId: null },
   ports: [port(14720, "outside"), port(13000, "outside")],
   cloud: valid,
   now: T0,
@@ -67,7 +67,7 @@ const base = (over: Partial<DeriveInput> = {}): DeriveInput => ({
   ...over,
 });
 const answering = (): Partial<DeriveInput> => ({
-  tunnel: { alive: true, since: SINCE },
+  tunnel: { alive: true, since: SINCE, sessionId: "acme" },
   ports: [port(14720, "responding"), port(13000, "responding")],
 });
 const running = (kind: DesktopSsmJob["kind"], step: DesktopSsmJob["step"]): DesktopSsmJob => ({
@@ -181,7 +181,7 @@ describe("#444/AC-4 the connection state, derived", () => {
   it("#444/AC-4 a tunnel with no forwards is up while its process lives", () => {
     const bare = { ...config, forwards: [] };
     const { view } = deriveConnection(
-      base({ config: bare, ports: [], tunnel: { alive: true, since: SINCE } }),
+      base({ config: bare, ports: [], tunnel: { alive: true, since: SINCE, sessionId: "acme" } }),
     );
     assert.equal(view.state, "up");
   });
@@ -242,7 +242,7 @@ describe("#444/AC-4 the reason, in the order of the closed list", () => {
   it("#444/AC-4 (3) the tunnel up and nothing answering on the far side", () => {
     const { view } = deriveConnection(
       base({
-        tunnel: { alive: true, since: SINCE },
+        tunnel: { alive: true, since: SINCE, sessionId: "acme" },
         ports: [port(14720, "unanswered"), port(13000, "unanswered")],
         failure,
       }),
@@ -251,11 +251,39 @@ describe("#444/AC-4 the reason, in the order of the closed list", () => {
     assert.equal(view.lastError?.reason, "core-not-answering");
     const partly = deriveConnection(
       base({
-        tunnel: { alive: true, since: SINCE },
+        tunnel: { alive: true, since: SINCE, sessionId: "acme" },
         ports: [port(14720, "unanswered"), port(13000, "responding")],
       }),
     ).view;
     assert.equal(partly.state, "up", "one forward with nothing behind it does not drop the tunnel");
+  });
+
+  it("#445/AC-2 a tunnel whose process lives but whose ports stopped answering is down, can still be stopped, and is published as running", () => {
+    const silentTunnel = { alive: true, since: SINCE, sessionId: "acme" };
+    const { view } = deriveConnection(
+      base({ tunnel: silentTunnel, ports: [port(14720, "unanswered"), port(13000, "unanswered")] }),
+    );
+    assert.equal(view.state, "down");
+    assert.equal(view.lastError?.reason, "core-not-answering");
+    assert.deepEqual(view.tunnel, { sessionId: "acme", since: SINCE });
+    assert.isTrue(view.actions.stop, "the process is alive, so stop is accepted");
+    assert.isTrue(view.actions.reconnect);
+    const gone = deriveConnection(base()).view;
+    assert.isNull(gone.tunnel);
+    assert.isFalse(gone.actions.stop, "no process, nothing to stop");
+    const busy = deriveConnection(
+      base({ tunnel: silentTunnel, job: running("start", "read"), jobAlive: true }),
+    ).view;
+    assert.isFalse(busy.actions.stop, "while a job runs only cancel applies");
+  });
+
+  it("#445/AC-2 the running tunnel's session is the one it started with, not the saved one", () => {
+    const edited = { ...config, sessionId: "beta" };
+    const { view } = deriveConnection(
+      base({ config: edited, tunnel: { alive: true, since: SINCE, sessionId: "acme" } }),
+    );
+    assert.equal(view.config.sessionId, "beta");
+    assert.equal(view.tunnel?.sessionId, "acme");
   });
 
   it("#444/AC-4 (4) after a failed start, the reason found in that run's record; port-busy takes the probe's holder", () => {

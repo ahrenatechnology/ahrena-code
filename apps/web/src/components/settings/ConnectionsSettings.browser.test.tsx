@@ -5,6 +5,10 @@ import {
   type DesktopAwsSessionEntry,
   type DesktopAwsState,
   type DesktopBridge,
+  type DesktopSsmAction,
+  type DesktopSsmConnectionConfig,
+  type DesktopSsmConnectionView,
+  type DesktopSsmState,
   DesktopVpnProfileId,
   type DesktopVpnAction,
   type DesktopVpnConnection,
@@ -18,11 +22,9 @@ import { auditAccessibility } from "../../../test/axe";
 import { act, render } from "../../../test/render";
 import { ConnectionsSettings } from "./ConnectionsSettings";
 
-// Red on purpose until the UI wires the desktop VPN, AWS and SSM modules. Page-level, not a
-// scripts/scenarios test: the sections gate on window.desktopBridge, which scenarios cannot supply.
-// The VPN and AWS bridges use the real contract types; the SSM bridge is a placeholder (wireframe
-// assumption A7) until its desktop module lands.
-// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- page-level test with a placeholder desktop bridge; scenarios cannot supply window.desktopBridge.
+// Page-level, not a scripts/scenarios test: the sections gate on window.desktopBridge, which
+// scenarios cannot supply. The VPN, AWS and SSM bridges use the real contract types.
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- page-level test with a stand-in desktop bridge; scenarios cannot supply window.desktopBridge.
 vi.mock("../../hooks/useSettings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
   useClientSettings: (select: (settings: unknown) => unknown) =>
@@ -34,16 +36,19 @@ vi.mock("../../hooks/useSettings", async (importOriginal) => ({
     }),
 }));
 
-type Push = (state: unknown) => void;
-type Placeholder<T = unknown> = () => Promise<T>;
-type PlaceholderKeys = "getSsmState" | "refreshSsmState" | "controlSsm" | "onSsmState";
-
 const idleAws: DesktopAwsState = {
   status: "idle",
   sessions: [],
   importable: [],
   flow: null,
   problem: null,
+};
+
+const idleSsm: DesktopSsmState = {
+  status: "idle",
+  connections: [],
+  problem: null,
+  storeUnreadable: false,
 };
 
 const disabledVpn: DesktopVpnState = {
@@ -56,24 +61,24 @@ const disabledVpn: DesktopVpnState = {
   bindings: [],
 };
 
-function installDesktop(input: { vpn?: DesktopVpnState; aws?: DesktopAwsState; ssm?: unknown }) {
+function installDesktop(input: {
+  vpn?: DesktopVpnState;
+  aws?: DesktopAwsState;
+  ssm?: DesktopSsmState;
+}) {
   const previous = window.desktopBridge;
   const aws = input.aws ?? idleAws;
   const vpn = input.vpn ?? disabledVpn;
   const push: {
     vpn?: (state: DesktopVpnState) => void;
     aws?: (state: DesktopAwsState) => void;
-    ssm?: Push;
+    ssm?: (state: DesktopSsmState) => void;
   } = {};
   const controlVpn = vi.fn(async (_action: DesktopVpnAction) => vpn);
   const controlAws = vi.fn(async (_action: DesktopAwsAction) => aws);
-  const controlSsm = vi.fn(async () => input.ssm);
-  const bridge: Omit<Partial<DesktopBridge>, PlaceholderKeys> & {
-    getSsmState: Placeholder;
-    refreshSsmState: Placeholder;
-    controlSsm: typeof controlSsm;
-    onSsmState: (listener: Push) => () => void;
-  } = {
+  const ssm = input.ssm ?? idleSsm;
+  const controlSsm = vi.fn(async (_action: DesktopSsmAction) => ssm);
+  const bridge: Partial<DesktopBridge> = {
     getLocalEnvironmentEnabled: () => true,
     getLocalEnvironmentBootstraps: () => [],
     getClientSettings: async () => null,
@@ -91,15 +96,14 @@ function installDesktop(input: { vpn?: DesktopVpnState; aws?: DesktopAwsState; s
       push.aws = listener;
       return () => {};
     },
-    getSsmState: async () => input.ssm,
-    refreshSsmState: async () => input.ssm,
+    getSsmState: async () => ssm,
+    refreshSsmState: async () => ssm,
     controlSsm,
-    onSsmState: (listener: Push) => {
+    onSsmState: (listener) => {
       push.ssm = listener;
       return () => {};
     },
   };
-  // The SSM states and methods are placeholders until its contract layer types them.
   window.desktopBridge = bridge as DesktopBridge;
   return {
     push,
@@ -165,9 +169,6 @@ const awsState = (input: {
   problem: null,
 });
 
-// These cases are red by design: the wireframe layer lands the scenarios before the screens.
-// The state and contract layers of the connections screen turn them green. Remove `.fails` from a case once it
-// passes; `it.fails` then turns red, which is the signal.
 it("connects an imported VPN profile: credentials, then Conectando, then Conectado with IP and since-time", async () => {
   using desktop = installDesktop({ vpn: vpnState({ phase: "disconnected" }) });
   await using screen = await render(<ConnectionsSettings view="environments" />, {
@@ -305,41 +306,53 @@ it("signs an expired AWS session in again with the device code, then shows CONTA
   expect(await auditAccessibility(screen.container)).toEqual([]);
 });
 
-const ssmConnection = (row: Record<string, unknown>) => ({
-  status: "available",
+const ssmConfig: DesktopSsmConnectionConfig = {
+  id: "workstation",
+  label: "Workstation",
+  kind: "ssh-over-ssm",
+  sessionId: "acme",
+  region: "sa-east-1",
+  targetId: "i-0a1b2c3d4e5f67890",
+  sshUser: "ubuntu",
+  forwards: [
+    { localPort: 14720, remotePort: 4720, label: "Ahrena Code" },
+    { localPort: 13000, remotePort: 3000, label: "catalogo" },
+  ],
+};
+const ssmPorts = (probe: "responding" | "outside"): DesktopSsmConnectionView["ports"] => [
+  { localPort: 14720, remotePort: 4720, label: "Ahrena Code", probe, holder: null },
+  { localPort: 13000, remotePort: 3000, label: "catalogo", probe, holder: null },
+];
+const ssmState = (row: Partial<DesktopSsmConnectionView>): DesktopSsmState => ({
+  status: "idle",
   connections: [
     {
-      id: "workstation",
-      name: "Workstation",
-      kind: "ssh-over-ssm",
-      session: "acme",
-      region: "sa-east-1",
-      machine: "i-0a1b2c3d4e5f67890",
-      user: "ubuntu",
-      forwards: [
-        { localPort: 14720, remotePort: 4720, label: "Ahrena Code" },
-        { localPort: 13000, remotePort: 3000, label: "catalogo" },
-      ],
+      config: ssmConfig,
+      state: "down",
       since: "2026-12-19T06:11:00.000Z",
-      job: null,
+      ports: ssmPorts("outside"),
+      cloud: { sessionId: "acme", state: "expired", expiresAt: null },
       lastError: null,
+      actions: { start: false, stop: false, reconnect: false, loginAndStart: false },
+      job: null,
+      tunnel: null,
       ...row,
     },
   ],
+  problem: null,
+  storeUnreadable: false,
 });
-const ssmPorts = (state: "up" | "down") => [
-  { localPort: 14720, remotePort: 4720, state },
-  { localPort: 13000, remotePort: 3000, state },
-];
 
-it.fails("shows SSO expirado and the main action for a down SSM connection, then Conectada with its forwarded ports after sign-in and start", async () => {
+it("shows SSO expirado and the main action for a down SSM connection, then Conectada with its forwarded ports after sign-in and start", async () => {
   using desktop = installDesktop({
     aws: awsState({ session: { status: "expired", expiresAt: "2026-12-19T06:10:00.000Z" } }),
-    ssm: ssmConnection({
-      state: "down",
-      ports: ssmPorts("down"),
-      cloud: { session: "acme", state: "expired", expiresAt: "2026-12-19T06:10:00.000Z" },
-      lastError: { reason: "sso-expired", at: "2026-12-19T06:11:00.000Z", exitCode: null },
+    ssm: ssmState({
+      lastError: {
+        reason: "sso-expired",
+        at: "2026-12-19T06:11:00.000Z",
+        exitCode: null,
+        holder: null,
+      },
       actions: { start: true, stop: false, reconnect: true, loginAndStart: true },
     }),
   });
@@ -354,24 +367,35 @@ it.fails("shows SSO expirado and the main action for a down SSM connection, then
   await expect
     .element(screen.getByRole("button", { name: "Entrar na AWS e subir o túnel", exact: true }))
     .toBeVisible();
+  expect(await auditAccessibility(screen.container)).toEqual([]);
 
   // State 26b: the main action asks the desktop for the sign-in followed by the start, and nothing else.
   await userEvent.click(
     screen.getByRole("button", { name: "Entrar na AWS e subir o túnel", exact: true }),
   );
-  expect(desktop.controlSsm).toHaveBeenCalledOnce();
-  expect(JSON.stringify(desktop.controlSsm.mock.calls[0])).toContain("workstation");
-  expect(JSON.stringify(desktop.controlSsm.mock.calls[0])).toContain("login-and-start");
+  expect(desktop.controlSsm).toHaveBeenCalledExactlyOnceWith({
+    action: "login-and-start",
+    id: "workstation",
+  });
   await act(async () =>
     desktop.push.ssm?.(
-      ssmConnection({
+      ssmState({
         state: "starting",
-        ports: ssmPorts("down"),
-        job: { kind: "login-and-start", step: "login", state: "running" },
+        job: {
+          kind: "login-and-start",
+          steps: ["login", "start"],
+          step: "login",
+          state: "running",
+          startedAt: "2026-12-19T06:11:00.000Z",
+          endedAt: null,
+          stepStartedAt: "2026-12-19T06:11:00.000Z",
+          stepTimeoutSeconds: null,
+        },
       }),
     ),
   );
   await expect.element(screen.getByText("Entrando na AWS…", { exact: true })).toBeVisible();
+  expect(await auditAccessibility(screen.container)).toEqual([]);
 
   // State 23: after the sign-in and the start the connection is up and lists its forwarded ports.
   await act(async () =>
@@ -388,10 +412,11 @@ it.fails("shows SSO expirado and the main action for a down SSM connection, then
   );
   await act(async () =>
     desktop.push.ssm?.(
-      ssmConnection({
+      ssmState({
         state: "up",
-        ports: ssmPorts("up"),
-        cloud: { session: "acme", state: "valid", expiresAt: "2026-12-19T22:02:00.000Z" },
+        tunnel: { sessionId: "acme", since: "2026-12-19T06:11:00.000Z" },
+        ports: ssmPorts("responding"),
+        cloud: { sessionId: "acme", state: "valid", expiresAt: "2026-12-19T22:02:00.000Z" },
         actions: { start: false, stop: true, reconnect: true, loginAndStart: false },
       }),
     ),
@@ -403,4 +428,6 @@ it.fails("shows SSO expirado and the main action for a down SSM connection, then
   await expect
     .element(screen.getByRole("button", { name: "Parar o túnel", exact: true }))
     .toBeVisible();
+
+  expect(await auditAccessibility(screen.container)).toEqual([]);
 });

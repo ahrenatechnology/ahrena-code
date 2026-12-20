@@ -1,11 +1,14 @@
 import { assert, describe, it } from "@effect/vitest";
-import type { DesktopVpnAction } from "@t3tools/contracts";
+import type { DesktopVpnAction, DesktopVpnReason } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Logger from "effect/Logger";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 import { idleReport, storedProfile } from "./test/vpnFakes.ts";
 import { makeSessionFixture, type SessionFixture } from "./test/vpnUnitFixtures.ts";
 import type { HelperStatusReport } from "./VpnHelperProtocol.ts";
+import { VpnFederatedSignInError, type VpnFederatedSignInFailure } from "./VpnPorts.ts";
 
 const PASSWORD = "p4ss-word-for-test";
 const USER = "alice-for-test";
@@ -188,6 +191,418 @@ describe("VpnSession stored credentials", () => {
         false,
       );
       assert.equal(phaseOf(fixture), "awaiting-input");
+    }),
+  );
+});
+
+const SIGN_IN_URL = "https://portal.sso.example.com/saml/assertion/abc?SAMLRequest=fVJN";
+const SAML_ANSWER = "saml-answer-for-test";
+
+const federatedAsk = (
+  kind: "auth" | "private_key" | "dynamic_challenge" = "dynamic_challenge",
+) => ({
+  ...asking(kind, kind === "dynamic_challenge" ? SIGN_IN_URL : null),
+  federated: true,
+});
+
+// A browser sign-in the test steers: what it does, how often it ran, and whether it was cut short.
+const makeSignIn = (
+  behaviour: (input: {
+    readonly challenge: Redacted.Redacted<string> | null;
+  }) => Effect.Effect<Redacted.Redacted<string>, VpnFederatedSignInError> = () =>
+    Effect.succeed(Redacted.make(SAML_ANSWER)),
+) => {
+  const control = {
+    started: Deferred.makeUnsafe<void>(),
+    runs: 0,
+    interrupted: false,
+    challenges: [] as Array<string | null>,
+  };
+  const run = (input: { readonly challenge: Redacted.Redacted<string> | null }) => {
+    control.runs += 1;
+    control.challenges.push(input.challenge === null ? null : Redacted.value(input.challenge));
+    return Deferred.succeed(control.started, undefined).pipe(
+      Effect.andThen(behaviour(input)),
+      Effect.onInterrupt(() =>
+        Effect.sync(() => {
+          control.interrupted = true;
+        }),
+      ),
+    );
+  };
+  return { control, service: { run } };
+};
+
+const answersSent = (fixture: SessionFixture) =>
+  fixture.requests.filter((request) => request.type === "answer");
+const stopsSent = (fixture: SessionFixture) =>
+  fixture.requests.filter((request) => request.type === "stop");
+// The sign-in runs in its own fiber: let it, and what it queued behind the lock, finish.
+const settle = Effect.gen(function* () {
+  for (let turn = 0; turn < 6; turn += 1) yield* Effect.yieldNow;
+});
+
+describe("#447/AC-5 VpnSession browser sign-in", () => {
+  it.effect("keeps polling and lets Cancel through while the person signs in", () =>
+    Effect.gen(function* () {
+      const signIn = makeSignIn(() => Effect.never);
+      const fixture = yield* makeSessionFixture({
+        storedDocument: confirmed,
+        federated: signIn.service,
+      });
+      yield* waitingFor(fixture, federatedAsk());
+      assert.equal(phaseOf(fixture), "awaiting-browser");
+      yield* Deferred.await(signIn.control.started);
+      yield* fixture.session.refresh;
+      assert.equal(phaseOf(fixture), "awaiting-browser");
+      yield* fixture.session.disconnect("atlas");
+      assert.equal(signIn.control.interrupted, true);
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.equal(answersSent(fixture).length, 0);
+    }),
+  );
+
+  it.effect("hands the helper what the sign-in returns, and shows connecting", () =>
+    Effect.gen(function* () {
+      const signIn = makeSignIn();
+      const fixture = yield* makeSessionFixture({
+        storedDocument: confirmed,
+        federated: signIn.service,
+      });
+      yield* waitingFor(fixture, federatedAsk());
+      yield* settle;
+      const [answer] = answersSent(fixture);
+      assert.equal(answer?.type === "answer" ? answer.prompt : "", "dynamic_challenge");
+      assert.equal(
+        answer?.type === "answer"
+          ? Redacted.value(answer.challengeResponse ?? Redacted.make(""))
+          : "",
+        SAML_ANSWER,
+      );
+      assert.equal(phaseOf(fixture), "connecting");
+      assert.deepStrictEqual(signIn.control.challenges, [SIGN_IN_URL]);
+    }),
+  );
+
+  it.effect("ends a second challenge before the tunnel is up as a refused sign-in", () =>
+    Effect.gen(function* () {
+      const signIn = makeSignIn();
+      const fixture = yield* makeSessionFixture({
+        storedDocument: confirmed,
+        federated: signIn.service,
+      });
+      yield* waitingFor(fixture, federatedAsk());
+      yield* settle;
+      fixture.helper.report = federatedAsk();
+      yield* fixture.session.refresh;
+      yield* settle;
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "sign_in_refused",
+      });
+      assert.equal(signIn.control.runs, 1);
+      assert.equal(stopsSent(fixture).length, 1);
+    }),
+  );
+
+  it.effect("runs the browser flow again when a connected tunnel re-authenticates", () =>
+    Effect.gen(function* () {
+      const signIn = makeSignIn();
+      const fixture = yield* makeSessionFixture({
+        storedDocument: confirmed,
+        federated: signIn.service,
+      });
+      yield* waitingFor(fixture, federatedAsk());
+      yield* settle;
+      fixture.helper.report = { ...idleReport, federated: true, state: "connected" };
+      yield* fixture.session.refresh;
+      assert.equal(phaseOf(fixture), "connected");
+      fixture.helper.report = federatedAsk();
+      yield* fixture.session.refresh;
+      yield* settle;
+      assert.equal(signIn.control.runs, 2);
+      assert.equal(answersSent(fixture).length, 2);
+      assert.equal(phaseOf(fixture), "reconnecting");
+    }),
+  );
+
+  it.effect("keeps the original drop time when the sign-in answers during a reconnect", () =>
+    Effect.gen(function* () {
+      const signIn = makeSignIn();
+      const fixture = yield* makeSessionFixture({
+        storedDocument: confirmed,
+        federated: signIn.service,
+      });
+      yield* waitingFor(fixture, { ...idleReport, federated: true, state: "connected" });
+      yield* TestClock.adjust("10 seconds");
+      fixture.helper.report = { ...idleReport, federated: true, state: "connecting" };
+      yield* fixture.session.refresh;
+      const droppedAt = fixture.session.connectionOf("atlas");
+      assert.equal(droppedAt.phase, "reconnecting");
+      yield* TestClock.adjust("10 seconds");
+      fixture.helper.report = federatedAsk();
+      yield* fixture.session.refresh;
+      yield* settle;
+      assert.equal(signIn.control.runs, 1);
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), droppedAt);
+    }),
+  );
+
+  it.effect("marks a refused sign-in during a reconnect as a dropped link", () =>
+    Effect.gen(function* () {
+      const signIn = makeSignIn();
+      const fixture = yield* makeSessionFixture({
+        storedDocument: confirmed,
+        federated: signIn.service,
+      });
+      yield* waitingFor(fixture, { ...idleReport, federated: true, state: "connected" });
+      fixture.helper.report = federatedAsk();
+      yield* fixture.session.refresh;
+      yield* settle;
+      fixture.helper.report = federatedAsk();
+      yield* fixture.session.refresh;
+      yield* settle;
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "sign_in_refused",
+        dropped: true,
+      });
+    }),
+  );
+
+  it.effect("never asks a federated session for an account: it stops and ends refused", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({
+        storedDocument: { profiles: [STORED] },
+        federated: makeSignIn().service,
+      });
+      yield* waitingFor(fixture, federatedAsk("auth"));
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "sign_in_refused",
+      });
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.equal(answersSent(fixture).length, 0);
+    }),
+  );
+
+  it.effect("still asks a federated session for a key passphrase", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({
+        storedDocument: confirmed,
+        federated: makeSignIn().service,
+      });
+      yield* waitingFor(fixture, federatedAsk("private_key"));
+      assert.equal(phaseOf(fixture), "awaiting-input");
+    }),
+  );
+
+  const endings: ReadonlyArray<readonly [VpnFederatedSignInFailure, DesktopVpnReason]> = [
+    ["unavailable", "federated_unavailable"],
+    ["port_busy", "sign_in_port_busy"],
+    ["timed_out", "sign_in_timed_out"],
+    ["refused", "sign_in_refused"],
+  ];
+  it.effect.each(endings)(
+    "ends as the closed reason, and stops the engine, when the sign-in is %s",
+    ([failure, reason]) =>
+      Effect.gen(function* () {
+        const fixture = yield* makeSessionFixture({
+          storedDocument: confirmed,
+          federated: makeSignIn(() => Effect.fail(new VpnFederatedSignInError({ reason: failure })))
+            .service,
+        });
+        yield* waitingFor(fixture, federatedAsk());
+        yield* settle;
+        assert.deepStrictEqual(fixture.session.connectionOf("atlas"), { phase: "error", reason });
+        assert.equal(stopsSent(fixture).length, 1);
+        assert.equal(answersSent(fixture).length, 0);
+      }),
+  );
+
+  it.effect("ends as unavailable, and not stuck, when the sign-in itself breaks", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({
+        storedDocument: confirmed,
+        federated: makeSignIn(() => Effect.die("broken")).service,
+      });
+      yield* waitingFor(fixture, federatedAsk());
+      yield* settle;
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "federated_unavailable",
+      });
+    }),
+  );
+
+  it.effect("keeps the sign-in URL and the answer out of the state and the logs", () => {
+    const logged: string[] = [];
+    const logger = Logger.make(({ message }) => {
+      logged.push(JSON.stringify(message));
+    });
+    return Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({
+        storedDocument: confirmed,
+        federated: makeSignIn().service,
+      });
+      yield* waitingFor(fixture, federatedAsk());
+      const during = JSON.stringify(fixture.session.connectionOf("atlas"));
+      yield* settle;
+      const everything = [
+        during,
+        JSON.stringify(fixture.session.connectionOf("atlas")),
+        ...logged,
+      ].join("\n");
+      assert.notInclude(everything, "portal.sso.example.com");
+      assert.notInclude(everything, SAML_ANSWER);
+    }).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+  });
+});
+
+describe("#447/AC-5 VpnSession engine left running", () => {
+  // A sign-in that has its answer but waits for the test, so the helper can be broken first.
+  const gatedSignIn = () => {
+    const gate = Deferred.makeUnsafe<void>();
+    const signIn = makeSignIn(() =>
+      Deferred.await(gate).pipe(Effect.as(Redacted.make(SAML_ANSWER))),
+    );
+    return { signIn, release: Deferred.succeed(gate, undefined) };
+  };
+
+  it.effect("stops the engine when the answer cannot be delivered", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({
+        storedDocument: confirmed,
+        federated: makeSignIn().service,
+      });
+      fixture.helper.unreachableOn = ["answer"];
+      yield* waitingFor(fixture, federatedAsk());
+      yield* settle;
+      assert.deepStrictEqual(fixture.session.connectionOf("atlas"), {
+        phase: "error",
+        reason: "helper_unreachable",
+      });
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.engineMayRun);
+    }),
+  );
+
+  it.effect("stops the engine when the helper refuses the answer", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({
+        storedDocument: confirmed,
+        federated: makeSignIn().service,
+      });
+      fixture.helper.errorOn = { answer: "no_prompt" };
+      yield* waitingFor(fixture, federatedAsk());
+      yield* settle;
+      assert.equal(phaseOf(fixture), "error");
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.engineMayRun);
+    }),
+  );
+
+  // The helper goes away between the sign-in and the answer: the answer and the stop both fail.
+  const strandedEngine = Effect.gen(function* () {
+    const { signIn, release } = gatedSignIn();
+    const fixture = yield* makeSessionFixture({
+      storedDocument: confirmed,
+      federated: signIn.service,
+    });
+    yield* waitingFor(fixture, federatedAsk());
+    yield* Deferred.await(signIn.control.started);
+    fixture.helper.unreachable = true;
+    yield* release;
+    yield* settle;
+    fixture.helper.unreachable = false;
+    return fixture;
+  });
+
+  it.effect("remembers the stranded engine, and stops it on the next Disconnect", () =>
+    Effect.gen(function* () {
+      const fixture = yield* strandedEngine;
+      assert.equal(phaseOf(fixture), "error");
+      assert.equal(fixture.memory.engineMayRun, "atlas");
+      assert.equal(stopsSent(fixture).length, 0);
+      yield* fixture.session.disconnect("atlas");
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.isNull(fixture.memory.engineMayRun);
+      assert.isNull(fixture.memory.problem);
+      assert.equal(phaseOf(fixture), "disconnected");
+    }),
+  );
+
+  it.effect("keeps the mark when the Disconnect cannot reach the helper either", () =>
+    Effect.gen(function* () {
+      const fixture = yield* strandedEngine;
+      fixture.helper.unreachable = true;
+      yield* fixture.session.disconnect("atlas");
+      assert.equal(fixture.memory.engineMayRun, "atlas");
+      fixture.helper.unreachable = false;
+      yield* fixture.session.disconnect("atlas");
+      assert.isNull(fixture.memory.engineMayRun);
+      assert.equal(stopsSent(fixture).length, 1);
+    }),
+  );
+
+  it.effect("keeps the mark when the helper refuses the stop, and sends the stop again", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({
+        storedDocument: confirmed,
+        federated: makeSignIn().service,
+      });
+      fixture.helper.errorOn = { answer: "no_prompt", stop: "too_many_connections" };
+      yield* waitingFor(fixture, federatedAsk());
+      yield* settle;
+      assert.equal(phaseOf(fixture), "error");
+      assert.equal(stopsSent(fixture).length, 1);
+      assert.equal(fixture.memory.engineMayRun, "atlas");
+      fixture.helper.errorOn = {};
+      yield* fixture.session.disconnect("atlas");
+      assert.equal(stopsSent(fixture).length, 2);
+      assert.isNull(fixture.memory.engineMayRun);
+      assert.equal(phaseOf(fixture), "disconnected");
+    }),
+  );
+
+  it.effect("stops the stranded engine before the next Connect starts", () =>
+    Effect.gen(function* () {
+      const fixture = yield* strandedEngine;
+      yield* fixture.session.connect("atlas");
+      assert.deepStrictEqual(
+        fixture.requests.map((request) => request.type),
+        ["start", "status", "stop", "start"],
+      );
+      assert.isNull(fixture.memory.engineMayRun);
+      assert.equal(phaseOf(fixture), "connecting");
+    }),
+  );
+
+  it.effect(
+    "ends Connect as busy while the stopped engine winds down, and the next try works",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* strandedEngine;
+        fixture.helper.errorOn = { start: "busy" };
+        yield* fixture.session.connect("atlas");
+        assert.equal(fixture.memory.problem, "busy");
+        assert.isNull(fixture.memory.engineMayRun);
+        assert.equal(fixture.memory.session, null);
+        fixture.helper.errorOn = {};
+        yield* fixture.session.connect("atlas");
+        assert.equal(phaseOf(fixture), "connecting");
+      }),
+  );
+
+  it.effect("never stops an engine this app did not start", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeSessionFixture({ storedDocument: confirmed });
+      fixture.helper.errorOn = { start: "busy" };
+      yield* fixture.session.connect("atlas");
+      assert.equal(fixture.memory.problem, "busy");
+      yield* fixture.session.disconnect("atlas");
+      assert.equal(fixture.memory.problem, "not-connected");
+      assert.equal(stopsSent(fixture).length, 0);
     }),
   );
 });

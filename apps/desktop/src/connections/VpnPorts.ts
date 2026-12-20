@@ -38,32 +38,43 @@ export const tunnelProbeLayer = Layer.succeed(VpnTunnelProbe, {
   addresses: Effect.sync(() => tunnelAddresses(NodeOS.networkInterfaces())),
 });
 
-export class VpnFederatedUnavailable extends Schema.TaggedError<VpnFederatedUnavailable>()(
-  "VpnFederatedUnavailable",
-  {},
+/** How a browser sign-in ends without an answer. Cancel is an interruption, not one of these. */
+export const VpnFederatedSignInFailure = Schema.Literals([
+  "unavailable",
+  "port_busy",
+  "timed_out",
+  "refused",
+]);
+export type VpnFederatedSignInFailure = typeof VpnFederatedSignInFailure.Type;
+
+export class VpnFederatedSignInError extends Schema.TaggedError<VpnFederatedSignInError>()(
+  "VpnFederatedSignInError",
+  { reason: VpnFederatedSignInFailure },
 ) {
   override get message() {
-    return "The federated sign-in is not available.";
+    return "The federated sign-in did not complete.";
   }
 }
 
 /**
  * The browser sign-in of a federated (SAML) profile. It gets the helper's challenge text (where to
- * sign in) and returns the response the helper answers its dynamic challenge with. It is not built yet:
- * until it is, the port fails, and the module reports `federated_unavailable`.
+ * sign in) and returns the response the helper answers its dynamic challenge with. The challenge
+ * holds the identity provider's URL, so it travels redacted; the answer does too.
  */
 export class VpnFederatedSignIn extends Context.Service<
   VpnFederatedSignIn,
   {
     readonly run: (input: {
       readonly profileId: string;
-      readonly challenge: string | null;
-    }) => Effect.Effect<Redacted.Redacted<string>, VpnFederatedUnavailable>;
+      readonly challenge: Redacted.Redacted<string> | null;
+    }) => Effect.Effect<Redacted.Redacted<string>, VpnFederatedSignInError>;
   }
 >()("@t3tools/desktop/connections/VpnPorts/VpnFederatedSignIn") {}
 
 export const federatedUnavailableLayer = Layer.succeed(VpnFederatedSignIn, {
-  run: Effect.fn("VpnFederatedSignIn.run")(() => Effect.fail(new VpnFederatedUnavailable())),
+  run: Effect.fn("VpnFederatedSignIn.run")(() =>
+    Effect.fail(new VpnFederatedSignInError({ reason: "unavailable" })),
+  ),
 });
 
 const VPN_HELPER_SERVICE_NAME = "technology.ahrena.code.vpn-helper.plist";
