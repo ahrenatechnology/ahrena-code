@@ -273,3 +273,42 @@ export const DesktopSsmSshConfigImport = Schema.Struct({
   proxyCommand: Schema.NullOr(Schema.String.check(Schema.isMaxLength(2048))),
 });
 export type DesktopSsmSshConfigImport = typeof DesktopSsmSshConfigImport.Type;
+
+/** The session and region whose online managed machines the person asks to list. */
+export const DesktopSsmMachineSearchRequest = Schema.Struct({
+  sessionId: DesktopAwsSessionId,
+  region: DesktopAwsRegion,
+});
+export type DesktopSsmMachineSearchRequest = typeof DesktopSsmMachineSearchRequest.Type;
+
+/** One online managed machine. The name and platform are what SSM reports, cleaned and bounded. */
+export const DesktopSsmMachine = Schema.Struct({
+  id: DesktopSsmTargetId,
+  name: Schema.NullOr(Schema.String.check(Schema.isMaxLength(64))),
+  platform: Schema.NullOr(Schema.String.check(Schema.isMaxLength(32))),
+});
+export type DesktopSsmMachine = typeof DesktopSsmMachine.Type;
+
+/** Why a search failed, as a closed list. Never a line of what AWS answered. */
+export const DesktopSsmMachineSearchFailure = Schema.Literals([
+  "expired",
+  "denied",
+  "timed-out",
+  "failed",
+]);
+export type DesktopSsmMachineSearchFailure = typeof DesktopSsmMachineSearchFailure.Type;
+
+/**
+ * The outcome of a search: the machines found (`truncated` when the list was cut at its bound),
+ * a reason it failed, or `disabled` while the Labs flag is off.
+ */
+export const DesktopSsmMachineSearch = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("ok"),
+    machines: Schema.Array(DesktopSsmMachine).check(Schema.isMaxLength(200)),
+    truncated: Schema.Boolean,
+  }),
+  Schema.Struct({ status: Schema.Literal("error"), reason: DesktopSsmMachineSearchFailure }),
+  Schema.Struct({ status: Schema.Literal("disabled") }),
+]);
+export type DesktopSsmMachineSearch = typeof DesktopSsmMachineSearch.Type;

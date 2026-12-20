@@ -2,6 +2,8 @@ import type { DesktopAwsState, DesktopAwsAction } from "./desktopCloud.ts";
 import type {
   DesktopSsmState,
   DesktopSsmAction,
+  DesktopSsmMachineSearch,
+  DesktopSsmMachineSearchRequest,
   DesktopSsmSshConfigImport,
   DesktopSsmSshConfigRequest,
 } from "./desktopSsm.ts";
@@ -1145,6 +1147,7 @@ export interface DesktopBridge {
   refreshSsmState?: () => Promise<DesktopSsmState>;
   controlSsm?: (action: DesktopSsmAction) => Promise<DesktopSsmState>;
   importSsmSshConfig?: (request: DesktopSsmSshConfigRequest) => Promise<DesktopSsmSshConfigImport>;
+  searchSsmMachines?: (request: DesktopSsmMachineSearchRequest) => Promise<DesktopSsmMachineSearch>;
   onSsmState?: (listener: (state: DesktopSsmState) => void) => () => void;
   controlVpn?: (action: DesktopVpnAction) => Promise<DesktopVpnState>;
   onVpnState?: (listener: (state: DesktopVpnState) => void) => () => void;
