@@ -256,6 +256,9 @@ const AWS_REFUSED_OPTIONS = new Set([
   "--endpoint-url",
   "--with-decryption",
   "--debug",
+  // Both can carry `WithDecryption: true`, `file://` forms included.
+  "--cli-input-json",
+  "--cli-input-yaml",
 ]);
 const AWS_FLAGS_WITHOUT_VALUE = new Set([
   "--no-paginate",

@@ -232,6 +232,11 @@ describe("Auto coordination instructions", () => {
     expect(text).toContain("read-only shell lookups");
     expect(text).toContain("gh api with GET only");
     expect(text).toContain("aws describe-, list- and get- operations");
+    expect(text).toContain("except those that return a secret, token, password, key or credential");
+    expect(text).toContain("--with-decryption, --cli-input-json, --cli-input-yaml, --debug");
+    expect(text).toContain("--endpoint-url");
+    expect(text).toContain("jq without env");
+    expect(text).toContain("rg without --pre");
     expect(text).toContain("not even 2>&1 or 2>/dev/null");
     expect(text).toContain("no unquoted globs or braces");
     expect(text).toContain("counts as work and fails this turn");

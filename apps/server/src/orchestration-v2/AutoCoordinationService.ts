@@ -11,6 +11,7 @@ import { autoCoordinationPrompt } from "../ahrena/autoCoordination.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { definitiveStartRejectionReason } from "./DefinitiveStartRejection.ts";
 import { ProviderTurnStartError } from "./ProviderTurnStartService.ts";
 import * as Option from "effect/Option";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -158,15 +159,16 @@ export const layer = Layer.effect(
             proposal,
           });
         }).pipe(
-          Effect.mapError(
-            (cause) =>
-              new ProviderTurnStartError({
-                runId,
-                cause,
-                ...(startingRun?.activeAttemptId ? { attemptId: startingRun.activeAttemptId } : {}),
-                ...(startingRun?.rootNodeId ? { rootNodeId: startingRun.rootNodeId } : {}),
-              }),
-          ),
+          Effect.mapError((cause) => {
+            const definitiveReason = definitiveStartRejectionReason(cause);
+            return new ProviderTurnStartError({
+              runId,
+              cause,
+              ...(definitiveReason === undefined ? {} : { definitiveReason }),
+              ...(startingRun?.activeAttemptId ? { attemptId: startingRun.activeAttemptId } : {}),
+              ...(startingRun?.rootNodeId ? { rootNodeId: startingRun.rootNodeId } : {}),
+            });
+          }),
         );
       }),
     });

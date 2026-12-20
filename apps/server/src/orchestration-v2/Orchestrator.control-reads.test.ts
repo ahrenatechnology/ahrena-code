@@ -6337,3 +6337,133 @@ it.effect.each([
     ),
   );
 });
+
+const decodeModeMismatchContext = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      action: Schema.String,
+      workAccepted: Schema.Boolean,
+      blocker: Schema.optional(Schema.String),
+      instruction: Schema.String,
+    }),
+  ),
+);
+
+it.effect.each([
+  "model-differs",
+  "runtime-mode-differs",
+  "interaction-mode-differs",
+  "modes-match",
+] as const)("#480 Auto continue to a child with different modes: %s", (scenario) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make(`mode-mismatch-${scenario}`);
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`${scenario}:create`),
+      threadId,
+      projectId: ProjectId.make("project:mode-mismatch"),
+      title: "Auto request",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      agentSelection: DEFAULT_FRAMEWORK_AGENT,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`${scenario}:first`),
+      threadId,
+      messageId: MessageId.make(`${scenario}:first`),
+      text: "Include the API history",
+      attachments: [],
+      createdBy: "user",
+      creationSource: "web",
+      dispatchMode: { type: "start_immediately" },
+    });
+    const run = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+    yield* orchestrator.dispatch({
+      type: "delegated_task.request",
+      commandId: CommandId.make(`${scenario}:delegate`),
+      parentThreadId: threadId,
+      parentRunId: run.id,
+      parentNodeId: run.rootNodeId!,
+      task: "Investigate the API",
+      handoff: "Read only",
+      agentSelection: ATHENA_FRAMEWORK_AGENT,
+      modelSelection,
+      runtimeMode: scenario === "runtime-mode-differs" ? "approval-required" : "full-access",
+      interactionMode: scenario === "interaction-mode-differs" ? "plan" : "default",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    const task = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
+    const childBefore = yield* projections.getThreadRecords(task.childThreadId!, ["messages"]);
+    if (scenario === "model-differs")
+      // The person switched the Auto thread's model after the specialist was delegated.
+      yield* projections.apply({
+        id: EventId.make(`${scenario}:switch-model`),
+        type: "run.updated",
+        threadId,
+        occurredAt: yield* DateTime.now,
+        payload: { ...run, modelSelection: { instanceId, model: "gpt-5.1-codex-mini" } },
+      });
+    yield* orchestrator.dispatch({
+      type: "auto.request.resolve",
+      commandId: CommandId.make(`auto-route:${run.id}`),
+      threadId,
+      runId: run.id,
+      attemptId: run.activeAttemptId!,
+      childThreadId: task.childThreadId,
+      proposal: {
+        action: "continue",
+        taskId: task.id,
+        agentSelection: null,
+        handoff: "Preserve the existing request.",
+      },
+    });
+    const saved = (yield* projections.getRun(threadId, run.id))!.autoSpecialistInteraction!;
+    const childAfter = yield* projections.getThreadRecords(task.childThreadId!, ["messages"]);
+    const followups = childAfter.messages.filter((item) => item.id.startsWith("auto-followup:"));
+    if (scenario === "modes-match") {
+      assert.equal(saved.runtimeDecision?.action, "continue", "#480/AC-4 matching modes continue");
+      assert.equal(saved.kind, "followup");
+      assert.lengthOf(followups, 1, "#480/AC-4 the follow-up reaches the child");
+      return;
+    }
+    assert.equal(saved.resolution, "coordination", "#480/AC-1 the turn starts as coordination");
+    assert.equal(saved.taskId, task.id, "#480/AC-1 coordination stays on the task");
+    assert.lengthOf(followups, 0, "#480/AC-1 no follow-up is dispatched to the child");
+    assert.equal(
+      childAfter.messages.length,
+      childBefore.messages.length,
+      "#480/AC-1 the child receives no message",
+    );
+    assert.notEqual(saved.kind, "followup", "#480/AC-3 the interaction is not a follow-up");
+    assert.equal(saved.runtimeDecision?.action, "consult", "#480/AC-3 not a follow-up decision");
+    const recorded = yield* decodeModeMismatchContext(
+      (saved.runtimeDecision?.context ?? "").split("\n")[0],
+    );
+    assert.isFalse(recorded.workAccepted, "#480/AC-3 no work is claimed as accepted");
+    assert.include(
+      recorded.blocker,
+      "model or permission modes differ",
+      "#480/AC-2 Auto is told why the specialist was not continued",
+    );
+    assert.include(recorded.blocker, "new delegation", "#480/AC-2 Auto is told what to do next");
+    assert.notInclude(
+      recorded.instruction,
+      "send it to this task's specialist",
+      "#480/AC-2 the instruction does not send the request to the mismatched specialist",
+    );
+    assert.include(
+      recorded.instruction,
+      "delegate_task",
+      "#480/AC-2 the instruction points Auto to a new delegation",
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
