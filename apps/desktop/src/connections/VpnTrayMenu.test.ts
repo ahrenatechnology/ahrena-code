@@ -3,6 +3,7 @@ import type {
   DesktopVpnAction,
   DesktopVpnConnection,
   DesktopVpnProfileEntry,
+  DesktopVpnReason,
   DesktopVpnState,
 } from "@t3tools/contracts";
 import { vpnTrayItems } from "./VpnTrayMenu.ts";
@@ -176,5 +177,19 @@ describe("vpnTrayItems", () => {
     const { items } = build(stateOf([]));
     assert.equal(items[0]?.label, "VPN: disconnected");
     assert.equal(items.filter((item) => item.label?.includes("—")).length, 0);
+  });
+
+  it("shows an unfinished browser sign-in as Disconnected, and a real error as Failed", () => {
+    const labelFor = (reason: DesktopVpnReason) =>
+      labels(build(stateOf([profile({ phase: "error", reason })])).items)[1];
+    for (const reason of [
+      "federated_unavailable",
+      "sign_in_port_busy",
+      "sign_in_timed_out",
+      "sign_in_refused",
+    ] as const) {
+      assert.equal(labelFor(reason), "atlas: Disconnected");
+    }
+    assert.equal(labelFor("engine_fatal"), "atlas: Failed");
   });
 });

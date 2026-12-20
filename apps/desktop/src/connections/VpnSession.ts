@@ -154,6 +154,16 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     return yield* failWith(id, reasonForHelperCode(response.code));
   });
 
+  // A helper error on a request of a live session, other than "nothing is running", leaves the
+  // engine alive: stop it before the session ends. Not for connect or disconnect, which end differently.
+  const stopThenOnHelperError = Effect.fn("VpnSession.stopThenOnHelperError")(function* (
+    id: string,
+    response: Extract<HelperResponse, { type: "error" }>,
+  ) {
+    if (response.code !== "not_running") yield* stopEngine(id);
+    return yield* onHelperError(id, response);
+  });
+
   const addressSince = (before: ReadonlySet<string>) =>
     probe.addresses.pipe(
       Effect.map((after) => [...after].find((address) => !before.has(address)) ?? null),
@@ -238,9 +248,12 @@ export function makeSession(input: VpnSessionInput): VpnSession {
       password: secrets.password,
       challengeResponse: null,
     });
-    if (outcome._tag === "Failure") return yield* failWith(session.profileId, "helper_unreachable");
+    if (outcome._tag === "Failure") {
+      yield* stopEngine(session.profileId);
+      return yield* failWith(session.profileId, "helper_unreachable");
+    }
     if (outcome.success.type === "error")
-      return yield* onHelperError(session.profileId, outcome.success);
+      return yield* stopThenOnHelperError(session.profileId, outcome.success);
     yield* resumeConnecting(session);
   });
 
@@ -280,10 +293,13 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     const session = memory.session;
     if (session === null) return;
     const outcome = yield* send({ type: "status" });
-    if (outcome._tag === "Failure") return yield* failWith(session.profileId, "helper_unreachable");
+    if (outcome._tag === "Failure") {
+      yield* stopEngine(session.profileId);
+      return yield* failWith(session.profileId, "helper_unreachable");
+    }
     if (outcome.success.type === "status") return yield* applyReport(session, outcome.success);
     if (outcome.success.type === "error")
-      return yield* onHelperError(session.profileId, outcome.success);
+      return yield* stopThenOnHelperError(session.profileId, outcome.success);
   });
 
   const signature = () => JSON.stringify([...memory.connections]);
@@ -347,7 +363,10 @@ export function makeSession(input: VpnSessionInput): VpnSession {
     if (memory.engineMayRun !== null) yield* stopEngine(memory.engineMayRun);
     const before = yield* probe.addresses;
     const outcome = yield* send({ type: "start", profile: profile.profile });
-    if (outcome._tag === "Failure") return yield* failWith(id, "helper_unreachable");
+    if (outcome._tag === "Failure") {
+      yield* stopEngine(id);
+      return yield* failWith(id, "helper_unreachable");
+    }
     if (outcome.success.type === "error") {
       if (outcome.success.code === "busy") memory.problem = "busy";
       else yield* onHelperError(id, outcome.success);
@@ -410,10 +429,13 @@ export function makeSession(input: VpnSessionInput): VpnSession {
       password: secret(action.password),
       challengeResponse: secret(action.challengeResponse),
     });
-    if (outcome._tag === "Failure") return yield* failWith(session.profileId, "helper_unreachable");
+    if (outcome._tag === "Failure") {
+      yield* stopEngine(session.profileId);
+      return yield* failWith(session.profileId, "helper_unreachable");
+    }
     if (outcome.success.type === "error") {
       if (outcome.success.code === "invalid_answer") memory.problem = "invalid-answer";
-      else yield* onHelperError(session.profileId, outcome.success);
+      else yield* stopThenOnHelperError(session.profileId, outcome.success);
       return;
     }
     session.promptAnswered = true;

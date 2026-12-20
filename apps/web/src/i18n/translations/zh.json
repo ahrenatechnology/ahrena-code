@@ -16677,7 +16677,7 @@
   "c267b265ad3b5dee": "Filter the agent shelf and chats by type, specialty and agent. Turning this off restores the unfiltered lists.",
   "6cb5f2c6d9df85ca": "Keep chats, browser pages and documents in central tabs. Turning this off preserves saved tabs, drafts and running tasks.",
   "1462b1250f87e79b": "Central workspace tabs",
-  "316eec3f78b774cd": "Local VPN integration",
+  "316eec3f78b774cd": "本地 VPN 集成",
   "3215483e9b5bade8": "Show the connections menu and the VPNs on this computer. Turning this off leaves VPNs and profiles unchanged.",
   "338f4a10f586b454": "Cloud connections",
   "de8d9ffe727f0d63": "Sign in to AWS from Environments. Turning this off cancels pending sign-in without signing out existing AWS sessions.",
