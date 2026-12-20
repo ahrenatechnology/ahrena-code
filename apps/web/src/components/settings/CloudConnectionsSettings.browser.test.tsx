@@ -437,7 +437,7 @@ const upTunnel = (id: string, sessionId: string): DesktopSsmState["connections"]
   lastError: null,
   actions: { start: false, stop: true, reconnect: true, loginAndStart: false },
   job: null,
-  tunnel: { sessionId, since: "2026-12-19T06:11:00.000Z" },
+  tunnel: { sessionId, since: "2026-12-19T06:11:00.000Z", ended: false, stopFailed: false },
 });
 
 const awsRowMenu = () =>

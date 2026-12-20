@@ -432,7 +432,7 @@ describe("DesktopShellEnvironment", () => {
   );
 
   it.effect.each([true])(
-    "retains the last successful cache when the user shell fails (fallback answered: %s)",
+    "retains the last successful cache when the user shell fails (fallback answered: %s) (#513/AC-1)",
     (fallbackAnswered) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -449,6 +449,7 @@ describe("DesktopShellEnvironment", () => {
             SSL_CERT_FILE: "/cached/cert.pem",
             SSL_CERT_DIR: "/cached/certs",
             T3CODE_TELEMETRY_ENABLED: "false",
+            AHRENA_CODE_TELEMETRY_ENABLED: "false",
             SSH_AUTH_SOCK: "/stale.sock",
             NODE_OPTIONS: "--bad",
           },
@@ -499,6 +500,7 @@ describe("DesktopShellEnvironment", () => {
         assert.equal(env.SSL_CERT_FILE, "");
         assert.equal(env.SSL_CERT_DIR, "/cached/certs");
         assert.equal(env.T3CODE_TELEMETRY_ENABLED, "false");
+        assert.equal(env.AHRENA_CODE_TELEMETRY_ENABLED, "false");
         assert.equal(env.SSH_AUTH_SOCK, "/current.sock");
         assert.isUndefined(env.NODE_OPTIONS);
         assert.equal(yield* fs.readFileString(cachePath), contents);
@@ -548,36 +550,44 @@ describe("DesktopShellEnvironment", () => {
     }),
   );
 
-  it.effect("hydrates PATH, SSH_AUTH_SOCK, and DO_NOT_TRACK from the login shell on macOS", () =>
-    Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = {
-        SHELL: "/bin/zsh",
-        PATH: " /Users/test/.local/bin:/usr/bin",
-      };
-      const commands: ChildProcess.Command[] = [];
+  it.effect(
+    "hydrates PATH, SSH_AUTH_SOCK, DO_NOT_TRACK, and the telemetry opt-out from the login shell on macOS (#513/AC-1)",
+    () =>
+      Effect.gen(function* () {
+        const env: NodeJS.ProcessEnv = {
+          SHELL: "/bin/zsh",
+          PATH: " /Users/test/.local/bin:/usr/bin",
+        };
+        const commands: ChildProcess.Command[] = [];
 
-      const prepared = yield* runShellEnvironment({
-        env,
-        platform: "darwin",
-        handler: (command) => {
-          commands.push(command);
-          return envOutput({
-            PATH: "/opt/homebrew/bin:/usr/bin:/opt/bin ",
-            SSH_AUTH_SOCK: "/tmp/secretive.sock",
-            HOMEBREW_PREFIX: "/opt/homebrew",
-            DO_NOT_TRACK: "1",
-          });
-        },
-      });
+        const prepared = yield* runShellEnvironment({
+          env,
+          platform: "darwin",
+          handler: (command) => {
+            commands.push(command);
+            return envOutput({
+              PATH: "/opt/homebrew/bin:/usr/bin:/opt/bin ",
+              SSH_AUTH_SOCK: "/tmp/secretive.sock",
+              HOMEBREW_PREFIX: "/opt/homebrew",
+              DO_NOT_TRACK: "1",
+              // The canonical opt-out is the one the server honours.
+              AHRENA_CODE_TELEMETRY_ENABLED: "false",
+            });
+          },
+        });
 
-      assert.equal(commands.length, 1);
-      assert.equal(commands[0]?._tag === "StandardCommand" ? commands[0].command : "", "/bin/zsh");
-      assert.equal(env.PATH, "/opt/homebrew/bin:/usr/bin:/opt/bin : /Users/test/.local/bin");
-      assert.equal(env.SSH_AUTH_SOCK, "/tmp/secretive.sock");
-      assert.equal(env.HOMEBREW_PREFIX, "/opt/homebrew");
-      assert.equal(env.DO_NOT_TRACK, "1");
-      assert.isTrue(prepared);
-    }),
+        assert.equal(commands.length, 1);
+        assert.equal(
+          commands[0]?._tag === "StandardCommand" ? commands[0].command : "",
+          "/bin/zsh",
+        );
+        assert.equal(env.PATH, "/opt/homebrew/bin:/usr/bin:/opt/bin : /Users/test/.local/bin");
+        assert.equal(env.SSH_AUTH_SOCK, "/tmp/secretive.sock");
+        assert.equal(env.HOMEBREW_PREFIX, "/opt/homebrew");
+        assert.equal(env.DO_NOT_TRACK, "1");
+        assert.equal(env.AHRENA_CODE_TELEMETRY_ENABLED, "false");
+        assert.isTrue(prepared);
+      }),
   );
 
   it.effect("falls back to a UTF-8 LC_CTYPE when no locale is available on macOS", () =>
@@ -951,27 +961,31 @@ describe("DesktopShellEnvironment", () => {
     }),
   );
 
-  it.effect("applies saved Windows user telemetry opt-outs missing from the launcher", () =>
-    Effect.gen(function* () {
-      const env: NodeJS.ProcessEnv = { PATH: "C:\\Windows\\System32" };
+  it.effect(
+    "applies saved Windows user telemetry opt-outs missing from the launcher (#513/AC-1)",
+    () =>
+      Effect.gen(function* () {
+        const env: NodeJS.ProcessEnv = { PATH: "C:\\Windows\\System32" };
 
-      yield* runShellEnvironment({
-        env,
-        platform: "win32",
-        handler: (command) =>
-          command._tag === "StandardCommand" &&
-          String(command.args.at(-1)).includes("T3CODE_TELEMETRY_ENABLED")
-            ? envOutput({
-                PATH: "C:\\Windows\\System32",
-                T3CODE_TELEMETRY_ENABLED: "false",
-                DO_NOT_TRACK: "1",
-              })
-            : envOutput({ PATH: "C:\\Windows\\System32" }),
-      });
+        yield* runShellEnvironment({
+          env,
+          platform: "win32",
+          handler: (command) =>
+            command._tag === "StandardCommand" &&
+            String(command.args.at(-1)).includes("T3CODE_TELEMETRY_ENABLED")
+              ? envOutput({
+                  PATH: "C:\\Windows\\System32",
+                  T3CODE_TELEMETRY_ENABLED: "false",
+                  AHRENA_CODE_TELEMETRY_ENABLED: "false",
+                  DO_NOT_TRACK: "1",
+                })
+              : envOutput({ PATH: "C:\\Windows\\System32" }),
+        });
 
-      assert.equal(env.T3CODE_TELEMETRY_ENABLED, "false");
-      assert.equal(env.DO_NOT_TRACK, "1");
-    }),
+        assert.equal(env.T3CODE_TELEMETRY_ENABLED, "false");
+        assert.equal(env.AHRENA_CODE_TELEMETRY_ENABLED, "false");
+        assert.equal(env.DO_NOT_TRACK, "1");
+      }),
   );
 
   it.effect("replaces a Path-spelled Windows PATH instead of adding a second key", () =>

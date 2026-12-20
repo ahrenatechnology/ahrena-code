@@ -264,6 +264,10 @@ export interface SsmConnectionView {
   readonly upSpan: string | null;
   /** A tunnel process lives, whatever its ports answer: a `down` card can still hold one. */
   readonly tunnelRunning: boolean;
+  /** The desktop is closing the process because its AWS session ended: the tunnel is down already. */
+  readonly tunnelEnded: boolean;
+  /** A stop ran out of its time and the process still lives. */
+  readonly stopNotFinished: boolean;
   readonly session: SsmSessionCell;
   /** What the tunnel forwards now: while it is up, the ports it started with. */
   readonly ports: readonly SsmPortView[];
@@ -315,7 +319,28 @@ export interface SsmAwsSessionOption {
   readonly name: string;
   readonly region: string;
   readonly expired: boolean;
+  /** Signed in with credentials that have not run out by the clock: the machines can be searched. */
+  readonly live: boolean;
 }
+
+export interface SsmMachineChoice {
+  readonly id: string;
+  readonly name: string | null;
+  readonly platform: string | null;
+}
+
+/** What a search for machines came back with; a failure carries the reason, never AWS's text. */
+export type SsmMachineSearchView =
+  | {
+      readonly status: "found";
+      readonly machines: readonly SsmMachineChoice[];
+      readonly truncated: boolean;
+    }
+  | { readonly status: "none" }
+  | {
+      readonly status: "failed";
+      readonly reason: "expired" | "denied" | "timed-out" | "failed";
+    };
 
 export interface SsmConnectionDraft {
   readonly name: string;
@@ -338,6 +363,8 @@ export interface SsmSectionView {
   readonly connections: readonly SsmConnectionView[];
   readonly awsSessions: readonly SsmAwsSessionOption[];
   readonly regions: readonly string[];
+  /** The desktop build answers machine searches; an older one does not, and typing the id stays. */
+  readonly canSearchMachines: boolean;
   readonly importPanel: SsmImportPanel;
   /** The saved connections could not be read: one row with "Try again" replaces the list. */
   readonly unreadable: boolean;
@@ -357,6 +384,10 @@ export interface SsmSectionActions {
     readonly imported: boolean;
   }) => Promise<boolean>;
   readonly onRemove: (id: string) => void;
+  readonly onSearchMachines: (input: {
+    readonly session: string;
+    readonly region: string;
+  }) => Promise<SsmMachineSearchView>;
   readonly onReload: () => void;
   readonly onOpenImport: () => void;
   readonly onCopyProxyCommand: (id: string) => void;

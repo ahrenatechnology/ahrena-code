@@ -64,6 +64,7 @@ const context = (overrides: Partial<SsmViewContext> = {}): SsmViewContext => ({
   proxyLines: {},
   importPanel: { status: "no-file" },
   readFailed: false,
+  canSearchMachines: true,
   ...overrides,
 });
 
@@ -98,7 +99,12 @@ const connection = (
   job: null,
   tunnel:
     (overrides.state ?? "up") === "up"
-      ? { sessionId: (overrides.config ?? sshConfig).sessionId, since: ago(9 * 3600 + 50 * 60) }
+      ? {
+          sessionId: (overrides.config ?? sshConfig).sessionId,
+          since: ago(9 * 3600 + 50 * 60),
+          ended: false,
+          stopFailed: false,
+        }
       : null,
   ...overrides,
 });
@@ -158,8 +164,14 @@ describe("#445/AC-2 the section view", () => {
         connection({
           state: "down",
           since: ago(30),
-          tunnel: { sessionId: "acme", since: ago(600) },
-          lastError: { reason: "core-not-answering", at: ago(30), exitCode: null, holder: null },
+          tunnel: { sessionId: "acme", since: ago(600), ended: false, stopFailed: false },
+          lastError: {
+            reason: "core-not-answering",
+            at: ago(30),
+            exitCode: null,
+            holder: null,
+            session: null,
+          },
           ports: [
             { localPort: 14720, remotePort: 4720, label: null, probe: "unanswered", holder: null },
           ],
@@ -393,26 +405,36 @@ describe("#445/AC-2 the section view", () => {
       first(state(connection({ state: "failing", lastError: reason })));
     const at = ago(120);
     expect(
-      failing({ reason: "ssm-agent-offline", at, exitCode: null, holder: null }).reason,
+      failing({ reason: "ssm-agent-offline", at, exitCode: null, holder: null, session: null })
+        .reason,
     ).toEqual({
       kind: "agent-offline",
     });
-    expect(failing({ reason: "host-unknown", at, exitCode: null, holder: null }).reason).toEqual({
+    expect(
+      failing({ reason: "host-unknown", at, exitCode: null, holder: null, session: null }).reason,
+    ).toEqual({
       kind: "host-unknown",
     });
-    expect(failing({ reason: "key-refused", at, exitCode: null, holder: null }).reason).toEqual({
+    expect(
+      failing({ reason: "key-refused", at, exitCode: null, holder: null, session: null }).reason,
+    ).toEqual({
       kind: "key-refused",
     });
     expect(
-      failing({ reason: "core-not-answering", at, exitCode: null, holder: null }).reason,
+      failing({ reason: "core-not-answering", at, exitCode: null, holder: null, session: null })
+        .reason,
     ).toEqual({
       kind: "core-not-answering",
     });
-    expect(failing({ reason: "exit-code", at, exitCode: 255, holder: null }).reason).toEqual({
+    expect(
+      failing({ reason: "exit-code", at, exitCode: 255, holder: null, session: null }).reason,
+    ).toEqual({
       kind: "exit-code",
       code: 255,
     });
-    expect(failing({ reason: "sso-expired", at, exitCode: null, holder: null }).reason).toEqual({
+    expect(
+      failing({ reason: "sso-expired", at, exitCode: null, holder: null, session: null }).reason,
+    ).toEqual({
       kind: "sso-expired",
       times: null,
       fromRecord: true,
@@ -429,7 +451,7 @@ describe("#445/AC-2 the section view", () => {
         connection({
           state: "down",
           ports: [...busyPorts],
-          lastError: { reason: "port-busy", at, exitCode: null, holder: "node" },
+          lastError: { reason: "port-busy", at, exitCode: null, holder: "node", session: null },
         }),
       ),
     );
@@ -439,7 +461,7 @@ describe("#445/AC-2 the section view", () => {
         connection({
           state: "failing",
           ports: [{ ...busyPorts[0], holder: null }],
-          lastError: { reason: "port-busy", at, exitCode: null, holder: null },
+          lastError: { reason: "port-busy", at, exitCode: null, holder: null, session: null },
         }),
       ),
     );
@@ -449,7 +471,7 @@ describe("#445/AC-2 the section view", () => {
         connection({
           state: "failing",
           ports: [{ ...busyPorts[0], probe: "outside", holder: null }],
-          lastError: { reason: "port-busy", at, exitCode: null, holder: null },
+          lastError: { reason: "port-busy", at, exitCode: null, holder: null, session: null },
         }),
       ),
     );
@@ -463,7 +485,13 @@ describe("#445/AC-2 the section view", () => {
           state: "down",
           since: ago(180),
           cloud: { sessionId: "acme", state: "expired", expiresAt: null },
-          lastError: { reason: "sso-expired", at: ago(180), exitCode: null, holder: null },
+          lastError: {
+            reason: "sso-expired",
+            at: ago(180),
+            exitCode: null,
+            holder: null,
+            session: null,
+          },
         }),
       ),
       context({ aws: awsState(awsEntry({ status: "expired", expiresAt: ago(7 * 60) })) }),
@@ -489,6 +517,24 @@ describe("#445/AC-2 the section view", () => {
     expect(first(state(connection())).proxyCommandLine).toBeNull();
   });
 
+  it("lets a machine search start only for a session signed in and not past its expiry by the clock", () => {
+    const live = (entry: DesktopAwsSessionEntry) =>
+      mapSsmState(state(), context({ aws: awsState(entry) }))?.awsSessions[0]?.live;
+    expect(live(awsEntry())).toBe(true);
+    expect(live(awsEntry({ status: "signed-out", expiresAt: null }))).toBe(false);
+    expect(live(awsEntry({ status: "expired" }))).toBe(false);
+    // The desktop may not have noticed the expiry yet: the clock decides here too.
+    expect(live(awsEntry({ expiresAt: ago(1) }))).toBe(false);
+    expect(live(awsEntry({ expiresAt: null }))).toBe(false);
+  });
+
+  it("passes on whether the desktop can search machines", () => {
+    expect(mapSsmState(state(), context())?.canSearchMachines).toBe(true);
+    expect(mapSsmState(state(), context({ canSearchMachines: false }))?.canSearchMachines).toBe(
+      false,
+    );
+  });
+
   it("lists the AWS sessions to choose from, flags the expired one, and marks an unreadable list", () => {
     const view = mapSsmState(
       state(),
@@ -498,8 +544,8 @@ describe("#445/AC-2 the section view", () => {
       }),
     );
     expect(view?.awsSessions).toEqual([
-      { name: "acme", region: "sa-east-1", expired: false },
-      { name: "beta", region: "sa-east-1", expired: true },
+      { name: "acme", region: "sa-east-1", expired: false, live: true },
+      { name: "beta", region: "sa-east-1", expired: true, live: false },
     ]);
     expect(view?.unreadable).toBe(false);
     const unreadable = mapSsmState(
@@ -535,7 +581,7 @@ describe("#445/AC-2 the tunnels a session holds", () => {
     const edited = connection({ config: { ...sshConfig, sessionId: "beta" } });
     const input = state({
       ...edited,
-      tunnel: { sessionId: "acme", since: ago(60) },
+      tunnel: { sessionId: "acme", since: ago(60), ended: false, stopFailed: false },
     });
     expect(openTunnelIds(input, "acme")).toEqual(["workstation"]);
     expect(openTunnelIds(input, "beta")).toEqual([]);
@@ -546,8 +592,14 @@ describe("#445/AC-2 the tunnels a session holds", () => {
   it("stops a tunnel whose process lives while its ports do not answer, and skips one with no process", () => {
     const silent = connection({
       state: "down",
-      tunnel: { sessionId: "acme", since: ago(600) },
-      lastError: { reason: "core-not-answering", at: ago(30), exitCode: null, holder: null },
+      tunnel: { sessionId: "acme", since: ago(600), ended: false, stopFailed: false },
+      lastError: {
+        reason: "core-not-answering",
+        at: ago(30),
+        exitCode: null,
+        holder: null,
+        session: null,
+      },
       actions: { start: true, stop: true, reconnect: true, loginAndStart: false },
     });
     const gone = connection({ config: { ...sshConfig, id: "gone" }, state: "down" });
@@ -572,7 +624,7 @@ describe("#445/AC-2 the tunnels a session holds", () => {
       config: { ...sshConfig, id: "leaving" },
       state: "stopping",
       job: job("stop"),
-      tunnel: { sessionId: "acme", since: ago(600) },
+      tunnel: { sessionId: "acme", since: ago(600), ended: false, stopFailed: false },
     });
     const input = state(starting, stopping);
     expect(stopActionsOf(input, "acme")).toEqual([{ action: "cancel", id: "workstation" }]);
@@ -581,7 +633,7 @@ describe("#445/AC-2 the tunnels a session holds", () => {
       config: { ...sshConfig, sessionId: "beta" },
       state: "starting",
       job: job("start"),
-      tunnel: { sessionId: "acme", since: ago(600) },
+      tunnel: { sessionId: "acme", since: ago(600), ended: false, stopFailed: false },
     });
     expect(stopActionsOf(state(reconnecting), "acme")).toEqual([
       { action: "cancel", id: "workstation" },
@@ -711,6 +763,106 @@ describe("#445/AC-2 the import panel", () => {
           identityFile: "/home/me/.ssh/id_ed25519",
         },
       ],
+    });
+  });
+});
+
+describe("#445/AC-2 what the card says when the desktop ends or fails a tunnel", () => {
+  const droppedBy = { sessionId: "acme", expiredAt: ago(7 * 60) };
+
+  it("names the session and the time of a drop the desktop made, with no claim of a record", () => {
+    const view = first(
+      state(
+        connection({
+          state: "failing",
+          since: ago(120),
+          tunnel: null,
+          cloud: { sessionId: "acme", state: "valid", expiresAt: inSeconds(3600) },
+          lastError: {
+            reason: "sso-expired",
+            at: ago(120),
+            exitCode: null,
+            holder: null,
+            session: droppedBy,
+          },
+        }),
+      ),
+    );
+    expect(view.reason).toEqual({
+      kind: "sso-expired",
+      times: {
+        session: "acme",
+        expiredAtTime: "13:57",
+        expiredSpan: "7 min",
+        droppedAtTime: "14:02",
+      },
+      fromRecord: false,
+    });
+  });
+
+  it("states no times, and no record, when the drop carries no expiry instant", () => {
+    const view = first(
+      state(
+        connection({
+          state: "failing",
+          tunnel: null,
+          lastError: {
+            reason: "sso-expired",
+            at: ago(120),
+            exitCode: null,
+            holder: null,
+            session: { sessionId: "acme", expiredAt: null },
+          },
+        }),
+      ),
+    );
+    expect(view.reason).toEqual({ kind: "sso-expired", times: null, fromRecord: false });
+  });
+
+  it("marks a tunnel the desktop is closing, and one whose stop did not finish", () => {
+    const closing = first(
+      state(
+        connection({
+          state: "failing",
+          tunnel: { sessionId: "acme", since: ago(600), ended: true, stopFailed: false },
+        }),
+      ),
+    );
+    expect(closing).toMatchObject({
+      tunnelRunning: true,
+      tunnelEnded: true,
+      stopNotFinished: false,
+    });
+    const stuck = first(
+      state(
+        connection({
+          tunnel: { sessionId: "acme", since: ago(600), ended: false, stopFailed: true },
+        }),
+      ),
+    );
+    expect(stuck).toMatchObject({ tunnelEnded: false, stopNotFinished: true });
+    const endedAndStuck = first(
+      state(
+        connection({
+          state: "failing",
+          tunnel: { sessionId: "acme", since: ago(600), ended: true, stopFailed: false },
+          job: {
+            kind: "stop",
+            steps: ["stop"],
+            step: "stop",
+            state: "timed-out",
+            startedAt: ago(5),
+            endedAt: ago(4),
+            stepStartedAt: ago(5),
+            stepTimeoutSeconds: 30,
+          },
+        }),
+      ),
+    );
+    expect(endedAndStuck).toMatchObject({ tunnelEnded: true, stopNotFinished: false });
+    expect(first(state(connection()))).toMatchObject({
+      tunnelEnded: false,
+      stopNotFinished: false,
     });
   });
 });
