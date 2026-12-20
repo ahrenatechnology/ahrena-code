@@ -93,7 +93,13 @@ export interface AwsAccountOption {
   readonly name: string;
 }
 
-export type AwsSignInErrorCause = "code-expired" | "denied" | "network" | "url-or-region-refused";
+export type AwsSignInErrorCause =
+  | "code-expired"
+  | "denied"
+  | "network"
+  | "url-or-region-refused"
+  /** The desktop reports that the sign-in failed without saying why. */
+  | "failed";
 
 export type AwsSessionState =
   | { readonly kind: "no-session" }
@@ -116,6 +122,12 @@ export type AwsSessionState =
       readonly expiresIn: string;
     }
   | { readonly kind: "expired"; readonly expiredAtTime: string }
+  /** State 14c: signed in, but the OS could not store the sign-in; it lasts until the app quits. */
+  | {
+      readonly kind: "not-saved";
+      readonly expiresAtTime: string;
+      readonly expiresIn: string;
+    }
   | { readonly kind: "error"; readonly cause: AwsSignInErrorCause };
 
 export interface AwsSessionView {
@@ -129,13 +141,21 @@ export interface AwsSessionView {
   readonly openTunnels: number;
 }
 
+/** An `sso-session` found in `~/.aws/config` (State 14b). */
+export interface AwsImportableSessionView {
+  readonly name: string;
+  readonly region: string;
+}
+
 export interface AwsSectionView {
   readonly sessions: readonly AwsSessionView[];
   readonly regions: readonly string[];
+  readonly importable: readonly AwsImportableSessionView[];
 }
 
 export interface AwsSectionActions {
   readonly onAddSession: (input: { readonly startUrl: string; readonly region: string }) => void;
+  readonly onImportFromConfig: () => void;
   readonly onSignIn: (sessionName: string) => void;
   readonly onCancelSignIn: (sessionName: string) => void;
   readonly onOpenBrowser: (sessionName: string) => void;
