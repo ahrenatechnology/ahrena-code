@@ -1,4 +1,5 @@
 import type * as DateTime from "effect/DateTime";
+import type { SubagentTreeRow } from "@t3tools/client-runtime/state/subagentTree";
 import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
 import { delegatedChildIsWorking } from "@t3tools/client-runtime/state/models";
@@ -61,6 +62,9 @@ const EMPTY_THREAD_REFS_ATOM = Atom.make(EMPTY_THREAD_REFS).pipe(
 const EMPTY_THREAD_SHELLS_ATOM = Atom.make<ReadonlyArray<EnvironmentThreadShell>>(
   Object.freeze([]),
 ).pipe(Atom.withLabel("web-thread-shells:empty"));
+const EMPTY_SUBAGENT_TREE_ATOM = Atom.make<ReadonlyArray<SubagentTreeRow>>(Object.freeze([])).pipe(
+  Atom.withLabel("web-subagent-tree:empty"),
+);
 const EMPTY_THREAD_SHELL_ATOM = Atom.make<EnvironmentThreadShell | null>(null).pipe(
   Atom.withLabel("web-thread-shell:empty"),
 );
@@ -232,6 +236,13 @@ export function useQuietThreadShells(live = false): ReadonlyArray<EnvironmentThr
     live
       ? environmentThreadShells.visibleThreadShellsAtom
       : environmentThreadShells.quietThreadShellsAtom,
+  );
+}
+
+/** A parent's subagent children for its sidebar row; a null ref derives nothing. */
+export function useSubagentTree(ref: ScopedThreadRef | null): ReadonlyArray<SubagentTreeRow> {
+  return useAtomValue(
+    ref === null ? EMPTY_SUBAGENT_TREE_ATOM : environmentThreadShells.subagentTreeAtom(ref),
   );
 }
 

@@ -4,9 +4,9 @@ import {
   withRemainingTopics,
 } from "../ahrena/autoCoordination.ts";
 import {
-  AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
-  AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
+  autoRestrictedInstructions,
   autoInteractionAllowsCompletion,
+  autoInteractionPermitsCoordinatorWork,
 } from "../ahrena/autoOutcome.ts";
 import * as NodeSqlite from "node:sqlite";
 
@@ -70,7 +70,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
-import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
 const decodeRecordedCoordinationContext = Schema.decodeUnknownEffect(
@@ -100,12 +100,23 @@ const CONTINUE_TOPICS_MESSAGE =
 const TOPICS_LEAKING_HANDOFF = `Scope note: this is the first of three deliverables; the other two (${AUTO_TOPICS[1]}, and ${AUTO_TOPICS[2]}) are handled elsewhere.`;
 const AUTO_TOPICS_MESSAGE =
   "Three things: the issue button, the Workflow entry and the context size.";
+const claudeInstanceId = ProviderInstanceId.make("claude");
+const claudeModelSelection = { instanceId: claudeInstanceId, model: "claude-sonnet-4-5" };
+// A test arms this to make the adapter's capability reads fail or report other capabilities.
+const adapterFault: {
+  capabilities?: ReturnType<ProviderAdapter.ProviderAdapter["Service"]["getCapabilities"]>;
+} = {};
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+  getCapabilities: () => adapterFault.capabilities ?? Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for metadata controls"),
+} as ProviderAdapter.ProviderAdapter["Service"];
+const claudeAdapter = {
+  ...adapter,
+  instanceId: claudeInstanceId,
+  driver: ProviderDriverKind.make("claudeAgent"),
 } as ProviderAdapter.ProviderAdapter["Service"];
 const layerDatabase = SqlitePersistence.layerMemory;
 const makeTestLayer = (
@@ -120,7 +131,7 @@ const makeTestLayer = (
     EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
     ProviderReplayHarness.layerWithRegistry(
       { name: "control-reads" },
-      ProviderAdapterRegistry.layerFromAdapters([adapter]),
+      ProviderAdapterRegistry.layerFromAdapters([adapter, claudeAdapter]),
       {
         databaseLayer: layerDatabase,
         runEffectWorker: false,
@@ -4308,7 +4319,7 @@ it.effect.each([
         assert.include(recovered[0]!.text, "Explain the existing findings");
         assert.include(
           recovered[0]!.text,
-          "When in doubt, start the work in this chat and delegate only when a delegation trigger in the routing criteria applies.",
+          "When in doubt, start the work in this chat and delegate only when a delegation trigger in the routing criteria applies and the user gave a go signal.",
           "#298/AC-4 starts inline",
         );
         assert.notMatch(
@@ -4924,10 +4935,13 @@ it.effect("blocks reserved recovery after the builder changes its agent", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
-const ADMINISTRATIVE_CONTEXT = AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT;
-const ADMINISTRATIVE_TOPICS_CONTEXT = AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT;
+// The runs here are on the Codex adapter, which is offered no user files; the Claude run is below.
+const ADMINISTRATIVE_CONTEXT = autoRestrictedInstructions({ userFiles: false }).administrative;
+const ADMINISTRATIVE_TOPICS_CONTEXT = autoRestrictedInstructions({
+  userFiles: false,
+}).administrativeTopics;
 const DIRECT_ANSWER_CONTEXT =
-  "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears. A message in the user's name goes out only with their explicit ok.";
+  "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
 
 it.effect.each([
   "delegate",
@@ -4942,6 +4956,7 @@ it.effect.each([
   "planner-claude",
   "planner-stopped",
   "planner-read-failure",
+  "planner-no-go-signal",
   "planner-restart",
   "planner-restart-missing",
   "planner-restart-cycle",
@@ -4950,6 +4965,8 @@ it.effect.each([
   "planner-manual",
   "planner-compatible",
   "planner-missing-worktree",
+  "planner-short-reply",
+  "planner-question-hint",
   "queued-intake",
   "steer-restart",
   "steer-compact",
@@ -5016,7 +5033,9 @@ it.effect.each([
                 ? "What does useMemo do?"
                 : scenario === "delegate-topics"
                   ? AUTO_TOPICS_MESSAGE
-                  : "Investigate an API failure",
+                  : scenario === "planner-no-go-signal"
+                    ? "Investigate an API failure"
+                    : "Investigate an API failure, pode seguir.",
       attachments: scenario === "steer-compact" ? [] : attachments,
       createdBy: "user",
       creationSource: "web",
@@ -5096,11 +5115,13 @@ it.effect.each([
     }
     if (scenario.startsWith("planner")) {
       let proposals = 0;
+      let lastPrompt = "";
       const entered = yield* Deferred.make<void>();
       const released = yield* Deferred.make<void>();
       const textGeneration = TextGenerationOperations.fromRunner("AutoTest", (request) =>
         Effect.gen(function* () {
           proposals += 1;
+          lastPrompt = request.prompt;
           assert.deepEqual(request.modelSelection, modelSelection);
           assert.equal(request.cwd, "/repo");
           if (scenario === "planner-stopped") {
@@ -5215,6 +5236,21 @@ it.effect.each([
         );
         return;
       }
+      if (scenario === "planner-no-go-signal") {
+        yield* prepare(first.id);
+        assert.equal(proposals, 1);
+        assert.equal(
+          (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction
+            ?.runtimeDecision?.action,
+          "answer",
+          "#482/AC-1 a delegate proposal with no go signal becomes an answer",
+        );
+        assert.lengthOf(
+          (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents,
+          0,
+        );
+        return;
+      }
       yield* prepare(first.id);
       yield* prepare(first.id);
       if (scenario === "planner-manual" || scenario === "planner-compatible") {
@@ -5231,6 +5267,60 @@ it.effect.each([
           ?.action,
         "delegate",
       );
+      if (scenario === "planner-short-reply" || scenario === "planner-question-hint") {
+        const asked = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
+        yield* projections.apply({
+          id: EventId.make("runtime:asked"),
+          type: "subagent.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            ...asked,
+            status: "completed",
+            result: "Three gaps found.\nQuais destes itens vamos resolver?",
+            completedAt: now,
+            updatedAt: now,
+          },
+        });
+        yield* projections.apply({
+          id: EventId.make("runtime:asked-finish"),
+          type: "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...first, status: "completed", completedAt: now },
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("runtime:short-reply"),
+          threadId,
+          messageId: MessageId.make("runtime:short-reply"),
+          text: scenario === "planner-short-reply" ? "todos" : "pode fazer a pesquisa sobre leões",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "start_immediately" },
+        });
+        const replyRun = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
+          (item) => item.id !== first.id,
+        )!;
+        yield* prepare(replyRun.id);
+        const routed = (yield* projections.getRun(threadId, replyRun.id))!
+          .autoSpecialistInteraction;
+        if (scenario === "planner-question-hint") {
+          // Not an answer's shape: the model decides, told which task asked.
+          assert.equal(proposals, 2);
+          assert.include(
+            lastPrompt,
+            `The latest finished task ${JSON.stringify(asked.id)} ended with a question to the user.`,
+          );
+          assert.equal(routed?.runtimeDecision?.action, "delegate");
+          return;
+        }
+        assert.equal(proposals, 1);
+        assert.equal(routed?.runtimeDecision?.action, "continue");
+        assert.equal(routed?.taskId, asked.id);
+        return;
+      }
       if (
         [
           "planner-restart-missing",
@@ -5680,7 +5770,7 @@ it.effect.each([
     }
     assert.lengthOf(
       (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents,
-      scenario === "parallel" ? 2 : 1,
+      scenario === "parallel" || scenario === "continue" || scenario === "continue-topics" ? 2 : 1,
     );
     const followup = {
       type: "message.dispatch" as const,
@@ -6466,4 +6556,711 @@ it.effect.each([
       "#480/AC-2 the instruction points Auto to a new delegation",
     );
   }).pipe(Effect.provide(layerTest)),
+);
+
+// A finished specialist is not a lane for unrelated work: the coordinator may answer itself.
+// A follow-up a gone or refusing child cannot take becomes a fresh delegation only when the
+// message allows delegating (go signal, or a short approval of a task awaiting the user);
+// otherwise Auto answers in chat (conversation mode) and says the follow-up was not delivered.
+it.effect.each([
+  "consult-finished",
+  "consult-finished-held-task",
+  "consult-finished-child-run",
+  "continue-settled",
+  "continue-archived",
+  "continue-deleted",
+  "continue-archived-topics",
+  "continue-archived-approval",
+  "continue-archived-no-go",
+  "continue-deleted-no-go",
+  "consult-archived",
+  "consult-archived-failed",
+  "consult-settled-failed",
+  "continue-send-refused",
+  "continue-send-refused-no-go",
+] as const)("Auto runtime reroutes requests about a finished specialist (%s)", (scenario) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const threadId = ThreadId.make(`runtime-auto-reroute-${scenario}`);
+    const now = yield* DateTime.now;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`reroute-${scenario}:create`),
+      threadId,
+      projectId: ProjectId.make("project:runtime"),
+      title: "Auto request",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      agentSelection: DEFAULT_FRAMEWORK_AGENT,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const send = (name: string, text: string) =>
+      orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`reroute-${scenario}:${name}`),
+        threadId,
+        messageId: MessageId.make(`reroute-${scenario}:${name}`),
+        text,
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+      });
+    yield* send("first", "Research lions");
+    const first = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+    yield* orchestrator.dispatch({
+      type: "auto.request.resolve",
+      commandId: CommandId.make(`reroute-${scenario}:route`),
+      threadId,
+      runId: first.id,
+      attemptId: first.activeAttemptId!,
+      childThreadId: null,
+      proposal: {
+        action: "delegate",
+        taskId: null,
+        agentSelection: ATHENA_FRAMEWORK_AGENT,
+        handoff: "Research lions.",
+      },
+    });
+    const task = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
+    const childThreadId = task.childThreadId!;
+    const childRun = (yield* projections.getThreadRecords(childThreadId, ["runs"])).runs[0]!;
+    const failed = scenario.endsWith("failed");
+    const asking = scenario.endsWith("approval");
+    const noGo = scenario.endsWith("no-go");
+    yield* eventSink.write({
+      commandId: CommandId.make(`reroute-${scenario}:first-settled`),
+      events: [
+        {
+          id: EventId.make(`reroute-${scenario}:child-completed`),
+          type: "run.updated",
+          threadId: childThreadId,
+          runId: childRun.id,
+          occurredAt: now,
+          payload: {
+            ...childRun,
+            status: failed ? "failed" : "completed",
+            startedAt: now,
+            completedAt: now,
+          },
+        },
+        {
+          id: EventId.make(`reroute-${scenario}:task-completed`),
+          type: "subagent.updated",
+          threadId,
+          nodeId: task.id,
+          occurredAt: now,
+          payload: {
+            ...task,
+            status: failed ? "failed" : "completed",
+            result: failed ? null : "Lions live in prides.",
+            completionDelivery: { state: "delivered", observedByRunId: first.id },
+            completedAt: now,
+            updatedAt: now,
+          },
+        },
+        {
+          id: EventId.make(`reroute-${scenario}:parent-completed`),
+          type: "run.updated",
+          threadId,
+          runId: first.id,
+          occurredAt: now,
+          payload: { ...first, status: "completed", completedAt: now },
+        },
+      ],
+    });
+    const child = yield* projections.getThread(childThreadId);
+    if (!failed) {
+      // The completion path records its own placeholder result; the scenario sets the real one.
+      const completed = (yield* projections.getThreadRecords(threadId, ["subagents"]))
+        .subagents[0]!;
+      yield* projections.apply({
+        id: EventId.make(`reroute-${scenario}:task-result`),
+        type: "subagent.updated",
+        threadId,
+        nodeId: task.id,
+        occurredAt: now,
+        payload: {
+          ...completed,
+          result: asking
+            ? "Lions live in prides. Should I fix the formatting too?"
+            : "Lions live in prides.",
+        },
+      });
+    }
+    if (scenario === "consult-finished-held-task")
+      // A follow-up held in the child's queue keeps the child busy.
+      yield* projections.apply({
+        id: EventId.make(`reroute-${scenario}:held`),
+        type: "subagent.updated",
+        threadId,
+        nodeId: NodeId.make(`reroute-${scenario}:held`),
+        occurredAt: now,
+        payload: {
+          ...task,
+          id: NodeId.make(`reroute-${scenario}:held`),
+          status: "idle",
+          result: null,
+          completedAt: null,
+          updatedAt: now,
+        },
+      });
+    if (scenario === "consult-finished-child-run")
+      // A run queued in the child that no parent task tracks, as when the user writes there.
+      yield* projections.apply({
+        id: EventId.make(`reroute-${scenario}:direct`),
+        type: "run.updated",
+        threadId: childThreadId,
+        runId: RunId.make(`reroute-${scenario}:direct`),
+        occurredAt: now,
+        payload: {
+          ...childRun,
+          id: RunId.make(`reroute-${scenario}:direct`),
+          ordinal: childRun.ordinal + 1,
+          status: "queued",
+          activeAttemptId: null,
+          startedAt: null,
+          completedAt: null,
+        },
+      });
+    if (!scenario.startsWith("consult-finished"))
+      yield* projections.apply({
+        id: EventId.make(`reroute-${scenario}:child-gone`),
+        type: "thread.metadata-updated",
+        threadId: childThreadId,
+        occurredAt: now,
+        payload: scenario.includes("archived")
+          ? { ...child, archivedAt: now }
+          : scenario.includes("deleted")
+            ? { ...child, deletedAt: now }
+            : scenario.includes("send-refused")
+              ? {
+                  ...child,
+                  explicitHandoff: {
+                    intentId: CommandId.make(`reroute-${scenario}:handoff`),
+                    builderSessionId: "builder",
+                    expiresAt: "2099-01-01T00:00:00.000Z",
+                    sourceRunId: childRun.id,
+                    targetThreadId: ThreadId.make(`reroute-${scenario}:elsewhere`),
+                    reason: "This task continues in",
+                    summary: "This task continues in",
+                    status: "committed" as const,
+                  },
+                }
+              : { ...child, settledOverride: "settled" as const, settledAt: now },
+      });
+    const childBefore = yield* projections.getThreadRecords(childThreadId, ["messages"]);
+
+    const consult = scenario.startsWith("consult");
+    const secondText = asking
+      ? "sim"
+      : consult || noGo || scenario === "continue-settled"
+        ? "The output formatting is bad, let's fix it"
+        : "The output formatting is bad, go ahead and fix it";
+    yield* send("second", secondText);
+    const second = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
+      (item) => item.id !== first.id,
+    )!;
+    yield* orchestrator.dispatch({
+      type: "auto.request.resolve",
+      commandId: CommandId.make(`reroute-${scenario}:second-route`),
+      threadId,
+      runId: second.id,
+      attemptId: second.activeAttemptId!,
+      childThreadId: consult ? null : childThreadId,
+      proposal: {
+        action: consult ? "consult" : "continue",
+        taskId: task.id,
+        agentSelection: null,
+        handoff: "Fix the formatting.",
+        ...(scenario === "continue-archived-topics" ? { topics: CONTINUE_TOPICS } : {}),
+      },
+    });
+    const saved = (yield* projections.getRun(threadId, second.id))!.autoSpecialistInteraction!;
+    const subagents = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents;
+    const childAfter = yield* projections.getThreadRecords(childThreadId, ["messages"]);
+    assert.equal(
+      childAfter.messages.length,
+      childBefore.messages.length + (scenario === "continue-settled" ? 1 : 0),
+    );
+    if (scenario === "continue-settled") {
+      // A settled thread reopens on a message: it is not a gone child.
+      assert.equal(saved.runtimeDecision?.action, "continue");
+      assert.equal(saved.taskId, task.id);
+      assert.isTrue(subagents.every((item) => item.childThreadId === childThreadId));
+      return;
+    }
+    if (
+      scenario === "consult-finished-held-task" ||
+      scenario === "consult-finished-child-run" ||
+      scenario === "consult-settled-failed"
+    ) {
+      assert.isTrue(subagents.every((item) => item.childThreadId === childThreadId));
+      assert.equal(saved.runtimeDecision?.action, "consult");
+      assert.isFalse(autoInteractionPermitsCoordinatorWork(saved, second.userMessageId));
+      return;
+    }
+    if (scenario === "consult-archived-failed") {
+      assert.lengthOf(subagents, 1);
+      assert.equal(saved.runtimeDecision?.action, "consult");
+      assert.include(saved.runtimeDecision?.context, "thread is gone");
+      assert.include(saved.runtimeDecision?.context, "never send anything to it");
+      return;
+    }
+    if (scenario === "consult-finished" || scenario === "consult-archived") {
+      assert.equal(saved.runtimeDecision?.action, "answer");
+      // A restart must not mistake the answer for accepted specialist work.
+      assert.equal(saved.kind, "status");
+      assert.equal(saved.taskId, second.rootNodeId);
+      assert.isFalse(autoInteractionAllowsCompletion(saved, false));
+      assert.include(saved.runtimeDecision?.context, `"taskId":"${task.id}"`);
+      assert.isTrue(autoInteractionPermitsCoordinatorWork(saved, second.userMessageId));
+      assert.lengthOf(subagents, 1);
+      assert.equal(
+        saved.runtimeDecision?.context.includes("do not send anything to it"),
+        scenario === "consult-archived",
+      );
+      return;
+    }
+    const notices = (yield* projections.getThreadRecords(threadId, ["turnItems"])).turnItems.filter(
+      (item) => item.id === `auto-followup:${second.id}:notice`,
+    );
+    assert.lengthOf(notices, 1);
+    const reason = scenario.includes("deleted")
+      ? "its thread was deleted"
+      : scenario.includes("send-refused")
+        ? "This task continues in"
+        : "its thread was archived";
+    assert.include(JSON.stringify(notices), reason);
+    if (noGo) {
+      assert.equal(saved.runtimeDecision?.action, "answer");
+      assert.lengthOf(subagents, 1);
+      assert.include(JSON.stringify(notices), "Auto answers here instead of delegating.");
+      assert.notInclude(JSON.stringify(notices), "delegated as a new task");
+      assert.equal(saved.kind, "status");
+      assert.equal(saved.taskId, second.rootNodeId);
+      assert.include(saved.runtimeDecision?.context, `"taskId":"${task.id}"`);
+      assert.include(saved.runtimeDecision?.context, "Lions live in prides.");
+      assert.isTrue(autoInteractionPermitsCoordinatorWork(saved, second.userMessageId));
+      return;
+    }
+    assert.equal(saved.runtimeDecision?.action, "delegate");
+    assert.lengthOf(subagents, 2);
+    const fresh = subagents.find((item) => item.id !== task.id)!;
+    assert.equal(saved.taskId, fresh.id);
+    assert.notEqual(fresh.childThreadId, childThreadId);
+    assert.equal(
+      (yield* projections.getThread(fresh.childThreadId!)).agentSelection?.id,
+      ATHENA_FRAMEWORK_AGENT.id,
+    );
+    if (scenario !== "continue-archived-topics")
+      assert.include(
+        (yield* projections.getThreadRecords(fresh.childThreadId!, ["messages"])).messages[0]?.text,
+        secondText,
+      );
+    assert.include(JSON.stringify(notices), "It was delegated as a new task.");
+    if (scenario === "continue-archived-topics") {
+      const delegatedPrompt = (yield* projections.getThreadRecords(fresh.childThreadId!, [
+        "messages",
+      ])).messages[0]?.text;
+      assert.include(delegatedPrompt, CONTINUE_TOPICS[0]);
+      assert.notInclude(delegatedPrompt, CONTINUE_TOPICS[1]);
+      assert.include(saved.runtimeDecision?.context, CONTINUE_TOPICS[1]);
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
+// The follow-up queues behind the child's running turn, which reads the adapter's capabilities.
+// Only the child refusing the follow-up reroutes it; a failed read fails the command for a retry.
+it.effect.each(["capabilities-read-fails", "queueing-unsupported"] as const)(
+  "Auto follow-up to a running specialist when the %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make(`runtime-auto-followup-${scenario}`);
+      const now = yield* DateTime.now;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`followup-${scenario}:create`),
+        threadId,
+        projectId: ProjectId.make("project:runtime"),
+        title: "Auto request",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        agentSelection: DEFAULT_FRAMEWORK_AGENT,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const send = (name: string, text: string) =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`followup-${scenario}:${name}`),
+          threadId,
+          messageId: MessageId.make(`followup-${scenario}:${name}`),
+          text,
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "start_immediately" },
+        });
+      yield* send("first", "Investigate an API failure");
+      const first = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+      yield* orchestrator.dispatch({
+        type: "auto.request.resolve",
+        commandId: CommandId.make(`followup-${scenario}:route`),
+        threadId,
+        runId: first.id,
+        attemptId: first.activeAttemptId!,
+        childThreadId: null,
+        proposal: {
+          action: "delegate",
+          taskId: null,
+          agentSelection: ATHENA_FRAMEWORK_AGENT,
+          handoff: "Diagnose the failure.",
+        },
+      });
+      const task = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
+      const childThreadId = task.childThreadId!;
+      const childRun = (yield* projections.getThreadRecords(childThreadId, ["runs"])).runs[0]!;
+      yield* eventSink.write({
+        commandId: CommandId.make(`followup-${scenario}:child-running`),
+        events: [
+          {
+            id: EventId.make(`followup-${scenario}:child-running`),
+            type: "run.updated",
+            threadId: childThreadId,
+            runId: childRun.id,
+            occurredAt: now,
+            payload: { ...childRun, status: "running", startedAt: now },
+          },
+          {
+            id: EventId.make(`followup-${scenario}:parent-completed`),
+            type: "run.updated",
+            threadId,
+            runId: first.id,
+            occurredAt: now,
+            payload: { ...first, status: "completed", completedAt: now },
+          },
+        ],
+      });
+      yield* send("second", "Include the API history");
+      const second = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
+        (item) => item.id !== first.id,
+      )!;
+      const childBefore = yield* projections.getThreadRecords(childThreadId, ["messages", "runs"]);
+      adapterFault.capabilities =
+        scenario === "capabilities-read-fails"
+          ? Effect.fail(
+              new ProviderAdapter.ProviderAdapterCapabilitiesError({
+                driver: ProviderDriverKind.make("codex"),
+              }),
+            )
+          : Effect.succeed({
+              ...CodexProviderCapabilities,
+              turns: { ...CodexProviderCapabilities.turns, supportsQueuedMessages: false },
+            });
+      const exit = yield* Effect.exit(
+        orchestrator.dispatch({
+          type: "auto.request.resolve",
+          commandId: CommandId.make(`followup-${scenario}:second-route`),
+          threadId,
+          runId: second.id,
+          attemptId: second.activeAttemptId!,
+          childThreadId,
+          proposal: {
+            action: "continue",
+            taskId: task.id,
+            agentSelection: null,
+            handoff: "Continue the diagnosis.",
+          },
+        }),
+      ).pipe(Effect.ensuring(Effect.sync(() => delete adapterFault.capabilities)));
+
+      const subagents = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents;
+      const notices = (yield* projections.getThreadRecords(threadId, [
+        "turnItems",
+      ])).turnItems.filter((item) => item.id === `auto-followup:${second.id}:notice`);
+      const childAfter = yield* projections.getThreadRecords(childThreadId, ["messages", "runs"]);
+      assert.lengthOf(subagents, 1);
+      assert.lengthOf(childAfter.messages, childBefore.messages.length);
+      assert.lengthOf(childAfter.runs, childBefore.runs.length);
+      if (scenario === "capabilities-read-fails") {
+        assert.isTrue(Exit.isFailure(exit));
+        assert.lengthOf(notices, 0);
+        return;
+      }
+      // The child's provider cannot queue a message: a refusal, so Auto answers in chat.
+      assert.isTrue(Exit.isSuccess(exit));
+      assert.lengthOf(notices, 1);
+      assert.include(JSON.stringify(notices), "Follow-up not delivered");
+      assert.notInclude(JSON.stringify(notices), "cannot satisfy");
+      const saved = (yield* projections.getRun(threadId, second.id))!.autoSpecialistInteraction!;
+      assert.equal(saved.runtimeDecision?.action, "answer");
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "Auto follow-ups to a specialist still running its first task settle as their own task",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make("runtime-auto-running-followup");
+      const now = yield* DateTime.now;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("running-followup:create"),
+        threadId,
+        projectId: ProjectId.make("project:runtime"),
+        title: "Auto request",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        agentSelection: DEFAULT_FRAMEWORK_AGENT,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const send = (name: string) =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`running-followup:${name}`),
+          threadId,
+          messageId: MessageId.make(`running-followup:${name}`),
+          text: name === "first" ? "Investigate an API failure" : "Include the API history",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          dispatchMode: { type: "start_immediately" },
+        });
+      yield* send("first");
+      const first = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+      yield* orchestrator.dispatch({
+        type: "auto.request.resolve",
+        commandId: CommandId.make("running-followup:route"),
+        threadId,
+        runId: first.id,
+        attemptId: first.activeAttemptId!,
+        childThreadId: null,
+        proposal: {
+          action: "delegate",
+          taskId: null,
+          agentSelection: ATHENA_FRAMEWORK_AGENT,
+          handoff: "Diagnose the failure.",
+        },
+      });
+      const task = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!;
+      const childThreadId = task.childThreadId!;
+      const childRun = (yield* projections.getThreadRecords(childThreadId, ["runs"])).runs[0]!;
+      // The first delegation is still running: its task has no result yet.
+      yield* eventSink.write({
+        commandId: CommandId.make("running-followup:child-running"),
+        events: [
+          {
+            id: EventId.make("running-followup:child-running"),
+            type: "run.updated",
+            threadId: childThreadId,
+            runId: childRun.id,
+            occurredAt: now,
+            payload: { ...childRun, status: "running", startedAt: now },
+          },
+          {
+            id: EventId.make("running-followup:parent-completed"),
+            type: "run.updated",
+            threadId,
+            runId: first.id,
+            occurredAt: now,
+            payload: { ...first, status: "completed", completedAt: now },
+          },
+        ],
+      });
+      assert.isNull(
+        (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents[0]!.result,
+      );
+
+      const finishChildRun = (run: OrchestrationV2Run, name: string, text: string) =>
+        eventSink.write({
+          commandId: CommandId.make(`running-followup:${name}-settled`),
+          events: [
+            {
+              id: EventId.make(`running-followup:${name}-final`),
+              type: "message.updated",
+              threadId: childThreadId,
+              runId: run.id,
+              occurredAt: now,
+              payload: {
+                id: MessageId.make(`running-followup:${name}-final`),
+                threadId: childThreadId,
+                runId: run.id,
+                nodeId: null,
+                role: "assistant",
+                text,
+                attachments: [],
+                streaming: false,
+                createdBy: "agent",
+                creationSource: "server",
+                createdAt: now,
+                updatedAt: now,
+              },
+            },
+            {
+              id: EventId.make(`running-followup:${name}-completed`),
+              type: "run.updated",
+              threadId: childThreadId,
+              runId: run.id,
+              occurredAt: now,
+              payload: { ...run, status: "completed", startedAt: now, completedAt: now },
+            },
+          ],
+        });
+      const childRunFor = (messageId: MessageId) =>
+        projections
+          .getThreadRecords(childThreadId, ["runs"])
+          .pipe(Effect.map(({ runs }) => runs.find((item) => item.userMessageId === messageId)!));
+
+      yield* send("second");
+      const second = (yield* projections.getThreadRecords(threadId, ["runs"])).runs.find(
+        (item) => item.id !== first.id,
+      )!;
+      yield* orchestrator.dispatch({
+        type: "auto.request.resolve",
+        commandId: CommandId.make("running-followup:second-route"),
+        threadId,
+        runId: second.id,
+        attemptId: second.activeAttemptId!,
+        childThreadId,
+        proposal: {
+          action: "continue",
+          taskId: task.id,
+          agentSelection: null,
+          handoff: "Continue the diagnosis.",
+        },
+      });
+
+      const followupRun = (yield* projections.getThreadRecords(childThreadId, ["runs"])).runs.find(
+        (item) => item.userMessageId === MessageId.make(`auto-followup:${second.userMessageId}`),
+      )!;
+      assert.equal(followupRun.status, "queued");
+      assert.isDefined(
+        followupRun.delegatedTaskId,
+        "a follow-up sent while the first task runs is bound to no task of its own",
+      );
+      const followupTask = (yield* projections.getThreadRecords(threadId, [
+        "subagents",
+      ])).subagents.find((item) => item.id === followupRun.delegatedTaskId)!;
+      assert.notEqual(followupTask.id, task.id);
+      assert.equal(followupTask.runId, second.id);
+      assert.equal(followupTask.completionWake, "always");
+      assert.include(["pending", "idle"], followupTask.status);
+
+      // The first task settles on its own run's answer, not the follow-up's.
+      yield* finishChildRun(
+        (yield* projections.getRun(childThreadId, childRun.id))!,
+        "original",
+        "Diagnosis",
+      );
+      yield* orchestrator.recoverDelegatedTasks;
+      const afterOriginal = (yield* projections.getThreadRecords(threadId, ["subagents"]))
+        .subagents;
+      assert.isNull(afterOriginal.find((item) => item.id === followupTask.id)!.result);
+      // The original task does not wait for the follow-up's queued run.
+      assert.equal(afterOriginal.find((item) => item.id === task.id)!.result, "Diagnosis");
+
+      yield* finishChildRun(
+        (yield* childRunFor(followupRun.userMessageId))!,
+        "followup",
+        "History included",
+      );
+      yield* orchestrator.recoverDelegatedTasks;
+      const settled = (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents;
+      const original = settled.find((item) => item.id === task.id)!;
+      const followup = settled.find((item) => item.id === followupTask.id)!;
+      assert.equal(original.result, "Diagnosis");
+      assert.equal(followup.result, "History included");
+      assert.equal(original.completionDelivery?.state, "claimed");
+      assert.equal(followup.completionDelivery?.state, "claimed");
+      // Each answer reaches the parent once, from its own run.
+      const results = (yield* projections.getThreadRecords(childThreadId, [
+        "contextTransfers",
+      ])).contextTransfers.filter((transfer) => transfer.type === "subagent_result");
+      assert.deepEqual(
+        results.map((transfer) => transfer.sourcePoint.runId).toSorted(),
+        [childRun.id, followupRun.id].toSorted(),
+      );
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  ["codex", modelSelection, false],
+  ["claudeAgent", claudeModelSelection, true],
+] as const)(
+  "#494/AC-7 Auto's restricted text offers user files only on the Claude driver (%s)",
+  ([, selection, offersUserFiles]) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make(`runtime-auto-driver-${selection.instanceId}`);
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`driver:create:${selection.instanceId}`),
+        threadId,
+        projectId: ProjectId.make("project:runtime"),
+        title: "Auto request",
+        modelSelection: selection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        agentSelection: DEFAULT_FRAMEWORK_AGENT,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`driver:first:${selection.instanceId}`),
+        threadId,
+        messageId: MessageId.make(`driver:first:${selection.instanceId}`),
+        text: "Which agents are available?",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+      });
+      const first = (yield* projections.getThreadRecords(threadId, ["runs"])).runs[0]!;
+      yield* orchestrator.dispatch({
+        type: "auto.request.resolve",
+        commandId: CommandId.make(`driver:route:${selection.instanceId}`),
+        threadId,
+        runId: first.id,
+        attemptId: first.activeAttemptId!,
+        childThreadId: null,
+        proposal: {
+          action: "consult",
+          taskId: null,
+          agentSelection: null,
+          handoff: "Explain available roles.",
+        },
+      });
+      const context = (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction!
+        .runtimeDecision?.context;
+      assert.equal(
+        context,
+        autoRestrictedInstructions({ userFiles: offersUserFiles }).administrative,
+      );
+      assert.equal(context?.includes("files for the user"), offersUserFiles);
+      assert.include(context, "read-only shell lookups");
+    }).pipe(Effect.provide(layerTest)),
 );

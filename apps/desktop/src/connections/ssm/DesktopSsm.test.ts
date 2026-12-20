@@ -103,9 +103,20 @@ const sshOverSsm: DesktopSsmConnectionConfig = {
 
 type SessionStatus = "valid" | "expired" | "signing-in";
 
+const awsSession = (id: string, status: SessionStatus): DesktopAwsState["sessions"][number] => ({
+  id,
+  setup: { startUrl: `https://${id}.awsapps.com/start`, region: "sa-east-1" },
+  status,
+  expiresAt: status === "valid" ? "2099-01-01T00:00:00.000Z" : null,
+  profiles: [],
+  activeProfile: { accountId: "111111111111", roleName: "Admin" },
+  problem: null,
+});
+
 const awsState = (status: SessionStatus, signingIn = false): DesktopAwsState => ({
   status: signingIn ? "signing-in" : "idle",
   sessions: [
+    awsSession("beta", "valid"),
     {
       id: "acme",
       setup: { startUrl: "https://acme.awsapps.com/start", region: "sa-east-1" },
@@ -134,7 +145,8 @@ interface Options {
   readonly session?: SessionStatus;
   readonly initial?: ReadonlyArray<DesktopSsmConnectionConfig>;
   readonly startSessionId?: string;
-  readonly probeAs?: "responding" | "outside";
+  readonly probeAs?: "responding" | "unanswered" | "outside";
+  readonly saveFails?: boolean;
   readonly packaged?: boolean;
   readonly loadFailsWith?: "io" | "corrupt";
 }
@@ -152,6 +164,8 @@ function setup(options: Options = {}) {
   let enabled = true;
   let saved: ReadonlyArray<DesktopSsmConnectionConfig> = options.initial ?? [];
   let saveCalls = 0;
+  let probeAs = options.probeAs ?? "responding";
+  let saveFails = options.saveFails ?? false;
   const listeners: Array<(state: DesktopAwsState) => Effect.Effect<void>> = [];
   const awsCalls: DesktopAwsAction[] = [];
   const startCalls: SsmStartSessionInput[] = [];
@@ -204,8 +218,7 @@ function setup(options: Options = {}) {
     SsmPortProbe.of({
       probe: (_port, owned) =>
         Effect.succeed({
-          probe:
-            owned && NodeFS.existsSync(recordPath) ? (options.probeAs ?? "responding") : "outside",
+          probe: owned && NodeFS.existsSync(recordPath) ? probeAs : "outside",
           holder: null,
         }),
       freePort: Effect.succeed(51234),
@@ -219,10 +232,12 @@ function setup(options: Options = {}) {
           ? Effect.sync(() => saved)
           : Effect.fail(new SsmConnectionStoreError({ reason: options.loadFailsWith })),
       save: (connections) =>
-        Effect.sync(() => {
-          saveCalls += 1;
-          saved = connections;
-        }),
+        saveFails
+          ? Effect.fail(new SsmConnectionStoreError({ reason: "io" }))
+          : Effect.sync(() => {
+              saveCalls += 1;
+              saved = connections;
+            }),
     }),
   );
   const environment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
@@ -292,6 +307,8 @@ function setup(options: Options = {}) {
     saved: () => saved,
     saveCalls: () => saveCalls,
     setEnabled: (value: boolean) => void (enabled = value),
+    setProbe: (value: "responding" | "unanswered" | "outside") => void (probeAs = value),
+    setSaveFails: (value: boolean) => void (saveFails = value),
   };
 }
 
@@ -750,5 +767,236 @@ describe("#444/AC-6 an unreadable store is never written over", () => {
           assert.equal(h.saveCalls(), 0);
         }),
       ),
+  );
+});
+
+describe("#445/AC-2 an edit replaces a saved connection", () => {
+  it.effect(
+    "#445/AC-2 update-connection refuses what save-connection refuses, ignoring the connection itself",
+    () =>
+      run({ initial: [sshOverSsm, { ...portForward, id: "other" }] }, (h) =>
+        Effect.gen(function* () {
+          const { ssm } = yield* h.open;
+          const problem = (config: DesktopSsmConnectionConfig) =>
+            ssm
+              .control(act({ action: "update-connection", config }))
+              .pipe(Effect.map((s) => s.problem));
+          assert.equal(yield* problem({ ...portForward, id: "nobody" }), "unknown-connection");
+          assert.equal(yield* problem({ ...sshOverSsm, sessionId: "nobody" }), "unknown-session");
+          assert.equal(
+            yield* problem({ ...sshOverSsm, forwards: [{ localPort: 14720, remotePort: 22 }] }),
+            null,
+          );
+          assert.equal(
+            yield* problem({
+              ...sshOverSsm,
+              forwards: [
+                { localPort: 14721, remotePort: 22 },
+                { localPort: 14721, remotePort: 23 },
+              ],
+            }),
+            "port-conflict",
+          );
+          yield* ssm.control(
+            act({
+              action: "save-connection",
+              config: {
+                ...sshOverSsm,
+                id: "second",
+                forwards: [{ localPort: 15000, remotePort: 22 }],
+              },
+            }),
+          );
+          assert.equal(
+            yield* problem({ ...sshOverSsm, forwards: [{ localPort: 15000, remotePort: 22 }] }),
+            "port-conflict",
+          );
+          assert.equal(
+            yield* ssm
+              .control(act({ action: "save-connection", config: sshOverSsm }))
+              .pipe(Effect.map((s) => s.problem)),
+            "connection-exists",
+          );
+        }),
+      ),
+  );
+
+  it.effect("#445/AC-2 update-connection persists the new config in place", () =>
+    run({ initial: [sshOverSsm] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm } = yield* h.open;
+        const next = { ...sshOverSsm, label: "Renamed", sshUser: "ops" };
+        const state = yield* ssm.control(act({ action: "update-connection", config: next }));
+        assert.isNull(state.problem);
+        assert.deepEqual(h.saved(), [next]);
+        assert.equal(view(state, "workstation")?.config.label, "Renamed");
+        assert.lengthOf(state.connections, 1);
+      }),
+    ),
+  );
+
+  it.live(
+    "#445/AC-2 update-connection leaves a running tunnel alone and refuses while a job runs",
+    () =>
+      run({ initial: [portForward] }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until } = yield* h.open;
+          yield* ssm.control(act({ action: "start", id: "api" }));
+          yield* until(is("api", "up"));
+          const { pid } = h.record();
+          const next = { ...portForward, label: "API v2" };
+          const state = yield* ssm.control(act({ action: "update-connection", config: next }));
+          assert.isNull(state.problem);
+          assert.equal(view(state, "api")?.state, "up");
+          assert.isTrue(alive(pid));
+          assert.deepEqual(h.saved(), [next]);
+          yield* ssm.control(act({ action: "stop", id: "api" }));
+          yield* until(is("api", "stopped"));
+        }),
+      ),
+  );
+
+  it.effect("#445/AC-2 update-connection is refused with busy while a job runs", () =>
+    run({ initial: [portForward], session: "expired" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm } = yield* h.open;
+        yield* ssm.control(act({ action: "login-and-start", id: "api" }));
+        const state = yield* ssm.control(
+          act({ action: "update-connection", config: { ...portForward, label: "X" } }),
+        );
+        assert.equal(state.problem, "busy");
+        assert.deepEqual(h.saved(), [portForward]);
+      }),
+    ),
+  );
+
+  it.effect("#445/AC-2 an unreadable store is never written over by an update", () =>
+    run({ loadFailsWith: "corrupt" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm } = yield* h.open;
+        const state = yield* ssm.control(act({ action: "update-connection", config: sshOverSsm }));
+        assert.equal(state.problem, "storage-unavailable");
+        assert.equal(h.saveCalls(), 0);
+      }),
+    ),
+  );
+});
+
+const killQuietly = (...pids: ReadonlyArray<number>) =>
+  Effect.sync(() => {
+    for (const pid of pids) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // already gone
+      }
+    }
+  });
+
+describe("#445/AC-2 a tunnel whose process lives but whose far side stopped answering", () => {
+  it.live("is down with a process that stop still ends", () =>
+    run({ initial: [portForward] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(is("api", "up"));
+        const { pid, grandchild } = h.record();
+        h.setProbe("unanswered");
+        const silent = view(yield* ssm.refresh, "api");
+        assert.equal(silent?.state, "down");
+        assert.equal(silent?.lastError?.reason, "core-not-answering");
+        assert.equal(silent?.tunnel?.sessionId, "acme");
+        assert.isTrue(silent?.actions.stop);
+        const stopped = yield* ssm.control(act({ action: "stop", id: "api" }));
+        assert.isNull(stopped.problem);
+        yield* until(is("api", "stopped"));
+        assert.isFalse(alive(pid));
+        assert.isFalse(alive(grandchild));
+        assert.isNull(view(yield* ssm.getState, "api")?.tunnel);
+      }),
+    ),
+  );
+
+  it.live("starting over it ends the old process instead of leaving it behind", () =>
+    run({ initial: [portForward] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(is("api", "up"));
+        const first = h.record();
+        h.setProbe("unanswered");
+        yield* ssm.refresh;
+        h.setProbe("responding");
+        h.clearRecord();
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(is("api", "up"));
+        const second = h.record();
+        yield* Effect.addFinalizer(() => killQuietly(first.pid, first.grandchild)).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              assert.notEqual(second.pid, first.pid);
+              assert.isFalse(alive(first.pid), "the first process was replaced");
+              assert.isFalse(alive(first.grandchild));
+            }),
+          ),
+          Effect.scoped,
+        );
+        yield* ssm.control(act({ action: "stop", id: "api" }));
+        yield* until(is("api", "stopped"));
+      }),
+    ),
+  );
+});
+
+describe("#445/AC-2 the tunnel keeps the session it started with", () => {
+  it.live("an edit to another session while up leaves the process on the first session", () =>
+    run({ initial: [portForward] }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.control(act({ action: "start", id: "api" }));
+        yield* until(is("api", "up"));
+        const edited = yield* ssm.control(
+          act({ action: "update-connection", config: { ...portForward, sessionId: "beta" } }),
+        );
+        assert.isNull(edited.problem);
+        const now = view(edited, "api");
+        assert.equal(now?.config.sessionId, "beta");
+        assert.equal(now?.tunnel?.sessionId, "acme");
+        yield* ssm.control(act({ action: "stop", id: "api" }));
+        yield* until(is("api", "stopped"));
+      }),
+    ),
+  );
+});
+
+describe("#445/AC-3 an unreadable saved file, told apart from a refused save", () => {
+  it.effect("a store that cannot be read says so, and a readable one does not", () =>
+    Effect.gen(function* () {
+      const unreadable = yield* run({ loadFailsWith: "corrupt" }, (h) =>
+        h.open.pipe(Effect.flatMap(({ ssm }) => ssm.getState)),
+      );
+      assert.isTrue(unreadable.storeUnreadable);
+      const readable = yield* run({ initial: [sshOverSsm] }, (h) =>
+        h.open.pipe(Effect.flatMap(({ ssm }) => ssm.getState)),
+      );
+      assert.isFalse(readable.storeUnreadable);
+    }),
+  );
+
+  it.effect("a first save that fails reports the problem once and leaves the file readable", () =>
+    run({}, (h) =>
+      Effect.gen(function* () {
+        const { ssm } = yield* h.open;
+        h.setSaveFails(true);
+        const refused = yield* ssm.control(act({ action: "save-connection", config: sshOverSsm }));
+        assert.equal(refused.problem, "storage-unavailable");
+        assert.isFalse(refused.storeUnreadable, "the file was never unreadable");
+        assert.deepEqual(refused.connections, []);
+        h.setSaveFails(false);
+        const kept = yield* ssm.control(act({ action: "save-connection", config: sshOverSsm }));
+        assert.isNull(kept.problem);
+        assert.lengthOf(kept.connections, 1);
+      }),
+    ),
   );
 });

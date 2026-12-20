@@ -1,13 +1,15 @@
 import {
   autoAnswerGuardFor,
+  autoOffersUserFiles,
   autoInteractionAllowsCompletion,
   autoInteractionPermitsCoordinatorWork,
   AUTO_ANSWER_GUARD_UNENFORCED,
   AUTO_COORDINATION_ACTION_TYPES,
   AUTO_SPECIALIST_WORK_FAILURE_MESSAGE,
-  isAutoSpecialistAction,
+  hasAutoSpecialistAction,
 } from "../ahrena/autoOutcome.ts";
 import { autoDecisionNote } from "../ahrena/autoCoordination.ts";
+import { scratchFolderRootOf } from "../project/ManagedProjectFolders.ts";
 import {
   frameworkInstructions,
   frameworkTurnText,
@@ -560,6 +562,12 @@ export const layerWithOptions = (
     Effect.gen(function* () {
       const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
       const frameworkConfig = yield* Effect.serviceOption(ServerConfig);
+      const attachmentsDir = Option.isSome(frameworkConfig)
+        ? frameworkConfig.value.attachmentsDir
+        : undefined;
+      const scratchRoot = Option.isSome(frameworkConfig)
+        ? scratchFolderRootOf(frameworkConfig.value.baseDir)
+        : undefined;
       const autoRuns = new Map<
         string,
         {
@@ -3205,6 +3213,9 @@ export const layerWithOptions = (
                           input.message.messageId,
                           input.runtimePolicy.cwd,
                           isChildTaskOf(input.threadId),
+                          attachmentsDir,
+                          scratchRoot,
+                          { userFiles: autoOffersUserFiles(runtime.driver) },
                         );
                         if (
                           autoAnswerGuard !== undefined &&
@@ -3313,6 +3324,9 @@ export const layerWithOptions = (
                           input.messageId,
                           input.runtimePolicy.cwd,
                           isChildTaskOf(input.threadId),
+                          attachmentsDir,
+                          scratchRoot,
+                          { userFiles: autoOffersUserFiles(runtime.driver) },
                         );
                         if (
                           autoAnswerGuard !== undefined &&
@@ -3697,9 +3711,11 @@ export const layerWithOptions = (
                         },
                       );
                       if (
-                        actions.turnItems.some((item) =>
-                          isAutoSpecialistAction(item, { cwd: auto.cwd }),
-                        )
+                        hasAutoSpecialistAction(actions.turnItems, {
+                          cwd: auto.cwd,
+                          attachmentsDir,
+                          scratchRoot,
+                        })
                       )
                         return false;
                     }
@@ -3755,7 +3771,11 @@ export const layerWithOptions = (
                       })
                       .pipe(
                         Effect.map(({ turnItems }) =>
-                          turnItems.some((item) => isAutoSpecialistAction(item, { cwd: auto.cwd })),
+                          hasAutoSpecialistAction(turnItems, {
+                            cwd: auto.cwd,
+                            attachmentsDir,
+                            scratchRoot,
+                          }),
                         ),
                         Effect.orElseSucceed(() => false),
                       ));

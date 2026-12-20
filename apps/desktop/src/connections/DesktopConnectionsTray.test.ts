@@ -7,6 +7,8 @@ import {
 import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Logger from "effect/Logger";
@@ -15,11 +17,16 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopVpn from "./DesktopVpn.ts";
 import * as DesktopSsm from "./ssm/DesktopSsm.ts";
 import * as DesktopConnectionsTray from "./DesktopConnectionsTray.ts";
+import { formFor, freePort, IDP_URL, isFree, post } from "./test/vpnSamlFixtures.ts";
+import { idleReport, storedProfile } from "./test/vpnFakes.ts";
+import { makeHarness, VALID_PROFILE } from "./test/vpnTestHarness.ts";
+import * as VpnBrowserSignIn from "./VpnBrowserSignIn.ts";
 
 type Item = {
   type?: string;
@@ -79,7 +86,12 @@ const readyState = (
   bindings: [],
 });
 
-const noTunnels: DesktopSsmState = { status: "idle", connections: [], problem: null };
+const noTunnels: DesktopSsmState = {
+  status: "idle",
+  connections: [],
+  problem: null,
+  storeUnreadable: false,
+};
 const ssmMock = (state: DesktopSsmState) =>
   Layer.mock(DesktopSsm.DesktopSsm, {
     getState: Effect.succeed(state),
@@ -253,6 +265,7 @@ const databaseState = (): DesktopSsmState =>
   ({
     status: "idle",
     problem: null,
+    storeUnreadable: false,
     connections: [
       {
         config: {
@@ -271,6 +284,7 @@ const databaseState = (): DesktopSsmState =>
         lastError: null,
         actions: { start: true, stop: false, reconnect: false, loginAndStart: false },
         job: null,
+        tunnel: null,
       },
     ],
   }) as DesktopSsmState;
@@ -367,5 +381,163 @@ it.effect("#444/AC-4 with both flags off there is no tray", () =>
     native.destroy.mockClear();
     const labels = yield* menuFor({ vpn: false, cloud: false }, databaseState());
     assert.deepEqual(labels, []);
+  }),
+);
+
+const federatedProfile = `${VALID_PROFILE}\nauth-federate\nauth-user-pass`;
+
+// The tray over the real VPN module and the real browser sign-in; only the browser, the window and
+// the helper are fakes. The listener takes a free port here, where production fixes 35001.
+const federatedFromTray = (port: number) =>
+  Effect.gen(function* () {
+    const phases = yield* Queue.unbounded<string>();
+    const opened: string[] = [];
+    const openedSignal = yield* Deferred.make<void>();
+    let windowOpened = 0;
+    const browser = Layer.mock(ElectronShell.ElectronShell, {
+      openExternal: (url) =>
+        Effect.gen(function* () {
+          opened.push(String(url));
+          yield* Deferred.succeed(openedSignal, undefined);
+          return true;
+        }),
+    });
+    const signIn = VpnBrowserSignIn.makeLayer({ port }).pipe(Layer.provide(browser));
+    const vpn = makeHarness({
+      federated: signIn,
+      storedDocument: {
+        profiles: [
+          storedProfile({
+            federated: true,
+            needsCredentials: true,
+            hostsConfirmedAt: "2026-01-02T00:00:00.000Z",
+            profile: Redacted.make(federatedProfile),
+          }),
+        ],
+      },
+    });
+    const layer = DesktopConnectionsTray.layer.pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Layer.mock(DesktopAssets.DesktopAssets, {
+            iconPaths: Effect.succeed({
+              png: Option.some("fixture.png"),
+              ico: Option.none(),
+              icns: Option.none(),
+            }),
+          }),
+          Layer.mock(DesktopWindow.DesktopWindow, {
+            dispatchMenuAction: () =>
+              Effect.sync(() => {
+                windowOpened += 1;
+              }),
+          }),
+          Layer.mock(ElectronWindow.ElectronWindow, {
+            sendAll: (_channel, value) =>
+              Queue.offer(
+                phases,
+                (value as DesktopVpnState).profiles[0]?.connection.phase ?? "none",
+              ),
+          }),
+          Layer.mock(DesktopClientSettings.DesktopClientSettings, {
+            get: Effect.succeedSome({
+              ...DEFAULT_CLIENT_SETTINGS,
+              localVpnIntegrationEnabled: true,
+            }),
+          }),
+          ssmMock(noTunnels),
+          vpn.layer,
+        ),
+      ),
+    );
+    return { h: vpn, layer, phases, opened, openedSignal, windowOpened: () => windowOpened };
+  });
+
+const untilPhase = (phases: Queue.Queue<string>, wanted: string) =>
+  Effect.gen(function* () {
+    while ((yield* Queue.take(phases)) !== wanted) continue;
+  });
+
+const waitingReport = {
+  ...idleReport,
+  federated: true,
+  state: "awaiting_input" as const,
+  prompt: { kind: "dynamic_challenge" as const, challenge: IDP_URL, echo: false },
+};
+const menuLabels = () => native.menu.map((item) => item.label);
+
+it.effect(
+  "#443/AC-T2 connects a federated profile that needs credentials from the tray, in the browser",
+  () =>
+    Effect.gen(function* () {
+      const port = yield* freePort;
+      const { h, layer, phases, opened, openedSignal, windowOpened } =
+        yield* federatedFromTray(port);
+      yield* Effect.gen(function* () {
+        const vpn = yield* DesktopVpn.DesktopVpn;
+        const tray = yield* DesktopConnectionsTray.DesktopConnectionsTray;
+        const entry = (yield* vpn.getState).profiles[0];
+        assert.equal(entry?.federated, true);
+        assert.equal(entry?.needsCredentials, true);
+        yield* tray.configure;
+        const connect = native.menu
+          .find((item) => item.label === "atlas: Disconnected")
+          ?.submenu?.find((item) => item.label === "Connect…");
+        assert.isDefined(connect);
+        connect?.click?.();
+        yield* untilPhase(phases, "connecting");
+        h.control.report = waitingReport;
+        yield* vpn.refresh;
+        yield* untilPhase(phases, "awaiting-browser");
+        yield* Deferred.await(openedSignal);
+        assert.equal(windowOpened(), 0);
+        assert.deepStrictEqual(opened, [new URL(IDP_URL).href]);
+        assert.include(menuLabels(), "VPN: waiting for browser sign-in");
+        assert.equal(yield* isFree(port), false);
+
+        const reply = yield* post(port, formFor());
+        assert.equal(reply.status, 200);
+        yield* untilPhase(phases, "connecting");
+        const answer = h.requests.find((request) => request.type === "answer");
+        assert.equal(answer?.type === "answer" ? answer.prompt : "", "dynamic_challenge");
+        assert.notInclude(menuLabels(), "VPN: waiting for browser sign-in");
+        assert.equal(windowOpened(), 0);
+        assert.equal(yield* isFree(port), true);
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect("#443/AC-T2 cancels a federated sign-in from the tray while it waits", () =>
+  Effect.gen(function* () {
+    const port = yield* freePort;
+    const { h, layer, phases, openedSignal } = yield* federatedFromTray(port);
+    yield* Effect.gen(function* () {
+      const vpn = yield* DesktopVpn.DesktopVpn;
+      const tray = yield* DesktopConnectionsTray.DesktopConnectionsTray;
+      yield* tray.configure;
+      native.menu
+        .find((item) => item.label === "atlas: Disconnected")
+        ?.submenu?.find((item) => item.label === "Connect…")
+        ?.click?.();
+      yield* untilPhase(phases, "connecting");
+      h.control.report = waitingReport;
+      yield* vpn.refresh;
+      yield* untilPhase(phases, "awaiting-browser");
+      yield* Deferred.await(openedSignal);
+      native.menu
+        .find((item) => item.label === "atlas: Waiting for sign-in")
+        ?.submenu?.find((item) => item.label === "Cancel")
+        ?.click?.();
+      yield* untilPhase(phases, "disconnecting");
+      assert.equal(
+        h.requests.some((request) => request.type === "stop"),
+        true,
+      );
+      assert.equal(
+        h.requests.some((request) => request.type === "answer"),
+        false,
+      );
+      assert.equal(yield* isFree(port), true);
+    }).pipe(Effect.provide(layer));
   }),
 );

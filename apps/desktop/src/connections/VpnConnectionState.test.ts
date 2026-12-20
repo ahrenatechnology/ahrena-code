@@ -82,6 +82,25 @@ describe("connectionFromReport", () => {
     });
   });
 
+  it("cuts the challenge of a prompt to the 512 the screen takes", () => {
+    const prompt = { kind: "auth" as const, challenge: "x".repeat(10_000), echo: false };
+    assert.deepStrictEqual(map({ state: "awaiting_input", prompt }), {
+      phase: "awaiting-input",
+      prompt: { ...prompt, challenge: "x".repeat(512) },
+    });
+  });
+
+  it("maps a rejected sign-in of a federated profile to sign_in_refused", () => {
+    assert.deepStrictEqual(map({ state: "failed", failure: "auth_failed", federated: true }), {
+      phase: "error",
+      reason: "sign_in_refused",
+    });
+    assert.deepStrictEqual(map({ state: "failed", failure: "auth_failed", federated: false }), {
+      phase: "error",
+      reason: "auth_failed",
+    });
+  });
+
   it("maps stopping to disconnecting", () => {
     assert.deepStrictEqual(map({ state: "stopping" }), { phase: "disconnecting" });
   });
