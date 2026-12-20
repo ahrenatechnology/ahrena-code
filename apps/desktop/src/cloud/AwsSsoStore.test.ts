@@ -161,6 +161,26 @@ it.effect("#442/AC-2 writes the token only as safeStorage ciphertext", () => {
   }).pipe(Effect.provide(fixture.layer));
 });
 
+it.effect(
+  "#445/AC-2 keeps an optional account name on the selection and still loads one without",
+  () => {
+    const fixture = setup();
+    return Effect.gen(function* () {
+      const store = yield* AwsSsoStore.AwsSsoStore;
+      const named: AwsSsoStore.AwsSessionRecord = {
+        ...corp,
+        selection: { accountId: "111111111111", roleName: "Admin", accountName: "acme-producao" },
+      };
+      yield* store.save({ sessions: [named, ahrena, { ...corp, id: "legacy" }] });
+      const loaded = Option.getOrThrow(yield* store.load).sessions;
+      assert.deepEqual(loaded[0]?.selection, named.selection);
+      assert.deepEqual(loaded[2]?.selection, { accountId: "111111111111", roleName: "Admin" });
+      assert.notProperty(loaded[2]?.selection ?? {}, "accountName");
+      assert.isTrue(fixture.writes.length > 0);
+    }).pipe(Effect.provide(fixture.layer));
+  },
+);
+
 it.effect("#442/AC-2 writes nothing when safeStorage cannot encrypt", () => {
   const fixture = setup({ encryption: false });
   return Effect.gen(function* () {

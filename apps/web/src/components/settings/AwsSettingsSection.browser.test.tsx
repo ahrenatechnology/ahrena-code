@@ -35,14 +35,19 @@ const expired = session(
   { name: "acme-sandbox", region: "us-east-1" },
 );
 
-const view = (sessions: readonly AwsSessionView[]): AwsSectionView => ({
+const view = (
+  sessions: readonly AwsSessionView[],
+  importable: AwsSectionView["importable"] = [],
+): AwsSectionView => ({
   sessions,
   regions: ["sa-east-1", "us-east-1"],
+  importable,
 });
 
 const actionSpies = () =>
   ({
     onAddSession: vi.fn(),
+    onImportFromConfig: vi.fn(),
     onSignIn: vi.fn(),
     onCancelSignIn: vi.fn(),
     onOpenBrowser: vi.fn(),
@@ -195,6 +200,44 @@ const stateCases: readonly StateCase[] = [
     ],
     buttons: ["Entrar", "Gerar novo código"],
   },
+  {
+    label: "21 error, the desktop did not say why",
+    view: view([session({ kind: "error", cause: "failed" })]),
+    texts: [
+      "O login não foi concluído",
+      "A AWS não conseguiu concluir a solicitação. Tente entrar novamente.",
+    ],
+    buttons: ["Entrar", "Gerar novo código"],
+  },
+  {
+    label: "14b sessions found in ~/.aws/config, with the table empty",
+    view: view([], [{ name: "corp", region: "eu-west-1" }]),
+    texts: ["Sessões encontradas em ~/.aws/config", "corp", "eu-west-1"],
+    buttons: ["Importar da configuração da AWS", "Entrar"],
+  },
+  {
+    label: "14b sessions found in ~/.aws/config, with a session already listed",
+    view: view([signedIn], [{ name: "corp", region: "eu-west-1" }]),
+    texts: ["Sessões encontradas em ~/.aws/config", "corp", "acme-producao · AdministratorAccess"],
+    buttons: ["Importar da configuração da AWS", "Entrar de novo"],
+  },
+  {
+    label: "14c storage unavailable, the sign-in lasts until the app quits",
+    view: view([
+      session(
+        { kind: "not-saved", expiresAtTime: "22:02", expiresIn: "7 h 58 min" },
+        { account: { name: "acme-producao", role: "AdministratorAccess" } },
+      ),
+    ]),
+    texts: [
+      "Não salva",
+      "expira às 22:02 (em 7 h 58 min)",
+      "Não foi possível guardar a sessão com segurança neste Mac",
+      "O login vale até você sair do app e não será mantido depois.",
+    ],
+    buttons: ["Entrar de novo", "Adicionar sessão"],
+    absent: ["Tentar de novo", "Gerar novo código"],
+  },
 ];
 
 describe("AwsSettingsSection states", () => {
@@ -206,6 +249,11 @@ describe("AwsSettingsSection states", () => {
     }
     for (const name of state.buttons) {
       await expect.element(button(name).first()).toBeVisible();
+    }
+    if (state.view.importable.length === 0) {
+      await expect
+        .element(screen.getByText("Sessões encontradas em ~/.aws/config"))
+        .not.toBeInTheDocument();
     }
     for (const name of state.absent ?? []) {
       await expect.element(button(name)).not.toBeInTheDocument();
@@ -299,6 +347,24 @@ describe("AwsSettingsSection actions", () => {
       accountId: "123456789012",
       role: "ReadOnlyAccess",
     });
+  });
+});
+
+describe("AwsSettingsSection import from the AWS config (state 14b)", () => {
+  it("sends one import for the whole block, not one per line", async () => {
+    const { screen, actions } = await renderAws(
+      view(
+        [],
+        [
+          { name: "corp", region: "eu-west-1" },
+          { name: "lab", region: "us-east-1" },
+        ],
+      ),
+    );
+    await using _screen = screen;
+    await expect.element(page.getByText("lab", { exact: true })).toBeVisible();
+    await userEvent.click(button("Importar da configuração da AWS"));
+    expect(actions.onImportFromConfig).toHaveBeenCalledOnce();
   });
 });
 
