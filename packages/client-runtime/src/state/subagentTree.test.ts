@@ -67,6 +67,13 @@ describe("deriveSubagentTreeRows", () => {
       }),
       child("delivered", 12, { status: "completed", latestRunCompletedAt: at(14) }),
       child("failed", 13, { status: "failed", latestRunCompletedAt: at(15) }),
+      child("queued-blocked", 14, {
+        status: "queued",
+        activityRunStatus: "running",
+        blockedOnThreadWait: true,
+      }),
+      child("stopped", 15, { status: "interrupted", latestRunCompletedAt: at(16) }),
+      child("cancelled", 16, { status: "cancelled", latestRunCompletedAt: at(16) }),
     ]);
     expect(rows.map((row) => [row.threadId, row.status, row.since])).toEqual([
       ["question", "input", null],
@@ -75,6 +82,9 @@ describe("deriveSubagentTreeRows", () => {
       ["working", "working", "2026-06-20T00:12:00.000Z"],
       ["delivered", "done", "2026-06-20T00:14:00.000Z"],
       ["failed", "failed", "2026-06-20T00:15:00.000Z"],
+      ["queued-blocked", "waiting", null],
+      ["stopped", "done", "2026-06-20T00:16:00.000Z"],
+      ["cancelled", "done", "2026-06-20T00:16:00.000Z"],
     ]);
   });
 
@@ -166,11 +176,22 @@ describe("deriveSubagentTreeRows", () => {
         blockedOnThreadWait: true,
       }),
       child("busy", 4, { status: "running", activityRunStatus: "running" }),
+      child("failed-awaiting", 5, {
+        status: "failed",
+        latestRunCompletedAt: at(5),
+        pendingBackgroundTasks: [{ kind: "command", taskId: "build", awaited: true }],
+      }),
+      child("queued-awaiting", 6, {
+        status: "queued",
+        pendingBackgroundTasks: [{ kind: "command", taskId: "build", awaited: true }],
+      }),
     ]);
     expect(rows.map((row) => [row.threadId, row.status])).toEqual([
       ["awaited", "waiting"],
       ["blocked", "waiting"],
       ["busy", "working"],
+      ["failed-awaiting", "failed"],
+      ["queued-awaiting", "waiting"],
     ]);
   });
 });

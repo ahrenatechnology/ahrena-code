@@ -61,12 +61,18 @@ function splitAgentTitle(
   return agent && match ? { title: match[2]!, agentId: agent.id } : { title, agentId: null };
 }
 
+const holdsWork = (child: ChildShell) =>
+  backgroundWorkHoldsCompletion(child.pendingBackgroundTasks ?? []);
+
+// Mirrors the child's own card (shellRuntime and resolveThreadListStatus), in the card's words.
 function childStatus(
   child: ChildShell,
   request: PendingSubagentRequest | null,
   listedByParent: boolean,
 ): SubagentTreeStatus {
   if (request !== null) return request === "user_input" ? "input" : "approval";
+  // Work it will wake for parks the child at waiting, unless its run failed.
+  if (holdsWork(child) && child.status !== "failed") return "waiting";
   // Older servers omit the activity run; fall back to the latest run's status.
   const active =
     child.activityRunStatus !== undefined
@@ -76,15 +82,13 @@ function childStatus(
         child.status === "starting" ||
         child.status === "running" ||
         child.status === "waiting";
-  if (active)
-    return child.status === "running" && child.blockedOnThreadWait === true ? "waiting" : "working";
+  if (active) {
+    const running = (child.activityRunStatus ?? child.status) === "running";
+    return running && child.blockedOnThreadWait === true ? "waiting" : "working";
+  }
   // A provider-native subagent has no runs of its own; only its parent's task list shows it live.
   if (listedByParent && child.latestRunId === null) return "working";
-  // The run ended but left work it will wake for; an unmarked shell or monitor is not one.
-  if (backgroundWorkHoldsCompletion(child.pendingBackgroundTasks ?? [])) return "waiting";
-  if (child.status === "failed" || child.status === "interrupted" || child.status === "cancelled")
-    return "failed";
-  return "done";
+  return child.status === "failed" ? "failed" : "done";
 }
 
 /**
@@ -106,8 +110,10 @@ export function deriveSubagentTreeRows<Child extends ChildShell>(
   for (const child of children) {
     const status = childStatus(child, requestOf(child), listedIds.has(child.id));
     const completedAt = child.latestRunCompletedAt ?? null;
+    // A failed child with work it will wake for is still in play.
     if (
       (status === "done" || status === "failed") &&
+      !holdsWork(child) &&
       (requestAt === null ||
         completedAt === null ||
         DateTime.toEpochMillis(completedAt) < DateTime.toEpochMillis(requestAt))
