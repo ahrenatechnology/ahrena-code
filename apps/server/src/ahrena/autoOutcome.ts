@@ -111,6 +111,9 @@ export const AUTO_READ_ONLY_REFUSED_EXAMPLES: ReadonlyArray<string> = [
   "rg --hostname-bin ./x foo",
   "tail --retry log",
   "git diff -O out",
+  "jq -nf prog.jq",
+  "grep -r foo /",
+  "cat /proc/self/environ",
 ];
 
 const quoteAll = (commands: ReadonlyArray<string>): string =>
@@ -131,7 +134,11 @@ const READ_ONLY_LOOKUPS = [
   "and no --with-decryption, --cli-input-json, --cli-input-yaml, --debug, --endpoint-url or ",
   "--outfile); ",
   "ls, cat, head, tail without -f, -F, --follow or --retry, grep, ",
-  "rg without --pre, --pre-glob or --hostname-bin, wc, jq without env, pwd, echo; ",
+  "rg without --pre, --pre-glob or --hostname-bin, wc, jq with an inline filter only ",
+  "(no env, include, import, -f, --from-file or -L), pwd, echo; ",
+  "rg and grep with -r or -R search only the checkout (no absolute, ~ or .. path); ",
+  "no path through /proc, /dev/fd or /dev/stdin; any other command that runs a program or script, ",
+  "such as awk, sed, perl, python, node or ruby, is refused; ",
   "find without -exec, -execdir, -ok, -okdir, -delete, -fprint, -fprint0, -fprintf or -fls. ",
   `Accepted, for example: ${quoteAll(AUTO_READ_ONLY_ACCEPTED_EXAMPLES)}. `,
   `Refused, for example: ${quoteAll(AUTO_READ_ONLY_REFUSED_EXAMPLES)}. `,

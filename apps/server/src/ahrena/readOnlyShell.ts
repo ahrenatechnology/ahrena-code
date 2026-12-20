@@ -1,6 +1,7 @@
 // True only when every simple command of a Bash line is clearly read-only: a tokenizer plus an
 // allow list, not a shell parser. Outside quotes it refuses substitution, redirection, groups,
-// escapes, and brace or glob characters. Callers: the `answer` guard and `isAutoSpecialistAction`.
+// escapes, and brace or glob characters. A command it does not list, or lists with an argument that
+// reads the process environment, a file outside the checkout or a program from a file, is refused. Callers: the `answer` guard and `isAutoSpecialistAction`.
 
 type Words = ReadonlyArray<string>;
 
@@ -113,8 +114,19 @@ function dropValuedOptions(args: Words, valued: ReadonlySet<string>): ReadonlyAr
   return rest;
 }
 
-// A jq filter reads the process environment through `env` or `$ENV`; `.env` is a field and is not.
-const JQ_READS_ENVIRONMENT = /\$ENV\b|(?<![.\w$])env\b/;
+// A jq filter reads the process environment through `env` or `$ENV`, and loads a module file through
+// `include` or `import`; `.env` and `.include` are fields and are not.
+const JQ_UNSAFE_FILTER = /\$ENV\b|(?<![.\w$])(?:env|include|import)\b/;
+
+// `-f` and `--from-file` read the program from a file, stdin included; `-L` and `--library-path`
+// name where modules load from. A short flag may sit in a cluster (`-nf`) or carry its value (`-Ldir`).
+const JQ_FILE_OPTIONS_LONG = ["--from-file", "--library-path"];
+const isJqFileOption = (arg: string): boolean =>
+  abbreviatesLongOption(arg, JQ_FILE_OPTIONS_LONG) || /^-[A-Za-z]*[fL]/.test(arg);
+
+// jq runs an inline filter only, and that filter reads no environment and loads no module.
+const isReadOnlyJq = (args: Words): boolean =>
+  !args.some((arg) => isJqFileOption(arg) || JQ_UNSAFE_FILTER.test(arg));
 
 const GH_REPO = new Set(["-R", "--repo"]);
 
@@ -193,7 +205,7 @@ function ghJqFilters(args: Words): ReadonlyArray<string> {
 
 function isReadOnlyGh(args: Words): boolean {
   if (ghTargetsOtherHost(args)) return false;
-  if (ghJqFilters(args).some((filter) => JQ_READS_ENVIRONMENT.test(filter))) return false;
+  if (ghJqFilters(args).some((filter) => JQ_UNSAFE_FILTER.test(filter))) return false;
   const rest = dropValuedOptions(
     args.filter((arg) => !/^-R./.test(arg)),
     GH_REPO,
@@ -239,6 +251,38 @@ const FIND_WRITES = new Set([
 
 // `--pre` and `--hostname-bin` run a program of the caller's choosing.
 const RG_RUNS_PROGRAMS = new Set(["--pre", "--pre-glob", "--hostname-bin"]);
+
+// The path a word names: the value of `--option=value`, the tail of an attached short value such as
+// `-f/etc/x`, or the word itself.
+function pathOfWord(word: string): string {
+  if (!word.startsWith("-")) return word;
+  if (word.startsWith("--")) return word.includes("=") ? word.slice(word.indexOf("=") + 1) : "";
+  return word.replace(/^-[A-Za-z]*/, "");
+}
+
+// A path that leaves the checkout: absolute, under `~`, or climbing out through `..`.
+const escapesCheckout = (word: string): boolean => {
+  const path = pathOfWord(word);
+  return path.startsWith("/") || path.startsWith("~") || path.split("/").includes("..");
+};
+
+// rg is recursive by default, so every word it is given stays inside the checkout. A pattern that
+// starts with `/` or `~` is refused with the paths: telling the two apart needs rg's own parser.
+const isReadOnlyRg = (args: Words): boolean =>
+  !args.some((arg) => isLongOption(arg, RG_RUNS_PROGRAMS) || escapesCheckout(arg));
+
+// grep recurses with `-r`, `-R` (alone or in a cluster such as `-rn`), `--recursive`,
+// `--dereference-recursive` and `-d recurse` / `--directories=recurse`. Over-reading a word as
+// recursion only adds the path check below.
+const GREP_RECURSIVE_LONG = ["--recursive", "--dereference-recursive"];
+const GREP_RECURSE_DIRECTORIES = /(?:^|=|^-d)recurse$/;
+const isGrepRecursion = (arg: string): boolean =>
+  abbreviatesLongOption(arg, GREP_RECURSIVE_LONG) ||
+  /^-[A-Za-z0-9]*[rR]/.test(arg) ||
+  GREP_RECURSE_DIRECTORIES.test(arg);
+
+const isReadOnlyGrep = (args: Words): boolean =>
+  !args.some(isGrepRecursion) || !args.some(escapesCheckout);
 
 // GNU tail accepts `--f` and `--fo=name` for `--follow`; `-F` is `--follow=name --retry`.
 const TAIL_FOLLOW_LONG = ["--follow", "--retry"];
@@ -376,30 +420,51 @@ function isReadOnlyAws(args: Words): boolean {
 const always = (): boolean => true;
 
 // `env`, `printenv`, `export` and `set` are absent from COMMANDS on purpose: each prints the
-// process environment, with or without arguments.
+// process environment, with or without arguments. So are `awk`, `sed`, `perl`, `python`, `node` and
+// `ruby`: each runs a program or script its arguments carry. A command is refused unless listed.
 const COMMANDS: ReadonlyMap<string, (args: Words) => boolean> = new Map([
   ["gh", isReadOnlyGh],
   ["git", isReadOnlyGit],
   ["aws", isReadOnlyAws],
   ["find", (args) => !args.some((arg) => FIND_WRITES.has(arg))],
-  ["rg", (args) => !args.some((arg) => isLongOption(arg, RG_RUNS_PROGRAMS))],
+  ["rg", isReadOnlyRg],
   ["tail", (args) => !args.some(isTailFollow)],
   ["ls", always],
   ["cat", always],
   ["head", always],
-  ["grep", always],
+  ["grep", isReadOnlyGrep],
   ["wc", always],
-  ["jq", (args) => !args.some((arg) => JQ_READS_ENVIRONMENT.test(arg))],
+  ["jq", isReadOnlyJq],
   ["pwd", always],
   ["echo", always],
 ]);
 
-// A path with an `environ` segment, such as `/proc/self/environ`, holds a process environment. Any
-// word of any command that names one is refused, whichever reader opens it.
-const NAMES_PROCESS_ENVIRONMENT = /\/environ(?:\/|$)/;
+// The path as its segments, with `.` and empty segments dropped and `..` folded into its parent.
+function pathSegments(word: string): ReadonlyArray<string> {
+  const segments: Array<string> = [];
+  for (const part of word.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === ".." && segments.length > 0 && segments.at(-1) !== "..") segments.pop();
+    else segments.push(part);
+  }
+  return segments;
+}
+
+// Any path through `/proc` holds a process environment, memory map or descriptor, and `/dev/fd/N` or
+// `/dev/stdin` is a way to feed a filter or a program from the pipe. A word with a `proc` segment or a
+// `dev` segment followed by `fd` or `stdin` is refused for every command, whichever reader opens it.
+function namesSpecialFile(word: string): boolean {
+  if (!word.includes("/")) return false;
+  if (word.split("/").includes("proc")) return true;
+  const segments = pathSegments(word);
+  return segments.some(
+    (segment, index) =>
+      segment === "dev" && (segments[index + 1] === "fd" || segments[index + 1] === "stdin"),
+  );
+}
 
 function isReadOnlySegment([name, ...args]: Words): boolean {
-  if (name === undefined || args.some((arg) => NAMES_PROCESS_ENVIRONMENT.test(arg))) return false;
+  if (name === undefined || args.some(namesSpecialFile)) return false;
   return COMMANDS.get(name)?.(args) ?? false;
 }
 

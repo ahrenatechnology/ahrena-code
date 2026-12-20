@@ -239,7 +239,11 @@ describe("Auto coordination instructions", () => {
     expect(text).toContain("no operation named for a secret, token, password, key, access");
     expect(text).toContain("--with-decryption, --cli-input-json, --cli-input-yaml, --debug");
     expect(text).toContain("--endpoint-url");
-    expect(text).toContain("jq without env");
+    expect(text).toContain("jq with an inline filter only");
+    expect(text).toContain("(no env, include, import, -f, --from-file or -L)");
+    expect(text).toContain("search only the checkout (no absolute, ~ or .. path)");
+    expect(text).toContain("no path through /proc, /dev/fd or /dev/stdin");
+    expect(text).toContain("such as awk, sed, perl, python, node or ruby, is refused");
     expect(text).toContain("rg without --pre");
     expect(text).toContain("not even 2>&1 or 2>/dev/null");
     expect(text).toContain("write the whole call on one line, with no newline between commands");
@@ -282,6 +286,9 @@ describe("Auto coordination instructions", () => {
     "rg --hostname-bin ./x foo",
     "tail --retry log",
     "git diff -O out",
+    "jq -nf prog.jq",
+    "grep -r foo /",
+    "cat /proc/self/environ",
   ])("#478/AC-6 names %j as refused in every text, and the check refuses it", (example) => {
     expect(AUTO_READ_ONLY_REFUSED_EXAMPLES).toContain(example);
     expect(isReadOnlyShellCommand(example)).toBe(false);
