@@ -20355,7 +20355,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               turnItemTypes: [...AUTO_COORDINATION_ACTION_TYPES],
             })
             .pipe(mapDispatchError(command));
-          // A command item names no directory, so the run's own judges a relative read.
+          // A command item records no directory, so the run's directory judges a relative read.
           const cwd = yield* resolveCheckpointCwd(projection.thread, run.modelSelection).pipe(
             mapDispatchError(command),
           );

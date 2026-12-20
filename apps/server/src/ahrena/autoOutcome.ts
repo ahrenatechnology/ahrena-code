@@ -129,6 +129,11 @@ export const AUTO_READ_ONLY_REFUSED_EXAMPLES: ReadonlyArray<string> = [
   "rg --hidden foo",
   "git show HEAD:.env",
   "git -C /etc log -p",
+  "git diff /dev/null ~/.config/gh/hosts.yml",
+  "git diff --no-index /dev/null ~/.ssh/id_ed25519",
+  "git diff -- ../../../../../.config/gh/hosts.yml /dev/null",
+  "cat .git/config",
+  "git config --get remote.origin.url",
 ];
 
 const quoteAll = (commands: ReadonlyArray<string>): string =>
@@ -153,7 +158,7 @@ const READ_ONLY_LOOKUPS = [
   "ls, cat, head, tail, wc, grep and rg read only paths inside the working directory, ~/Workspace, ",
   "~/.ahrena-code/userdata/logs, ~/.ahrena-code/userdata/attachments or /var/log, ",
   "by their real path, so a symlink that leads out of them is refused, and never a path named for ",
-  "a secret (.env, credentials, token, secret, .pem, .key, id_rsa, .netrc, .aws, .ssh, .gnupg); ",
+  "a secret (.env, credentials, token, secret, .pem, .key, id_rsa, .netrc, .aws, .ssh, .gnupg, .git/config); ",
   "a path outside them, such as ~, /etc or the rest of ~/.ahrena-code/userdata, is refused; ",
   "grep -r, -R and --recursive are refused, rg is the recursive search, ",
   "and rg --hidden, -u, --unrestricted, --no-ignore and -. are refused, as is an rg -g, --glob or --iglob ",
@@ -162,7 +167,9 @@ const READ_ONLY_LOOKUPS = [
   "rg -L, --follow, and grep -d with any value but read or skip are refused; ",
   "git -C reads only a path inside the read roots, and --git-dir and --work-tree are refused; ",
   "a REV:path or a path argument under a secret name is refused; ",
-  "git config --get reads only user.name, user.email and remote.*.url; ",
+  "every path of git diff and any absolute, ~ or .. path argument is read like any other path; ",
+  "rg of a directory outside a git repository is refused; ",
+  "git config --get reads only user.name and user.email; ",
   "gh --jq filters that name env or ENV are refused; ",
   "no path through /proc, /dev/fd or /dev/stdin; no find or standalone jq, and any other command ",
   "that runs a program or script, such as awk, sed, perl, python, node or ruby, is refused. ",

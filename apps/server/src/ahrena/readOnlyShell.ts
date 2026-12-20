@@ -226,9 +226,10 @@ function isForbiddenGitOption(arg: string): boolean {
   return abbreviatesLongOption(arg, GIT_FORBIDDEN_LONG);
 }
 
-// `git config` reads only the identity and the remote URLs. A key is matched whole, case-insensitively;
-// `--get-regexp` takes the same literal key, never a pattern, and nothing else follows the key.
-const GIT_CONFIG_KEY = /^(?:user\.(?:name|email)|remote\.[a-z0-9_.-]+\.url)$/i;
+// `git config` reads only the identity: a remote URL can carry a token. A key is matched whole,
+// case-insensitively; `--get-regexp` takes the same literal key, never a pattern, and nothing else
+// follows the key.
+const GIT_CONFIG_KEY = /^user\.(?:name|email)$/i;
 const GIT_CONFIG_GETS = new Set(["--get", "--get-all", "--get-regexp"]);
 
 function isReadOnlyGitConfig(rest: Words): boolean {
@@ -261,6 +262,30 @@ function readGitDirectory(args: Words, policy: ReadPolicy): number | null {
   return index;
 }
 
+const isPathLike = (arg: string): boolean =>
+  arg.startsWith("/") || arg.startsWith("~") || arg.split("/").includes("..");
+
+// The words of a git read judged by the read roots: all after `--`, every word of `git diff` (git
+// compares files anywhere on the disk when a path lies outside the repository), and any other word
+// that is absolute, starts with `~` or climbs with `..`. A `REV:path` is judged by name only.
+function gitPathOperands(sub: string, rest: Words): ReadonlyArray<string> {
+  const operands: Array<string> = [];
+  let afterDashes = false;
+  for (const arg of rest) {
+    if (!afterDashes && arg === "--") afterDashes = true;
+    else if (afterDashes) operands.push(arg);
+    else if (arg.startsWith("-")) continue;
+    else if (arg.includes(":") && !/^[/~.]/.test(arg)) continue;
+    else if (sub === "diff" || isPathLike(arg)) operands.push(arg);
+  }
+  return operands;
+}
+
+// A path read relative to a `-C` directory cannot be judged against the working directory, so it may
+// not climb.
+const climbsOutOfDirectory = (operand: string, directoryGiven: boolean): boolean =>
+  directoryGiven && operand.split("/").includes("..");
+
 function isReadOnlyGit(args: Words, policy: ReadPolicy): boolean {
   const index = readGitDirectory(args, policy);
   if (index === null) return false;
@@ -268,8 +293,13 @@ function isReadOnlyGit(args: Words, policy: ReadPolicy): boolean {
   const rest = args.slice(index + 1);
   if (sub === undefined || sub.startsWith("-") || rest.some(isForbiddenGitOption)) return false;
   if (sub === "config") return isReadOnlyGitConfig(rest);
+  if (!GIT_READS.has(sub)) return false;
   // A revision with a path (`HEAD:.env`) and a pathspec are judged by name.
-  return GIT_READS.has(sub) && !rest.some((arg) => !arg.startsWith("-") && namesSecret(arg));
+  if (rest.some((arg) => !arg.startsWith("-") && namesSecret(arg))) return false;
+  const directoryGiven = args.slice(0, index).includes("-C");
+  return gitPathOperands(sub, rest).every(
+    (operand) => !climbsOutOfDirectory(operand, directoryGiven) && policy.canRead(operand),
+  );
 }
 
 // Operations whose name carries a word that marks a credential or a secret.

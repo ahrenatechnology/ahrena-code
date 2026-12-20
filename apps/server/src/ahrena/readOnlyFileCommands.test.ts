@@ -7,6 +7,7 @@ import type { ReadPolicy } from "./readRoots.ts";
 const policy = (readsCwd: boolean): ReadPolicy => ({
   readsCwd,
   canRead: (word) => word.startsWith("/ok/"),
+  isDirectoryOutsideGit: () => false,
 });
 
 const run = (name: string, args: ReadonlyArray<string>, readsCwd = true): boolean =>

@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { makeReadPolicy } from "./readRoots.ts";
+import { makeReadPolicy, namesSecret } from "./readRoots.ts";
 
 const base = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "read-roots-")));
 const home = NodePath.join(base, "home");
@@ -18,6 +18,7 @@ beforeAll(() => {
     NodePath.join(home, ".ahrena-code", "userdata", "logs"),
     NodePath.join(home, ".ahrena-code", "userdata", "attachments"),
     NodePath.join(home, "Workspace", "proj"),
+    NodePath.join(cwd, ".git"),
   ])
     NodeFS.mkdirSync(directory, { recursive: true });
   NodeFS.symlinkSync(outside, NodePath.join(cwd, "link"));
@@ -103,4 +104,34 @@ describe("makeReadPolicy", () => {
     expect(makeReadPolicy({ cwd: base, home }).readsCwd).toBe(false);
     expect(makeReadPolicy({ cwd: "relative", home }).readsCwd).toBe(false);
   });
+
+  it.each([".git", ".git/config", "./.git/config", "src/../.git/config"])(
+    "refuses %j, a repository's own configuration",
+    (word) => {
+      expect(makeReadPolicy({ cwd, home }).canRead(word)).toBe(false);
+    },
+  );
+
+  it.each([
+    [".", false],
+    ["src", false],
+    ["src/new.ts", false],
+    ["~/Workspace/proj", true],
+    ["~/.ahrena-code/userdata/logs", true],
+  ])("reads %j as a directory outside a git repository: %j", (word, outsideGit) => {
+    expect(makeReadPolicy({ cwd, home }).isDirectoryOutsideGit(word)).toBe(outsideGit);
+  });
+});
+
+describe("namesSecret", () => {
+  it.each(["HEAD:.git/config", ".git/config", "a/.git", ".GIT/Config"])("names %j", (text) => {
+    expect(namesSecret(text)).toBe(true);
+  });
+
+  it.each(["HEAD:.gitignore", "src/.github/config", ".git-blame-ignore-revs", "config/.git/HEAD"])(
+    "does not name %j",
+    (text) => {
+      expect(namesSecret(text)).toBe(false);
+    },
+  );
 });

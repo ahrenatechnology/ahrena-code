@@ -20,6 +20,9 @@ export interface ReadPolicy {
   readonly readsCwd: boolean;
   // True when the word names a path that may be read.
   readonly canRead: (word: string) => boolean;
+  // True when the word names a directory that has no `.git` in it or above it: ripgrep applies no
+  // ignore file there, so a search of it reads files a repository would have left out.
+  readonly isDirectoryOutsideGit: (word: string) => boolean;
 }
 
 interface Root {
@@ -45,11 +48,24 @@ const isSecretName = (segment: string): boolean => {
   return SECRET_NAMES.some((pattern) => pattern.test(name));
 };
 
+// A repository's own configuration holds remote URLs, which can carry a token. `.git` as the last
+// segment is refused too, because a search of the directory reads `.git/config`.
+function namesGitConfig(segments: ReadonlyArray<string>): boolean {
+  return segments.some(
+    (segment, index) =>
+      segment.toLowerCase() === ".git" &&
+      (index === segments.length - 1 || segments[index + 1]?.toLowerCase() === "config"),
+  );
+}
+
+const hasSecretSegment = (segments: ReadonlyArray<string>): boolean =>
+  segments.some(isSecretName) || namesGitConfig(segments);
+
 // True when any segment of `text`, split at `/` and `:`, has a secret name. A git argument such as
 // `HEAD:.env` or a pathspec is a path below a repository root this module cannot resolve, so only the
 // names are judged.
 export const namesSecret = (text: string): boolean =>
-  text.split(/[/:]/).some((segment) => segment !== "" && isSecretName(segment));
+  hasSecretSegment(text.split(/[/:]/).filter((segment) => segment !== ""));
 
 const contains = (root: string, path: string): boolean =>
   path === root || path.startsWith(root === "/" ? "/" : `${root}/`);
@@ -89,6 +105,22 @@ function resolveReal(path: string): string | null {
     if (last !== "" && last !== ".") tail.unshift(last);
   }
   return null;
+}
+
+function isDirectory(path: string): boolean {
+  try {
+    return NodeFS.statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+// True when `path` or one of its ancestors holds a `.git` entry (a directory, or a file in a worktree).
+function hasGitAbove(path: string): boolean {
+  for (let current = path; ; current = NodePath.dirname(current)) {
+    if (exists(NodePath.join(current, ".git"))) return true;
+    if (NodePath.dirname(current) === current) return false;
+  }
 }
 
 function realRoot(logical: string): Root | null {
@@ -142,8 +174,14 @@ export function makeReadPolicy(options: ReadRootOptions = {}): ReadPolicy {
     const root = roots.find((candidate) => contains(candidate.real, real));
     if (root === undefined) return false;
     const names = [...belowRoot(logical, root.logical), ...belowRoot(real, root.real)];
-    return !names.some(isSecretName);
+    return !hasSecretSegment(names);
   };
 
-  return { readsCwd: checkout !== null, canRead };
+  const isDirectoryOutsideGit = (word: string): boolean => {
+    const logical = logicalPath(word, home, checkout?.logical ?? null);
+    const real = logical === null ? null : resolveReal(logical);
+    return real !== null && isDirectory(real) && !hasGitAbove(real);
+  };
+
+  return { readsCwd: checkout !== null, canRead, isDirectoryOutsideGit };
 }

@@ -24,6 +24,9 @@ beforeAll(() => {
   touch(NodePath.join(cwd, "README.md"));
   touch(NodePath.join(cwd, "patterns.txt"));
   touch(NodePath.join(cwd, ".env"));
+  touch(NodePath.join(cwd, ".git", "HEAD"));
+  touch(NodePath.join(cwd, ".git", "config"));
+  touch(NodePath.join(home, ".config", "gh", "hosts.yml"));
   touch(NodePath.join(outside, "data.txt"));
   NodeFS.symlinkSync(outside, NodePath.join(cwd, "link"));
   NodeFS.symlinkSync(NodePath.join(outside, "data.txt"), NodePath.join(cwd, "linkfile"));
@@ -62,10 +65,7 @@ describe("isReadOnlyShellCommand", () => {
     "gh api --method=GET repos/o/r/issues",
     "git show HEAD:README.md",
     "git config --get user.email",
-    "git config --get remote.origin.url",
-    "git config --get-regexp remote.origin.url",
     "git status",
-    "git diff HEAD~1",
     "git show abc123",
     "git ls-files",
     "git rev-parse HEAD",
@@ -153,6 +153,10 @@ describe("isReadOnlyShellCommand", () => {
     "git -C . log -1",
     "git show HEAD:src/a.ts",
     "git diff HEAD~1 -- src/a.ts",
+    "git diff HEAD~1",
+    "git diff main..HEAD",
+    "git diff HEAD~1 -- src/a.ts README.md",
+    "git log -n 5 -- src",
     "rg -n foo src | head",
     "rg -g '!*.min.js' foo src",
     "ls && pwd; cat src/a.ts || echo no",
@@ -726,6 +730,19 @@ describe("isReadOnlyShellCommand", () => {
     "rg --glob '**/.aws/*' foo",
     "rg --iglob '*' foo",
     "rg -g '!x' -g '*' foo",
+    // `.git/config` can hold a token in a remote URL, and an explicit path is searched hidden or not.
+    "cat .git/config",
+    "cat ./.git/config",
+    "head .git/config",
+    "grep url .git/config",
+    "rg url .git/config",
+    "rg url .git",
+    "ls .git",
+    // Outside a git repository rg applies no ignore file, so a directory there is searched whole.
+    "rg foo ~/Workspace/proj",
+    "rg foo ~/Workspace",
+    "rg --files ~/Workspace/proj",
+    "rg foo ~/.ahrena-code/userdata/logs",
   ])("#478/AC-2 refuses the recursive search %j", (command) => {
     expect(isReadOnlyShellCommand(command, options)).toBe(false);
   });
@@ -767,6 +784,8 @@ describe("isReadOnlyShellCommand", () => {
     "git config --get-all user.name extra",
     "git config --get user.name extra",
     "git config --get remote.origin.pushurl",
+    "git config --get remote.origin.url",
+    "git config --get-regexp remote.origin.url",
     "git config --get remote.origin",
     "git config --get remote..url",
     "git config --list",
@@ -776,6 +795,23 @@ describe("isReadOnlyShellCommand", () => {
     "git config --get --default x user.name",
     "git config --file /etc/x --get user.name",
     "git config --global --get user.name",
+    // A git path operand obeys the read roots: git diff compares files anywhere when a path lies
+    // outside the repository.
+    "git diff /dev/null ~/.config/gh/hosts.yml",
+    "git diff -- ../../../../../.config/gh/hosts.yml /dev/null",
+    "git diff --no-index /dev/null ~/.ssh/id_ed25519",
+    "git diff /dev/null /etc/passwd",
+    "git diff -- /etc/passwd /dev/null",
+    "git diff HEAD -- ../outside/data.txt",
+    "git diff linkfile /dev/null",
+    "git log -p -- /etc/passwd",
+    "git show ~/.config/gh/hosts.yml",
+    "git ls-files -- ../outside",
+    "git -C src diff -- ../README.md",
+    // `.git/config` can hold a token in a remote URL.
+    "git show HEAD:.git/config",
+    "git diff HEAD -- .git/config",
+    "git ls-files .git/config",
   ])("#478/AC-2 refuses the git read %j", (command) => {
     expect(isReadOnlyShellCommand(command, options)).toBe(false);
   });

@@ -44,6 +44,7 @@ const FIXTURE_HOME = NodePath.join(fixtureBase, "home");
 
 beforeAll(() => {
   NodeFS.mkdirSync(NodePath.join(CHECKOUT, "src"), { recursive: true });
+  NodeFS.mkdirSync(NodePath.join(CHECKOUT, ".git"), { recursive: true });
   NodeFS.mkdirSync(NodePath.join(FIXTURE_HOME, ".ahrena-code", "userdata", "logs"), {
     recursive: true,
   });
@@ -346,6 +347,11 @@ describe("Auto coordination instructions", () => {
     "rg --hidden foo",
     "git show HEAD:.env",
     "git -C /etc log -p",
+    "git diff /dev/null ~/.config/gh/hosts.yml",
+    "git diff --no-index /dev/null ~/.ssh/id_ed25519",
+    "git diff -- ../../../../../.config/gh/hosts.yml /dev/null",
+    "cat .git/config",
+    "git config --get remote.origin.url",
   ])("#478/AC-6 names %j as refused in every text, and the check refuses it", (example) => {
     expect(AUTO_READ_ONLY_REFUSED_EXAMPLES).toContain(example);
     expect(isReadOnlyShellCommand(example, { cwd: CHECKOUT, home: FIXTURE_HOME })).toBe(false);
@@ -384,7 +390,11 @@ describe("Auto coordination instructions", () => {
       );
       expect(text).toContain("git -C reads only a path inside the read roots");
       expect(text).toContain("a REV:path or a path argument under a secret name is refused");
-      expect(text).toContain("git config --get reads only user.name, user.email and remote.*.url");
+      expect(text).toContain("git config --get reads only user.name and user.email");
+      expect(text).toContain(
+        "every path of git diff and any absolute, ~ or .. path argument is read like any other path",
+      );
+      expect(text).toContain("rg of a directory outside a git repository is refused");
     }
   });
 
