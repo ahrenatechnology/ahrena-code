@@ -21,6 +21,9 @@ const tokensOf = (value: string): ReadonlyArray<string> =>
 
 const isGlob = (segment: string) => /[*?[]/.test(segment);
 
+const NEVER_MATCHES = /(?!)/;
+
+/** A segment's matcher; one that does not build, such as `[z-a]`, matches nothing. */
 const segmentMatcher = (segment: string): RegExp => {
   let source = "";
   for (let at = 0; at < segment.length; at += 1) {
@@ -39,7 +42,11 @@ const segmentMatcher = (segment: string): RegExp => {
       }
     } else source += char.replace(/[.+^${}()|\\\]]/g, "\\$&");
   }
-  return new RegExp(`^${source}$`);
+  try {
+    return new RegExp(`^${source}$`);
+  } catch {
+    return NEVER_MATCHES;
+  }
 };
 
 interface Budget {

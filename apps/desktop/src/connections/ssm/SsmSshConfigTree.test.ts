@@ -114,6 +114,17 @@ describe("#521/AC-1 the ssh config tree", () => {
     }),
   );
 
+  it.effect("#521/AC-1 an Include with an invalid character class expands to nothing", () =>
+    Effect.gen(function* () {
+      const { result } = yield* read({
+        [`${HOME}/.ssh/config`]: "Include [z-a]*\nInclude ok.conf\nHost kept",
+        [`${HOME}/.ssh/ok.conf`]: "Host included",
+      });
+      assert.equal(result.status, "ok");
+      assert.deepEqual(result.status === "ok" ? hostsOf(result.text) : [], ["included", "kept"]);
+    }),
+  );
+
   it.effect("#521/AC-1 reads several quoted patterns on one Include line", () =>
     Effect.gen(function* () {
       const { result } = yield* read({
