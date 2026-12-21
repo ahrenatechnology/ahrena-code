@@ -1,4 +1,6 @@
 import {
+  DESKTOP_SSM_MACHINE_ID_MAX_LENGTH,
+  DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH,
   DesktopSsmConnectionConfig,
   type DesktopAwsSessionEntry,
   type DesktopAwsState,
@@ -47,7 +49,6 @@ export interface SsmViewContext {
 }
 
 const MS_PER_MINUTE = 60_000;
-const MAX_ID_LENGTH = 63;
 const LOGIN_NEEDED = new Set(["expired", "expiring", "never", "unknown"]);
 const isConfig = Schema.is(DesktopSsmConnectionConfig);
 
@@ -356,14 +357,12 @@ export function machineSearchViewOf(result: DesktopSsmMachineSearch): SsmMachine
   }
 }
 
-const MAX_MACHINE_LABEL_LENGTH = 40;
-
 /** The id the desktop gives the machine it detects for a Host: `sc-` and the alias, slugged. */
 const sshConfigMachineId = (alias: string): string =>
   `sc-${alias
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")
-    .replace(/^-+|-+$/g, "")}`.slice(0, MAX_ID_LENGTH);
+    .replace(/^-+|-+$/g, "")}`.slice(0, DESKTOP_SSM_MACHINE_ID_MAX_LENGTH);
 
 /**
  * The import list leaves out a Host the section already shows: as a machine (by the id the desktop
@@ -379,7 +378,7 @@ function withoutShown(panel: SsmImportPanel, state: DesktopSsmState | null): Ssm
     const asMachine = machines.some(
       (machine) =>
         machine.id === sshConfigMachineId(host.alias) ||
-        machine.label.toLowerCase() === alias.slice(0, MAX_MACHINE_LABEL_LENGTH),
+        machine.label.toLowerCase() === alias.slice(0, DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH),
     );
     const asSaved = connections.some(
       ({ config }) => config.targetId === host.hostname || config.label.toLowerCase() === alias,
@@ -454,12 +453,12 @@ export function idFromName(name: string, taken: Iterable<string>): string {
       .toLowerCase()
       .replaceAll(/[^a-z0-9-]+/g, "-")
       .replace(/^-+/, "")
-      .slice(0, MAX_ID_LENGTH)
+      .slice(0, DESKTOP_SSM_MACHINE_ID_MAX_LENGTH)
       .replace(/-+$/, "") || "connection";
   if (!used.has(slug)) return slug;
   for (let n = 2; ; n++) {
     const suffix = `-${n}`;
-    const candidate = `${slug.slice(0, MAX_ID_LENGTH - suffix.length).replace(/-+$/, "")}${suffix}`;
+    const candidate = `${slug.slice(0, DESKTOP_SSM_MACHINE_ID_MAX_LENGTH - suffix.length).replace(/-+$/, "")}${suffix}`;
     if (!used.has(candidate)) return candidate;
   }
 }
