@@ -14,6 +14,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -58,6 +59,10 @@ interface MachineRuntime {
 }
 
 type JobEnd = "succeeded" | "failed" | "timed-out";
+
+class MachineJobFailure extends Schema.TaggedError<MachineJobFailure>()("MachineJobFailure", {
+  state: Schema.Literals(["failed", "timed-out"]),
+}) {}
 
 const LOGIN_STEP_SECONDS = 300;
 const STOP_TIMEOUT_SECONDS = 30;
@@ -262,9 +267,6 @@ export const makeMachines = (deps: MachinesDeps) => {
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, deps.spawner));
   });
 
-  const fail = (state: "failed" | "timed-out") =>
-    Effect.fail({ _tag: "MachineJobFailure", state } as const);
-
   const commandStep = Effect.fn("SsmMachines.commandStep")(function* (
     step: "start" | "stop",
     id: string,
@@ -274,7 +276,7 @@ export const makeMachines = (deps: MachinesDeps) => {
     const command = step === "start" ? spec?.start : spec?.stop;
     if (spec === undefined || command === undefined || command === null) {
       record(runtime, { reason: "exit-code", at: yield* at, exitCode: null, session: null });
-      return yield* fail("failed");
+      return yield* new MachineJobFailure({ state: "failed" });
     }
     const outcome = yield* runCommand(command, stepTimeout(step, spec));
     if (outcome.status === "exited" && outcome.exitCode === 0) return spec;
@@ -289,7 +291,9 @@ export const makeMachines = (deps: MachinesDeps) => {
     } else if (step === "start" || outcome.status === "spawn-failed") {
       record(runtime, { reason: "exit-code", at: when, exitCode: null, session: null });
     }
-    return yield* fail(outcome.status === "timed-out" ? "timed-out" : "failed");
+    return yield* new MachineJobFailure({
+      state: outcome.status === "timed-out" ? "timed-out" : "failed",
+    });
   });
 
   const readStep = Effect.fn("SsmMachines.readStep")(function* (
@@ -312,7 +316,7 @@ export const makeMachines = (deps: MachinesDeps) => {
     );
     if (!ready) {
       record(runtime, { reason: "exit-code", at: yield* at, exitCode: null, session: null });
-      return yield* fail("failed");
+      return yield* new MachineJobFailure({ state: "failed" });
     }
     runtime.stoppedAt = null;
     runtime.failure = null;
@@ -324,7 +328,10 @@ export const makeMachines = (deps: MachinesDeps) => {
     const sessionId = sessionFor(yield* deps.aws, spec?.profile ?? null);
     if (sessionId === null) return;
     const outcome = yield* deps.login(sessionId);
-    if (outcome !== "valid") return yield* fail(outcome === "timed-out" ? "timed-out" : "failed");
+    if (outcome !== "valid")
+      return yield* new MachineJobFailure({
+        state: outcome === "timed-out" ? "timed-out" : "failed",
+      });
   });
 
   const enterStep = Effect.fn("SsmMachines.enterStep")(function* (
@@ -343,8 +350,8 @@ export const makeMachines = (deps: MachinesDeps) => {
     yield* deps.notify;
   });
 
-  const finishJob = (runtime: MachineRuntime) => (exit: Exit.Exit<JobEnd>) =>
-    Effect.gen(function* () {
+  const finishJob = (runtime: MachineRuntime) =>
+    Effect.fnUntraced(function* (exit: Exit.Exit<JobEnd>) {
       const state = Exit.isSuccess(exit) ? exit.value : "canceled";
       if (runtime.job !== null) runtime.job = { ...runtime.job, state, endedAt: yield* at };
       runtime.jobFiber = null;
