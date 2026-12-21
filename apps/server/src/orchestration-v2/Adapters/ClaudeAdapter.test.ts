@@ -1258,17 +1258,22 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         }).pipe(Effect.provide(layerAdapterTest)),
     );
 
-    it.effect("#499/AC-2 leaves read-only app tools and relays to other tools unprompted", () =>
-      Effect.gen(function* () {
-        const opened = yield* openTurn(APPROVAL_REQUIRED);
-        assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("pull_request_read"), {}), []);
-        assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("ahrena_thread_list"), {}), []);
-        assert.deepEqual(
-          yield* decisionsFor(opened, PR_TOOL("tool_call"), { name: "pull_request_read" }),
-          [],
-        );
-        assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("tool_call"), {}), []);
-      }).pipe(Effect.provide(layerAdapterTest)),
+    it.effect(
+      "#499/AC-2 #525/AC-2 keeps read-only app tools pre-approved, and the gate's hook leaves them and relays to other tools alone",
+      () =>
+        Effect.gen(function* () {
+          const opened = yield* openTurn(APPROVAL_REQUIRED);
+          for (const tool of ["ahrena_thread_list", "pull_request_read", "send_to_user"]) {
+            assert.include(opened.allowedTools ?? [], PR_TOOL(tool));
+          }
+          assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("pull_request_read"), {}), []);
+          assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("ahrena_thread_list"), {}), []);
+          assert.deepEqual(
+            yield* decisionsFor(opened, PR_TOOL("tool_call"), { name: "pull_request_read" }),
+            [],
+          );
+          assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("tool_call"), {}), []);
+        }).pipe(Effect.provide(layerAdapterTest)),
     );
 
     it.effect(
@@ -1295,29 +1300,6 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
             ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS,
           );
         }).pipe(Effect.provide(layerAdapterTest)),
-    );
-
-    it.effect(
-      "#525/AC-2 keeps read-only app tools pre-approved in an approval-required thread",
-      () =>
-        Effect.gen(function* () {
-          const allowed = (yield* openTurn(APPROVAL_REQUIRED)).allowedTools ?? [];
-          for (const tool of ["ahrena_thread_list", "pull_request_read", "send_to_user"]) {
-            assert.include(allowed, PR_TOOL(tool));
-          }
-        }).pipe(Effect.provide(layerAdapterTest)),
-    );
-
-    it.effect.each([
-      ["full access", { runtimeMode: "full-access" }],
-      ["auto", { runtimeMode: "auto" }],
-      ["auto-accept edits", { runtimeMode: "auto-accept-edits" }],
-      ["Plan mode in full access", { runtimeMode: "full-access", interactionMode: "plan" }],
-    ] as const)("#525/AC-2 keeps pre-approving every app tool for %s", ([_name, policy]) =>
-      Effect.gen(function* () {
-        const opened = yield* openTurn(policy);
-        assert.include(opened.allowedTools ?? [], ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_WILDCARD);
-      }).pipe(Effect.provide(layerAdapterTest)),
     );
 
     it.effect.each([
@@ -1360,9 +1342,10 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       ["full access", { runtimeMode: "full-access" }],
       ["auto", { runtimeMode: "auto" }],
       ["auto-accept edits", { runtimeMode: "auto-accept-edits" }],
-    ] as const)("#499/AC-2 leaves %s as it was", ([_name, runtimePolicy]) =>
+    ] as const)("#499/AC-2 #525/AC-2 leaves %s as it was", ([_name, runtimePolicy]) =>
       Effect.gen(function* () {
         const opened = yield* openTurn(runtimePolicy);
+        assert.include(opened.allowedTools ?? [], ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_WILDCARD);
         assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("pull_request_merge"), {}), []);
         assert.deepEqual(
           yield* decisionsFor(opened, PR_TOOL("tool_call"), { name: "pull_request_create" }),
