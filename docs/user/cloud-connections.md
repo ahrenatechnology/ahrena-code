@@ -29,7 +29,7 @@ The SSM section, below AWS, opens tunnels to machines in your AWS account throug
 
 An imported connection shows a `ProxyCommand` line to paste into that `Host` in your `~/.ssh/config`, so `ssh` and your editor reach the machine through Ahrena. Ahrena never changes that file.
 
-A connection keeps its settings when you edit it, and a tunnel that is up is left alone until you stop it. A tunnel closes by itself when the AWS session it started with expires, so renew the session before that to keep it; the card warns you 15 minutes ahead. If a tunnel does not come up, the card says why in a few words: the session expired, a port on this Mac is busy, the machine's SSM agent is offline, the host is unknown in your `~/.ssh/config`, or the SSH key was refused.
+A connection keeps its settings when you edit it, and a tunnel that is up is left alone until you stop it. A tunnel closes by itself when the AWS CLI reports its session expired; sign in again to bring it back. If a tunnel does not come up, the card says why in a few words: the session expired, a port on this Mac is busy, the machine's SSM agent is offline, the host is unknown in your `~/.ssh/config`, or the SSH key was refused.
 
 Cloud authentication is separate from access to a Code environment. This increment does not install remote servers, or replace pairing and Sharing & access. GCP and Azure do not have production adapters in this increment.
 
