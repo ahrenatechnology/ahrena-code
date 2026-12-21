@@ -578,6 +578,21 @@ export class ProviderAdapterRuntimeRequestResponseError extends Schema.TaggedErr
   }
 }
 
+/**
+ * Why a provider event stream ended, as a fixed literal. It becomes the failure `code`, so it never
+ * carries cause text. Adapters that cannot tell may leave it unset.
+ */
+export const ProviderAdapterEventStreamReason = Schema.Literals([
+  "session_released_idle_timeout",
+  "session_released_manual_shutdown",
+  "session_released_runtime_error",
+  "session_detached",
+  "stream_ended_unexpectedly",
+  "stream_ended_without_terminal",
+  "event_ingest_failed",
+]);
+export type ProviderAdapterEventStreamReason = typeof ProviderAdapterEventStreamReason.Type;
+
 export class ProviderAdapterEventStreamError extends Schema.TaggedError<ProviderAdapterEventStreamError>()(
   "ProviderAdapterEventStreamError",
   {
@@ -587,6 +602,8 @@ export class ProviderAdapterEventStreamError extends Schema.TaggedError<Provider
     detachedThreadId: Schema.optional(ThreadId),
     /** Set when Ahrena raised this itself; unset when the adapter reported its runtime failing. */
     raisedByT3: Schema.optional(Schema.Boolean),
+    /** Which release or stream end closed the stream; unset when the adapter reported it failing. */
+    reason: Schema.optional(ProviderAdapterEventStreamReason),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
