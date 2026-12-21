@@ -54,12 +54,19 @@ describe("#445/AC-2 the end of a session's credentials", () => {
     ["expired", true],
     ["valid", false],
     ["signing-in", false],
-    ["signed-out", false],
   ] as const)("a %s session has ended: %s", (status, ended) => {
     const found = endOf(state([entry(status, "2026-01-01T10:00:00.000Z")]), "acme");
     assert.equal(found !== null, ended);
     if (found !== null)
       assert.deepEqual(found, { sessionId: "acme", expiredAt: "2026-01-01T10:00:00.000Z" });
+  });
+
+  it("#539/AC-1 a signed-out session has ended, and one the CLI could not be asked about has not", () => {
+    assert.deepEqual(endOf(state([entry("signed-out")]), "acme"), {
+      sessionId: "acme",
+      expiredAt: null,
+    });
+    assert.isNull(endOf(state([entry("signed-out", null, "unreachable")]), "acme"));
   });
 
   it("is not an end when the session is unknown", () => {

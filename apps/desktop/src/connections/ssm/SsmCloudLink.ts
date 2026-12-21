@@ -3,13 +3,17 @@ import type { DesktopAwsState, DesktopSsmExpiredSession } from "@t3tools/contrac
 import type { CloudLookup } from "./SsmConnectionState.ts";
 
 /**
- * The credentials of a session ended: the AWS CLI's session expired. The CLI renews the access
- * token it caches, so that token's `expiresAt` passing is not an end, and a signing-in or
- * signed-out session is not one either. Null for a session that is unknown or still good.
+ * The AWS CLI probe finds no sign-in it can use: `expired`, or `signed-out` (an `aws sso logout`
+ * outside the app). `unreachable` is not an end: the probe did not run. The cached token's
+ * `expiresAt` passing is not one either, since the CLI renews it.
  */
 export function endOf(aws: DesktopAwsState, sessionId: string): DesktopSsmExpiredSession | null {
   const entry = aws.sessions.find((candidate) => candidate.id === sessionId);
-  return entry?.status === "expired" ? { sessionId, expiredAt: entry.expiresAt } : null;
+  if (entry === undefined) return null;
+  const ended =
+    entry.status === "expired" ||
+    (entry.status === "signed-out" && entry.problem !== "unreachable");
+  return ended ? { sessionId, expiredAt: entry.expiresAt } : null;
 }
 
 /** The session holds a sign-in the CLI can use now. */
