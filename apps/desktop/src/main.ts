@@ -8,6 +8,7 @@ import * as SsmConnectionStore from "./connections/ssm/SsmConnectionStore.ts";
 import * as SsmPortProbe from "./connections/ssm/SsmPortProbe.ts";
 import * as SsmMachineSearch from "./connections/ssm/SsmMachineSearch.ts";
 import * as SsmStartSession from "./connections/ssm/SsmStartSession.ts";
+import * as AwsVpnClientProfiles from "./connections/AwsVpnClientProfiles.ts";
 import * as DesktopVpn from "./connections/DesktopVpn.ts";
 import * as VpnHelperClient from "./connections/VpnHelperClient.ts";
 import * as VpnBrowserSignIn from "./connections/VpnBrowserSignIn.ts";
@@ -274,6 +275,7 @@ const layerDesktopVpn = DesktopVpn.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       VpnProfileStore.layer,
+      AwsVpnClientProfiles.layer,
       VpnHelperClient.layerFromEnvironment,
       VpnPorts.tunnelProbeLayer,
       VpnBrowserSignIn.layer,
