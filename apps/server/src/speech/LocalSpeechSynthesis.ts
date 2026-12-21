@@ -44,6 +44,8 @@ import { speechSentenceSpans, supertonicText } from "./synthesisAudio.ts";
 /** A preset the model names itself, one it reads from its own file, or a speaker it imitates. */
 type LocalVoice = {
   readonly id: string;
+  /** The language the voice speaks, as an ISO 639-1 code, for models whose voices differ by language. */
+  readonly language?: string;
   /** For ids that read poorly, such as `Uncle_Fu`. */
   readonly name?: string;
   readonly file?: SpeechModelStore.ModelFile;
@@ -60,6 +62,8 @@ type LocalModel = {
   /** Whether the model honors the speed option; clients speed up playback for the rest. */
   readonly appliesSpeed: boolean;
   readonly voices: readonly LocalVoice[];
+  /** The voice to read a language with when the setting is `auto`, by ISO 639-1 code. */
+  readonly defaultVoices?: Readonly<Record<string, string>>;
   /** The languages its voices speak, as ISO 639-1 codes. */
   readonly languages: readonly string[];
   /** eSpeak-ng data the model phonemizes with, installed and removed with it. */
@@ -343,6 +347,17 @@ const KOKORO_VOICES = [
   "pm_santa",
 ];
 
+// The first letter of a Kokoro voice id names its language.
+const KOKORO_PREFIX_LANGUAGES: Readonly<Record<string, string>> = {
+  a: "en",
+  b: "en",
+  e: "es",
+  f: "fr",
+  h: "hi",
+  i: "it",
+  p: "pt",
+};
+
 // The first model is the default, and each model's first voice is its default.
 const LOCAL_SYNTHESIS_MODELS: readonly LocalModel[] = [
   {
@@ -358,7 +373,20 @@ const LOCAL_SYNTHESIS_MODELS: readonly LocalModel[] = [
       sha256: "9a4ca6176460cdc8c7845b804c0bbe85a4791ee3ffff568a3fdadbb708c63f47",
     },
     appliesSpeed: true,
-    voices: KOKORO_VOICES.map((id) => ({ id })),
+    voices: KOKORO_VOICES.map((id) => ({
+      id,
+      ...(KOKORO_PREFIX_LANGUAGES[id.charAt(0)] && {
+        language: KOKORO_PREFIX_LANGUAGES[id.charAt(0)],
+      }),
+      ...(id.startsWith("p") && { name: `${id.charAt(3).toUpperCase()}${id.slice(4)} (pt-BR)` }),
+    })),
+    defaultVoices: {
+      pt: "pf_dora",
+      es: "ef_dora",
+      fr: "ff_siwis",
+      it: "if_sara",
+      hi: "hf_alpha",
+    },
     languages: ["en", "es", "fr", "hi", "it", "pt"],
     espeakData: {
       id: "pingdotgg/audio.cpp",
@@ -1245,6 +1273,77 @@ export function localSynthesisLanguage(setting: string, languages: readonly stri
   );
 }
 
+const FUNCTION_WORDS: Readonly<Record<string, ReadonlySet<string>>> = Object.fromEntries(
+  Object.entries({
+    en: "the and is are of to in that it for not with you this be have can could does but was were will would".split(
+      " ",
+    ),
+    pt: "não você uma com os as do da dos das em um é está são também então pelo pela seu sua isso ao foi mas pode nos nas tem já só ou".split(
+      " ",
+    ),
+    es: "el los las una con por es está del pero también más muy y un lo pude puedes puede ya sí hay son su al esto este".split(
+      " ",
+    ),
+    fr: "le les des est une pas pour dans je vous nous ce qui mais avec sur du au et ai pu parce être".split(
+      " ",
+    ),
+    it: "il gli non che per è sono ho hai ma di della dei nel nella più anche perché uno può puoi mi ti ci questo".split(
+      " ",
+    ),
+  }).map(([language, words]) => [language, new Set(words)]),
+);
+
+/**
+ * The language a reply is written in, as an ISO 639-1 code, or undefined when it is English or
+ * unclear. Scores common function words, so a short or mixed reply may go undetected, which keeps
+ * the model's own default.
+ */
+export function detectTextLanguage(text: string): string | undefined {
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  if (!letters) return undefined;
+  if ((text.match(/\p{Script=Devanagari}/gu)?.length ?? 0) * 2 >= letters) return "hi";
+  const words = text.toLowerCase().match(/\p{L}+/gu) ?? [];
+  const scores = Object.entries(FUNCTION_WORDS)
+    .map(([language, set]) => [language, words.filter((word) => set.has(word)).length] as const)
+    .toSorted((a, b) => b[1] - a[1]);
+  const [best, runnerUp] = scores;
+  return best && best[0] !== "en" && best[1] >= 2 && best[1] >= (runnerUp?.[1] ?? 0) * 2
+    ? best[0]
+    : undefined;
+}
+
+/**
+ * The voice and language a request is spoken with. On `auto`, a reply in a language the model
+ * has a default voice for gets a voice that speaks it, unless the requested one does. The
+ * language stays the setting's, for the loaded model to spell.
+ */
+export function localSynthesisPlan(
+  definition: LocalModel,
+  request: { readonly voice: string; readonly language: string; readonly text: string },
+) {
+  const requested = definition.voices.find((entry) => entry.id === request.voice);
+  if (definition.takesLanguage === false)
+    return { voice: requested ?? definition.voices[0]!, language: undefined };
+  if (request.language !== "auto")
+    return { voice: requested ?? definition.voices[0]!, language: request.language };
+  const detected = detectTextLanguage(request.text);
+  if (!detected || !definition.languages.includes(detected))
+    return { voice: requested ?? definition.voices[0]!, language: undefined };
+  const automatic = definition.voices.find(
+    (entry) => entry.id === definition.defaultVoices?.[detected],
+  );
+  return {
+    voice:
+      requested?.language === detected
+        ? requested
+        : (automatic ?? requested ?? definition.voices[0]!),
+    language: detected,
+  };
+}
+
+export const findLocalSynthesisModel = (modelId: string) =>
+  LOCAL_SYNTHESIS_MODELS.find((model) => model.id === (modelId || LOCAL_SYNTHESIS_MODELS[0]!.id));
+
 const atLeast = (version: string, minimum: string) => {
   const [major = 0, minor = 0] = version.split(".").map(Number);
   const [wantedMajor = 0, wantedMinor = 0] = minimum.split(".").map(Number);
@@ -1726,8 +1825,7 @@ const make = Effect.gen(function* () {
     return yield* catalog;
   });
 
-  const findDefinition = (modelId: string) =>
-    LOCAL_SYNTHESIS_MODELS.find((model) => model.id === (modelId || LOCAL_SYNTHESIS_MODELS[0]!.id));
+  const findDefinition = findLocalSynthesisModel;
 
   // The verified model and eSpeak files, or undefined while any is missing.
   const loadablePaths = Effect.fnUntraced(function* (definition: LocalModel) {
@@ -1801,8 +1899,7 @@ const make = Effect.gen(function* () {
     if (!definition)
       return yield* new SpeechSynthesisError({ provider: "local", reason: "model-unavailable" });
     const paths = yield* loadablePaths(definition);
-    const voice =
-      definition.voices.find((entry) => entry.id === request.voice) ?? definition.voices[0]!;
+    const { voice, language: spokenLanguage } = localSynthesisPlan(definition, request);
     const voiceFile = voice.file ?? voice.clip?.file;
     const voicePath = voiceFile && (yield* store.installedPath(voiceFile));
     if (!paths || (voiceFile && !voicePath))
@@ -1818,10 +1915,7 @@ const make = Effect.gen(function* () {
       { interruptible: true },
     );
     const model = yield* ensureWorker(definition, paths);
-    const language =
-      definition.takesLanguage === false
-        ? undefined
-        : localSynthesisLanguage(request.language, model.languages);
+    const language = spokenLanguage && localSynthesisLanguage(spokenLanguage, model.languages);
     const lines = speechSentenceSpans(request.text)
       .map((line) => ({ ...line, text: definition.speakable?.(line.text) ?? line.text }))
       .filter((line) => line.text.trim());

@@ -459,13 +459,15 @@ export function readAloudSpeech(
     } else if (!visible) {
       if ("children" in node) for (const child of node.children) block(child, false);
     } else if (node.type === "paragraph" || node.type === "heading") speak(inline(node), node);
-    else if (node.type === "table")
-      for (const row of node.children) {
-        const cells = row.children.slice(0, node.align?.length || undefined);
-        const runs = cells.map((cell) => trim(inline(cell))).filter((cell) => cell.text);
-        speak(concat(runs.flatMap((cell, index) => (index ? [added(", "), cell] : [cell]))), row);
-      }
-    else if (node.type === "math" || (speakMath && node.type === "code" && node.lang === "math"))
+    else if (node.type === "table") {
+      // Rows of cells read as a run of fragments, so they are skipped along with code.
+      if (!skipCodeBlocks)
+        for (const row of node.children) {
+          const cells = row.children.slice(0, node.align?.length || undefined);
+          const runs = cells.map((cell) => trim(inline(cell))).filter((cell) => cell.text);
+          speak(concat(runs.flatMap((cell, index) => (index ? [added(", "), cell] : [cell]))), row);
+        }
+    } else if (node.type === "math" || (speakMath && node.type === "code" && node.lang === "math"))
       speak(spread(formula(node.value, node), node), node);
     else if (node.type === "code") {
       // A diagram's source says nothing a listener can follow.

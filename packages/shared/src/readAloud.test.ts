@@ -127,7 +127,7 @@ it("ends every heading, list item, and table row as its own sentence", () => {
     "| File | Change |\n| --- | --- |\n| a.ts | Adds `x` |",
     "See (the docs)",
   ].join("\n\n");
-  expect(readAloudText(text, true)).toBe(
+  expect(readAloudText(text, false)).toBe(
     "Next steps.\nRun the tests.\nPush the branch:\ncheck CI.\nFile, Change.\na.ts, Adds x.\nSee (the docs).",
   );
   expect(readAloudText("- هل فشل الاختبار؟\n- ٹیسٹ ناکام ہوا۔", true)).toBe(
@@ -136,6 +136,16 @@ it("ends every heading, list item, and table row as its own sentence", () => {
   expect(readAloudText("- 「成功！」\n- 『完了。』」\n- （测试通过。）", true)).toBe(
     "「成功！」\n『完了。』」\n（测试通过。）",
   );
+});
+
+it("skips tables along with code blocks, and reads them when code blocks are read", () => {
+  const markdown = "Before.\n\n| File | Change |\n| --- | --- |\n| a.ts | Adds `x` |\n\nAfter.";
+  const skipped = readAloudSpeech(markdown, true);
+  expect(skipped.text).toBe("Before.\nAfter.");
+  expect(
+    skipped.blocks.map((block) => skipped.text.slice(block.spokenStart, block.spokenEnd)),
+  ).toEqual(["Before.", "After."]);
+  expect(readAloudText(markdown, false)).toBe("Before.\nFile, Change.\na.ts, Adds x.\nAfter.");
 });
 
 it("reads only cells within the table's header columns", () => {
@@ -147,7 +157,7 @@ it("reads only cells within the table's header columns", () => {
     "| only |",
     "| text | value |",
   ].join("\n");
-  expect(readAloudText(markdown, true)).toBe(
+  expect(readAloudText(markdown, false)).toBe(
     "Type, Meaning.\n`string, null`.\na, b.\nonly.\ntext, value.",
   );
 });
@@ -155,7 +165,7 @@ it("reads only cells within the table's header columns", () => {
 it("keeps a space the reply has before a mark, dropping only the padding it does not", () => {
   expect(readAloudText("Tout est prêt&nbsp;?", true)).toBe("Tout est prêt ?");
   expect(readAloudText("Go to https://example.com, now", true)).toBe("Go to example.com, now.");
-  expect(readAloudText("| a | ? |\n| - | - |\n| b | c |", true)).toBe("a, ?\nb, c.");
+  expect(readAloudText("| a | ? |\n| - | - |\n| b | c |", false)).toBe("a, ?\nb, c.");
 });
 
 it("maps each spoken word back to its markdown, leaving added punctuation unmapped", () => {
@@ -317,7 +327,7 @@ it("finds the block and word being read in text a renderer shows", () => {
   ].join("\n\n");
   const shown =
     "Plan\nUse readAloud and see the docs.\n• First item\n• Second item\nFile\tChange\na.ts\tAdds x\ncode();\nThe cat saw the cat.";
-  const speech = readAloudSpeech(markdown, true);
+  const speech = readAloudSpeech(markdown, false);
   const locate = readAloudShownText(markdown, shown);
   const at = (spoken: string, from = 0) => {
     const start = speech.text.indexOf(spoken, from);
