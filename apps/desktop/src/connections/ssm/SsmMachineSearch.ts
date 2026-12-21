@@ -6,7 +6,6 @@ import {
   type DesktopSsmMachineSearch,
   type DesktopSsmMachineSearchRequest,
 } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -14,17 +13,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
-import {
-  DesktopAwsCredentials,
-  type AwsChildEnvironment,
-} from "../../cloud/DesktopAwsCredentials.ts";
 import { credentialsLive } from "./SsmCloudLink.ts";
-import {
-  credentialsOfEnvironment,
-  namedFieldsOf,
-  reasonOfException,
-  type SsmSdkCredentials,
-} from "./SsmSdk.ts";
+import { namedFieldsOf, reasonOfException } from "./SsmSdk.ts";
 
 export class SsmMachineListError extends Schema.TaggedError<SsmMachineListError>()(
   "SsmMachineListError",
@@ -47,14 +37,15 @@ export class SsmMachineLister extends Context.Service<
   {
     readonly list: (input: {
       readonly region: string;
-      readonly environment: AwsChildEnvironment;
+      /** The AWS CLI profile of the session; the SDK reads its cached sign-in itself. */
+      readonly profile: string;
     }) => Effect.Effect<SsmMachineListResult, SsmMachineListError>;
   }
 >()("@t3tools/desktop/connections/ssm/SsmMachineSearch/SsmMachineLister") {}
 
 export interface SsmSdkDescribeInput {
   readonly region: string;
-  readonly credentials: SsmSdkCredentials;
+  readonly profile: string;
   readonly nextToken: string | undefined;
   readonly maxResults: number;
   readonly abortSignal: AbortSignal;
@@ -134,16 +125,14 @@ export const makeSsmMachineLister = (
 ): SsmMachineLister["Service"] => {
   const limits = { ...DEFAULT_LIMITS, ...overrides };
   return {
-    list: Effect.fn("SsmMachineLister.list")(function* ({ region, environment }) {
-      const credentials = credentialsOfEnvironment(environment);
-      if (credentials === undefined) return yield* new SsmMachineListError({ reason: "denied" });
+    list: Effect.fn("SsmMachineLister.list")(function* ({ region, profile }) {
       const found = new Map<string, DesktopSsmMachine>();
       const followed = new Set<string>();
       let truncated = false;
       const page = (nextToken: string | undefined) =>
         Effect.tryPromise({
           try: (abortSignal) =>
-            send({ region, credentials, nextToken, maxResults: limits.pageSize, abortSignal }),
+            send({ region, profile, nextToken, maxResults: limits.pageSize, abortSignal }),
           catch: (thrown) => {
             const reason = reasonOfException(thrown);
             return new SsmMachineListError({
@@ -188,7 +177,7 @@ export const makeSsmMachineLister = (
 const sdkDescribe: SsmSdkDescribe = async (input) => {
   const client = new SSMClient({
     region: input.region,
-    credentials: input.credentials,
+    profile: input.profile,
     ignoreConfiguredEndpointUrls: true,
   });
   try {
@@ -224,8 +213,8 @@ const failure = (reason: DesktopSsmMachineSearchFailure): DesktopSsmMachineSearc
 
 /**
  * The machines the person can pick for a session and region: the online managed nodes SSM lists
- * with that session's credentials. It never opens a sign-in; a session that is not signed in, or
- * whose expiry has passed by the clock, is `expired`. The answer holds named fields only: what
+ * with the session's AWS CLI profile. It never opens a sign-in; a session that is not signed in is
+ * `expired`. The answer holds named fields only: what
  * AWS said never leaves, and a failure is logged by the exception's name, status and request id.
  */
 export const searchMachines = Effect.fn("searchMachines")(function* (
@@ -234,34 +223,26 @@ export const searchMachines = Effect.fn("searchMachines")(function* (
 ) {
   if (!enabled) return { status: "disabled" } satisfies DesktopSsmMachineSearch;
   const cloud = yield* DesktopAwsCloud;
-  const credentials = yield* DesktopAwsCredentials;
   const lister = yield* SsmMachineLister;
   const aws = yield* cloud.getState;
-  const entry = aws.sessions.find((candidate) => candidate.id === request.sessionId);
-  if (entry === undefined) return failure("failed");
-  const now = yield* Clock.currentTimeMillis;
-  const profile = entry.activeProfile;
-  if (profile === null || !credentialsLive(aws, request.sessionId, now)) return failure("expired");
-  const environment = yield* credentials
-    .environment({ sessionId: request.sessionId, ...profile })
-    .pipe(Effect.option);
-  if (Option.isNone(environment)) return failure("expired");
-  const outcome = yield* lister
-    .list({ region: request.region, environment: environment.value })
-    .pipe(
-      Effect.map(
-        ({ machines, truncated }) =>
-          ({ status: "ok", machines, truncated }) as DesktopSsmMachineSearch,
-      ),
-      Effect.catch((error) =>
-        Effect.logWarning("Could not list the SSM machines.", {
-          operation: "DescribeInstanceInformation",
-          reason: error.reason,
-          exceptionName: error.exceptionName,
-          requestId: error.requestId,
-          httpStatusCode: error.httpStatusCode,
-        }).pipe(Effect.as(failure(error.reason))),
-      ),
-    );
+  if (!aws.sessions.some((candidate) => candidate.id === request.sessionId))
+    return failure("failed");
+  const profile = yield* cloud.profileOf(request.sessionId);
+  if (profile === null || !credentialsLive(aws, request.sessionId)) return failure("expired");
+  const outcome = yield* lister.list({ region: request.region, profile: profile.name }).pipe(
+    Effect.map(
+      ({ machines, truncated }) =>
+        ({ status: "ok", machines, truncated }) as DesktopSsmMachineSearch,
+    ),
+    Effect.catch((error) =>
+      Effect.logWarning("Could not list the SSM machines.", {
+        operation: "DescribeInstanceInformation",
+        reason: error.reason,
+        exceptionName: error.exceptionName,
+        requestId: error.requestId,
+        httpStatusCode: error.httpStatusCode,
+      }).pipe(Effect.as(failure(error.reason))),
+    ),
+  );
   return outcome;
 });

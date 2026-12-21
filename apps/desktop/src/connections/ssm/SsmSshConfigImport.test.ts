@@ -64,6 +64,23 @@ describe("#444/AC-8 importing from ~/.ssh/config", () => {
     ),
   );
 
+  it.effect("#521/AC-4 follows an Include, so the hosts of an included file are imported", () =>
+    withHome((home) =>
+      Effect.gen(function* () {
+        writeConfig(home, "Include ~/.ssh/extra.conf\n");
+        NodeFS.writeFileSync(
+          NodePath.join(home, ".ssh", "extra.conf"),
+          `Host included\n  HostName ${INSTANCE}\n  User ubuntu\n`,
+        );
+        const result = yield* importSshConfig(environmentIn(home), true, request);
+        assert.deepEqual(
+          result.hosts.map((host) => host.alias),
+          ["included"],
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+    ),
+  );
+
   it.effect("#444/AC-8 says missing, not an error, when the file does not exist", () =>
     withHome((home) =>
       Effect.gen(function* () {

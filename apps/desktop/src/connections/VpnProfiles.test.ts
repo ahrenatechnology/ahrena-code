@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Logger from "effect/Logger";
 import * as Redacted from "effect/Redacted";
+import { TestClock } from "effect/testing";
 import type { AwsVpnClientCandidate } from "./AwsVpnClientProfiles.ts";
 import { VALID_PROFILE, makeDetectorHold, storedProfile } from "./test/vpnFakes.ts";
 import { makeProfilesFixture, type ProfilesFixture } from "./test/vpnUnitFixtures.ts";
@@ -386,6 +387,29 @@ describe("VpnProfiles detection of AWS VPN Client profiles", () => {
       assert.equal(fixture.saved.length, 0);
       assert.equal(fixture.memory.importRefusal, null);
     }),
+  );
+
+  it.effect(
+    "#539/AC-3 gives up on a detector that never answers, loads with no candidates and logs one warning",
+    () => {
+      const logged: string[] = [];
+      const logger = Logger.make(({ message }) => {
+        logged.push(JSON.stringify(message));
+      });
+      return Effect.gen(function* () {
+        const fixture = makeProfilesFixture({
+          detected: [found("acme-prod")],
+          detectorHold: makeDetectorHold(),
+        });
+        const loading = yield* Effect.forkChild(fixture.profiles.load);
+        yield* TestClock.adjust("1 minute");
+        const document = yield* Fiber.join(loading);
+        assert.deepStrictEqual(document, { profiles: [] });
+        assert.equal(fixture.saved.length, 0);
+        assert.equal(logged.length, 1);
+        assert.equal(logged[0]?.includes("acme-prod"), false);
+      }).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+    },
   );
 
   it.effect("stops adding at the profile limit, silently", () =>

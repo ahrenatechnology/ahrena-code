@@ -1,6 +1,10 @@
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
-import type { DesktopSsmConnectionView } from "@t3tools/contracts";
+import type {
+  DesktopSsmConnectionView,
+  DesktopSsmMachineView,
+  DesktopSsmState,
+} from "@t3tools/contracts";
 import { ssmTrayLines, span, short } from "./SsmTrayLines.ts";
 
 const NOW = DateTime.toEpochMillis(DateTime.makeUnsafe("2026-01-01T12:00:00.000Z"));
@@ -87,7 +91,7 @@ it("#445/AC-2 a tunnel whose process lives but whose far side is silent reads as
         },
       }),
     ),
-    ["Database: Tunnel up for 30 min · 1 ports", "  Tunnel up, the far side is not answering"],
+    ["Database: Tunnel up for 30 min · 1 port", "  Tunnel up, the far side is not answering"],
   );
 });
 
@@ -217,6 +221,60 @@ it("#445/AC-2 a stop that did not finish says so beneath a tunnel that is still 
         tunnel: { sessionId: "s1", since: ago(30), ended: false, stopFailed: true },
       }),
     ),
-    ["Database: Tunnel up for 30 min · 1 ports", "  The tunnel did not stop in time"],
+    ["Database: Tunnel up for 30 min · 1 port", "  The tunnel did not stop in time"],
+  );
+});
+
+const machineView = (patch: Partial<DesktopSsmMachineView>): DesktopSsmMachineView => ({
+  id: "mj-workstation",
+  label: "Workstation",
+  source: "machines-json",
+  port: 14720,
+  state: "down",
+  since: null,
+  ports: [],
+  cloud: null,
+  lastError: null,
+  actions: { start: true, stop: false, reconnect: true, loginAndStart: false },
+  job: null,
+  sourceUnreadable: false,
+  ...patch,
+});
+
+it("#520/AC-2 lists machines after the connections with the Console's wording", () => {
+  const port = {
+    localPort: 14720,
+    remotePort: 14720,
+    label: null,
+    probe: "responding",
+    holder: "ssh",
+  } as const;
+  const state: DesktopSsmState = {
+    status: "idle",
+    connections: [view({})],
+    machines: [
+      machineView({ state: "up", since: ago(590), ports: [port] }),
+      machineView({
+        label: "lab",
+        lastError: {
+          reason: "ssm-agent-offline",
+          at: ago(1),
+          exitCode: 255,
+          holder: null,
+          session: null,
+        },
+      }),
+    ],
+    problem: null,
+    storeUnreadable: false,
+  };
+  assert.deepEqual(
+    ssmTrayLines(state, NOW).map((line) => line.label),
+    [
+      "Database: No connection",
+      "Workstation: Tunnel up for 9 h 50 min · 1 port",
+      "lab: No connection",
+      "  Tunnel down: SSM agent of lab is offline",
+    ],
   );
 });

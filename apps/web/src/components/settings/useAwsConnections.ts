@@ -6,21 +6,11 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { formatShortTimestamp } from "../../timestampFormat";
 import { toastManager } from "../ui/toast";
-import { followSignedInSessions, mapAwsState, type AwsViewContext } from "./AwsConnections.logic";
-import { sessionNameFromStartUrl } from "./AwsSettingsSection.logic";
+import { mapAwsState } from "./AwsConnections.logic";
 import type { AwsSectionActions, AwsSectionView } from "./connectionsView";
 
 const SLOW_TICK_MS = 30_000;
 const CODE_TICK_MS = 1_000;
-
-type Changing = AwsViewContext["changing"];
-
-const isSignedIn = (state: DesktopAwsState, sessionId: string): boolean =>
-  state.sessions.some(
-    (entry) =>
-      entry.id === sessionId &&
-      (entry.status === "valid" || entry.status === "storage-unavailable"),
-  );
 
 /**
  * The state layer of the AWS section: the desktop's published state mapped into the view the
@@ -35,11 +25,9 @@ export function useAwsConnections(): {
   const gt = useGT();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const [state, setState] = useState<DesktopAwsState | null>(null);
-  const [changing, setChanging] = useState<Changing>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const revision = useRef(0);
   const sending = useRef(false);
-  const signedInSessions = useRef<ReadonlySet<string> | null>(null);
   const { copyToClipboard } = useCopyToClipboard<void>({
     target: {
       target: "aws-device-code",
@@ -52,24 +40,15 @@ export function useAwsConnections(): {
   });
 
   const accept = (value: DesktopAwsState) => {
-    const followed = followSignedInSessions(signedInSessions.current, value);
-    signedInSessions.current = followed.signedIn;
-    if (followed.signedOut) toastManager.add({ type: "success", title: gt`You signed out of AWS` });
     setState(value);
     setNowMs(Date.now());
-    setChanging((previous) =>
-      previous !== null && !isSignedIn(value, previous.sessionId) ? null : previous,
-    );
   };
   const reportUnreachable = () => {
     toastManager.add({ type: "error", title: gt`Could not reach the desktop app.` });
   };
   const problemTitles: Partial<Record<DesktopAwsProblem, string>> = {
     busy: gt`Another AWS action is in progress.`,
-    "unknown-selection": gt`That account or role is no longer available. Sign in again.`,
     "unknown-session": gt`That session no longer exists.`,
-    "session-exists": gt`A session with that name already exists.`,
-    "too-many-sessions": gt`You can keep up to 32 sessions.`,
   };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Native sign-in operations outlive the settings panel and publish their current state.
@@ -130,43 +109,15 @@ export function useAwsConnections(): {
     state?.flow?.sessionId === sessionId ? (state.flow.deviceCode?.verificationUri ?? null) : null;
 
   const actions: AwsSectionActions = {
-    onAddSession: ({ startUrl, region }) => {
-      const sessionId = sessionNameFromStartUrl(startUrl);
-      if (sessionId === null) return;
-      void send({ action: "add-session", sessionId, startUrl, region }).then((added) => {
-        if (added === null || added.problem !== null) return;
-        void send({ action: "sign-in", sessionId });
-      });
-    },
     onImportFromConfig: () => void send({ action: "import" }),
     onSignIn: (sessionId) => void send({ action: "sign-in", sessionId }),
-    onCancelSignIn: (sessionId) => {
-      if (changing?.sessionId === sessionId) {
-        setChanging(null);
-        return;
-      }
-      void send({ action: "cancel", sessionId });
-    },
+    onCancelSignIn: (sessionId) => void send({ action: "cancel", sessionId }),
     onOpenBrowser: (sessionId) => {
       const uri = verificationUri(sessionId);
       if (uri === null || !URL.canParse(uri) || new URL(uri).protocol !== "https:") return;
       void window.desktopBridge?.openExternal(uri);
     },
     onCopyCode: (code) => copyToClipboard(code, undefined),
-    onSelectAccount: (sessionId, accountId) => {
-      if (changing?.sessionId === sessionId) {
-        setChanging({ sessionId, accountId });
-        return;
-      }
-      void send({ action: "select-account", sessionId, accountId });
-    },
-    onChooseAccountAndRole: ({ sessionName, accountId, role }) => {
-      setChanging(null);
-      void send({ action: "select-role", sessionId: sessionName, accountId, roleName: role });
-    },
-    onChangeAccountOrRole: (sessionId) => setChanging({ sessionId, accountId: null }),
-    onSignOut: (sessionId) => void send({ action: "sign-out", sessionId }),
-    onRemoveSession: (sessionId) => void send({ action: "remove-session", sessionId }),
   };
 
   const view =
@@ -175,7 +126,6 @@ export function useAwsConnections(): {
       : mapAwsState(state, {
           nowMs,
           formatTime: (iso) => formatShortTimestamp(iso, timestampFormat),
-          changing,
         });
   return { state, view, actions };
 }

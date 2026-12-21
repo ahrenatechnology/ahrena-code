@@ -32,8 +32,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
-import { DesktopAwsCredentials } from "../../cloud/DesktopAwsCredentials.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
+import { profileEnvironment } from "./SsmSdk.ts";
 import { cloudLookup, credentialsLive, endOf, signInVerdict } from "./SsmCloudLink.ts";
 import { SsmConnectionStore } from "./SsmConnectionStore.ts";
 import {
@@ -46,6 +46,7 @@ import { type SsmProxyRequest, type SsmProxyResponse } from "./proxy/SsmProxyPro
 import { ssmPluginPath } from "./SsmPluginPath.ts";
 import { installProxyLauncher } from "./proxy/SsmProxyLauncher.ts";
 import { SsmPortProbe, type SsmPortOutcome } from "./SsmPortProbe.ts";
+import { makeMachines } from "./SsmMachines.ts";
 import { SsmStartSession, type SsmStartSessionError } from "./SsmStartSession.ts";
 import { runTunnelProcess } from "./SsmTunnelProcess.ts";
 import { buildTunnel, sessionRequest } from "./SsmTunnelSpec.ts";
@@ -76,7 +77,6 @@ export interface DesktopSsmOptions {
 
 export type DesktopSsmRequirements =
   | DesktopAwsCloud
-  | DesktopAwsCredentials
   | SsmStartSession
   | SsmPortProbe
   | SsmConnectionStore
@@ -225,7 +225,6 @@ const hasPortConflict = (
 export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmOptions) {
   const scope = yield* Scope.Scope;
   const cloud = yield* DesktopAwsCloud;
-  const credentials = yield* DesktopAwsCredentials;
   const startSession = yield* SsmStartSession;
   const portProbe = yield* SsmPortProbe;
   const store = yield* SsmConnectionStore;
@@ -243,6 +242,20 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   let storeUnreadable = false;
 
   const notify = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
+  const machines = makeMachines({
+    scope,
+    home: environment.homeDirectory,
+    sshPath: options.sshPath,
+    aws: cloud.getState,
+    login: (sessionId) => loginForCloudProfile(sessionId),
+    cancelLogin: (sessionId) => cloud.control({ action: "cancel", sessionId }).pipe(Effect.asVoid),
+    saved: () => connections.values(),
+    notify,
+    spawner,
+    portProbe,
+    fileSystem,
+    path,
+  });
   const runtimeOf = (id: string): Runtime => {
     const known = runtimes.get(id);
     if (known !== undefined) return known;
@@ -264,19 +277,18 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
       stoppedAt: runtime.stoppedAt,
       failure: runtime.failure,
       failureRenewed:
-        runtime.failure?.session != null &&
-        credentialsLive(aws, runtime.failure.session.sessionId, now),
+        runtime.failure?.session != null && credentialsLive(aws, runtime.failure.session.sessionId),
       tunnel: {
         alive: runtime.tunnel !== null,
         since: runtime.tunnelSince,
         sessionId: runtime.started?.sessionId ?? null,
         end:
           runtime.tunnel !== null && runtime.started !== null
-            ? endOf(aws, runtime.started.sessionId, now)
+            ? endOf(aws, runtime.started.sessionId)
             : null,
       },
       ports: portViews(runtime.started ?? config, runtime),
-      cloud: cloudLookup(aws, config.sessionId, now),
+      cloud: cloudLookup(aws, config.sessionId),
       now,
       memo: runtime.memo,
     });
@@ -292,6 +304,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     return {
       status: "idle",
       connections: views,
+      machines: machines.views(aws, now),
       problem: storeUnreadable ? "storage-unavailable" : problem,
       storeUnreadable,
     };
@@ -381,11 +394,9 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     yield* stopTunnel(runtime, "internal");
     const aws = yield* cloud.getState;
     const entry = aws.sessions.find((candidate) => candidate.id === config.sessionId);
-    const profile = entry?.status === "valid" ? entry.activeProfile : null;
-    if (profile === null || profile === undefined) return yield* failStart(runtime, "sso-expired");
-    const env = yield* credentials
-      .environment({ sessionId: config.sessionId, ...profile })
-      .pipe(Effect.catch(() => failStart(runtime, "sso-expired")));
+    const profile = entry?.status === "valid" ? yield* cloud.profileOf(config.sessionId) : null;
+    if (profile === null) return yield* failStart(runtime, "sso-expired");
+    const env = profileEnvironment(profile.name, config.region);
     const localPort =
       config.kind === "port-forward"
         ? yield* portProbe.freePort.pipe(Effect.catch(() => failStart(runtime, "exit-code")))
@@ -399,7 +410,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
               region: config.region,
               targetId: config.targetId,
               request: sessionRequest(config, localPort),
-              environment: env,
+              profile: profile.name,
             })
             .pipe(Effect.catch((error) => failStart(runtime, startFailureReason(error))));
     // Only ssh uses the launcher, and only a launcher this app wrote; a port-forward never reads proxyPath.
@@ -432,7 +443,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
         runtime.tunnel = yield* restore(
           runTunnelProcess({
             spec,
-            credentials: config.kind === "ssh-over-ssm" ? {} : env,
+            environment: config.kind === "ssh-over-ssm" ? {} : env,
             onOutput: (chunk) => appendOutput(runtime, chunk),
           }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
         ).pipe(Effect.onExit(onTunnelExit(runtime)), Effect.forkIn(scope));
@@ -529,10 +540,13 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     );
   });
 
+  // The one way a cloud profile is signed in: a login change swaps this body and nothing else.
+  const loginForCloudProfile = (sessionId: string) => signIn(sessionId);
+
   const loginStep = Effect.fn("DesktopSsm.loginStep")(function* (
     config: DesktopSsmConnectionConfig,
   ) {
-    const outcome = yield* signIn(config.sessionId);
+    const outcome = yield* loginForCloudProfile(config.sessionId);
     if (outcome !== "valid")
       return yield* new SsmJobFailure({ state: outcome === "timed-out" ? "timed-out" : "failed" });
   });
@@ -561,22 +575,18 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
         request.port === SSH_PORT,
     );
     if (!saved) return refuse("unknown-session");
-    const valid = (state: DesktopAwsState) => {
-      const entry = state.sessions.find((candidate) => candidate.id === request.sessionId);
-      return entry?.status === "valid" ? (entry.activeProfile ?? null) : null;
-    };
-    let profile = valid(yield* cloud.getState);
+    const valid = (state: DesktopAwsState) =>
+      credentialsLive(state, request.sessionId)
+        ? cloud.profileOf(request.sessionId)
+        : Effect.succeed(null);
+    let profile = yield* valid(yield* cloud.getState);
     if (profile === null) {
-      const outcome = yield* signIn(request.sessionId);
+      const outcome = yield* loginForCloudProfile(request.sessionId);
       if (outcome === "timed-out") return refuse("sign-in-timed-out");
       if (outcome !== "valid") return refuse("sign-in-failed");
-      profile = valid(yield* cloud.getState);
+      profile = yield* valid(yield* cloud.getState);
       if (profile === null) return refuse("sign-in-failed");
     }
-    const env = yield* credentials
-      .environment({ sessionId: request.sessionId, ...profile })
-      .pipe(Effect.option);
-    if (Option.isNone(env)) return refuse("sign-in-failed");
     const outcome = yield* startSession
       .start({
         region: request.region,
@@ -585,7 +595,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
           documentName: "AWS-StartSSHSession",
           parameters: { portNumber: [String(request.port)] },
         },
-        environment: env.value,
+        profile: profile.name,
       })
       .pipe(Effect.result);
     if (Result.isFailure(outcome)) {
@@ -770,12 +780,38 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     runtimes.delete(id);
   });
 
+  const machineStep = Effect.fn("DesktopSsm.machineStep")(function* (
+    action: Exclude<DesktopSsmAction, { action: "save-connection" | "update-connection" }>,
+  ) {
+    if (action.action === "cancel") return yield* machines.cancel(action.id);
+    if (
+      action.action === "start" ||
+      action.action === "stop" ||
+      action.action === "reconnect" ||
+      action.action === "login-and-start"
+    ) {
+      return yield* machines.run(action.action, action.id, yield* cloud.getState);
+    }
+    return "not-allowed" as const;
+  });
+
+  const dispatchMachine = Effect.fn("DesktopSsm.dispatchMachine")(function* (
+    action: Exclude<DesktopSsmAction, { action: "save-connection" | "update-connection" }>,
+  ) {
+    const next = yield* machineStep(action);
+    if (next !== null) yield* setProblem(next);
+  });
+
   const dispatch = (action: DesktopSsmAction) => {
+    if (action.action === "save-connection" || action.action === "update-connection") {
+      const { id } = action.config;
+      if (!connections.has(id) && machines.owns(id)) return setProblem("not-allowed");
+      return action.action === "save-connection"
+        ? saveConnection(action.config)
+        : updateConnection(action.config);
+    }
+    if (!connections.has(action.id) && machines.owns(action.id)) return dispatchMachine(action);
     switch (action.action) {
-      case "save-connection":
-        return saveConnection(action.config);
-      case "update-connection":
-        return updateConnection(action.config);
       case "remove-connection":
         return removeConnection(action.id);
       case "cancel":
@@ -796,14 +832,16 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   const refresh = Effect.gen(function* () {
     if (!(yield* enabled)) return DISABLED;
     yield* Effect.forEach([...runtimes.values()], probePorts, { discard: true });
+    yield* machines.discover;
+    yield* machines.probeAll;
     yield* notify;
     return yield* getState;
   });
 
   /**
-   * Stops the tunnels whose session's credentials have ended. Each is read against the wall clock
-   * when it is acted on, so a session renewed in time keeps its tunnel, and each stop runs on its
-   * own, so a process slow to die holds back no other.
+   * Stops the tunnels whose session's AWS CLI sign-in has expired. Each is read when it is acted
+   * on, so a session renewed in time keeps its tunnel, and each stop runs on its own, so a process
+   * slow to die holds back no other.
    */
   const dropExpired = Effect.gen(function* () {
     const aws = yield* cloud.getState;
@@ -811,7 +849,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     for (const runtime of runtimes.values()) {
       const { tunnel, started } = runtime;
       if (tunnel === null || started === null || runtime.stopCause !== null) continue;
-      const end = endOf(aws, started.sessionId, now);
+      const end = endOf(aws, started.sessionId);
       if (end === null) continue;
       runtime.stopCause = "expiry";
       recordFailure(runtime, {
@@ -849,6 +887,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     ),
   );
   for (const config of saved) connections.set(config.id, config);
+  yield* machines.discover;
   yield* cloud.subscribe((state) =>
     PubSub.publish(awsStates, state).pipe(Effect.andThen(dropExpired), Effect.andThen(notify)),
   );
@@ -857,7 +896,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     Effect.sleep(PROBE_EVERY).pipe(
       Effect.andThen(
         Effect.suspend(() =>
-          hasLiveTunnel() ? dropExpired.pipe(Effect.andThen(refresh)) : Effect.void,
+          hasLiveTunnel() ? dropExpired.pipe(Effect.andThen(refresh)) : machines.probeLive,
         ),
       ),
     ),

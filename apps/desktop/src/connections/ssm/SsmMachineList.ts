@@ -1,0 +1,104 @@
+import {
+  DESKTOP_SSM_MACHINE_ID_MAX_LENGTH,
+  DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH,
+} from "@t3tools/contracts";
+import type { MachineCommand, MachineEntry } from "./SsmMachinesFile.ts";
+import type { DetectedHost } from "./SsmSshDetect.ts";
+
+export type MachineSource = "machines-json" | "ssh-config";
+
+export interface MachineSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly source: MachineSource;
+  readonly port: number | null;
+  readonly start: MachineCommand & { readonly timeoutSeconds: number };
+  readonly stop: MachineCommand | null;
+  readonly profile: string | null;
+  readonly region: string | null;
+}
+
+export type DroppedReason = "id-collision" | "too-many";
+
+const MAX_MACHINES = 64;
+const START_TIMEOUT_SECONDS = 180;
+const SAFE_ALIAS = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$/;
+
+const idOf = (prefix: string, name: string): string =>
+  `${prefix}-${name
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")}`.slice(0, DESKTOP_SSM_MACHINE_ID_MAX_LENGTH);
+
+/**
+ * The machines of one reading: machines.json entries first, then the detected ssh hosts the file
+ * does not already name. A detected host's commands are the fixed ssh argv with its alias as the
+ * only variable.
+ */
+export function buildMachines(input: {
+  readonly entries: ReadonlyArray<MachineEntry>;
+  readonly detected: ReadonlyArray<DetectedHost>;
+  readonly sshPath: string;
+  readonly savedTargets: ReadonlySet<string>;
+  readonly takenIds: ReadonlySet<string>;
+}): {
+  readonly machines: ReadonlyArray<MachineSpec>;
+  readonly dropped: ReadonlyArray<DroppedReason>;
+} {
+  const machines: MachineSpec[] = [];
+  const dropped: DroppedReason[] = [];
+  const used = new Set(input.takenIds);
+  const place = (spec: MachineSpec) => {
+    if (used.has(spec.id)) dropped.push("id-collision");
+    else if (machines.length >= MAX_MACHINES) dropped.push("too-many");
+    else {
+      used.add(spec.id);
+      machines.push(spec);
+    }
+  };
+
+  const named = new Set<string>();
+  for (const entry of input.entries) {
+    for (const argument of [...entry.start.argv, ...(entry.stop?.argv ?? [])]) named.add(argument);
+    place({
+      id: idOf("mj", entry.id),
+      label: entry.label,
+      source: "machines-json",
+      port: entry.port,
+      start: entry.start,
+      stop: entry.stop,
+      profile: entry.cloudProfile,
+      region: null,
+    });
+  }
+
+  for (const host of input.detected) {
+    if (host.aliases.some((alias) => named.has(alias))) continue;
+    if (host.target !== null && input.savedTargets.has(host.target)) continue;
+    const alias = host.aliases.find((candidate) => SAFE_ALIAS.test(candidate));
+    if (alias === undefined) continue;
+    place({
+      id: idOf("sc", alias),
+      label: alias.slice(0, DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH),
+      source: "ssh-config",
+      port: host.port,
+      start: {
+        argv: [
+          input.sshPath,
+          "-f",
+          "-N",
+          "-o",
+          "ControlPersist=no",
+          "-o",
+          "ConnectTimeout=120",
+          alias,
+        ],
+        timeoutSeconds: START_TIMEOUT_SECONDS,
+      },
+      stop: { argv: [input.sshPath, "-O", "exit", alias], timeoutSeconds: null },
+      profile: host.profile,
+      region: host.region,
+    });
+  }
+  return { machines, dropped };
+}
