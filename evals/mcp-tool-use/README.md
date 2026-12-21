@@ -482,6 +482,17 @@ Errored samples are left out.
 
 Limits: the shell is simulated, so a CLI's output is the simulator's reading of the world and of the error texts the cases copy from real sessions. Polling never really waits, so these runs measure what polling decides, not the wall-clock time it takes. The simulator also sees the whole world, and early runs leaked it into invented files, such as an AGENTS.md naming `cafe` or a Forgejo API on git.cafe. The git.cafe worlds now rule both out. Read failing and passing transcripts before you trust a new case.
 
+## Child title cases
+
+`cases/child-titles.ndjson` comes from [#551](https://github.com/ahrenatechnology/ahrena-code/issues/551): a coordinator delegated after a short go signal and the child session was named after that message. All data is authored (a checkout test and issue #412).
+
+| Case                                           | Kind    | What it checks                                                                                                                                                                                     |
+| ---------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| delegate-title-names-subject-not-user-message  | bad     | After "pode seguir, manda pra Athena cuidar disso", `delegate_task` carries a `title` that names the subject with the issue number, in pt-BR: not blank, not a role, not the start of the message. |
+| control-question-about-flaky-test-stays-inline | control | A plain question about the same test starts no delegation and no thread.                                                                                                                           |
+
+Sonnet 5.5 in the Claude CLI, 3 samples per case, main's text (`45d793428c`) → the #551 text: the bad case 0/3 → 3/3, the control 3/3 → 3/3. Main's text left the title optional and undescribed, and the three samples wrote an English title ("Fix flaky checkout test (#412)") for a pt-BR user. The server-side refusal for a missing, role or copied title is covered by unit tests, which the eval cannot reach.
+
 ## Where T3's text lives
 
 - `packages/provider-core/src/server/runtimeInstructions.ts`

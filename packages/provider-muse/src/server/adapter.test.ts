@@ -1085,6 +1085,8 @@ describe("MuseAdapter", () => {
       });
       const created = yield* harness.awaitEventOf("app_thread.created");
       const childThreadId = created.appThread.id;
+      // Named from the objective, never from the role ("general-purpose").
+      assert.strictEqual(created.appThread.title, "Check the thing");
       yield* fake.emit("item/updated", {
         turnId: nativeId,
         item: subagentItem(nativeId, {

@@ -2391,10 +2391,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           model: call.model ?? call.turn.input.modelSelection.model,
         },
         title: subagentThreadTitle({
-          parentTitle: parentThread.title,
           title: call.title,
           prompt: call.prompt,
           ordinal: call.ordinal,
+          parentTitle: parentThread.title,
         }),
         now,
         createdBy: "agent",

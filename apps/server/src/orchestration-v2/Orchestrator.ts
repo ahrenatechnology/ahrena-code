@@ -11873,8 +11873,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const previousRole =
         FRAMEWORK_AGENTS.find((agent) => agent.id === parentProjection.thread.agentSelection?.id)
           ?.name ?? autoName;
+      // An Auto handoff with no caller title carries the person's own words as its task, so the
+      // child is not named from them: it starts with a neutral name and the thread-title generator
+      // names its subject from the first message.
+      const generatedTitle = auto && command.title === undefined;
       // Who runs it shows on the row's agent badge, so the title says only what the work is.
-      const delegationTitle = titleDelegatedTask(command);
+      const delegationTitle = generatedTitle ? undefined : titleDelegatedTask(command);
       const delegationTask = delegatedTaskText({
         task: command.task,
         parentThreadId: command.parentThreadId,
@@ -11896,10 +11900,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
       });
       const taskTitle = subagentThreadTitle({
-        parentTitle: parentProjection.thread.title,
-        prompt: delegationTask,
+        prompt: generatedTitle ? "" : delegationTask,
         ...(delegationTitle === undefined ? {} : { title: delegationTitle }),
         ordinal: (yield* subagentCount(command.parentThreadId)) + 1,
+        parentTitle: parentProjection.thread.title,
       });
       const childThread: OrchestrationV2AppThread = {
         ...makeSubagentChildThread({
@@ -12078,6 +12082,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         text: delegationTask,
         attachments: originalRequest?.attachments ?? [],
         ...(originalRequest?.context === undefined ? {} : { context: originalRequest.context }),
+        ...(generatedTitle ? { titleSeed: taskTitle } : {}),
         modelSelection: command.modelSelection,
         dispatchMode:
           command.workspaceStrategy === undefined
@@ -12723,10 +12728,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       commandId: command.commandId,
     });
     const taskTitle = subagentThreadTitle({
-      parentTitle: parentProjection.thread.title,
       prompt: command.task,
       ...(command.title === undefined ? {} : { title: command.title }),
       ordinal: (yield* subagentCount(command.parentThreadId)) + 1,
+      parentTitle: parentProjection.thread.title,
     });
     const common = {
       threadId: command.parentThreadId,

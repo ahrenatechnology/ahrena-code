@@ -8,6 +8,7 @@ import type {
 import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
 import {
   assertBaseProjection,
+  assertMeaningfulChildThreadTitle,
   assertNoExtraAppRunsForProviderChildren,
   assertRunProviderTurnCardinality,
   assertSemanticProjectionIntegrity,
@@ -28,7 +29,6 @@ function projectionById(
 
 function assertCompletedProviderNativeSubagent(input: {
   readonly projection: OrchestrationV2ThreadProjection;
-  readonly parentPath: string;
   readonly result: string;
 }) {
   assert.lengthOf(input.projection.subagents, 1);
@@ -42,7 +42,8 @@ function assertCompletedProviderNativeSubagent(input: {
   assert.equal(subagent.origin, "provider_native");
   assert.equal(subagent.createdBy, "agent");
   assert.equal(subagent.driver, "codex");
-  assert.match(subagent.title ?? "", new RegExp(`^${input.parentPath}/[^/]+$`, "u"));
+  // The agent path is an address, not a name: the provider subagent carries no title.
+  assert.isNull(subagent.title);
   assert.equal(subagent.status, "completed");
   assert.equal(subagent.result, input.result);
   assert.isNotNull(subagent.childThreadId);
@@ -73,7 +74,6 @@ export function assertSubagentV2NestedOutput(
 
   const first = assertCompletedProviderNativeSubagent({
     projection: rootProjection,
-    parentPath: "/root",
     result: "Hello.",
   });
   if (first.childThreadId === null) {
@@ -81,6 +81,7 @@ export function assertSubagentV2NestedOutput(
   }
 
   const firstProjection = projectionById(result, first.childThreadId);
+  assertMeaningfulChildThreadTitle(firstProjection, rootProjection);
   assert.equal(firstProjection.thread.lineage.parentThreadId, rootProjection.thread.id);
   assert.equal(firstProjection.thread.lineage.relationshipToParent, "subagent");
   assert.equal(firstProjection.thread.lineage.rootThreadId, rootProjection.thread.id);
@@ -90,7 +91,6 @@ export function assertSubagentV2NestedOutput(
 
   const second = assertCompletedProviderNativeSubagent({
     projection: firstProjection,
-    parentPath: first.title ?? "",
     result: "Hello.",
   });
   if (second.childThreadId === null) {
@@ -98,6 +98,7 @@ export function assertSubagentV2NestedOutput(
   }
 
   const secondProjection = projectionById(result, second.childThreadId);
+  assertMeaningfulChildThreadTitle(secondProjection, firstProjection);
   assert.equal(secondProjection.thread.lineage.parentThreadId, firstProjection.thread.id);
   assert.equal(secondProjection.thread.lineage.relationshipToParent, "subagent");
   assert.equal(secondProjection.thread.lineage.rootThreadId, rootProjection.thread.id);
@@ -107,7 +108,6 @@ export function assertSubagentV2NestedOutput(
 
   const third = assertCompletedProviderNativeSubagent({
     projection: secondProjection,
-    parentPath: second.title ?? "",
     result: "Hello.",
   });
   if (third.childThreadId === null) {
@@ -115,6 +115,7 @@ export function assertSubagentV2NestedOutput(
   }
 
   const thirdProjection = projectionById(result, third.childThreadId);
+  assertMeaningfulChildThreadTitle(thirdProjection, secondProjection);
   assert.equal(thirdProjection.thread.lineage.parentThreadId, secondProjection.thread.id);
   assert.equal(thirdProjection.thread.lineage.relationshipToParent, "subagent");
   assert.equal(thirdProjection.thread.lineage.rootThreadId, rootProjection.thread.id);
