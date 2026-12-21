@@ -118,7 +118,21 @@ const knownNames = (aws: DesktopAwsState): ReadonlySet<string> =>
  * read again before each run. A source that cannot be read stays listed from its last good reading
  * and refuses every run; a missing one drops its machines.
  */
-export const makeMachines = (deps: MachinesDeps) => {
+export interface Machines {
+  readonly discover: Effect.Effect<void>;
+  readonly probeAll: Effect.Effect<void>;
+  readonly probeLive: Effect.Effect<void>;
+  readonly views: (aws: DesktopAwsState, now: number) => ReadonlyArray<DesktopSsmMachineView>;
+  readonly owns: (id: string) => boolean;
+  readonly run: (
+    kind: DesktopSsmJobKind,
+    id: string,
+    aws: DesktopAwsState,
+  ) => Effect.Effect<DesktopSsmProblem | null>;
+  readonly cancel: (id: string) => Effect.Effect<DesktopSsmProblem | null>;
+}
+
+export const makeMachines = (deps: MachinesDeps): Machines => {
   let specs: ReadonlyArray<MachineSpec> = [];
   let lastEntries: ReadonlyArray<MachineEntry> = [];
   let lastSshText: string | null = null;
@@ -450,5 +464,3 @@ export const makeMachines = (deps: MachinesDeps) => {
     cancel,
   };
 };
-
-export type Machines = ReturnType<typeof makeMachines>;
