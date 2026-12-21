@@ -572,6 +572,18 @@ it.effect("decodes null optional arguments the way it decodes omitted ones", () 
   }).pipe(Effect.provide(layerRecordingTools(calls)));
 });
 
+it.effect(
+  "#551/AC-1 hands a blank delegate title to the handler, which refuses it with the fix",
+  () => {
+    const calls: Array<unknown> = [];
+    return Effect.gen(function* () {
+      yield* callTool("delegate_task", { task: "Inspect", title: "   " });
+
+      expect(calls).toEqual([{ task: "Inspect", title: "   " }]);
+    }).pipe(Effect.provide(layerRecordingTools(calls)));
+  },
+);
+
 it.effect("decodes a JSON-stringified delegate target as the same object", () => {
   const calls: Array<unknown> = [];
   return Effect.gen(function* () {

@@ -133,11 +133,15 @@ it("starts a subagent child with none of the parent's issue links", () => {
 
 it("truncates long subagent titles at a grapheme boundary", () => {
   const title = subagentThreadTitle({
-    parentTitle: "Parent",
     prompt: `${"a".repeat(67)}\u{1F1FA}\u{1F1F8} and more prompt text`,
     ordinal: 1,
   });
   assert.strictEqual(title, `${"a".repeat(67)}...`);
+});
+
+it("#551/AC-5 never names a subagent after its parent when the provider gave no title or prompt", () => {
+  const title = subagentThreadTitle({ prompt: "  ", ordinal: 2 });
+  assert.strictEqual(title, "Subagent 2");
 });
 
 it("waits for nested work and retains the report across monitor acknowledgements", () => {

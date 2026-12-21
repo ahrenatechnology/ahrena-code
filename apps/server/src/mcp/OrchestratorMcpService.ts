@@ -130,6 +130,7 @@ import {
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
+import { requireChildTitle } from "./requireChildTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
@@ -3388,7 +3389,13 @@ const make = Effect.gen(function* () {
       };
     }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
-      const title = firstLineTitle(input.title);
+      yield* requireCapability(callerScope);
+      const checkedTitle = yield* requireChildTitle(
+        { threads: threadManagement, settings: serverSettings },
+        callerScope,
+        input.title,
+      );
+      const title = firstLineTitle(checkedTitle) ?? checkedTitle;
       const environmentId =
         input.target === undefined
           ? undefined
@@ -3406,7 +3413,7 @@ const make = Effect.gen(function* () {
         // The task's child runs as an ordinary thread there; this thread keeps the task.
         const { taskId } = yield* remoteDelegation.delegate(scope, {
           ...input,
-          ...(title === undefined ? {} : { title }),
+          title,
           target: { ...input.target, environmentId },
         });
         return yield* input.mode === "wait"
@@ -3573,7 +3580,7 @@ const make = Effect.gen(function* () {
               ...(input.lane ? { lane: input.lane } : {}),
               ...(input.agentSelection ? { agentSelection: input.agentSelection } : {}),
               ...(input.handoff ? { handoff: input.handoff } : {}),
-              ...(title === undefined ? {} : { title }),
+              title,
               modelSelection: target.modelSelection,
               runtimeMode,
               interactionMode,
@@ -3878,6 +3885,20 @@ const make = Effect.gen(function* () {
         const providers = yield* loadProviders;
         const cwd = yield* parentWorkspaceCwd(parent);
         const key = yield* requestKey(input.clientRequestId);
+        // A supplied title is held to the same rule as a delegation's; an absent one is named
+        // from the prompt below. Every title is checked before the first thread exists.
+        yield* Effect.forEach(
+          input.threads,
+          (request) =>
+            request.title === undefined
+              ? Effect.void
+              : requireChildTitle(
+                  { threads: threadManagement, settings: serverSettings },
+                  callerScope,
+                  request.title,
+                ),
+          { discard: true },
+        );
         const created = yield* Effect.forEach(
           input.threads,
           (request, index) =>

@@ -138,6 +138,13 @@ const clientLaunchHarness = (input: {
     Effect.map(ThreadManagement.ThreadManagementService, (real) =>
       ThreadManagement.ThreadManagementService.of({
         ...real,
+        // The seeded caller has no stored messages; the launch gate reads none for it.
+        getThreadRecords: (threadId, ...rest) =>
+          threadId === input.callerThread?.id
+            ? (Effect.succeed({ messages: [] }) as unknown as ReturnType<
+                typeof real.getThreadRecords
+              >)
+            : real.getThreadRecords(threadId, ...rest),
         // A thread exists once a launch started it.
         getThreadShell: (threadId) => {
           if (threadId === input.callerThread?.id) return Effect.succeed(input.callerThread);
@@ -485,6 +492,30 @@ it.effect("a launch steps an inherited mode down to the provider's, and refuses 
   ),
 );
 
+it.effect("#551/AC-2 refuses a launch titled after a role or an agent and creates no thread", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+      });
+      for (const title of ["Tech lead", "Athena", "Ahrena Auto"]) {
+        const result = yield* call("ahrena_thread_launch", { projectId, title });
+        expect(result.at(-1)?.result).toMatchObject({
+          code: "invalid_request",
+          message: expect.stringContaining("names a role or an agent"),
+        });
+      }
+      expect(launched).toHaveLength(0);
+      // a title that names the work is the thread's name.
+      const named = yield* call("ahrena_thread_launch", { projectId, title: "Fix login (#12)" });
+      expect(launched.map((launch) => launch.title)).toEqual(["Fix login (#12)"]);
+      expect(named.at(-1)?.result).not.toMatchObject({ code: "invalid_request" });
+    }),
+  ),
+);
+
 it.effect("launches a review only with PR access and a recognized URL", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -546,7 +577,11 @@ it.effect("a worker launched by a thread starts with that thread's tool override
           toolOverrides,
         },
       });
-      yield* call("ahrena_thread_launch", { projectId, title: "Worker", modelSelection });
+      yield* call("ahrena_thread_launch", {
+        projectId,
+        title: "Check the tool overrides",
+        modelSelection,
+      });
 
       expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
     }),

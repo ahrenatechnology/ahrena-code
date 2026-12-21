@@ -97,6 +97,8 @@ export class RemoteDelegation extends Context.Service<
     readonly delegate: (
       scope: ThreadScope,
       input: OrchestratorMcpDelegateTaskInput & {
+        // Checked by the caller: the thread there is named for the work, never for this parent.
+        readonly title: string;
         readonly target: NonNullable<OrchestratorMcpDelegateTaskInput["target"]> & {
           readonly environmentId: EnvironmentId;
         };
@@ -388,7 +390,7 @@ const make = Effect.gen(function* () {
         lane: input.lane,
         parentInOtherEnvironment: true,
       });
-      const title = input.title ?? parent.thread.title;
+      const title = input.title;
       const launched = yield* forwarding
         .call(scope, ProjectToolkit.tools.ahrena_thread_launch, target.environmentId, {
           projectId,
@@ -442,7 +444,7 @@ const make = Effect.gen(function* () {
           parentRunId: parentRun.id,
           parentNodeId,
           task,
-          ...(input.title === undefined ? {} : { title: input.title }),
+          title,
           // The driver runs there; this side only labels the task with it.
           driver: ProviderDriverKind.make("remote"),
           modelSelection: launched.modelSelection,

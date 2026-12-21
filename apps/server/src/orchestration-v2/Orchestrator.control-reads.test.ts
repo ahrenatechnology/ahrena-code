@@ -1383,6 +1383,11 @@ it.effect("wakes the parent once when its delegated task asks a question", () =>
       creationSource: "mcp",
     });
     const task = (yield* projections.getThreadProjection(parentThreadId)).subagents[0]!;
+    // with no caller title the name comes from the task, not the parent's title.
+    assert.equal(
+      (yield* projections.getThreadShell(task.childThreadId!))?.title,
+      "Research the sources",
+    );
     const childRun = (yield* projections.getThreadRecords(task.childThreadId!, ["runs"])).runs[0]!;
     const now = yield* DateTime.now;
     const requestEvent = (
@@ -3595,6 +3600,8 @@ it.effect("#459/AC-3 titles a delegation and its notice after the configured dis
     // The delegation reads as its work, never "<who> → <role>: ".
     const delegation = projection.turnItems.find((item) => item.type === "subagent");
     assert.equal(delegation?.title, "Plan");
+    // the sidebar session is named exactly as the caller titled it.
+    assert.equal((yield* projections.getThreadShell(delegation!.childThreadId!))?.title, "Plan");
     assert.isTrue(
       projection.turnItems.some(
         (item) =>

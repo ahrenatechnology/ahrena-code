@@ -4308,7 +4308,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ),
               },
               title: subagentThreadTitle({
-                parentTitle: input.context.projectionAppThread.title,
                 prompt: task.prompt,
                 title: task.title,
                 ordinal: input.ordinal,

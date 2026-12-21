@@ -10275,7 +10275,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               providerInstanceId: input.context.input.modelSelection.instanceId,
               modelSelection: task.modelSelection ?? input.context.input.modelSelection,
               title: subagentThreadTitle({
-                parentTitle: input.context.input.appThread.title,
                 prompt: task.prompt,
                 title:
                   workflowWithThreads === undefined

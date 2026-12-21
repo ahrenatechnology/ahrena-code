@@ -5768,7 +5768,6 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   model: task.model ?? context.input.modelSelection.model,
                 },
                 title: subagentThreadTitle({
-                  parentTitle: context.input.appThread.title,
                   title: update.title,
                   prompt: update.prompt,
                   ordinal: context.subagents.size,

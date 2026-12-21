@@ -2021,7 +2021,6 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                 providerInstanceId: input.context.input.modelSelection.instanceId,
                 modelSelection: input.context.input.modelSelection,
                 title: subagentThreadTitle({
-                  parentTitle: input.context.input.appThread.title,
                   title: args.description,
                   prompt: args.prompt,
                   ordinal: input.context.subagents.size,

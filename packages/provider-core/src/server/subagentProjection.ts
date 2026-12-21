@@ -34,14 +34,14 @@ function trimmed(value: string | null | undefined): string | undefined {
 }
 
 export function subagentThreadTitle(input: {
-  readonly parentTitle: string;
   readonly title?: string | null;
   readonly prompt: string;
   readonly ordinal: number;
 }): string {
   const detail = trimmed(input.title) ?? trimmed(input.prompt);
   if (detail === undefined) {
-    return `${input.parentTitle} subagent ${input.ordinal}`;
+    // Never the parent's title: it would read as the same session twice in the sidebar.
+    return `Subagent ${input.ordinal}`;
   }
   if (detail.length <= 72) return detail;
   let prefix = "";

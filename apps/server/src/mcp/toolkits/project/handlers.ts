@@ -56,6 +56,8 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
+import { requireChildTitle } from "../../requireChildTitle.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import { requireRemoteCanonicalRolesFor } from "../../../peer/canonicalRoles.ts";
 import * as SpawnGroup from "../../spawnGroup.ts";
@@ -364,6 +366,17 @@ const launchesThread = McpToolAccess.startsThreads(
           code: "invalid_request",
           message: "Title generation requires a message or attachments. No thread was created.",
         });
+      // The title is the thread's sidebar name: a caller's own title must name the work. A
+      // generated title or a workflow step's name is not the caller's to check.
+      if (input.generateTitle !== true && input.workflowRun === undefined)
+        yield* requireChildTitle(
+          {
+            threads: yield* ThreadManagement.ThreadManagementService,
+            settings: yield* ServerSettings.ServerSettingsService,
+          },
+          scope,
+          input.title,
+        );
       const schemaProblem =
         input.outputSchema === undefined
           ? null
