@@ -118,7 +118,8 @@ function setup(
   );
   NodeFS.mkdirSync(NodePath.join(home, ".ssh"));
   NodeFS.mkdirSync(NodePath.join(home, ".ahrena-console"));
-  NodeFS.writeFileSync(NodePath.join(home, ".ssh", "config"), SSH_CONFIG);
+  const sshConfigPath = NodePath.join(home, ".ssh", "config");
+  NodeFS.writeFileSync(sshConfigPath, SSH_CONFIG);
   NodeFS.writeFileSync(NodePath.join(home, ".ssh", "ahrena-workstation.conf"), INCLUDED);
   const machinesPath = NodePath.join(home, ".ahrena-console", "machines.json");
   NodeFS.writeFileSync(machinesPath, options.file ?? machinesFile());
@@ -265,6 +266,8 @@ function setup(
     ran: ran.promise,
     saves: () => saves,
     rewrite: (text: string) => NodeFS.writeFileSync(machinesPath, text),
+    removeFile: () => NodeFS.rmSync(machinesPath),
+    sshConfigPath,
     cleanup: Effect.sync(() => NodeFS.rmSync(home, { recursive: true, force: true })),
     home,
   };
@@ -323,6 +326,75 @@ describe("#520/AC-1 #521/AC-2 the machines of a refreshed state", () => {
             state.machines?.map((entry) => entry.id),
             ["sc-ahrena-workstation", "sc-lab"],
           );
+        }),
+      ),
+  );
+});
+
+describe("#520/AC-1 a source that stops reading keeps its machines on screen and refuses runs", () => {
+  it.live(
+    "#520/AC-1 a machines.json that turns invalid keeps its machine listed and refuses its stop until fixed",
+    () =>
+      run({ session: "valid" }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until } = yield* h.open;
+          h.probes.set(14720, { probe: "responding", holder: "ssh" });
+          yield* ssm.refresh;
+          h.rewrite("{ not json");
+          const listed = yield* ssm.refresh;
+          assert.deepEqual(
+            listed.machines?.map((entry) => entry.id),
+            ["mj-workstation", "sc-lab"],
+          );
+          assert.equal(machine(listed, "mj-workstation")?.state, "up");
+          const refused = yield* ssm.control(act({ action: "stop", id: "mj-workstation" }));
+          assert.equal(refused.problem, "not-allowed");
+          assert.equal(h.spawned.length, 0, "no run while the file is invalid");
+
+          h.rewrite(machinesFile());
+          yield* ssm.control(act({ action: "stop", id: "mj-workstation" }));
+          yield* until(is("mj-workstation", "stopped"));
+          assert.deepEqual(
+            h.spawned.map((entry) => entry.argv),
+            [STOP],
+          );
+        }),
+      ),
+  );
+
+  it.live("#520/AC-1 a machines.json that goes missing drops its machines", () =>
+    run({ session: "valid" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm } = yield* h.open;
+        yield* ssm.refresh;
+        h.removeFile();
+        const state = yield* ssm.refresh;
+        assert.deepEqual(
+          state.machines?.map((entry) => entry.id),
+          ["sc-ahrena-workstation", "sc-lab"],
+        );
+      }),
+    ),
+  );
+
+  it.live(
+    "#521/AC-1 an ssh config that turns unreadable keeps its machine listed and refuses its run, and drops it when missing",
+    () =>
+      run({ session: "valid" }, (h) =>
+        Effect.gen(function* () {
+          const { ssm } = yield* h.open;
+          yield* ssm.refresh;
+          NodeFS.rmSync(h.sshConfigPath);
+          NodeFS.mkdirSync(h.sshConfigPath);
+          const listed = yield* ssm.refresh;
+          assert.include(listed.machines?.map((entry) => entry.id) ?? [], "sc-lab");
+          const refused = yield* ssm.control(act({ action: "start", id: "sc-lab" }));
+          assert.equal(refused.problem, "not-allowed");
+          assert.equal(h.spawned.length, 0, "no run while the config is unreadable");
+
+          NodeFS.rmSync(h.sshConfigPath, { recursive: true });
+          const gone = yield* ssm.refresh;
+          assert.notInclude(gone.machines?.map((entry) => entry.id) ?? [], "sc-lab");
         }),
       ),
   );

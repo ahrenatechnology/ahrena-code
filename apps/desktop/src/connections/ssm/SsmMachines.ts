@@ -20,9 +20,13 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { cloudLookup } from "./SsmCloudLink.ts";
 import type { Failure, Memo } from "./SsmConnectionState.ts";
 import { deriveMachine } from "./SsmMachineConnection.ts";
-import { buildMachines, type MachineSpec } from "./SsmMachineList.ts";
+import { buildMachines, type MachineSource, type MachineSpec } from "./SsmMachineList.ts";
 import { machineEnvironment, runMachineCommand } from "./SsmMachineRun.ts";
-import { readMachinesFile, type MachinesFileReading } from "./SsmMachinesFile.ts";
+import {
+  readMachinesFile,
+  type MachineEntry,
+  type MachinesFileReading,
+} from "./SsmMachinesFile.ts";
 import { SsmPortProbe, type SsmPortOutcome } from "./SsmPortProbe.ts";
 import { detectSsmHosts } from "./SsmSshDetect.ts";
 import { readSshConfigTree } from "./SsmSshConfigTree.ts";
@@ -105,12 +109,15 @@ const knownNames = (aws: DesktopAwsState): ReadonlySet<string> =>
 
 /**
  * The machines of `~/.ahrena-console/machines.json` and the SSM hosts of `~/.ssh/config`, and the
- * jobs that start and stop them. The files are read again before every run, so a command taken out
- * of the file stops being runnable; the only things that ever run are the file's own argv and the
- * fixed ssh argv of a detected host, and what a caller sends is a machine's id and nothing more.
+ * jobs that start and stop them. Only a file's own argv or a detected host's fixed ssh argv runs,
+ * read again before each run. A source that cannot be read stays listed from its last good reading
+ * and refuses every run; a missing one drops its machines.
  */
 export const makeMachines = (deps: MachinesDeps) => {
   let specs: ReadonlyArray<MachineSpec> = [];
+  let lastEntries: ReadonlyArray<MachineEntry> = [];
+  let lastSshText: string | null = null;
+  let unreadable: ReadonlySet<MachineSource> = new Set();
   const runtimes = new Map<string, MachineRuntime>();
   let lastIssue: string | null = null;
 
@@ -138,9 +145,17 @@ export const makeMachines = (deps: MachinesDeps) => {
     const { reading, tree } = yield* readInputs;
     const aws = yield* deps.aws;
     const saved = [...deps.saved()];
+    if (reading.status === "ok") lastEntries = reading.machines;
+    else if (reading.status === "missing") lastEntries = [];
+    if (tree.status === "ok") lastSshText = tree.text;
+    else if (tree.status === "missing") lastSshText = null;
+    unreadable = new Set([
+      ...(reading.status === "invalid" ? (["machines-json"] as const) : []),
+      ...(tree.status === "unreadable" ? (["ssh-config"] as const) : []),
+    ]);
     const built = buildMachines({
-      entries: reading.status === "ok" ? reading.machines : [],
-      detected: tree.status === "ok" ? detectSsmHosts(tree.text, knownNames(aws)) : [],
+      entries: lastEntries,
+      detected: lastSshText === null ? [] : detectSsmHosts(lastSshText, knownNames(aws)),
       sshPath: deps.sshPath,
       savedTargets: new Set(
         saved.flatMap((config) => ("targetId" in config ? [config.targetId] : [])),
@@ -166,8 +181,15 @@ export const makeMachines = (deps: MachinesDeps) => {
     return specs;
   });
 
+  /** The machine as listed now, and whether its source reads: an unreadable source runs nothing. */
+  const lookup = Effect.fn("SsmMachines.lookup")(function* (id: string) {
+    const spec = (yield* discover()).find((candidate) => candidate.id === id);
+    return { spec, runnable: spec !== undefined && !unreadable.has(spec.source) };
+  });
+
   const freshSpec = Effect.fn("SsmMachines.freshSpec")(function* (id: string) {
-    return (yield* discover()).find((spec) => spec.id === id);
+    const { spec, runnable } = yield* lookup(id);
+    return runnable ? spec : undefined;
   });
 
   const views = (aws: DesktopAwsState, now: number): ReadonlyArray<DesktopSsmMachineView> =>
@@ -360,8 +382,9 @@ export const makeMachines = (deps: MachinesDeps) => {
     id: string,
     aws: DesktopAwsState,
   ): Effect.fn.Return<DesktopSsmProblem | null> {
-    const spec = yield* freshSpec(id);
+    const { spec, runnable } = yield* lookup(id);
     if (spec === undefined) return "unknown-connection";
+    if (!runnable) return "not-allowed";
     const runtime = runtimeOf(id);
     if (runtime.jobFiber !== null) return "busy";
     const now = yield* Clock.currentTimeMillis;
