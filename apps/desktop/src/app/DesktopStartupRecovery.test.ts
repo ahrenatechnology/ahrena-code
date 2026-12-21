@@ -120,6 +120,7 @@ it.effect("installs the build the update action downloaded, not the one it offer
   Effect.scoped(
     Effect.gen(function* () {
       const installed = yield* Deferred.make<string>();
+      const opened = yield* Deferred.make<unknown>();
       const shown = yield* Deferred.make<void>();
       let navigate: ((event: { preventDefault: () => void }, url: string) => void) | undefined;
       const recovery = {
@@ -146,10 +147,9 @@ it.effect("installs the build the update action downloaded, not the one it offer
             Layer.succeed(ElectronApp.ElectronApp, {
               on: () => Effect.void,
             } as unknown as ElectronApp.ElectronApp["Service"]),
-            Layer.succeed(
-              ElectronShell.ElectronShell,
-              {} as ElectronShell.ElectronShell["Service"],
-            ),
+            Layer.succeed(ElectronShell.ElectronShell, {
+              openExternal: (url: unknown) => Deferred.succeed(opened, url).pipe(Effect.as(true)),
+            } as ElectronShell.ElectronShell["Service"]),
             Layer.succeed(ElectronTheme.ElectronTheme, {
               shouldUseDarkColors: Effect.succeed(false),
             } as ElectronTheme.ElectronTheme["Service"]),
@@ -181,6 +181,10 @@ it.effect("installs the build the update action downloaded, not the one it offer
       yield* Deferred.await(shown);
       navigate!({ preventDefault: () => {} }, "https://startup-recovery.invalid/update");
       expect(yield* Deferred.await(installed)).toBe("0.1.5");
+      navigate!({ preventDefault: () => {} }, "https://startup-recovery.invalid/releases");
+      expect(yield* Deferred.await(opened)).toBe(
+        "https://ahrenatechnology.github.io/ahrena-code/downloads.html",
+      );
     }),
   ).pipe(Effect.provide(DesktopState.layer)),
 );

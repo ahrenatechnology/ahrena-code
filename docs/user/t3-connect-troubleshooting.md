@@ -77,7 +77,7 @@ After fixing a permanent error, restart the host (`ahrena service restart` or re
 
 ## Report a problem
 
-Open an issue on [GitHub](https://github.com/pingdotgg/t3code/issues) with:
+Open an issue on [GitHub](https://github.com/ahrenatechnology/ahrena-code/issues) with:
 
 - **Copy diagnostics** from the environment's **Details**
 - Output of `ahrena connect status` on the host

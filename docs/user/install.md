@@ -12,12 +12,12 @@ Install the `t3` command to `~/.local/bin`:
 
 ```bash
 # macOS / Linux
-curl -fsSL https://t3.codes/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ahrenatechnology/ahrena-code/main/scripts/install.sh | sh
 ```
 
 ```powershell
 # Windows (PowerShell)
-irm https://t3.codes/install.ps1 | iex
+irm https://raw.githubusercontent.com/ahrenatechnology/ahrena-code/main/scripts/install.ps1 | iex
 ```
 
 Set `AHRENA_CODE_CHANNEL=nightly` for nightly builds or `AHRENA_CODE_VERSION=<ver>` to pin a version. To try once without installing, run `npx ahrena-code@latest` (requires Node.js; always runs the latest stable release).
@@ -36,17 +36,17 @@ If `t3` reports a server is already running, connect with `ahrena pair` or pass 
 
 ### Intel Macs
 
-There is no standalone `t3` binary for Intel Macs—use the desktop app, or build a server from source with `vp` ([development runbook](https://github.com/pingdotgg/t3code/blob/main/docs/operations/00_development.md#first-checkout)):
+There is no standalone `t3` binary for Intel Macs—use the desktop app, or build a server from source with `vp` ([development runbook](https://github.com/ahrenatechnology/ahrena-code/blob/main/docs/operations/00_development.md#first-checkout)):
 
 ```bash
-git clone https://github.com/pingdotgg/t3code
-cd t3code && vp i && vp run build:desktop
+git clone https://github.com/ahrenatechnology/ahrena-code
+cd ahrena-code && vp i && vp run build:desktop
 node apps/server/dist/bin.mjs
 ```
 
 ## Desktop app
 
-Download from [GitHub Releases](https://github.com/pingdotgg/t3code/releases) or install via a package manager:
+Download from [GitHub Releases](https://github.com/ahrenatechnology/ahrena-code/releases) or install via a package manager:
 
 | Platform                | Command                                                              |
 | ----------------------- | -------------------------------------------------------------------- |
