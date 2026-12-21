@@ -262,3 +262,89 @@ it.effect(
       );
     }),
 );
+
+it.each([
+  [
+    "Não consegui executar os testes porque o arquivo não existe, mas você pode criar uma nova versão.",
+    "pt",
+  ],
+  [
+    "No pude ejecutar las pruebas porque el archivo no existe, pero puedes crear una nueva versión.",
+    "es",
+  ],
+  [
+    "Je n'ai pas pu lancer les tests parce que le fichier n'existe pas, mais vous pouvez le créer.",
+    "fr",
+  ],
+  ["Non ho potuto eseguire i test perché il file non esiste, ma puoi crearne uno nuovo.", "it"],
+  ["मैं परीक्षण नहीं चला सका क्योंकि फ़ाइल मौजूद नहीं है।", "hi"],
+  ["I could not run the tests because the file does not exist, but you can create it.", undefined],
+  ["ok", undefined],
+  ["", undefined],
+])("detects the language of %j as %s", (text, expected) => {
+  expect(LocalSpeechSynthesis.detectTextLanguage(text)).toBe(expected);
+});
+
+const PORTUGUESE =
+  "Não consegui executar os testes porque o arquivo não existe, mas você pode criar.";
+const ENGLISH = "I could not run the tests because the file does not exist.";
+const kokoro = LocalSpeechSynthesis.findLocalSynthesisModel("kokoro-82m")!;
+const plan = (voice: string, language: string, text: string, model = kokoro) =>
+  LocalSpeechSynthesis.localSynthesisPlan(model, { voice, language, text });
+
+it.each(["", "af_heart", "missing", "ef_dora"])(
+  "reads a Portuguese reply in Kokoro's pt-BR voice when the language is auto and the voice is %j",
+  (voice) => {
+    const { voice: chosen, language } = plan(voice, "auto", PORTUGUESE);
+    expect(chosen.id).toBe("pf_dora");
+    expect(language).toBe("pt");
+  },
+);
+
+it("keeps today's voice and no language for an English or unclear reply", () => {
+  expect(plan("", "auto", ENGLISH)).toMatchObject({
+    voice: { id: "af_heart" },
+    language: undefined,
+  });
+  expect(plan("bf_emma", "auto", "ok")).toMatchObject({
+    voice: { id: "bf_emma" },
+    language: undefined,
+  });
+});
+
+it("names Kokoro's pt-BR voices so the voice picker finds them", () => {
+  const names = kokoro.voices.flatMap((voice) => (voice.name ? [voice.name] : []));
+  expect(names).toEqual(["Dora (pt-BR)", "Alex (pt-BR)", "Santa (pt-BR)"]);
+});
+
+it("keeps a voice the user picked that speaks the reply's language", () => {
+  expect(plan("pm_santa", "auto", PORTUGUESE)).toMatchObject({
+    voice: { id: "pm_santa" },
+    language: "pt",
+  });
+});
+
+it("leaves the voice and language alone when a language is set or the model takes it from the voice", () => {
+  expect(plan("af_heart", "pt", PORTUGUESE)).toMatchObject({
+    voice: { id: "af_heart" },
+    language: "pt",
+  });
+  const kitten = LocalSpeechSynthesis.findLocalSynthesisModel("kitten-tts-mini")!;
+  expect(plan("", "auto", PORTUGUESE, kitten)).toMatchObject({
+    voice: { id: "Bella" },
+    language: undefined,
+  });
+});
+
+it("gives a model that takes a language the detected one on auto, and keeps its voice without defaultVoices", () => {
+  const qwen = LocalSpeechSynthesis.findLocalSynthesisModel("qwen3-tts-1.7b")!;
+  expect(qwen.defaultVoices).toBeUndefined();
+  expect(plan("", "auto", PORTUGUESE, qwen)).toMatchObject({
+    voice: { id: "Ryan" },
+    language: "pt",
+  });
+  expect(plan("Serena", "auto", PORTUGUESE, qwen)).toMatchObject({
+    voice: { id: "Serena" },
+    language: "pt",
+  });
+});

@@ -1314,13 +1314,14 @@ export function detectTextLanguage(text: string): string | undefined {
 
 /**
  * The voice and language a request is spoken with. On `auto`, a reply in a language the model
- * has a default voice for gets a voice that speaks it, unless the requested one does. The
- * language stays the setting's, for the loaded model to spell.
+ * has a default voice for gets a voice that speaks it, unless the requested one does. On `auto`,
+ * a reply detected in one of the model's languages is spoken in that language, with the model's
+ * default voice for it unless the requested voice speaks it.
  */
 export function localSynthesisPlan(
   definition: LocalModel,
   request: { readonly voice: string; readonly language: string; readonly text: string },
-) {
+): { readonly voice: LocalVoice; readonly language: string | undefined } {
   const requested = definition.voices.find((entry) => entry.id === request.voice);
   if (definition.takesLanguage === false)
     return { voice: requested ?? definition.voices[0]!, language: undefined };
@@ -1341,7 +1342,7 @@ export function localSynthesisPlan(
   };
 }
 
-export const findLocalSynthesisModel = (modelId: string) =>
+export const findLocalSynthesisModel = (modelId: string): LocalModel | undefined =>
   LOCAL_SYNTHESIS_MODELS.find((model) => model.id === (modelId || LOCAL_SYNTHESIS_MODELS[0]!.id));
 
 const atLeast = (version: string, minimum: string) => {
