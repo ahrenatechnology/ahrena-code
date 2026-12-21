@@ -183,8 +183,9 @@ it("#550/AC-1 lists the Mac's session and a connected environment's, each with i
   await using _app = await openAwsSettings();
 
   // By text, not by role: a `th` without `scope` is a `cell` to the browser's role engine, never a `columnheader`.
-  await expect.element(page.getByText("MÁQUINA", { exact: true })).toBeVisible();
-  await expect.element(page.getByText("CONTA E PAPEL", { exact: true })).toBeVisible();
+  for (const header of ["MÁQUINA", "SESSÃO", "CONTA E PAPEL", "ESTADO", "EXPIRA"]) {
+    await expect.element(page.getByText(header, { exact: true })).toBeVisible();
+  }
   const mac = rowOf("Este Mac");
   // The Mac has no active profile, so its account and role cell is the dash (as today's `-`, per the wireframe).
   await expect.element(mac.getByRole("cell", { name: "—", exact: true })).toBeVisible();
