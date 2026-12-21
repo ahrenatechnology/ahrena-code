@@ -3170,8 +3170,10 @@ export const CLAUDE_READ_ONLY_AHRENA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
   "mcp__ahrena-code__ahrena_mcp_servers_read",
   "mcp__ahrena-code__ahrena_theme_read",
   "mcp__ahrena-code__ahrena_widget_list",
-  // Their only effect is the caller's own delivery bookkeeping.
+  // Pre-approved: marks a child result read and, with completeCoordination:true, resolves only the
+  // caller's own Auto run, which still refuses when specialist work was done.
   "mcp__ahrena-code__task_status",
+  // Its only effect is the caller's own delivery bookkeeping.
   "mcp__ahrena-code__ahrena_thread_read",
   "mcp__ahrena-code__html_preview",
   "mcp__ahrena-code__html_render",

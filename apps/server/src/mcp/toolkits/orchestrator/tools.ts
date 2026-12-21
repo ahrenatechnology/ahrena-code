@@ -117,7 +117,9 @@ const TaskStatusTool = Tool.make("task_status", {
   dependencies,
 })
   .annotate(Tool.Title, "Get delegated task status")
-  // Its only effect is the caller's own delivery bookkeeping (marking a child result read).
+  // Pre-approved: it marks a child result read and, with completeCoordination:true, records the
+  // caller's own Auto run resolution (coordination or blocked). That moves only the caller's run,
+  // and the specialist-action check still refuses it when specialist work was done.
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
