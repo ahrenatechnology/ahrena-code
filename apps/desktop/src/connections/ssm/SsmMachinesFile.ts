@@ -31,7 +31,12 @@ export type MachinesFileProblem =
 export type MachinesFileReading =
   | { readonly status: "missing" }
   | { readonly status: "invalid"; readonly reason: MachinesFileProblem }
-  | { readonly status: "ok"; readonly machines: ReadonlyArray<MachineEntry> };
+  | {
+      readonly status: "ok";
+      readonly machines: ReadonlyArray<MachineEntry>;
+      /** 0-based indices, in the file's `machines` array, of the entries left out for a label; never the label. */
+      readonly skipped: ReadonlyArray<number>;
+    };
 
 const MAX_BYTES = 1_000_000;
 const MAX_LABEL_LENGTH = 40;
@@ -59,7 +64,7 @@ const Connection = Schema.Struct({
 });
 const Entry = Schema.Struct({
   id: Id,
-  label: DesktopSsmLabel,
+  label: Schema.String,
   port: PortSchema,
   reconnect: Schema.optionalKey(Schema.Unknown),
   connection: Schema.optionalKey(Schema.Unknown),
@@ -67,6 +72,7 @@ const Entry = Schema.Struct({
 const File = Schema.Struct({ machines: Schema.Array(Schema.Unknown) });
 
 const decodeFile = Schema.decodeUnknownOption(File);
+const decodeLabel = Schema.decodeUnknownOption(DesktopSsmLabel);
 const decodeEntry = Schema.decodeUnknownOption(Entry);
 const decodeCommand = Schema.decodeUnknownOption(Command);
 const decodeCloudProfile = Schema.decodeUnknownOption(CloudProfile);
@@ -112,9 +118,9 @@ const connectionOf = (
 };
 
 /**
- * The machines of a machines.json text. A file that does not parse, or has one invalid entry, lists
- * none, so a typo never leaves a half-configured list that looks right. A machine without a usable
- * start command is not listed: nothing here could run it.
+ * The machines of a machines.json text. A file that does not parse, or has an entry with a bad id,
+ * port or shape, lists none: a typo never leaves a half-configured list. A label the wire contract
+ * refuses is the exception, as display text: that entry alone is skipped, its index reported.
  */
 export function parseMachinesFile(text: string): MachinesFileReading {
   let raw: unknown;
@@ -126,13 +132,16 @@ export function parseMachinesFile(text: string): MachinesFileReading {
   const file = decodeFile(raw);
   if (Option.isNone(file)) return { status: "invalid", reason: "bad-shape" };
   const machines: MachineEntry[] = [];
+  const skipped: number[] = [];
   const seen = new Set<string>();
-  for (const candidate of file.value.machines) {
+  for (const [index, candidate] of file.value.machines.entries()) {
     const entry = decodeEntry(candidate);
     if (Option.isNone(entry)) return { status: "invalid", reason: "bad-entry" };
     const { id, label, port } = entry.value;
-    if (id === "local" || seen.has(id) || label.trim() === "") {
-      return { status: "invalid", reason: "bad-entry" };
+    if (id === "local" || seen.has(id)) return { status: "invalid", reason: "bad-entry" };
+    if (label.trim() === "" || Option.isNone(decodeLabel(label))) {
+      skipped.push(index);
+      continue;
     }
     seen.add(id);
     const connection = connectionOf(entry.value);
@@ -144,7 +153,7 @@ export function parseMachinesFile(text: string): MachinesFileReading {
       ...connection,
     });
   }
-  return { status: "ok", machines };
+  return { status: "ok", machines, skipped };
 }
 
 /** `~/.ahrena-console/machines.json`, read and never written. */

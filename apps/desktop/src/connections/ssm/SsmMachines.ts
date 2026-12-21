@@ -21,7 +21,12 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { cloudLookup } from "./SsmCloudLink.ts";
 import type { Failure, Memo } from "./SsmConnectionState.ts";
 import { deriveMachine } from "./SsmMachineConnection.ts";
-import { buildMachines, type MachineSource, type MachineSpec } from "./SsmMachineList.ts";
+import {
+  buildMachines,
+  type DroppedReason,
+  type MachineSource,
+  type MachineSpec,
+} from "./SsmMachineList.ts";
 import { machineEnvironment, runMachineCommand } from "./SsmMachineRun.ts";
 import {
   readMachinesFile,
@@ -107,6 +112,28 @@ const sessionFor = (aws: DesktopAwsState, profile: string | null): string | null
   return entry?.id ?? null;
 };
 
+interface ListingProblem {
+  readonly reason: string;
+  /** File indices of the entries skipped for a label; their text is never kept. */
+  readonly skippedIndices: ReadonlyArray<number>;
+}
+
+/** What to warn about, in precedence: an invalid file, then entries skipped for a label, then machines dropped. */
+const listingProblem = (
+  reading: MachinesFileReading,
+  dropped: ReadonlyArray<DroppedReason>,
+): ListingProblem | null => {
+  if (reading.status === "invalid") {
+    return { reason: `machines-file:${reading.reason}`, skippedIndices: [] };
+  }
+  if (reading.status === "ok" && reading.skipped.length > 0) {
+    return { reason: "machines-skipped:label", skippedIndices: reading.skipped };
+  }
+  return dropped[0] === undefined
+    ? null
+    : { reason: `machines-dropped:${dropped[0]}`, skippedIndices: [] };
+};
+
 const knownNames = (aws: DesktopAwsState): ReadonlySet<string> =>
   new Set(
     aws.sessions.flatMap((entry) => [entry.id, ...entry.profiles.map((profile) => profile.name)]),
@@ -181,18 +208,16 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
       ),
       takenIds: new Set(saved.map((config) => config.id)),
     });
-    const issue =
-      reading.status === "invalid"
-        ? `machines-file:${reading.reason}`
-        : built.dropped.length > 0
-          ? `machines-dropped:${built.dropped[0]}`
-          : null;
+    const problem = listingProblem(reading, built.dropped);
+    const issue = problem === null ? null : [problem.reason, ...problem.skippedIndices].join(":");
     if (issue !== lastIssue) {
       lastIssue = issue;
-      if (issue !== null) {
+      if (problem !== null) {
         yield* Effect.logWarning("ssm machines listed with a problem", {
           operation: "ssm.machines.discover",
-          reason: issue,
+          reason: problem.reason,
+          skippedCount: problem.skippedIndices.length,
+          skippedIndices: problem.skippedIndices,
         });
       }
     }

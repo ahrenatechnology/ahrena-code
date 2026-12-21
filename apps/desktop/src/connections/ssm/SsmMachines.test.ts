@@ -15,6 +15,7 @@ import {
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -322,6 +323,36 @@ describe("#520/AC-1 #521/AC-2 the machines of a refreshed state", () => {
         }),
       ),
   );
+});
+
+describe("#520/AC-1 a machines.json entry with a refused label", () => {
+  it.live("#520/AC-1 lists the other machines and warns with the index, never the label", () => {
+    const secretLabel = "label-with-tab\tsentinel-text";
+    const [workstation] = (JSON.parse(machinesFile()) as { machines: unknown[] }).machines;
+    const file = JSON.stringify({
+      machines: [workstation, { id: "lab2", label: secretLabel, port: 14722 }],
+    });
+    const logged: string[] = [];
+    const logger = Logger.make(({ message, logLevel }) => {
+      logged.push(JSON.stringify({ logLevel, message }));
+    });
+    return run({ session: "valid", file }, (h) =>
+      Effect.gen(function* () {
+        const { ssm } = yield* h.open;
+        const state = yield* ssm.refresh;
+        yield* ssm.refresh;
+        assert.deepEqual(
+          state.machines?.map((entry) => entry.id),
+          ["mj-workstation", "sc-lab"],
+        );
+        const warnings = logged.filter((line) => line.includes("ssm machines listed"));
+        assert.equal(warnings.length, 1, "the same issue is logged once");
+        assert.include(warnings[0], "machines-skipped:label");
+        assert.include(warnings[0], "[1]");
+        assert.notInclude(logged.join("\n"), "sentinel-text");
+      }),
+    ).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+  });
 });
 
 describe("#520/AC-1 a source that stops reading keeps its machines on screen and refuses runs", () => {

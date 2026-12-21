@@ -23,6 +23,7 @@ describe("#520/AC-1 machines.json", () => {
     const reading = parseMachinesFile(file([workstation()]));
     assert.deepEqual(reading, {
       status: "ok",
+      skipped: [],
       machines: [
         {
           id: "workstation",
@@ -84,7 +85,7 @@ describe("#520/AC-1 machines.json", () => {
     const reading = parseMachinesFile(
       file([workstation({ connection: { start: { command: [""] }, stop: { command: STOP } } })]),
     );
-    assert.deepEqual(reading, { status: "ok", machines: [] });
+    assert.deepEqual(reading, { status: "ok", skipped: [], machines: [] });
   });
 
   it("#520/AC-1 a lone reconnect is read as the start command, and a connection wins over it", () => {
@@ -114,20 +115,39 @@ describe("#520/AC-1 machines.json", () => {
     assert.deepEqual(both.machines[0]?.start.argv, START);
   });
 
-  it("#520/AC-1 a label the wire contract refuses makes the entry invalid", () => {
-    const tab = parseMachinesFile(file([workstation({ label: "my\tbox" })]));
-    assert.deepEqual(tab, { status: "invalid", reason: "bad-entry" });
+  it("#520/AC-1 an entry whose label the wire contract refuses is skipped alone", () => {
+    const other = { ...workstation(), id: "lab", label: "Lab", port: 14721 };
+    for (const label of ["my\tbox", "x".repeat(65), "   "]) {
+      const reading = parseMachinesFile(file([other, workstation({ label })]));
+      assert.equal(reading.status, "ok", JSON.stringify(label));
+      if (reading.status !== "ok") return;
+      assert.deepEqual(
+        reading.machines.map((machine) => machine.id),
+        ["lab"],
+      );
+      assert.deepEqual(reading.skipped, [1]);
+    }
+  });
+
+  it("#520/AC-1 a skipped entry does not claim its id, and a bad id beside it still invalidates", () => {
+    const reading = parseMachinesFile(
+      file([workstation({ label: "my\tbox" }), workstation({ label: "Workstation" })]),
+    );
+    assert.equal(reading.status === "ok" && reading.machines[0]?.id, "workstation");
+    assert.deepEqual(reading.status === "ok" && reading.skipped, [0]);
+    const bad = parseMachinesFile(
+      file([workstation(), workstation({ id: "Bad_Id", label: "my\tbox" })]),
+    );
+    assert.deepEqual(bad, { status: "invalid", reason: "bad-entry" });
   });
 
   it("#520/AC-1 applies the limits on label, command and timeout", () => {
     const long = parseMachinesFile(file([workstation({ label: "x".repeat(60) })]));
     assert.equal(long.status === "ok" && long.machines[0]?.label.length, 40);
-    const beyondWire = parseMachinesFile(file([workstation({ label: "x".repeat(65) })]));
-    assert.deepEqual(beyondWire, { status: "invalid", reason: "bad-entry" });
     const slow = parseMachinesFile(
       file([workstation({ connection: { start: { command: START, timeoutSeconds: 901 } } })]),
     );
-    assert.deepEqual(slow, { status: "ok", machines: [] });
+    assert.deepEqual(slow, { status: "ok", skipped: [], machines: [] });
     const items = parseMachinesFile(
       file([
         workstation({
@@ -135,11 +155,11 @@ describe("#520/AC-1 machines.json", () => {
         }),
       ]),
     );
-    assert.deepEqual(items, { status: "ok", machines: [] });
+    assert.deepEqual(items, { status: "ok", skipped: [], machines: [] });
     const wide = parseMachinesFile(
       file([workstation({ connection: { start: { command: ["x".repeat(1025)] } } })]),
     );
-    assert.deepEqual(wide, { status: "ok", machines: [] });
+    assert.deepEqual(wide, { status: "ok", skipped: [], machines: [] });
   });
 
   it("#520/AC-1 a malformed file lists no machine and names a closed reason, never the text", () => {
@@ -149,7 +169,6 @@ describe("#520/AC-1 machines.json", () => {
       file([{ id: "Bad_Id", label: "x", port: 1 }]),
       file([{ id: "local", label: "x", port: 1 }]),
       file([workstation(), workstation()]),
-      file([{ id: "a", label: "  ", port: 1 }]),
       file([{ id: "a", label: "A", port: 70000 }]),
     ]) {
       const reading = parseMachinesFile(text);
