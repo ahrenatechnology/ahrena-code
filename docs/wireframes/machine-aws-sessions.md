@@ -1,13 +1,13 @@
 # Wireframe: every machine's AWS sessions (Settings > Connections > AWS)
 
 Issue: #559 (layer: wireframe), sub-issue of #550. Criteria served: #550/AC-1, "each row shows its machine, its state and its expiry", and #550/AC-2, "Entrar de novo runs the sign-in on that environment and the device code and link are shown until it completes". It also fixes the strings #550/AC-3 puts in `apps/web/src/i18n/translations` (see [Copy](#copy)).
-Status: **pending approval** by the design owner; see [Approval](#approval).
+Status: **approved** by the design owner on 2026-12-21; see [Approval](#approval).
 
 This wireframe fixes structure, states and flow. Colour, type and motion stay the app's own. The review images were rendered from the real `SettingsSection`, `Table`, `Badge`, `Button`, `Alert`, `Spinner`, `Skeleton` and `AwsSignInPanel` components and the `index.css` tokens, not drawn by hand (see [Design system mapping](#design-system-mapping)). The images are PR evidence and are not committed (AGENTS.md). UI text is pt-BR (what the person reads); identifiers and this prose are English.
 
 Product reference: Ahrena Console, "Conexões > Todas as sessões de nuvem": one table across machines, a machine column, the session's state and expiry, a per-row sign-in that runs on that row's machine, and the device code and link while it waits.
 
-The contract is final and on `main` (#558): `packages/contracts/src/machineAws.ts`, `packages/shared/src/machineAws.ts`, `packages/client-runtime/src/state/machineAws.ts`, `apps/server/src/cloud/MachineAwsRpc.ts`. This wireframe invents no wire type: a row is exactly `MachineAwsRow`, and nothing beyond its fields is drawn. The `sessions` answer carries no account id and no role, so neither is drawn. The device code and the link travel only on the sign-in commands, so a row shows them only while its own sign-in runs. Every name, code and host in the images is an example (`Render scenarios`, `ABCD-EFGH`, `example-portal.awsapps.com`).
+The contract is final and on `main` (#558): `packages/contracts/src/machineAws.ts`, `packages/shared/src/machineAws.ts`, `packages/client-runtime/src/state/machineAws.ts`, `apps/server/src/cloud/MachineAwsRpc.ts`. This wireframe invents no wire type: a row is exactly `MachineAwsRow`, and nothing beyond its fields is drawn. The account and role column reads the optional `accountId` and `roleName` that #565 (PR #566) adds to `MachineAwsProfile`; until they exist on a profile, the cell shows `—` (see [Assumptions](#assumptions-about-the-contract), A7). The device code and the link travel only on the sign-in commands, so a row shows them only while its own sign-in runs. Every name, code and host in the images is an example (`Render scenarios`, `ABCD-EFGH`, `example-portal.awsapps.com`).
 
 ## Where it lives
 
@@ -28,19 +28,19 @@ Review image of the page's AWS section with the Mac valid and the environment ex
 
 Today's `AwsSettingsSection` lists the sessions of one machine (the Mac's) read from the desktop. The new table lists the sessions of the Mac and of every connected environment.
 
-| Today                                                                                  | New design                                                                                                                                                                               |
-| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CLOUD` column (`AWS` with a cloud icon)                                               | **Replaced** by `MÁQUINA`: `Este Mac` with a laptop icon, an environment's name with a server icon. The section is already AWS, so the column carried nothing.                           |
-| Session name with the region under it                                                  | **Kept** as `SESSÃO` (name in monospace). The region is dropped: `MachineAwsRow` has no region.                                                                                          |
-| `ACCOUNT AND ROLE` column                                                              | **Removed**: the `sessions` answer carries no account id or role (#558), so nothing may show them.                                                                                       |
-| `STATE` pill with `expired at {time}` under it                                         | **Replaced** by `ESTADO` (pill) and a separate `EXPIRA` column that holds the expiry for every state, as the scenario asks for the expiry on each row.                                   |
-| Valid row action `Entrar de novo` (outline, refresh icon), expired row action `Entrar` | **Reversed to follow the story**: `Entrar de novo` (primary) on an expired or expiring row, `Entrar` on a valid row (outline) and on a row never signed in (primary).                    |
-| `Import from AWS config` header button                                                 | **Replaced** by `Atualizar`: there is no import on an environment (the contract has none); it reads every machine again (the Mac from the desktop, each environment's `sessions` query). |
-| Sign-in panel with the device code, `Copiar código`, `Abrir navegador`, `Cancelar`     | **Kept** (`AwsSignInPanel`), with one line added above it naming the machine, and the verification link shown as text below it (today the link is only behind `Abrir navegador`).        |
-| Error `Alert` with `Generate new code`                                                 | **Kept in kind**, without the button: the row's `Entrar de novo` is the retry, so two buttons did the same. The causes are the contract's (`failed`, `timed-out`), not today's three.    |
-| Warning `Alert` "SSM tunnels that use this session drop with it" under an expired row  | **Removed from this table**: it spoke of one machine's tunnels, and the SSM section already says it. An expired row is told by its pill and its primary action.                          |
-| "Profiles without IAM Identity Center" block                                           | **Kept in kind**, one line per machine that has some, prefixed by the machine name. Not redrawn.                                                                                         |
-| Footer note about the CLI cache                                                        | **Kept**, reworded to say the login runs on the session's machine.                                                                                                                       |
+| Today                                                                                  | New design                                                                                                                                                                                                                                 |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `CLOUD` column (`AWS` with a cloud icon)                                               | **Replaced** by `MÁQUINA`: `Este Mac` with a laptop icon, an environment's name with a server icon. The section is already AWS, so the column carried nothing.                                                                             |
+| Session name with the region under it                                                  | **Kept** as `SESSÃO` (name in monospace). The region is dropped: `MachineAwsRow` has no region.                                                                                                                                            |
+| `ACCOUNT AND ROLE` column                                                              | **Kept** as `CONTA E PAPEL`, as Ahrena Console has it. Each of the row's profiles is written `{accountId} · {roleName}`, as `AwsSettingsSection` writes it today, and `—` where the row has none. The data is #565's optional fields (A7). |
+| `STATE` pill with `expired at {time}` under it                                         | **Replaced** by `ESTADO` (pill) and a separate `EXPIRA` column that holds the expiry for every state, as the scenario asks for the expiry on each row.                                                                                     |
+| Valid row action `Entrar de novo` (outline, refresh icon), expired row action `Entrar` | **Reversed to follow the story**: `Entrar de novo` (primary) on an expired or expiring row, `Entrar` on a valid row (outline) and on a row never signed in (primary).                                                                      |
+| `Import from AWS config` header button                                                 | **Replaced** by `Atualizar`: there is no import on an environment (the contract has none); it reads every machine again (the Mac from the desktop, each environment's `sessions` query).                                                   |
+| Sign-in panel with the device code, `Copiar código`, `Abrir navegador`, `Cancelar`     | **Kept** (`AwsSignInPanel`), with one line added above it naming the machine, and the verification link shown as text below it (today the link is only behind `Abrir navegador`).                                                          |
+| Error `Alert` with `Generate new code`                                                 | **Kept in kind**, without the button: the row's `Entrar de novo` is the retry, so two buttons did the same. The causes are the contract's (`failed`, `timed-out`), not today's three.                                                      |
+| Warning `Alert` "SSM tunnels that use this session drop with it" under an expired row  | **Removed from this table**: it spoke of one machine's tunnels, and the SSM section already says it. An expired row is told by its pill and its primary action.                                                                            |
+| "Profiles without IAM Identity Center" block                                           | **Kept in kind**, one line per machine that has some, prefixed by the machine name. Not redrawn.                                                                                                                                           |
+| Footer note about the CLI cache                                                        | **Kept**, reworded to say the login runs on the session's machine.                                                                                                                                                                         |
 
 ## Structure
 
@@ -51,26 +51,28 @@ AWS                                                              [ Atualizar ]
 Sessões do IAM Identity Center encontradas na configuração da AWS deste Mac e de
 cada ambiente conectado. Elas usam a AWS CLI, então o login é feito na máquina de
 cada sessão.
-┌────────────────┬────────┬─────────────────┬─────────────────┬───────────────┐
-│ MÁQUINA        │ SESSÃO │ ESTADO          │ EXPIRA          │               │
-├────────────────┼────────┼─────────────────┼─────────────────┼───────────────┤
-│ [laptop] Este Mac │ acme │ (Válida)       │ até 22:02       │     [Entrar]  │
-│ [server] Render scenarios │ acme │ (Expirada) │ expirou às 09:15 │ [Entrar de novo] │
-│   inline under the row, only while a sign-in runs or has failed:             │
-│   O login está sendo feito em Render scenarios, não neste Mac.               │
-│   Abra o navegador, entre e confirme ... O código vale por mais 9:41.        │
-│   ABCD-EFGH                                                                  │
-│   [Copiar código] [Abrir navegador] [Cancelar]                               │
-│   https://example-portal.awsapps.com/start/#/device?user_code=ABCD-EFGH      │
-├──────────────────────────────────────────────────────────────────────────────┤
-│ (i) O login roda a AWS CLI na máquina da sessão, e a sessão fica no cache... │
-└──────────────────────────────────────────────────────────────────────────────┘
+┌───────────────────┬────────┬──────────────────────┬────────────┬─────────────────┬──────────────────┐
+│ MÁQUINA           │ SESSÃO │ CONTA E PAPEL        │ ESTADO     │ EXPIRA          │                  │
+├───────────────────┼────────┼──────────────────────┼────────────┼─────────────────┼──────────────────┤
+│ [laptop] Este Mac │ acme   │ —                    │ (Válida)   │ até 22:02       │ [Entrar]         │
+│ [server] Render   │ acme   │ 123456789012 · Admin │ (Expirada) │ expirou às 09:15│ [Entrar de novo] │
+│   scenarios       │        │                      │            │                 │                  │
+│   inline under the row, only while a sign-in runs or has failed:                                    │
+│   O login está sendo feito em Render scenarios, não neste Mac.                                      │
+│   Abra o navegador, entre e confirme ... O código vale por mais 9:41.                               │
+│   ABCD-EFGH                                                                                         │
+│   [Copiar código] [Abrir navegador] [Cancelar]                                                      │
+│   https://example-portal.awsapps.com/start/#/device?user_code=ABCD-EFGH                             │
+├─────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ (i) O login roda a AWS CLI na máquina da sessão, e a sessão fica no cache...                        │
+└─────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Row cells, all from `MachineAwsRow`:
+Row cells, from `MachineAwsRow` and, for `CONTA E PAPEL`, from the profiles of the row's session:
 
 - `MÁQUINA`: `machine.kind === "local"` is `Este Mac` (the screen words it; `label` is null); `"environment"` is `machine.label`.
 - `SESSÃO`: `name`.
+- `CONTA E PAPEL`: one line per profile of the row's session, `{accountId} · {roleName}` (as `AwsSettingsSection` renders it today), in the order the machine reports them; `—` when the session has no profile or none carries both fields. The fields are #565's optional `accountId` and `roleName` on `MachineAwsProfile` (the Mac's come from `DesktopAwsProfile`); an environment that does not send them (the caller lacks `settings:write`, or #565 is not deployed) shows `—`. Never a placeholder id.
 - `ESTADO`: the pill from `state`, except that `signingIn` shows `Aguardando você`.
 - `EXPIRA`: `expiresAt` as a short time (`até 22:02`, or `expirou às 09:15` when the state is expired); `-` when the machine reports none (`never`, `unknown`).
 - Action: `Entrar` or `Entrar de novo`, enabled by `signInAvailable`; hidden while `signingIn`.
@@ -80,7 +82,7 @@ Row cells, all from `MachineAwsRow`:
 
 Every state is a rendering of the real components with the data the scenario reaches. Numbers are stable for the owner's comments.
 
-1. **Populated** [`01-populated.png`]. Scenario #550/AC-1: the Mac reports `acme` valid until a future time, the environment `Render scenarios` reports `acme` expired. Two rows: `Este Mac`, `acme`, `Válida` (outline), `até 22:02`, `Entrar` (outline); `Render scenarios`, `acme`, `Expirada` (red), `expirou às 09:15`, `Entrar de novo` (primary).
+1. **Populated** [`01-populated.png`]. Scenario #550/AC-1: the Mac reports `acme` valid until a future time, the environment `Render scenarios` reports `acme` expired. Two rows: `Este Mac`, `acme`, `—` (the example Mac has no profile), `Válida` (outline), `até 22:02`, `Entrar` (outline); `Render scenarios`, `acme`, `123456789012 · AdministratorAccess` (an example account), `Expirada` (red), `expirou às 09:15`, `Entrar de novo` (primary).
 2. **Signing in, code shown** [`02-signing-in-code.png`]. After `Entrar de novo` on the environment's row (scenario #550/AC-2). The row's pill is `Aguardando você`, its action is gone, and an inline row opens below it: the line `O login está sendo feito em Render scenarios, não neste Mac.`, the spinner and instruction with the code's countdown (from `deviceCode.expiresAt`), the code in `font-mono tabular-nums`, `Copiar código`, `Abrir navegador`, `Cancelar`, and the verification link as text under the buttons. `Abrir navegador` opens the link on the Mac, where the person is, while the sign-in itself runs on the environment. The panel stays until the sign-in ends. For the Mac's own row the machine line is not drawn.
 3. **Signing in, waiting for the code** [`03-signing-in-waiting-for-code.png`]. The row is signing in but no code is on screen yet: the start answer has not arrived, or the client withheld the code because its portal was not the one the session's earlier answer named (`judgeLogin`). The panel reads `Aguardando o código de Render scenarios.` with the spinner and `Cancelar`. No link and no code are shown, ever, for a code the client did not accept.
 4. **Signed in** [`04-signed-in.png`]. When the sign-in ends `succeeded` the `sessions` answer is read again and the row shows `Válida` with the new expiry (`até 21:44`) and `Entrar` (outline). The panel, the code and the link are gone.
@@ -127,7 +129,9 @@ pt-BR is what the person reads; the English source is the `gt` key in `apps/web/
 | Section title                     | `AWS` (existing)                                                                                                                                                            | `AWS`                                                                                                                                                                             |
 | Section description               | `IAM Identity Center sessions found in the AWS config of this Mac and of every connected environment. They use the AWS CLI, so the sign-in runs on each session's machine.` | `Sessões do IAM Identity Center encontradas na configuração da AWS deste Mac e de cada ambiente conectado. Elas usam a AWS CLI, então o login é feito na máquina de cada sessão.` |
 | Header button                     | `Refresh`                                                                                                                                                                   | `Atualizar`                                                                                                                                                                       |
-| Columns                           | `MACHINE` / `SESSION` (existing) / `STATE` (existing) / `EXPIRES`                                                                                                           | `MÁQUINA` / `SESSÃO` / `ESTADO` / `EXPIRA`                                                                                                                                        |
+| Columns                           | `MACHINE` / `SESSION` (existing) / `ACCOUNT AND ROLE` (existing) / `STATE` (existing) / `EXPIRES`                                                                           | `MÁQUINA` / `SESSÃO` / `CONTA E PAPEL` / `ESTADO` / `EXPIRA`                                                                                                                      |
+| Account and role, one profile     | `{accountId} · {roleName}` (not a catalog string: two identifiers joined by the screen)                                                                                     | `{accountId} · {roleName}`                                                                                                                                                        |
+| Account and role, none            | `—`                                                                                                                                                                         | `—`                                                                                                                                                                               |
 | The local machine                 | `This Mac`                                                                                                                                                                  | `Este Mac`                                                                                                                                                                        |
 | Pills                             | `Valid` (existing) / `Expiring` / `Expired` (existing, feminine) / `No session` (existing) / `Not checked` / `Waiting for you` (existing)                                   | `Válida` / `Expirando` / `Expirada` / `Sem sessão` / `Não verificada` / `Aguardando você`                                                                                         |
 | Expiry                            | `until {time}` / `expired at {time}` (existing) / `-`                                                                                                                       | `até {time}` / `expirou às {time}` / `-`                                                                                                                                          |
@@ -154,7 +158,7 @@ Small calls made by the wireframe layer, open to the owner's veto, none a blocke
 
 1. **One table, Mac first, no grouping.** The scenario asks for "one row per machine and session". A group header per machine would repeat the name on every session; the machine column does it in one cell.
 2. **`Entrar` / `Entrar de novo` follow the story, not today's component.** The story names `Entrar de novo` for an expired session; today's code uses it for a valid one. A valid row offers `Entrar` as an outline button (renew), an expired or expiring row offers `Entrar de novo` as the primary one.
-3. **The account and role column goes.** The contract carries neither (#558); drawing it would invent a field.
+3. **The account and role column stays.** The screen must match Ahrena Console, which has it (owner's change, 2026-12-21). It reads #565's optional `accountId` and `roleName` and shows `—` when absent, so it invents no field.
 4. **The link is shown as text, in full.** The person may need it on another device, and the story says "device code and link". It is only the link of an accepted code (`judgeLogin`).
 5. **`Abrir navegador` opens the link on the Mac.** The sign-in runs on the environment, but the person's browser is here; that is why the row says where the login runs.
 6. **No alert for an expired row, no retry button in the failure alert.** The pill and the primary action already say it; the row's action is the retry.
@@ -167,11 +171,12 @@ Small calls made by the wireframe layer, open to the owner's veto, none a blocke
 
 Each is for the contract owner to confirm; the wireframe follows the answer. None invents a wire field.
 
-- **A1, the row.** `MachineAwsRow` is the whole row. Rows for the Mac come from `DesktopAwsState` (`macRows`), rows for an environment from its `sessions` answer (`environmentRows`), both in `aggregateMachineAwsSessions`.
+- **A1, the row.** `MachineAwsRow` is the whole row, except the account and role cell (A7). Rows for the Mac come from `DesktopAwsState` (`macRows`), rows for an environment from its `sessions` answer (`environmentRows`), both in `aggregateMachineAwsSessions`.
 - **A2, the bands (states 6 and 9).** They are not rows of `aggregateMachineAwsSessions`, which returns none for an environment whose connector is missing or empty. The screen reads each environment's connector state (`MachineAwsEnvironmentInput.connector`, `cli.found`, connector `state`) and the query's own failure to draw them. This needs no new type; the state layer may expose that status beside the rows.
 - **A3, the code.** `deviceCode` comes only from the start command's answer, is dropped by `judgeLogin` unless its portal matches the session's, and the `wait` answer carries none. State 3 is how a withheld code looks.
 - **A4, how a sign-in ends.** `signInWait` ends with a `login.state` of `succeeded`, `failed`, `timed-out` or `canceled`; there is no network cause (today's third cause goes). A refusal is `MachineAwsSignInError` with a reason code.
 - **A5, expiry.** `expiresAt` is the machine's own time; the screen shows it in the person's time format, as `formatShortTimestamp` does.
+- **A7, account and role.** #565 (PR #566, approved, not yet on `main`) adds optional `accountId` and `roleName` to `MachineAwsProfile` in `packages/contracts/src/machineAws.ts`, filled from `sso_account_id` and `sso_role_name` and sent only to callers holding `settings:write` (the app's own clients). `MachineAwsRow` does not carry profiles, so the state layer exposes each row's profiles beside it (for an environment, its session's `profiles`; for the Mac, `DesktopAwsSessionEntry.profiles`). The column shows `—` when they are absent. This wireframe changes no contract or server code.
 - **A6, the Mac's sign-in.** It runs through the desktop's existing `controlAws`, not the new commands; the same panel shows its code.
 
 ## Design system mapping
@@ -193,16 +198,17 @@ The review images were rendered from these real components; the implementation u
 
 ## Approval
 
-**Pending.** The design owner approves this wireframe, and the approval is recorded here by name and date once given as the `approval` input of the next run; this file does not approve itself.
+**Approved** by the design owner on 2026-12-21, recorded from the `approval` input of this run.
 
-- Approver: _pending_
-- Date: _pending_
-- Changes asked: _none yet_
+- Approver: the design owner
+- Date: 2026-12-21
+- Approved as drawn: per-row `Entrar` / `Entrar de novo` (also the retry on an expired session); `Atualizar` instead of the import button; the full verification link under the device code; a full-width band row for a machine with an error or no sessions, with the Mac's rows kept.
+- Changes asked: keep the account and role column (`CONTA E PAPEL`), because the screen must match Ahrena Console; `—` where a row has none; data from #565's optional `accountId` and `roleName`. Applied above, with no new approval round.
 
 ### What the end-to-end skeleton asserts
 
 Written red after approval, in a browser test (`apps/web/src/components/settings/MachineAwsSessions.browser.test.tsx`): `docs/internals/15_testing.md` keeps scenarios (`scripts/scenarios`) to the web app and cannot supply `window.desktopBridge`, which the Mac's sessions arrive through, so the project's `e2e` lane for this screen is a browser test that renders the whole app at `/settings/connections` with the socket as the only fake layer.
 
-- #550/AC-1: the Mac's `acme` is `Válida` with its expiry and `Entrar`, and `Render scenarios`' `acme` is `Expirada` with its expiry and `Entrar de novo`.
+- #550/AC-1: the columns `MÁQUINA`, `SESSÃO`, `CONTA E PAPEL`, `ESTADO` and `EXPIRA` show; the Mac's `acme` is `Válida` with its expiry and `Entrar`, and `Render scenarios`' `acme` is `Expirada` with its expiry and `Entrar de novo`; the environment's profile carries an account and role (#565's optional fields), so its `CONTA E PAPEL` cell shows them, and the Mac's cell shows `—`.
 - #550/AC-2: `Entrar de novo` on the environment's row calls `machineAwsSignInStart` once with `{ session: "acme" }` and not the Mac's sign-in; the machine line, the code `ABCD-EFGH` and the link are shown, `Abrir navegador` opens the link on the Mac, and when the sign-in completes the row shows `Válida` with the new expiry and the code is gone.
 - State 6: one unreadable environment leaves the Mac's row in place and shows `Tentar de novo`.
