@@ -18145,6 +18145,38 @@
     }
   ],
   "846db57c25342778": "Todos os modelos",
+  "858a6f929e866c52": "Expirando",
+  "8ffed26e5fede38e": "Não verificada",
+  "c63e0724ea81fa5f": ["até ", ["time"]],
+  "b4cf7f9fb3dbce53": [
+    "Esta sessão não pode entrar por aqui. Entre pelo terminal de ",
+    ["machine"],
+    "."
+  ],
+  "91d606a3584cf5be": ["O login está sendo feito em ", ["machine"], ", não neste Mac."],
+  "7318da75ef4e044a": ["Aguardando o código de ", ["machine"], "."],
+  "f867924bd1cc58d4": "A AWS não conseguiu concluir o pedido. Tente entrar de novo.",
+  "fc26b2ed6de4d6ba": ["Não foi possível começar o login em ", ["machine"]],
+  "7dd0df29c5b6cd99": "A AWS CLI dessa máquina recusou o pedido. Confira a instalação dela e tente de novo.",
+  "6f6ba6aae9213e05": "A página da AWS não foi confirmada a tempo. Entre de novo para gerar outro código.",
+  "702e2615dfbf208c": ["Lendo as sessões de ", ["machine"]],
+  "a03a9a092c4983f4": [
+    "Não foi possível ler as sessões de ",
+    ["machine"],
+    ". As sessões de lá ficam de fora até ela responder."
+  ],
+  "21f08d294a92be6c": ["A AWS CLI v2 não está instalada em ", ["machine"], "."],
+  "f935d0c406ff9526": [
+    ["machine"],
+    " não tem sessões do IAM Identity Center na configuração da AWS."
+  ],
+  "17c16d1c5dcc1b87": "Sessões do IAM Identity Center encontradas na configuração da AWS deste Mac e de cada ambiente conectado. Elas usam a AWS CLI, então o login é feito na máquina de cada sessão.",
+  "5b7851c25acdca4e": "Este Mac",
+  "8755e3f40da87981": "Tentar de novo",
+  "16fb9a1f1a97e8d3": "Nenhuma sessão do IAM Identity Center neste Mac nem em um ambiente conectado.",
+  "80fc6df49a3d2c86": "MÁQUINA",
+  "ee27818aa1fa1c7c": "EXPIRA",
+  "567f925f93e7cb7f": "O login roda a AWS CLI na máquina da sessão, e a sessão fica no cache da própria CLI.",
   "46d479d1b152442f": [["server"], " salvo"],
   "d4a54e392cc7b9aa": [["server"], " adicionado"],
   "f59c4eab59b5c8dd": "Adicionar um servidor MCP",
