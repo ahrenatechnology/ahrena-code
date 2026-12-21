@@ -35,10 +35,15 @@ export interface WriteRootOptions {
   readonly tmpDirs?: ReadonlyArray<string> | undefined;
 }
 
+export type ExportFormat = "pdf" | "png";
+
 export interface WritePolicy {
   readonly canWrite: (word: string) => boolean;
   // The real path a write to `word` would reach, or null when the policy refuses it.
   readonly realPath: (word: string) => string | null;
+  // The real path an export of `format` would create at `word`: the same roots and refusals as a
+  // write, with the format's own extension instead of a text one.
+  readonly exportPath: (word: string, format: ExportFormat) => string | null;
 }
 
 // True unless the path is known to be missing. Something, even a link, at the real path is a yes, and
@@ -61,6 +66,9 @@ const TEXT_EXTENSIONS = new Set([".txt", ".md", ".csv", ".tsv", ".json", ".html"
 
 const hasTextExtension = (path: string): boolean =>
   TEXT_EXTENSIONS.has(NodePath.extname(path).toLowerCase());
+
+const hasExtension = (path: string, extension: string): boolean =>
+  NodePath.extname(path).toLowerCase() === extension;
 
 const HOME_FOLDERS = ["Downloads", "Desktop", "Documents"] as const;
 
@@ -186,7 +194,9 @@ export function makeWritePolicy(options: WriteRootOptions = {}): WritePolicy {
     typeof options.cwd === "string" && NodePath.isAbsolute(options.cwd) ? options.cwd : null;
   const roots = writeRoots(options, home);
 
-  const realPath = (word: string): string | null => {
+  // The one judgement: where the path leads, which root holds it and what its segments name. Only
+  // the file format differs between a write and an export.
+  const judge = (word: string, hasAllowedExtension: (path: string) => boolean): string | null => {
     const logical = logicalPath(
       word,
       home,
@@ -194,7 +204,7 @@ export function makeWritePolicy(options: WriteRootOptions = {}): WritePolicy {
     );
     const real = logical === null ? null : resolveReal(logical);
     if (logical === null || real === null) return null;
-    if (!hasTextExtension(real) || !hasTextExtension(logical)) return null;
+    if (!hasAllowedExtension(real) || !hasAllowedExtension(logical)) return null;
     if (workTreeTop(real) !== null) return null;
     const root = roots.find((candidate) => contains(candidate.real, real));
     if (root === undefined) return null;
@@ -207,5 +217,46 @@ export function makeWritePolicy(options: WriteRootOptions = {}): WritePolicy {
       : real;
   };
 
-  return { canWrite: (word) => realPath(word) !== null, realPath };
+  const realPath = (word: string): string | null => judge(word, hasTextExtension);
+  const exportPath = (word: string, format: ExportFormat): string | null =>
+    judge(word, (path) => hasExtension(path, `.${format}`));
+
+  return { canWrite: (word) => realPath(word) !== null, realPath, exportPath };
+}
+
+export type ExportJudgement =
+  | { readonly outcome: "allowed"; readonly page: string | undefined; readonly output: string }
+  | { readonly outcome: "not-absolute"; readonly role: "page" | "output"; readonly word: string }
+  | { readonly outcome: "refused"; readonly role: "page" | "output"; readonly word: string };
+
+// The one judgement of an export's paths, shared by the guard and the server so a path one accepts
+// the other does. `~/` expands as a write's does; a relative word, file URL, `~user` or empty word
+// is not absolute. `policyFor` gives the policy for an absolute word; the server gives the calling thread's own. The page is judged first.
+export function judgeExport(
+  input: {
+    readonly page?: string | undefined;
+    readonly output: string;
+    readonly format: ExportFormat;
+  },
+  policyFor: (absoluteWord: string) => WritePolicy,
+  home: string = NodeOS.homedir(),
+): ExportJudgement {
+  const absolute = (word: string): string | null => {
+    const logical = logicalPath(word, home, null);
+    return logical !== null && NodePath.isAbsolute(logical) ? logical : null;
+  };
+  let page: string | undefined;
+  if (input.page !== undefined) {
+    const word = absolute(input.page);
+    if (word === null) return { outcome: "not-absolute", role: "page", word: input.page };
+    const real = policyFor(word).realPath(word);
+    if (real === null) return { outcome: "refused", role: "page", word: input.page };
+    page = real;
+  }
+  const outputWord = absolute(input.output);
+  if (outputWord === null) return { outcome: "not-absolute", role: "output", word: input.output };
+  const output = policyFor(outputWord).exportPath(outputWord, input.format);
+  return output === null
+    ? { outcome: "refused", role: "output", word: input.output }
+    : { outcome: "allowed", page, output };
 }

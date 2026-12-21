@@ -166,12 +166,17 @@ describe("Auto instruction text never sends the user back to repeat a request", 
     }
   });
 
-  it("#494/AC-7 claims no PDF or PNG export, says so in one line and never sends it to a held task", () => {
+  it("#501/AC-6 names the export tool for a PDF and a PNG, and still refuses a docx, an xlsx or a script-built document", () => {
     for (const text of RESTRICTED_TEXTS) {
-      expect(text).not.toContain("html_export");
-      expect(AutoOutcome.AUTO_USER_FILES_INSTRUCTION).not.toContain("specialist work");
       expect(text).toContain(
-        "A PDF, a PNG, a docx, an xlsx or a document built by a script is not yours to make in this turn: say so in one line, and route a request for one only as the rest of this turn's instructions allow, never by sending it to a task whose request is held.",
+        "call html_export with the absolute path of that file as htmlPath, a new absolute .pdf or .png path in one of those places as outputPath (no ~, no relative path), and the format",
+      );
+      expect(text).toContain("scripts off and no network");
+      expect(text).toContain("it never replaces a file");
+      expect(AutoOutcome.AUTO_USER_FILES_INSTRUCTION).not.toContain("specialist work");
+      // The routing sentence keeps its allowance wording, so it never contradicts the text spliced next to it.
+      expect(text).toContain(
+        "A docx, an xlsx or a document built by a script is not yours to make in this turn: say so in one line, and route a request for one only as the rest of this turn's instructions allow, never by sending it to a task whose request is held.",
       );
     }
   });
@@ -197,8 +202,12 @@ describe("Auto instruction text never sends the user back to repeat a request", 
       expect(forbid, text).toBeGreaterThanOrEqual(0);
       expect(forbid, text).toBeLessThan(text.indexOf(AutoOutcome.AUTO_USER_FILES_INSTRUCTION));
     }
+    // The allowance spliced into the refusal names html_export, so the ban on Ahrena's tools excepts it.
     expect(AutoOutcome.AUTO_ANSWER_REFUSAL).toContain(
-      "through a connector, the shell or Ahrena's tools",
+      "through a connector, the shell or Ahrena's tools (except html_export for the files below), or change a file other than the files for the user allowed below",
+    );
+    expect(AutoOutcome.AUTO_ANSWER_REFUSAL).not.toContain(
+      "the shell or Ahrena's tools, or change a file",
     );
   });
 });
