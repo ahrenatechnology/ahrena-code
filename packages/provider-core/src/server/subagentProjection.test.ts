@@ -72,3 +72,19 @@ it("#551/AC-5 falls to the fallback when only the prompt repeats the parent's ti
     "Subagent 1.2",
   );
 });
+
+it("#551/AC-5 falls to the fallback when the shortened prompt repeats the parent's title", () => {
+  const prompt = "Investigate the flaky checkout test and report which step races with the timer";
+  assert.strictEqual(prompt.length, 78);
+  const parentTitle = `${prompt.slice(0, 69)}...`;
+  assert.strictEqual(subagentThreadTitle({ prompt, ordinal: 4, parentTitle }), "Subagent 4");
+});
+
+it("#551/AC-5 uses the prompt when the shortened provider title repeats the parent's title", () => {
+  const title = "Investigate the flaky checkout test and report which step races with the timer";
+  const parentTitle = `${title.slice(0, 69)}...`;
+  assert.strictEqual(
+    subagentThreadTitle({ title, prompt: "Check the timer", ordinal: 4, parentTitle }),
+    "Check the timer",
+  );
+});

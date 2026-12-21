@@ -79,6 +79,17 @@ const isProviderAgentPath = (text: string): boolean => /^\/root(?:\/|$)/u.test(t
 /** A fallback title: `Subagent 1`, or `Subagent 1.1` when it is a child of that fallback. */
 const FALLBACK_TITLE = /^Subagent \d+(?:\.\d+)*$/u;
 
+/** Shortens a title to 72 characters, cutting at a grapheme boundary and ending in `...`. */
+function shortenTitle(title: string): string {
+  if (title.length <= 72) return title;
+  let prefix = "";
+  for (const { segment } of graphemeSegmenter().segment(title)) {
+    if (prefix.length + segment.length > 69) break;
+    prefix += segment;
+  }
+  return `${prefix}...`;
+}
+
 export function subagentThreadTitle(input: {
   readonly title?: string | null;
   readonly prompt: string;
@@ -87,9 +98,12 @@ export function subagentThreadTitle(input: {
   readonly parentTitle?: string | null;
 }): string {
   // A candidate that repeats the parent's title would read as the same session twice in the sidebar.
+  // It is compared in its final, shortened form, because that is the form the sidebar shows.
   const parentTitle = trimmed(input.parentTitle);
-  const notParentTitle = (candidate: string | undefined): string | undefined =>
-    candidate === parentTitle ? undefined : candidate;
+  const notParentTitle = (candidate: string | undefined): string | undefined => {
+    const shaped = candidate === undefined ? undefined : shortenTitle(candidate);
+    return shaped === parentTitle ? undefined : shaped;
+  };
   // A provider's own label for a child can be its role or agent name, which says nothing about the work.
   const providerTitle = trimmed(input.title);
   const detail =
@@ -106,13 +120,7 @@ export function subagentThreadTitle(input: {
       ? `${parentTitle}.${input.ordinal}`
       : `Subagent ${input.ordinal}`;
   }
-  if (detail.length <= 72) return detail;
-  let prefix = "";
-  for (const { segment } of graphemeSegmenter().segment(detail)) {
-    if (prefix.length + segment.length > 69) break;
-    prefix += segment;
-  }
-  return `${prefix}...`;
+  return detail;
 }
 
 export function makeSubagentChildThread(input: {
