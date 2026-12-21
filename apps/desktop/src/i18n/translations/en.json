@@ -265,6 +265,7 @@
   "e0af6b9672001e20": "Stopping the tunnel",
   "6ba377450be22fad": "Reading the connection",
   "fa0da20aa706aa45": "Starting the tunnel",
+  "18ef0b0d853ffde6": ["Tunnel up for ", ["span"], " · 1 port"],
   "c8fc812b10472b7f": ["Tunnel up for ", ["span"], " · ", ["count"], " ports"],
   "801f19652c853236": "Stopped by you",
   "8fcaccf5d1f72e7d": ["No connection since ", ["time"]],

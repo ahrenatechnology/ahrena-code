@@ -269,6 +269,7 @@
   "e0af6b9672001e20": "Parando o túnel",
   "6ba377450be22fad": "Lendo a conexão",
   "fa0da20aa706aa45": "Subindo o túnel",
+  "18ef0b0d853ffde6": ["Túnel no ar há ", ["span"], " · 1 porta"],
   "c8fc812b10472b7f": ["Túnel no ar há ", ["span"], " · ", ["count"], " portas"],
   "801f19652c853236": "Parada por você",
   "8fcaccf5d1f72e7d": ["Sem conexão desde ", ["time"]],
