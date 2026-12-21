@@ -19,6 +19,7 @@ import type {
   SsmSessionCell,
   SsmState,
 } from "./connectionsView";
+import { isMacPlatform } from "../../lib/utils";
 import { SettingsRow } from "./settingsLayout";
 
 type Gt = ReturnType<typeof useGT>;
@@ -211,6 +212,17 @@ function stopBlockedReason(blockedBy: SsmConnectionView["stopBlockedBy"], gt: Gt
   }
 }
 
+function startBlockedReason(blockedBy: SsmConnectionView["stopBlockedBy"], gt: Gt): string | null {
+  switch (blockedBy) {
+    case null:
+      return null;
+    case "machines-json":
+      return gt`~/.ahrena-console/machines.json is invalid. Fix it to start this tunnel from here.`;
+    case "ssh-config":
+      return gt`Could not read ~/.ssh/config. Fix it to start this tunnel from here.`;
+  }
+}
+
 function reasonCopy(
   reason: SsmReason,
   gt: Gt,
@@ -277,6 +289,7 @@ function ReasonAlert({
   reason,
   canLoginAndStart,
   canReconnect,
+  startBlockedReason: blockedReason,
   sessionName,
   connectionId,
   actions,
@@ -284,6 +297,7 @@ function ReasonAlert({
   readonly reason: SsmReason;
   readonly canLoginAndStart: boolean;
   readonly canReconnect: boolean;
+  readonly startBlockedReason: string | null;
   readonly sessionName: string;
   readonly connectionId: string;
   readonly actions: SsmSectionActions;
@@ -310,9 +324,15 @@ function ReasonAlert({
               <Button size="sm" variant="outline" onClick={() => actions.onSignInOnly(sessionName)}>
                 <T>Sign in only</T>
               </Button>
-              <Button size="sm" onClick={() => actions.onLoginAndStart(connectionId)}>
-                <T>Sign in to AWS and start the tunnel</T>
-              </Button>
+              <DisabledReason reason={blockedReason}>
+                <Button
+                  size="sm"
+                  disabled={blockedReason !== null}
+                  onClick={() => actions.onLoginAndStart(connectionId)}
+                >
+                  <T>Sign in to AWS and start the tunnel</T>
+                </Button>
+              </DisabledReason>
             </>
           ) : (
             <Button size="sm" variant="outline" onClick={() => actions.onReconnect(connectionId)}>
@@ -409,7 +429,7 @@ function PortsTable({ connection }: { readonly connection: SsmConnectionView }):
         <TableHeader>
           <TableRow>
             <TableHead className="whitespace-normal">
-              <T>ON THIS MAC</T>
+              {isMacPlatform(navigator.platform) ? <T>ON THIS MAC</T> : <T>ON THIS MACHINE</T>}
             </TableHead>
             <TableHead className="whitespace-normal">
               <T>ON THE MACHINE</T>
@@ -495,13 +515,25 @@ export function SsmConnectionCard({
       ) : null}
       {!reasonAlertHoldsSignIn && !running && connection.state !== "up" ? (
         available.loginAndStart ? (
-          <Button size="sm" onClick={() => actions.onLoginAndStart(connection.id)}>
-            <T>Sign in to AWS and start the tunnel</T>
-          </Button>
+          <DisabledReason reason={startBlockedReason(connection.stopBlockedBy, gt)}>
+            <Button
+              size="sm"
+              disabled={connection.stopBlockedBy !== null}
+              onClick={() => actions.onLoginAndStart(connection.id)}
+            >
+              <T>Sign in to AWS and start the tunnel</T>
+            </Button>
+          </DisabledReason>
         ) : available.start ? (
-          <Button size="sm" onClick={() => actions.onStart(connection.id)}>
-            <T>Start the tunnel</T>
-          </Button>
+          <DisabledReason reason={startBlockedReason(connection.stopBlockedBy, gt)}>
+            <Button
+              size="sm"
+              disabled={connection.stopBlockedBy !== null}
+              onClick={() => actions.onStart(connection.id)}
+            >
+              <T>Start the tunnel</T>
+            </Button>
+          </DisabledReason>
         ) : null
       ) : null}
       {readOnly ? null : (
@@ -580,6 +612,7 @@ export function SsmConnectionCard({
             reason={connection.reason}
             canLoginAndStart={available.loginAndStart}
             canReconnect={available.reconnect}
+            startBlockedReason={startBlockedReason(connection.stopBlockedBy, gt)}
             sessionName={connection.session.name}
             connectionId={connection.id}
             actions={actions}
