@@ -51,10 +51,20 @@ export interface FakeOptions {
   readonly loginOutput?: string;
 }
 
+export interface Fake {
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
+  readonly calls: ReadonlyArray<Call>;
+  readonly probeCodes: Map<string, { code: number; stderr: string }>;
+  readonly probesOf: () => ReadonlyArray<Call>;
+  readonly loginsOf: () => ReadonlyArray<Call>;
+  readonly loginExit: Deferred.Deferred<number>;
+  readonly outputConsumed: Deferred.Deferred<void>;
+}
+
 const encode = (text: string) => new TextEncoder().encode(text);
 export const SPAWN_FAILURE_TEXT = "SPAWN-FAILURE-TEXT /secret/path";
 
-export const makeFake = (options: FakeOptions) =>
+const makeFake = (options: FakeOptions): Effect.Effect<Fake> =>
   Effect.gen(function* () {
     const calls: Call[] = [];
     const probeCodes = new Map<string, { code: number; stderr: string }>([
@@ -153,13 +163,13 @@ export const LOGIN_OUTPUT = `Browser will not be automatically opened.\nOpen the
 export const withMachine = <A, E>(
   options: FakeOptions,
   use: (
-    fake: Effect.Success<ReturnType<typeof makeFake>>,
+    fake: Fake,
     service: MachineAwsSessions.MachineAwsSessions["Service"],
     logs: string[],
     rewriteConfig: (text: string) => Effect.Effect<void>,
   ) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
   config = CONFIG,
-) =>
+): Effect.Effect<A, E | PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;

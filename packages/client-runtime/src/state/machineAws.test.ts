@@ -1,11 +1,32 @@
-import { EnvironmentId, type DesktopAwsState, type MachineAwsLogin } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  WS_METHODS,
+  type DesktopAwsState,
+  type MachineAwsLogin,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { describe, expect, it } from "@effect/vitest";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import {
+  AVAILABLE_CONNECTION_STATE,
+  type PreparedConnection,
+  PrimaryConnectionTarget,
+  type SupervisorConnectionState,
+} from "../connection/model.ts";
+import * as EnvironmentRegistry from "../connection/registry.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import * as Persistence from "../platform/persistence.ts";
+import type * as RpcSession from "../rpc/session.ts";
+import {
   aggregateMachineAwsSessions,
+  createMachineAwsEnvironmentAtoms,
   createMachineAwsPortals,
   type MachineAwsEnvironmentInput,
 } from "./machineAws.ts";
@@ -191,6 +212,116 @@ describe("createMachineAwsPortals", () => {
         expect(Exit.isFailure(refused) && Cause.hasDies(refused.cause)).toBe(true);
         const kept = yield* portals.project(REMOTE, answer([session("ops", "valid")]));
         expect(kept.sessions[0]?.name).toBe("ops");
+      }),
+  );
+});
+
+/**
+ * A connected environment that answers `machineAws.sessions` with `sessionsAnswer`, read through
+ * the same atoms the desktop mounts.
+ */
+const makeFakeEnvironment = Effect.fn("TestMachineAws.makeFakeEnvironment")(function* (
+  environmentId: EnvironmentId,
+  sessionsAnswer: unknown,
+) {
+  const session = {
+    client: { [WS_METHODS.machineAwsSessions]: () => Effect.succeed(sessionsAnswer) },
+  } as unknown as RpcSession.RpcSession;
+  const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+    target: new PrimaryConnectionTarget({
+      environmentId,
+      label: environmentId,
+      httpBaseUrl: "https://aws.example.test",
+      wsBaseUrl: "wss://aws.example.test",
+    }),
+    state: yield* SubscriptionRef.make<SupervisorConnectionState>({
+      ...AVAILABLE_CONNECTION_STATE,
+      desired: true,
+      network: "online",
+      phase: "connected",
+      attempt: 1,
+      generation: 1,
+    }),
+    session: yield* SubscriptionRef.make(Option.some(session)),
+    prepared: yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(Option.none()),
+    connect: Effect.void,
+    disconnect: Effect.void,
+    retryNow: Effect.void,
+  } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
+  const run: EnvironmentRegistry.EnvironmentRegistry["Service"]["run"] = (_id, effect) =>
+    Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+  const followStream: EnvironmentRegistry.EnvironmentRegistry["Service"]["followStream"] = (
+    _id,
+    stream,
+  ) => Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+  const environmentRegistry = EnvironmentRegistry.EnvironmentRegistry.of({
+    run,
+    followStream,
+  } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+  const registry = AtomRegistry.make();
+  yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+  const atoms = createMachineAwsEnvironmentAtoms(
+    Atom.runtime(
+      Layer.mergeAll(
+        Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
+        Layer.succeed(
+          Persistence.EnvironmentCacheStore,
+          {} as Persistence.EnvironmentCacheStore["Service"],
+        ),
+      ),
+    ),
+  );
+  const readSessions = Stream.runHead(
+    AtomRegistry.toStream(registry, atoms.sessions({ environmentId, input: {} })).pipe(
+      Stream.filter(AsyncResult.isSuccess),
+    ),
+  ).pipe(Effect.map(Option.getOrThrow));
+  return { atoms, readSessions };
+});
+
+describe("createMachineAwsEnvironmentAtoms", () => {
+  it.effect(
+    "#549/AC-1 reads a connected environment's sessions and lists them beside the Mac's, labelled by machine",
+    () =>
+      Effect.gen(function* () {
+        const { readSessions } = yield* makeFakeEnvironment(
+          REMOTE,
+          answer([session("dev", "valid"), session("ops", "expired")]),
+        );
+
+        const read = yield* readSessions;
+        const rows = aggregateMachineAwsSessions({
+          local: MAC,
+          environments: [
+            { environmentId: REMOTE, label: "Build box", isLocal: false, connector: read.value },
+          ],
+        });
+
+        expect(
+          rows.map((row) => [row.machine.kind, row.machine.label, row.name, row.state]),
+        ).toEqual([
+          ["local", null, "mac-sso", "valid"],
+          ["environment", "Build box", "dev", "valid"],
+          ["environment", "Build box", "ops", "expired"],
+        ]);
+      }),
+  );
+
+  it.effect(
+    "#549/AC-2 shows a sign-in's code only once a sessions answer from the environment named its portal",
+    () =>
+      Effect.gen(function* () {
+        const { atoms, readSessions } = yield* makeFakeEnvironment(
+          REMOTE,
+          answer([session("ops", "expired")]),
+        );
+        const codeOf = (verificationUri: string) =>
+          atoms.portals.judgeLogin(REMOTE, "ops", runningWith(verificationUri)).deviceCode;
+
+        expect(codeOf(PORTAL_URI)).toBeNull();
+        yield* readSessions;
+        expect(codeOf(PORTAL_URI)).not.toBeNull();
+        expect(codeOf(FOREIGN_URI)).toBeNull();
       }),
   );
 });
