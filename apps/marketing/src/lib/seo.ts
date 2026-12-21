@@ -63,12 +63,9 @@ export const jsonLdGraph = (nodes: ReadonlyArray<JsonLd>): string =>
   // `<` is escaped so page text inside the graph can never close the script tag.
   JSON.stringify({ "@context": "https://schema.org", "@graph": nodes }).replace(/</g, "\\u003c");
 
-// Indexable static pages. The 404 (noindex) and the /95 easter egg stay out of the sitemap.
+// Indexable static pages. The 404 (noindex), the /95 easter egg and the legal paths that redirect
+// to Ahrena-owned pages stay out of the sitemap.
 export const STATIC_PAGES = [
   { path: "/", priority: "1.0" },
   { path: "/download", priority: "0.9" },
-  { path: "/legal", priority: "0.3" },
-  { path: "/privacy-policy", priority: "0.3" },
-  { path: "/security-policy", priority: "0.3" },
-  { path: "/terms-of-service", priority: "0.3" },
 ] as const;
