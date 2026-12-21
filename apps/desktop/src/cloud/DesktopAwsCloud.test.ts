@@ -339,6 +339,34 @@ it.effect("#518/AC-2 probes a session at most every five minutes", () => {
   );
 });
 
+it.effect(
+  "#548/AC-4 probes again once the cached token's expiry has passed, and never shows an ended session as valid",
+  () => {
+    const fixture = setup({
+      probes: { "barte-admin": "ok", "corp-ops": "ok" },
+      // The test clock starts at the epoch: the barte token ends one minute in, corp's has no known end.
+      cache: { barte: '{"expiresAt":"1970-01-01T00:01:00Z"}' },
+    });
+    return withCloud(fixture, (cloud) =>
+      Effect.gen(function* () {
+        const first = yield* cloud.getState;
+        assert.strictEqual(entry(first, "barte")?.status, "valid");
+        assert.strictEqual(fixture.probed.length, 2);
+        yield* TestClock.adjust("2 minutes");
+        fixture.probes["barte-admin"] = "expired";
+        const later = yield* cloud.refresh;
+        assert.notStrictEqual(entry(later, "barte")?.status, "valid");
+        assert.strictEqual(entry(later, "barte")?.status, "expired");
+        // corp is within the five minutes and has no expiry to pass: it is not probed again.
+        assert.deepStrictEqual(fixture.probed, ["barte-admin", "corp-ops", "barte-admin"]);
+        // The expiry passed once; the new probe was taken after it, so the next read waits its five minutes.
+        yield* cloud.refresh;
+        assert.strictEqual(fixture.probed.length, 3);
+      }),
+    );
+  },
+);
+
 it.effect("#518/AC-3 signs in through the CLI, shows the code, and ends signed in", () => {
   const gate = Deferred.makeUnsafe<void>();
   const fixture = setup({

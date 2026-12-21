@@ -7,8 +7,13 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
+import { DesktopSshPasswordPromptCancelledType } from "@t3tools/contracts";
+
+import * as DesktopSshEnvironment from "../../ssh/DesktopSshEnvironment.ts";
+import { DesktopSshAwsSessionExpiredError } from "../../ssh/DesktopSshSsmSignIn.ts";
 import {
   DesktopSshEnvironmentRequestError,
+  ensureSshEnvironment,
   fetchSshEnvironmentDescriptor,
 } from "./sshEnvironment.ts";
 
@@ -59,4 +64,27 @@ describe("SSH environment IPC", () => {
       assert.equal(requestCount, 0);
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect(
+    "#548/AC-2 ends a cancelled AWS sign-in as the cancelled result, which the web waits on instead of retrying",
+    () => {
+      const message =
+        "AWS sign-in cancelled: the session for profile ahrena-workstation has expired.";
+      const layer = Layer.succeed(
+        DesktopSshEnvironment.DesktopSshEnvironment,
+        {
+          ensureEnvironment: () =>
+            Effect.fail(
+              new DesktopSshAwsSessionExpiredError({ profile: "ahrena-workstation", message }),
+            ),
+        } as unknown as DesktopSshEnvironment.DesktopSshEnvironment["Service"], // The handler asks the service for ensureEnvironment only.
+      );
+      return Effect.gen(function* () {
+        const result = yield* ensureSshEnvironment.handler({
+          target: { alias: "ssm-box", hostname: "ssm-box", username: null, port: null },
+        });
+        assert.deepStrictEqual(result, { type: DesktopSshPasswordPromptCancelledType, message });
+      }).pipe(Effect.provide(layer));
+    },
+  );
 });

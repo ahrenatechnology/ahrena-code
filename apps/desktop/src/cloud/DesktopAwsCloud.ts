@@ -200,9 +200,16 @@ const makeWith = Effect.fn("DesktopAwsCloud.make")(function* (
     const first = session.profiles[0];
     const nowMs = yield* Clock.currentTimeMillis;
     const known = probes.get(session.name);
+    // The probe stays the authority (the CLI may renew a token), but a token whose end has passed since
+    // the last probe is looked at again at once, so a session that ended is not shown as valid.
+    const endedSince =
+      known !== undefined &&
+      cache.expiresAt !== null &&
+      DateTime.toEpochMillis(DateTime.makeUnsafe(cache.expiresAt)) <= nowMs &&
+      known.atMs < DateTime.toEpochMillis(DateTime.makeUnsafe(cache.expiresAt));
     if (
       first === undefined ||
-      (!force && known !== undefined && nowMs - known.atMs < PROBE_EVERY_MS)
+      (!force && !endedSince && known !== undefined && nowMs - known.atMs < PROBE_EVERY_MS)
     )
       return;
     const probe = yield* cli.probe(first.name);

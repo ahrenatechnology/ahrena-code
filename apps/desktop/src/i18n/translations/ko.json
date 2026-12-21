@@ -175,10 +175,10 @@
   "211c77ee4b942cf9": ["Your AWS session for profile ", ["profile"], " has expired."],
   "dca976b5122ccb52": "Sign in to connect this environment.",
   "d2c60c72dce56502": "Sign in",
-  "1e6f47771c5d6143": [
-    "Your AWS session for profile ",
+  "e7faeb9949200186": [
+    "AWS sign-in cancelled: the session for profile ",
     ["profile"],
-    " has expired. Sign in again to connect."
+    " has expired. Choose Sign in to connect."
   ],
   "1cf3eda3c00343a1": "AppImage의 압축을 풀었다면 바로 가기가 원본 AppImage를 열도록 변경하거나 Ubuntu 또는 Debian에서 .deb 패키지를 설치하세요. 패키지 관리자로 설치했다면 해당 관리자로 업데이트하세요.",
   "936b24e87270b744": "Nightly",

@@ -12,7 +12,7 @@ import { readSshConfigTree } from "../connections/ssm/SsmSshConfigTree.ts";
 import type * as ElectronDialog from "../electron/ElectronDialog.ts";
 import { m } from "../i18n/messages.ts";
 
-/** The AWS session behind a host's ProxyCommand is over and the person did not sign in again. */
+/** The AWS session behind a host's ProxyCommand is over and the person cancelled the sign-in. */
 export class DesktopSshAwsSessionExpiredError extends Schema.TaggedError<DesktopSshAwsSessionExpiredError>()(
   "DesktopSshAwsSessionExpiredError",
   {
@@ -59,6 +59,7 @@ export const makeEnsureSsmSignIn = (deps: SsmSignInDeps) => {
 
   return Effect.fn("desktop.ssh.ensureSsmSignIn")(function* (target: DesktopSshEnvironmentTarget) {
     const known = yield* deps.cloud.getState;
+    // Without the app's AWS sign-in (cloud connections off) there is none to run: ssh connects as before.
     if (known.sessions.length === 0) return;
     const tree = yield* readSshConfigTree(deps.home);
     if (tree.status !== "ok") return;
@@ -67,16 +68,17 @@ export const makeEnsureSsmSignIn = (deps: SsmSignInDeps) => {
     );
     if (host === undefined || host.profile === null) return;
     const profile = host.profile;
-    // The cloud probes a session at most every five minutes; a session that ended since needs a fresh look.
-    const fresh = yield* deps.cloud.control({ action: "import" });
+    // A session whose token ended, or whose last look is five minutes old, is probed again; one still in date is not.
+    const fresh = yield* deps.cloud.refresh;
     const sessionId = sessionFor(fresh, profile);
     if (sessionId === null || endOf(fresh, sessionId) === null) return;
     while ((yield* signInAndWait(deps.cloud, deps.states, sessionId)) !== "valid") {
       if (!(yield* wantsSignIn(profile))) {
         return yield* new DesktopSshAwsSessionExpiredError({
           profile,
+          // The web keeps a message with "cancel" in it blocked, not retried: the cancelled result carries it.
           message: m(
-            msg`Your AWS session for profile ${{ profile }} has expired. Sign in again to connect.`,
+            msg`AWS sign-in cancelled: the session for profile ${{ profile }} has expired. Choose Sign in to connect.`,
           ),
         });
       }

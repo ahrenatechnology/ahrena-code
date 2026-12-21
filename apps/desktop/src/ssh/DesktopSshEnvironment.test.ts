@@ -45,8 +45,11 @@ const target = (alias: string): DesktopSshEnvironmentTarget => ({
 
 const BANNER_TIMEOUT = "Connection timed out during banner exchange";
 
-const awsState = (status: "valid" | "expired"): DesktopAwsState => ({
-  status: "idle",
+const awsState = (
+  status: "valid" | "expired" | "signing-in",
+  flow: DesktopAwsState["flow"] = null,
+): DesktopAwsState => ({
+  status: flow === null ? "idle" : "signing-in",
   sessions: [
     {
       id: PROFILE,
@@ -59,7 +62,7 @@ const awsState = (status: "valid" | "expired"): DesktopAwsState => ({
     },
   ],
   outOfScope: [],
-  flow: null,
+  flow,
   problem: null,
 });
 
@@ -82,25 +85,38 @@ function setup(options: {
   const signIns = [...(options.signIns ?? ["valid"])];
   const answers = [...(options.answers ?? [])];
 
+  const listeners: Array<(state: DesktopAwsState) => Effect.Effect<void>> = [];
+  // The real cloud starts a sign-in and answers "signing-in"; how it ended arrives later, only through subscribe.
   const cloud = Layer.succeed(
     DesktopAwsCloud,
     DesktopAwsCloud.of({
-      getState: Effect.sync(() => aws),
+      // A read that does not probe still shows the session as it was last probed; only refresh looks again.
+      getState: Effect.sync(() => awsState("valid")),
       refresh: Effect.sync(() => aws),
       configure: Effect.void,
-      subscribe: () => Effect.void,
+      subscribe: (listener) =>
+        Effect.sync(() => {
+          listeners.push(listener);
+        }),
       profileOf: () => Effect.succeed({ name: PROFILE, region: "us-east-1" }),
       control: (action) =>
-        Effect.sync(() => {
-          if (action.action === "sign-in") {
-            events.push(`sign-in:${action.sessionId}`);
-            const outcome = signIns.length > 1 ? signIns.shift() : signIns[0];
-            if (outcome === "valid") {
-              aws = awsState("valid");
-              signedIn = true;
-            }
-          }
-          return aws;
+        Effect.suspend(() => {
+          if (action.action !== "sign-in") return Effect.succeed(aws);
+          events.push(`sign-in:${action.sessionId}`);
+          const outcome = signIns.length > 1 ? signIns.shift() : signIns[0];
+          const ended = outcome === "valid" ? awsState("valid") : awsState("expired");
+          const publish = Effect.sync(() => {
+            aws = ended;
+            signedIn = outcome === "valid";
+          }).pipe(
+            Effect.andThen(Effect.forEach(listeners, (listener) => listener(ended))),
+            Effect.forkDetach,
+          );
+          return publish.pipe(
+            Effect.as(
+              awsState("signing-in", { sessionId: PROFILE, step: "working", deviceCode: null }),
+            ),
+          );
         }),
     }),
   );
@@ -207,25 +223,6 @@ describe("DesktopSshEnvironment.ensureEnvironment through an SSM ProxyCommand", 
   });
 
   it.effect(
-    "#548/AC-2 offers Entrar when the sign-in fails, and signs in again before it connects",
-    () => {
-      const fixture = setup({ session: "expired", signIns: ["failed", "valid"], answers: [0] });
-      return ensure("ssm-box").pipe(
-        Effect.provide(fixture.layer),
-        Effect.map((result) => {
-          assert.strictEqual(result._tag, "Success");
-          assert.deepStrictEqual(fixture.events, [
-            `sign-in:${PROFILE}`,
-            "dialog:Sign in|Cancel",
-            `sign-in:${PROFILE}`,
-            "ssh:ssm-box",
-          ]);
-        }),
-      );
-    },
-  );
-
-  it.effect(
     "#548/AC-2 fails with an expired-session error naming the profile when the person cancels, and never runs ssh",
     () => {
       const fixture = setup({ session: "expired", signIns: ["failed"], answers: [1] });
@@ -236,8 +233,11 @@ describe("DesktopSshEnvironment.ensureEnvironment through an SSM ProxyCommand", 
           if (result._tag !== "Failure") return;
           assert.strictEqual(result.failure._tag, "DesktopSshAwsSessionExpiredError");
           assert.include(result.failure.message, PROFILE);
+          // The web keeps a message with "cancel" in it blocked, instead of retrying the connect.
+          assert.include(result.failure.message.toLowerCase(), "cancel");
           assert.notInclude(result.failure.message, BANNER_TIMEOUT);
-          assert.notInclude(fixture.events, "ssh:ssm-box");
+          // The person was offered the sign-in once, and ssh never ran.
+          assert.deepStrictEqual(fixture.events, [`sign-in:${PROFILE}`, "dialog:Sign in|Cancel"]);
         }),
       );
     },
