@@ -500,6 +500,81 @@ describe("CloudConnectionsSettings sessions of every machine", () => {
     expect(machines.source.waitForSignIn).toHaveBeenCalledTimes(2);
   });
 
+  /** A source that maps its environments again on every render: a new array around the same reads. */
+  function WithRemappedMachines({ machines }: { readonly machines: FakeMachines }) {
+    const environments = useSyncExternalStore(machines.subscribe, machines.snapshot);
+    return (
+      <CloudConnectionsSettings
+        machineAws={{ ...machines.source, environments: [...environments] }}
+      />
+    );
+  }
+
+  it("does not poll a failing machine again until that environment is read again", async () => {
+    using _desktop = installDesktop(awsState({ sessions: [signedIn] }));
+    const failing = runningEnvironment();
+    const other: MachineAwsEnvironment = {
+      ...expiredEnvironment,
+      environmentId: EnvironmentId.make("build-box"),
+      label: "Build box",
+    };
+    const machines = fakeMachines([failing, other]);
+    const reopened = Promise.withResolvers<MachineAwsLogin>();
+    // Bounded, so a loop shows as extra calls instead of a test that never ends.
+    machines.source.waitForSignIn
+      .mockRejectedValueOnce(new Error(SECRET))
+      .mockRejectedValueOnce(new Error(SECRET))
+      .mockReturnValue(reopened.promise);
+    await using screen = await render(<WithRemappedMachines machines={machines} />, {
+      locale: "pt-BR",
+    });
+    await vi.waitFor(() => expect(machines.source.refresh).toHaveBeenCalled());
+
+    // The other environment is read again; the failing one is not.
+    await act(async () => machines.set([failing, { ...other, read: { ...other.read } }]));
+    expect(machines.source.waitForSignIn).toHaveBeenCalledOnce();
+    expect(machines.source.refresh).toHaveBeenCalledExactlyOnceWith(RENDER);
+    expect(screen.container.textContent).not.toContain("abc123");
+
+    await act(async () => machines.set([runningEnvironment(), other]));
+    expect(machines.source.waitForSignIn).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([{ how: "the cancel fails" }, { how: "the sign-in is refused" }])(
+    "waits again when $how and the machine still shows the sign-in running",
+    async ({ how }) => {
+      using _desktop = installDesktop(awsState({ sessions: [signedIn] }));
+      const machines = fakeMachines([expiredEnvironment]);
+      const ended = Promise.withResolvers<MachineAwsLogin>();
+      const refused = how === "the sign-in is refused";
+      if (refused) {
+        machines.source.signIn.mockRejectedValue(new Error(SECRET));
+      } else {
+        machines.source.signIn.mockResolvedValue(runningLogin(true));
+        machines.source.cancelSignIn.mockRejectedValue(new Error(SECRET));
+      }
+      machines.source.waitForSignIn.mockReturnValue(ended.promise);
+      machines.source.refresh.mockImplementation(() => machines.set([runningEnvironment()]));
+      await using screen = await renderWith(machines);
+
+      await userEvent.click(
+        environmentRow().getByRole("button", { name: "Entrar de novo", exact: true }),
+      );
+      if (!refused) await userEvent.click(button("Cancelar"));
+
+      const waits = refused ? 1 : 2;
+      await vi.waitFor(() => expect(machines.source.waitForSignIn).toHaveBeenCalledTimes(waits));
+      expect(machines.source.refresh).toHaveBeenCalledExactlyOnceWith(RENDER);
+      expect(machines.source.waitForSignIn.mock.calls.at(-1)?.[2].aborted).toBe(false);
+      expect(screen.container.textContent).not.toContain("abc123");
+      expect(screen.container.textContent).not.toContain("AccessDenied");
+
+      machines.source.refresh.mockImplementation(() => machines.set([validEnvironment]));
+      await act(async () => ended.resolve(endedLogin("succeeded")));
+      await expect.element(environmentRow()).toMatchTextContent("Válida");
+    },
+  );
+
   it("releases the wait when the page goes away, and nothing it settles later reaches the machine", async () => {
     using _desktop = installDesktop(awsState({ sessions: [signedIn] }));
     const machines = fakeMachines([runningEnvironment()]);

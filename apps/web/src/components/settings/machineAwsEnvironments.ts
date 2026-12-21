@@ -9,7 +9,11 @@ import type { MachineAwsEnvironment } from "./MachineAwsSessions.logic";
  * portal is the session's own.
  */
 export interface MachineAwsEnvironmentsSource {
-  /** In the order the Environments section lists them. */
+  /**
+   * In the Environments section's order. An entry's `read` is a new object only when that
+   * environment was read again (`refresh` included), however often the array is rebuilt: a new
+   * `read` is what opens a wait, so one rebuilt per render polls a failing machine in a loop.
+   */
   readonly environments: ReadonlyArray<MachineAwsEnvironment>;
   /** Reads one environment again, or every environment when none is named. */
   readonly refresh: (environmentId?: EnvironmentId) => void;
