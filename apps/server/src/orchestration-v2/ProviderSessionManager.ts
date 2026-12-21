@@ -3152,6 +3152,7 @@ export const layerWithOptions = (
                             ? frameworkConfig.value.stateDir + "/ahrena"
                             : "",
                           persona,
+                          { memoryFiles: runtime.autoMemoryRoot !== undefined },
                         ),
                       catch: (cause) =>
                         new ProviderAdapter.ProviderAdapterTurnStartError({
