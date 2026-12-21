@@ -91,6 +91,14 @@ import { ThemeToolkit } from "../../mcp/toolkits/theme/tools.ts";
 import { HomeWidgetToolkit } from "../../mcp/toolkits/homeWidgets/tools.ts";
 import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
 import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
+import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
+import { DeviceToolkit } from "../../mcp/toolkits/device/tools.ts";
+import { FeedbackToolkit } from "../../mcp/toolkits/feedback/tools.ts";
+import { IssuesToolkit } from "../../mcp/toolkits/issues/tools.ts";
+import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
+import { PullRequestsToolkit } from "../../mcp/toolkits/pullRequests/tools.ts";
+import { ToolSearchToolkit } from "../../mcp/toolkits/toolSearch/tools.ts";
+import { WorkflowToolkit } from "../../mcp/toolkits/workflow/tools.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -791,6 +799,60 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     );
   });
 
+  it("#525/AC-1 pre-approves exactly the annotated read-only tools of every toolkit in a supervised thread", () => {
+    const overrides = ClaudeAdapter.claudeMcpQueryOverrides({
+      mcpSession: makeMcpSession(ThreadId.make("thread-claude-mcp-supervised")),
+      readOnlySandbox: false,
+      pullRequestGate: "ask",
+    });
+    assert.deepEqual(
+      overrides.allowedTools,
+      ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS,
+    );
+
+    const toolkits = {
+      attachment: AttachmentToolkit,
+      device: DeviceToolkit,
+      environment: EnvironmentToolkit,
+      feedback: FeedbackToolkit,
+      homeWidgets: HomeWidgetToolkit,
+      html: HtmlToolkit,
+      issues: IssuesToolkit,
+      message: MessageToolkit,
+      orchestrator: OrchestratorToolkit,
+      preview: PreviewToolkit,
+      previewControls: PreviewControlsToolkit,
+      project: ProjectToolkit,
+      pullRequests: PullRequestsToolkit,
+      theme: ThemeToolkit,
+      thread: ThreadToolkit,
+      toolSearch: ToolSearchToolkit,
+      workflow: WorkflowToolkit,
+      worktree: WorktreeToolkit,
+    };
+    // A new toolkit folder fails here until it joins the list above.
+    const toolkitFolders = NodeFS.readdirSync(
+      NodePath.join(import.meta.dirname, "../../mcp/toolkits"),
+      { withFileTypes: true },
+    )
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+    assert.deepEqual(toolkitFolders, Object.keys(toolkits).sort());
+    const readOnlyToolNames = [
+      ...new Set(
+        Object.values(toolkits)
+          .flatMap((toolkit) => Object.values(toolkit.tools))
+          .filter((tool) => Context.get(tool.annotations, Tool.Readonly))
+          .map((tool) => `mcp__ahrena-code__${tool.name}`),
+      ),
+    ].sort();
+    assert.deepEqual(
+      [...ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS].sort(),
+      readOnlyToolNames,
+    );
+  });
+
   it("invalidates live-query reuse when MCP credentials rotate or tracked folders change", () => {
     const threadId = ThreadId.make("thread-claude-mcp-credential-rotation");
     const mcpSession = makeMcpSession(threadId);
@@ -1206,7 +1268,48 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           [],
         );
         assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("tool_call"), {}), []);
-        // The rest of the app's tools stay pre-approved; only the two calls above are put to a person.
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect(
+      "#525/AC-1 pre-approves no state-changing app tool in an approval-required thread",
+      () =>
+        Effect.gen(function* () {
+          const allowed = (yield* openTurn(APPROVAL_REQUIRED)).allowedTools ?? [];
+          assert.notInclude(allowed, ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_WILDCARD);
+          for (const tool of [
+            "ahrena_thread_send",
+            "delegate_task",
+            "html_export",
+            "create_issue",
+            "pull_request_create",
+            "pull_request_merge",
+            "tool_call",
+          ]) {
+            assert.notInclude(allowed, PR_TOOL(tool));
+          }
+        }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect(
+      "#525/AC-2 keeps read-only app tools pre-approved in an approval-required thread",
+      () =>
+        Effect.gen(function* () {
+          const allowed = (yield* openTurn(APPROVAL_REQUIRED)).allowedTools ?? [];
+          for (const tool of ["ahrena_thread_list", "pull_request_read", "send_to_user"]) {
+            assert.include(allowed, PR_TOOL(tool));
+          }
+        }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect.each([
+      ["full access", { runtimeMode: "full-access" }],
+      ["auto", { runtimeMode: "auto" }],
+      ["auto-accept edits", { runtimeMode: "auto-accept-edits" }],
+      ["Plan mode in full access", { runtimeMode: "full-access", interactionMode: "plan" }],
+    ] as const)("#525/AC-2 keeps pre-approving every app tool for %s", ([_name, policy]) =>
+      Effect.gen(function* () {
+        const opened = yield* openTurn(policy);
         assert.include(opened.allowedTools ?? [], ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_WILDCARD);
       }).pipe(Effect.provide(layerAdapterTest)),
     );
@@ -1433,7 +1536,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           cwd: "/workspace",
         }),
       );
-      const overrides = { allowedTools: [ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_WILDCARD] };
+      const overrides = { allowedTools: ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS };
       assert.notEqual(
         ClaudeAdapter.claudeEffectiveQueryPolicyKey(queryPolicy, overrides),
         ClaudeAdapter.claudeEffectiveQueryPolicyKey(queryPolicy, {
