@@ -95,6 +95,16 @@ describe("#518/AC-2 the state of one session", () => {
     });
   });
 
+  it.each<[DesktopAwsProblem, object]>([
+    ["failed", { kind: "error", cause: "failed" }],
+    ["expired", { kind: "error", cause: "code-expired" }],
+    ["cancelled", { kind: "expired", expiredAtTime: "" }],
+  ])("keeps the problem %s of a sign-in that began on an expired session", (problem, state_) => {
+    expect(
+      firstSession(state({ sessions: [entry({ status: "expired", problem })] })).state,
+    ).toEqual(state_);
+  });
+
   it("does not call a cancelled sign-in an error", () => {
     expect(firstSession(state({ sessions: [entry({ problem: "cancelled" })] })).state).toEqual({
       kind: "no-session",

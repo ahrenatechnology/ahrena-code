@@ -5,10 +5,12 @@ import type {
   DesktopAwsSessionEntry,
   DesktopAwsState,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -23,6 +25,7 @@ import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import {
   AwsCli,
+  DEVICE_CODE_LIFETIME,
   sessionStateOf,
   type AwsCliInfo,
   type AwsDeviceCode,
@@ -40,9 +43,10 @@ import { readSsoCache, type SsoCacheReading } from "./AwsSsoCache.ts";
 const PROBE_EVERY_MS = 5 * 60_000;
 const PROBE_CONCURRENCY = 4;
 const WATCH_SETTLE = "300 millis";
-/** How long AWS accepts a device code; the CLI does not report it. */
-const DEVICE_CODE_MS = 10 * 60_000;
+const DEVICE_CODE_MS = Duration.toMillis(DEVICE_CODE_LIFETIME);
 const MAX_CONFIG_CHARS = 1_000_000;
+/** The encrypted store the SDK sign-in kept before sessions came from the CLI. */
+const LEGACY_STORE = "aws-sso.bin";
 
 export interface AwsUsableProfile {
   readonly name: string;
@@ -128,6 +132,14 @@ const entryOf = (
   };
 };
 
+/** Names each defect by its tag or class, never its message: that can echo what the code was reading. */
+const defectKinds = (cause: Cause.Cause<unknown>): ReadonlyArray<string> =>
+  cause.reasons.filter(Cause.isDieReason).map(({ defect }) => {
+    if (typeof defect !== "object" || defect === null) return typeof defect;
+    if ("_tag" in defect && typeof defect._tag === "string") return defect._tag;
+    return defect instanceof Error ? defect.name : "object";
+  });
+
 const makeWith = Effect.fn("DesktopAwsCloud.make")(function* (
   readEnv: () => Readonly<Record<string, string | undefined>>,
 ) {
@@ -141,6 +153,15 @@ const makeWith = Effect.fn("DesktopAwsCloud.make")(function* (
   const scope = yield* Scope.Scope;
   const changes = yield* PubSub.sliding<void>(1);
   const notify = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
+
+  yield* fileSystem.remove(path.join(environment.stateDir, LEGACY_STORE), { force: true }).pipe(
+    Effect.catchTags({
+      PlatformError: (error) =>
+        Effect.logWarning("The legacy AWS sign-in store could not be removed.", {
+          code: error.reason._tag,
+        }),
+    }),
+  );
 
   let config: AwsConfig = EMPTY_CONFIG;
   let cliInfo: AwsCliInfo | null = null;
@@ -311,12 +332,12 @@ const makeWith = Effect.fn("DesktopAwsCloud.make")(function* (
           Effect.logWarning("AWS sign-in stopped unexpectedly.", {
             sessionId,
             operation: "sign-in",
+            defects: defectKinds(cause),
           }).pipe(
             Effect.andThen(
               Effect.sync(() => {
                 if (flow?.cancel === cancel) flow = null;
                 problems.set(sessionId, "failed");
-                void cause;
               }),
             ),
             Effect.andThen(notify),

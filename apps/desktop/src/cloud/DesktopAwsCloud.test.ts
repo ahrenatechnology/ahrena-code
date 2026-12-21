@@ -8,6 +8,7 @@ import {
 import * as ByteSize from "effect/ByteSize";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
@@ -32,6 +33,7 @@ import * as DesktopAwsCloud from "./DesktopAwsCloud.ts";
 
 const ACCESS_TOKEN = "access-token-value-1234567890";
 const HOME = "/home/ada";
+const STATE_DIR = "/home/ada/.ahrena/userdata";
 const CONFIG = [
   "[sso-session barte]",
   "sso_start_url = https://barte.awsapps.com/start",
@@ -72,7 +74,7 @@ interface Options {
     target: string,
     onDeviceCode: (code: AwsDeviceCode) => Effect.Effect<void>,
   ) => Effect.Effect<AwsLoginOutcome>;
-  readonly onLogin?: (probes: Record<string, AwsProbe["result"]>) => void;
+  readonly removeFails?: PlatformError.SystemErrorTag;
 }
 
 function setup(options: Options = {}) {
@@ -85,6 +87,7 @@ function setup(options: Options = {}) {
   const opened: string[] = [];
   const logs: string[] = [];
   const reads: string[] = [];
+  const removed: string[] = [];
   let pendingEvents: FileSystem.WatchEvent[] = [];
   let sink: ((event: FileSystem.WatchEvent) => void) | null = null;
   const emit = (event: FileSystem.WatchEvent) => {
@@ -132,6 +135,19 @@ function setup(options: Options = {}) {
         ? Effect.fail(notFound)
         : Effect.succeed({ size: ByteSize.bytes(hit[1].length) } as FileSystem.File.Info);
     },
+    remove: (path, removeOptions) => {
+      removed.push(`${path}|force=${removeOptions?.force === true}`);
+      return options.removeFails === undefined
+        ? Effect.void
+        : Effect.fail(
+            PlatformError.systemError({
+              _tag: options.removeFails,
+              module: "FileSystem",
+              method: "remove",
+              description: `could not remove ${ACCESS_TOKEN}`,
+            }),
+          );
+    },
     watch: () =>
       Stream.callback<FileSystem.WatchEvent>((queue) =>
         Effect.sync(() => {
@@ -158,7 +174,8 @@ function setup(options: Options = {}) {
         NodePath.layerPosix,
         Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
           homeDirectory: HOME,
-        } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]), // The service has dozens of members and the cloud service reads only homeDirectory.
+          stateDir: STATE_DIR,
+        } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]), // The service has dozens of members and the cloud service reads only the home and state directories.
         Layer.mock(DesktopClientSettings.DesktopClientSettings, {
           get: Effect.sync(() =>
             Option.some({ ...DEFAULT_CLIENT_SETTINGS, cloudConnectionsEnabled: enabled }),
@@ -175,6 +192,7 @@ function setup(options: Options = {}) {
     opened,
     logs,
     reads,
+    removed,
     probes,
     cache,
     emit,
@@ -212,7 +230,7 @@ const waitFor = (
 const control = (cloud: DesktopAwsCloud.DesktopAwsCloud["Service"], action: DesktopAwsAction) =>
   cloud.control(action);
 
-it.live("#518/AC-1 lists the sessions of the AWS config on open, with no import step", () => {
+it.effect("#518/AC-1 lists the sessions of the AWS config on open, with no import step", () => {
   const fixture = setup({ probes: { "barte-admin": "ok", "corp-ops": "unknown" } });
   return withCloud(fixture, (cloud) =>
     Effect.gen(function* () {
@@ -230,7 +248,7 @@ it.live("#518/AC-1 lists the sessions of the AWS config on open, with no import 
   );
 });
 
-it.live("#518/AC-1 reads the file AWS_CONFIG_FILE names", () => {
+it.effect("#518/AC-1 reads the file AWS_CONFIG_FILE names", () => {
   const fixture = setup({ env: { AWS_CONFIG_FILE: "/work/aws.conf" } });
   return withCloud(fixture, (cloud) =>
     Effect.gen(function* () {
@@ -242,7 +260,7 @@ it.live("#518/AC-1 reads the file AWS_CONFIG_FILE names", () => {
   );
 });
 
-it.live("#518/AC-1 follows the config file when it changes", () => {
+it.effect("#518/AC-1 follows the config file when it changes", () => {
   const fixture = setup();
   return withCloud(fixture, (cloud) =>
     Effect.gen(function* () {
@@ -250,17 +268,20 @@ it.live("#518/AC-1 follows the config file when it changes", () => {
       fixture.setConfig(
         "[sso-session late]\nsso_start_url = https://late.awsapps.com/start\nsso_region = us-east-1\n[profile late-a]\nsso_session = late\nsso_account_id = 444444444444\nsso_role_name = Admin",
       );
-      const seen = waitFor(cloud, (state) => entry(state, "late") !== undefined);
+      const seen = yield* Effect.forkChild(
+        waitFor(cloud, (state) => entry(state, "late") !== undefined),
+      );
       fixture.emit({ _tag: "Update", path: `${HOME}/.aws/config` });
+      yield* TestClock.adjust("300 millis");
       assert.deepStrictEqual(
-        (yield* seen).sessions.map((s) => s.id),
+        (yield* Fiber.join(seen)).sessions.map((s) => s.id),
         ["late"],
       );
     }),
   );
 });
 
-it.live("#518/AC-2 shows a session the terminal signed in as valid, without any login", () => {
+it.effect("#518/AC-2 shows a session the terminal signed in as valid, without any login", () => {
   const fixture = setup({
     probes: { "barte-admin": "ok" },
     cache: { barte: `{"accessToken":"${ACCESS_TOKEN}","expiresAt":"2026-12-20T10:00:00Z"}` },
@@ -280,7 +301,7 @@ it.live("#518/AC-2 shows a session the terminal signed in as valid, without any 
   );
 });
 
-it.live("#518/AC-2 tells expired from never from unreachable", () => {
+it.effect("#518/AC-2 tells expired from never from unreachable", () => {
   const fixture = setup({
     probes: { "barte-admin": "expired", "corp-ops": "unknown" },
     cache: { barte: '{"expiresAt":"2020-01-01T00:00:00Z"}' },
@@ -318,7 +339,7 @@ it.effect("#518/AC-2 probes a session at most every five minutes", () => {
   );
 });
 
-it.live("#518/AC-3 signs in through the CLI, shows the code, and ends signed in", () => {
+it.effect("#518/AC-3 signs in through the CLI, shows the code, and ends signed in", () => {
   const gate = Deferred.makeUnsafe<void>();
   const fixture = setup({
     probes: { "barte-admin": "expired" },
@@ -349,22 +370,32 @@ it.live("#518/AC-3 signs in through the CLI, shows the code, and ends signed in"
   );
 });
 
-it.live("#518/AC-3 reports a failed, timed-out or cancelled login on the row", () => {
-  const outcomes: Array<[AwsLoginOutcome, string]> = [
-    ["failed", "failed"],
-    ["timed-out", "expired"],
+it.effect("#518/AC-3 reports a failed, timed-out or cancelled login on the row", () => {
+  const outcomes: Array<[AwsLoginOutcome, string, Options]> = [
+    ["failed", "failed", {}],
+    ["timed-out", "expired", {}],
+    [
+      "failed",
+      "failed",
+      {
+        probes: { "barte-admin": "expired" },
+        cache: { barte: '{"expiresAt":"2020-01-01T00:00:00Z"}' },
+      },
+    ],
   ];
-  return Effect.forEach(outcomes, ([outcome, problem]) => {
-    const fixture = setup({ login: () => Effect.succeed(outcome) });
+  return Effect.forEach(outcomes, ([outcome, problem, from]) => {
+    const fixture = setup({ ...from, login: () => Effect.succeed(outcome) });
     return withCloud(fixture, (cloud) =>
       Effect.gen(function* () {
-        yield* cloud.getState;
+        const before = entry(yield* cloud.getState, "barte")?.status;
         const settled = waitFor(
           cloud,
           (s) => s.flow === null && entry(s, "barte")?.problem === problem,
         );
         yield* control(cloud, { action: "sign-in", sessionId: "barte" });
-        assert.strictEqual(entry(yield* settled, "barte")?.problem, problem);
+        const after = entry(yield* settled, "barte");
+        assert.strictEqual(after?.problem, problem);
+        assert.strictEqual(after?.status, before);
       }),
     );
   }).pipe(
@@ -393,7 +424,52 @@ it.live("#518/AC-3 reports a failed, timed-out or cancelled login on the row", (
   );
 });
 
-it.live("#518/AC-4 is the not-available state when the CLI is missing or v1", () => {
+it.effect("stops a sign-in that dies without writing what the defect said", () => {
+  const fixture = setup({
+    login: () => Effect.die(new TypeError(`bad value ${ACCESS_TOKEN}`)),
+  });
+  return withCloud(fixture, (cloud) =>
+    Effect.gen(function* () {
+      yield* cloud.getState;
+      const settled = waitFor(
+        cloud,
+        (s) => s.flow === null && entry(s, "barte")?.problem === "failed",
+      );
+      yield* control(cloud, { action: "sign-in", sessionId: "barte" });
+      yield* settled;
+      const stopped = fixture.logs.filter((line) => line.includes("stopped unexpectedly"));
+      assert.strictEqual(stopped.length, 1);
+      assert.include(stopped[0], "TypeError");
+      assert.include(stopped[0], "barte");
+      for (const line of fixture.logs) assert.notInclude(line, ACCESS_TOKEN);
+    }),
+  );
+});
+
+it.effect(
+  "deletes the legacy aws-sso.bin on start, and logs only the error tag when it cannot",
+  () => {
+    const clean = setup();
+    const blocked = setup({ removeFails: "PermissionDenied" });
+    const run = (fixture: ReturnType<typeof setup>) =>
+      withCloud(fixture, (cloud) => cloud.getState.pipe(Effect.asVoid));
+    return Effect.gen(function* () {
+      yield* run(clean);
+      assert.deepStrictEqual(clean.removed, [`${STATE_DIR}/aws-sso.bin|force=true`]);
+      assert.deepStrictEqual(
+        clean.logs.filter((line) => line.includes("legacy")),
+        [],
+      );
+      yield* run(blocked);
+      const warned = blocked.logs.filter((line) => line.includes("legacy"));
+      assert.strictEqual(warned.length, 1);
+      assert.include(warned[0], "PermissionDenied");
+      for (const line of blocked.logs) assert.notInclude(line, ACCESS_TOKEN);
+    });
+  },
+);
+
+it.effect("#518/AC-4 is the not-available state when the CLI is missing or v1", () => {
   const cases: Array<[AwsCliInfo, string]> = [
     [{ state: "missing", deviceCode: false }, "cli-missing"],
     [{ state: "unsupported", deviceCode: false }, "cli-unsupported"],
@@ -412,7 +488,7 @@ it.live("#518/AC-4 is the not-available state when the CLI is missing or v1", ()
   });
 });
 
-it.live("reads nothing while the Labs switch is off", () => {
+it.effect("reads nothing while the Labs switch is off", () => {
   const fixture = setup({ enabled: false });
   return withCloud(fixture, (cloud) =>
     Effect.gen(function* () {
@@ -425,21 +501,24 @@ it.live("reads nothing while the Labs switch is off", () => {
   );
 });
 
-it.live("#518/AC-5 hands the SSM code the session's own profile and that profile's region", () => {
-  const fixture = setup();
-  return withCloud(fixture, (cloud) =>
-    Effect.gen(function* () {
-      assert.deepStrictEqual(yield* cloud.profileOf("barte"), {
-        name: "barte-admin",
-        region: "us-east-1",
-      });
-      assert.deepStrictEqual(yield* cloud.profileOf("corp"), { name: "corp-ops", region: null });
-      assert.strictEqual(yield* cloud.profileOf("missing"), null);
-    }),
-  );
-});
+it.effect(
+  "#518/AC-5 hands the SSM code the session's own profile and that profile's region",
+  () => {
+    const fixture = setup();
+    return withCloud(fixture, (cloud) =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(yield* cloud.profileOf("barte"), {
+          name: "barte-admin",
+          region: "us-east-1",
+        });
+        assert.deepStrictEqual(yield* cloud.profileOf("corp"), { name: "corp-ops", region: null });
+        assert.strictEqual(yield* cloud.profileOf("missing"), null);
+      }),
+    );
+  },
+);
 
-it.live("#518/AC-6 carries no token in the state it publishes or the logs it writes", () => {
+it.effect("#518/AC-6 carries no token in the state it publishes or the logs it writes", () => {
   const fixture = setup({
     probes: { "barte-admin": "ok" },
     cache: {

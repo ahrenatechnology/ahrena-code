@@ -19,12 +19,15 @@ export interface AwsViewContext {
   readonly formatTime: (iso: string) => string;
 }
 
-/** The problems of a signed-out session that read as a failed sign-in; the rest are not shown on the row. */
+/** The problems that read as a failed sign-in, on a signed-out or an expired session; the rest are not shown on the row. */
 const ERROR_CAUSE: Partial<Record<DesktopAwsProblem, AwsSignInErrorCause>> = {
   expired: "code-expired",
   failed: "failed",
   unreachable: "network",
 };
+
+const errorCauseOf = (entry: DesktopAwsSessionEntry): AwsSignInErrorCause | undefined =>
+  entry.problem === null ? undefined : ERROR_CAUSE[entry.problem];
 
 function flowState(
   flow: DesktopAwsFlow | null,
@@ -55,13 +58,17 @@ function stateOf(
       return flowState(flow, entry.id, context);
     case "valid":
       return { kind: "valid" };
-    case "expired":
-      return {
-        kind: "expired",
-        expiredAtTime: entry.expiresAt === null ? "" : context.formatTime(entry.expiresAt),
-      };
+    case "expired": {
+      const cause = errorCauseOf(entry);
+      return cause === undefined
+        ? {
+            kind: "expired",
+            expiredAtTime: entry.expiresAt === null ? "" : context.formatTime(entry.expiresAt),
+          }
+        : { kind: "error", cause };
+    }
     case "signed-out": {
-      const cause = entry.problem === null ? undefined : ERROR_CAUSE[entry.problem];
+      const cause = errorCauseOf(entry);
       return cause === undefined ? { kind: "no-session" } : { kind: "error", cause };
     }
   }

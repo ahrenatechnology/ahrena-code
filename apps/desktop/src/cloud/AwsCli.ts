@@ -14,7 +14,10 @@ import { SAFE_CLI_NAME } from "./AwsConfig.ts";
 
 const VERSION_TIMEOUT = Duration.seconds(10);
 const PROBE_TIMEOUT = Duration.seconds(15);
-const LOGIN_TIMEOUT = Duration.seconds(300);
+/** How long AWS accepts a device code; the CLI does not report it. */
+export const DEVICE_CODE_LIFETIME = Duration.minutes(10);
+/** Past the code's lifetime, so the CLI reports the lapse itself; this only stops a login that hangs. */
+const LOGIN_TIMEOUT = Duration.sum(DEVICE_CODE_LIFETIME, Duration.seconds(30));
 const KILL_GRACE = Duration.seconds(3);
 const MAX_URI_CHARS = 2048;
 /** The first CLI that has `--use-device-code`. */
@@ -196,56 +199,65 @@ const layerProcess = Layer.effect(
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const shell = yield* DesktopShellEnvironment.DesktopShellEnvironment;
-    const run = (input: CliInput): Effect.Effect<CliResult> =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          yield* shell.awaitDiscovery;
-          const child = yield* spawner.spawn(
-            ChildProcess.make("aws", input.args, {
-              stdin: "ignore",
-              env: processEnvironment,
-              extendEnv: true,
-              killSignal: "SIGTERM",
-              forceKillAfter: KILL_GRACE,
+    const run = Effect.fn("AwsCliProcess.run")(
+      function* (input: CliInput) {
+        yield* shell.awaitDiscovery;
+        const child = yield* spawner.spawn(
+          ChildProcess.make("aws", input.args, {
+            stdin: "ignore",
+            env: processEnvironment,
+            extendEnv: true,
+            killSignal: "SIGTERM",
+            forceKillAfter: KILL_GRACE,
+          }),
+        );
+        const out = yield* Ref.make("");
+        const collect = Effect.fn("AwsCliProcess.stdout")(function* (text: string) {
+          yield* Ref.update(out, (before) => (before.length > 65536 ? before : before + text));
+          if (input.onStdout !== undefined) yield* input.onStdout(text);
+        });
+        const [, stderr, exit] = yield* Effect.all(
+          [
+            child.stdout.pipe(Stream.decodeText(), Stream.runForEach(collect)),
+            child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+            child.exitCode,
+          ],
+          { concurrency: "unbounded" },
+        );
+        return {
+          exitCode: Number(exit),
+          stdout: yield* Ref.get(out),
+          stderr: stderr.slice(0, 16384),
+          timedOut: false,
+        } satisfies CliResult;
+      },
+      Effect.scoped,
+      (self, input) =>
+        self.pipe(
+          Effect.timeoutOption(input.timeout),
+          Effect.map(
+            Option.getOrElse((): CliResult => ({
+              exitCode: null,
+              stdout: "",
+              stderr: "",
+              timedOut: true,
+            })),
+          ),
+          Effect.tapError((error) =>
+            Effect.logWarning("The aws process could not run.", {
+              operation: input.args[0] ?? "unknown",
+              failure: error._tag,
+              code: error.reason._tag,
             }),
-          );
-          const out = yield* Ref.make("");
-          const collect = Effect.fn("AwsCliProcess.stdout")(function* (text: string) {
-            yield* Ref.update(out, (before) => (before.length > 65536 ? before : before + text));
-            if (input.onStdout !== undefined) yield* input.onStdout(text);
-          });
-          const [, stderr, exit] = yield* Effect.all(
-            [
-              child.stdout.pipe(Stream.decodeText(), Stream.runForEach(collect)),
-              child.stderr.pipe(Stream.decodeText(), Stream.mkString),
-              child.exitCode,
-            ],
-            { concurrency: "unbounded" },
-          );
-          return {
-            exitCode: Number(exit),
-            stdout: yield* Ref.get(out),
-            stderr: stderr.slice(0, 16384),
-            timedOut: false,
-          } satisfies CliResult;
-        }),
-      ).pipe(
-        Effect.timeoutOption(input.timeout),
-        Effect.map(
-          Option.getOrElse((): CliResult => ({
+          ),
+          Effect.orElseSucceed((): CliResult => ({
             exitCode: null,
             stdout: "",
             stderr: "",
-            timedOut: true,
+            timedOut: false,
           })),
         ),
-        Effect.orElseSucceed((): CliResult => ({
-          exitCode: null,
-          stdout: "",
-          stderr: "",
-          timedOut: false,
-        })),
-      );
+    );
     return { run };
   }),
 );

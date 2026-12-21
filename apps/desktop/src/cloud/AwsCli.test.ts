@@ -1,10 +1,20 @@
 import { assert, describe, it } from "@effect/vitest";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as PlatformError from "effect/PlatformError";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 
 import {
+  AwsCli,
+  DEVICE_CODE_LIFETIME,
   acceptVerificationUri,
   classifyProbe,
   extractDeviceCode,
+  layer,
   loginArgv,
   makeAwsCli,
   parseAwsVersion,
@@ -218,6 +228,59 @@ describe("AwsCli", () => {
         onDeviceCode: () => Effect.void,
       });
       assert.strictEqual(unsafe, "failed");
+
+      const timeouts: Array<Duration.Input> = [];
+      yield* cliOver((input) => (timeouts.push(input.timeout), result({}))).login({
+        target: { kind: "sso-session", name: "barte" },
+        deviceCode: true,
+        onDeviceCode: () => Effect.void,
+      });
+      assert.isAtLeast(
+        Duration.toMillis(timeouts[0] ?? 0),
+        Duration.toMillis(DEVICE_CODE_LIFETIME),
+      );
     }),
+  );
+
+  it.effect(
+    "logs the operation and the failure's tag when the process cannot run, and no output",
+    () =>
+      Effect.gen(function* () {
+        const logs: string[] = [];
+        const spawner = ChildProcessSpawner.make(() =>
+          Effect.fail(
+            PlatformError.systemError({
+              _tag: "NotFound",
+              module: "ChildProcess",
+              method: "spawn",
+              description: "aws --profile secret-profile: SECRET-OUTPUT",
+            }),
+          ),
+        );
+        const shell = Layer.succeed(DesktopShellEnvironment.DesktopShellEnvironment, {
+          awaitDiscovery: Effect.succeed(true),
+        } as unknown as DesktopShellEnvironment.DesktopShellEnvironment["Service"]); // The process layer waits on discovery and uses nothing else.
+        const logger = Logger.layer([
+          Logger.make((entry) => {
+            logs.push(JSON.stringify(entry.message));
+          }),
+        ]);
+        const probe = yield* AwsCli.pipe(
+          Effect.flatMap((cli) => cli.probe("secret-profile")),
+          Effect.provide(
+            layer.pipe(
+              Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner)),
+              Layer.provide(shell),
+              Layer.provideMerge(logger),
+            ),
+          ),
+        );
+        assert.deepStrictEqual(probe, { result: "unknown", accountId: null });
+        assert.strictEqual(logs.length, 1);
+        assert.include(logs[0], "sts");
+        assert.include(logs[0], "NotFound");
+        assert.notInclude(logs[0], "secret-profile");
+        assert.notInclude(logs[0], "SECRET-OUTPUT");
+      }),
   );
 });

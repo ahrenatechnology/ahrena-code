@@ -52,7 +52,6 @@ export class DesktopEnvironment extends Context.Service<
     readonly desktopSettingsPath: string;
     readonly clientSettingsPath: string;
     readonly savedEnvironmentRegistryPath: string;
-    readonly awsSsoPath: string;
     readonly vpnProfilesPath: string;
     readonly serverSettingsPath: string;
     readonly logDir: string;
@@ -211,7 +210,6 @@ const make = Effect.fn("desktop.environment.make")(function* (
     desktopSettingsPath: path.join(stateDir, "desktop-settings.json"),
     clientSettingsPath: path.join(stateDir, CLIENT_SETTINGS_FILE_NAME),
     savedEnvironmentRegistryPath: path.join(stateDir, "saved-environments.json"),
-    awsSsoPath: path.join(stateDir, "aws-sso.bin"),
     vpnProfilesPath: path.join(stateDir, "vpn-profiles.bin"),
     serverSettingsPath: path.join(stateDir, "settings.json"),
     logDir: path.join(stateDir, "logs"),
