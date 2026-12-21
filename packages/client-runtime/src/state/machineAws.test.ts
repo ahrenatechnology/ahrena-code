@@ -224,6 +224,7 @@ const makeFakeEnvironment = Effect.fn("TestMachineAws.makeFakeEnvironment")(func
   environmentId: EnvironmentId,
   sessionsAnswer: unknown,
 ) {
+  // The fake answers only machineAws.sessions, the one method these atoms call on the session's client.
   const session = {
     client: { [WS_METHODS.machineAwsSessions]: () => Effect.succeed(sessionsAnswer) },
   } as unknown as RpcSession.RpcSession;
@@ -254,6 +255,7 @@ const makeFakeEnvironment = Effect.fn("TestMachineAws.makeFakeEnvironment")(func
     _id,
     stream,
   ) => Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor);
+  // The atoms reach the registry only through run and followStream.
   const environmentRegistry = EnvironmentRegistry.EnvironmentRegistry.of({
     run,
     followStream,
