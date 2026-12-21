@@ -20631,6 +20631,7 @@
   "97c2a69992d1df69": ["Remove connection ", ["name"], "?"],
   "e6b721ad5e50ce4c": "The tunnel is stopped if it is up, and the connection leaves this computer. Your ~/.ssh/config is not changed.",
   "4941155566a0ed44": "Remove connection",
+  "8132dab639be1b8c": "The tunnel stops. What runs on the machine keeps running, but you lose access to it from here until you start the tunnel again.",
   "76bfeac63b0468c2": [
     [
       "count",

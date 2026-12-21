@@ -26,6 +26,9 @@ type Gt = ReturnType<typeof useGT>;
 
 function stopDescription(connection: SsmConnectionView | null, gt: Gt): string {
   const count = connection?.ports.length ?? 0;
+  if (count === 0) {
+    return gt`The tunnel stops. What runs on the machine keeps running, but you lose access to it from here until you start the tunnel again.`;
+  }
   return gt`${plural(
     { count },
     {

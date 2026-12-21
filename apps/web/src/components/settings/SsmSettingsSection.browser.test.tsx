@@ -822,6 +822,23 @@ describe("SsmSettingsSection stop and remove (states 29 and 40)", () => {
     expect(actions.onStop).toHaveBeenCalledExactlyOnceWith("workstation");
   });
 
+  it("confirms a stop without naming zero ports when the machine forwards none", async () => {
+    const { screen, actions } = await renderSsm(
+      view([], { machines: [machineCard({ ports: [], portsRead: null })] }),
+    );
+    await using _screen = screen;
+    await userEvent.click(button("Parar o túnel"));
+    await expect
+      .element(
+        page.getByText(
+          "O túnel para. O que roda na máquina continua rodando, mas você perde o acesso por aqui até subir o túnel de novo.",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(page.getByRole("alertdialog")).not.toHaveTextContent("0 porta");
+    expect(actions.onStop).not.toHaveBeenCalled();
+  });
+
   it("confirms before removing a connection and says the ssh config is not changed", async () => {
     const { screen, actions } = await renderSsm(view([connection()]));
     await using _screen = screen;

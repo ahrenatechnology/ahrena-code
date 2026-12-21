@@ -20878,6 +20878,7 @@
   "97c2a69992d1df69": ["Remover a conexão ", ["name"], "?"],
   "e6b721ad5e50ce4c": "O túnel é parado, se estiver no ar, e a conexão sai deste computador. O seu ~/.ssh/config não é alterado.",
   "4941155566a0ed44": "Remover conexão",
+  "8132dab639be1b8c": "O túnel para. O que roda na máquina continua rodando, mas você perde o acesso por aqui até subir o túnel de novo.",
   "76bfeac63b0468c2": [
     [
       "count",
