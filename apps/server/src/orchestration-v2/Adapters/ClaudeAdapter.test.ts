@@ -1988,6 +1988,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
 describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mode", () => {
   it("marks asks that full access could not auto-allow and strips ANSI from the CLI's reason", () => {
     const presentation = ClaudeAdapter.claudeApprovalPresentation({
+      toolName: "Bash",
       permissionMode: "bypassPermissions",
       prompt: 'Claude wants to run rm -r -- "$rr/$h"',
       callbackOptions: {

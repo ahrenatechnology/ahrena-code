@@ -3245,10 +3245,9 @@ export function claudeCallsGatedPullRequestTool(toolName: string, toolInput: unk
 }
 
 /**
- * Approval-required threads put the gated calls to a person. A thread that cannot ask (approvals
- * off) refuses them. Such a thread, read-only sandbox or not, pre-approves neither gated tool, but a
- * launch argument that bypasses permissions or a `tool_call` relay would run them anyway, so the gate
- * holds them back there too. Other modes are left as they are.
+ * Approval-required threads put the gated calls to a person; a thread that cannot ask refuses them.
+ * Neither gated tool is pre-approved, and the `tool_call` relay gets no standing grant either. The
+ * gate still holds them back when a permission-bypassing launch argument or the relay reaches them.
  */
 export function claudePullRequestGate(
   runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy,
@@ -5416,7 +5415,7 @@ const CLAUDE_NO_STANDING_GRANT_OPTIONS = [
 ] satisfies ReadonlyArray<ProviderApprovalOption>;
 
 export function claudeApprovalPresentation(input: {
-  readonly toolName?: string;
+  readonly toolName: string;
   readonly permissionMode: PermissionMode;
   readonly prompt: string;
   readonly callbackOptions: Pick<
@@ -5445,7 +5444,7 @@ export function claudeApprovalPresentation(input: {
     ...(reason === "" || reason === input.prompt ? {} : { reason }),
     ...(fullAccessOverride === undefined ? {} : { fullAccessOverride }),
     ...(input.callbackOptions.suppressAlwaysAllowRule === true ||
-    (input.toolName !== undefined && isAhrenaToolCallRelay(input.toolName))
+    isAhrenaToolCallRelay(input.toolName)
       ? { options: CLAUDE_NO_STANDING_GRANT_OPTIONS }
       : {}),
   };
