@@ -790,7 +790,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   });
 
   const machineStep = Effect.fn("DesktopSsm.machineStep")(function* (
-    action: DesktopSsmAction & { readonly id: string },
+    action: Exclude<DesktopSsmAction, { action: "save-connection" | "update-connection" }>,
   ) {
     if (action.action === "cancel") return yield* machines.cancel(action.id);
     if (
@@ -805,25 +805,22 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   });
 
   const dispatchMachine = Effect.fn("DesktopSsm.dispatchMachine")(function* (
-    action: DesktopSsmAction & { readonly id: string },
+    action: Exclude<DesktopSsmAction, { action: "save-connection" | "update-connection" }>,
   ) {
     const next = yield* machineStep(action);
     if (next !== null) yield* setProblem(next);
   });
 
   const dispatch = (action: DesktopSsmAction) => {
-    const target =
-      action.action === "save-connection" || action.action === "update-connection"
-        ? action.config.id
-        : action.id;
-    if (!connections.has(target) && machines.owns(target)) {
-      return dispatchMachine(action as DesktopSsmAction & { readonly id: string });
+    if (action.action === "save-connection" || action.action === "update-connection") {
+      const { id } = action.config;
+      if (!connections.has(id) && machines.owns(id)) return setProblem("not-allowed");
+      return action.action === "save-connection"
+        ? saveConnection(action.config)
+        : updateConnection(action.config);
     }
+    if (!connections.has(action.id) && machines.owns(action.id)) return dispatchMachine(action);
     switch (action.action) {
-      case "save-connection":
-        return saveConnection(action.config);
-      case "update-connection":
-        return updateConnection(action.config);
       case "remove-connection":
         return removeConnection(action.id);
       case "cancel":
