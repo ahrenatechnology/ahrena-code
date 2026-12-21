@@ -2008,6 +2008,16 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
     ]);
   });
 
+  it.effect("#532/AC-3 offers Auto the projects folder of the account's config directory", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-memory-" });
+      const h = yield* makeClaudeHarness({ environment: { CLAUDE_CONFIG_DIR: configDir } });
+      assert.equal(h.runtime.autoMemoryRoot, path.join(configDir, "projects"));
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("Auto-accept edits asks before a Bash command instead of allowing it", () =>
     Effect.gen(function* () {
       const h = yield* makeClaudeHarness({ runtimePolicy: { runtimeMode: "auto-accept-edits" } });

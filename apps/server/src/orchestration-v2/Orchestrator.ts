@@ -20611,7 +20611,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const scratchRoot = Option.isSome(serverConfig)
             ? scratchFolderRootOf(serverConfig.value.baseDir)
             : undefined;
-          if (hasAutoSpecialistAction(actions.turnItems, { cwd, attachmentsDir, scratchRoot }))
+          const { providerThreads } = yield* projectionStore
+            .getThreadRecords(command.threadId, ["providerThreads"])
+            .pipe(mapDispatchError(command));
+          const providerThread = providerThreads.find(
+            (candidate) => candidate.id === run.providerThreadId,
+          );
+          const memoryRoot =
+            providerThread?.providerSessionId == null
+              ? undefined
+              : Option.getOrUndefined(
+                  yield* providerSessions
+                    .get(providerThread.providerSessionId)
+                    .pipe(mapDispatchError(command)),
+                )?.autoMemoryRoot;
+          if (
+            hasAutoSpecialistAction(actions.turnItems, {
+              cwd,
+              attachmentsDir,
+              scratchRoot,
+              memoryRoot,
+            })
+          )
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,

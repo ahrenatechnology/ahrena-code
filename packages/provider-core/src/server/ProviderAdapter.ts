@@ -943,6 +943,11 @@ export interface ProviderAdapterSessionRuntime {
    * `autoAnswerGuard`. An adapter without it ignores the guard.
    */
   readonly enforcesAutoAnswerGuard?: true;
+  /**
+   * Set only by an adapter whose provider keeps the account's memory in `<root>/<project>/memory/`.
+   * Auto's guard and post-turn check let a turn read and edit the files under it.
+   */
+  readonly autoMemoryRoot?: string;
   readonly getModelContextWindow?: (
     modelSelection: ModelSelection,
     cwd?: string | null,

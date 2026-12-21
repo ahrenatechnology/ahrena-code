@@ -233,6 +233,7 @@ import {
   compileClaudeModelSelection,
   type CompiledClaudeModelSelection,
 } from "../../claudeModelOptions.ts";
+import { isMemoryEntryPath } from "../../ahrena/autoMemory.ts";
 import { relayedTool } from "../../ahrena/autoOutcome.ts";
 import { frameworkInstructions } from "../../ahrena/frameworkRuntime.ts";
 import * as ServerConfig from "../../config.ts";
@@ -15487,16 +15488,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const transcriptPath = yield* locateClaudeTranscript(input.nativeThreadId);
             if (transcriptPath === undefined) return;
             const projectsDir = yield* claudeProjectsDir;
-            const collector = createClaudeAutoMemoryRestoreCollector((filePath) => {
-              const relative = path.relative(projectsDir, path.resolve(filePath));
-              const [project, folder, ...rest] = relative.split(path.sep);
-              return (
-                !path.isAbsolute(relative) &&
-                project !== ".." &&
-                folder === "memory" &&
-                rest.length > 0
-              );
-            });
+            const collector = createClaudeAutoMemoryRestoreCollector((filePath) =>
+              isMemoryEntryPath(projectsDir, filePath),
+            );
             yield* fileSystem.stream(transcriptPath).pipe(
               Stream.decodeText(),
               Stream.splitLines,
@@ -17714,6 +17708,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ),
         );
 
+        const autoMemoryRoot = yield* claudeProjectsDir;
         const runtime: ProviderAdapter.ProviderAdapterSessionRuntime = {
           instanceId: adapterOptions.instanceId,
           driver: CLAUDE_PROVIDER,
@@ -17726,6 +17721,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           events: Stream.fromEffectRepeat(Queue.take(events)),
           backgroundTasksEndWithProcess: true,
           enforcesAutoAnswerGuard: true,
+          autoMemoryRoot,
           hasPendingBackgroundWork: Effect.gen(function* () {
             // A wakeup can be up to an hour out, past the idle timeout, and dies with the process.
             if (
