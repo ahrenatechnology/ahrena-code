@@ -38,7 +38,7 @@ it("#551/AC-5 ignores a provider agent path as a title and falls back to the lin
   assert.strictEqual(subagentThreadTitle({ title: "/root", prompt: "", ordinal: 3 }), "Subagent 3");
 });
 
-it("#551/AC-1 discards a provider title that repeats the parent's title (whitespace aside) and uses the prompt", () => {
+it("#551/AC-5 discards a provider title that repeats the parent's title (whitespace aside) and uses the prompt", () => {
   assert.strictEqual(
     subagentThreadTitle({
       title: "  Fix login  ",
@@ -50,7 +50,7 @@ it("#551/AC-1 discards a provider title that repeats the parent's title (whitesp
   );
 });
 
-it("#551/AC-1 falls to the lineage fallback when the provider title and the prompt both repeat the parent's title", () => {
+it("#551/AC-5 falls to the lineage fallback when the provider title and the prompt both repeat the parent's title", () => {
   assert.strictEqual(
     subagentThreadTitle({
       title: "Fix login",
@@ -62,7 +62,7 @@ it("#551/AC-1 falls to the lineage fallback when the provider title and the prom
   );
 });
 
-it("#551/AC-1 falls to the fallback when only the prompt repeats the parent's title", () => {
+it("#551/AC-5 falls to the fallback when only the prompt repeats the parent's title", () => {
   assert.strictEqual(
     subagentThreadTitle({ prompt: "Fix login", ordinal: 3, parentTitle: " Fix login " }),
     "Subagent 3",
