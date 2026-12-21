@@ -19,7 +19,6 @@ export interface RouterCaseExpectation {
   readonly topicCount?: number;
   readonly firstTopicIncludes?: string | ReadonlyArray<string>;
   readonly firstTopicExcludes?: string | ReadonlyArray<string>;
-  /** Whether the router must report the user's approval of a send Auto drafted; a missing field counts as false. */
   readonly approvedSend?: boolean;
 }
 

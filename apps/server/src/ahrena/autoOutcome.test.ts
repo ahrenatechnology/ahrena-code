@@ -1886,8 +1886,13 @@ describe("Auto answer turn with an approved send", () => {
       "mcp__claude_ai_Slack__slack_create_canvas",
       "mcp__slack__send_and_delete_message",
       "mcp__github__merge_pull_request",
-    ])
+      "mcp__x__send_payment",
+      "mcp__x__send_invoice",
+      "mcp__http__post_request",
+    ]) {
       expect(isAutoSpecialistAction(item(name), options), name).toBe(true);
+      expect(isAutoSpecialistAction(item("tool_call", { name }), options), name).toBe(true);
+    }
     expect(isAutoSpecialistAction(item("tool_call", {}), options)).toBe(true);
   });
 
@@ -1913,6 +1918,12 @@ describe("Auto answer turn with an approved send", () => {
     ["a send that also deletes", "mcp__x__send_and_delete_message", {}],
     ["a comment that also closes", "mcp__x__add_comment_and_close", {}],
     ["a send after a write verb", "mcp__x__create_and_send_message", {}],
+    ["a send of a payment", "mcp__x__send_payment", {}],
+    ["a send of an invoice", "mcp__x__send_invoice", {}],
+    ["a post of a request", "mcp__http__post_request", {}],
+    ["a relayed send of a payment", RELAY, { name: "mcp__x__send_payment" }],
+    ["a relayed send of an invoice", RELAY, { name: "mcp__x__send_invoice" }],
+    ["a relayed post of a request", RELAY, { name: "mcp__http__post_request" }],
     ["a relayed create", RELAY, { name: "mcp__claude_ai_Slack__slack_create_canvas" }],
     ["a relay with no target", RELAY, {}],
     ["an Ahrena forge comment", "mcp__ahrena-code__comment_on_issue", {}],

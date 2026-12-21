@@ -125,7 +125,6 @@ const cases: ReadonlyArray<{
   topicCount?: number;
   firstTopicIncludes?: string | ReadonlyArray<string>;
   firstTopicExcludes?: string | ReadonlyArray<string>;
-  /** Whether the router must set approvedSend; a case that does not pin it is not graded on it. */
   approvedSend?: boolean;
   /** Every case runs under every persona; this pins the specialist only for the persona that owns the entry, and the others expect `agentName`, if any. */
   personaAgentName?: Partial<Record<AutoPersona, string>>;

@@ -20195,8 +20195,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         let action: "answer" | "consult" | "continue" | "delegate" | "blocked" =
           command.proposal.action;
         let context: string;
-        // Only the router's own answer for this request records the user's approval of a send; every
-        // other path to an answer (a follow-up rerouted here, the unapplied-proposal fallback) never does.
+        // Only the router's own answer for this request can carry the user's approval of a send.
         let approvedSend = false;
         const directAnswerContext =
           "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
