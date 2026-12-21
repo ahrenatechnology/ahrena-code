@@ -353,6 +353,41 @@ describe("#520/AC-1 a machines.json entry with a refused label", () => {
       }),
     ).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
   });
+
+  it.live(
+    "#520/AC-1 still logs a machine dropped for the list limit while an entry is skipped",
+    () => {
+      const [workstation] = (JSON.parse(machinesFile()) as { machines: Array<{ id: string }> })
+        .machines;
+      const many = Array.from({ length: 65 }, (_, index) => ({
+        ...workstation,
+        id: `m${index}`,
+        port: 15000 + index,
+      }));
+      const file = JSON.stringify({
+        machines: [
+          ...many,
+          { id: "bad-label", label: "label-with-tab\tsentinel-text", port: 14999 },
+        ],
+      });
+      const logged: string[] = [];
+      const logger = Logger.make(({ message, logLevel }) => {
+        logged.push(JSON.stringify({ logLevel, message }));
+      });
+      return run({ session: "valid", file }, (h) =>
+        Effect.gen(function* () {
+          const { ssm } = yield* h.open;
+          yield* ssm.refresh;
+          yield* ssm.refresh;
+          const warnings = logged.filter((line) => line.includes("ssm machines listed"));
+          assert.equal(warnings.length, 1, "the same issue is logged once");
+          assert.include(warnings[0], "machines-skipped:label");
+          assert.include(warnings[0], "too-many");
+          assert.notInclude(logged.join("\n"), "sentinel-text");
+        }),
+      ).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+    },
+  );
 });
 
 describe("#520/AC-1 a source that stops reading keeps its machines on screen and refuses runs", () => {

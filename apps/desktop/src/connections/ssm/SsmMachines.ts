@@ -116,22 +116,31 @@ interface ListingProblem {
   readonly reason: string;
   /** File indices of the entries skipped for a label; their text is never kept. */
   readonly skippedIndices: ReadonlyArray<number>;
+  /** The first reason a machine was dropped, carried beside skipped labels so neither hides the other. */
+  readonly droppedReason: DroppedReason | null;
 }
 
-/** What to warn about, in precedence: an invalid file, then entries skipped for a label, then machines dropped. */
+/**
+ * What to warn about, in precedence: an invalid file, then entries skipped for a label, then machines
+ * dropped. A drop that happens alongside skipped labels rides in the same warning.
+ */
 const listingProblem = (
   reading: MachinesFileReading,
   dropped: ReadonlyArray<DroppedReason>,
 ): ListingProblem | null => {
   if (reading.status === "invalid") {
-    return { reason: `machines-file:${reading.reason}`, skippedIndices: [] };
+    return { reason: `machines-file:${reading.reason}`, skippedIndices: [], droppedReason: null };
   }
   if (reading.status === "ok" && reading.skipped.length > 0) {
-    return { reason: "machines-skipped:label", skippedIndices: reading.skipped };
+    return {
+      reason: "machines-skipped:label",
+      skippedIndices: reading.skipped,
+      droppedReason: dropped[0] ?? null,
+    };
   }
   return dropped[0] === undefined
     ? null
-    : { reason: `machines-dropped:${dropped[0]}`, skippedIndices: [] };
+    : { reason: `machines-dropped:${dropped[0]}`, skippedIndices: [], droppedReason: null };
 };
 
 const knownNames = (aws: DesktopAwsState): ReadonlySet<string> =>
@@ -209,7 +218,10 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
       takenIds: new Set(saved.map((config) => config.id)),
     });
     const problem = listingProblem(reading, built.dropped);
-    const issue = problem === null ? null : [problem.reason, ...problem.skippedIndices].join(":");
+    const issue =
+      problem === null
+        ? null
+        : [problem.reason, ...problem.skippedIndices, problem.droppedReason ?? ""].join(":");
     if (issue !== lastIssue) {
       lastIssue = issue;
       if (problem !== null) {
@@ -218,6 +230,7 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
           reason: problem.reason,
           skippedCount: problem.skippedIndices.length,
           skippedIndices: problem.skippedIndices,
+          droppedReason: problem.droppedReason,
         });
       }
     }
