@@ -633,128 +633,135 @@ const measureColdStartRouteMemory = Effect.fn("routingBenchmark.coldStartRouteMe
   },
 );
 
+// Wall-clock budget, not virtual time: the scenarios run on TestClock, so their wall time is the CPU
+// cost of the simulation, which CI contention pushes near vitest's 5s default (15s is about 3x the slowest passing CI run).
+const BENCHMARK_WALL_CLOCK_TIMEOUT_MS = 15_000;
+
 describe("client multi-route failover, anti-flapping & connection hygiene benchmark", () => {
-  it.effect("measures routing failover, anti-flapping, resume, and disposal ceilings", () =>
-    Effect.gen(function* () {
-      const tier3 = yield* measureThreeTierFailover();
-      const flappingDrops = yield* measureFlappingLanOver10m();
-      const refusedLanHttp = yield* measureRefusedLanProbesIn30m();
-      const silentDirectProbes = yield* measureSilentDirectProbesIn30m();
-      const relayRefused = yield* measureRelayRefusedDeadDirectAttempt();
-      const mobileResume = yield* measureMobileLongResumeDeadSocket();
-      const coldStart = yield* measureColdStartRouteMemory();
-      const disposal = yield* measureDisposalHygiene();
+  it.effect(
+    "measures routing failover, anti-flapping, resume, and disposal ceilings",
+    () =>
+      Effect.gen(function* () {
+        const tier3 = yield* measureThreeTierFailover();
+        const flappingDrops = yield* measureFlappingLanOver10m();
+        const refusedLanHttp = yield* measureRefusedLanProbesIn30m();
+        const silentDirectProbes = yield* measureSilentDirectProbesIn30m();
+        const relayRefused = yield* measureRelayRefusedDeadDirectAttempt();
+        const mobileResume = yield* measureMobileLongResumeDeadSocket();
+        const coldStart = yield* measureColdStartRouteMemory();
+        const disposal = yield* measureDisposalHygiene();
 
-      const metrics: ReadonlyArray<RoutingBenchmarkMetric> = [
-        {
-          id: "failover-lan-to-tailnet-ms",
-          label: "LAN -> Tailnet failover time on blackhole + network-changed",
-          unit: "ms",
-          observed: tier3.lanToTailnetMs,
-          ceiling: ROUTING_CEILINGS["failover-lan-to-tailnet-ms"],
-        },
-        {
-          id: "failover-tailnet-to-relay-ms",
-          label: "Tailnet -> Relay failover time on blackhole + network-changed",
-          unit: "ms",
-          observed: tier3.tailnetToRelayMs,
-          ceiling: ROUTING_CEILINGS["failover-tailnet-to-relay-ms"],
-        },
-        {
-          id: "failover-open-sockets",
-          label: "Max open sockets after 3-tier failover",
-          unit: "count",
-          observed: tier3.maxOpenSockets,
-          ceiling: ROUTING_CEILINGS["failover-open-sockets"],
-        },
-        {
-          id: "flapping-lan-drops-in-10m",
-          label: "Flapping LAN connect/drop cycles over 10m (with healthy Relay)",
-          unit: "count",
-          observed: flappingDrops,
-          ceiling: ROUTING_CEILINGS["flapping-lan-drops-in-10m"],
-        },
-        {
-          id: "refused-lan-http-requests-in-30m",
-          label: "HTTP requests sent to 401-refused LAN over 30m Relay session",
-          unit: "count",
-          observed: refusedLanHttp,
-          ceiling: ROUTING_CEILINGS["refused-lan-http-requests-in-30m"],
-        },
-        {
-          id: "silent-lan-tailnet-http-probes-in-30m",
-          label: "HTTP probes sent to silent LAN + Tailnet over 30m Relay session",
-          unit: "count",
-          observed: silentDirectProbes,
-          ceiling: ROUTING_CEILINGS["silent-lan-tailnet-http-probes-in-30m"],
-        },
-        {
-          id: "relay-refused-dead-direct-attempt-ms",
-          label: "Outage attempt duration (silent LAN+Tailnet, Relay refused)",
-          unit: "ms",
-          observed: relayRefused.attemptMs,
-          ceiling: ROUTING_CEILINGS["relay-refused-dead-direct-attempt-ms"],
-        },
-        {
-          id: "relay-refused-dead-direct-http-probes",
-          label: "Direct HTTP probes per attempt (silent LAN+Tailnet, Relay refused)",
-          unit: "count",
-          observed: relayRefused.directHttpProbes,
-          ceiling: ROUTING_CEILINGS["relay-refused-dead-direct-http-probes"],
-        },
-        {
-          id: "mobile-long-resume-dead-socket-ms",
-          label: "Mobile long-resume recovery time against silently dead socket",
-          unit: "ms",
-          observed: mobileResume.resumeMs,
-          ceiling: ROUTING_CEILINGS["mobile-long-resume-dead-socket-ms"],
-        },
-        {
-          id: "mobile-long-resume-open-sockets",
-          label: "Open sockets remaining after mobile long-resume replacement",
-          unit: "count",
-          observed: mobileResume.openSocketsAfter,
-          ceiling: ROUTING_CEILINGS["mobile-long-resume-open-sockets"],
-        },
-        {
-          id: "cold-start-remembered-route-ms",
-          label: "Cold-start connect latency at home with remembered Relay (dead work LAN)",
-          unit: "ms",
-          observed: coldStart.rememberedReloadMs,
-          ceiling: ROUTING_CEILINGS["cold-start-remembered-route-ms"],
-        },
-        {
-          id: "cold-start-dual-lan-same-tier-ms",
-          label: "First cold-start connect latency with [silent work LAN, fast home LAN]",
-          unit: "ms",
-          observed: coldStart.dualLanColdStartMs,
-          ceiling: ROUTING_CEILINGS["cold-start-dual-lan-same-tier-ms"],
-        },
-        {
-          id: "disposal-open-sockets-after-disable",
-          label: "Open sockets remaining after 3x toggle + disable",
-          unit: "count",
-          observed: disposal.openSocketsAfterDisable,
-          ceiling: ROUTING_CEILINGS["disposal-open-sockets-after-disable"],
-        },
-        {
-          id: "disposal-idle-requests-in-5m",
-          label: "HTTP/WS/Relay requests sent over 5m while disabled",
-          unit: "count",
-          observed: disposal.idleRequestsIn5m,
-          ceiling: ROUTING_CEILINGS["disposal-idle-requests-in-5m"],
-        },
-      ];
+        const metrics: ReadonlyArray<RoutingBenchmarkMetric> = [
+          {
+            id: "failover-lan-to-tailnet-ms",
+            label: "LAN -> Tailnet failover time on blackhole + network-changed",
+            unit: "ms",
+            observed: tier3.lanToTailnetMs,
+            ceiling: ROUTING_CEILINGS["failover-lan-to-tailnet-ms"],
+          },
+          {
+            id: "failover-tailnet-to-relay-ms",
+            label: "Tailnet -> Relay failover time on blackhole + network-changed",
+            unit: "ms",
+            observed: tier3.tailnetToRelayMs,
+            ceiling: ROUTING_CEILINGS["failover-tailnet-to-relay-ms"],
+          },
+          {
+            id: "failover-open-sockets",
+            label: "Max open sockets after 3-tier failover",
+            unit: "count",
+            observed: tier3.maxOpenSockets,
+            ceiling: ROUTING_CEILINGS["failover-open-sockets"],
+          },
+          {
+            id: "flapping-lan-drops-in-10m",
+            label: "Flapping LAN connect/drop cycles over 10m (with healthy Relay)",
+            unit: "count",
+            observed: flappingDrops,
+            ceiling: ROUTING_CEILINGS["flapping-lan-drops-in-10m"],
+          },
+          {
+            id: "refused-lan-http-requests-in-30m",
+            label: "HTTP requests sent to 401-refused LAN over 30m Relay session",
+            unit: "count",
+            observed: refusedLanHttp,
+            ceiling: ROUTING_CEILINGS["refused-lan-http-requests-in-30m"],
+          },
+          {
+            id: "silent-lan-tailnet-http-probes-in-30m",
+            label: "HTTP probes sent to silent LAN + Tailnet over 30m Relay session",
+            unit: "count",
+            observed: silentDirectProbes,
+            ceiling: ROUTING_CEILINGS["silent-lan-tailnet-http-probes-in-30m"],
+          },
+          {
+            id: "relay-refused-dead-direct-attempt-ms",
+            label: "Outage attempt duration (silent LAN+Tailnet, Relay refused)",
+            unit: "ms",
+            observed: relayRefused.attemptMs,
+            ceiling: ROUTING_CEILINGS["relay-refused-dead-direct-attempt-ms"],
+          },
+          {
+            id: "relay-refused-dead-direct-http-probes",
+            label: "Direct HTTP probes per attempt (silent LAN+Tailnet, Relay refused)",
+            unit: "count",
+            observed: relayRefused.directHttpProbes,
+            ceiling: ROUTING_CEILINGS["relay-refused-dead-direct-http-probes"],
+          },
+          {
+            id: "mobile-long-resume-dead-socket-ms",
+            label: "Mobile long-resume recovery time against silently dead socket",
+            unit: "ms",
+            observed: mobileResume.resumeMs,
+            ceiling: ROUTING_CEILINGS["mobile-long-resume-dead-socket-ms"],
+          },
+          {
+            id: "mobile-long-resume-open-sockets",
+            label: "Open sockets remaining after mobile long-resume replacement",
+            unit: "count",
+            observed: mobileResume.openSocketsAfter,
+            ceiling: ROUTING_CEILINGS["mobile-long-resume-open-sockets"],
+          },
+          {
+            id: "cold-start-remembered-route-ms",
+            label: "Cold-start connect latency at home with remembered Relay (dead work LAN)",
+            unit: "ms",
+            observed: coldStart.rememberedReloadMs,
+            ceiling: ROUTING_CEILINGS["cold-start-remembered-route-ms"],
+          },
+          {
+            id: "cold-start-dual-lan-same-tier-ms",
+            label: "First cold-start connect latency with [silent work LAN, fast home LAN]",
+            unit: "ms",
+            observed: coldStart.dualLanColdStartMs,
+            ceiling: ROUTING_CEILINGS["cold-start-dual-lan-same-tier-ms"],
+          },
+          {
+            id: "disposal-open-sockets-after-disable",
+            label: "Open sockets remaining after 3x toggle + disable",
+            unit: "count",
+            observed: disposal.openSocketsAfterDisable,
+            ceiling: ROUTING_CEILINGS["disposal-open-sockets-after-disable"],
+          },
+          {
+            id: "disposal-idle-requests-in-5m",
+            label: "HTTP/WS/Relay requests sent over 5m while disabled",
+            unit: "count",
+            observed: disposal.idleRequestsIn5m,
+            ceiling: ROUTING_CEILINGS["disposal-idle-requests-in-5m"],
+          },
+        ];
 
-      process.stdout.write(`${renderMarkdownReport(metrics)}\n`);
+        process.stdout.write(`${renderMarkdownReport(metrics)}\n`);
 
-      const violations = metrics
-        .filter((m) => m.observed > m.ceiling)
-        .map(
-          (m) =>
-            `${m.id}: observed ${formatValue(m.observed, m.unit)} > ceiling ${formatValue(m.ceiling, m.unit)}`,
-        );
-      expect(violations).toEqual([]);
-    }),
+        const violations = metrics
+          .filter((m) => m.observed > m.ceiling)
+          .map(
+            (m) =>
+              `${m.id}: observed ${formatValue(m.observed, m.unit)} > ceiling ${formatValue(m.ceiling, m.unit)}`,
+          );
+        expect(violations).toEqual([]);
+      }),
+    BENCHMARK_WALL_CLOCK_TIMEOUT_MS,
   );
 });
