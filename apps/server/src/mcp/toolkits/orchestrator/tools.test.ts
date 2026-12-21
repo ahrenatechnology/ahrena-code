@@ -13,4 +13,19 @@ it("refuses a ahrena_thread_update whose fields do not fit its action", () => {
   expect(Exit.isSuccess(decode({ action: "rename", title: "New", environmentId: undefined }))).toBe(
     true,
   );
+
+  const tags = { add: ["urgent"] };
+  expect(Exit.isFailure(decode({ action: "update_tags" }))).toBe(true);
+  expect(Exit.isFailure(decode({ action: "rename", title: "New", tags }))).toBe(true);
+  expect(Exit.isFailure(decode({ action: "update_tags", title: "New", tags }))).toBe(true);
+  expect(Exit.isFailure(decode({ action: "update_tags", tags: { add: [], remove: [] } }))).toBe(
+    true,
+  );
+  // The overlap is judged after the tags are trimmed.
+  expect(
+    Exit.isFailure(decode({ action: "update_tags", tags: { add: ["a"], remove: [" a "] } })),
+  ).toBe(true);
+  expect(
+    Exit.isSuccess(decode({ action: "update_tags", tags: { add: ["a"], remove: ["b"] } })),
+  ).toBe(true);
 });

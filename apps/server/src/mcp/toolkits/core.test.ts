@@ -1,10 +1,15 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeOS from "node:os";
+
 import { expect, it } from "@effect/vitest";
 import {
+  AHRENA_AUTO_ID,
   ChatImageAttachment,
   CommandId,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   EventId,
+  FRAMEWORK_REVISION,
   GitRefName,
   MessageId,
   NodeId,
@@ -24,6 +29,7 @@ import {
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import { FetchHttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
@@ -62,6 +68,9 @@ import * as EnvironmentHandlers from "./environment/handlers.ts";
 const environmentId = EnvironmentId.make("mcp-core-environment");
 const threadId = ThreadId.make("mcp-core-thread");
 const fullAccessThreadId = ThreadId.make("mcp-core-full-access-thread");
+const autoThreadId = ThreadId.make("mcp-core-auto-thread");
+const autoDelegateThreadId = ThreadId.make("mcp-core-auto-delegate-thread");
+const autoUndecidedThreadId = ThreadId.make("mcp-core-auto-undecided-thread");
 
 const declaredFailure = (result: McpSchema.CallToolResult) => {
   const text = result.content[0];
@@ -82,6 +91,35 @@ const scope: McpInvocationContext.McpInvocationScope = {
   client: undefined,
   issuedAt: 0,
   capabilities: new Set(["orchestration"]),
+};
+
+// A thread on a provider that is offered user files, which is what html_export is for.
+const exporter: McpInvocationContext.McpInvocationScope = {
+  ...scope,
+  capabilities: new Set(["orchestration", "user-files"]),
+};
+
+// The same, on a full-access thread and on an Ahrena Auto thread that asks before it acts.
+const fullAccessExporter: McpInvocationContext.McpInvocationScope = {
+  ...exporter,
+  thread: { ...exporter.thread!, threadId: fullAccessThreadId },
+};
+const autoExporter: McpInvocationContext.McpInvocationScope = {
+  ...exporter,
+  thread: { ...exporter.thread!, threadId: autoThreadId },
+};
+const autoThreadIds: ReadonlySet<ThreadId> = new Set([
+  autoThreadId,
+  autoDelegateThreadId,
+  autoUndecidedThreadId,
+]);
+const autoDelegateExporter: McpInvocationContext.McpInvocationScope = {
+  ...exporter,
+  thread: { ...exporter.thread!, threadId: autoDelegateThreadId },
+};
+const autoUndecidedExporter: McpInvocationContext.McpInvocationScope = {
+  ...exporter,
+  thread: { ...exporter.thread!, threadId: autoUndecidedThreadId },
 };
 
 const clientScope = (
@@ -113,6 +151,11 @@ interface CoreSupportOptions {
   readonly adapterRegistry?: Layer.Layer<ProviderAdapterRegistry.ProviderAdapterRegistryV2>;
   readonly prefix?: string;
   readonly seedThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
+  /** The runtime decision recorded on a seeded thread's run, for the request the run is for. */
+  readonly seedAutoDecisions?: ReadonlyMap<
+    ThreadId,
+    "answer" | "consult" | "blocked" | "continue" | "delegate"
+  >;
   readonly wrapThreads?: (
     real: ThreadManagement.ThreadManagementService["Service"],
   ) => Partial<ThreadManagement.ThreadManagementService["Service"]>;
@@ -121,7 +164,10 @@ interface CoreSupportOptions {
   ) => Partial<ScheduledTaskService.ScheduledTaskService["Service"]>;
 }
 
-const seedThreadsLayer = (shells: ReadonlyArray<OrchestrationV2ThreadShell>) =>
+const seedThreadsLayer = (
+  shells: ReadonlyArray<OrchestrationV2ThreadShell>,
+  autoDecisions: NonNullable<CoreSupportOptions["seedAutoDecisions"]> = new Map(),
+) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       if (shells.length === 0) return;
@@ -135,6 +181,8 @@ const seedThreadsLayer = (shells: ReadonlyArray<OrchestrationV2ThreadShell>) =>
           payload: McpToolAccessTestkit.idleThreadProjection(shell).thread,
         };
         if (shell.activeRunId === null) return [threadEvent];
+        const userMessageId = MessageId.make(`msg:core:${index}`);
+        const decision = autoDecisions.get(shell.id);
         const runEvent: OrchestrationV2DomainEvent = {
           id: EventId.make(`seed:core:run:${index}`),
           type: "run.created",
@@ -148,7 +196,20 @@ const seedThreadsLayer = (shells: ReadonlyArray<OrchestrationV2ThreadShell>) =>
             providerInstanceId: shell.providerInstanceId,
             modelSelection: shell.modelSelection,
             providerThreadId: null,
-            userMessageId: MessageId.make(`msg:core:${index}`),
+            userMessageId,
+            ...(decision === undefined
+              ? {}
+              : {
+                  autoSpecialistInteraction: {
+                    taskId: NodeId.make("task:core"),
+                    kind: "status" as const,
+                    runtimeDecision: {
+                      requestId: userMessageId,
+                      action: decision,
+                      context: "Test.",
+                    },
+                  },
+                }),
             rootNodeId: null,
             activeAttemptId: null,
             status: "running",
@@ -178,7 +239,7 @@ const layerCoreSupport = (options: CoreSupportOptions = {}) => {
       capabilities: { repositoryIdentity: false },
     },
   });
-  const layerSupport = seedThreadsLayer(options.seedThreads ?? []).pipe(
+  const layerSupport = seedThreadsLayer(options.seedThreads ?? [], options.seedAutoDecisions).pipe(
     Layer.provideMerge(layerBase),
   );
   const layerThreads =
@@ -391,6 +452,142 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
       ),
     ),
   ),
+);
+
+it.effect(
+  "#501/AC-3 html_export refuses a page or an output outside the write roots, in a supervised Auto thread on an answer run too",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const exportWith = (
+        args: Record<string, string>,
+        caller: McpInvocationContext.McpInvocationScope = autoExporter,
+      ) =>
+        server.callTool({ name: "html_export", arguments: { format: "pdf", ...args } }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, caller),
+          Effect.provideService(McpSchema.McpServerClient, client),
+          Effect.map((result) => ({
+            isError: result.isError === true,
+            text: JSON.stringify(result.content),
+          })),
+        );
+      const tmp = NodeOS.tmpdir();
+      const missing = `${tmp}/t3-export-missing-page.html`;
+      const out = `${tmp}/t3-export-never-written.pdf`;
+      // A thread on a provider that is not offered user files cannot call it at all: the tool is
+      // not in its list, so the call stops before any path is judged and before a browser starts.
+      const unoffered = yield* Effect.exit(
+        exportWith({ htmlPath: missing, outputPath: out }, scope),
+      );
+      expect(Exit.isFailure(unoffered)).toBe(true);
+      expect(JSON.stringify(unoffered)).toContain("Tool 'html_export' not found");
+      expect(yield* (yield* FileSystem.FileSystem).exists(out)).toBe(false);
+      for (const args of [
+        { htmlPath: "/etc/hosts.html", outputPath: out },
+        { htmlPath: missing, outputPath: "/etc/t3-export.pdf" },
+        { htmlPath: missing, outputPath: `${tmp}/.claude/x.pdf` },
+      ]) {
+        const refused = yield* exportWith(args);
+        expect(refused.isError, JSON.stringify(args)).toBe(true);
+        expect(refused.text, JSON.stringify(args)).toContain("is not a place an export may");
+      }
+      // A relative path is named as such, as a request error the model can correct.
+      for (const args of [
+        { htmlPath: "page.html", outputPath: out },
+        { htmlPath: missing, outputPath: "out.pdf" },
+      ]) {
+        const relative = yield* exportWith(args);
+        expect(relative.isError, JSON.stringify(args)).toBe(true);
+        expect(relative.text, JSON.stringify(args)).toContain("is not an absolute path");
+        expect(relative.text, JSON.stringify(args)).toContain("/Users/<you>/Downloads/report.pdf");
+      }
+      // A page in a write root that does not exist is the page's problem, not the policy's.
+      const absent = yield* exportWith({ htmlPath: missing, outputPath: out });
+      expect(absent.isError).toBe(true);
+      expect(absent.text).toContain("does not exist");
+      expect(yield* (yield* FileSystem.FileSystem).exists(out)).toBe(false);
+
+      // The server reads the page for the caller and Claude pre-approves the tool, so a supervised
+      // thread is refused here, before the paths are judged, unless the guard judges this very turn:
+      // an Ahrena Auto thread on a run recorded as an answer (the cases above) is. One on a delegate
+      // run, or on a run with no recorded decision, has no guard, so it is refused whatever the paths.
+      for (const unguarded of [autoDelegateExporter, autoUndecidedExporter]) {
+        const refusedUnguarded = yield* exportWith(
+          { htmlPath: missing, outputPath: out },
+          unguarded,
+        );
+        expect(refusedUnguarded.isError).toBe(true);
+        expect(refusedUnguarded.text).toContain("only a full-access thread or an Ahrena Auto turn");
+        expect(refusedUnguarded.text).not.toContain("does not exist");
+      }
+      // A supervised thread that is not Ahrena Auto passes html instead of a page path.
+      const denied = yield* exportWith({ htmlPath: missing, outputPath: out }, exporter);
+      expect(denied.isError).toBe(true);
+      expect(denied.text).toContain("only a full-access thread or an Ahrena Auto turn");
+      expect(denied.text).not.toContain("does not exist");
+      // A full-access thread reaches the judgement, as html_render lets it read a page.
+      const fullAccess = yield* exportWith(
+        { htmlPath: "/etc/hosts.html", outputPath: out },
+        fullAccessExporter,
+      );
+      expect(fullAccess.isError).toBe(true);
+      expect(fullAccess.text).toContain("is not a place an export may");
+      expect(yield* (yield* FileSystem.FileSystem).exists(out)).toBe(false);
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.layerHtmlToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(McpProviderSessions.layer),
+          Layer.provide(ThreadViewers.layer),
+          Layer.provide(PreviewBrowser.layer),
+          Layer.provide(
+            layerCoreSupport({
+              prefix: "t3-mcp-html-export-",
+              seedThreads: [
+                McpToolAccessTestkit.liveThreadShell(threadId, {
+                  runtimeMode: "approval-required",
+                  activeRunId: RunId.make("mcp-core-run"),
+                }),
+                McpToolAccessTestkit.liveThreadShell(fullAccessThreadId, {
+                  runtimeMode: "full-access",
+                  activeRunId: RunId.make("mcp-core-full-run"),
+                }),
+                McpToolAccessTestkit.liveThreadShell(autoThreadId, {
+                  runtimeMode: "approval-required",
+                  activeRunId: RunId.make("mcp-core-auto-run"),
+                }),
+                McpToolAccessTestkit.liveThreadShell(autoDelegateThreadId, {
+                  runtimeMode: "approval-required",
+                  activeRunId: RunId.make("mcp-core-auto-delegate-run"),
+                }),
+                McpToolAccessTestkit.liveThreadShell(autoUndecidedThreadId, {
+                  runtimeMode: "approval-required",
+                  activeRunId: RunId.make("mcp-core-auto-undecided-run"),
+                }),
+              ],
+              seedAutoDecisions: new Map([
+                [autoThreadId, "answer"],
+                [autoDelegateThreadId, "delegate"],
+              ]),
+              wrapThreads: (real) => ({
+                getThreadShell: (id) =>
+                  real.getThreadShell(id).pipe(
+                    Effect.map((shell) =>
+                      shell !== null && autoThreadIds.has(id)
+                        ? {
+                            ...shell,
+                            agentSelection: { id: AHRENA_AUTO_ID, revision: FRAMEWORK_REVISION },
+                          }
+                        : shell,
+                    ),
+                  ),
+              }),
+            }),
+          ),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
 );
 
 it.effect("captures send_to_user results for providers that drop MCP outputs", () =>

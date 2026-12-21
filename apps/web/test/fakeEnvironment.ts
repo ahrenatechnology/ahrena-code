@@ -252,6 +252,7 @@ export interface FakeThread {
   /** The first is the thread's active provider thread. */
   readonly providerThreads?: ReadonlyArray<OrchestrationV2ProviderThread>;
   readonly issues?: OrchestrationV2ThreadShell["issues"];
+  readonly tags?: OrchestrationV2ThreadShell["tags"];
   readonly agentSelection?: OrchestrationV2ThreadShell["agentSelection"];
   readonly autoState?: OrchestrationV2ThreadShell["autoState"];
   readonly explicitHandoff?: OrchestrationV2ThreadShell["explicitHandoff"];
@@ -309,6 +310,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     worktreePath: null,
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
+    ...(thread.tags?.length ? { tags: thread.tags } : {}),
     ...(thread.agentSelection === undefined ? {} : { agentSelection: thread.agentSelection }),
     ...(thread.autoState === undefined ? {} : { autoState: thread.autoState }),
     ...(thread.explicitHandoff === undefined ? {} : { explicitHandoff: thread.explicitHandoff }),

@@ -190,6 +190,27 @@ export const ProviderSessionReleaseReason = Schema.Literals([
 ]);
 export type ProviderSessionReleaseReason = typeof ProviderSessionReleaseReason.Type;
 
+/**
+ * The reason subscribers are told when Ahrena fails their stream for a release. A detach wins
+ * over the release reason that carries it; a server shutdown interrupts instead of failing.
+ */
+function releasedStreamReason(
+  reason: ProviderSessionReleaseReason,
+  detachedThreadId: ThreadId | undefined,
+): ProviderAdapter.ProviderAdapterEventStreamReason | undefined {
+  if (detachedThreadId !== undefined) return "session_detached";
+  switch (reason) {
+    case "idle_timeout":
+      return "session_released_idle_timeout";
+    case "manual_shutdown":
+      return "session_released_manual_shutdown";
+    case "runtime_error":
+      return "session_released_runtime_error";
+    case "server_shutdown":
+      return undefined;
+  }
+}
+
 // Tool calls that only a live provider process can end.
 const releasedToolCallTypes: ReadonlyArray<OrchestrationV2TurnItem["type"]> = [
   "command_execution",
@@ -942,6 +963,11 @@ export const layerWithOptions = (
             if (Option.getOrElse(backgroundWait, () => false)) {
               capabilities.add("background-wait");
             }
+            const userFiles = yield* registry.get(providerInstanceId).pipe(
+              Effect.map((adapter) => autoOffersUserFiles(adapter.driver)),
+              Effect.option,
+            );
+            if (Option.getOrElse(userFiles, () => false)) capabilities.add("user-files");
             const subagent = yield* projectionStore.getThread(threadId).pipe(
               Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
               Effect.orElseSucceed(() => false),
@@ -970,6 +996,8 @@ export const layerWithOptions = (
                 // A failed capability read cannot tell that the live credential is wrong.
                 (Option.isNone(backgroundWait) ||
                   resolved.capabilities.has("background-wait") === backgroundWait.value) &&
+                (Option.isNone(userFiles) ||
+                  resolved.capabilities.has("user-files") === userFiles.value) &&
                 // A credential issued while the lineage read failed is replaced once it works.
                 (resolved.thread.subagent === true) === subagent
               ) {
@@ -1086,17 +1114,23 @@ export const layerWithOptions = (
 
       const failSubscribers = Effect.fn("ProviderSessionManager.failSubscribers")(function* (
         entry: LiveSessionEntry,
-        detail: string,
-        afterDrain: Effect.Effect<void>,
-        cause?: Cause.Cause<ProviderAdapter.ProviderAdapterError>,
-        detachedThreadId?: ThreadId,
+        input: {
+          readonly detail: string;
+          readonly afterDrain: Effect.Effect<void>;
+          readonly reason: ProviderSessionReleaseReason;
+          readonly cause?: Cause.Cause<ProviderAdapter.ProviderAdapterError>;
+          readonly detachedThreadId?: ThreadId;
+        },
       ) {
+        const { afterDrain, cause, detachedThreadId } = input;
+        const streamReason = releasedStreamReason(input.reason, detachedThreadId);
         const error = new ProviderAdapter.ProviderAdapterEventStreamError({
           driver: entry.runtime.driver,
           providerSessionId: entry.runtime.providerSessionId,
           raisedByT3: true,
+          ...(streamReason === undefined ? {} : { reason: streamReason }),
           ...(detachedThreadId === undefined ? {} : { detachedThreadId }),
-          cause: detail,
+          cause: input.detail,
         });
         const subscribers = yield* Ref.getAndSet(entry.eventSubscribers, new Map());
         const cleanup = shareAfterDrain(afterDrain, subscribers.size);
@@ -1965,13 +1999,17 @@ export const layerWithOptions = (
                   } else if (input.reason === "server_shutdown") {
                     yield* interruptSubscribers(entry);
                   } else {
-                    yield* failSubscribers(
-                      entry,
-                      input.detail ?? `Provider session released: ${input.reason}.`,
+                    yield* failSubscribers(entry, {
+                      detail: input.detail ?? `Provider session released: ${input.reason}.`,
                       afterDrain,
-                      input.eventStreamCause,
-                      input.detachedThreadId,
-                    );
+                      reason: input.reason,
+                      ...(input.eventStreamCause === undefined
+                        ? {}
+                        : { cause: input.eventStreamCause }),
+                      ...(input.detachedThreadId === undefined
+                        ? {}
+                        : { detachedThreadId: input.detachedThreadId }),
+                    });
                   }
                   const closeExit = yield* closeScopeWithin(entry.scope, {
                     providerSessionId: input.providerSessionId,
@@ -3796,6 +3834,7 @@ export const layerWithOptions = (
                       driver: entry.runtime.driver,
                       providerSessionId: entry.runtime.providerSessionId,
                       raisedByT3: true,
+                      reason: "event_ingest_failed",
                       cause,
                     }),
                 ),
@@ -3893,6 +3932,7 @@ export const layerWithOptions = (
                                 driver: entry.runtime.driver,
                                 providerSessionId: entry.runtime.providerSessionId,
                                 raisedByT3: true,
+                                reason: "event_ingest_failed",
                                 cause,
                               }),
                           ),
@@ -3951,6 +3991,7 @@ export const layerWithOptions = (
                         driver: entry.runtime.driver,
                         providerSessionId: entry.runtime.providerSessionId,
                         raisedByT3: true,
+                        reason: "stream_ended_unexpectedly",
                         cause: "Provider event stream ended unexpectedly.",
                       }),
                     );

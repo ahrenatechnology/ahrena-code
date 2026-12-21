@@ -23,6 +23,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import type * as Orchestrator from "../../src/orchestration-v2/Orchestrator.ts";
+import { CodexProviderCapabilities } from "../../src/orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import { clip } from "./Match.ts";
 import { StepFailed } from "./Report.ts";
 import type { StubTurn } from "./StubAdapter.ts";
@@ -586,6 +587,36 @@ export const ProviderEvents = {
    */
   streamEnded: (threadId: ThreadId) =>
     builder(threadId, "event stream ended", () => Effect.succeed({ events: [], end: "eof" })),
+
+  /**
+   * The provider reports its session stopped and the stream ends cleanly, with no terminal for the
+   * turn: the manager ends its subscribers gracefully, so the run sees the stream close on its own.
+   */
+  sessionStopped: (threadId: ThreadId) =>
+    builder(threadId, "session stopped", (turn) =>
+      Effect.succeed({
+        events: [
+          {
+            type: "provider_session.updated",
+            driver: turn.driver,
+            providerSession: {
+              id: turn.providerSessionId,
+              driver: turn.driver,
+              providerInstanceId: turn.instanceId,
+              status: "stopped",
+              cwd: "/story",
+              model: null,
+              capabilities: CodexProviderCapabilities,
+              extensionStatuses: [],
+              createdAt: turn.startedAt,
+              updatedAt: turn.startedAt,
+              lastError: null,
+            },
+          },
+        ],
+        end: "eof",
+      }),
+    ),
 
   /** The event stream fails; `raisedByT3` marks a release T3 started, not a dead process. */
   streamFailed: (

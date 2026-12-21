@@ -42,6 +42,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 import { HttpServer } from "effect/http";
@@ -72,6 +73,7 @@ import * as ProjectStore from "./ProjectStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ContextWindowDetailCache from "./ContextWindowDetailCache.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
@@ -475,6 +477,8 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly scopeCloseReached?: Deferred.Deferred<void>;
     readonly scopeCloseGate?: Deferred.Deferred<void>;
     readonly eventStreamsEnded?: Queue.Queue<ProviderSessionId>;
+    /** Defaults to codex; the MCP capability grant reads the driver. */
+    readonly driver?: ProviderDriverKind;
   } = {},
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
@@ -506,7 +510,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
   );
   return ProviderAdapter.ProviderAdapter.of({
     instanceId: ProviderInstanceId.make("codex"),
-    driver: CODEX_DRIVER,
+    driver: options.driver ?? CODEX_DRIVER,
     viewedIdlePolicy: codexViewedIdlePolicy,
     requiresInstallationWhileRunning: true,
     getCapabilities: () => Effect.succeed(options.capabilities ?? CodexCapabilities),
@@ -747,6 +751,9 @@ function layerTest(input: {
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
   readonly commandOutputLayer?: Layer.Layer<CommandOutputHub.CommandOutputHub>;
   readonly toolCallSweepGate?: ToolCallSweepGate;
+  /** Every provider event the manager ingests fails to publish. */
+  readonly ingestFails?: boolean;
+  readonly driver?: ProviderDriverKind;
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -816,6 +823,7 @@ function layerTest(input: {
       ...(input.eventStreamsEnded === undefined
         ? {}
         : { eventStreamsEnded: input.eventStreamsEnded }),
+      ...(input.driver === undefined ? {} : { driver: input.driver }),
     }).pipe(
       Effect.map((adapter) =>
         ProviderAdapterRegistry.layerSingle({
@@ -868,7 +876,25 @@ function layerTest(input: {
     Layer.provideMerge(ProjectStore.layer),
     Layer.provide(layerTestDatabase),
   );
-  const layerProviderEventIngestorTest = ProviderEventIngestor.layer.pipe(
+  const failingIngest = (providerSessionId: ProviderSessionId) =>
+    Effect.fail(
+      new ProviderEventIngestor.ProviderEventPublishError({
+        providerSessionId,
+        eventCount: 1,
+        cause: "database is locked token=ingest-secret",
+      }),
+    );
+  const layerProviderEventIngestorTest = (
+    input.ingestFails === true
+      ? Layer.succeed(
+          ProviderEventIngestor.ProviderEventIngestorV2,
+          ProviderEventIngestor.ProviderEventIngestorV2.of({
+            normalize: (ingest) => failingIngest(ingest.providerSessionId),
+            ingestNormalized: (ingest) => failingIngest(ingest.providerSessionId),
+          }),
+        )
+      : ProviderEventIngestor.layer
+  ).pipe(
     Layer.provide(
       Layer.mergeAll(
         ProviderInstanceRegistry.layerEmpty,
@@ -2294,6 +2320,109 @@ it.effect("ProviderSessionManagerV2 honors a project browser-access opt-out", ()
     });
     assert.isDefined(captured);
     assert.equal(captured?.browserToolsAvailable, false);
+  }),
+);
+
+const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
+
+// The grant is the only thing that keeps html_export away from a provider that is not offered user files.
+it.effect.each([
+  { name: "a claudeAgent instance is granted user-files", driver: CLAUDE_DRIVER, granted: true },
+  { name: "a non-Claude instance is not granted user-files", driver: CODEX_DRIVER, granted: false },
+])("ProviderSessionManagerV2 MCP credential: $name", ({ driver, granted }) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const mcpConfigs = yield* Ref.make<
+      ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+    >([]);
+    const effect = Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const registry = yield* McpSessionRegistry.McpSessionRegistry;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make(`thread-provider-session-manager-user-files-${driver}`);
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+
+      const token = (yield* Ref.get(mcpConfigs))[0]?.authorizationHeader.replace(/^Bearer\s+/, "");
+      assert.isDefined(token);
+      const resolved = yield* registry.resolve(token!);
+      assert.equal(resolved?.capabilities.has("user-files"), granted);
+
+      yield* manager.close(providerSessionId);
+    });
+
+    yield* effect.pipe(
+      Effect.provide(layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs, driver })),
+    );
+  }),
+);
+
+// A credential issued before the instance's driver changed must not keep, or lack, user-files.
+it.effect.each([
+  {
+    name: "a stored credential without user-files is replaced for a claudeAgent instance",
+    driver: CLAUDE_DRIVER,
+    storedCapabilities: new Set(["preview"] as const),
+    granted: true,
+  },
+  {
+    name: "a stored credential with user-files is replaced for a non-Claude instance",
+    driver: CODEX_DRIVER,
+    storedCapabilities: new Set(["preview", "user-files"] as const),
+    granted: false,
+  },
+])("ProviderSessionManagerV2 MCP credential: $name", ({ driver, storedCapabilities, granted }) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const mcpConfigs = yield* Ref.make<
+      ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+    >([]);
+    const effect = Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const registry = yield* McpSessionRegistry.McpSessionRegistry;
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make(`thread-provider-session-manager-user-files-stale-${driver}`);
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const stored = yield* registry.issue({
+        threadId,
+        providerInstanceId: modelSelection.instanceId,
+        capabilities: storedCapabilities,
+      });
+      yield* mcpSessions.set({ ...stored.config, subagent: false });
+      const storedToken = stored.config.authorizationHeader.replace(/^Bearer\s+/, "");
+
+      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+
+      const token = (yield* Ref.get(mcpConfigs))[0]?.authorizationHeader.replace(/^Bearer\s+/, "");
+      assert.isDefined(token);
+      assert.notEqual(token, storedToken);
+      assert.isUndefined(yield* registry.resolve(storedToken));
+      const resolved = yield* registry.resolve(token!);
+      assert.equal(resolved?.capabilities.has("user-files"), granted);
+
+      yield* manager.close(providerSessionId);
+    });
+
+    yield* effect.pipe(
+      Effect.provide(layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs, driver })),
+    );
   }),
 );
 
@@ -3836,4 +3965,142 @@ it.effect(
         ),
       );
     }).pipe(Effect.scoped),
+);
+
+const isEventStreamError = Schema.is(ProviderAdapter.ProviderAdapterEventStreamError);
+
+type StreamClosure = {
+  readonly manager: ProviderSessionManager.ProviderSessionManagerV2["Service"];
+  readonly providerSessionId: ProviderSessionId;
+  readonly threadId: ThreadId;
+  readonly adapterQueue: Queue.Queue<ProviderAdapter.ProviderAdapterEvent, Cause.Done>;
+  readonly runtime: ProviderAdapter.ProviderAdapterSessionRuntime;
+  readonly now: DateTime.Utc;
+  readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
+};
+
+// Opens a session, subscribes, lets `close` end it, and returns what the subscriber saw fail.
+const closedStream = <E>(
+  close: (closure: StreamClosure) => Effect.Effect<unknown, E>,
+  layerOptions: {
+    readonly ingestFails?: boolean;
+    readonly capabilities?: OrchestrationV2ProviderCapabilities;
+  } = {},
+) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const effect = Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-provider-session-manager-stream-closed-reason");
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const runtime = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const subscription = yield* runtime.subscribeEvents!();
+      const consumer = yield* subscription.events.pipe(
+        Stream.runDrain,
+        Effect.exit,
+        Effect.forkScoped,
+      );
+      const adapterQueue = (yield* Ref.get(state)).eventQueues.get(String(providerSessionId));
+      assert.isDefined(adapterQueue);
+      yield* close({
+        manager,
+        providerSessionId,
+        threadId,
+        adapterQueue: adapterQueue!,
+        runtime,
+        now,
+        idAllocator,
+      });
+      const exit = yield* Fiber.join(consumer);
+      assert.isTrue(Exit.isFailure(exit));
+      return Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
+    });
+    return yield* effect.pipe(
+      Effect.provide(layerTest({ state, idleTimeoutMs: 60_000, ...layerOptions })),
+    );
+  });
+
+// Each failure site tells its subscribers why the stream closed.
+it.effect.each([
+  {
+    name: "an idle release mid-run",
+    reason: "session_released_idle_timeout",
+    close: ({ manager, providerSessionId }: StreamClosure) =>
+      manager.release({ providerSessionId, reason: "idle_timeout" }),
+  },
+  {
+    name: "a manual release",
+    reason: "session_released_manual_shutdown",
+    close: ({ manager, providerSessionId }: StreamClosure) =>
+      manager.release({ providerSessionId, reason: "manual_shutdown" }),
+  },
+  {
+    name: "a runtime-error release",
+    reason: "session_released_runtime_error",
+    close: ({ manager, providerSessionId }: StreamClosure) =>
+      manager.release({ providerSessionId, reason: "runtime_error" }),
+  },
+  {
+    name: "a thread detach",
+    reason: "session_detached",
+    close: ({ manager, providerSessionId, threadId }: StreamClosure) =>
+      manager.detach({ providerSessionId, threadId, detail: "Thread settled." }),
+    // A shared runtime outlives one thread, so only an exclusive session closes on detach.
+    layerOptions: { capabilities: ExclusiveCapabilities },
+  },
+  {
+    name: "a native stream that ends with no error",
+    reason: "stream_ended_unexpectedly",
+    close: ({ adapterQueue }: StreamClosure) => Queue.end(adapterQueue),
+  },
+] as const)("#485/AC-3 $name closes the stream as $reason", (site) =>
+  Effect.gen(function* () {
+    const { close, reason } = site;
+    const failure = yield* closedStream(
+      close,
+      "layerOptions" in site ? site.layerOptions : undefined,
+    );
+    assert.isTrue(isEventStreamError(failure));
+    assert.equal(isEventStreamError(failure) ? failure.reason : undefined, reason);
+    assert.equal(makeProviderFailure({ cause: failure }).code, reason);
+  }),
+);
+
+it.effect("#485/AC-3 an event that fails to ingest closes the stream as event_ingest_failed", () =>
+  Effect.gen(function* () {
+    const failure = yield* closedStream(
+      ({ adapterQueue, runtime, threadId, now, idAllocator }) =>
+        Queue.offer(adapterQueue, {
+          type: "provider_thread.updated",
+          driver: CODEX_DRIVER,
+          sessionScoped: true,
+          providerThread: makeProviderThread({
+            idAllocator,
+            threadId,
+            providerSessionId: runtime.providerSessionId,
+            now,
+          }),
+        }),
+      { ingestFails: true },
+    );
+    assert.isTrue(isEventStreamError(failure));
+    assert.equal(isEventStreamError(failure) ? failure.reason : undefined, "event_ingest_failed");
+    const mapped = makeProviderFailure({ cause: failure });
+    assert.equal(mapped.code, "event_ingest_failed");
+    assert.notInclude(mapped.message, "ingest-secret");
+  }),
 );

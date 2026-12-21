@@ -1,3 +1,4 @@
+import { useAutoDisplayName } from "~/hooks/useAutoDisplayName";
 import { AgentShelf } from "./AgentShelf";
 import type { ChatComposerProps } from "./ChatComposer";
 import type { PromptUltrathink } from "./TraitsPicker";
@@ -139,6 +140,7 @@ export function ComposerControlsBar(props: {
     modelPickerIconClassName,
     getModelDisabledReason,
   } = props;
+  const autoName = useAutoDisplayName(environmentId);
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const {
     accessDisplay,
@@ -283,6 +285,7 @@ export function ComposerControlsBar(props: {
         provider={selectedProvider}
         busy={props.agentSelectionBusy || isSendBusy}
         compact={composerControlsCollapsed}
+        autoName={autoName}
       />
 
       <>

@@ -24,6 +24,7 @@ export type ThreadActionMenuId =
   | GroupMenuId
   | "rename"
   | "regenerate-title"
+  | "tags"
   | "mark-unread"
   | "organize"
   | "hand-off"
@@ -510,6 +511,7 @@ export function buildSidebarThreadMenuItems(
             },
           ]
         : []),
+      { id: "tags", label: resolve(msg("Tags…")) },
       ...submenuOrSingle(
         {
           id: "organize",
@@ -663,6 +665,7 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
+    { id: "tags", label: resolve(msg("Tags…")), icon: "tag" },
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")), icon: "mail-open" }]
       : []),
