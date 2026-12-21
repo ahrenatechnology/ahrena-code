@@ -29,18 +29,30 @@ export const requireChildTitle = Effect.fn("mcp.requireChildTitle")(function* (
 ) {
   const autoDisplayName = resolveAutoDisplayName(
     yield* services.settings.getSettings.pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("child title check could not read server settings", { cause }),
+      ),
       Effect.mapError(() => unreadable("Unable to read server settings to check `title`.")),
     ),
   );
   const named = checkChildTitle({ title, autoDisplayName });
   if (!named.ok) return yield* refusal(named.message);
   if (scope.thread === undefined) return named.title;
+  const { threadId } = scope.thread;
   const { messages } = yield* services.threads
-    .getThreadRecords(scope.thread.threadId, ["messages"], {
+    .getThreadRecords(threadId, ["messages"], {
       messageRoles: ["user"],
       recentMessageLimit: RECENT_USER_MESSAGES,
     })
-    .pipe(Effect.mapError(() => unreadable("Unable to read this thread to check `title`.")));
+    .pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("child title check could not read the thread", {
+          threadId,
+          cause,
+        }),
+      ),
+      Effect.mapError(() => unreadable("Unable to read this thread to check `title`.")),
+    );
   const triggering = messages.findLast(
     (message) =>
       message.role === "user" &&
