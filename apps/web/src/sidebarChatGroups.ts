@@ -51,12 +51,16 @@ export function groupChats(
   ungroupedCollapsed = false,
   pinnedCollapsed = false,
   pinnedGroupIds: readonly string[] = [],
+  hidePinned = false,
 ) {
   const assigned = new Set<string>();
   const pinnedGroups = new Set(pinnedGroupIds);
-  const pinned = threads.filter(
-    (thread) => thread.pinnedAt !== null && thread.pinnedAt !== undefined,
-  );
+  // A hidden Pinned group would take a pinned chat out of every status tab, so a status tab
+  // lists it with the chats of its own group instead; the unfiltered list leaves it to the strip.
+  const pinned =
+    hidePinned && filter !== "all"
+      ? []
+      : threads.filter((thread) => thread.pinnedAt !== null && thread.pinnedAt !== undefined);
   return [
     ...(pinned.length
       ? [
@@ -96,16 +100,10 @@ export function groupChats(
 export function selectStatusTabThreads(
   threads: readonly EnvironmentThreadShell[],
   settledCount: number,
-  options: {
-    readonly hidePinned: boolean;
-    readonly matchesAgent: ((thread: EnvironmentThreadShell) => boolean) | null;
-  },
+  options: { readonly matchesAgent: ((thread: EnvironmentThreadShell) => boolean) | null },
 ): { threads: readonly EnvironmentThreadShell[]; settledCount: number } {
-  const kept = threads.filter(
-    (thread) =>
-      !(options.hidePinned && thread.pinnedAt !== null && thread.pinnedAt !== undefined) &&
-      (options.matchesAgent === null || options.matchesAgent(thread)),
-  );
+  const { matchesAgent } = options;
+  const kept = matchesAgent === null ? threads : threads.filter(matchesAgent);
   const isSettled = (thread: EnvironmentThreadShell) => thread.settledOverride === "settled";
   const removedSettled = threads.filter(isSettled).length - kept.filter(isSettled).length;
   return { threads: kept, settledCount: Math.max(0, settledCount - removedSettled) };

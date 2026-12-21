@@ -595,6 +595,8 @@ function useSidebarThreads(input: {
   const chatGroupsEnabled = useClientSettings((settings) => settings.sidebarChatGroupsEnabled);
   const chatGroups = useClientSettings((settings) => settings.sidebarChatGroups);
   const pinnedGroupIds = useClientSettings((settings) => settings.sidebarPinnedGroupIds);
+  // The workspace strip holds the pinned chats, so the Pinned group is not listed.
+  const pinnedInStrip = useClientSettings((settings) => settings.centralWorkspaceTabsEnabled);
   const ungroupedCollapsed = useClientSettings((settings) => settings.sidebarUngroupedCollapsed);
   const pinnedCollapsed = useClientSettings((settings) => settings.sidebarPinnedCollapsed);
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
@@ -738,6 +740,7 @@ function useSidebarThreads(input: {
         ungroupedCollapsed,
         pinnedCollapsed,
         pinnedGroupIds,
+        pinnedInStrip,
       )
     : null;
   const chatOrganization = agentFiltering
@@ -1612,7 +1615,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
   });
   const statusTabs = selectStatusTabThreads(organizationThreads, settledCount, {
-    hidePinned: hidePinnedSection,
     matchesAgent: hasAgentFilters(effectiveAgentFilters) ? matchesThreadAgent : null,
   });
 
