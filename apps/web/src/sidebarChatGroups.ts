@@ -55,8 +55,6 @@ export function groupChats(
 ) {
   const assigned = new Set<string>();
   const pinnedGroups = new Set(pinnedGroupIds);
-  // A hidden Pinned group would take a pinned chat out of every status tab, so a status tab
-  // lists it with the chats of its own group instead; the unfiltered list leaves it to the strip.
   const pinned =
     hidePinned && filter !== "all"
       ? []

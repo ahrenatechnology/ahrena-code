@@ -595,7 +595,6 @@ function useSidebarThreads(input: {
   const chatGroupsEnabled = useClientSettings((settings) => settings.sidebarChatGroupsEnabled);
   const chatGroups = useClientSettings((settings) => settings.sidebarChatGroups);
   const pinnedGroupIds = useClientSettings((settings) => settings.sidebarPinnedGroupIds);
-  // The workspace strip holds the pinned chats, so the Pinned group is not listed.
   const pinnedInStrip = useClientSettings((settings) => settings.centralWorkspaceTabsEnabled);
   const ungroupedCollapsed = useClientSettings((settings) => settings.sidebarUngroupedCollapsed);
   const pinnedCollapsed = useClientSettings((settings) => settings.sidebarPinnedCollapsed);

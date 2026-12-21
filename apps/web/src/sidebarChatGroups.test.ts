@@ -140,7 +140,6 @@ describe("chatStatus for a final message that asks the user", () => {
 
 describe("a pinned parent whose child works", () => {
   const now = "2026-01-02T00:00:00.000Z";
-  // What the client runtime hands the sidebar for a settled parent with a running child.
   const parent = shell("parent", {
     pinnedAt: "2026-01-01T00:00:00.000Z",
     remoteWorking: true,
