@@ -609,6 +609,7 @@ const stateCases: readonly StateCase[] = [
 
 describe("SsmSettingsSection states", () => {
   it.each(stateCases)("draws state $label and has no accessibility violation", async (state) => {
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
     const { screen } = await renderSsm(state.view);
     await using _screen = screen;
     for (const text of state.texts) {
@@ -869,6 +870,98 @@ describe("SsmSettingsSection stop and remove (states 29 and 40)", () => {
       expect(actions.onStop).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    [
+      "machines-json",
+      "O ~/.ahrena-console/machines.json é inválido. Corrija-o para subir este túnel por aqui.",
+    ],
+    [
+      "ssh-config",
+      "Não foi possível ler o ~/.ssh/config. Corrija-o para subir este túnel por aqui.",
+    ],
+  ] as const)(
+    "disables Start for a machine whose %s cannot be read, and says why (#540/AC-1)",
+    async (source, reason) => {
+      const { screen, actions } = await renderSsm(
+        view([], {
+          machines: [
+            machineCard({
+              state: "stopped",
+              tunnelRunning: false,
+              ports: [
+                { localPort: 15432, remotePort: 15432, label: null, state: "outside-tunnel" },
+              ],
+              portsRead: null,
+              stopBlockedBy: source,
+            }),
+          ],
+        }),
+      );
+      await using _screen = screen;
+      const start = button("Subir o túnel");
+      await expect.element(start).toBeDisabled();
+      await userEvent.hover(start.element().parentElement as HTMLElement);
+      await expect.element(page.getByText(reason)).toBeVisible();
+      expect(actions.onStart).not.toHaveBeenCalled();
+    },
+  );
+
+  it("disables Sign in and start for a machine whose source cannot be read (#540/AC-1)", async () => {
+    const { screen, actions } = await renderSsm(
+      view([], { machines: [{ ...machineDownExpired, stopBlockedBy: "machines-json" }] }),
+    );
+    await using _screen = screen;
+    const start = button("Entrar na AWS e subir o túnel");
+    await expect.element(start).toBeDisabled();
+    await userEvent.hover(start.element().parentElement as HTMLElement);
+    await expect
+      .element(
+        page.getByText(
+          "O ~/.ahrena-console/machines.json é inválido. Corrija-o para subir este túnel por aqui.",
+        ),
+      )
+      .toBeVisible();
+    expect(actions.onLoginAndStart).not.toHaveBeenCalled();
+  });
+
+  it("keeps Start enabled for a machine whose source reads (#540/AC-1)", async () => {
+    const { screen, actions } = await renderSsm(
+      view([], {
+        machines: [
+          machineCard({
+            state: "stopped",
+            tunnelRunning: false,
+            ports: [{ localPort: 15432, remotePort: 15432, label: null, state: "outside-tunnel" }],
+            portsRead: null,
+          }),
+        ],
+      }),
+    );
+    await using _screen = screen;
+    await expect.element(button("Subir o túnel")).toBeEnabled();
+    await userEvent.click(button("Subir o túnel"));
+    expect(actions.onStart).toHaveBeenCalledExactlyOnceWith("mj-staging-db");
+  });
+
+  it("names the local machine in the ports header off macOS, and the Mac on macOS (#540/AC-3)", async () => {
+    {
+      using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
+      const { screen } = await renderSsm(view([connection()]));
+      await using _screen = screen;
+      await expect.element(screen.getByText("NESTA MÁQUINA", { exact: true })).toBeVisible();
+      await expect.element(screen.getByText("NO MAC", { exact: true })).not.toBeInTheDocument();
+    }
+    {
+      using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+      const { screen } = await renderSsm(view([connection()]));
+      await using _screen = screen;
+      await expect.element(screen.getByText("NO MAC", { exact: true })).toBeVisible();
+      await expect
+        .element(screen.getByText("NESTA MÁQUINA", { exact: true }))
+        .not.toBeInTheDocument();
+    }
+  });
 
   it("confirms before removing a connection and says the ssh config is not changed", async () => {
     const { screen, actions } = await renderSsm(view([connection()]));
@@ -1405,5 +1498,22 @@ describe("SsmSettingsSection import from ~/.ssh/config (states 37 to 39)", () =>
     expect(await auditAccessibility(screen.container)).toEqual([]);
     await userEvent.click(button("Tentar novamente"));
     expect(actions.onOpenImport).toHaveBeenCalledTimes(2);
+  });
+
+  it("says every host is already listed, with a way out, instead of showing nothing (#540/AC-2)", async () => {
+    const { screen, actions } = await renderSsm(view([], { importPanel: { status: "all-shown" } }));
+    await using _screen = screen;
+    await userEvent.click(button("Importar do ~/.ssh/config"));
+    await expect
+      .element(
+        page.getByText("Todos os hosts do ~/.ssh/config já estão na lista.", { exact: true }),
+      )
+      .toBeVisible();
+    expect(await auditAccessibility(screen.container)).toEqual([]);
+    await userEvent.click(button("Cancelar"));
+    await expect
+      .element(page.getByText("Todos os hosts do ~/.ssh/config já estão na lista."))
+      .not.toBeInTheDocument();
+    expect(actions.onOpenImport).toHaveBeenCalledOnce();
   });
 });
