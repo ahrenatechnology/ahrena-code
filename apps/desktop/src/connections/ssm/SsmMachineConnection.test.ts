@@ -12,6 +12,7 @@ const base: MachineDeriveInput = {
     source: "machines-json",
     port: 14720,
     hasStop: true,
+    sourceUnreadable: false,
   },
   job: null,
   jobAlive: false,

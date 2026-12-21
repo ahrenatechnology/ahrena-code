@@ -237,6 +237,7 @@ const machineView = (patch: Partial<DesktopSsmMachineView>): DesktopSsmMachineVi
   lastError: null,
   actions: { start: true, stop: false, reconnect: true, loginAndStart: false },
   job: null,
+  sourceUnreadable: false,
   ...patch,
 });
 

@@ -452,6 +452,7 @@ const machine = (overrides: Partial<DesktopSsmMachineView> = {}): DesktopSsmMach
   lastError: null,
   actions: { start: true, stop: false, reconnect: true, loginAndStart: false },
   job: null,
+  sourceUnreadable: false,
   ...overrides,
 });
 

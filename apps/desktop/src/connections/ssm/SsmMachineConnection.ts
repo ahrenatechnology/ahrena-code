@@ -18,6 +18,7 @@ export interface MachineDeriveInput {
     readonly source: DesktopSsmMachineSource;
     readonly port: number | null;
     readonly hasStop: boolean;
+    readonly sourceUnreadable: boolean;
   };
   readonly job: DesktopSsmJob | null;
   readonly jobAlive: boolean;
@@ -134,6 +135,7 @@ export function deriveMachine(i: MachineDeriveInput): {
         RELOGIN_STATES.includes(i.cloud.cloud.state),
     },
     job: i.job === null ? null : { ...i.job, steps: [...i.job.steps] },
+    sourceUnreadable: i.machine.sourceUnreadable,
   };
   return { view, memo: { state, since } };
 }

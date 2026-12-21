@@ -20742,6 +20742,8 @@
   "64cef57996ed069d": "Sessão removida",
   "146520b52fc8d0d7": "Sem leitura",
   "6d8f6e9da7fd82ad": [["responding"], " de ", ["total"], " respondendo"],
+  "3e73f585a7a44e40": "O ~/.ahrena-console/machines.json é inválido. Corrija-o para parar o túnel por aqui.",
+  "9f31a41c21621894": "Não foi possível ler o ~/.ssh/config. Corrija-o para parar o túnel por aqui.",
   "2387097a46df6261": "Conectada",
   "3c1fd8b29e97d7ba": "Sem conexão",
   "fa0da20aa706aa45": "Subindo o túnel",

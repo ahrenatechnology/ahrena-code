@@ -260,6 +260,7 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
           source: spec.source,
           port: spec.port,
           hasStop: spec.stop !== null,
+          sourceUnreadable: unreadable.has(spec.source),
         },
         job: runtime.job,
         jobAlive: runtime.jobFiber !== null,

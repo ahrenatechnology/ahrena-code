@@ -76,6 +76,7 @@ const baseConnection = (overrides: Partial<SsmConnectionView> = {}): SsmConnecti
   tunnelRunning: true,
   tunnelEnded: false,
   stopNotFinished: false,
+  stopBlockedBy: null,
   portsRead: { responding: 3, total: 4 },
   reason: null,
   job: null,
@@ -95,6 +96,7 @@ const downExpired = connection({
   tunnelRunning: false,
   tunnelEnded: false,
   stopNotFinished: false,
+  stopBlockedBy: null,
   sinceTime: "03:11",
   upSpan: null,
   session: expiredSession,
@@ -532,6 +534,14 @@ const stateCases: readonly StateCase[] = [
     absent: ["Mais ações", "Subir o túnel", "Entrar na AWS e subir o túnel"],
   },
   {
+    label: "23c machine up, its machines.json is invalid",
+    view: view([], { machines: [machineCard({ stopBlockedBy: "machines-json" })] }),
+    texts: ["Staging DB", "Conectada", "No ar"],
+    buttons: ["Reconectar", "Parar o túnel"],
+    disabled: ["Parar o túnel"],
+    absent: ["Subir o túnel"],
+  },
+  {
     label: "24 machine down, linked session expired",
     view: view([], { machines: [machineDownExpired] }),
     texts: [
@@ -838,6 +848,27 @@ describe("SsmSettingsSection stop and remove (states 29 and 40)", () => {
     await expect.element(page.getByRole("alertdialog")).not.toHaveTextContent("0 porta");
     expect(actions.onStop).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [
+      "machines-json",
+      "O ~/.ahrena-console/machines.json é inválido. Corrija-o para parar o túnel por aqui.",
+    ],
+    ["ssh-config", "Não foi possível ler o ~/.ssh/config. Corrija-o para parar o túnel por aqui."],
+  ] as const)(
+    "disables Stop for a machine whose %s cannot be read, and says why",
+    async (source, reason) => {
+      const { screen, actions } = await renderSsm(
+        view([], { machines: [machineCard({ stopBlockedBy: source })] }),
+      );
+      await using _screen = screen;
+      const stop = button("Parar o túnel");
+      await expect.element(stop).toBeDisabled();
+      await userEvent.hover(stop.element().parentElement as HTMLElement);
+      await expect.element(page.getByText(reason)).toBeVisible();
+      expect(actions.onStop).not.toHaveBeenCalled();
+    },
+  );
 
   it("confirms before removing a connection and says the ssh config is not changed", async () => {
     const { screen, actions } = await renderSsm(view([connection()]));

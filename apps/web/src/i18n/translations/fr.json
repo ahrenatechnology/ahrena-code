@@ -20808,6 +20808,8 @@
   "64cef57996ed069d": "Session removed",
   "146520b52fc8d0d7": "No reading",
   "6d8f6e9da7fd82ad": [["responding"], " of ", ["total"], " responding"],
+  "3e73f585a7a44e40": "~/.ahrena-console/machines.json is invalid. Fix it to stop this tunnel from here.",
+  "9f31a41c21621894": "Could not read ~/.ssh/config. Fix it to stop this tunnel from here.",
   "2387097a46df6261": "Connecté",
   "3c1fd8b29e97d7ba": "No connection",
   "fa0da20aa706aa45": "Starting the tunnel",

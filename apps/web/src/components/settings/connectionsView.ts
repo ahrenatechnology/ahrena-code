@@ -232,6 +232,11 @@ export interface SsmConnectionView {
   readonly tunnelEnded: boolean;
   /** A stop ran out of its time and the process still lives. */
   readonly stopNotFinished: boolean;
+  /**
+   * The machine's source the desktop cannot read now; Stop is drawn disabled and says so. Null for
+   * a saved connection and for a machine whose source reads.
+   */
+  readonly stopBlockedBy: "machines-json" | "ssh-config" | null;
   readonly session: SsmSessionCell;
   /** What the tunnel forwards now: while it is up, the ports it started with. */
   readonly ports: readonly SsmPortView[];

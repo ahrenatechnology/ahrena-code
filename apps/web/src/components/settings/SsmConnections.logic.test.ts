@@ -786,6 +786,7 @@ const machine = (overrides: Partial<DesktopSsmMachineView> = {}): DesktopSsmMach
   lastError: null,
   actions: { start: false, stop: true, reconnect: true, loginAndStart: false },
   job: null,
+  sourceUnreadable: false,
   ...overrides,
 });
 
@@ -817,7 +818,18 @@ describe("#520/AC-1 the machines the desktop reports", () => {
       portsRead: { responding: 1, total: 1 },
       actions: { start: false, stop: true, reconnect: true, loginAndStart: false },
       proxyCommandLine: null,
+      stopBlockedBy: null,
     });
+  });
+
+  it("names the source that blocks a stop when the desktop cannot read it", () => {
+    expect(firstMachine(withMachines([machine({ sourceUnreadable: true })])).stopBlockedBy).toBe(
+      "machines-json",
+    );
+    expect(
+      firstMachine(withMachines([machine({ source: "ssh-config", sourceUnreadable: true })]))
+        .stopBlockedBy,
+    ).toBe("ssh-config");
   });
 
   it("marks saved connections as saved, and an old desktop without machines as none", () => {

@@ -139,6 +139,7 @@ describe("draftFromConnection", () => {
     tunnelRunning: false,
     tunnelEnded: false,
     stopNotFinished: false,
+    stopBlockedBy: null,
     portsRead: null,
     reason: null,
     job: null,

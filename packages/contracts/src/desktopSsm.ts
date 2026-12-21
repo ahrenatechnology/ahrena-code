@@ -218,6 +218,8 @@ export const DesktopSsmMachineView = Schema.Struct({
   lastError: Schema.NullOr(DesktopSsmError),
   actions: DesktopSsmActions,
   job: Schema.NullOr(DesktopSsmJob),
+  /** The machine's source cannot be read now (invalid machines.json, unreadable ssh config): no run can start or stop it. */
+  sourceUnreadable: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });
 export type DesktopSsmMachineView = typeof DesktopSsmMachineView.Type;
 

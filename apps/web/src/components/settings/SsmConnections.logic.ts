@@ -280,6 +280,7 @@ function connectionView(
     tunnelRunning: view.tunnel !== null,
     tunnelEnded: view.tunnel?.ended === true,
     stopNotFinished: view.tunnel?.stopFailed === true,
+    stopBlockedBy: null,
     saved:
       config.kind === "ssh-over-ssm"
         ? {
@@ -319,6 +320,7 @@ function machineView(view: DesktopSsmMachineView, context: SsmViewContext): SsmC
     tunnelRunning: view.state === "up" || holdsPort,
     tunnelEnded: false,
     stopNotFinished: false,
+    stopBlockedBy: view.sourceUnreadable ? view.source : null,
     saved: { forwards: [], remotePort: null },
     proxyCommandLine: null,
     machine: "",

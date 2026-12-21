@@ -403,11 +403,14 @@ describe("#520/AC-1 a source that stops reading keeps its machines on screen and
             ["mj-workstation", "sc-lab"],
           );
           assert.equal(machine(listed, "mj-workstation")?.state, "up");
+          assert.isTrue(machine(listed, "mj-workstation")?.sourceUnreadable);
+          assert.isFalse(machine(listed, "sc-lab")?.sourceUnreadable);
           const refused = yield* ssm.control(act({ action: "stop", id: "mj-workstation" }));
           assert.equal(refused.problem, "not-allowed");
           assert.equal(h.spawned.length, 0, "no run while the file is invalid");
 
           h.rewrite(machinesFile());
+          assert.isFalse(machine(yield* ssm.refresh, "mj-workstation")?.sourceUnreadable);
           yield* ssm.control(act({ action: "stop", id: "mj-workstation" }));
           yield* until(is("mj-workstation", "stopped"));
           assert.deepEqual(
@@ -444,6 +447,8 @@ describe("#520/AC-1 a source that stops reading keeps its machines on screen and
           NodeFS.mkdirSync(h.sshConfigPath);
           const listed = yield* ssm.refresh;
           assert.include(listed.machines?.map((entry) => entry.id) ?? [], "sc-lab");
+          assert.isTrue(machine(listed, "sc-lab")?.sourceUnreadable);
+          assert.isFalse(machine(listed, "mj-workstation")?.sourceUnreadable);
           const refused = yield* ssm.control(act({ action: "start", id: "sc-lab" }));
           assert.equal(refused.problem, "not-allowed");
           assert.equal(h.spawned.length, 0, "no run while the config is unreadable");

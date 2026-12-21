@@ -199,6 +199,18 @@ function portStateLabel(state: SsmPortState, gt: Gt): string {
   }
 }
 
+/** Why Stop is disabled when the machine's source cannot be read; null when it can. */
+function stopBlockedReason(blockedBy: SsmConnectionView["stopBlockedBy"], gt: Gt): string | null {
+  switch (blockedBy) {
+    case null:
+      return null;
+    case "machines-json":
+      return gt`~/.ahrena-console/machines.json is invalid. Fix it to stop this tunnel from here.`;
+    case "ssh-config":
+      return gt`Could not read ~/.ssh/config. Fix it to stop this tunnel from here.`;
+  }
+}
+
 function reasonCopy(
   reason: SsmReason,
   gt: Gt,
@@ -468,9 +480,16 @@ export function SsmConnectionCard({
             </Button>
           ) : null}
           {available.stop ? (
-            <Button size="sm" variant="outline" onClick={onAskStop}>
-              <T>Stop the tunnel</T>
-            </Button>
+            <DisabledReason reason={stopBlockedReason(connection.stopBlockedBy, gt)}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={connection.stopBlockedBy !== null}
+                onClick={onAskStop}
+              >
+                <T>Stop the tunnel</T>
+              </Button>
+            </DisabledReason>
           ) : null}
         </>
       ) : null}
