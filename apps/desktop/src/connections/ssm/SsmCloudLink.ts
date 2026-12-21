@@ -1,6 +1,13 @@
 import type { DesktopAwsState, DesktopSsmExpiredSession } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
 
+import type { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
 import type { CloudLookup } from "./SsmConnectionState.ts";
+
+const LOGIN_TIMEOUT = "300 seconds";
 
 /**
  * The AWS CLI probe finds no sign-in it can use: `expired`, or `signed-out` (an `aws sso logout`
@@ -52,3 +59,41 @@ export function signInVerdict(
   if (entry?.status === "valid") return "valid";
   return entry?.status === "signing-in" ? "pending" : "failed";
 }
+
+/**
+ * The one way an app session is signed in and waited for: starts the app's AWS sign-in, then waits
+ * for `states` (the cloud's own published states) to say it ended. A sign-in still open after five
+ * minutes is cancelled and reads `timed-out`.
+ */
+export const signInAndWait = Effect.fn("SsmCloudLink.signInAndWait")(function* (
+  cloud: DesktopAwsCloud["Service"],
+  states: PubSub.PubSub<DesktopAwsState>,
+  sessionId: string,
+) {
+  const wait = Effect.scoped(
+    Effect.gen(function* () {
+      const subscription = yield* PubSub.subscribe(states);
+      const first = signInVerdict(
+        yield* cloud.control({ action: "sign-in", sessionId }),
+        sessionId,
+      );
+      const verdict =
+        first !== "pending"
+          ? first
+          : yield* Stream.fromSubscription(subscription).pipe(
+              Stream.map((state) => signInVerdict(state, sessionId)),
+              Stream.filter((next) => next !== "pending"),
+              Stream.runHead,
+              Effect.map(Option.getOrElse(() => "failed" as const)),
+            );
+      return verdict === "valid" ? ("valid" as const) : ("failed" as const);
+    }),
+  );
+  return yield* wait.pipe(
+    Effect.timeoutOrElse({
+      duration: LOGIN_TIMEOUT,
+      orElse: () =>
+        cloud.control({ action: "cancel", sessionId }).pipe(Effect.as("timed-out" as const)),
+    }),
+  );
+});
