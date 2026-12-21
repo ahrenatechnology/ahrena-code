@@ -34,7 +34,7 @@ import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import { profileEnvironment } from "./SsmSdk.ts";
-import { cloudLookup, credentialsLive, endOf, signInVerdict } from "./SsmCloudLink.ts";
+import { cloudLookup, credentialsLive, endOf, signInAndWait } from "./SsmCloudLink.ts";
 import { SsmConnectionStore } from "./SsmConnectionStore.ts";
 import {
   deriveConnection,
@@ -92,7 +92,6 @@ class SsmJobFailure extends Schema.TaggedError<SsmJobFailure>()("SsmJobFailure",
 const MAX_CONNECTIONS = 64;
 /** The one port an `ssh-over-ssm` connection reaches on its node. */
 const SSH_PORT = 22;
-const LOGIN_TIMEOUT = "300 seconds";
 const READY_TIMEOUT = "60 seconds";
 const NO_PORTS_SETTLE = "3 seconds";
 const PROBE_EVERY = "10 seconds";
@@ -511,34 +510,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     runtime.failure = null;
   });
 
-  const signIn = Effect.fn("DesktopSsm.signIn")(function* (sessionId: string) {
-    const wait = Effect.scoped(
-      Effect.gen(function* () {
-        const states = yield* PubSub.subscribe(awsStates);
-        const first = signInVerdict(
-          yield* cloud.control({ action: "sign-in", sessionId }),
-          sessionId,
-        );
-        const verdict =
-          first !== "pending"
-            ? first
-            : yield* Stream.fromSubscription(states).pipe(
-                Stream.map((state) => signInVerdict(state, sessionId)),
-                Stream.filter((next) => next !== "pending"),
-                Stream.runHead,
-                Effect.map(Option.getOrElse(() => "failed" as const)),
-              );
-        return verdict === "valid" ? ("valid" as const) : ("failed" as const);
-      }),
-    );
-    return yield* wait.pipe(
-      Effect.timeoutOrElse({
-        duration: LOGIN_TIMEOUT,
-        orElse: () =>
-          cloud.control({ action: "cancel", sessionId }).pipe(Effect.as("timed-out" as const)),
-      }),
-    );
-  });
+  const signIn = (sessionId: string) => signInAndWait(cloud, awsStates, sessionId);
 
   // The one way a cloud profile is signed in: a login change swaps this body and nothing else.
   const loginForCloudProfile = (sessionId: string) => signIn(sessionId);

@@ -12,13 +12,16 @@ import {
   type DesktopSsmMachineView,
   type DesktopSsmState,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import * as Tracer from "effect/Tracer";
 import { TestClock } from "effect/testing";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -508,24 +511,44 @@ describe("#520/AC-3 #520/AC-4 starting and stopping a machine", () => {
   );
 
   it.live(
-    "#520/AC-4 a failed start takes its reason from the run's own output and shows none of it",
+    "#520/AC-4 #548/AC-3 a failed start takes its reason from the run's own output and shows none of it",
     () =>
       run({ session: "valid" }, (h) =>
         Effect.gen(function* () {
-          const { ssm, until } = yield* h.open;
+          const spans: Array<Tracer.NativeSpan> = [];
+          const tracer = Tracer.make({
+            span: (options) => {
+              const span = new Tracer.NativeSpan(options);
+              spans.push(span);
+              return span;
+            },
+          });
+          const { ssm, until } = yield* h.open.pipe(Effect.withTracer(tracer));
           h.scripts.set(START.join(" "), {
             exitCode: 255,
             stderr:
               "An error occurred (TargetNotConnected) when calling StartSession for i-0123456789abcdef0",
           });
           yield* ssm.refresh;
-          yield* ssm.control(act({ action: "start", id: "mj-workstation" }));
+          yield* ssm
+            .control(act({ action: "start", id: "mj-workstation" }))
+            .pipe(Effect.withTracer(tracer));
           yield* until(jobIs("mj-workstation", "failed"));
           const view = machine(yield* ssm.getState, "mj-workstation");
           assert.equal(view?.state, "failing");
           assert.equal(view?.lastError?.reason, "ssm-agent-offline");
           assert.equal(view?.lastError?.exitCode, 255);
           assert.notInclude(JSON.stringify(view), "TargetNotConnected");
+          // The trace names the exit code and the reason, and none of the output they came from.
+          const ended = spans.find((span) => span.name === "SsmMachines.commandStep")?.status;
+          assert.strictEqual(ended?._tag, "Ended");
+          const traced =
+            ended?._tag === "Ended" && Exit.isFailure(ended.exit)
+              ? String(Cause.squash(ended.exit.cause))
+              : "";
+          assert.include(traced, "255");
+          assert.include(traced, "ssm-agent-offline");
+          assert.notInclude(traced, "TargetNotConnected");
         }),
       ),
   );

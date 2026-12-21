@@ -182,7 +182,11 @@ const layerDesktopFoundation = Layer.mergeAll(
   AppleSpeech.layer,
 ).pipe(Layer.provideMerge(layerDesktopEnvironment));
 
+const layerDesktopAws = DesktopAwsCloud.layer.pipe(Layer.provideMerge(AwsCli.layer));
+
+// The same AWS layer instance the SSM connections use, so one sign-in serves both.
 const layerDesktopSsh = layerDesktopSshEnvironment.pipe(
+  Layer.provide(layerDesktopAws),
   Layer.provideMerge(DesktopSshPasswordPrompts.layer()),
 );
 
@@ -249,8 +253,6 @@ const layerDesktopWslBackend = DesktopWslBackend.layer.pipe(
 const layerDesktopLocalEnvironmentAuth = DesktopLocalEnvironmentAuth.layer.pipe(
   Layer.provideMerge(layerDesktopBackend),
 );
-
-const layerDesktopAws = DesktopAwsCloud.layer.pipe(Layer.provideMerge(AwsCli.layer));
 
 const layerDesktopSsm = DesktopSsm.layer.pipe(
   Layer.provide(
