@@ -39,7 +39,8 @@ const keyOf = (action: DesktopSsmAction): string =>
 const failedSearch: SsmMachineSearchView = { status: "failed", reason: "failed" };
 
 const hasRunningJob = (state: DesktopSsmState | null): boolean =>
-  state?.connections.some((connection) => connection.job?.state === "running") ?? false;
+  (state?.connections.some((connection) => connection.job?.state === "running") ?? false) ||
+  (state?.machines?.some((machine) => machine.job?.state === "running") ?? false);
 
 /**
  * The state layer of the SSM section. The AWS state comes from the caller, which subscribes once

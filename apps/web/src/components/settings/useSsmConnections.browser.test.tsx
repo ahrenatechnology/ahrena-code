@@ -6,6 +6,7 @@ import {
   type DesktopSsmConnectionConfig,
   type DesktopSsmConnectionView,
   type DesktopSsmMachineSearch,
+  type DesktopSsmMachineView,
   type DesktopSsmMachineSearchRequest,
   type DesktopSsmSshConfigImport,
   type DesktopSsmState,
@@ -436,6 +437,70 @@ describe("useSsmConnections clock", () => {
       await vi.advanceTimersByTimeAsync(5_000);
     });
     expect(mounted.hooked.view?.connections[0]?.job?.elapsed).not.toBe(before);
+  });
+});
+
+const machine = (overrides: Partial<DesktopSsmMachineView> = {}): DesktopSsmMachineView => ({
+  id: "mj-staging-db",
+  label: "Staging DB",
+  source: "machines-json",
+  port: 15432,
+  state: "down",
+  since: "2026-12-19T06:11:00.000Z",
+  ports: [{ localPort: 15432, remotePort: 15432, label: null, probe: "outside", holder: null }],
+  cloud: { sessionId: "acme", state: "valid", expiresAt: "2100-01-01T00:00:00.000Z" },
+  lastError: null,
+  actions: { start: true, stop: false, reconnect: true, loginAndStart: false },
+  job: null,
+  sourceUnreadable: false,
+  ...overrides,
+});
+
+const withMachines = (
+  machines: readonly DesktopSsmMachineView[],
+  connections: readonly DesktopSsmConnectionView[] = [],
+  problem: DesktopSsmState["problem"] = null,
+): DesktopSsmState => ({ ...ssmState(connections, problem), machines });
+
+describe("useSsmConnections machines", () => {
+  it("draws the machines beside the saved connections, and follows what the desktop pushes", async () => {
+    using desktop = installDesktop(withMachines([machine()], [connection()]));
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.machines).toHaveLength(1));
+    expect(mounted.hooked.view?.connections).toHaveLength(1);
+    expect(mounted.hooked.view?.machines[0]).toMatchObject({
+      id: "mj-staging-db",
+      name: "Staging DB",
+      origin: "machine",
+    });
+    await desktop.pushState(withMachines([machine({ state: "up" })]));
+    expect(mounted.hooked.view?.machines[0]?.state).toBe("up");
+    expect(mounted.hooked.view?.connections).toEqual([]);
+  });
+
+  it("answers a refused stop with the existing fixed toast, never the desktop's words", async () => {
+    using _desktop = installDesktop(withMachines([machine({ state: "up" })]), {
+      control: async () => withMachines([machine({ state: "up" })], [], "not-allowed"),
+    });
+    const toast = vi.spyOn(toastManager, "add");
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.machines).toHaveLength(1));
+    await act(async () => actionsOf(mounted.hooked).onStop("mj-staging-db"));
+    expect(titles(toast)).toEqual(["Essa ação não está disponível para esta conexão agora."]);
+  });
+
+  it("moves the time of a machine's running step every second", async () => {
+    using _timers = fakeTimers({ now: Date.parse("2026-12-19T06:11:00.000Z") });
+    using _desktop = installDesktop(
+      withMachines([machine({ state: "starting", job: runningJob("start") })]),
+    );
+    await using mounted = await mount();
+    await vi.waitFor(() => expect(mounted.hooked.view?.machines).toHaveLength(1));
+    const before = mounted.hooked.view?.machines[0]?.job?.elapsed;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(mounted.hooked.view?.machines[0]?.job?.elapsed).not.toBe(before);
   });
 });
 

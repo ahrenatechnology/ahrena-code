@@ -1,8 +1,12 @@
 import {
+  DESKTOP_SSM_MACHINE_ID_MAX_LENGTH,
+  DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH,
   DesktopSsmConnectionConfig,
   type DesktopAwsSessionEntry,
   type DesktopAwsState,
+  type DesktopSsmCloudLink,
   type DesktopSsmConnectionView,
+  type DesktopSsmMachineView,
   type DesktopSsmPortView,
   type DesktopSsmSshConfigImport,
   type DesktopSsmMachineSearch,
@@ -45,7 +49,6 @@ export interface SsmViewContext {
 }
 
 const MS_PER_MINUTE = 60_000;
-const MAX_ID_LENGTH = 63;
 const LOGIN_NEEDED = new Set(["expired", "expiring", "never", "unknown"]);
 const isConfig = Schema.is(DesktopSsmConnectionConfig);
 
@@ -55,6 +58,18 @@ const PORT_STATE: Record<DesktopSsmPortView["probe"], SsmPortState> = {
   busy: "busy",
   outside: "outside-tunnel",
 };
+
+/** What a saved connection and a machine share: the card is drawn from this alone. */
+interface RunView {
+  readonly state: DesktopSsmConnectionView["state"];
+  readonly since: string | null;
+  readonly ports: readonly DesktopSsmPortView[];
+  /** `null` for a machine no AWS session of the app is linked to. */
+  readonly cloud: DesktopSsmCloudLink | null;
+  readonly lastError: DesktopSsmConnectionView["lastError"];
+  readonly actions: DesktopSsmConnectionView["actions"];
+  readonly job: DesktopSsmConnectionView["job"];
+}
 
 const minutesBetween = (fromMs: number, toMs: number): number =>
   Math.max(0, Math.floor((toMs - fromMs) / MS_PER_MINUTE));
@@ -66,20 +81,21 @@ const instantOf = (iso: string | null): number | null => {
 };
 
 function sessionCell(
-  view: DesktopSsmConnectionView,
+  view: RunView,
   entry: DesktopAwsSessionEntry | undefined,
   context: SsmViewContext,
 ): SsmSessionCell {
-  const name = view.cloud.sessionId;
+  const { cloud } = view;
+  if (cloud === null) return { state: "none", name: "" };
+  const name = cloud.sessionId;
   const resolve = context.resolve ?? m;
-  const expiresAtMs = instantOf(view.cloud.expiresAt);
-  switch (view.cloud.state) {
+  const expiresAtMs = instantOf(cloud.expiresAt);
+  switch (cloud.state) {
     case "valid":
       return {
         state: "valid",
         name,
-        expiresAtTime:
-          view.cloud.expiresAt === null ? "" : context.formatTime(view.cloud.expiresAt),
+        expiresAtTime: cloud.expiresAt === null ? "" : context.formatTime(cloud.expiresAt),
       };
     case "expiring":
       return {
@@ -112,7 +128,7 @@ function sessionCell(
 }
 
 function reasonOf(
-  view: DesktopSsmConnectionView,
+  view: RunView,
   entry: DesktopAwsSessionEntry | undefined,
   context: SsmViewContext,
 ): SsmReason | null {
@@ -139,7 +155,7 @@ function reasonOf(
           fromRecord: false,
         };
       }
-      const fromRecord = view.cloud.state !== "expired";
+      const fromRecord = view.cloud?.state !== "expired";
       const expiredAtMs = instantOf(entry?.expiresAt ?? null);
       if (fromRecord || entry?.expiresAt == null || expiredAtMs === null) {
         return { kind: "sso-expired", times: null, fromRecord };
@@ -147,7 +163,7 @@ function reasonOf(
       return {
         kind: "sso-expired",
         times: {
-          session: view.cloud.sessionId,
+          session: view.cloud?.sessionId ?? "",
           expiredAtTime: context.formatTime(entry.expiresAt),
           expiredSpan: formatSpan(minutesBetween(expiredAtMs, context.nowMs), resolve),
           droppedAtTime: context.formatTime(error.at),
@@ -174,7 +190,7 @@ function reasonOf(
   }
 }
 
-function jobOf(view: DesktopSsmConnectionView, context: SsmViewContext): SsmJobView | null {
+function jobOf(view: RunView, context: SsmViewContext): SsmJobView | null {
   const job = view.job;
   if (job === null || job.state !== "running") return null;
   const startedMs = instantOf(job.stepStartedAt) ?? context.nowMs;
@@ -186,10 +202,11 @@ function jobOf(view: DesktopSsmConnectionView, context: SsmViewContext): SsmJobV
   };
 }
 
-function signInNotFinished(view: DesktopSsmConnectionView): boolean {
+function signInNotFinished(view: RunView): boolean {
   const job = view.job;
   return (
     job !== null &&
+    view.cloud !== null &&
     job.kind === "login-and-start" &&
     job.step === "login" &&
     job.state !== "running" &&
@@ -198,17 +215,54 @@ function signInNotFinished(view: DesktopSsmConnectionView): boolean {
   );
 }
 
+/** The fields of a card that come from the run itself, whichever source the card has. */
+function runFields(view: RunView, context: SsmViewContext) {
+  const entry = context.aws?.sessions.find((candidate) => candidate.id === view.cloud?.sessionId);
+  const job = jobOf(view, context);
+  const signIn =
+    job?.step === "login"
+      ? context.awsView?.sessions.find((session) => session.name === view.cloud?.sessionId)
+      : undefined;
+  const missing = view.cloud?.state === "not-found";
+  const responding = view.ports.filter((port) => port.probe === "responding").length;
+  return {
+    state: view.state,
+    sinceTime: view.since === null || view.state === "up" ? null : context.formatTime(view.since),
+    session: sessionCell(view, entry, context),
+    ports: view.ports.map((port) => ({
+      localPort: port.localPort,
+      remotePort: port.remotePort,
+      label: port.label,
+      state: PORT_STATE[port.probe],
+    })),
+    portsRead:
+      view.state === "up" && view.ports.length > 0
+        ? { responding, total: view.ports.length }
+        : null,
+    reason: reasonOf(view, entry, context),
+    job,
+    signIn:
+      signIn === undefined || view.cloud === null
+        ? null
+        : { sessionName: signIn.name, state: signIn.state },
+    signInNotFinished: signInNotFinished(view),
+    actions: {
+      start: view.actions.start && !view.actions.loginAndStart && !missing,
+      stop: view.actions.stop,
+      reconnect: view.actions.reconnect && !missing,
+      loginAndStart: view.actions.loginAndStart && !missing,
+    },
+  };
+}
+
+const spanSince = (fromMs: number | null, context: SsmViewContext): string | null =>
+  fromMs === null ? null : formatSpan(minutesBetween(fromMs, context.nowMs), context.resolve ?? m);
+
 function connectionView(
   view: DesktopSsmConnectionView,
   context: SsmViewContext,
 ): SsmConnectionView {
   const { config } = view;
-  const entry = context.aws?.sessions.find((candidate) => candidate.id === view.cloud.sessionId);
-  const job = jobOf(view, context);
-  const signIn =
-    job?.step === "login"
-      ? context.awsView?.sessions.find((session) => session.name === view.cloud.sessionId)
-      : undefined;
   const sinceMs = instantOf(view.since);
   // How long the process has lived: an up tunnel reads it from `since`, a down one that still has a process from the process itself.
   const upSinceMs =
@@ -217,28 +271,17 @@ function connectionView(
       : view.state === "down" || view.state === "failing"
         ? instantOf(view.tunnel?.since ?? null)
         : null;
-  const missing = view.cloud.state === "not-found";
-  const responding = view.ports.filter((port) => port.probe === "responding").length;
   return {
+    ...runFields(view, context),
     id: config.id,
+    origin: "saved",
     name: config.label,
     kind: config.kind,
-    state: view.state,
-    sinceTime: view.since === null || view.state === "up" ? null : context.formatTime(view.since),
-    upSpan:
-      upSinceMs === null
-        ? null
-        : formatSpan(minutesBetween(upSinceMs, context.nowMs), context.resolve ?? m),
+    upSpan: spanSince(upSinceMs, context),
     tunnelRunning: view.tunnel !== null,
     tunnelEnded: view.tunnel?.ended === true,
     stopNotFinished: view.tunnel?.stopFailed === true,
-    session: sessionCell(view, entry, context),
-    ports: view.ports.map((port) => ({
-      localPort: port.localPort,
-      remotePort: port.remotePort,
-      label: port.label,
-      state: PORT_STATE[port.probe],
-    })),
+    stopBlockedBy: null,
     saved:
       config.kind === "ssh-over-ssm"
         ? {
@@ -250,25 +293,41 @@ function connectionView(
             remotePort: null,
           }
         : { forwards: [], remotePort: config.remotePort },
-    portsRead:
-      view.state === "up" && view.ports.length > 0
-        ? { responding, total: view.ports.length }
-        : null,
-    reason: reasonOf(view, entry, context),
-    job,
-    signIn: signIn === undefined ? null : { sessionName: signIn.name, state: signIn.state },
-    signInNotFinished: signInNotFinished(view),
-    actions: {
-      start: view.actions.start && !view.actions.loginAndStart && !missing,
-      stop: view.actions.stop,
-      reconnect: view.actions.reconnect && !missing,
-      loginAndStart: view.actions.loginAndStart && !missing,
-    },
     proxyCommandLine: context.proxyLines[config.id] ?? null,
     machine: config.targetId,
     region: config.region,
     user: config.kind === "ssh-over-ssm" ? config.sshUser : null,
     identityFile: config.kind === "ssh-over-ssm" ? (config.identityFile ?? null) : null,
+  };
+}
+
+/**
+ * A machine from machines.json or `~/.ssh/config`, drawn with the connection card. Its commands
+ * stay in the desktop, so the card owes no target, region or user, and nothing of it is saved here.
+ */
+function machineView(view: DesktopSsmMachineView, context: SsmViewContext): SsmConnectionView {
+  // A tunnel holds the port while the far side answers or stays silent, whatever the state says.
+  const holdsPort = view.ports.some(
+    (port) => port.probe === "responding" || port.probe === "unanswered",
+  );
+  const sinceMs = instantOf(view.since);
+  return {
+    ...runFields(view, context),
+    id: view.id,
+    origin: "machine",
+    name: view.label,
+    kind: "ssh-over-ssm",
+    upSpan: spanSince(view.state === "up" || holdsPort ? sinceMs : null, context),
+    tunnelRunning: view.state === "up" || holdsPort,
+    tunnelEnded: false,
+    stopNotFinished: false,
+    stopBlockedBy: view.sourceUnreadable ? view.source : null,
+    saved: { forwards: [], remotePort: null },
+    proxyCommandLine: null,
+    machine: "",
+    region: "",
+    user: null,
+    identityFile: null,
   };
 }
 
@@ -296,6 +355,37 @@ export function machineSearchViewOf(result: DesktopSsmMachineSearch): SsmMachine
     case "disabled":
       return { status: "failed", reason: "failed" };
   }
+}
+
+/** The id the desktop gives the machine it detects for a Host: `sc-` and the alias, slugged. */
+const sshConfigMachineId = (alias: string): string =>
+  `sc-${alias
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")}`.slice(0, DESKTOP_SSM_MACHINE_ID_MAX_LENGTH);
+
+/**
+ * The import list leaves out a Host the section already shows: as a machine (by the id the desktop
+ * gives it, or by its label) or as a saved connection (by its machine or its name). When that
+ * leaves nothing, the panel is `all-shown`: the file had Hosts, so it is not "no usable Host".
+ */
+function withoutShown(panel: SsmImportPanel, state: DesktopSsmState | null): SsmImportPanel {
+  if (panel.status !== "hosts") return panel;
+  const machines = state?.machines ?? [];
+  const connections = state?.connections ?? [];
+  const hosts = panel.hosts.filter((host) => {
+    const alias = host.alias.toLowerCase();
+    const asMachine = machines.some(
+      (machine) =>
+        machine.id === sshConfigMachineId(host.alias) ||
+        machine.label.toLowerCase() === alias.slice(0, DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH),
+    );
+    const asSaved = connections.some(
+      ({ config }) => config.targetId === host.hostname || config.label.toLowerCase() === alias,
+    );
+    return !asMachine && !asSaved;
+  });
+  return hosts.length === 0 ? { status: "all-shown" } : { status: "hosts", hosts };
 }
 
 /** The regions the SSM form offers; a session in another region adds its own. */
@@ -340,6 +430,7 @@ export function mapSsmState(
   const connections = state?.connections ?? [];
   return {
     connections: connections.map((view) => connectionView(view, context)),
+    machines: (state?.machines ?? []).map((view) => machineView(view, context)),
     awsSessions: sessionOptions(context.aws),
     regions: [
       ...new Set([
@@ -348,7 +439,7 @@ export function mapSsmState(
       ]),
     ].toSorted(),
     canSearchMachines: context.canSearchMachines,
-    importPanel: context.importPanel,
+    importPanel: withoutShown(context.importPanel, state),
     // A first save the desktop refused is a problem with an empty list, not an unreadable file.
     unreadable: state === null ? context.readFailed : state.storeUnreadable,
   };
@@ -362,12 +453,12 @@ export function idFromName(name: string, taken: Iterable<string>): string {
       .toLowerCase()
       .replaceAll(/[^a-z0-9-]+/g, "-")
       .replace(/^-+/, "")
-      .slice(0, MAX_ID_LENGTH)
+      .slice(0, DESKTOP_SSM_MACHINE_ID_MAX_LENGTH)
       .replace(/-+$/, "") || "connection";
   if (!used.has(slug)) return slug;
   for (let n = 2; ; n++) {
     const suffix = `-${n}`;
-    const candidate = `${slug.slice(0, MAX_ID_LENGTH - suffix.length).replace(/-+$/, "")}${suffix}`;
+    const candidate = `${slug.slice(0, DESKTOP_SSM_MACHINE_ID_MAX_LENGTH - suffix.length).replace(/-+$/, "")}${suffix}`;
     if (!used.has(candidate)) return candidate;
   }
 }

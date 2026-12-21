@@ -3,6 +3,7 @@ import type {
   DesktopAwsState,
   DesktopSsmConnectionConfig,
   DesktopSsmConnectionView,
+  DesktopSsmMachineView,
   DesktopSsmSshConfigImport,
   DesktopSsmState,
 } from "@t3tools/contracts";
@@ -15,7 +16,7 @@ import {
   mapSsmState,
   type SsmViewContext,
 } from "./SsmConnections.logic";
-import type { AwsSectionView, SsmConnectionDraft } from "./connectionsView";
+import type { AwsSectionView, SsmConnectionDraft, SsmImportHost } from "./connectionsView";
 
 const NOW = Date.parse("2026-12-19T14:04:00.000Z");
 const ago = (seconds: number): string => new Date(NOW - seconds * 1000).toISOString();
@@ -770,5 +771,266 @@ describe("#445/AC-2 what the card says when the desktop ends or fails a tunnel",
       tunnelEnded: false,
       stopNotFinished: false,
     });
+  });
+});
+
+const machine = (overrides: Partial<DesktopSsmMachineView> = {}): DesktopSsmMachineView => ({
+  id: "mj-staging-db",
+  label: "Staging DB",
+  source: "machines-json",
+  port: 15432,
+  state: "up",
+  since: ago(2 * 3600),
+  ports: [{ localPort: 15432, remotePort: 15432, label: null, probe: "responding", holder: null }],
+  cloud: { sessionId: "acme", state: "valid", expiresAt: inSeconds(3600) },
+  lastError: null,
+  actions: { start: false, stop: true, reconnect: true, loginAndStart: false },
+  job: null,
+  sourceUnreadable: false,
+  ...overrides,
+});
+
+const withMachines = (
+  machines: readonly DesktopSsmMachineView[],
+  ...connections: DesktopSsmConnectionView[]
+): DesktopSsmState => ({ ...state(...connections), machines });
+
+const firstMachine = (input: DesktopSsmState, ctx = context()) => {
+  const [one] = mapSsmState(input, ctx)?.machines ?? [];
+  if (one === undefined) throw new Error("expected one mapped machine");
+  return one;
+};
+
+describe("#520/AC-1 the machines the desktop reports", () => {
+  it("maps each machine into a read-only card with its label, port and linked session", () => {
+    const view = mapSsmState(withMachines([machine()]), context());
+    expect(view?.connections).toEqual([]);
+    expect(view?.machines).toHaveLength(1);
+    expect(firstMachine(withMachines([machine()]))).toMatchObject({
+      id: "mj-staging-db",
+      name: "Staging DB",
+      origin: "machine",
+      state: "up",
+      tunnelRunning: true,
+      upSpan: "2 h",
+      session: { state: "valid", name: "acme" },
+      ports: [{ localPort: 15432, remotePort: 15432, state: "responding" }],
+      portsRead: { responding: 1, total: 1 },
+      actions: { start: false, stop: true, reconnect: true, loginAndStart: false },
+      proxyCommandLine: null,
+      stopBlockedBy: null,
+    });
+  });
+
+  it("names the source that blocks a stop when the desktop cannot read it", () => {
+    expect(firstMachine(withMachines([machine({ sourceUnreadable: true })])).stopBlockedBy).toBe(
+      "machines-json",
+    );
+    expect(
+      firstMachine(withMachines([machine({ source: "ssh-config", sourceUnreadable: true })]))
+        .stopBlockedBy,
+    ).toBe("ssh-config");
+  });
+
+  it("marks saved connections as saved, and an old desktop without machines as none", () => {
+    const view = mapSsmState(state(connection()), context());
+    expect(view?.connections[0]?.origin).toBe("saved");
+    expect(view?.machines).toEqual([]);
+  });
+
+  it("draws a machine with no linked session and no port without a name for the session", () => {
+    const view = firstMachine(withMachines([machine({ cloud: null, port: null, ports: [] })]));
+    expect(view.session).toEqual({ state: "none", name: "" });
+    expect(view.ports).toEqual([]);
+    expect(view.portsRead).toBeNull();
+  });
+
+  it("offers the sign-in-and-start for a machine whose linked session expired", () => {
+    const view = firstMachine(
+      withMachines([
+        machine({
+          state: "down",
+          since: ago(300),
+          ports: [
+            { localPort: 15432, remotePort: 15432, label: null, probe: "outside", holder: null },
+          ],
+          cloud: { sessionId: "acme", state: "expired", expiresAt: ago(600) },
+          lastError: {
+            reason: "sso-expired",
+            at: ago(300),
+            exitCode: null,
+            holder: null,
+            session: { sessionId: "acme", expiredAt: ago(600) },
+          },
+          actions: { start: true, stop: false, reconnect: true, loginAndStart: true },
+        }),
+      ]),
+      context({ aws: awsState(awsEntry({ status: "expired", expiresAt: ago(600) })) }),
+    );
+    expect(view).toMatchObject({
+      state: "down",
+      tunnelRunning: false,
+      session: { state: "expired", name: "acme" },
+      actions: { start: false, loginAndStart: true, reconnect: true },
+      reason: { kind: "sso-expired", fromRecord: false },
+    });
+  });
+
+  it("treats a machine whose port is held by an unanswered tunnel as running", () => {
+    const view = firstMachine(
+      withMachines([
+        machine({
+          state: "down",
+          ports: [
+            {
+              localPort: 15432,
+              remotePort: 15432,
+              label: null,
+              probe: "unanswered",
+              holder: "ssh",
+            },
+          ],
+          lastError: {
+            reason: "core-not-answering",
+            at: ago(10),
+            exitCode: null,
+            holder: null,
+            session: null,
+          },
+        }),
+      ]),
+    );
+    expect(view.tunnelRunning).toBe(true);
+    expect(view.reason).toEqual({ kind: "core-not-answering" });
+  });
+
+  it.each([
+    ["host-unknown", { kind: "host-unknown" }],
+    ["key-refused", { kind: "key-refused" }],
+    ["ssm-agent-offline", { kind: "agent-offline" }],
+    ["exit-code", { kind: "exit-code", code: 255 }],
+  ] as const)("shows the existing reason row for a machine that failed with %s", (reason, row) => {
+    const view = firstMachine(
+      withMachines([
+        machine({
+          state: "failing",
+          ports: [],
+          port: null,
+          lastError: {
+            reason,
+            at: ago(5),
+            exitCode: reason === "exit-code" ? 255 : null,
+            holder: null,
+            session: null,
+          },
+        }),
+      ]),
+    );
+    expect(view.reason).toEqual(row);
+  });
+
+  it("draws the running job of a machine, with the sign-in of its linked session", () => {
+    const job = {
+      kind: "login-and-start",
+      steps: ["login", "start", "read"],
+      step: "login",
+      state: "running",
+      startedAt: ago(48),
+      endedAt: null,
+      stepStartedAt: ago(48),
+      stepTimeoutSeconds: 300,
+    } as const;
+    const view = firstMachine(
+      withMachines([
+        machine({
+          state: "starting",
+          job,
+          cloud: { sessionId: "acme", state: "expired", expiresAt: ago(600) },
+          actions: { start: false, stop: false, reconnect: false, loginAndStart: false },
+        }),
+      ]),
+      context({
+        awsView: {
+          ...awsView(),
+          sessions: [
+            {
+              name: "acme",
+              startUrl: "https://acme.awsapps.com/start",
+              region: "sa-east-1",
+              state: { kind: "signing-in", userCode: "ABCD-EFGH", codeRemaining: "9:42" },
+              account: null,
+            },
+          ],
+        },
+      }),
+    );
+    expect(view.job).toEqual({ step: "login", elapsed: "0:48", limit: "5:00", thenStart: true });
+    expect(view.signIn).toEqual({
+      sessionName: "acme",
+      state: { kind: "signing-in", userCode: "ABCD-EFGH", codeRemaining: "9:42" },
+    });
+  });
+
+  it("offers no start for a machine whose linked session no longer exists", () => {
+    const view = firstMachine(
+      withMachines([
+        machine({
+          state: "down",
+          cloud: { sessionId: "gone", state: "not-found", expiresAt: null },
+          actions: { start: true, stop: false, reconnect: true, loginAndStart: false },
+        }),
+      ]),
+    );
+    expect(view.actions).toEqual({
+      start: false,
+      stop: false,
+      reconnect: false,
+      loginAndStart: false,
+    });
+  });
+});
+
+describe("#522/AC-2 the import list leaves out what is already shown", () => {
+  const host = (alias: string, hostname = "i-0aaaaaaaaaaaaaaaa"): SsmImportHost => ({
+    alias,
+    hostname,
+    user: "ubuntu",
+    forwards: [],
+    skippedForwards: 0,
+    identityFile: null,
+  });
+  const panelOf = (input: DesktopSsmState, ...hosts: SsmImportHost[]) =>
+    mapSsmState(input, context({ importPanel: { status: "hosts", hosts } }))?.importPanel;
+
+  it("drops a Host shown as a machine, by its ssh-config id or by its label", () => {
+    const shown = withMachines([
+      machine({ id: "sc-bastion-eu", label: "bastion-eu", source: "ssh-config" }),
+      machine({ id: "mj-db", label: "build-box" }),
+    ]);
+    expect(
+      panelOf(shown, host("Bastion-EU"), host("build-box"), host("fresh", "i-0bbbbbbbbbbbbbbbb")),
+    ).toEqual({ status: "hosts", hosts: [host("fresh", "i-0bbbbbbbbbbbbbbbb")] });
+  });
+
+  it("drops a Host that matches a saved connection by its machine id or its name", () => {
+    const saved = state(connection());
+    expect(
+      panelOf(
+        saved,
+        host("anything", "i-0a1b2c3d4e5f67890"),
+        host("workstation", "i-0cccccccccccccccc"),
+        host("fresh", "i-0bbbbbbbbbbbbbbbb"),
+      ),
+    ).toEqual({ status: "hosts", hosts: [host("fresh", "i-0bbbbbbbbbbbbbbbb")] });
+  });
+
+  it("reports all-shown, not no-usable-host, when every Host is already shown, and keeps other statuses", () => {
+    expect(panelOf(state(connection()), host("workstation"))).toEqual({
+      status: "all-shown",
+    });
+    expect(
+      mapSsmState(state(connection()), context({ importPanel: { status: "reading" } }))
+        ?.importPanel,
+    ).toEqual({ status: "reading" });
   });
 });

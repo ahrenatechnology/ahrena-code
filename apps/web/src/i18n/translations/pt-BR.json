@@ -20742,6 +20742,8 @@
   "64cef57996ed069d": "Sessão removida",
   "146520b52fc8d0d7": "Sem leitura",
   "6d8f6e9da7fd82ad": [["responding"], " de ", ["total"], " respondendo"],
+  "3e73f585a7a44e40": "O ~/.ahrena-console/machines.json é inválido. Corrija-o para parar o túnel por aqui.",
+  "9f31a41c21621894": "Não foi possível ler o ~/.ssh/config. Corrija-o para parar o túnel por aqui.",
   "2387097a46df6261": "Conectada",
   "3c1fd8b29e97d7ba": "Sem conexão",
   "fa0da20aa706aa45": "Subindo o túnel",
@@ -20878,6 +20880,7 @@
   "97c2a69992d1df69": ["Remover a conexão ", ["name"], "?"],
   "e6b721ad5e50ce4c": "O túnel é parado, se estiver no ar, e a conexão sai deste computador. O seu ~/.ssh/config não é alterado.",
   "4941155566a0ed44": "Remover conexão",
+  "8132dab639be1b8c": "O túnel para. O que roda na máquina continua rodando, mas você perde o acesso por aqui até subir o túnel de novo.",
   "76bfeac63b0468c2": [
     [
       "count",

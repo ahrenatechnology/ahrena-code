@@ -214,6 +214,11 @@ export interface SsmSavedForward {
 
 export interface SsmConnectionView {
   readonly id: string;
+  /**
+   * `saved` is a connection the person configured here. `machine` is read-only, from
+   * `~/.ahrena-console/machines.json` or `~/.ssh/config`: it is never edited or removed here.
+   */
+  readonly origin: "saved" | "machine";
   readonly name: string;
   readonly kind: SsmKind;
   readonly state: SsmState;
@@ -227,6 +232,11 @@ export interface SsmConnectionView {
   readonly tunnelEnded: boolean;
   /** A stop ran out of its time and the process still lives. */
   readonly stopNotFinished: boolean;
+  /**
+   * The machine's source the desktop cannot read now; Stop is drawn disabled and says so. Null for
+   * a saved connection and for a machine whose source reads.
+   */
+  readonly stopBlockedBy: "machines-json" | "ssh-config" | null;
   readonly session: SsmSessionCell;
   /** What the tunnel forwards now: while it is up, the ports it started with. */
   readonly ports: readonly SsmPortView[];
@@ -272,7 +282,9 @@ export interface SsmImportHost {
 
 export type SsmImportPanel =
   | { readonly status: "hosts"; readonly hosts: readonly SsmImportHost[] }
-  | { readonly status: "reading" | "no-file" | "unreadable" | "no-usable-host" };
+  | {
+      readonly status: "reading" | "no-file" | "unreadable" | "no-usable-host" | "all-shown";
+    };
 
 export interface SsmAwsSessionOption {
   readonly name: string;
@@ -320,6 +332,8 @@ export interface SsmConnectionDraft {
 
 export interface SsmSectionView {
   readonly connections: readonly SsmConnectionView[];
+  /** The machines the desktop read, drawn with the same card as the saved connections. */
+  readonly machines: readonly SsmConnectionView[];
   readonly awsSessions: readonly SsmAwsSessionOption[];
   readonly regions: readonly string[];
   /** The desktop build answers machine searches; an older one does not, and typing the id stays. */

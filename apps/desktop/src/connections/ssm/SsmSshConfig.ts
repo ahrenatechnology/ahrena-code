@@ -44,7 +44,9 @@ const unquote = (value: string): string => {
     : trimmed;
 };
 
-const lineOf = (raw: string): { readonly keyword: string; readonly value: string } | null => {
+export const lineOf = (
+  raw: string,
+): { readonly keyword: string; readonly value: string } | null => {
   const line = raw.trim();
   if (line === "" || line.startsWith("#")) return null;
   const match = /^([A-Za-z]+)(?:\s*=\s*|\s+)(.*)$/.exec(line);
@@ -77,7 +79,7 @@ type ForwardResult =
   | { readonly ok: true; readonly localPort: number; readonly remotePort: number }
   | { readonly ok: false; readonly reason: "invalid-forward" | "forward-not-local" };
 
-const forwardOf = (value: string): ForwardResult => {
+export const forwardOf = (value: string): ForwardResult => {
   const parts = value.split(/\s+/);
   const listen = parts.length === 2 ? splitEndpoint(parts[0]!) : null;
   const target = parts.length === 2 ? splitEndpoint(parts[1]!) : null;

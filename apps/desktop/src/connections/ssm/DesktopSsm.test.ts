@@ -268,6 +268,7 @@ function setup(options: Options = {}) {
     baseDir: directory,
     path: NodePath,
     stateDir: directory,
+    homeDirectory: directory,
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]); // The service has dozens of members and the SSM service reads only these.
   // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real settings service is backed by the desktop store; the test supplies a fixed flag
   const settings = Layer.mock(DesktopClientSettings.DesktopClientSettings, {

@@ -3,8 +3,13 @@ import * as Schema from "effect/Schema";
 import { PortSchema } from "./baseSchemas.ts";
 import { DesktopAwsRegion, DesktopAwsSessionId } from "./desktopCloud.ts";
 
+/** The longest machine id; `DesktopSsmConnectionId`'s pattern is built from it. */
+export const DESKTOP_SSM_MACHINE_ID_MAX_LENGTH = 63;
+/** The longest machine label the list shows; `DesktopSsmLabel` accepts more on the wire. */
+export const DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH = 40;
+
 export const DesktopSsmConnectionId = Schema.String.check(
-  Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,62}$/),
+  Schema.isPattern(new RegExp(`^[a-z0-9][a-z0-9-]{0,${DESKTOP_SSM_MACHINE_ID_MAX_LENGTH - 1}}$`)),
 );
 /** A managed node: an EC2 instance (`i-`) or a hybrid-activated machine (`mi-`). */
 export const DesktopSsmTargetId = Schema.String.check(Schema.isPattern(/^m?i-[0-9a-f]{8,17}$/));
@@ -193,6 +198,31 @@ export const DesktopSsmConnectionView = Schema.Struct({
 });
 export type DesktopSsmConnectionView = typeof DesktopSsmConnectionView.Type;
 
+export const DesktopSsmMachineSource = Schema.Literals(["machines-json", "ssh-config"]);
+export type DesktopSsmMachineSource = typeof DesktopSsmMachineSource.Type;
+
+/**
+ * A machine the desktop found in `~/.ahrena-console/machines.json` or `~/.ssh/config`. Its commands
+ * stay in the desktop: the view carries the state and the actions, never an argv or a path. `cloud`
+ * is null when no AWS session of the app is linked to it.
+ */
+export const DesktopSsmMachineView = Schema.Struct({
+  id: DesktopSsmConnectionId,
+  label: DesktopSsmLabel,
+  source: DesktopSsmMachineSource,
+  port: Schema.NullOr(PortSchema),
+  state: DesktopSsmConnectionState,
+  since: Schema.NullOr(Schema.String.check(Schema.isMaxLength(40))),
+  ports: Schema.Array(DesktopSsmPortView).check(Schema.isMaxLength(1)),
+  cloud: Schema.NullOr(DesktopSsmCloudLink),
+  lastError: Schema.NullOr(DesktopSsmError),
+  actions: DesktopSsmActions,
+  job: Schema.NullOr(DesktopSsmJob),
+  /** The machine's source cannot be read now (invalid machines.json, unreadable ssh config): no run can start or stop it. */
+  sourceUnreadable: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+});
+export type DesktopSsmMachineView = typeof DesktopSsmMachineView.Type;
+
 export const DesktopSsmProblem = Schema.Literals([
   "unknown-connection",
   "connection-exists",
@@ -209,6 +239,8 @@ export const DesktopSsmState = Schema.Struct({
   status: Schema.Literals(["disabled", "idle"]),
   connections: Schema.Array(DesktopSsmConnectionView).check(Schema.isMaxLength(64)),
   problem: Schema.NullOr(DesktopSsmProblem),
+  /** Optional so a reader built before machines existed still decodes and compiles. */
+  machines: Schema.optionalKey(Schema.Array(DesktopSsmMachineView).check(Schema.isMaxLength(64))),
   /** The saved connections could not be read; nothing is written over that file. */
   storeUnreadable: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });

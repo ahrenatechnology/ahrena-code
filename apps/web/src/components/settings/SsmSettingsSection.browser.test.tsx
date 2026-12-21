@@ -59,6 +59,7 @@ const connection = (overrides: Partial<SsmConnectionView> = {}): SsmConnectionVi
 
 const baseConnection = (overrides: Partial<SsmConnectionView> = {}): SsmConnectionView => ({
   id: "workstation",
+  origin: "saved",
   name: "Workstation",
   kind: "ssh-over-ssm",
   state: "up",
@@ -75,6 +76,7 @@ const baseConnection = (overrides: Partial<SsmConnectionView> = {}): SsmConnecti
   tunnelRunning: true,
   tunnelEnded: false,
   stopNotFinished: false,
+  stopBlockedBy: null,
   portsRead: { responding: 3, total: 4 },
   reason: null,
   job: null,
@@ -94,6 +96,7 @@ const downExpired = connection({
   tunnelRunning: false,
   tunnelEnded: false,
   stopNotFinished: false,
+  stopBlockedBy: null,
   sinceTime: "03:11",
   upSpan: null,
   session: expiredSession,
@@ -111,11 +114,39 @@ const downExpired = connection({
   },
 });
 
+/** A machine the desktop read from machines.json: the connection card, with no edit and no remove. */
+const machineCard = (overrides: Partial<SsmConnectionView> = {}): SsmConnectionView =>
+  connection({
+    id: "mj-staging-db",
+    origin: "machine",
+    name: "Staging DB",
+    ports: [{ localPort: 15432, remotePort: 15432, label: null, state: "responding" }],
+    saved: { forwards: [], remotePort: null },
+    portsRead: { responding: 1, total: 1 },
+    machine: "",
+    region: "",
+    user: null,
+    ...overrides,
+  });
+
+const machineDownExpired = machineCard({
+  state: "down",
+  tunnelRunning: false,
+  sinceTime: "03:11",
+  upSpan: null,
+  session: expiredSession,
+  ports: [{ localPort: 15432, remotePort: 15432, label: null, state: "outside-tunnel" }],
+  portsRead: null,
+  reason: downExpired.reason,
+  actions: actionsFor("down", expiredSession),
+});
+
 const view = (
   connections: readonly SsmConnectionView[],
   overrides: Partial<SsmSectionView> = {},
 ): SsmSectionView => ({
   connections,
+  machines: [],
   awsSessions: [{ name: "acme", region: "sa-east-1", expired: false, live: true }],
   regions: ["sa-east-1", "us-east-1"],
   canSearchMachines: true,
@@ -487,6 +518,80 @@ const stateCases: readonly StateCase[] = [
     buttons: ["Entrar na AWS e subir o túnel"],
   },
   {
+    label: "23 machine up, read from machines.json",
+    view: view([], { machines: [machineCard()] }),
+    texts: [
+      "Staging DB",
+      "Conectada",
+      "No ar",
+      "há 9 h 50 min · 1 porta",
+      "Válida",
+      "acme · expira às 22:02",
+      "15432",
+      "1 de 1 respondendo",
+    ],
+    buttons: ["Reconectar", "Parar o túnel"],
+    absent: ["Mais ações", "Subir o túnel", "Entrar na AWS e subir o túnel"],
+  },
+  {
+    label: "23c machine up, its machines.json is invalid",
+    view: view([], { machines: [machineCard({ stopBlockedBy: "machines-json" })] }),
+    texts: ["Staging DB", "Conectada", "No ar"],
+    buttons: ["Reconectar", "Parar o túnel"],
+    disabled: ["Parar o túnel"],
+    absent: ["Subir o túnel"],
+  },
+  {
+    label: "24 machine down, linked session expired",
+    view: view([], { machines: [machineDownExpired] }),
+    texts: [
+      "Staging DB",
+      "Sem conexão",
+      "Expirada há 5 h",
+      "acme · expirou às 03:10",
+      "Túnel fora · SSO expirado há 5 h.",
+    ],
+    buttons: ["Entrar na AWS e subir o túnel", "Só entrar"],
+    absent: ["Subir o túnel", "Parar o túnel", "Mais ações"],
+  },
+  {
+    label: "24 machine down, no linked AWS session",
+    view: view([], {
+      machines: [
+        machineCard({
+          state: "down",
+          tunnelRunning: false,
+          sinceTime: "03:11",
+          upSpan: null,
+          session: { state: "none", name: "" },
+          portsRead: null,
+          actions: { start: true, stop: false, reconnect: true, loginAndStart: false },
+        }),
+      ],
+    }),
+    texts: ["Staging DB", "Sem sessão"],
+    buttons: ["Subir o túnel"],
+    absent: ["Mais ações"],
+  },
+  {
+    label: "24 machine down, linked session removed, nothing to choose",
+    view: view([], {
+      machines: [
+        machineCard({
+          state: "down",
+          tunnelRunning: false,
+          upSpan: null,
+          session: { state: "removed", name: "gone" },
+          portsRead: null,
+          actions: { start: false, stop: false, reconnect: false, loginAndStart: false },
+        }),
+      ],
+    }),
+    texts: ["Staging DB", "Sessão removida"],
+    absent: ["Escolher sessão", "Mais ações", "Subir o túnel"],
+    buttons: [],
+  },
+  {
     label: "38 imported connection, the ProxyCommand line to paste",
     view: view([
       connection({
@@ -671,6 +776,17 @@ describe("SsmSettingsSection entry points (state 22)", () => {
   });
 });
 
+describe("SsmSettingsSection machines (#520)", () => {
+  it("shows the empty state only when there are neither connections nor machines", async () => {
+    const { screen } = await renderSsm(view([], { machines: [machineCard()] }));
+    await using _screen = screen;
+    await expect.element(screen.getByText("Staging DB")).toBeVisible();
+    await expect.element(screen.getByText("Nenhuma conexão configurada")).not.toBeInTheDocument();
+    await expect.element(button("Adicionar conexão")).toBeVisible();
+    await expect.element(button("Importar do ~/.ssh/config")).toBeVisible();
+  });
+});
+
 describe("SsmSettingsSection while a job runs (state 26)", () => {
   const running = {
     state: "starting",
@@ -715,6 +831,44 @@ describe("SsmSettingsSection stop and remove (states 29 and 40)", () => {
     );
     expect(actions.onStop).toHaveBeenCalledExactlyOnceWith("workstation");
   });
+
+  it("confirms a stop without naming zero ports when the machine forwards none", async () => {
+    const { screen, actions } = await renderSsm(
+      view([], { machines: [machineCard({ ports: [], portsRead: null })] }),
+    );
+    await using _screen = screen;
+    await userEvent.click(button("Parar o túnel"));
+    await expect
+      .element(
+        page.getByText(
+          "O túnel para. O que roda na máquina continua rodando, mas você perde o acesso por aqui até subir o túnel de novo.",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(page.getByRole("alertdialog")).not.toHaveTextContent("0 porta");
+    expect(actions.onStop).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "machines-json",
+      "O ~/.ahrena-console/machines.json é inválido. Corrija-o para parar o túnel por aqui.",
+    ],
+    ["ssh-config", "Não foi possível ler o ~/.ssh/config. Corrija-o para parar o túnel por aqui."],
+  ] as const)(
+    "disables Stop for a machine whose %s cannot be read, and says why",
+    async (source, reason) => {
+      const { screen, actions } = await renderSsm(
+        view([], { machines: [machineCard({ stopBlockedBy: source })] }),
+      );
+      await using _screen = screen;
+      const stop = button("Parar o túnel");
+      await expect.element(stop).toBeDisabled();
+      await userEvent.hover(stop.element().parentElement as HTMLElement);
+      await expect.element(page.getByText(reason)).toBeVisible();
+      expect(actions.onStop).not.toHaveBeenCalled();
+    },
+  );
 
   it("confirms before removing a connection and says the ssh config is not changed", async () => {
     const { screen, actions } = await renderSsm(view([connection()]));
