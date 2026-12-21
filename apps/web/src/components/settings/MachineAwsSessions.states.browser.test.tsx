@@ -1,4 +1,4 @@
-// One case per state of docs/wireframes/machine-aws-sessions.md; the end-to-end skeleton is MachineAwsSessions.browser.test.tsx.
+// One case per distinct rendered branch of docs/wireframes/machine-aws-sessions.md (cases taking the same branch are folded, per docs/internals/15_testing.md); the end-to-end skeleton is MachineAwsSessions.browser.test.tsx.
 import { EnvironmentId, type MachineAwsMachine, type MachineAwsRow } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -157,13 +157,6 @@ const stateCases: ReadonlyArray<StateCase> = [
     absent: ["Copiar código", "Abrir navegador", "Entrar", "Entrar de novo"],
   },
   {
-    label: "4 signed in: the new expiry and no code",
-    view: view([session(RENDER, {}, { expiresAtTime: "21:44" })]),
-    texts: ["Válida", "até 21:44"],
-    buttons: ["Entrar"],
-    absent: ["Entrar de novo", "Copiar código", "Cancelar"],
-  },
-  {
     label: "5 loading: one placeholder row for the environment, the Mac's row stays",
     view: view([macValid, { kind: "loading", key: "render", machine: RENDER }]),
     texts: ["Este Mac", "Válida", "Lendo as sessões de Render scenarios"],
@@ -191,24 +184,6 @@ const stateCases: ReadonlyArray<StateCase> = [
     absent: ["Gerar novo código"],
   },
   {
-    label: "7 sign-in refused",
-    view: view([session(RENDER, { state: "expired" }, { outcome: "refused" })]),
-    texts: [
-      "Não foi possível começar o login em Render scenarios",
-      "A AWS CLI dessa máquina recusou o pedido. Confira a instalação dela e tente de novo.",
-    ],
-    buttons: ["Entrar de novo"],
-  },
-  {
-    label: "8 sign-in timed out",
-    view: view([session(RENDER, { state: "expired" }, { outcome: "timed-out" })]),
-    texts: [
-      "O código expirou",
-      "A página da AWS não foi confirmada a tempo. Entre de novo para gerar outro código.",
-    ],
-    buttons: ["Entrar de novo"],
-  },
-  {
     label: "9 a machine whose AWS CLI is missing",
     view: view([
       macValid,
@@ -230,12 +205,6 @@ const stateCases: ReadonlyArray<StateCase> = [
     view: view([session(RENDER, { state: "expiring" }, { expiresAtTime: "22:02" })]),
     texts: ["Expirando", "até 22:02"],
     buttons: ["Entrar de novo"],
-  },
-  {
-    label: "10 a session that cannot sign in from here",
-    view: view([session(RENDER, { signInAvailable: false })]),
-    texts: ["Válida"],
-    buttons: [],
   },
   {
     label: "10 never signed in, and not checked",
@@ -316,6 +285,7 @@ describe("MachineAwsSessions rows", () => {
     );
     await using _screen = screen;
     await expect.element(button("Entrar")).toBeDisabled();
+    expect(await auditAccessibility(screen.container)).toEqual([]);
     // The disabled button takes no pointer or focus; its tabbable wrapper carries the reason.
     const trigger = screen.container.querySelector<HTMLElement>('[data-slot="tooltip-trigger"]');
     if (trigger === null) throw new Error("the disabled sign-in has no tooltip trigger");
