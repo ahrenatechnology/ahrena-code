@@ -69,7 +69,6 @@ interface Options {
   readonly env?: Record<string, string>;
   readonly cli?: AwsCliInfo;
   readonly probes?: Record<string, AwsProbe["result"]>;
-  /** Replaces one probe call (1-based, per profile) with its own effect; undefined keeps the plain answer. */
   readonly probeWith?: (
     profile: string,
     call: number,
@@ -384,7 +383,6 @@ it.effect(
     const gate = Deferred.makeUnsafe<void>();
     const fixture = setup({
       probes: { "barte-admin": "ok", "corp-ops": "ok" },
-      // The first probe of barte is slow and ends expired; the later one answers at once with ok.
       probeWith: (profile, call) =>
         profile === "barte-admin" && call === 1
           ? Deferred.await(gate).pipe(Effect.as("expired" as const))
