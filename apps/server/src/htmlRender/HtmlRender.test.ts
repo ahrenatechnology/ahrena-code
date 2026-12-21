@@ -7,11 +7,14 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Base64 from "effect/encoding/Base64";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeDgram from "node:dgram";
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
@@ -945,5 +948,49 @@ describe("HtmlRender", () => {
       const uncHtml = `<img src="file:///\\server/share/a.png">`;
       expect(yield* htmlRender.prepare(uncHtml, true)).toContain(uncHtml);
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  // A browser that records how it was started and never answers over the debugging pipe. The arguments
+  // go through a FIFO, so the test reads them once the browser wrote them, without polling.
+  const recordedPreviewArgs = (request: { readonly network?: "public" | "none" }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-args-" });
+      const argsFile = path.join(directory, "args.txt");
+      yield* spawner.exitCode(ChildProcess.make("mkfifo", [argsFile]));
+      const recorder = path.join(directory, "browser");
+      yield* fileSystem.writeFileString(
+        recorder,
+        `#!/bin/sh\nprintf '%s\\n' "$@" > '${argsFile}'\nexec sleep 600\n`,
+      );
+      yield* fileSystem.chmod(recorder, 0o755);
+      return yield* Effect.gen(function* () {
+        const htmlRender = yield* HtmlRender.HtmlRender;
+        const previewing = yield* Effect.forkChild(
+          htmlRender
+            .preview({ localImages: false, html: "<p>hi</p>", ...request })
+            .pipe(Effect.ignore),
+        );
+        const args = (yield* fileSystem.readFileString(argsFile)).split("\n");
+        yield* Fiber.interrupt(previewing);
+        return args;
+      }).pipe(Effect.provide(layerHtmlRender(recorder)));
+    });
+
+  it.live("#536/AC-1 gives a preview asked for no network a browser with no route out", () =>
+    Effect.gen(function* () {
+      const args = yield* recordedPreviewArgs({ network: "none" });
+      expect(args).toContain("--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("#536/AC-1 keeps the public proxy for a preview that names no network", () =>
+    Effect.gen(function* () {
+      const args = yield* recordedPreviewArgs({});
+      expect(args.some((arg) => arg.startsWith("--host-resolver-rules="))).toBe(false);
+      expect(args.some((arg) => arg.startsWith("--proxy-server="))).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

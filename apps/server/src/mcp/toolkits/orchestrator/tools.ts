@@ -117,7 +117,11 @@ const TaskStatusTool = Tool.make("task_status", {
   dependencies,
 })
   .annotate(Tool.Title, "Get delegated task status")
-  .annotate(Tool.Readonly, false)
+  // Pre-approved: it marks a child result read and records the caller's own Auto interaction for
+  // the task, with its resolution (coordination or blocked) when completeCoordination:true. That
+  // moves only the caller's run, and the specialist-action check still refuses a resolution after
+  // specialist work.
+  .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
@@ -269,7 +273,9 @@ const ThreadReadTool = Tool.make("ahrena_thread_read", {
 })
   .annotate(Tool.Title, "Read a Ahrena Code thread")
   .annotate(Tool.Strict, true)
-  .annotate(Tool.Readonly, false)
+  // Its only effects are the caller's own bookkeeping: marking a child result read and recording
+  // the caller's Auto interaction (through readTask).
+  .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 

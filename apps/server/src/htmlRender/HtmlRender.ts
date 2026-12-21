@@ -304,6 +304,8 @@ export class HtmlRender extends Context.Service<
         readonly width?: number | undefined;
         readonly appearance?: ThemeAppearance | undefined;
         readonly localImages: boolean;
+        /** "none" runs the headless page with no route out; absent means "public". */
+        readonly network?: "public" | "none" | undefined;
       },
     ) => Effect.Effect<
       HtmlPreview,
@@ -794,6 +796,7 @@ const make = Effect.gen(function* () {
       readonly width?: number | undefined;
       readonly appearance?: ThemeAppearance | undefined;
       readonly localImages: boolean;
+      readonly network?: "public" | "none" | undefined;
     },
   ) {
     const width = Math.min(
@@ -834,6 +837,7 @@ const make = Effect.gen(function* () {
         width,
         urlFragment: htmlRenderThemeFragment(theme),
         appearance,
+        network: input.network ?? "public",
       }).pipe(Effect.provideContext(services)),
     );
     return {

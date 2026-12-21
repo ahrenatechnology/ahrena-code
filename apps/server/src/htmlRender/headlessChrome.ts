@@ -623,6 +623,8 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
     readonly width: number;
     readonly urlFragment: string;
     readonly appearance: ThemeAppearance;
+    // "none" gives the page no route out, for a caller whose thread asks before it acts.
+    readonly network: "public" | "none";
   }) {
     const path = yield* Path.Path;
     const directory = yield* scratchDirectory;
@@ -630,7 +632,7 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
       executable: input.executable,
       noSandbox: input.noSandbox,
       profileDirectory: path.join(directory, "profile"),
-      network: "public",
+      network: input.network,
     });
     const page = yield* browser.openPage(input.width, input.appearance);
     const contentHeight = yield* page.load(pageBody(input.html), input.urlFragment);
