@@ -100,9 +100,10 @@ export function subagentThreadTitle(input: {
   // A candidate that repeats the parent's title would read as the same session twice in the sidebar.
   // It is compared in its final, shortened form, because that is the form the sidebar shows.
   const parentTitle = trimmed(input.parentTitle);
+  const shownParentTitle = parentTitle === undefined ? undefined : shortenTitle(parentTitle);
   const notParentTitle = (candidate: string | undefined): string | undefined => {
     const shaped = candidate === undefined ? undefined : shortenTitle(candidate);
-    return shaped === parentTitle ? undefined : shaped;
+    return shaped === shownParentTitle ? undefined : shaped;
   };
   // A provider's own label for a child can be its role or agent name, which says nothing about the work.
   const providerTitle = trimmed(input.title);

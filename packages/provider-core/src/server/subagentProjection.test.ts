@@ -88,3 +88,13 @@ it("#551/AC-5 uses the prompt when the shortened provider title repeats the pare
     "Check the timer",
   );
 });
+
+it("#551/AC-5 falls to the fallback when the provider title and prompt repeat a parent title longer than 72 characters", () => {
+  const parentTitle =
+    "Investigate the flaky checkout test and report which step races with the timer in CI";
+  assert.isAbove(parentTitle.length, 72);
+  assert.strictEqual(
+    subagentThreadTitle({ title: parentTitle, prompt: parentTitle, ordinal: 2, parentTitle }),
+    "Subagent 2",
+  );
+});
