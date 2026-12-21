@@ -140,7 +140,8 @@ function removesOrMovesFile(item: OrchestrationV2TurnItem): boolean {
 }
 
 // True when every edit is a file for the user: a create in a write root (`writeRoots.ts`), or an edit
-// of a path an earlier create of the run made. An edit of any other file, and an edit that names no
+// of a path an earlier create of the run made, or an in-place edit of the session's own project memory
+// file. An edit of any other file, and an edit that names no
 // operation, is work: the turn may only create files, and nothing guards an edit before it runs.
 function writesOnlyUserFiles(
   edits: ReadonlyArray<FileEdit>,
@@ -703,7 +704,7 @@ function createdPath(toolName: string, toolInput: unknown): string | null {
 }
 
 // Judges a file write: only a new file in a write root, at most AUTO_USER_FILES_LIMIT per turn, an
-// edit only of a file this turn created. Null when the call writes no file; a string is an export's
+// edit only of a file this turn created (or of the session's own project memory file). Null when the call writes no file; a string is an export's
 // own refusal text, returned as it is. The created set belongs to the returned function.
 type UserFileWriteCheck = (toolName: string, toolInput: unknown) => boolean | string | null;
 
@@ -757,7 +758,8 @@ function makeUserFileWriteCheck(
 
 // One guard per turn recorded as `answer`: it reads (Bash only when every command is read-only) and
 // creates new files in the write roots (`writeRoots.ts`); it never sends (except to its own child
-// tasks), spawns, or writes elsewhere. It never replaces or edits a file it did not let the turn create.
+// tasks), spawns, or writes elsewhere. It never replaces or edits a file it did not let the turn create,
+// except the session's own project memory files.
 export function makeAutoAnswerGuard(
   cwd: string | null,
   isChildTask: (threadId: string) => Promise<boolean>,
