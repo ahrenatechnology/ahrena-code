@@ -1,0 +1,545 @@
+// oxlint-disable effecttsgo/node-builtin-import -- the machines are read from real files in a temporary home, never the person's own
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  type DesktopAwsState,
+  type DesktopSsmAction,
+  type DesktopSsmMachineView,
+  type DesktopSsmState,
+} from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import { TestClock } from "effect/testing";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
+import { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
+import { DesktopAwsCredentials } from "../../cloud/DesktopAwsCredentials.ts";
+import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
+import { make } from "./DesktopSsm.ts";
+import { SsmConnectionStore } from "./SsmConnectionStore.ts";
+import { SsmPortProbe, type SsmPortOutcome } from "./SsmPortProbe.ts";
+import { SsmStartSession } from "./SsmStartSession.ts";
+
+const SSH = "/usr/bin/ssh";
+const NODE = "mi-0123456789abcdef0";
+const INSTANCE = "i-0fedcba9876543210";
+const EDITED = [SSH, "-f", "-N", "edited-alias"];
+const START = [
+  SSH,
+  "-f",
+  "-N",
+  "-o",
+  "ControlPersist=no",
+  "-o",
+  "ConnectTimeout=120",
+  "ahrena-tunnel",
+];
+const STOP = [SSH, "-O", "exit", "ahrena-tunnel"];
+const LAB_START = [SSH, "-f", "-N", "-o", "ControlPersist=no", "-o", "ConnectTimeout=120", "lab"];
+const LAB_STOP = [SSH, "-O", "exit", "lab"];
+
+const machinesFile = (start: ReadonlyArray<string> = START, cloudProfile = true) =>
+  JSON.stringify({
+    machines: [
+      {
+        id: "workstation",
+        label: "Workstation",
+        port: 14720,
+        connection: {
+          start: { command: start, timeoutSeconds: 180 },
+          stop: { command: STOP },
+          ...(cloudProfile
+            ? { cloudProfile: { connector: "aws", profile: "ahrena-workstation" } }
+            : {}),
+          credential: { secret: "never-read" },
+        },
+      },
+    ],
+  });
+
+const SSH_CONFIG = "Include ~/.ssh/ahrena-workstation.conf\n";
+const INCLUDED = [
+  "Host ahrena-workstation ahrena-tunnel",
+  `  HostName ${NODE}`,
+  "  ProxyCommand ~/.ssh/ahrena-ssm-proxy.sh %h %p ahrena-workstation us-east-1",
+  "Host lab",
+  `  HostName ${INSTANCE}`,
+  "  ProxyCommand aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p",
+  "",
+].join("\n");
+
+const awsState = (status: "valid" | "expired" | "signed-out"): DesktopAwsState => ({
+  status: "idle",
+  sessions: [
+    {
+      id: "ahrena-workstation",
+      setup: { startUrl: "https://ahrena.awsapps.com/start", region: "us-east-1" },
+      status,
+      expiresAt: status === "valid" ? "2099-01-01T00:00:00.000Z" : null,
+      profiles: [],
+      activeProfile: { accountId: "111111111111", roleName: "Admin" },
+      problem: null,
+    },
+  ],
+  importable: [],
+  flow: null,
+  problem: null,
+});
+
+interface Script {
+  readonly exitCode?: number;
+  readonly stderr?: string;
+  readonly hang?: boolean;
+  readonly onRun?: () => void;
+}
+
+const setAppVariable = () => {
+  process.env.T3CODE_MACHINES_TEST = "1";
+};
+const clearAppVariable = () => {
+  delete process.env.T3CODE_MACHINES_TEST;
+};
+
+function setup(
+  options: { readonly session?: "valid" | "expired" | "signed-out"; readonly file?: string } = {},
+) {
+  const home = NodeFS.mkdtempSync(
+    NodePath.join(process.env.TMPDIR ?? NodeOS.tmpdir(), "ssm-machines-"),
+  );
+  NodeFS.mkdirSync(NodePath.join(home, ".ssh"));
+  NodeFS.mkdirSync(NodePath.join(home, ".ahrena-console"));
+  NodeFS.writeFileSync(NodePath.join(home, ".ssh", "config"), SSH_CONFIG);
+  NodeFS.writeFileSync(NodePath.join(home, ".ssh", "ahrena-workstation.conf"), INCLUDED);
+  const machinesPath = NodePath.join(home, ".ahrena-console", "machines.json");
+  NodeFS.writeFileSync(machinesPath, options.file ?? machinesFile());
+
+  let aws = awsState(options.session ?? "expired");
+  const events: string[] = [];
+  const spawned: Array<{ argv: string[]; options: Record<string, unknown> }> = [];
+  const killed: string[] = [];
+  const scripts = new Map<string, Script>();
+  const probes = new Map<number, SsmPortOutcome>();
+  let saves = 0;
+  const encoder = new TextEncoder();
+  const ran = Promise.withResolvers<void>();
+
+  const cloud = Layer.succeed(
+    DesktopAwsCloud,
+    DesktopAwsCloud.of({
+      getState: Effect.sync(() => aws),
+      refresh: Effect.sync(() => aws),
+      configure: Effect.void,
+      subscribe: () => Effect.void,
+      control: (action) =>
+        Effect.sync(() => {
+          if (action.action === "sign-in") {
+            events.push(`login:${action.sessionId}`);
+            aws = awsState("valid");
+          }
+          return aws;
+        }),
+    }),
+  );
+  // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the machines never read credentials; the service requires the tag
+  const credentials = Layer.mock(DesktopAwsCredentials, {});
+  // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the machines never open an SSM session; the service requires the tag
+  const startSession = Layer.mock(SsmStartSession, {});
+  const probe = Layer.succeed(
+    SsmPortProbe,
+    SsmPortProbe.of({
+      probe: (port) => Effect.succeed(probes.get(port) ?? { probe: "outside", holder: null }),
+      freePort: Effect.succeed(51234),
+    }),
+  );
+  const store = Layer.succeed(
+    SsmConnectionStore,
+    SsmConnectionStore.of({
+      load: Effect.succeed([]),
+      save: () => Effect.sync(() => void (saves += 1)),
+    }),
+  );
+  const environment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+    isPackaged: true,
+    path: NodePath,
+    stateDir: home,
+    homeDirectory: home,
+    baseDir: home,
+    resourcesPath: home,
+  } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]); // The service has dozens of members and the SSM service reads only these.
+  // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real settings service is backed by the desktop store; the test supplies a fixed flag
+  const settings = Layer.mock(DesktopClientSettings.DesktopClientSettings, {
+    get: Effect.succeedSome({ ...DEFAULT_CLIENT_SETTINGS, cloudConnectionsEnabled: true }),
+  });
+  const spawner = ChildProcessSpawner.make((command) =>
+    Effect.gen(function* () {
+      // The spawner hands back an opaque command; the test double reads its standard form.
+      const standard = command as unknown as {
+        command: string;
+        args: ReadonlyArray<string>;
+        options: Record<string, unknown>;
+      };
+      const argv = [standard.command, ...standard.args];
+      const key = argv.join(" ");
+      events.push(`run:${key}`);
+      spawned.push({ argv, options: standard.options });
+      yield* Effect.addFinalizer(() => Effect.sync(() => void killed.push(key)));
+      const script = scripts.get(key) ?? {};
+      script.onRun?.();
+      ran.resolve();
+      return ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(123),
+        stdout: Stream.empty,
+        stderr: Stream.make(encoder.encode(script.stderr ?? "")),
+        all: Stream.empty,
+        exitCode:
+          script.hang === true
+            ? Effect.never
+            : Effect.succeed(ChildProcessSpawner.ExitCode(script.exitCode ?? 0)),
+        exitStatus: Effect.never,
+        isRunning: Effect.succeed(script.hang === true),
+        kill: () => Effect.void,
+        stdin: Sink.drain,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+        unref: Effect.succeed(Effect.void),
+      });
+    }),
+  );
+  const dependencies = Layer.mergeAll(
+    cloud,
+    credentials,
+    startSession,
+    probe,
+    store,
+    environment,
+    settings,
+    NodeServices.layer,
+  );
+  const open = Effect.gen(function* () {
+    const scope = yield* Scope.make();
+    const ssm = yield* make({ sshPath: SSH }).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provide(dependencies),
+      Effect.provideService(Scope.Scope, scope),
+    );
+    const waiters: Array<{
+      readonly test: (state: DesktopSsmState) => boolean;
+      readonly done: Deferred.Deferred<void>;
+    }> = [];
+    yield* ssm.subscribe((state) =>
+      Effect.sync(() => {
+        for (const waiter of waiters)
+          if (waiter.test(state)) Deferred.doneUnsafe(waiter.done, Effect.void);
+      }),
+    );
+    const until = (test: (state: DesktopSsmState) => boolean) =>
+      Effect.gen(function* () {
+        if (test(yield* ssm.getState)) return;
+        const done = yield* Deferred.make<void>();
+        waiters.push({ test, done });
+        yield* Deferred.await(done);
+      });
+    return { ssm, scope, until };
+  });
+  return {
+    open,
+    events,
+    spawned,
+    killed,
+    scripts,
+    probes,
+    answerAfterStart: (argv: ReadonlyArray<string> = START) =>
+      scripts.set(argv.join(" "), {
+        onRun: () => probes.set(14720, { probe: "responding", holder: "ssh" }),
+      }),
+    ran: ran.promise,
+    saves: () => saves,
+    rewrite: (text: string) => NodeFS.writeFileSync(machinesPath, text),
+    cleanup: Effect.sync(() => NodeFS.rmSync(home, { recursive: true, force: true })),
+    home,
+  };
+}
+
+const machine = (state: DesktopSsmState, id: string): DesktopSsmMachineView | undefined =>
+  state.machines?.find((candidate) => candidate.id === id);
+const is = (id: string, wanted: string) => (state: DesktopSsmState) =>
+  machine(state, id)?.state === wanted;
+const jobIs = (id: string, wanted: string) => (state: DesktopSsmState) =>
+  machine(state, id)?.job?.state === wanted;
+const act = (action: DesktopSsmAction) => action;
+
+const run = <A, E>(
+  options: Parameters<typeof setup>[0],
+  body: (h: ReturnType<typeof setup>) => Effect.Effect<A, E, Scope.Scope>,
+) => {
+  const h = setup(options);
+  return body(h).pipe(Effect.ensuring(h.cleanup), Effect.provide(NodeServices.layer));
+};
+
+describe("#520/AC-1 #521/AC-2 the machines of a refreshed state", () => {
+  it.live(
+    "#520/AC-1 lists Workstation once, skips its ssh block and lists lab from ssh config",
+    () =>
+      run({ session: "valid" }, (h) =>
+        Effect.gen(function* () {
+          const { ssm } = yield* h.open;
+          const state = yield* ssm.refresh;
+          assert.deepEqual(
+            state.machines?.map((entry) => [entry.id, entry.source, entry.port]),
+            [
+              ["mj-workstation", "machines-json", 14720],
+              ["sc-lab", "ssh-config", null],
+            ],
+          );
+          assert.equal(machine(state, "mj-workstation")?.cloud?.sessionId, "ahrena-workstation");
+          assert.isNull(machine(state, "sc-lab")?.cloud);
+          const shown = JSON.stringify(state);
+          for (const secret of [SSH, h.home, "ProxyCommand", "never-read", "ControlPersist"]) {
+            assert.notInclude(shown, secret);
+          }
+          assert.equal(h.spawned.length, 0, "listing runs nothing");
+        }),
+      ),
+  );
+
+  it.live(
+    "#520/AC-1 a malformed machines.json lists no machines.json machine and still lists ssh config",
+    () =>
+      run({ session: "valid", file: "{ not json" }, (h) =>
+        Effect.gen(function* () {
+          const { ssm } = yield* h.open;
+          const state = yield* ssm.refresh;
+          assert.deepEqual(
+            state.machines?.map((entry) => entry.id),
+            ["sc-ahrena-workstation", "sc-lab"],
+          );
+        }),
+      ),
+  );
+});
+
+describe("#520/AC-3 #520/AC-4 starting and stopping a machine", () => {
+  it.live(
+    "#520/AC-3 login-and-start runs the login through the seam, then exactly the file's start argv",
+    () =>
+      run({ session: "expired" }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until } = yield* h.open;
+          const before = yield* ssm.refresh;
+          assert.isTrue(machine(before, "mj-workstation")?.actions.loginAndStart);
+          h.probes.set(14720, { probe: "responding", holder: "ssh" });
+          yield* ssm.control(act({ action: "login-and-start", id: "mj-workstation" }));
+          yield* until(jobIs("mj-workstation", "succeeded"));
+          assert.deepEqual(h.events, ["login:ahrena-workstation", `run:${START.join(" ")}`]);
+          assert.equal((yield* ssm.getState).machines?.[0]?.state, "up");
+        }),
+      ),
+  );
+
+  it.live(
+    "#520/AC-4 a run is the argv as given, with no shell, ignored stdin, home as cwd and no app variables",
+    () =>
+      run({ session: "valid" }, (h) =>
+        Effect.gen(function* () {
+          setAppVariable();
+          const { ssm, until } = yield* h.open;
+          h.answerAfterStart();
+          yield* ssm.refresh;
+          yield* ssm.control(act({ action: "start", id: "mj-workstation" }));
+          yield* until(jobIs("mj-workstation", "succeeded"));
+          clearAppVariable();
+          const [first] = h.spawned;
+          assert.deepEqual(first?.argv, START);
+          assert.equal(first?.options.cwd, h.home);
+          assert.equal(first?.options.stdin, "ignore");
+          assert.notProperty(first?.options.env as object, "T3CODE_MACHINES_TEST");
+          assert.isNotTrue(first?.options.shell);
+        }),
+      ),
+  );
+
+  it.live("#520/AC-3 a linked session that is valid starts without any login", () =>
+    run({ session: "valid" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        h.answerAfterStart();
+        yield* ssm.refresh;
+        yield* ssm.control(act({ action: "start", id: "mj-workstation" }));
+        yield* until(jobIs("mj-workstation", "succeeded"));
+        assert.deepEqual(h.events, [`run:${START.join(" ")}`]);
+      }),
+    ),
+  );
+
+  it.live("#520/AC-3 a machine with no linked session starts without a login", () =>
+    run({ session: "expired", file: machinesFile(START, false) }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        h.answerAfterStart();
+        const state = yield* ssm.refresh;
+        assert.isNull(machine(state, "mj-workstation")?.cloud);
+        assert.isFalse(machine(state, "mj-workstation")?.actions.loginAndStart);
+        yield* ssm.control(act({ action: "start", id: "mj-workstation" }));
+        yield* until(jobIs("mj-workstation", "succeeded"));
+        assert.deepEqual(h.events, [`run:${START.join(" ")}`]);
+      }),
+    ),
+  );
+
+  it.live(
+    "#520/AC-4 a failed start takes its reason from the run's own output and shows none of it",
+    () =>
+      run({ session: "valid" }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until } = yield* h.open;
+          h.scripts.set(START.join(" "), {
+            exitCode: 255,
+            stderr:
+              "An error occurred (TargetNotConnected) when calling StartSession for i-0123456789abcdef0",
+          });
+          yield* ssm.refresh;
+          yield* ssm.control(act({ action: "start", id: "mj-workstation" }));
+          yield* until(jobIs("mj-workstation", "failed"));
+          const view = machine(yield* ssm.getState, "mj-workstation");
+          assert.equal(view?.state, "failing");
+          assert.equal(view?.lastError?.reason, "ssm-agent-offline");
+          assert.equal(view?.lastError?.exitCode, 255);
+          assert.notInclude(JSON.stringify(view), "TargetNotConnected");
+        }),
+      ),
+  );
+
+  it.live("#521/AC-3 an ssh-config machine runs the fixed ssh start and stop with its alias", () =>
+    run({ session: "valid" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        yield* ssm.refresh;
+        yield* ssm.control(act({ action: "start", id: "sc-lab" }));
+        yield* until(jobIs("sc-lab", "succeeded"));
+        assert.equal(machine(yield* ssm.getState, "sc-lab")?.state, "up");
+        yield* ssm.control(act({ action: "stop", id: "sc-lab" }));
+        yield* until(is("sc-lab", "stopped"));
+        assert.deepEqual(
+          h.spawned.map((entry) => entry.argv),
+          [LAB_START, LAB_STOP],
+        );
+      }),
+    ),
+  );
+
+  it.live("#520/AC-4 stop runs the file's stop argv and leaves the machine stopped", () =>
+    run({ session: "valid" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        h.probes.set(14720, { probe: "responding", holder: "ssh" });
+        yield* ssm.refresh;
+        yield* ssm.control(act({ action: "stop", id: "mj-workstation" }));
+        yield* until(is("mj-workstation", "stopped"));
+        assert.deepEqual(
+          h.spawned.map((entry) => entry.argv),
+          [STOP],
+        );
+      }),
+    ),
+  );
+
+  it.live(
+    "#520/AC-1 the file is read again before a run: an edited command runs, a removed one does not",
+    () =>
+      run({ session: "valid" }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until } = yield* h.open;
+          yield* ssm.refresh;
+          h.answerAfterStart(EDITED);
+          h.rewrite(machinesFile(EDITED));
+          yield* ssm.control(act({ action: "start", id: "mj-workstation" }));
+          yield* until(jobIs("mj-workstation", "succeeded"));
+          assert.deepEqual(
+            h.spawned.map((entry) => entry.argv),
+            [EDITED],
+          );
+
+          h.rewrite(JSON.stringify({ machines: [] }));
+          const before = h.spawned.length;
+          yield* ssm.control(act({ action: "start", id: "mj-workstation" }));
+          const state = yield* ssm.getState;
+          assert.equal(h.spawned.length, before, "a command removed from the file no longer runs");
+          assert.notInclude(state.machines?.map((entry) => entry.id) ?? [], "mj-workstation");
+        }),
+      ),
+  );
+
+  it.live(
+    "#520/AC-4 a cancel ends a start that has not finished and releases its process group",
+    () =>
+      run({ session: "valid" }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until } = yield* h.open;
+          h.scripts.set(START.join(" "), { hang: true });
+          yield* ssm.refresh;
+          yield* ssm.control(act({ action: "start", id: "mj-workstation" }));
+          yield* until(is("mj-workstation", "starting"));
+          yield* Effect.promise(() => h.ran);
+          yield* ssm.control(act({ action: "cancel", id: "mj-workstation" }));
+          yield* until(jobIs("mj-workstation", "canceled"));
+          assert.deepEqual(h.killed, [START.join(" ")]);
+        }),
+      ),
+  );
+
+  it.effect("#520/AC-4 a start past its limit is timed out", () =>
+    run({ session: "valid" }, (h) =>
+      Effect.gen(function* () {
+        const { ssm, until } = yield* h.open;
+        h.scripts.set(START.join(" "), { hang: true });
+        yield* ssm.refresh;
+        yield* ssm.control(act({ action: "start", id: "mj-workstation" }));
+        yield* until(is("mj-workstation", "starting"));
+        yield* Effect.promise(() => h.ran);
+        yield* TestClock.adjust("181 seconds");
+        yield* until(jobIs("mj-workstation", "timed-out"));
+        assert.equal(machine(yield* ssm.getState, "mj-workstation")?.state, "failing");
+      }),
+    ),
+  );
+});
+
+describe("#520/AC-2 a machine is not a saved connection", () => {
+  it.live(
+    "#520/AC-2 save, update and remove on a machine id are not allowed and write nothing",
+    () =>
+      run({ session: "valid" }, (h) =>
+        Effect.gen(function* () {
+          const { ssm } = yield* h.open;
+          yield* ssm.refresh;
+          const config = {
+            kind: "port-forward",
+            id: "mj-workstation",
+            label: "X",
+            sessionId: "ahrena-workstation",
+            region: "us-east-1",
+            targetId: INSTANCE,
+            remotePort: 8080,
+          } as const;
+          for (const action of [
+            act({ action: "save-connection", config }),
+            act({ action: "update-connection", config }),
+            act({ action: "remove-connection", id: "mj-workstation" }),
+          ]) {
+            assert.equal((yield* ssm.control(action)).problem, "not-allowed");
+          }
+          assert.equal(h.saves(), 0);
+        }),
+      ),
+  );
+});

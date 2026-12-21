@@ -46,6 +46,7 @@ import { type SsmProxyRequest, type SsmProxyResponse } from "./proxy/SsmProxyPro
 import { ssmPluginPath } from "./SsmPluginPath.ts";
 import { installProxyLauncher } from "./proxy/SsmProxyLauncher.ts";
 import { SsmPortProbe, type SsmPortOutcome } from "./SsmPortProbe.ts";
+import { makeMachines } from "./SsmMachines.ts";
 import { SsmStartSession, type SsmStartSessionError } from "./SsmStartSession.ts";
 import { runTunnelProcess } from "./SsmTunnelProcess.ts";
 import { buildTunnel, sessionRequest } from "./SsmTunnelSpec.ts";
@@ -243,6 +244,20 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   let storeUnreadable = false;
 
   const notify = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
+  const machines = makeMachines({
+    scope,
+    home: environment.homeDirectory,
+    sshPath: options.sshPath,
+    aws: cloud.getState,
+    login: (sessionId) => loginForCloudProfile(sessionId),
+    cancelLogin: (sessionId) => cloud.control({ action: "cancel", sessionId }).pipe(Effect.asVoid),
+    saved: () => connections.values(),
+    notify,
+    spawner,
+    portProbe,
+    fileSystem,
+    path,
+  });
   const runtimeOf = (id: string): Runtime => {
     const known = runtimes.get(id);
     if (known !== undefined) return known;
@@ -292,6 +307,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     return {
       status: "idle",
       connections: views,
+      machines: machines.views(aws, now),
       problem: storeUnreadable ? "storage-unavailable" : problem,
       storeUnreadable,
     };
@@ -529,10 +545,13 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     );
   });
 
+  // The one way a cloud profile is signed in: a login change swaps this body and nothing else.
+  const loginForCloudProfile = (sessionId: string) => signIn(sessionId);
+
   const loginStep = Effect.fn("DesktopSsm.loginStep")(function* (
     config: DesktopSsmConnectionConfig,
   ) {
-    const outcome = yield* signIn(config.sessionId);
+    const outcome = yield* loginForCloudProfile(config.sessionId);
     if (outcome !== "valid")
       return yield* new SsmJobFailure({ state: outcome === "timed-out" ? "timed-out" : "failed" });
   });
@@ -567,7 +586,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     };
     let profile = valid(yield* cloud.getState);
     if (profile === null) {
-      const outcome = yield* signIn(request.sessionId);
+      const outcome = yield* loginForCloudProfile(request.sessionId);
       if (outcome === "timed-out") return refuse("sign-in-timed-out");
       if (outcome !== "valid") return refuse("sign-in-failed");
       profile = valid(yield* cloud.getState);
@@ -770,7 +789,36 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     runtimes.delete(id);
   });
 
+  const machineStep = Effect.fn("DesktopSsm.machineStep")(function* (
+    action: DesktopSsmAction & { readonly id: string },
+  ) {
+    if (action.action === "cancel") return yield* machines.cancel(action.id);
+    if (
+      action.action === "start" ||
+      action.action === "stop" ||
+      action.action === "reconnect" ||
+      action.action === "login-and-start"
+    ) {
+      return yield* machines.run(action.action, action.id, yield* cloud.getState);
+    }
+    return "not-allowed" as const;
+  });
+
+  const dispatchMachine = Effect.fn("DesktopSsm.dispatchMachine")(function* (
+    action: DesktopSsmAction & { readonly id: string },
+  ) {
+    const next = yield* machineStep(action);
+    if (next !== null) yield* setProblem(next);
+  });
+
   const dispatch = (action: DesktopSsmAction) => {
+    const target =
+      action.action === "save-connection" || action.action === "update-connection"
+        ? action.config.id
+        : action.id;
+    if (!connections.has(target) && machines.owns(target)) {
+      return dispatchMachine(action as DesktopSsmAction & { readonly id: string });
+    }
     switch (action.action) {
       case "save-connection":
         return saveConnection(action.config);
@@ -796,6 +844,8 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
   const refresh = Effect.gen(function* () {
     if (!(yield* enabled)) return DISABLED;
     yield* Effect.forEach([...runtimes.values()], probePorts, { discard: true });
+    yield* machines.discover;
+    yield* machines.probeAll;
     yield* notify;
     return yield* getState;
   });
@@ -849,6 +899,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     ),
   );
   for (const config of saved) connections.set(config.id, config);
+  yield* machines.discover;
   yield* cloud.subscribe((state) =>
     PubSub.publish(awsStates, state).pipe(Effect.andThen(dropExpired), Effect.andThen(notify)),
   );
@@ -857,7 +908,7 @@ export const make = Effect.fn("DesktopSsm.make")(function* (options: DesktopSsmO
     Effect.sleep(PROBE_EVERY).pipe(
       Effect.andThen(
         Effect.suspend(() =>
-          hasLiveTunnel() ? dropExpired.pipe(Effect.andThen(refresh)) : Effect.void,
+          hasLiveTunnel() ? dropExpired.pipe(Effect.andThen(refresh)) : machines.probeLive,
         ),
       ),
     ),
