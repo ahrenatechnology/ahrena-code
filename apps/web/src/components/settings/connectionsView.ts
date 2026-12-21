@@ -233,7 +233,7 @@ export interface SsmConnectionView {
   /** A stop ran out of its time and the process still lives. */
   readonly stopNotFinished: boolean;
   /**
-   * The machine's source the desktop cannot read now; Stop and Start are drawn disabled and say so. Null for
+   * The machine's source the desktop cannot read now; Stop is drawn disabled and says so. Null for
    * a saved connection and for a machine whose source reads.
    */
   readonly stopBlockedBy: "machines-json" | "ssh-config" | null;

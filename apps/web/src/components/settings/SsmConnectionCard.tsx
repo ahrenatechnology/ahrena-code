@@ -212,7 +212,6 @@ function stopBlockedReason(blockedBy: SsmConnectionView["stopBlockedBy"], gt: Gt
   }
 }
 
-/** Why Start is disabled when the machine's source cannot be read; null when it can. */
 function startBlockedReason(blockedBy: SsmConnectionView["stopBlockedBy"], gt: Gt): string | null {
   switch (blockedBy) {
     case null:
@@ -298,7 +297,6 @@ function ReasonAlert({
   readonly reason: SsmReason;
   readonly canLoginAndStart: boolean;
   readonly canReconnect: boolean;
-  /** Why Start is disabled (the machine's source cannot be read); null when it is not. */
   readonly startBlockedReason: string | null;
   readonly sessionName: string;
   readonly connectionId: string;

@@ -89,7 +89,7 @@ export function SsmImportPanel({
       </div>
     );
   }
-  // Every Host of the file is already a machine or a saved connection: nothing to pick, so say so.
+  // Every Host of the file is already a machine or a saved connection: nothing to say or pick.
   if (panel.status === "all-shown") {
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-4">

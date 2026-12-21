@@ -609,7 +609,6 @@ const stateCases: readonly StateCase[] = [
 
 describe("SsmSettingsSection states", () => {
   it.each(stateCases)("draws state $label and has no accessibility violation", async (state) => {
-    // The ports header names the Mac only on macOS; the table's "NO MAC" is the macOS draw.
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
     const { screen } = await renderSsm(state.view);
     await using _screen = screen;
