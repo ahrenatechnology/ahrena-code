@@ -168,7 +168,7 @@ function sessionCell(
           };
     case "none":
     case "error":
-      return { value: gt`No session`, detail: cell.name };
+      return { value: gt`No session`, detail: cell.name === "" ? null : cell.name };
     case "removed":
       return { value: gt`Session removed`, detail: null };
   }
@@ -449,7 +449,9 @@ export function SsmConnectionCard({
   readonly onEdit: () => void;
 }): ReactElement {
   const gt = useGT();
-  const sessionRemoved = connection.session.state === "removed";
+  const readOnly = connection.origin === "machine";
+  // A machine is not edited here, so a removed session leaves nothing to choose.
+  const sessionRemoved = connection.session.state === "removed" && !readOnly;
   const available = connection.actions;
   const running = connection.state === "starting" || connection.state === "stopping";
   const signInPending = connection.state === "starting" && connection.job?.step === "login";
@@ -485,21 +487,23 @@ export function SsmConnectionCard({
           </Button>
         ) : null
       ) : null}
-      <DisabledReason reason={running ? gt`Wait for the tunnel to finish.` : null}>
-        <RowMenu disabled={running}>
-          <MenuItem onClick={onEdit}>
-            <T>Edit connection</T>
-          </MenuItem>
-          {connection.kind === "ssh-over-ssm" ? (
-            <MenuItem onClick={() => actions.onCopyProxyCommand(connection.id)}>
-              <T>Copy ProxyCommand line</T>
+      {readOnly ? null : (
+        <DisabledReason reason={running ? gt`Wait for the tunnel to finish.` : null}>
+          <RowMenu disabled={running}>
+            <MenuItem onClick={onEdit}>
+              <T>Edit connection</T>
             </MenuItem>
-          ) : null}
-          <MenuItem variant="destructive" onClick={onAskRemove}>
-            <T>Remove connection</T>
-          </MenuItem>
-        </RowMenu>
-      </DisabledReason>
+            {connection.kind === "ssh-over-ssm" ? (
+              <MenuItem onClick={() => actions.onCopyProxyCommand(connection.id)}>
+                <T>Copy ProxyCommand line</T>
+              </MenuItem>
+            ) : null}
+            <MenuItem variant="destructive" onClick={onAskRemove}>
+              <T>Remove connection</T>
+            </MenuItem>
+          </RowMenu>
+        </DisabledReason>
+      )}
     </div>
   );
   return (
@@ -510,9 +514,11 @@ export function SsmConnectionCard({
           <Badge variant={STATE_BADGE[connection.state]} size="sm">
             {stateLabel(connection.state, gt)}
           </Badge>
-          <Badge variant="outline" size="sm">
-            {connection.kind === "ssh-over-ssm" ? gt`SSH over SSM` : gt`Forwarded port`}
-          </Badge>
+          {readOnly ? null : (
+            <Badge variant="outline" size="sm">
+              {connection.kind === "ssh-over-ssm" ? gt`SSH over SSM` : gt`Forwarded port`}
+            </Badge>
+          )}
         </span>
       }
       description={detailLine(connection, gt)}

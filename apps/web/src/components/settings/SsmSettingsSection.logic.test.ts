@@ -124,6 +124,7 @@ describe("draftFromImportedHost", () => {
 describe("draftFromConnection", () => {
   const saved: SsmConnectionView = {
     id: "workstation",
+    origin: "saved",
     name: "Workstation",
     kind: "ssh-over-ssm",
     state: "stopped",

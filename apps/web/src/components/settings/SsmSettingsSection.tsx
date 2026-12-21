@@ -78,7 +78,7 @@ export function SsmSettingsSection({
   const editedConnection = form?.editingId
     ? view.connections.find((connection) => connection.id === form.editingId)
     : undefined;
-  const empty = view.connections.length === 0 && !view.unreadable;
+  const empty = view.connections.length === 0 && view.machines.length === 0 && !view.unreadable;
   const entryButtons = (
     <div className="flex flex-wrap items-center gap-2">
       <DisabledReason reason={gateReason}>
@@ -151,7 +151,7 @@ export function SsmSettingsSection({
           />
         )
       ) : null}
-      {view.connections.map((connection) => (
+      {[...view.connections, ...view.machines].map((connection) => (
         <SsmConnectionCard
           key={connection.id}
           connection={connection}

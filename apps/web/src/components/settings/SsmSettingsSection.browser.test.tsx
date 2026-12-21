@@ -59,6 +59,7 @@ const connection = (overrides: Partial<SsmConnectionView> = {}): SsmConnectionVi
 
 const baseConnection = (overrides: Partial<SsmConnectionView> = {}): SsmConnectionView => ({
   id: "workstation",
+  origin: "saved",
   name: "Workstation",
   kind: "ssh-over-ssm",
   state: "up",
@@ -111,11 +112,39 @@ const downExpired = connection({
   },
 });
 
+/** A machine the desktop read from machines.json: the connection card, with no edit and no remove. */
+const machineCard = (overrides: Partial<SsmConnectionView> = {}): SsmConnectionView =>
+  connection({
+    id: "mj-staging-db",
+    origin: "machine",
+    name: "Staging DB",
+    ports: [{ localPort: 15432, remotePort: 15432, label: null, state: "responding" }],
+    saved: { forwards: [], remotePort: null },
+    portsRead: { responding: 1, total: 1 },
+    machine: "",
+    region: "",
+    user: null,
+    ...overrides,
+  });
+
+const machineDownExpired = machineCard({
+  state: "down",
+  tunnelRunning: false,
+  sinceTime: "03:11",
+  upSpan: null,
+  session: expiredSession,
+  ports: [{ localPort: 15432, remotePort: 15432, label: null, state: "outside-tunnel" }],
+  portsRead: null,
+  reason: downExpired.reason,
+  actions: actionsFor("down", expiredSession),
+});
+
 const view = (
   connections: readonly SsmConnectionView[],
   overrides: Partial<SsmSectionView> = {},
 ): SsmSectionView => ({
   connections,
+  machines: [],
   awsSessions: [{ name: "acme", region: "sa-east-1", expired: false, live: true }],
   regions: ["sa-east-1", "us-east-1"],
   canSearchMachines: true,
@@ -489,6 +518,129 @@ const stateCases: readonly StateCase[] = [
     buttons: ["Entrar na AWS e subir o túnel"],
   },
   {
+    label: "23 machine up, read from machines.json",
+    view: view([], { machines: [machineCard()] }),
+    texts: [
+      "Staging DB",
+      "Conectada",
+      "No ar",
+      "há 9 h 50 min · 1 porta",
+      "Válida",
+      "acme · expira às 22:02",
+      "15432",
+      "1 de 1 respondendo",
+    ],
+    buttons: ["Reconectar", "Parar o túnel"],
+    absent: ["Mais ações", "Subir o túnel", "Entrar na AWS e subir o túnel"],
+  },
+  {
+    label: "24 machine down, linked session expired",
+    view: view([], { machines: [machineDownExpired] }),
+    texts: [
+      "Staging DB",
+      "Sem conexão",
+      "Expirada há 5 h",
+      "acme · expirou às 03:10",
+      "Túnel fora · SSO expirado há 5 h.",
+    ],
+    buttons: ["Entrar na AWS e subir o túnel", "Só entrar"],
+    absent: ["Subir o túnel", "Parar o túnel", "Mais ações"],
+  },
+  {
+    label: "24 machine down, no linked AWS session",
+    view: view([], {
+      machines: [
+        machineCard({
+          state: "down",
+          tunnelRunning: false,
+          sinceTime: "03:11",
+          upSpan: null,
+          session: { state: "none", name: "" },
+          portsRead: null,
+          actions: { start: true, stop: false, reconnect: true, loginAndStart: false },
+        }),
+      ],
+    }),
+    texts: ["Staging DB", "Sem sessão"],
+    buttons: ["Subir o túnel"],
+    absent: ["Mais ações"],
+  },
+  {
+    label: "24 machine down, linked session removed, nothing to choose",
+    view: view([], {
+      machines: [
+        machineCard({
+          state: "down",
+          tunnelRunning: false,
+          upSpan: null,
+          session: { state: "removed", name: "gone" },
+          portsRead: null,
+          actions: { start: false, stop: false, reconnect: false, loginAndStart: false },
+        }),
+      ],
+    }),
+    texts: ["Staging DB", "Sessão removida"],
+    absent: ["Escolher sessão", "Mais ações", "Subir o túnel"],
+    buttons: [],
+  },
+  {
+    label: "25 machine failing, host unknown",
+    view: view([], {
+      machines: [
+        machineCard({
+          state: "failing",
+          tunnelRunning: false,
+          upSpan: null,
+          reason: { kind: "host-unknown" },
+          portsRead: null,
+          actions: { start: true, stop: false, reconnect: true, loginAndStart: false },
+        }),
+      ],
+    }),
+    texts: ["Túnel fora · host desconhecido no ~/.ssh/config."],
+    buttons: ["Tentar novamente", "Subir o túnel"],
+  },
+  {
+    label: "25 machine failing, key refused",
+    view: view([], {
+      machines: [
+        machineCard({
+          state: "failing",
+          tunnelRunning: false,
+          upSpan: null,
+          reason: { kind: "key-refused" },
+          portsRead: null,
+          actions: { start: true, stop: false, reconnect: true, loginAndStart: false },
+        }),
+      ],
+    }),
+    texts: ["Túnel fora · chave SSH recusada."],
+    buttons: ["Tentar novamente"],
+  },
+  {
+    label: "26b machine starting, signing in to AWS",
+    view: view([], {
+      machines: [
+        machineCard({
+          state: "starting",
+          tunnelRunning: false,
+          upSpan: null,
+          session: expiredSession,
+          portsRead: null,
+          job: { step: "login", elapsed: "0:48", limit: "5:00", thenStart: true },
+          signIn: {
+            sessionName: "acme",
+            state: { kind: "signing-in", userCode: "ABCD-EFGH", codeRemaining: "9:42" },
+          },
+          actions: { start: false, stop: false, reconnect: false, loginAndStart: false },
+        }),
+      ],
+    }),
+    texts: ["Entrando na AWS…", "ABCD-EFGH", "0:48 de 5:00"],
+    buttons: ["Copiar código", "Abrir navegador", "Cancelar"],
+    absent: ["Mais ações"],
+  },
+  {
     label: "38 imported connection, the ProxyCommand line to paste",
     view: view([
       connection({
@@ -670,6 +822,59 @@ describe("SsmSettingsSection entry points (state 22)", () => {
     await using _screen = screen;
     await expect.element(button("Adicionar conexão")).toBeVisible();
     await expect.element(button("Importar do ~/.ssh/config")).toBeVisible();
+  });
+});
+
+describe("SsmSettingsSection machines (#520)", () => {
+  it("shows the empty state only when there are neither connections nor machines", async () => {
+    const { screen } = await renderSsm(view([], { machines: [machineCard()] }));
+    await using _screen = screen;
+    await expect.element(screen.getByText("Staging DB")).toBeVisible();
+    await expect.element(screen.getByText("Nenhuma conexão configurada")).not.toBeInTheDocument();
+    await expect.element(button("Adicionar conexão")).toBeVisible();
+    await expect.element(button("Importar do ~/.ssh/config")).toBeVisible();
+  });
+
+  it("offers neither edit, remove nor the ProxyCommand line for a machine", async () => {
+    const { screen } = await renderSsm(view([connection()], { machines: [machineCard()] }));
+    await using _screen = screen;
+    expect(page.getByLabelText("Mais ações").elements()).toHaveLength(1);
+  });
+
+  it("starts the tunnel of a machine with an expired session through the same controls, sending its id", async () => {
+    const { screen, actions } = await renderSsm(view([], { machines: [machineDownExpired] }));
+    await using _screen = screen;
+    await userEvent.click(button("Entrar na AWS e subir o túnel").first());
+    expect(actions.onLoginAndStart).toHaveBeenCalledExactlyOnceWith("mj-staging-db");
+    await userEvent.click(button("Só entrar"));
+    expect(actions.onSignInOnly).toHaveBeenCalledExactlyOnceWith("acme");
+  });
+
+  it("confirms before stopping a machine, then sends its id", async () => {
+    const { screen, actions } = await renderSsm(view([], { machines: [machineCard()] }));
+    await using _screen = screen;
+    await userEvent.click(button("Parar o túnel"));
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Parar o túnel" }),
+    );
+    expect(actions.onStop).toHaveBeenCalledExactlyOnceWith("mj-staging-db");
+  });
+
+  it("cancels the job of a machine with its id", async () => {
+    const { screen, actions } = await renderSsm(
+      view([], {
+        machines: [
+          machineCard({
+            state: "starting",
+            job: { step: "start", elapsed: "0:16", limit: "3:00", thenStart: false },
+            actions: { start: false, stop: false, reconnect: false, loginAndStart: false },
+          }),
+        ],
+      }),
+    );
+    await using _screen = screen;
+    await userEvent.click(button("Cancelar"));
+    expect(actions.onCancelJob).toHaveBeenCalledExactlyOnceWith("mj-staging-db");
   });
 });
 

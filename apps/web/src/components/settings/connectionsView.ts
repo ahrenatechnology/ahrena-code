@@ -255,6 +255,11 @@ export interface SsmSavedForward {
 
 export interface SsmConnectionView {
   readonly id: string;
+  /**
+   * `saved` is a connection the person configured here. `machine` is read-only, from
+   * `~/.ahrena-console/machines.json` or `~/.ssh/config`: it is never edited or removed here.
+   */
+  readonly origin: "saved" | "machine";
   readonly name: string;
   readonly kind: SsmKind;
   readonly state: SsmState;
@@ -361,6 +366,8 @@ export interface SsmConnectionDraft {
 
 export interface SsmSectionView {
   readonly connections: readonly SsmConnectionView[];
+  /** The machines the desktop read, drawn with the same card as the saved connections. */
+  readonly machines: readonly SsmConnectionView[];
   readonly awsSessions: readonly SsmAwsSessionOption[];
   readonly regions: readonly string[];
   /** The desktop build answers machine searches; an older one does not, and typing the id stays. */
