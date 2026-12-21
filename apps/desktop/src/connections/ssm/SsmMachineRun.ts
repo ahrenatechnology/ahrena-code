@@ -56,55 +56,55 @@ const joined = (chunks: ReadonlyArray<Uint8Array>, size: number): Uint8Array => 
  * because `ssh -f` leaves its tunnel behind. Only the exit status is waited on, never the end of
  * the output, which a background child keeps open. The output is searched for a reason, then dropped.
  */
-export const runMachineCommand = (
-  input: MachineRunInput,
-): Effect.Effect<MachineRunOutcome, never, ChildProcessSpawner.ChildProcessSpawner> =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const [command, ...args] = input.argv;
-      const child = yield* spawner.spawn(
-        ChildProcess.make(command ?? "", args, {
-          cwd: input.cwd,
-          env: input.env,
-          extendEnv: false,
-          stdin: "ignore",
-          detached: true,
-          killSignal: "SIGTERM",
-          forceKillAfter: "5 seconds",
-        }),
-      );
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      const collect = (chunk: Uint8Array) =>
-        Effect.sync(() => {
-          chunks.push(chunk);
-          size += chunk.length;
-          while (size > MAX_OUTPUT_BYTES && chunks.length > 1) size -= chunks.shift()?.length ?? 0;
-        });
-      const drain = (output: Stream.Stream<Uint8Array, unknown>) =>
-        output.pipe(Stream.runForEach(collect), Effect.ignore);
-      const drains = yield* Effect.forkChild(
-        Effect.all([drain(child.stdout), drain(child.stderr)], {
-          concurrency: "unbounded",
-          discard: true,
-        }),
-      );
-      const exitCode = Number(yield* child.exitCode);
-      if (exitCode === 0) {
-        yield* Effect.ignore(child.unref);
-        yield* Fiber.interrupt(drains);
-        return { status: "exited", exitCode, reason: null } as const;
-      }
-      yield* Fiber.join(drains).pipe(Effect.timeoutOption(LATE_OUTPUT));
-      const reason = reasonFromBytes(joined(chunks, size), 0);
-      chunks.length = 0;
-      return { status: "exited", exitCode, reason } as const;
-    }),
-  ).pipe(
-    Effect.timeoutOption(Duration.fromInputUnsafe(input.timeout)),
-    Effect.map((outcome) =>
-      Option.getOrElse(outcome, (): MachineRunOutcome => ({ status: "timed-out" })),
+export const runMachineCommand = Effect.fn("SsmMachineRun.runMachineCommand")(
+  function* (input: MachineRunInput) {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const [command, ...args] = input.argv;
+    const child = yield* spawner.spawn(
+      ChildProcess.make(command ?? "", args, {
+        cwd: input.cwd,
+        env: input.env,
+        extendEnv: false,
+        stdin: "ignore",
+        detached: true,
+        killSignal: "SIGTERM",
+        forceKillAfter: "5 seconds",
+      }),
+    );
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    const collect = (chunk: Uint8Array) =>
+      Effect.sync(() => {
+        chunks.push(chunk);
+        size += chunk.length;
+        while (size > MAX_OUTPUT_BYTES && chunks.length > 1) size -= chunks.shift()?.length ?? 0;
+      });
+    const drain = (output: Stream.Stream<Uint8Array, unknown>) =>
+      output.pipe(Stream.runForEach(collect), Effect.ignore);
+    const drains = yield* Effect.forkChild(
+      Effect.all([drain(child.stdout), drain(child.stderr)], {
+        concurrency: "unbounded",
+        discard: true,
+      }),
+    );
+    const exitCode = Number(yield* child.exitCode);
+    if (exitCode === 0) {
+      yield* Effect.ignore(child.unref);
+      yield* Fiber.interrupt(drains);
+      return { status: "exited", exitCode, reason: null } as const;
+    }
+    yield* Fiber.join(drains).pipe(Effect.timeoutOption(LATE_OUTPUT));
+    const reason = reasonFromBytes(joined(chunks, size), 0);
+    chunks.length = 0;
+    return { status: "exited", exitCode, reason } as const;
+  },
+  Effect.scoped,
+  (effect, input) =>
+    effect.pipe(
+      Effect.timeoutOption(Duration.fromInputUnsafe(input.timeout)),
+      Effect.map((outcome) =>
+        Option.getOrElse(outcome, (): MachineRunOutcome => ({ status: "timed-out" })),
+      ),
+      Effect.orElseSucceed((): MachineRunOutcome => ({ status: "spawn-failed" })),
     ),
-    Effect.orElseSucceed((): MachineRunOutcome => ({ status: "spawn-failed" })),
-  );
+);
