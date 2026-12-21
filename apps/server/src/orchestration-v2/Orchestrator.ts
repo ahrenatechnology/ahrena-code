@@ -13,7 +13,7 @@ import {
 } from "../ahrena/autoCoordination.ts";
 import {
   autoInteractionAllowsCompletion,
-  autoInteractionApprovesSend,
+  autoInteractionApprovedDraft,
   AUTO_COORDINATION_ACTION_TYPES,
   autoOffersUserFiles,
   autoRestrictedInstructions,
@@ -20195,7 +20195,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         let action: "answer" | "consult" | "continue" | "delegate" | "blocked" =
           command.proposal.action;
         let context: string;
-        let approvedSend = false;
+        let approvedDraft: string | undefined;
         const directAnswerContext =
           "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
         // Held follow-ups and runs a user started directly in the child keep it busy too.
@@ -20368,7 +20368,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ) {
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context = directAnswerContext;
-          approvedSend = command.proposal.approvedSend === true;
+          if (command.proposal.approvedSend === true) {
+            const { messages: replies } = yield* loadProjectionForCommand(command, ["messages"], {
+              messageRoles: ["assistant"],
+              recentMessageLimit: 8,
+            });
+            approvedDraft = replies.findLast(
+              (reply) =>
+                !reply.streaming &&
+                reply.text.trim() !== "" &&
+                DateTime.isLessThan(reply.createdAt, message.createdAt),
+            )?.text;
+          }
         } else if (action === "consult" && command.proposal.taskId === null && !active) {
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context = withRemainingTopics(
@@ -20560,7 +20571,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 requestId: run.userMessageId,
                 action,
                 context,
-                ...(approvedSend && action === "answer" ? { approvedSend: true as const } : {}),
+                ...(approvedDraft !== undefined && action === "answer"
+                  ? { approvedSend: true as const, approvedDraft }
+                  : {}),
               },
             },
           },
@@ -20624,7 +20637,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               cwd,
               attachmentsDir,
               scratchRoot,
-              approvedSend: autoInteractionApprovesSend(
+              approvedDraft: autoInteractionApprovedDraft(
                 run.autoSpecialistInteraction,
                 run.userMessageId,
               ),

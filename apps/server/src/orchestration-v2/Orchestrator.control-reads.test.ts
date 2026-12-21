@@ -4948,6 +4948,8 @@ const ADMINISTRATIVE_CONTEXT = autoRestrictedInstructions({ userFiles: false }).
 const ADMINISTRATIVE_TOPICS_CONTEXT = autoRestrictedInstructions({
   userFiles: false,
 }).administrativeTopics;
+const APPROVED_DRAFT_REPLY = "Final text:\n> Hi Ana, the report is ready.\nOk to send it?";
+
 const DIRECT_ANSWER_CONTEXT =
   "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
 
@@ -4990,6 +4992,7 @@ it.effect.each([
   "answer-direct",
   "answer-with-topics",
   "answer-approved-send",
+  "answer-approved-send-no-reply",
   "planner-approved-send",
 ] as const)("Auto runtime persists $0 decisions before a provider can reply", (scenario) =>
   Effect.gen(function* () {
@@ -5027,6 +5030,29 @@ it.effect.each([
       createdBy: "user",
       creationSource: "web",
     });
+    if (scenario === "answer-approved-send" || scenario === "planner-approved-send") {
+      const earlier = DateTime.subtract(now, { seconds: 10 });
+      yield* projections.apply({
+        id: EventId.make("event:runtime:draft"),
+        type: "message.updated",
+        threadId,
+        occurredAt: earlier,
+        payload: {
+          id: MessageId.make("runtime:draft"),
+          threadId,
+          runId: null,
+          nodeId: null,
+          createdBy: "agent",
+          creationSource: "server",
+          role: "assistant",
+          text: APPROVED_DRAFT_REPLY,
+          attachments: [],
+          streaming: false,
+          createdAt: earlier,
+          updatedAt: earlier,
+        },
+      });
+    }
     yield* orchestrator.dispatch({
       type: "message.dispatch",
       commandId: CommandId.make("runtime:first"),
@@ -5041,7 +5067,9 @@ it.effect.each([
               ? "Which agents are available?"
               : scenario === "answer-direct" || scenario === "answer-with-topics"
                 ? "What does useMemo do?"
-                : scenario === "answer-approved-send" || scenario === "planner-approved-send"
+                : scenario === "answer-approved-send" ||
+                    scenario === "answer-approved-send-no-reply" ||
+                    scenario === "planner-approved-send"
                   ? "Isso, manda a mensagem completa"
                   : scenario === "delegate-topics"
                     ? AUTO_TOPICS_MESSAGE
@@ -5111,7 +5139,8 @@ it.effect.each([
     if (
       scenario === "answer-direct" ||
       scenario === "answer-with-topics" ||
-      scenario === "answer-approved-send"
+      scenario === "answer-approved-send" ||
+      scenario === "answer-approved-send-no-reply"
     ) {
       yield* orchestrator.dispatch({
         ...initial,
@@ -5121,7 +5150,7 @@ it.effect.each([
           agentSelection: null,
           handoff: "Explain useMemo.",
           ...(scenario === "answer-with-topics" ? { topics: CONTINUE_TOPICS } : {}),
-          ...(scenario === "answer-approved-send" ? { approvedSend: true } : {}),
+          ...(scenario.startsWith("answer-approved-send") ? { approvedSend: true } : {}),
         },
       });
       const saved = (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction!;
@@ -5131,6 +5160,11 @@ it.effect.each([
         saved.runtimeDecision?.approvedSend,
         scenario === "answer-approved-send" ? true : undefined,
         "#571/AC-1 the router's approval is recorded on its own answer decision, and only there",
+      );
+      assert.equal(
+        saved.runtimeDecision?.approvedDraft,
+        scenario === "answer-approved-send" ? APPROVED_DRAFT_REPLY : undefined,
+        "#571/AC-2 the approval records Auto's last reply before the message, and no reply drops it",
       );
       assert.equal(
         saved.runtimeDecision?.context,
@@ -5288,6 +5322,7 @@ it.effect.each([
           true,
           "#571/AC-1 the router's own answer carries its approval to the recorded decision",
         );
+        assert.equal(decision?.approvedDraft, APPROVED_DRAFT_REPLY);
         return;
       }
       if (scenario === "planner-no-go-signal") {

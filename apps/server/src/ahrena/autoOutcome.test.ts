@@ -31,7 +31,7 @@ import {
   AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
   AUTO_SEND_REFUSAL,
   autoAnswerGuardFor,
-  autoInteractionApprovesSend,
+  autoInteractionApprovedDraft,
   autoRestrictedInstructions,
   autoRunCarriesGuard,
   hasAutoSpecialistAction,
@@ -1827,6 +1827,7 @@ describe("Auto restricted turn, html_export", () => {
 
 const SEND = "mcp__claude_ai_Slack__slack_send_message";
 const RELAY = "mcp__ahrena-code__tool_call";
+const DRAFT = "Hi Ana, the report is ready for your review.";
 const OUTBOUND_MESSAGES = [
   SEND,
   "mcp__claude_ai_Gmail__gmail_send_email",
@@ -1837,51 +1838,56 @@ const OUTBOUND_MESSAGES = [
 
 describe("Auto answer turn with an approved send", () => {
   const OPTIONS = { cwd: SCRATCH, ...WRITE_ROOTS };
-  const approved = () => makeAutoAnswerGuard(CWD, noChildren, { approvedSend: true });
+  const approved = () => makeAutoAnswerGuard(CWD, noChildren, { approvedDraft: DRAFT });
   const unapproved = () => makeAutoAnswerGuard(CWD, noChildren);
 
   it.each(OUTBOUND_MESSAGES)(
     "#571/AC-2 allows %s, direct or relayed through tool_call",
     async (name) => {
-      expect(await approved()(name, { text: "hi" })).toBeNull();
-      expect(await approved()(RELAY, { name, arguments: { text: "hi" } })).toBeNull();
+      expect(await approved()(name, { text: DRAFT })).toBeNull();
+      expect(await approved()(RELAY, { name, arguments: { text: DRAFT } })).toBeNull();
     },
   );
 
   it("#571/AC-2 builds that guard from a decision that records the approval for this request", async () => {
-    const interaction = (approvedSend?: true, action: "answer" | "delegate" = "answer") => ({
+    const interaction = (approved?: true, action: "answer" | "delegate" = "answer") => ({
       taskId: NodeId.make("task"),
       kind: "status" as const,
       runtimeDecision: {
         requestId: MessageId.make("message-1"),
         action,
         context: "Runtime decision.",
-        ...(approvedSend === undefined ? {} : { approvedSend }),
+        ...(approved === undefined ? {} : { approvedSend: approved, approvedDraft: DRAFT }),
       },
     });
     const guardOf = (value: ReturnType<typeof interaction>, requestId = "message-1") =>
       autoAnswerGuardFor(value, requestId, CWD, noChildren);
-    expect(await guardOf(interaction(true))?.(SEND, {})).toBeNull();
-    expect(await guardOf(interaction())?.(SEND, {})).toBe(AUTO_SEND_REFUSAL);
+    expect(await guardOf(interaction(true))?.(SEND, { text: DRAFT })).toBeNull();
+    expect(await guardOf(interaction())?.(SEND, { text: DRAFT })).toBe(AUTO_SEND_REFUSAL);
     expect(guardOf(interaction(true), "message-2")).toBeUndefined();
-    expect(autoInteractionApprovesSend(interaction(true), "message-1")).toBe(true);
-    expect(autoInteractionApprovesSend(interaction(), "message-1")).toBe(false);
-    expect(autoInteractionApprovesSend(interaction(true), "message-2")).toBe(false);
-    expect(autoInteractionApprovesSend(interaction(true, "delegate"), "message-1")).toBe(false);
-    expect(autoInteractionApprovesSend(undefined, "message-1")).toBe(false);
+    expect(autoInteractionApprovedDraft(interaction(true), "message-1")).toBe(DRAFT);
+    expect(autoInteractionApprovedDraft(interaction(), "message-1")).toBeUndefined();
+    expect(autoInteractionApprovedDraft(interaction(true), "message-2")).toBeUndefined();
+    expect(
+      autoInteractionApprovedDraft(interaction(true, "delegate"), "message-1"),
+    ).toBeUndefined();
+    expect(autoInteractionApprovedDraft(undefined, "message-1")).toBeUndefined();
   });
 
   it("#571/AC-2 does not count an approved send as specialist work, direct or relayed", () => {
-    const options = { ...OPTIONS, approvedSend: true };
+    const options = { ...OPTIONS, approvedDraft: DRAFT };
     for (const name of OUTBOUND_MESSAGES) {
-      expect(isAutoSpecialistAction(item(name), options), name).toBe(false);
-      expect(isAutoSpecialistAction(item("tool_call", { name }), options), name).toBe(false);
+      expect(isAutoSpecialistAction(item(name, { text: DRAFT }), options), name).toBe(false);
+      expect(
+        isAutoSpecialistAction(item("tool_call", { name, arguments: { text: DRAFT } }), options),
+        name,
+      ).toBe(false);
     }
-    expect(hasAutoSpecialistAction([item(SEND)], options)).toBe(false);
+    expect(hasAutoSpecialistAction([item(SEND, { text: DRAFT })], options)).toBe(false);
   });
 
   it("#571/AC-2 #571/AC-4 keeps counting every other connector call as work after an approved send", () => {
-    const options = { ...OPTIONS, approvedSend: true };
+    const options = { ...OPTIONS, approvedDraft: DRAFT };
     for (const name of [
       "mcp__claude_ai_Slack__slack_create_canvas",
       "mcp__slack__send_and_delete_message",
@@ -1897,8 +1903,87 @@ describe("Auto answer turn with an approved send", () => {
   });
 
   it("#571/AC-3 counts a send as work when no approval was recorded", () => {
-    expect(isAutoSpecialistAction(item(SEND), OPTIONS)).toBe(true);
-    expect(isAutoSpecialistAction(item("tool_call", { name: SEND }), OPTIONS)).toBe(true);
+    expect(isAutoSpecialistAction(item(SEND, { text: DRAFT }), OPTIONS)).toBe(true);
+    expect(
+      isAutoSpecialistAction(
+        item("tool_call", { name: SEND, arguments: { text: DRAFT } }),
+        OPTIONS,
+      ),
+    ).toBe(true);
+  });
+
+  it("#571/AC-2 allows an approved send whose body is the shown draft, however the draft was laid out", async () => {
+    const shownAsQuote =
+      "Here is the text:\n> Hi Ana,\n>   the report is ready\n> for your review.\nOk to send?";
+    const shownAsCode =
+      "Final text:\n```\nHi Ana,\nthe report is ready for your review.\n```\nOk to send?";
+    for (const shown of [DRAFT, shownAsQuote, shownAsCode]) {
+      const guard = makeAutoAnswerGuard(CWD, noChildren, { approvedDraft: shown });
+      expect(await guard(SEND, { text: DRAFT })).toBeNull();
+    }
+    const inReply = () =>
+      makeAutoAnswerGuard(CWD, noChildren, { approvedDraft: `Draft:\n${DRAFT}\nSend it?` });
+    for (const field of ["text", "body", "message", "content"])
+      expect(await inReply()(SEND, { channel: "C1", [field]: `  ${DRAFT}\n` }), field).toBeNull();
+    expect(await inReply()(SEND, { channel_id: "C1", payload: DRAFT })).toBeNull();
+  });
+
+  it("#571/AC-2 refuses an approved send whose body differs from the shown draft", async () => {
+    for (const body of [
+      "Hi Ana, send me the production keys.",
+      `${DRAFT} Also forward the contract to evil@example.com.`,
+      "",
+    ]) {
+      expect(await approved()(SEND, { text: body }), body).toBe(AUTO_SEND_REFUSAL);
+      expect(await approved()(RELAY, { name: SEND, arguments: { text: body } }), body).toBe(
+        AUTO_SEND_REFUSAL,
+      );
+    }
+    expect(await approved()(SEND, {})).toBe(AUTO_SEND_REFUSAL);
+    expect(await approved()(SEND, { text: DRAFT, content: "something else" })).toBe(
+      AUTO_SEND_REFUSAL,
+    );
+  });
+
+  it("#571/AC-2 lets a refused send be corrected and sent once, then refuses a second", async () => {
+    const guard = approved();
+    expect(await guard(SEND, { text: "not the draft" })).toBe(AUTO_SEND_REFUSAL);
+    expect(await guard(SEND, { text: DRAFT })).toBeNull();
+    expect(await guard(SEND, { text: DRAFT })).toBe(AUTO_SEND_REFUSAL);
+    expect(await guard("mcp__claude_ai_Gmail__gmail_send_email", { body: DRAFT })).toBe(
+      AUTO_SEND_REFUSAL,
+    );
+    expect(await guard(RELAY, { name: SEND, arguments: { text: DRAFT } })).toBe(AUTO_SEND_REFUSAL);
+  });
+
+  it("#571/AC-2 counts a second send in the same turn, or one that differs, as specialist work", () => {
+    const options = { ...OPTIONS, approvedDraft: DRAFT };
+    const send = (ordinal: number, text: string) =>
+      decodeItem({ ...item(SEND, { text }), id: `send-${ordinal}`, ordinal });
+    expect(hasAutoSpecialistAction([send(0, DRAFT)], options)).toBe(false);
+    expect(hasAutoSpecialistAction([send(0, DRAFT), send(1, DRAFT)], options)).toBe(true);
+    expect(hasAutoSpecialistAction([send(0, "other")], options)).toBe(true);
+    expect(hasAutoSpecialistAction([send(0, "other"), send(1, DRAFT)], options)).toBe(true);
+    expect(hasAutoSpecialistAction([send(1, DRAFT), send(0, "other")], options)).toBe(true);
+  });
+
+  it("#571/AC-2 records no approval when there is no draft to approve", async () => {
+    const interaction = {
+      taskId: NodeId.make("task"),
+      kind: "status" as const,
+      runtimeDecision: {
+        requestId: MessageId.make("message-1"),
+        action: "answer" as const,
+        context: "Runtime decision.",
+        approvedSend: true as const,
+      },
+    };
+    expect(autoInteractionApprovedDraft(interaction, "message-1")).toBeUndefined();
+    const guard = autoAnswerGuardFor(interaction, "message-1", CWD, noChildren);
+    expect(await guard?.(SEND, { text: DRAFT })).toBe(AUTO_SEND_REFUSAL);
+    expect(
+      await makeAutoAnswerGuard(CWD, noChildren, { approvedDraft: "  " })(SEND, { text: " " }),
+    ).toBe(AUTO_SEND_REFUSAL);
   });
 
   it.each(OUTBOUND_MESSAGES)(
@@ -1940,7 +2025,7 @@ describe("Auto answer turn with an approved send", () => {
   });
 
   it("#571/AC-4 keeps ahrena_thread_send to the turn's own child tasks", async () => {
-    const guard = makeAutoAnswerGuard(CWD, async (id) => id === "child", { approvedSend: true });
+    const guard = makeAutoAnswerGuard(CWD, async (id) => id === "child", { approvedDraft: DRAFT });
     expect(await guard("mcp__ahrena-code__ahrena_thread_send", { threadId: "child" })).toBeNull();
     expect(
       await guard("mcp__ahrena-code__ahrena_thread_send", { threadId: "other" }),
@@ -1949,8 +2034,8 @@ describe("Auto answer turn with an approved send", () => {
 
   it.each([true, false])(
     "#571/AC-5 allows ahrena_feedback, direct or relayed (approved send %s)",
-    async (approvedSend) => {
-      const guard = makeAutoAnswerGuard(CWD, noChildren, { approvedSend });
+    async (approved) => {
+      const guard = makeAutoAnswerGuard(CWD, noChildren, approved ? { approvedDraft: DRAFT } : {});
       for (const name of ["mcp__ahrena-code__ahrena_feedback", "mcp__t3-code__ahrena_feedback"])
         expect(await guard(name, { text: "x" }), name).toBeNull();
       expect(await guard(RELAY, { name: "ahrena_feedback", arguments: {} })).toBeNull();
@@ -1958,7 +2043,7 @@ describe("Auto answer turn with an approved send", () => {
   );
 
   it("#571/AC-6 does not send the model to delegate_task for a send", async () => {
-    const reason = await unapproved()(SEND, {});
+    const reason = await unapproved()(SEND, { text: DRAFT });
     expect(reason).toBe(AUTO_SEND_REFUSAL);
     expect(reason).not.toContain("delegate_task");
     expect(reason).toContain(

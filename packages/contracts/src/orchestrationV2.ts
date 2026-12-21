@@ -1018,6 +1018,7 @@ const AutoRuntimeDecision = Schema.Struct({
   action: Schema.Literals(["answer", "consult", "continue", "delegate", "blocked"]),
   context: Schema.String,
   approvedSend: Schema.optional(Schema.Literal(true)),
+  approvedDraft: Schema.optional(Schema.String),
 });
 
 const AutoSpecialistInteraction = Schema.Struct({

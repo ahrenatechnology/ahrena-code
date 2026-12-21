@@ -2,7 +2,7 @@ import {
   autoAnswerGuardFor,
   autoOffersUserFiles,
   autoInteractionAllowsCompletion,
-  autoInteractionApprovesSend,
+  autoInteractionApprovedDraft,
   autoInteractionPermitsCoordinatorWork,
   AUTO_ANSWER_GUARD_UNENFORCED,
   AUTO_COORDINATION_ACTION_TYPES,
@@ -3695,7 +3695,7 @@ export const layerWithOptions = (
                 const key = `${event.providerThreadId}:${event.runOrdinal}`;
                 const auto = autoRuns.get(key);
                 autoRuns.delete(key);
-                let sendApproved = false;
+                let approvedDraft: string | undefined;
                 if (auto && event.status === "completed") {
                   const accepted = yield* Effect.gen(function* () {
                     const thread = yield* projectionStore.getThread(auto.threadId);
@@ -3706,7 +3706,7 @@ export const layerWithOptions = (
                       { messageIds: [auto.messageId], runIds: [auto.runId] },
                     );
                     const interaction = records.runs[0]?.autoSpecialistInteraction;
-                    sendApproved = autoInteractionApprovesSend(interaction, auto.messageId);
+                    approvedDraft = autoInteractionApprovedDraft(interaction, auto.messageId);
                     if (
                       (interaction?.resolution !== undefined ||
                         interaction?.runtimeDecision !== undefined) &&
@@ -3725,7 +3725,7 @@ export const layerWithOptions = (
                           cwd: auto.cwd,
                           attachmentsDir,
                           scratchRoot,
-                          approvedSend: sendApproved,
+                          approvedDraft,
                         })
                       )
                         return false;
@@ -3786,7 +3786,7 @@ export const layerWithOptions = (
                             cwd: auto.cwd,
                             attachmentsDir,
                             scratchRoot,
-                            approvedSend: sendApproved,
+                            approvedDraft,
                           }),
                         ),
                         Effect.orElseSucceed(() => false),
