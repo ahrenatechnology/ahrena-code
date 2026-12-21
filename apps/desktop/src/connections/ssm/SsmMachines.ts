@@ -1,11 +1,12 @@
-import type {
-  DesktopAwsState,
-  DesktopSsmConnectionConfig,
-  DesktopSsmJob,
-  DesktopSsmJobKind,
-  DesktopSsmMachineView,
-  DesktopSsmProblem,
-  DesktopSsmStep,
+import {
+  DesktopSsmReason,
+  type DesktopAwsState,
+  type DesktopSsmConnectionConfig,
+  type DesktopSsmJob,
+  type DesktopSsmJobKind,
+  type DesktopSsmMachineView,
+  type DesktopSsmProblem,
+  type DesktopSsmStep,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -65,9 +66,22 @@ interface MachineRuntime {
 
 type JobEnd = "succeeded" | "failed" | "timed-out";
 
+/** A closed list, so what a trace records is never a run's own output. */
+const MachineJobReason = Schema.Union([
+  DesktopSsmReason,
+  Schema.Literals(["timed-out", "spawn-failed", "unavailable", "not-ready", "sign-in-failed"]),
+]);
+
 class MachineJobFailure extends Schema.TaggedError<MachineJobFailure>()("MachineJobFailure", {
   state: Schema.Literals(["failed", "timed-out"]),
-}) {}
+  exitCode: Schema.NullOr(Schema.Number),
+  reason: MachineJobReason,
+}) {
+  override get message(): string {
+    const code = this.exitCode === null ? "" : ` (exit code ${this.exitCode})`;
+    return `Machine job ${this.state}: ${this.reason}${code}`;
+  }
+}
 
 const LOGIN_STEP_SECONDS = 300;
 const STOP_TIMEOUT_SECONDS = 30;
@@ -104,7 +118,7 @@ const stepTimeout = (step: DesktopSsmStep, spec: MachineSpec): number => {
 };
 
 /** The app session a machine's profile names: by session id, or by one of the session's profile names. */
-const sessionFor = (aws: DesktopAwsState, profile: string | null): string | null => {
+export const sessionFor = (aws: DesktopAwsState, profile: string | null): string | null => {
   if (profile === null) return null;
   const entry =
     aws.sessions.find((candidate) => candidate.id === profile) ??
@@ -143,7 +157,7 @@ const listingProblem = (
     : { reason: `machines-dropped:${dropped[0]}`, skippedIndices: [], droppedReason: null };
 };
 
-const knownNames = (aws: DesktopAwsState): ReadonlySet<string> =>
+export const knownNames = (aws: DesktopAwsState): ReadonlySet<string> =>
   new Set(
     aws.sessions.flatMap((entry) => [entry.id, ...entry.profiles.map((profile) => profile.name)]),
   );
@@ -329,7 +343,11 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
     const command = step === "start" ? spec?.start : spec?.stop;
     if (spec === undefined || command === undefined || command === null) {
       record(runtime, { reason: "exit-code", at: yield* at, exitCode: null, session: null });
-      return yield* new MachineJobFailure({ state: "failed" });
+      return yield* new MachineJobFailure({
+        state: "failed",
+        exitCode: null,
+        reason: "unavailable",
+      });
     }
     const outcome = yield* runCommand(command, stepTimeout(step, spec));
     if (outcome.status === "exited" && outcome.exitCode === 0) return spec;
@@ -346,6 +364,8 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
     }
     return yield* new MachineJobFailure({
       state: outcome.status === "timed-out" ? "timed-out" : "failed",
+      exitCode: outcome.status === "exited" ? outcome.exitCode : null,
+      reason: outcome.status === "exited" ? (outcome.reason ?? "exit-code") : outcome.status,
     });
   });
 
@@ -369,7 +389,7 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
     );
     if (!ready) {
       record(runtime, { reason: "exit-code", at: yield* at, exitCode: null, session: null });
-      return yield* new MachineJobFailure({ state: "failed" });
+      return yield* new MachineJobFailure({ state: "failed", exitCode: null, reason: "not-ready" });
     }
     runtime.stoppedAt = null;
     runtime.failure = null;
@@ -384,6 +404,8 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
     if (outcome !== "valid")
       return yield* new MachineJobFailure({
         state: outcome === "timed-out" ? "timed-out" : "failed",
+        exitCode: null,
+        reason: outcome === "timed-out" ? "timed-out" : "sign-in-failed",
       });
   });
 
