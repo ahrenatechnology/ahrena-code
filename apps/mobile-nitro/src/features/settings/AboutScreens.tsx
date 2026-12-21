@@ -31,6 +31,7 @@ import { WebView } from "../../ui/WebView.tsx";
 import { ActionRow, ConfirmRow, Note, SettingsPage, TextBlock, ToggleRow } from "./controls.tsx";
 import { formatStartupCrashReport, type StartupCrashRecord } from "./crashLog.logic.ts";
 import { clearStartupCrashRecords, loadStartupCrashRecords } from "./crashLog.ts";
+import { isLegalDocumentUrl, LEGAL_DOCUMENT_URLS, LEGAL_URL } from "./legalDocumentUrl.ts";
 import { filterNitroLicenses, findNitroLicense, NITRO_LICENSES } from "./licenses.ts";
 
 export function AboutScreen() {
@@ -345,23 +346,6 @@ export function LicenseDetailScreen() {
       </GroupedSection>
     </SettingsPage>
   );
-}
-
-const LEGAL_URL = "https://t3.codes/legal";
-
-// apps/mobile's legal-document-url allow list: the legal index and the pages it links to.
-const LEGAL_DOCUMENT_URLS = [
-  LEGAL_URL,
-  "https://t3.codes/privacy-policy",
-  "https://t3.codes/terms-of-service",
-  "https://t3.codes/security-policy",
-];
-
-function isLegalDocumentUrl(value: string): boolean {
-  if (!URL.canParse(value)) return false;
-  const url = new URL(value);
-  const identity = `${url.origin}${url.pathname.replace(/\/+$/, "") || "/"}`;
-  return LEGAL_DOCUMENT_URLS.includes(identity);
 }
 
 /**

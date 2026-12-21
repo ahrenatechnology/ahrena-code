@@ -233,6 +233,24 @@ describe("isRelayTracingEnabled", () => {
     assert.isTrue(OtelEnvironment.isRelayTracingEnabled({ DO_NOT_TRACK: "" }));
   });
 
+  it("honours the canonical AHRENA_CODE_TELEMETRY_ENABLED opt-out, which wins over the legacy name", () => {
+    assert.isFalse(
+      OtelEnvironment.isRelayTracingEnabled({ AHRENA_CODE_TELEMETRY_ENABLED: "false" }),
+    );
+    assert.isFalse(
+      OtelEnvironment.isRelayTracingEnabled({
+        AHRENA_CODE_TELEMETRY_ENABLED: "false",
+        T3CODE_TELEMETRY_ENABLED: "true",
+      }),
+    );
+    assert.isTrue(
+      OtelEnvironment.isRelayTracingEnabled({
+        AHRENA_CODE_TELEMETRY_ENABLED: "true",
+        T3CODE_TELEMETRY_ENABLED: "false",
+      }),
+    );
+  });
+
   it("defaults on and respects the T3CODE SDK override of the standard kill switch", () => {
     assert.isTrue(OtelEnvironment.isRelayTracingEnabled({}));
     assert.isFalse(OtelEnvironment.isRelayTracingEnabled({ OTEL_SDK_DISABLED: "true" }));

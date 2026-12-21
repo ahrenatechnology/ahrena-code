@@ -4,6 +4,7 @@ import {
   refreshSsmState,
   controlSsm,
   importSsmSshConfig,
+  searchSsmMachines,
   installSsmEvents,
 } from "./methods/ssm.ts";
 import { getVpnState, refreshVpnState, controlVpn } from "./methods/vpn.ts";
@@ -123,6 +124,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(refreshSsmState);
   yield* ipc.handle(controlSsm);
   yield* ipc.handle(importSsmSshConfig);
+  yield* ipc.handle(searchSsmMachines);
   yield* installSsmEvents();
   yield* ipc.handle(getVpnState);
   yield* ipc.handle(controlVpn);

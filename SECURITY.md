@@ -1,7 +1,8 @@
 # Security
 
-Report vulnerabilities to [security@t3.codes](mailto:security@t3.codes). The
-[security policy](.github/SECURITY.md) covers disclosure and safe harbor.
+Report vulnerabilities through [GitHub private vulnerability
+reporting](https://github.com/ahrenatechnology/ahrena-code/security/advisories/new). The
+[security policy](.github/SECURITY.md) covers disclosure.
 
 The rest of this file is for agents and maintainers auditing Ahrena Code or triaging
 reports. It defines who is trusted with what, which boundaries a real finding

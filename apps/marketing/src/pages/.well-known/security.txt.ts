@@ -1,6 +1,7 @@
 import type { APIRoute } from "astro";
 
 import { absoluteUrl } from "../../lib/seo";
+import { SECURITY_POLICY_URL, SECURITY_REPORT_URL } from "../../lib/site";
 
 // RFC 9116 requires an Expires date. Deriving it from the build keeps the file valid as long as
 // the site deploys at least once a year.
@@ -8,8 +9,8 @@ const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
 export const GET: APIRoute = () => {
   const body = [
-    "Contact: mailto:security@t3.codes",
-    `Policy: ${absoluteUrl("/security-policy")}`,
+    `Contact: ${SECURITY_REPORT_URL}`,
+    `Policy: ${SECURITY_POLICY_URL}`,
     `Canonical: ${absoluteUrl("/.well-known/security.txt")}`,
     "Preferred-Languages: en",
     `Expires: ${new Date(Date.now() + ONE_YEAR_MS).toISOString()}`,

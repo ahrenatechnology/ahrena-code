@@ -5,6 +5,7 @@ import type {
   DesktopSsmConnectionState,
   DesktopSsmConnectionView,
   DesktopSsmError,
+  DesktopSsmExpiredSession,
   DesktopSsmJob,
   DesktopSsmPortView,
   DesktopSsmReason,
@@ -51,6 +52,8 @@ export interface Failure {
   readonly reason: DesktopSsmReason;
   readonly at: string;
   readonly exitCode: number | null;
+  /** Set when the desktop itself dropped the tunnel because this session's credentials ended. */
+  readonly session: DesktopSsmExpiredSession | null;
 }
 
 export interface CloudLookup {
@@ -71,14 +74,17 @@ export interface DeriveInput {
   readonly jobAlive: boolean;
   readonly stoppedAt: string | null;
   readonly failure: Failure | null;
+  /** The session a drop named has signed in again: that drop is no reason any more. */
+  readonly failureRenewed: boolean;
   /**
    * The tunnel process this app owns, when it started and the session it started with (an edit
-   * saved meanwhile applies on the next start).
+   * saved meanwhile applies on the next start). `end` is that session's end, when it has ended.
    */
   readonly tunnel: {
     readonly alive: boolean;
     readonly since: string | null;
     readonly sessionId: string | null;
+    readonly end: DesktopSsmExpiredSession | null;
   };
   readonly ports: ReadonlyArray<DesktopSsmPortView>;
   readonly cloud: CloudLookup;
@@ -94,9 +100,14 @@ const RELOGIN_STATES: ReadonlyArray<DesktopSsmCloudState> = [
   "unknown",
 ];
 
-/** The tunnel answers: its process lives and, where it forwards ports, one of them responds. */
+/**
+ * The tunnel answers: its process lives, the session it started with has not ended and, where it
+ * forwards ports, one of them responds. A process on an ended session is about to be stopped.
+ */
 const answers = (i: DeriveInput): boolean =>
-  i.tunnel.alive && (i.ports.length === 0 || i.ports.some((p) => p.probe === "responding"));
+  i.tunnel.alive &&
+  i.tunnel.end === null &&
+  (i.ports.length === 0 || i.ports.some((p) => p.probe === "responding"));
 
 /** The tunnel lives and every forwarded port closes at once: nothing answers over there. */
 const silent = (i: DeriveInput): boolean =>
@@ -122,14 +133,48 @@ function sinceOf(i: DeriveInput, state: DesktopSsmConnectionState, nowIso: strin
 /** The reason of a connection that is down, in the order of the Console's closed list. */
 function errorOf(i: DeriveInput, since: string | null, nowIso: string): DesktopSsmError | null {
   const at = since ?? nowIso;
+  const expired = (session: DesktopSsmExpiredSession, when: string): DesktopSsmError => ({
+    reason: "sso-expired",
+    at: when,
+    exitCode: null,
+    holder: null,
+    session,
+  });
   const busy = i.ports.find((p) => p.probe === "busy");
-  if (i.cloud.cloud.state === "expired")
-    return { reason: "sso-expired", at, exitCode: null, holder: null };
-  if (busy !== undefined) return { reason: "port-busy", at, exitCode: null, holder: busy.holder };
-  if (silent(i)) return { reason: "core-not-answering", at, exitCode: null, holder: null };
-  if (i.failure === null) return null;
-  return { reason: i.failure.reason, at: i.failure.at, exitCode: i.failure.exitCode, holder: null };
+  if (i.tunnel.end !== null) return expired(i.tunnel.end, at);
+  const drop = i.failure?.session ?? null;
+  if (drop !== null && !i.failureRenewed) return expired(drop, i.failure?.at ?? at);
+  // A live tunnel belongs to the session it started with: the saved one says nothing about it.
+  if (!i.tunnel.alive && i.cloud.cloud.state === "expired") {
+    return expired({ sessionId: i.cloud.cloud.sessionId, expiredAt: i.cloud.cloud.expiresAt }, at);
+  }
+  if (busy !== undefined) {
+    return { reason: "port-busy", at, exitCode: null, holder: busy.holder, session: null };
+  }
+  if (silent(i)) {
+    return { reason: "core-not-answering", at, exitCode: null, holder: null, session: null };
+  }
+  if (i.failure === null || drop !== null) return null;
+  return {
+    reason: i.failure.reason,
+    at: i.failure.at,
+    exitCode: i.failure.exitCode,
+    holder: null,
+    session: null,
+  };
 }
+
+/**
+ * A stop, alone or the first step of a reconnect, ran out of time and its process still lives.
+ * A tunnel whose session ended is State 24 whatever else is true of it: that reason wins on the
+ * card and on the tray, so a stop that did not finish speaks only for a tunnel that has not ended.
+ */
+const stopFailed = (i: DeriveInput): boolean =>
+  i.tunnel.alive &&
+  i.tunnel.end === null &&
+  !i.jobAlive &&
+  i.job?.state === "timed-out" &&
+  i.job.step === "stop";
 
 function actionsOf(i: DeriveInput, state: DesktopSsmConnectionState) {
   const idle = !i.jobAlive;
@@ -164,7 +209,12 @@ export function deriveConnection(i: DeriveInput): {
     actions: actionsOf(i, state),
     job: i.job === null ? null : { ...i.job, steps: [...i.job.steps] },
     tunnel: i.tunnel.alive
-      ? { sessionId: i.tunnel.sessionId ?? i.config.sessionId, since: i.tunnel.since ?? nowIso }
+      ? {
+          sessionId: i.tunnel.sessionId ?? i.config.sessionId,
+          since: i.tunnel.since ?? nowIso,
+          ended: i.tunnel.end !== null,
+          stopFailed: stopFailed(i),
+        }
       : null,
   };
   return { view, memo: { state, since } };

@@ -227,6 +227,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   controlSsm: (action) => ipcRenderer.invoke(IpcChannels.CONTROL_SSM_CHANNEL, action),
   importSsmSshConfig: (request) =>
     ipcRenderer.invoke(IpcChannels.IMPORT_SSM_SSH_CONFIG_CHANNEL, request),
+  searchSsmMachines: (request) =>
+    ipcRenderer.invoke(IpcChannels.SEARCH_SSM_MACHINES_CHANNEL, request),
   onSsmState: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, state: unknown) => {
       if (typeof state === "object" && state !== null)
