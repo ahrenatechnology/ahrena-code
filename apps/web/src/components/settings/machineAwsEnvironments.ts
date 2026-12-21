@@ -15,10 +15,15 @@ export interface MachineAwsEnvironmentsSource {
   readonly refresh: (environmentId?: EnvironmentId) => void;
   /** Starts the sign-in on that environment; rejects when the machine refuses it. */
   readonly signIn: (environmentId: EnvironmentId, session: string) => Promise<MachineAwsLogin>;
-  /** Resolves with the login's last state once the sign-in ends. */
+  /**
+   * Resolves with the login's last state once the sign-in ends. It is a request the machine holds
+   * open, so it rejects when `signal` aborts, and the contract layer interrupts the RPC then; the
+   * screen aborts it when the row's run is replaced or canceled and when the page goes away.
+   */
   readonly waitForSignIn: (
     environmentId: EnvironmentId,
     session: string,
+    signal: AbortSignal,
   ) => Promise<MachineAwsLogin>;
   readonly cancelSignIn: (environmentId: EnvironmentId, session: string) => Promise<void>;
 }

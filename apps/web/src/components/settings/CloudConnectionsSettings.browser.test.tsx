@@ -446,7 +446,11 @@ describe("CloudConnectionsSettings sessions of every machine", () => {
       await using screen = await renderWith(machines);
 
       await vi.waitFor(() =>
-        expect(machines.source.waitForSignIn).toHaveBeenCalledExactlyOnceWith(RENDER, "acme"),
+        expect(machines.source.waitForSignIn).toHaveBeenCalledExactlyOnceWith(
+          RENDER,
+          "acme",
+          expect.any(AbortSignal),
+        ),
       );
       expect(machines.source.signIn).not.toHaveBeenCalled();
 
@@ -461,6 +465,60 @@ describe("CloudConnectionsSettings sessions of every machine", () => {
     },
   );
 
+  const runningEnvironment = () => {
+    const idle = connectorOf("expired");
+    return environmentOf({
+      status: "ready",
+      connector: {
+        ...idle,
+        sessions: idle.sessions.map((session) => ({
+          ...session,
+          login: { ...idleLogin, state: "running", mode: "device-code" },
+        })),
+      },
+    });
+  };
+
+  it("reads the machine again when the wait drops, and waits once more only if it still shows the sign-in running", async () => {
+    using _desktop = installDesktop(awsState({ sessions: [signedIn] }));
+    const machines = fakeMachines([runningEnvironment()]);
+    const ended = Promise.withResolvers<MachineAwsLogin>();
+    machines.source.waitForSignIn
+      .mockRejectedValueOnce(new Error(SECRET))
+      .mockReturnValue(ended.promise);
+    machines.source.refresh.mockImplementation(() => machines.set([runningEnvironment()]));
+    await using screen = await renderWith(machines);
+
+    await vi.waitFor(() => expect(machines.source.waitForSignIn).toHaveBeenCalledTimes(2));
+    expect(machines.source.refresh).toHaveBeenCalledExactlyOnceWith(RENDER);
+    expect(screen.container.textContent).not.toContain("abc123");
+    expect(screen.container.textContent).not.toContain("AccessDenied");
+
+    machines.source.refresh.mockImplementation(() => machines.set([validEnvironment]));
+    await act(async () => ended.resolve(endedLogin("succeeded")));
+    await expect.element(environmentRow()).toMatchTextContent("Válida");
+    expect(machines.source.waitForSignIn).toHaveBeenCalledTimes(2);
+  });
+
+  it("releases the wait when the page goes away, and nothing it settles later reaches the machine", async () => {
+    using _desktop = installDesktop(awsState({ sessions: [signedIn] }));
+    const machines = fakeMachines([runningEnvironment()]);
+    const ended = Promise.withResolvers<MachineAwsLogin>();
+    machines.source.waitForSignIn.mockReturnValue(ended.promise);
+    await using screen = await renderWith(machines);
+    await vi.waitFor(() => expect(machines.source.waitForSignIn).toHaveBeenCalledOnce());
+    const waitSignal = machines.source.waitForSignIn.mock.calls[0]?.[2];
+    expect(waitSignal?.aborted).toBe(false);
+
+    await screen.unmount();
+    expect(waitSignal?.aborted).toBe(true);
+
+    ended.resolve(endedLogin("succeeded"));
+    await Promise.resolve();
+    expect(machines.source.refresh).not.toHaveBeenCalled();
+    await screen[Symbol.asyncDispose]();
+  });
+
   it("returns the row to its earlier state, without an alert, when the person cancels", async () => {
     using _desktop = installDesktop(awsState({ sessions: [signedIn] }));
     const machines = fakeMachines([expiredEnvironment]);
@@ -473,9 +531,13 @@ describe("CloudConnectionsSettings sessions of every machine", () => {
     );
     await expect.element(screen.getByText("ABCD-EFGH", { exact: true })).toBeVisible();
 
+    const waitSignal = machines.source.waitForSignIn.mock.calls[0]?.[2];
+    expect(waitSignal?.aborted).toBe(false);
+
     await userEvent.click(button("Cancelar"));
     await act(async () => ended.resolve(endedLogin("canceled")));
 
+    expect(waitSignal?.aborted).toBe(true);
     expect(machines.source.cancelSignIn).toHaveBeenCalledExactlyOnceWith(RENDER, "acme");
     expect(machines.source.refresh).toHaveBeenCalledWith(RENDER);
     await expect.element(screen.getByText("ABCD-EFGH", { exact: true })).not.toBeInTheDocument();
