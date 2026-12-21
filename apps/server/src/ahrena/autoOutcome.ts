@@ -769,10 +769,12 @@ export interface AutoApprovedSendOffer {
   readonly approvedSend: boolean;
 }
 
-// One guard per turn recorded as `answer`: it reads (Bash only when every command is read-only) and
-// creates new files in the write roots (`writeRoots.ts`); it never sends (except to its own child
-// tasks, or a message the user approved), spawns, or writes elsewhere. It never replaces or edits a
-// file it did not let the turn create.
+/**
+ * One guard per turn recorded as `answer`: it reads (Bash only when every command is read-only) and
+ * creates new files in the write roots (`writeRoots.ts`); it never sends (except to its own child
+ * tasks, or a message the user approved), spawns, or writes elsewhere. It never replaces or edits a
+ * file it did not let the turn create.
+ */
 export function makeAutoAnswerGuard(
   cwd: string | null,
   isChildTask: (threadId: string) => Promise<boolean>,
