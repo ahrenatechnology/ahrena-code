@@ -196,7 +196,7 @@ describe("CloudConnectionsSettings sign-in drives the desktop through its contra
       .element(screen.getByText("Aguardando o código de Este Mac.", { exact: true }))
       .toBeVisible();
     await expect.element(screen.getByText("ABCD-EFGH", { exact: true })).not.toBeInTheDocument();
-    expect(desktop.openExternal).not.toHaveBeenCalled();
+    await expect.element(button("Abrir navegador")).not.toBeInTheDocument();
   });
 
   it("reads the AWS config again on request", async () => {
@@ -418,6 +418,46 @@ describe("CloudConnectionsSettings sessions of every machine", () => {
         .toBeVisible();
       expect(screen.container.textContent).not.toContain("abc123");
       expect(screen.container.textContent).not.toContain("AccessDenied");
+    },
+  );
+
+  it.each([
+    { ends: "succeeded" as const, shows: "Válida" },
+    { ends: "failed" as const, shows: "O login não foi concluído" },
+  ])(
+    "waits on a sign-in already running when the page opens, and its end ($ends) is drawn",
+    async ({ ends, shows }) => {
+      using _desktop = installDesktop(awsState({ sessions: [signedIn] }));
+      const idle = connectorOf("expired");
+      const alreadyRunning = environmentOf({
+        status: "ready",
+        connector: {
+          ...idle,
+          sessions: idle.sessions.map((session) => ({
+            ...session,
+            login: { ...idleLogin, state: "running", mode: "device-code" },
+          })),
+        },
+      });
+      const machines = fakeMachines([alreadyRunning]);
+      const ended = Promise.withResolvers<MachineAwsLogin>();
+      machines.source.waitForSignIn.mockReturnValue(ended.promise);
+      machines.source.refresh.mockImplementation(() => machines.set([validEnvironment]));
+      await using screen = await renderWith(machines);
+
+      await vi.waitFor(() =>
+        expect(machines.source.waitForSignIn).toHaveBeenCalledExactlyOnceWith(RENDER, "acme"),
+      );
+      expect(machines.source.signIn).not.toHaveBeenCalled();
+
+      await act(async () => ended.resolve(endedLogin(ends)));
+      if (ends === "succeeded") {
+        expect(machines.source.refresh).toHaveBeenCalledWith(RENDER);
+        await expect.element(environmentRow()).toMatchTextContent(shows);
+      } else {
+        await expect.element(screen.getByText(shows, { exact: true })).toBeVisible();
+      }
+      expect(machines.source.waitForSignIn).toHaveBeenCalledOnce();
     },
   );
 

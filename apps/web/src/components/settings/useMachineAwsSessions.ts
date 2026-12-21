@@ -1,4 +1,9 @@
-import type { DesktopAwsState, MachineAwsMachine, MachineAwsRow } from "@t3tools/contracts";
+import type {
+  DesktopAwsState,
+  EnvironmentId,
+  MachineAwsMachine,
+  MachineAwsRow,
+} from "@t3tools/contracts";
 import { acceptVerificationUri } from "@t3tools/shared/machineAws";
 import { useEffect, useRef, useState } from "react";
 
@@ -33,6 +38,8 @@ export function useMachineAwsSessions(input: {
   /** The sign-in each row is waiting on now; an answer for an older one is ignored. */
   const current = useRef(new Map<string, number>());
   const counter = useRef(0);
+  /** The rows whose running sign-in has a wait open, kept until a read shows them not running. */
+  const watched = useRef(new Set<string>());
 
   const codeOnScreen =
     aws.state?.flow?.deviceCode != null ||
@@ -69,12 +76,27 @@ export function useMachineAwsSessions(input: {
     return true;
   };
 
+  /** Waits for the row's sign-in to end, then reads the machine again; `id` is the run that owns it. */
+  const awaitEnd = async (environmentId: EnvironmentId, name: string, key: string, id: number) => {
+    let finished;
+    try {
+      finished = await machines.waitForSignIn(environmentId, name);
+    } catch {
+      end(key, id, "failed");
+      return;
+    }
+    const outcome =
+      finished.state === "failed" ? "failed" : finished.state === "timed-out" ? "timed-out" : null;
+    if (end(key, id, outcome)) machines.refresh(environmentId);
+  };
+
   const signInOnEnvironment = async (row: MachineAwsRow): Promise<void> => {
     const { environmentId } = row.machine;
     if (environmentId === null) return;
     const key = machineAwsKey(row.machine, row.name);
     const id = ++counter.current;
     current.current.set(key, id);
+    watched.current.add(key);
     setOutcome(key, null);
     setRun(key, { login: null });
     // A refusal or a failed call says nothing of why on screen: the machine's own text stays out.
@@ -87,17 +109,43 @@ export function useMachineAwsSessions(input: {
     }
     if (current.current.get(key) !== id) return;
     setRun(key, { login: started });
-    let finished;
-    try {
-      finished = await machines.waitForSignIn(environmentId, row.name);
-    } catch {
-      end(key, id, "failed");
-      return;
-    }
-    const outcome =
-      finished.state === "failed" ? "failed" : finished.state === "timed-out" ? "timed-out" : null;
-    if (end(key, id, outcome)) machines.refresh(environmentId);
+    await awaitEnd(environmentId, row.name, key, id);
   };
+
+  /** Follows a sign-in the machine already runs: no start, the same wait and the same end. */
+  const watchOnEnvironment = (environmentId: EnvironmentId, name: string, key: string): void => {
+    const id = ++counter.current;
+    current.current.set(key, id);
+    watched.current.add(key);
+    setOutcome(key, null);
+    setRun(key, { login: null });
+    void awaitEnd(environmentId, name, key, id);
+  };
+
+  // A sign-in the machine reports running that this page did not start is waited on once, from the
+  // first read that shows it; a row is watched again only after a read showed it not running.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The wait is an external subscription to the machine's sign-in, opened by what the machine reports.
+  useEffect(() => {
+    const running = new Set<string>();
+    for (const environment of machines.environments) {
+      if (environment.isLocal || environment.read.status !== "ready") continue;
+      const machine: MachineAwsMachine = {
+        kind: "environment",
+        environmentId: environment.environmentId,
+        label: environment.label.slice(0, 128),
+      };
+      for (const session of environment.read.connector.sessions) {
+        if (session.login.state !== "running") continue;
+        const key = machineAwsKey(machine, session.name);
+        running.add(key);
+        if (watched.current.has(key) || current.current.has(key)) continue;
+        watchOnEnvironment(environment.environmentId, session.name, key);
+      }
+    }
+    for (const key of watched.current) {
+      if (!running.has(key) && !current.current.has(key)) watched.current.delete(key);
+    }
+  }, [machines.environments, watchOnEnvironment]);
 
   const cancelOnEnvironment = async (row: MachineAwsRow): Promise<void> => {
     const { environmentId } = row.machine;

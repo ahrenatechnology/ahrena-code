@@ -86,6 +86,12 @@ const remainingOf = (code: MachineAwsRow["deviceCode"], nowMs: number): string =
   return formatCountdown(Number.isNaN(expiresAtMs) ? 0 : (expiresAtMs - nowMs) / 1000);
 };
 
+/** The login with its code dropped unless the link is an AWS https one. */
+const withAcceptedCode = (login: MachineAwsLogin): MachineAwsLogin =>
+  login.deviceCode !== null && acceptVerificationUri(login.deviceCode.verificationUri) === null
+    ? { ...login, deviceCode: null }
+    : login;
+
 function sessionEntry(
   input: MachineAwsViewInput,
   row: MachineAwsRow,
@@ -176,7 +182,8 @@ function environmentEntries(
   const signIns = new Map<string, MachineAwsLogin>();
   for (const session of connector.sessions) {
     const login = input.runs.get(machineAwsKey(machine, session.name))?.login;
-    if (login != null) signIns.set(session.name, login);
+    // The seam judges a login already; the layer judges every code it draws all the same.
+    if (login != null) signIns.set(session.name, withAcceptedCode(login));
   }
   const rows = aggregateMachineAwsSessions({
     local: null,

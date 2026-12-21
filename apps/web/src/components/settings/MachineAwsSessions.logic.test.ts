@@ -265,6 +265,30 @@ describe("buildMachineAwsView sign-in", () => {
     expect(withRun({ login: brokenExpiry })?.codeRemaining).toBe("0:00");
   });
 
+  it("judges the code of a sign-in the machine reports running as well, drawing only an AWS https link", () => {
+    const running = environment(
+      {},
+      connector({
+        sessions: [
+          session({ login: { ...session().login, state: "running", mode: "device-code" } }),
+        ],
+      }),
+    );
+    const rowWith = (run: MachineAwsRun) =>
+      sessionsOf(
+        build({ environments: [running], runs: new Map([[renderKey(), run]]) }).entries,
+      )[1];
+
+    expect(rowWith({ login: login(PORTAL_URI) })?.row.deviceCode?.verificationUri).toBe(PORTAL_URI);
+    expect(
+      rowWith({ login: login("http://example-portal.awsapps.com/device") })?.row,
+    ).toMatchObject({
+      signingIn: true,
+      deviceCode: null,
+    });
+    expect(rowWith({ login: login("https://evil.example.com/device") })?.row.deviceCode).toBeNull();
+  });
+
   it("shows an outcome only on a row that is not signing in, and reads the Mac's from the desktop's problem", () => {
     const outcomes = new Map<string, MachineAwsSignInOutcome>([[renderKey(), "timed-out"]]);
     const settled = sessionsOf(build({ environments: [environment()], outcomes }).entries);
