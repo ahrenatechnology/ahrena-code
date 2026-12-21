@@ -1,5 +1,8 @@
+import { useAutoDisplayName } from "~/hooks/useAutoDisplayName";
 import { ThreadCoordinator } from "./ThreadCoordinator";
 import { ChatStateIndicator } from "./ChatGroupControls";
+import { SidebarTaggedEnvironment } from "./SidebarTaggedEnvironment";
+import { ThreadTagChips } from "./ThreadTagChips";
 import { chatStatus } from "../../sidebarChatGroups";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
@@ -201,6 +204,13 @@ function compactSidebarTimeLabel(timestamp: string, nowMs: number, resolve: Mess
   const parts = formatRelativeTime(timestamp, nowMs, resolve);
   if (parts === null) return "";
   return parts.suffix === null ? resolve(msg({ context: "relative time" })`now`) : parts.value;
+}
+
+function EnvironmentThreadCoordinator(props: {
+  thread: Parameters<typeof ThreadCoordinator>[0]["thread"];
+}) {
+  const autoName = useAutoDisplayName(props.thread.environmentId);
+  return <ThreadCoordinator thread={props.thread} autoName={autoName} />;
 }
 
 function PendingSyncLabel() {
@@ -1017,10 +1027,14 @@ type SidebarThreadRowProps = {
         resultId: string;
         highlighted: boolean;
         scrollIntoView: boolean;
+        /** The tag a `#tag` search is for: its chip leads the row. */
+        matchedTag: string | null;
         onHighlight: () => void;
         onSelect: () => void;
       }
     | undefined;
+  /** Fills the search with `#tag`. Stable, so tags never re-render a row. */
+  onSelectTag: (tag: string) => void;
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
@@ -1830,8 +1844,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         ) : null;
       case "environment":
         if (props.environmentLabel === null) return null;
-        return token.form === "compact" ? (
-          compactEnvironment
+        if (token.form === "compact") return compactEnvironment;
+        return thread.tags?.length ? (
+          <SidebarTaggedEnvironment
+            icon={environmentIcon}
+            label={props.environmentLabel}
+            className={sidebarRowItemFlexClassName(token, titleStretches)}
+          />
         ) : (
           <span
             className={cn(
@@ -1860,6 +1879,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             <span className="flex min-w-0">{branchName}</span>
           </span>
         );
+      case "tags":
+        return thread.tags?.length ? (
+          <ThreadTagChips
+            tags={thread.tags}
+            matchedTag={props.search?.matchedTag}
+            onSelectTag={props.onSelectTag}
+            className={sidebarRowItemFlexClassName(token, titleStretches)}
+          />
+        ) : null;
       case "terminals":
         return runningTerminalIds.length > 0 ? terminalStatusIcon : null;
       case "subagents":
@@ -2399,7 +2427,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       >
         {props.organizationStatus ? (
           <div className="flex items-center justify-between gap-2 px-(--sidebar-row-content-inset) pt-2">
-            <ThreadCoordinator thread={thread} />
+            <EnvironmentThreadCoordinator thread={thread} />
             <span className="flex shrink-0 flex-col items-end gap-0.5">
               <ChatStateIndicator status={chatStatus(thread, organizationNow)} />
               {props.snoozedUntil ? (
@@ -2616,6 +2644,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   resultId: string;
   searchMatch: EnvironmentThreadSearchMatch | null;
   searchQuery: string;
+  matchedTag: string | null;
   /** The query `searchMatch` was found for, which lags `searchQuery` while a search runs. */
   searchMatchQuery?: string;
   onHighlight: () => void;
@@ -2815,6 +2844,14 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
             </span>
           </span>
+          {thread.tags?.length ? (
+            <ThreadTagChips
+              tags={thread.tags}
+              matchedTag={props.matchedTag}
+              interactive={false}
+              className="mt-0.5"
+            />
+          ) : null}
           {props.searchMatch ? (
             <ThreadSearchMatchExcerpt
               match={{

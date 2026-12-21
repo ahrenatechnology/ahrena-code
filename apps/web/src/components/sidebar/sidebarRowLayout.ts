@@ -12,6 +12,8 @@ export function sidebarRowItemFlexClassName(token: SidebarRowToken, titleStretch
   switch (token.id) {
     case "spacer":
       return "min-w-0 flex-1";
+    case "tags":
+      return "min-w-10 max-w-full shrink-[20]";
     case "title":
       // A crowded line still leaves the title a few characters.
       return titleStretches

@@ -16,6 +16,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as DesktopConnectionCatalogStore from "../app/DesktopConnectionCatalogStore.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
+import { AwsVpnClientProfiles } from "./AwsVpnClientProfiles.ts";
 import { VpnHelperClient } from "./VpnHelperClient.ts";
 import { makeMemory, type VpnMemory } from "./VpnMemory.ts";
 import { VpnConfirmations, VpnProfileFiles } from "./VpnProfileDialogs.ts";
@@ -103,6 +104,7 @@ const make = Effect.gen(function* () {
     store: yield* VpnProfileStore,
     files: yield* VpnProfileFiles,
     confirmations,
+    detector: yield* AwsVpnClientProfiles,
   });
   const session = makeSession({
     memory,

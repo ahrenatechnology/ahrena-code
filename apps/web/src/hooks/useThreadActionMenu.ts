@@ -5,6 +5,7 @@ import {
   ungrouped,
   useSetThreadGroups,
 } from "../components/ThreadGroupDialog";
+import { openThreadTagsDialog } from "../components/ThreadTagsDialog";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
@@ -407,6 +408,12 @@ export function useThreadActionMenu(input: {
           if (toast) toastManager.add(toast);
           return;
         }
+        case "tags":
+          openThreadTagsDialog({
+            environmentId: threadRef.environmentId,
+            threadId: threadRef.threadId,
+          });
+          return;
         case "mark-unread":
           markThreadUnread(threadRef);
           return;

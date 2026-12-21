@@ -8394,6 +8394,7 @@
     " till i Länkade objekt"
   ],
   "4d6f7abb7c73b034": "Stack",
+  "9576921fa60d6fcb": "Det gick inte att uppdatera taggarna",
   "0c48e9d021669ff5": [
     [
       "count",
@@ -8697,6 +8698,7 @@
   "1ec1d0e5f1f3b568": "Fortsätt i en ny chatt…",
   "3c857a9759c68dc6": "Genererar om…",
   "a63790d180d14271": "Generera om titel",
+  "b0682a61894cc9c4": "Taggar…",
   "9d28d58651b90271": "Markera som oläst",
   "6e877b0f8c1cf78e": "Utan grupp",
   "37217296b2d03faf": "Flytta till projekt…",
@@ -16111,6 +16113,12 @@
   "cbff27b770de81c2": "Konfiguration krävs",
   "1c5879d287821457": "Ange som standard",
   "4082cde5252183e6": "Nås på",
+  "9eff526e3f181894": "Auto name",
+  "08b7b82f275493f8": [
+    "The name Auto shows in the composer, the agent shelf and the sidebar. Leave it empty to use Ahrena Auto. Up to ",
+    ["max"],
+    " characters. Applies to every client of this server."
+  ],
   "d64b34892912ad5c": "Neutral",
   "f492ce04ea9b4965": "Product Manager",
   "057a9523528dfadf": "Tech Lead",
@@ -21978,6 +21986,7 @@
   "e43e8519d72ec060": "beta tabs chat browser documents workspace",
   "535729964a8eaf25": "Ahrena experimentella agenter fortsättning",
   "c4a42d5471320ac7": "auto röst stil ton product manager tech lead neutral themis athena",
+  "b39f2a5432e9beb3": "Auto name rename call assistant coordinator display label",
   "743dda5e37bdd614": "beta mappar projektträd klassiskt sidofält",
   "43eeee8c6cc810b8": "beta enkelt sidofält mapprader flera rader gren pull request detaljer",
   "87826b0c9c56666e": "dölj verktygsanrop kommandon redigeringar sökningar arbetslogg aktivitet tyst chatt zen bara slutliga svar",
@@ -24646,6 +24655,64 @@
   "f40df651bc5d3503": "Det gick inte att kopiera AWS-koden till urklipp.",
   "fba368ff0369d797": "Det gick inte att kopiera koden",
   "7f6f6a8f67be4383": "Du har loggat ut från AWS",
+  "2e4b3bd04932b653": "Lägg till en tagg",
+  "bbe8744dcc9663e0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tagg till: ", ["tags"]],
+        "other": [["count"], " taggar till: ", ["tags"]]
+      }
+    ]
+  ],
+  "1ac4d5c1f542ad84": "Inga taggar än. Lägg till en från en chatts meny: Taggar…",
+  "42898b2442a34c25": ["Visa chattar med taggen ", ["tag"]],
+  "85d9e6e1590f3bf5": "Den här chatten har inga taggar än",
+  "544809a1c9ac274f": [
+    "Inga chattar med taggen",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "ec70556525118ca9": ["Taggen ", ["tag"], " finns redan, med andra versaler och gemener."],
+  "c1fdf153780cfba3": ["Ta bort taggen ", ["tag"]],
+  "0aa9f4d764968a61": "Används i andra chattar",
+  "b6571c5313f6baf4": "Välj en tagg för att lista dess chattar",
+  "cb0336321f37a909": "Sparar tagg…",
+  "af04ffe503bc271c": "En tagg måste vara en enda textrad.",
+  "f88f0d7b775ee1db": ["Den här chatten har redan taggen ", ["tag"], "."],
+  "a9c744b211a180ea": "Taggar",
+  "0a890f48b065ebb4": "Taggar som används",
+  "994985765c9d39a5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " chatt"],
+        "other": [["count"], " chattar"]
+      }
+    ]
+  ],
+  "2b68ff9d4c1a01a0": "Sök efter #tagg i sidofältet för att lista chattarna som använder den.",
+  "969bda42a0c00b71": ["En tagg kan ha högst ", ["max"], " tecken."],
+  "d38ae2f7d4dd9f4c": "Klar",
+  "71fbb3b5632387ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " chatt till har den här taggen"],
+        "other": [["count"], " chattar till har den här taggen"]
+      }
+    ]
+  ],
   "90f1d23f6384747c": "Det gick inte att spara VPN-länken. Försök igen.",
   "4ad03c9432bfc532": "Subagenter under trådar",
   "79f74730c0b17def": "Återställ subagenter under trådar till standard",

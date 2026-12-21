@@ -5,7 +5,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as DesktopConnectionCatalogStore from "../../app/DesktopConnectionCatalogStore.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
+import * as AwsVpnClientProfiles from "../AwsVpnClientProfiles.ts";
 import * as DesktopVpn from "../DesktopVpn.ts";
+import type { AwsVpnClientCandidate } from "../AwsVpnClientProfiles.ts";
 import { VpnHelperClient } from "../VpnHelperClient.ts";
 import type { HelperRequest } from "../VpnHelperProtocol.ts";
 import { VpnProfileStore, type VpnStoredDocument } from "../VpnProfileStore.ts";
@@ -13,6 +15,7 @@ import * as VpnPorts from "../VpnPorts.ts";
 import { VpnConfirmations, VpnProfileFiles } from "../VpnProfileDialogs.ts";
 import {
   idleReport,
+  makeDetectorFake,
   makeDialogControl,
   makeDialogFakes,
   makeHelperFake,
@@ -30,6 +33,7 @@ export interface HarnessOptions {
   readonly federated?: Layer.Layer<VpnPorts.VpnFederatedSignIn>;
   readonly storedDocument?: VpnStoredDocument;
   readonly saveFails?: boolean;
+  readonly detected?: ReadonlyArray<AwsVpnClientCandidate>;
 }
 
 /** What a test turns to steer the fakes: the helper's report, the dialogs, the tunnel addresses. */
@@ -68,6 +72,7 @@ export function makeHarness(options: HarnessOptions = {}): VpnHarness {
   );
   const ports = Layer.mergeAll(
     dialogs,
+    Layer.succeed(AwsVpnClientProfiles.AwsVpnClientProfiles, makeDetectorFake(options.detected)),
     Layer.succeed(VpnPorts.VpnTunnelProbe, { addresses: Effect.sync(() => control.addresses) }),
     options.federated ?? VpnPorts.federatedUnavailableLayer,
     Layer.succeed(VpnPorts.VpnHelperRegistration, {
