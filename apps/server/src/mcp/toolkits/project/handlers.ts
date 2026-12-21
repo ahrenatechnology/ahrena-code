@@ -56,6 +56,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
+import { checkWorkflowStepTitle } from "../../../orchestration-v2/childSessionTitle.ts";
 import { requireChildTitle } from "../../requireChildTitle.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
@@ -367,16 +368,27 @@ const launchesThread = McpToolAccess.startsThreads(
           message: "Title generation requires a message or attachments. No thread was created.",
         });
       // The title is the thread's sidebar name: a caller's own title must name the work. A
-      // generated title or a workflow step's name is not the caller's to check.
-      if (input.generateTitle !== true && input.workflowRun === undefined)
-        yield* requireChildTitle(
-          {
-            threads: yield* ThreadManagement.ThreadManagementService,
-            settings: yield* ServerSettings.ServerSettingsService,
-          },
-          scope,
-          input.title,
-        );
+      // generated title is not the caller's to check, and only a link's workflow step names
+      // its own thread (`workflowRun` is dropped for any other caller): it still needs a title.
+      if (input.generateTitle !== true) {
+        if (linkOrigin !== undefined && input.workflowRun !== undefined) {
+          const named = checkWorkflowStepTitle(input.title);
+          if (!named.ok)
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: named.message,
+            });
+        } else {
+          yield* requireChildTitle(
+            {
+              threads: yield* ThreadManagement.ThreadManagementService,
+              settings: yield* ServerSettings.ServerSettingsService,
+            },
+            scope,
+            input.title,
+          );
+        }
+      }
       const schemaProblem =
         input.outputSchema === undefined
           ? null
@@ -669,7 +681,7 @@ const launchesThread = McpToolAccess.startsThreads(
         projectId,
         ...(reviewPullRequest === undefined ? {} : { reviewPullRequest }),
         // A generated title replaces this placeholder once the task is read.
-        title: firstLineTitle(input.title) ?? input.title ?? "New thread",
+        title: firstLineTitle(input.title) ?? "New thread",
         ...(input.generateTitle === undefined ? {} : { generateTitle: input.generateTitle }),
         ...(input.generateTitle === true ? {} : { titleRenamed: true }),
         modelSelection,

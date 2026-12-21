@@ -59,3 +59,14 @@ export const checkChildTitle = (input: {
     return refused("copies_user_message");
   return { ok: true, title };
 };
+
+/**
+ * A workflow step names its own thread, so role and copy checks do not apply to it; its title
+ * must still be present, because a blank one would become the thread's sidebar name.
+ */
+export const checkWorkflowStepTitle = (title: string | undefined): ChildTitleCheck => {
+  const trimmed = title?.trim();
+  return trimmed === undefined || trimmed.length === 0
+    ? refused("missing")
+    : { ok: true, title: trimmed };
+};

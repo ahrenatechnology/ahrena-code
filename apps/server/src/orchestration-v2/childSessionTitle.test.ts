@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { FRAMEWORK_AGENTS, OrchestratorMcpTaskRole } from "@t3tools/contracts";
 
-import { checkChildTitle } from "./childSessionTitle.ts";
+import { checkChildTitle, checkWorkflowStepTitle } from "./childSessionTitle.ts";
 
 const autoDisplayName = "Ahrena Auto";
 const check = (title: string | undefined, userMessage?: string) =>
@@ -110,5 +110,14 @@ describe("checkChildTitle", () => {
     expect(message("Fix the login redirect", "Fix the login redirect")).toBe(
       `\`title\` copies the user's message instead of naming the subject. ${howToFix}`,
     );
+  });
+});
+
+describe("checkWorkflowStepTitle", () => {
+  it.each([undefined, "", "  "])("#551/AC-1 refuses a blank step title (%j)", (title) => {
+    expect(checkWorkflowStepTitle(title)).toMatchObject({ ok: false, refusal: "missing" });
+  });
+  it("#551/AC-4 takes a step's own name, role-like or not", () => {
+    expect(checkWorkflowStepTitle(" fix: write ")).toEqual({ ok: true, title: "fix: write" });
   });
 });
