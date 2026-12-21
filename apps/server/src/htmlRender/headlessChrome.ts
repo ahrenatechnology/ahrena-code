@@ -1,5 +1,6 @@
 import type { ThemeAppearance } from "@t3tools/shared/themePalettes";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -12,6 +13,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { publicProxy } from "./publicProxy.ts";
+import { refusingProxy } from "./refusingProxy.ts";
 
 export class HtmlRenderBrowserError extends Schema.TaggedError<HtmlRenderBrowserError>()(
   "HtmlRenderBrowserError",
@@ -52,6 +54,11 @@ const PAGE_ORIGIN = "http://t3-page.localhost";
 const PAGE_URL = `${PAGE_ORIGIN}/page.html`;
 const PAGE_NAME = "page.html";
 const MEASURE_CONCURRENCY = 3;
+const EXPORT_WIDTH = 1_024;
+const MAX_EXPORT_HEIGHT = 16_384;
+const EXPORT_TIMEOUT: Duration.Input = "20 seconds";
+const A4_WIDTH_INCHES = 8.27;
+const A4_HEIGHT_INCHES = 11.7;
 
 const textEncoder = new TextEncoder();
 
@@ -156,6 +163,9 @@ const consoleMessageFromEvent = (method: string, params: unknown): ConsoleMessag
 // Wait for fonts and two paint frames to capture late layout.
 const SETTLE_EXPRESSION =
   "document.fonts.ready.then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))";
+// With page scripts off, a requestAnimationFrame or timer callback never runs, so waiting on one
+// never settles (the first hardened render hung on exactly that). Fonts resolve with the page.
+const LOCKED_SETTLE_EXPRESSION = "document.fonts.ready.then(() => true)";
 // scrollHeight is at least viewport height; use the root box for shorter pages.
 const MEASURE_EXPRESSION =
   "(() => { const root = document.documentElement; return root.scrollHeight > root.clientHeight ? root.scrollHeight : root.getBoundingClientRect().height; })()";
@@ -169,6 +179,8 @@ const EXIT_SIGNAL = /signal: '(SIG[A-Z0-9]+)'/;
 
 interface PageEvents {
   readonly mainFrameId: string;
+  // An exported page may load nothing but its own document, not even a subframe.
+  readonly lockdown: boolean;
   body: Uint8Array | undefined;
   loaded: Deferred.Deferred<void, BrowserFailure> | undefined;
   readonly consoleMessages: Array<ConsoleMessage>;
@@ -180,9 +192,12 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
   readonly executable: string;
   readonly noSandbox: boolean;
   readonly profileDirectory: string;
+  // "public" reaches public hosts through the checked proxy; "none" reaches nothing and resolves
+  // nothing, for a page that must have no route out.
+  readonly network: "public" | "none";
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const proxy = yield* publicProxy.pipe(
+  const proxy = yield* (input.network === "none" ? refusingProxy : publicProxy).pipe(
     Effect.mapError(
       (cause) => new HtmlRenderBrowserError({ reason: "the preview proxy could not start", cause }),
     ),
@@ -206,6 +221,11 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
           "--proxy-bypass-list=<-loopback>",
           // WebRTC would otherwise send UDP, which no proxy carries.
           "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+          // Names never resolve in the browser, and the proxy it is given refuses every connection, so
+          // a connection hint or DNS prefetch has nowhere to go. Only the proxy's own address is kept.
+          ...(input.network === "none"
+            ? ["--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"]
+            : []),
           ...(input.noSandbox ? ["--no-sandbox"] : []),
           `--user-data-dir=${input.profileDirectory}`,
           "about:blank",
@@ -307,6 +327,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       }
       // Subframes may show other sites covered by Local Network Access; the main frame stays on Ahrena's page.
       const otherSiteFrame =
+        !page.lockdown &&
         paused.resourceType === "Document" &&
         paused.frameId !== page.mainFrameId &&
         !url.startsWith(`${PAGE_ORIGIN}/`);
@@ -425,7 +446,11 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     Schema.Struct({ browserContextId: Schema.String }),
   );
 
-  const openPage = Effect.fnUntraced(function* (width: number, appearance: ThemeAppearance) {
+  const openPage = Effect.fnUntraced(function* (
+    width: number,
+    appearance: ThemeAppearance,
+    lockdown = false,
+  ) {
     const { targetId } = yield* send(
       "Target.createTarget",
       { url: "about:blank", browserContextId },
@@ -439,6 +464,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     const events: PageEvents = {
       // A page target's id is its main frame's id.
       mainFrameId: targetId,
+      lockdown,
       body: undefined,
       loaded: undefined,
       consoleMessages: [],
@@ -469,14 +495,18 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     yield* send(
       "Fetch.enable",
       {
-        patterns: [
-          { urlPattern: `${PAGE_ORIGIN}/*` },
-          { urlPattern: "*", resourceType: "Document" },
-        ],
+        // A locked page has every request judged, subresources and frames included.
+        patterns: lockdown
+          ? [{ urlPattern: "*" }]
+          : [{ urlPattern: `${PAGE_ORIGIN}/*` }, { urlPattern: "*", resourceType: "Document" }],
       },
       Ignored,
       sessionId,
     );
+    // Page scripts, timers and animation frames never run, so nothing in the page can reach out.
+    if (lockdown) {
+      yield* send("Emulation.setScriptExecutionDisabled", { value: true }, Ignored, sessionId);
+    }
     yield* send(
       "Emulation.setDeviceMetricsOverride",
       { width, height: VIEWPORT_HEIGHT, deviceScaleFactor: 1, mobile: false },
@@ -500,7 +530,10 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       yield* Deferred.await(loaded);
       yield* send(
         "Runtime.evaluate",
-        { expression: SETTLE_EXPRESSION, awaitPromise: true },
+        {
+          expression: lockdown ? LOCKED_SETTLE_EXPRESSION : SETTLE_EXPRESSION,
+          awaitPromise: true,
+        },
         Ignored,
         sessionId,
       );
@@ -536,12 +569,25 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
             },
           ];
 
+    const pdf = send(
+      "Page.printToPDF",
+      {
+        printBackground: true,
+        preferCSSPageSize: true,
+        paperWidth: A4_WIDTH_INCHES,
+        paperHeight: A4_HEIGHT_INCHES,
+        transferMode: "ReturnAsBase64",
+      },
+      Schema.Struct({ data: Schema.String }),
+      sessionId,
+    ).pipe(Effect.map(({ data }) => data));
+
     const close = send("Target.closeTarget", { targetId }, Ignored).pipe(
       Effect.ensuring(Effect.sync(() => pages.delete(sessionId))),
       Effect.ignore,
     );
 
-    return { load, screenshot, consoleMessages, close };
+    return { load, screenshot, pdf, consoleMessages, close };
   });
 
   // Each capture opens one page per browser, so this note belongs to that page alone.
@@ -584,6 +630,7 @@ export const captureHtmlScreenshot = Effect.fn("headlessChrome.captureHtmlScreen
       executable: input.executable,
       noSandbox: input.noSandbox,
       profileDirectory: path.join(directory, "profile"),
+      network: "public",
     });
     const page = yield* browser.openPage(input.width, input.appearance);
     const contentHeight = yield* page.load(pageBody(input.html), input.urlFragment);
@@ -622,6 +669,7 @@ export const measureHtmlHeights = Effect.fn("headlessChrome.measureHtmlHeights")
     executable: input.executable,
     noSandbox: input.noSandbox,
     profileDirectory: path.join(directory, "profile"),
+    network: "public",
   });
   const body = pageBody(input.html);
   return yield* Effect.forEach(
@@ -636,3 +684,53 @@ export const measureHtmlHeights = Effect.fn("headlessChrome.measureHtmlHeights")
     { concurrency: MEASURE_CONCURRENCY },
   );
 }, Effect.scoped);
+
+export type ExportFormat = "pdf" | "png";
+
+/**
+ * Renders a page to PDF or PNG bytes with page scripts off and no route out: every request but the
+ * page itself is refused, the browser is given a proxy that refuses every connection and cannot
+ * resolve a name, and nothing is written anywhere. A render that does not finish in time
+ * fails, so a caller never waits on a page that cannot settle.
+ */
+export const exportHtml = Effect.fn("headlessChrome.exportHtml")(
+  function* (input: {
+    readonly executable: string;
+    readonly noSandbox: boolean;
+    readonly html: string;
+    readonly format: ExportFormat;
+    readonly timeout?: Duration.Input | undefined;
+  }) {
+    const path = yield* Path.Path;
+    const directory = yield* scratchDirectory;
+    const browser = yield* launchBrowser({
+      executable: input.executable,
+      noSandbox: input.noSandbox,
+      profileDirectory: path.join(directory, "profile"),
+      network: "none",
+    });
+    const page = yield* browser.openPage(EXPORT_WIDTH, "light", true);
+    const contentHeight = yield* page.load(pageBody(input.html), "");
+    const data =
+      input.format === "pdf"
+        ? yield* page.pdf
+        : yield* page.screenshot(Math.max(1, Math.min(contentHeight, MAX_EXPORT_HEIGHT)));
+    return {
+      bytes: new Uint8Array(Buffer.from(data, "base64")),
+      consoleMessages: page.consoleMessages(),
+    };
+  },
+  Effect.scoped,
+  (render, input) =>
+    render.pipe(
+      Effect.timeoutOrElse({
+        duration: input.timeout ?? EXPORT_TIMEOUT,
+        orElse: () =>
+          Effect.fail(
+            new HtmlRenderBrowserError({
+              reason: `the page did not finish rendering within ${Duration.format(Duration.fromInputUnsafe(input.timeout ?? EXPORT_TIMEOUT))}`,
+            }),
+          ),
+      }),
+    ),
+);

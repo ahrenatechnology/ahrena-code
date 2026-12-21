@@ -14,6 +14,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as HtmlRender from "../../../htmlRender/HtmlRender.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const Html = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512_000));
@@ -111,8 +112,43 @@ const HtmlRenderTool = Tool.make(HTML_RENDER_TOOL_NAME, {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+// It creates one new file the caller names, so a thread that may not write is refused by the
+// host's own gate; where the file may go is judged by the server with the write-root policy.
+const HtmlExportTool = Tool.make("html_export", {
+  description:
+    "Turn an HTML file into a new PDF (A4, honours @page) or PNG (1024px wide). Both paths are absolute, in ~/Downloads, ~/Desktop, ~/Documents or this chat's scratch folder, outside any git work tree; outputPath must not exist. Scripts and network are off: static HTML and CSS, images as data: URIs. For full-access threads, and Ahrena Auto turns the runtime checks.",
+  parameters: Schema.Struct({
+    htmlPath: HtmlPath,
+    outputPath: Schema.String.annotate({
+      description: "Absolute path of the new .pdf or .png file. It must not exist.",
+    }),
+    format: Schema.Literals(["pdf", "png"]),
+  }),
+  success: Schema.Struct({
+    path: Schema.String,
+    format: Schema.Literals(["pdf", "png"]),
+    bytes: Schema.Int,
+    message: Schema.String,
+  }),
+  failure: OrchestratorMcpFailure,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    ProjectService.ProjectService,
+    HtmlRender.HtmlRender,
+  ],
+})
+  .annotate(Tool.Title, "Export HTML to PDF or PNG")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutUserFiles);
+
+export const HtmlExportToolkit = Toolkit.make(HtmlExportTool);
+
 export const HtmlPreviewToolkit = Toolkit.make(HtmlPreviewTool);
 
 export const HtmlRenderToolkit = Toolkit.make(HtmlRenderTool);
 
-export const HtmlToolkit = Toolkit.make(HtmlPreviewTool, HtmlRenderTool);
+export const HtmlToolkit = Toolkit.make(HtmlPreviewTool, HtmlRenderTool, HtmlExportTool);
