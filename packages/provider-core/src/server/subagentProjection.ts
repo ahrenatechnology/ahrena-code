@@ -86,18 +86,22 @@ export function subagentThreadTitle(input: {
   /** The parent thread's title, so a fallback never repeats it. */
   readonly parentTitle?: string | null;
 }): string {
+  // A candidate that repeats the parent's title would read as the same session twice in the sidebar.
+  const parentTitle = trimmed(input.parentTitle);
+  const notParentTitle = (candidate: string | undefined): string | undefined =>
+    candidate === parentTitle ? undefined : candidate;
   // A provider's own label for a child can be its role or agent name, which says nothing about the work.
   const providerTitle = trimmed(input.title);
   const detail =
-    (providerTitle !== undefined &&
-    !namesRoleOrAgent(providerTitle) &&
-    !isProviderAgentPath(providerTitle)
-      ? providerTitle
-      : undefined) ?? trimmed(input.prompt);
+    notParentTitle(
+      providerTitle !== undefined &&
+        !namesRoleOrAgent(providerTitle) &&
+        !isProviderAgentPath(providerTitle)
+        ? providerTitle
+        : undefined,
+    ) ?? notParentTitle(trimmed(input.prompt));
   if (detail === undefined) {
-    // Never the parent's title: it would read as the same session twice in the sidebar.
     // A child of a fallback parent extends its ordinal, so nesting stays readable.
-    const parentTitle = trimmed(input.parentTitle);
     return parentTitle !== undefined && FALLBACK_TITLE.test(parentTitle)
       ? `${parentTitle}.${input.ordinal}`
       : `Subagent ${input.ordinal}`;
