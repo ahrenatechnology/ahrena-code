@@ -170,6 +170,15 @@
   "5fc83e63e028cfed": "Pré-visualização do navegador",
   "9a977b37cce7d9ea": "Chave de acesso sem nome",
   "8cfcc2b2943aae3e": "Escolha uma chave de acesso",
+  "d2120b0f1aa83276": "É preciso entrar na AWS",
+  "211c77ee4b942cf9": ["A sessão da AWS do perfil ", ["profile"], " expirou."],
+  "dca976b5122ccb52": "Entre para conectar este ambiente.",
+  "d2c60c72dce56502": "Entrar",
+  "1e6f47771c5d6143": [
+    "A sessão da AWS do perfil ",
+    ["profile"],
+    " expirou. Entre novamente para conectar."
+  ],
   "1cf3eda3c00343a1": "Se você extraiu um AppImage, altere o atalho para abrir o AppImage original ou instale o pacote .deb no Ubuntu ou Debian. Se usou um gerenciador de pacotes, atualize por ele.",
   "936b24e87270b744": "Nightly",
   "e0b83984bb26f730": "Estável",

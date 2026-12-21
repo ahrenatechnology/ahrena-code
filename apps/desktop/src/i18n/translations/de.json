@@ -171,6 +171,15 @@
   "5fc83e63e028cfed": "Browservorschau",
   "9a977b37cce7d9ea": "Unbenannter Passkey",
   "8cfcc2b2943aae3e": "Passkey auswählen",
+  "d2120b0f1aa83276": "AWS sign-in needed",
+  "211c77ee4b942cf9": ["Your AWS session for profile ", ["profile"], " has expired."],
+  "dca976b5122ccb52": "Sign in to connect this environment.",
+  "d2c60c72dce56502": "Sign in",
+  "1e6f47771c5d6143": [
+    "Your AWS session for profile ",
+    ["profile"],
+    " has expired. Sign in again to connect."
+  ],
   "1cf3eda3c00343a1": "Falls du ein AppImage entpackt hast, ändere das Ziel deiner Verknüpfung auf die ursprüngliche AppImage-Datei oder installiere unter Ubuntu oder Debian das .deb-Paket. Bei einer Installation über einen Paketmanager nutze diesen für Updates.",
   "936b24e87270b744": "Nightly",
   "e0b83984bb26f730": "Stable",
