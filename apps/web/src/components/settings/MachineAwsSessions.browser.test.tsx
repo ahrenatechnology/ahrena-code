@@ -1,7 +1,6 @@
-// End-to-end skeleton for the AWS sessions of every machine, red until the contract layer (docs/wireframes/machine-aws-sessions.md).
-// The whole app renders at /settings/connections; the only fake layers are the socket
-// (test/fakeEnvironment.ts, the connected environment) and the desktop bridge (the Mac's sessions).
-// A scripts/scenarios test cannot supply window.desktopBridge, so this is a browser test.
+// Red until the contract layer; named for MachineAwsSessions.tsx, which the components layer creates (docs/wireframes/machine-aws-sessions.md).
+// The whole app renders at /settings/connections; the fake layers are the socket (test/fakeEnvironment.ts)
+// and the desktop bridge (the Mac's sessions), which a scripts/scenarios test cannot supply.
 import "../../index.css";
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
@@ -183,11 +182,11 @@ it("#550/AC-1 lists the Mac's session and a connected environment's, each with i
   );
   await using _app = await openAwsSettings();
 
-  const aws = page.getByRole("region", { name: "AWS" });
-  await expect.element(aws.getByRole("columnheader", { name: "MÁQUINA" })).toBeVisible();
-  await expect.element(aws.getByRole("columnheader", { name: "CONTA E PAPEL" })).toBeVisible();
+  // By text, not by role: a `th` without `scope` is a `cell` to the browser's role engine, never a `columnheader`.
+  await expect.element(page.getByText("MÁQUINA", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("CONTA E PAPEL", { exact: true })).toBeVisible();
   const mac = rowOf("Este Mac");
-  // The Mac's profile list is empty, so its account and role cell is the dash.
+  // The Mac has no active profile, so its account and role cell is the dash (as today's `-`, per the wireframe).
   await expect.element(mac.getByRole("cell", { name: "—", exact: true })).toBeVisible();
   await expect.element(mac).toHaveTextContent("Válida");
   await expect.element(mac).toHaveTextContent(time(MAC_EXPIRES_AT));
