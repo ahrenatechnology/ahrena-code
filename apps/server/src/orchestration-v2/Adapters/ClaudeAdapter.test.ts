@@ -898,7 +898,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       readOnlyToolNames.filter((name) => !excluded.includes(name)),
     );
     assert.deepEqual([...ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_EXCLUDED_TOOLS], excluded);
-    // task_status and ahrena_thread_read only record the caller's own delivery.
+    // task_status and ahrena_thread_read touch only the caller's own bookkeeping: delivery and its Auto interaction.
     for (const name of ["task_status", "ahrena_thread_read", "html_preview"]) {
       assert.include(
         ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS,
