@@ -1,5 +1,7 @@
 import type { DesktopAwsState, DesktopSshEnvironmentTarget } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
+import type * as Path from "effect/Path";
 import type * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
@@ -29,13 +31,18 @@ export interface SsmSignInDeps {
   readonly dialog: ElectronDialog.ElectronDialog["Service"];
 }
 
+/** The pre-flight that signs the AWS session behind a host's ProxyCommand in before ssh runs. */
+export type EnsureSsmSignIn = (
+  target: DesktopSshEnvironmentTarget,
+) => Effect.Effect<void, DesktopSshAwsSessionExpiredError, FileSystem.FileSystem | Path.Path>;
+
 /**
  * Before ssh runs for a host whose ProxyCommand opens an SSM session, makes sure the AWS session of
  * that command's profile is signed in. ssh gives up after its connect timeout while the command
  * waits on a browser sign-in, so the app signs in first, with the sign-in its SSM machines use.
  * A host that is not SSM-proxied, or whose profile the app does not know, is left to ssh.
  */
-export const makeEnsureSsmSignIn = (deps: SsmSignInDeps) => {
+export const makeEnsureSsmSignIn = (deps: SsmSignInDeps): EnsureSsmSignIn => {
   const wantsSignIn = (profile: string) =>
     deps.dialog
       .showMessageBox({

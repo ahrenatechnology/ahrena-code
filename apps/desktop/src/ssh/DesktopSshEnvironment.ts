@@ -235,7 +235,18 @@ export const make = Effect.gen(function* () {
   });
 });
 
-export const layer = (options: DesktopSshEnvironmentLayerOptions = {}) =>
+export const layer = (
+  options: DesktopSshEnvironmentLayerOptions = {},
+): Layer.Layer<
+  DesktopSshEnvironment,
+  never,
+  | DesktopEnvironment.DesktopEnvironment
+  | DesktopAwsCloud
+  | ElectronDialog.ElectronDialog
+  | ElectronPowerMonitor.ElectronPowerMonitor
+  | DesktopSshPasswordPrompts.DesktopSshPasswordPrompts
+  | DesktopSshEnvironmentRuntimeServices
+> =>
   Layer.effect(DesktopSshEnvironment, make).pipe(
     Layer.provide(
       SshTunnel.SshEnvironmentManager.layer({
