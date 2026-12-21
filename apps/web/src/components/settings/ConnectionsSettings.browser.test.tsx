@@ -243,7 +243,7 @@ it("signs an expired AWS session in again with the device code, then shows CONTA
   expect(await auditAccessibility(screen.container)).toEqual([]);
 
   // State 15: Entrar starts the sign-in; the row waits with the device code.
-  await userEvent.click(screen.getByRole("button", { name: "Entrar", exact: true }));
+  await userEvent.click(screen.getByRole("button", { name: "Entrar de novo", exact: true }));
   expect(desktop.controlAws).toHaveBeenCalledOnce();
   expect(desktop.controlAws).toHaveBeenCalledWith({ action: "sign-in", sessionId: "acme" });
   await act(async () =>
