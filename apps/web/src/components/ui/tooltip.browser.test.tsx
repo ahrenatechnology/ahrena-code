@@ -176,22 +176,25 @@ it("keeps a held side popup in place when its trigger moves as the pointer enter
   );
 
   const trigger = screen.getByRole("button", { name: "Badge" });
+  const restLeft = trigger.element().getBoundingClientRect().left;
   await userEvent.hover(trigger);
   const label = page.getByText("Linked pull request");
   await expect.element(label).toBeVisible();
   const popup = label.element().closest<HTMLElement>('[data-slot="tooltip-popup"]')!;
-  const triggerLeft = trigger.element().getBoundingClientRect().left;
-  await vi.waitFor(() =>
-    expect(popup.getBoundingClientRect().left).toBeCloseTo(
-      trigger.element().getBoundingClientRect().right,
-      0,
-    ),
-  );
+  // The row's hover shift lands a frame or more after the hover, later on a loaded runner, so the
+  // resting position was recorded before hovering and each move is awaited rather than assumed.
+  const settle = { timeout: 5_000 };
+  await vi.waitFor(() => {
+    const shifted = trigger.element().getBoundingClientRect();
+    expect(shifted.left).toBeLessThan(restLeft);
+    expect(popup.getBoundingClientRect().left).toBeCloseTo(shifted.right, 0);
+  }, settle);
   const popupLeft = popup.getBoundingClientRect().left;
 
   await userEvent.hover(popup);
-  await vi.waitFor(() =>
-    expect(trigger.element().getBoundingClientRect().left).toBeGreaterThan(triggerLeft),
+  await vi.waitFor(
+    () => expect(trigger.element().getBoundingClientRect().left).toBeCloseTo(restLeft, 0),
+    settle,
   );
   await expect.element(label).toBeVisible();
   await vi.waitFor(() => expect(document.getAnimations()).toEqual([]));
