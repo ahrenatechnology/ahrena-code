@@ -1,9 +1,21 @@
-import { AHRENA_AUTO_ID, FRAMEWORK_AGENTS, coordinatingAgentId } from "@t3tools/contracts";
+import {
+  AHRENA_AUTO_ID,
+  DEFAULT_AUTO_DISPLAY_NAME,
+  FRAMEWORK_AGENTS,
+  coordinatingAgentId,
+} from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { BotIcon } from "lucide-react";
 import { useGT } from "gt-react";
+import type { ReactElement } from "react";
 
-export function ThreadCoordinator({ thread }: { thread: EnvironmentThreadShell }) {
+export function ThreadCoordinator({
+  thread,
+  autoName = DEFAULT_AUTO_DISPLAY_NAME,
+}: {
+  thread: EnvironmentThreadShell;
+  autoName?: string;
+}): ReactElement {
   const gt = useGT();
   const automatic = thread.agentSelection?.id === AHRENA_AUTO_ID;
   const id = automatic ? AHRENA_AUTO_ID : coordinatingAgentId(thread);
@@ -11,7 +23,7 @@ export function ThreadCoordinator({ thread }: { thread: EnvironmentThreadShell }
   const name = agent
     ? agent.name[0]!.toUpperCase() + agent.name.slice(1)
     : automatic
-      ? "Ahrena Auto"
+      ? autoName
       : "Ahrena";
   return (
     <span

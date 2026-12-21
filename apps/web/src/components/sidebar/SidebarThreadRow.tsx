@@ -1,3 +1,4 @@
+import { useAutoDisplayName } from "~/hooks/useAutoDisplayName";
 import { ThreadCoordinator } from "./ThreadCoordinator";
 import { ChatStateIndicator } from "./ChatGroupControls";
 import { SidebarTaggedEnvironment } from "./SidebarTaggedEnvironment";
@@ -203,6 +204,13 @@ function compactSidebarTimeLabel(timestamp: string, nowMs: number, resolve: Mess
   const parts = formatRelativeTime(timestamp, nowMs, resolve);
   if (parts === null) return "";
   return parts.suffix === null ? resolve(msg({ context: "relative time" })`now`) : parts.value;
+}
+
+function EnvironmentThreadCoordinator(props: {
+  thread: Parameters<typeof ThreadCoordinator>[0]["thread"];
+}) {
+  const autoName = useAutoDisplayName(props.thread.environmentId);
+  return <ThreadCoordinator thread={props.thread} autoName={autoName} />;
 }
 
 function PendingSyncLabel() {
@@ -2419,7 +2427,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       >
         {props.organizationStatus ? (
           <div className="flex items-center justify-between gap-2 px-(--sidebar-row-content-inset) pt-2">
-            <ThreadCoordinator thread={thread} />
+            <EnvironmentThreadCoordinator thread={thread} />
             <span className="flex shrink-0 flex-col items-end gap-0.5">
               <ChatStateIndicator status={chatStatus(thread, organizationNow)} />
               {props.snoozedUntil ? (

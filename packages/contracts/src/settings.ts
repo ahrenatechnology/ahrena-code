@@ -1525,7 +1525,7 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
 import { FrameworkAgentSelection } from "./frameworkAgents.ts";
 
 export const DEFAULT_AUTO_DISPLAY_NAME = "Ahrena Auto";
-const AUTO_DISPLAY_NAME_MAX_LENGTH = 40;
+export const AUTO_DISPLAY_NAME_MAX_LENGTH = 40;
 
 const AutoDisplayName = TrimmedString.check(Schema.isMaxLength(AUTO_DISPLAY_NAME_MAX_LENGTH));
 
