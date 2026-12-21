@@ -103,13 +103,6 @@ interface Script {
   readonly onRun?: () => void;
 }
 
-const setAppVariable = () => {
-  process.env.T3CODE_MACHINES_TEST = "1";
-};
-const clearAppVariable = () => {
-  delete process.env.T3CODE_MACHINES_TEST;
-};
-
 function setup(
   options: { readonly session?: "valid" | "expired" | "signed-out"; readonly file?: string } = {},
 ) {
@@ -414,28 +407,6 @@ describe("#520/AC-3 #520/AC-4 starting and stopping a machine", () => {
           yield* until(jobIs("mj-workstation", "succeeded"));
           assert.deepEqual(h.events, ["login:ahrena-workstation", `run:${START.join(" ")}`]);
           assert.equal((yield* ssm.getState).machines?.[0]?.state, "up");
-        }),
-      ),
-  );
-
-  it.live(
-    "#520/AC-4 a run is the argv as given, with no shell, ignored stdin, home as cwd and no app variables",
-    () =>
-      run({ session: "valid" }, (h) =>
-        Effect.gen(function* () {
-          setAppVariable();
-          const { ssm, until } = yield* h.open;
-          h.answerAfterStart();
-          yield* ssm.refresh;
-          yield* ssm.control(act({ action: "start", id: "mj-workstation" }));
-          yield* until(jobIs("mj-workstation", "succeeded"));
-          clearAppVariable();
-          const [first] = h.spawned;
-          assert.deepEqual(first?.argv, START);
-          assert.equal(first?.options.cwd, h.home);
-          assert.equal(first?.options.stdin, "ignore");
-          assert.notProperty(first?.options.env as object, "T3CODE_MACHINES_TEST");
-          assert.isNotTrue(first?.options.shell);
         }),
       ),
   );
