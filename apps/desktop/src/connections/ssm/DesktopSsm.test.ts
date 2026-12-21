@@ -112,7 +112,7 @@ const sshOverSsm: DesktopSsmConnectionConfig = {
   forwards: [{ localPort: 14720, remotePort: 4720 }],
 };
 
-type SessionStatus = "valid" | "expired" | "signing-in";
+type SessionStatus = "valid" | "expired" | "signing-in" | "signed-out";
 
 const awsSession = (id: string, status: SessionStatus): DesktopAwsState["sessions"][number] => ({
   id,
@@ -1109,6 +1109,59 @@ describe("#445/AC-2 a session's tunnels stop when the session expires", () => {
           assert.isFalse(alive(pid));
           assert.isFalse(alive(grandchild));
           assert.isTrue(shown?.actions.loginAndStart);
+        }),
+      ),
+  );
+
+  it.effect(
+    "#539/AC-1 stops only the tunnels of a session the CLI probe reports signed out, and keeps another session's",
+    () =>
+      run(
+        { warm: true, initial: [portForward, { ...portForward, id: "other", sessionId: "beta" }] },
+        (h) =>
+          Effect.gen(function* () {
+            const { ssm, until } = yield* h.open;
+            yield* ssm.control(act({ action: "start", id: "api" }));
+            yield* until(is("api", "up"));
+            yield* ssm.control(act({ action: "start", id: "other" }));
+            yield* until(is("other", "up"));
+            const state = awsState("valid");
+            yield* h.emit({
+              ...state,
+              sessions: state.sessions.map((entry) =>
+                entry.id === "acme" ? { ...entry, status: "signed-out" as const } : entry,
+              ),
+            });
+            yield* until(gone("api"));
+            const shown = view(yield* ssm.getState, "api");
+            assert.equal(shown?.lastError?.reason, "sso-expired");
+            assert.equal(shown?.lastError?.session?.sessionId, "acme");
+            assert.equal(view(yield* ssm.getState, "other")?.state, "up");
+          }),
+      ),
+  );
+
+  it.effect(
+    "#539/AC-1 keeps the tunnel when the CLI could not be asked: unreachable is not an end",
+    () =>
+      run({ warm: true, initial: [portForward] }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until } = yield* h.open;
+          yield* ssm.control(act({ action: "start", id: "api" }));
+          yield* until(is("api", "up"));
+          const { pid } = h.record();
+          const state = awsState("valid");
+          yield* h.emit({
+            ...state,
+            sessions: state.sessions.map((entry) =>
+              entry.id === "acme"
+                ? { ...entry, status: "signed-out" as const, problem: "unreachable" as const }
+                : entry,
+            ),
+          });
+          yield* TestClock.adjust("10 minutes");
+          assert.equal(view(yield* ssm.getState, "api")?.state, "up");
+          assert.isTrue(alive(pid));
         }),
       ),
   );
