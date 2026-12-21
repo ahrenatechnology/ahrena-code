@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -111,6 +112,7 @@ const EXPIRED_ON_STDERR = [
   /refresh failed/i,
   /expiredtoken/i,
 ];
+const CODE_LAPSED_ON_STDERR = [/expired/i, /timed? ?out/i];
 const ACCOUNT_ONLY = Schema.Struct({ Account: Schema.String });
 const decodeAccount = Schema.decodeUnknownOption(ACCOUNT_ONLY);
 const ACCOUNT_ID = /^\d{12}$/;
@@ -177,17 +179,24 @@ export const makeAwsCli = (cli: AwsCliProcess["Service"]): AwsCli["Service"] => 
     if (args === null) return "failed" satisfies AwsLoginOutcome;
     const printed = yield* Ref.make("");
     const published = yield* Ref.make(false);
+    const publishedAt = yield* Ref.make<number | null>(null);
     const onStdout = Effect.fn("AwsCli.login.stdout")(function* (text: string) {
       if (yield* Ref.get(published)) return;
       const so_far = yield* Ref.updateAndGet(printed, (before) => `${before}${text}`.slice(-8192));
       const code = extractDeviceCode(so_far);
       if (code === null) return;
       yield* Ref.set(published, true);
+      yield* Ref.set(publishedAt, yield* Clock.currentTimeMillis);
       yield* input.onDeviceCode(code);
     });
     const ran = yield* cli.run({ args, timeout: LOGIN_TIMEOUT, onStdout });
     if (ran.timedOut) return "timed-out" satisfies AwsLoginOutcome;
-    return (ran.exitCode === 0 ? "succeeded" : "failed") satisfies AwsLoginOutcome;
+    if (ran.exitCode === 0) return "succeeded" satisfies AwsLoginOutcome;
+    const shownAt = yield* Ref.get(publishedAt);
+    const now = yield* Clock.currentTimeMillis;
+    const lapsed = shownAt !== null && now - shownAt >= Duration.toMillis(DEVICE_CODE_LIFETIME);
+    const reported = CODE_LAPSED_ON_STDERR.some((pattern) => pattern.test(ran.stderr));
+    return (lapsed || reported ? "timed-out" : "failed") satisfies AwsLoginOutcome;
   }),
 });
 

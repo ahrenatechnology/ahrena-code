@@ -16,7 +16,7 @@ There is no sign-out or remove in the app, because the session belongs to the AW
 
 ## What Ahrena stores
 
-- Ahrena stores no AWS token. The AWS CLI keeps its own sign-in cache in `~/.aws/sso/cache`, and Ahrena reads only the expiry time from it. The tokens in that file are never read into the app, shown, logged or copied.
+- Ahrena stores no AWS token. The AWS CLI keeps its own sign-in cache in `~/.aws/sso/cache`, and Ahrena keeps only the expiry time from that file. SSM connections let the AWS SDK use the CLI's cached sign-in in memory; Ahrena never stores, shows, logs or copies a token.
 - The sign-in stored by Ahrena v0.9.0 is deleted when the app starts.
 
 ## Use SSM connections

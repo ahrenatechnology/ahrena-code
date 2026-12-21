@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as PlatformError from "effect/PlatformError";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 
@@ -239,6 +240,52 @@ describe("AwsCli", () => {
         Duration.toMillis(timeouts[0] ?? 0),
         Duration.toMillis(DEVICE_CODE_LIFETIME),
       );
+    }),
+  );
+
+  it.effect("#518/AC-3 reports a login that ends after the code's lifetime as timed out", () =>
+    Effect.gen(function* () {
+      const target = { kind: "sso-session", name: "barte" } as const;
+      const login = (run: (input: CliInput) => Effect.Effect<CliResult>) =>
+        makeAwsCli({ run }).login({ target, deviceCode: true, onDeviceCode: () => Effect.void });
+      const printCode = (input: CliInput) =>
+        input.onStdout?.(`${SIGNIN_URI}\n\nThen enter the code:\n\nABCD-EFGH\n`) ?? Effect.void;
+
+      const lapsed = yield* login((input) =>
+        Effect.gen(function* () {
+          yield* printCode(input);
+          yield* TestClock.adjust(Duration.sum(DEVICE_CODE_LIFETIME, Duration.seconds(1)));
+          return result({ exitCode: 255 });
+        }),
+      );
+      assert.strictEqual(lapsed, "timed-out");
+
+      const early = yield* login((input) =>
+        Effect.gen(function* () {
+          yield* printCode(input);
+          yield* TestClock.adjust(Duration.minutes(2));
+          return result({ exitCode: 255 });
+        }),
+      );
+      assert.strictEqual(early, "failed");
+
+      const neverShown = yield* login(() =>
+        Effect.gen(function* () {
+          yield* TestClock.adjust(Duration.sum(DEVICE_CODE_LIFETIME, Duration.seconds(1)));
+          return result({ exitCode: 255 });
+        }),
+      );
+      assert.strictEqual(neverShown, "failed");
+
+      const reported = yield* login(() =>
+        Effect.succeed(result({ exitCode: 255, stderr: "The device code has expired." })),
+      );
+      assert.strictEqual(reported, "timed-out");
+
+      const denied = yield* login(() =>
+        Effect.succeed(result({ exitCode: 255, stderr: "access denied by the user" })),
+      );
+      assert.strictEqual(denied, "failed");
     }),
   );
 
