@@ -181,8 +181,6 @@ it("keeps a held side popup in place when its trigger moves as the pointer enter
   const label = page.getByText("Linked pull request");
   await expect.element(label).toBeVisible();
   const popup = label.element().closest<HTMLElement>('[data-slot="tooltip-popup"]')!;
-  // The row's hover shift lands a frame or more after the hover, later on a loaded runner, so the
-  // resting position was recorded before hovering and each move is awaited rather than assumed.
   const settle = { timeout: 5_000 };
   await vi.waitFor(() => {
     const shifted = trigger.element().getBoundingClientRect();
