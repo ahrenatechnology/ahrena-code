@@ -73,19 +73,34 @@ export function namesRoleOrAgent(title: string, autoDisplayName?: string): boole
   return roleKeys(autoDisplayName).has(comparableName(title));
 }
 
+/** A provider agent address such as `/root/alpha`: it locates the agent, it does not name the work. */
+const isProviderAgentPath = (text: string): boolean => /^\/root(?:\/|$)/u.test(text);
+
+/** A fallback title: `Subagent 1`, or `Subagent 1.1` when it is a child of that fallback. */
+const FALLBACK_TITLE = /^Subagent \d+(?:\.\d+)*$/u;
+
 export function subagentThreadTitle(input: {
   readonly title?: string | null;
   readonly prompt: string;
   readonly ordinal: number;
+  /** The parent thread's title, so a fallback never repeats it. */
+  readonly parentTitle?: string | null;
 }): string {
   // A provider's own label for a child can be its role or agent name, which says nothing about the work.
   const providerTitle = trimmed(input.title);
   const detail =
-    (providerTitle !== undefined && !namesRoleOrAgent(providerTitle) ? providerTitle : undefined) ??
-    trimmed(input.prompt);
+    (providerTitle !== undefined &&
+    !namesRoleOrAgent(providerTitle) &&
+    !isProviderAgentPath(providerTitle)
+      ? providerTitle
+      : undefined) ?? trimmed(input.prompt);
   if (detail === undefined) {
     // Never the parent's title: it would read as the same session twice in the sidebar.
-    return `Subagent ${input.ordinal}`;
+    // A child of a fallback parent extends its ordinal, so nesting stays readable.
+    const parentTitle = trimmed(input.parentTitle);
+    return parentTitle !== undefined && FALLBACK_TITLE.test(parentTitle)
+      ? `${parentTitle}.${input.ordinal}`
+      : `Subagent ${input.ordinal}`;
   }
   if (detail.length <= 72) return detail;
   let prefix = "";

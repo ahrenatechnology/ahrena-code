@@ -589,6 +589,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
             subagentThreadTitle({
               prompt,
               ordinal: childrenByItemId.size + 1,
+              parentTitle: turn.input.appThread.title,
             }),
           );
         const title = agentTitles.get(endKey)!;

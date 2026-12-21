@@ -11903,6 +11903,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         prompt: generatedTitle ? "" : delegationTask,
         ...(delegationTitle === undefined ? {} : { title: delegationTitle }),
         ordinal: (yield* subagentCount(command.parentThreadId)) + 1,
+        parentTitle: parentProjection.thread.title,
       });
       const childThread: OrchestrationV2AppThread = {
         ...makeSubagentChildThread({
@@ -12730,6 +12731,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       prompt: command.task,
       ...(command.title === undefined ? {} : { title: command.title }),
       ordinal: (yield* subagentCount(command.parentThreadId)) + 1,
+      parentTitle: parentProjection.thread.title,
     });
     const common = {
       threadId: command.parentThreadId,

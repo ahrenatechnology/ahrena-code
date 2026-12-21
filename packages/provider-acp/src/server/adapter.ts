@@ -5771,6 +5771,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   title: update.title,
                   prompt: update.prompt,
                   ordinal: context.subagents.size,
+                  parentTitle: context.input.appThread.title,
                 }),
                 now,
                 createdBy: "agent",

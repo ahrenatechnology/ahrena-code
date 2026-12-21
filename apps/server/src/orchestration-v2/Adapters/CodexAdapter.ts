@@ -4311,6 +4311,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 prompt: task.prompt,
                 title: task.title,
                 ordinal: input.ordinal,
+                parentTitle: input.context.projectionAppThread.title,
               }),
               now,
               createdBy: "agent",

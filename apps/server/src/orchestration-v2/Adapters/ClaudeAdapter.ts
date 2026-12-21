@@ -10281,6 +10281,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     ? task.title
                     : `Workflow · ${workflowWithThreads.name ?? task.title ?? "Untitled"}`,
                 ordinal: input.context.subagentsByTaskId.size,
+                parentTitle: input.context.input.appThread.title,
               }),
               now,
               createdBy: "agent",

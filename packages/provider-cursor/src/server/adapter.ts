@@ -2024,6 +2024,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                   title: args.description,
                   prompt: args.prompt,
                   ordinal: input.context.subagents.size,
+                  parentTitle: input.context.input.appThread.title,
                 }),
                 now,
                 createdBy: "agent",

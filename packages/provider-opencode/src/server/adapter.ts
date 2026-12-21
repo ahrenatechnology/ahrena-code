@@ -1761,6 +1761,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 title,
                 prompt,
                 ordinal: itemOrdinal(turn, part.id),
+                parentTitle: turn.appThread.title,
               }),
               now,
               createdBy: "agent",
