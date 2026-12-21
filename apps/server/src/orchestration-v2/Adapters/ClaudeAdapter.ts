@@ -3413,10 +3413,9 @@ const gatePullRequestTools =
     );
 
 /**
- * The hook's decision as flag-settings permission rules, plus one for every Ahrena tool the thread does
- * not pre-approve. Flag settings outrank a repository's `.claude/settings.json`, and an `ask` or `deny`
- * rule outranks allow rules and the permission mode, a project agent's bypass included. The `tool_call`
- * relay's target is invisible to a rule, so the relay is ruled like any tool left unapproved.
+ * The hook's decision as flag-settings permission rules, plus one per Ahrena tool left unapproved. An
+ * `ask` or `deny` rule outranks allow rules and `bypassPermissions` (checked on Claude Code 2.1.353, `-p`).
+ * The `tool_call` relay's target is invisible to a rule, so the relay is ruled like an unapproved tool.
  */
 function claudePullRequestGateSettings(
   gate: ClaudePullRequestGate | undefined,

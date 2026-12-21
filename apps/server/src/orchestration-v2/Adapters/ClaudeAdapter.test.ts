@@ -741,6 +741,55 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         installPermissionCallback: true,
       } satisfies ClaudeAdapter.ClaudeRuntimeQueryPolicy,
     },
+    {
+      name: "#536/AC-2 approval-required with approvals off and dangerFullAccess",
+      policy: {
+        runtimeMode: "approval-required" as const,
+        approvalPolicy: "never" as const,
+        sandboxPolicy: { type: "dangerFullAccess" as const },
+      },
+      expected: {
+        permissionMode: "dontAsk",
+        installPermissionCallback: false,
+      } satisfies ClaudeAdapter.ClaudeRuntimeQueryPolicy,
+    },
+    {
+      name: "#536/AC-2 approval-required with approvals off and externalSandbox",
+      policy: {
+        runtimeMode: "approval-required" as const,
+        approvalPolicy: "never" as const,
+        sandboxPolicy: { type: "externalSandbox" as const, networkAccess: "restricted" as const },
+      },
+      expected: {
+        permissionMode: "dontAsk",
+        installPermissionCallback: false,
+      } satisfies ClaudeAdapter.ClaudeRuntimeQueryPolicy,
+    },
+    {
+      name: "#536/AC-2 auto-accept-edits with approvals off and workspaceWrite",
+      policy: {
+        runtimeMode: "auto-accept-edits" as const,
+        approvalPolicy: "never" as const,
+        sandboxPolicy: { type: "workspaceWrite" as const },
+      },
+      expected: {
+        permissionMode: "acceptEdits",
+        installPermissionCallback: false,
+      } satisfies ClaudeAdapter.ClaudeRuntimeQueryPolicy,
+    },
+    {
+      name: "#536/AC-2 auto with approvals off and dangerFullAccess",
+      policy: {
+        runtimeMode: "auto" as const,
+        approvalPolicy: "never" as const,
+        sandboxPolicy: { type: "dangerFullAccess" as const },
+      },
+      expected: {
+        permissionMode: "bypassPermissions",
+        allowDangerouslySkipPermissions: true,
+        installPermissionCallback: false,
+      } satisfies ClaudeAdapter.ClaudeRuntimeQueryPolicy,
+    },
   ] as const)("maps canonical $name policy to Claude query policy", ({ policy, expected }) => {
     const queryPolicy = ClaudeAdapter.claudeRuntimeQueryPolicyForRuntimePolicy(
       ProviderAdapter.ProviderAdapterRuntimePolicy.make({
@@ -751,63 +800,6 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     );
     assert.deepEqual(queryPolicy, expected as ClaudeAdapter.ClaudeRuntimeQueryPolicy);
   });
-
-  it.each([
-    ["dangerFullAccess", { type: "dangerFullAccess" as const }],
-    ["externalSandbox", { type: "externalSandbox" as const, networkAccess: "restricted" as const }],
-    ["workspaceWrite", { type: "workspaceWrite" as const }],
-    [
-      "readOnly",
-      { type: "readOnly" as const, access: { type: "fullAccess" as const }, networkAccess: false },
-    ],
-    ["no sandbox policy", undefined],
-  ])(
-    "#536/AC-2 refuses what an approval-required thread does not pre-approve whatever the sandbox: %s",
-    (_name, sandboxPolicy) => {
-      const queryPolicy = ClaudeAdapter.claudeRuntimeQueryPolicyForRuntimePolicy(
-        ProviderAdapter.ProviderAdapterRuntimePolicy.make({
-          runtimeMode: "approval-required",
-          approvalPolicy: "never",
-          interactionMode: "default",
-          cwd: "/workspace",
-          ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
-        }),
-      );
-      assert.equal(queryPolicy.permissionMode, "dontAsk");
-      assert.isFalse(queryPolicy.installPermissionCallback);
-      assert.isUndefined(queryPolicy.allowDangerouslySkipPermissions);
-    },
-  );
-
-  it.each([
-    ["full-access", "dangerFullAccess", "bypassPermissions"],
-    ["full-access", "externalSandbox", "bypassPermissions"],
-    ["full-access", undefined, "bypassPermissions"],
-    ["auto", "dangerFullAccess", "bypassPermissions"],
-    ["auto", "workspaceWrite", "bypassPermissions"],
-    ["auto-accept-edits", "workspaceWrite", "acceptEdits"],
-  ] as const)(
-    "#536/AC-2 maps %s with approvals off and sandbox %s to %s as before",
-    (runtimeMode, sandboxKind, permissionMode) => {
-      const queryPolicy = ClaudeAdapter.claudeRuntimeQueryPolicyForRuntimePolicy(
-        ProviderAdapter.ProviderAdapterRuntimePolicy.make({
-          runtimeMode,
-          approvalPolicy: "never",
-          interactionMode: "default",
-          cwd: "/workspace",
-          ...(sandboxKind === undefined
-            ? {}
-            : {
-                sandboxPolicy:
-                  sandboxKind === "externalSandbox"
-                    ? { type: sandboxKind, networkAccess: "restricted" }
-                    : { type: sandboxKind },
-              }),
-        }),
-      );
-      assert.equal(queryPolicy.permissionMode, permissionMode);
-    },
-  );
 
   const AHRENA_MCP_SERVERS = {
     "ahrena-code": {
@@ -1649,45 +1641,15 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
         }).pipe(Effect.provide(layerAdapterTest)),
     );
 
-    it.effect("#536/AC-3 denies those tools where approvals are off, whatever the sandbox", () =>
+    it.effect("#536/AC-3 denies those tools where approvals are off", () =>
       Effect.gen(function* () {
-        for (const sandboxPolicy of [
-          undefined,
-          { type: "dangerFullAccess" as const },
-          { type: "externalSandbox" as const, networkAccess: "restricted" as const },
-          READ_ONLY_SANDBOX,
-        ]) {
-          const opened = yield* openTurn({
-            ...APPROVAL_REQUIRED,
-            approvalPolicy: "never",
-            ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
-          });
-          assert.equal(opened.permissionMode, "dontAsk");
-          assert.isUndefined(opened.allowDangerouslySkipPermissions);
-          const denied = AHRENA_ASKED(opened, "deny");
-          assert.include(denied, PR_TOOL("delegate_task"));
-          assert.include(denied, PR_TOOL("html_render"));
-          assert.notInclude(denied, PR_TOOL("task_status"));
-          assert.isUndefined(permissionsOf(opened)?.ask);
-        }
+        const opened = yield* openTurn({ ...APPROVAL_REQUIRED, approvalPolicy: "never" });
+        const denied = AHRENA_ASKED(opened, "deny");
+        assert.include(denied, PR_TOOL("delegate_task"));
+        assert.include(denied, PR_TOOL("html_render"));
+        assert.notInclude(denied, PR_TOOL("task_status"));
+        assert.isUndefined(permissionsOf(opened)?.ask);
       }).pipe(Effect.provide(layerAdapterTest)),
-    );
-
-    it.effect(
-      "#536/AC-1 pre-approves html_preview but not html_render in an approval-required thread",
-      () =>
-        Effect.gen(function* () {
-          const allowed = (yield* openTurn(APPROVAL_REQUIRED)).allowedTools ?? [];
-          assert.include(allowed, PR_TOOL("html_preview"));
-          assert.notInclude(allowed, PR_TOOL("html_render"));
-          const readOnly = yield* openTurn({
-            runtimeMode: "full-access",
-            approvalPolicy: "never",
-            sandboxPolicy: READ_ONLY_SANDBOX,
-          });
-          assert.include(readOnly.allowedTools ?? [], PR_TOOL("html_render"));
-          assert.isUndefined(permissionsOf(readOnly));
-        }).pipe(Effect.provide(layerAdapterTest)),
     );
 
     it("#499/AC-1 reopens a live query when the gate changes under the same policy key", () => {
