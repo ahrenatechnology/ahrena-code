@@ -98,7 +98,7 @@ Sessões do IAM Identity Center encontradas na sua configuração da AWS. Elas u
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
 │ NUVEM   SESSÃO          CONTA E PAPEL                    ESTADO                      │
 │ AWS     acme            acme-producao · AdministratorAc… (Válida)    [↻ Entrar de novo] ⋯│
-│         sa-east-1                                         expira às 22:02             │
+│         sa-east-1                                                                     │
 │ AWS     acme-sandbox    acme-sandbox · ReadOnlyAccess    (Expirada)  [ Entrar ]       ⋯│
 │         us-east-1                                         expirou às 09:15            │
 │ Perfis sem IAM Identity Center                                                       │
