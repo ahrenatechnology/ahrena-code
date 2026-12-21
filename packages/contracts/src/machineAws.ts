@@ -4,9 +4,9 @@ import { EnvironmentId } from "./baseSchemas.ts";
 
 /*
  * What a machine reports about its AWS SSO sessions, and the sign-in a client may run there. The
- * caps mirror `sanitizeAwsConnector` in `@t3tools/shared/machineAws`, which every answer passes
- * through on both ends, so nothing it keeps can fail a check here. No token, client secret,
- * cache content or account id has a field: a field not named below does not cross the wire.
+ * caps mirror `sanitizeAwsConnector` in `@t3tools/shared/machineAws`, so nothing it keeps can fail
+ * a check here. A profile's account id and role name cross; no token, client secret or cache
+ * content has a field, and a field not named below does not cross the wire.
  */
 
 const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max));
@@ -84,9 +84,21 @@ export const MachineAwsLogin = Schema.Struct({
 });
 export type MachineAwsLogin = typeof MachineAwsLogin.Type;
 
+/** An AWS account id is twelve digits; the sanitizer keeps nothing else. */
+export const MachineAwsAccountId = Schema.String.check(Schema.isPattern(/^[0-9]{12}$/));
+export type MachineAwsAccountId = typeof MachineAwsAccountId.Type;
+
+/** The role (permission set) name an `sso_role_name` holds; AWS names are at most 64 characters. */
+export const MachineAwsRoleName = Text(64);
+export type MachineAwsRoleName = typeof MachineAwsRoleName.Type;
+
 export const MachineAwsProfile = Schema.Struct({
   name: Text(128),
   region: Schema.NullOr(Text(64)),
+  /** Absent when the profile sets no `sso_account_id`, and on an older server's answer. */
+  accountId: Schema.optionalKey(MachineAwsAccountId),
+  /** Absent when the profile sets no `sso_role_name`, and on an older server's answer. */
+  roleName: Schema.optionalKey(MachineAwsRoleName),
 });
 export type MachineAwsProfile = typeof MachineAwsProfile.Type;
 

@@ -46,8 +46,10 @@ describe("parseAwsConfig", () => {
       region: "us-east-2",
       loginSupported: true,
     });
-    expect(dev?.profiles).toEqual([{ name: "dev-admin", region: "eu-west-1" }]);
-    expect(JSON.stringify(parsed.config)).not.toMatch(/111111111111|222222222222|Admin|Reader/);
+    expect(dev?.profiles).toEqual([
+      { name: "dev-admin", region: "eu-west-1", accountId: "111111111111", roleName: "Admin" },
+    ]);
+    expect(JSON.stringify(parsed.config)).not.toMatch(/AKIAFAKE/);
     expect(unsafe).toMatchObject({ name: "--debug", loginSupported: false });
     expect(old).toMatchObject({ name: "old", kind: "legacy", startUrlHost: "legacy.awsapps.com" });
     expect(parsed.config.outOfScope).toEqual([
@@ -55,6 +57,56 @@ describe("parseAwsConfig", () => {
       { name: "keys", reason: "no-sso" },
       { name: "dangling", reason: "missing-sso-session" },
     ]);
+  });
+
+  it("#565/AC-1 a legacy profile carries its account id and role name", () => {
+    const parsed = parseAwsConfig(CONFIG);
+    if (!parsed.ok) throw new Error("expected a parse");
+    const old = parsed.config.sessions.find((session) => session.name === "old");
+    expect(old?.profiles).toEqual([
+      { name: "old", region: null, accountId: "222222222222", roleName: "Reader" },
+    ]);
+  });
+
+  it("#565/AC-2 a profile that references an sso-session carries both keys", () => {
+    const parsed = parseAwsConfig(CONFIG);
+    if (!parsed.ok) throw new Error("expected a parse");
+    const dev = parsed.config.sessions.find((session) => session.name === "dev");
+    expect(dev?.profiles[0]).toMatchObject({ accountId: "111111111111", roleName: "Admin" });
+  });
+
+  it("#565/AC-3 a profile without one or both keys omits the field, not null or empty", () => {
+    const parsed = parseAwsConfig(
+      [
+        "[sso-session s]",
+        "sso_start_url = https://a.awsapps.com/start",
+        "[profile none]",
+        "sso_session = s",
+        "[profile only-account]",
+        "sso_session = s",
+        "sso_account_id = 333333333333",
+        "[profile only-role]",
+        "sso_session = s",
+        "sso_role_name = Reader",
+        "[profile blank]",
+        "sso_session = s",
+        "sso_account_id =",
+        "sso_role_name =",
+        "",
+      ].join("\n"),
+    );
+    if (!parsed.ok) throw new Error("expected a parse");
+    const profiles = parsed.config.sessions[0]?.profiles ?? [];
+    expect(profiles).toEqual([
+      { name: "none", region: null },
+      { name: "only-account", region: null, accountId: "333333333333" },
+      { name: "only-role", region: null, roleName: "Reader" },
+      { name: "blank", region: null },
+    ]);
+    for (const profile of profiles) {
+      expect("accountId" in profile && profile.accountId === undefined).toBe(false);
+      expect("roleName" in profile && profile.roleName === undefined).toBe(false);
+    }
   });
 
   it("does not support a legacy profile named like an sso-session", () => {

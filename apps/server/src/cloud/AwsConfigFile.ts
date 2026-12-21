@@ -3,6 +3,10 @@ import { SAFE_CLI_NAME, type AwsConfigFileFailure } from "@t3tools/shared/machin
 export interface AwsConfigProfile {
   readonly name: string;
   readonly region: string | null;
+  /** From `sso_account_id`; absent when the profile sets none. */
+  readonly accountId?: string;
+  /** From `sso_role_name`; absent when the profile sets none. */
+  readonly roleName?: string;
 }
 
 export interface AwsConfigSession {
@@ -71,10 +75,17 @@ const valueOf = (section: Section, key: string): string | null => {
   return value === undefined || value === "" ? null : value.slice(0, 256);
 };
 
-const profileOf = (section: Section): AwsConfigProfile => ({
-  name: section.name,
-  region: valueOf(section, "region"),
-});
+/** Reads only the profile's own config keys: never the SSO cache, a token or a credential. */
+const profileOf = (section: Section): AwsConfigProfile => {
+  const accountId = valueOf(section, "sso_account_id");
+  const roleName = valueOf(section, "sso_role_name");
+  return {
+    name: section.name,
+    region: valueOf(section, "region"),
+    ...(accountId === null ? {} : { accountId }),
+    ...(roleName === null ? {} : { roleName }),
+  };
+};
 
 type Lines = { readonly ok: true; readonly sections: ReadonlyArray<Section> } | AwsConfigFailure;
 type AwsConfigFailure = {

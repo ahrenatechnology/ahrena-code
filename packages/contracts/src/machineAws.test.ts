@@ -58,11 +58,41 @@ describe("MachineAwsConnector", () => {
     );
   });
 
-  it("#549/AC-4 keeps neither the account id nor the role name of a profile", () => {
-    const decoded = decodeConnector(answerWith({}));
+  it("#565/AC-1 keeps a profile's account id and role name, and still no token", () => {
+    const decoded = decodeConnector(answerWith({ accessToken: "FAKE-ACCESS-TOKEN" }));
     const onWire = JSON.stringify(encodeConnector(decoded));
-    expect(onWire).not.toMatch(/111111111111|Admin|accountId|roleName/);
-    expect(decoded.sessions[0]?.profiles).toEqual([{ name: "dev-admin", region: null }]);
+    expect(onWire).not.toMatch(/FAKE-|accessToken/);
+    expect(decoded.sessions[0]?.profiles).toEqual([
+      { name: "dev-admin", region: null, accountId: "111111111111", roleName: "Admin" },
+    ]);
+  });
+
+  it("#565/AC-3 decodes an older server's profile that has neither field, or only one", () => {
+    const base = answerWith({});
+    const profilesOf = (profiles: ReadonlyArray<unknown>) =>
+      decodeConnector({ ...base, sessions: [{ ...base.sessions[0], profiles }] }).sessions[0]
+        ?.profiles;
+    expect(profilesOf([{ name: "dev-admin", region: "eu-west-1" }])).toEqual([
+      { name: "dev-admin", region: "eu-west-1" },
+    ]);
+    expect(profilesOf([{ name: "a", region: null, roleName: "Admin" }])).toEqual([
+      { name: "a", region: null, roleName: "Admin" },
+    ]);
+    expect(profilesOf([{ name: "b", region: null, accountId: "111111111111" }])).toEqual([
+      { name: "b", region: null, accountId: "111111111111" },
+    ]);
+  });
+
+  it("#565/AC-3 refuses an account id that is not twelve digits and a role name over 64", () => {
+    const base = answerWith({});
+    const decodeProfile = (profile: Record<string, unknown>) =>
+      decodeConnector({ ...base, sessions: [{ ...base.sessions[0], profiles: [profile] }] });
+    expect(() => decodeProfile({ name: "a", region: null, accountId: "12345" })).toThrow();
+    expect(() => decodeProfile({ name: "a", region: null, accountId: null })).toThrow();
+    expect(() => decodeProfile({ name: "a", region: null, roleName: "R".repeat(65) })).toThrow();
+    expect(() =>
+      decodeProfile({ name: "a", region: null, roleName: "R".repeat(64) }),
+    ).not.toThrow();
   });
 
   it("#549/AC-2 gives a session's login no device code, even when the answer sends one", () => {

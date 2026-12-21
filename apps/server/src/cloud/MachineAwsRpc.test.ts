@@ -122,14 +122,16 @@ it.layer(NodeServices.layer)("MachineAwsRpc", (it) => {
     ),
   );
 
-  it.effect("#549/AC-4 the sessions answer carries neither the account id nor the role name", () =>
+  it.effect("#565/AC-1 the sessions answer carries the profile's account id and role name", () =>
     withMachine({ version: "aws-cli/2.22.1" }, (_fake, service) =>
       Effect.gen(function* () {
         const connector = yield* MachineAwsRpc.make(service).sessions;
         const onWire = JSON.stringify(yield* encodeConnector(connector));
-        assert.notMatch(onWire, /111111111111|Admin"|accountId|roleName/);
+        assert.match(onWire, /"accountId":"111111111111"/);
+        assert.match(onWire, /"roleName":"Admin"/);
+        assert.notMatch(onWire, /SECRET/);
         assert.deepStrictEqual(connector.sessions[1]?.profiles, [
-          { name: "ops-admin", region: "us-east-2" },
+          { name: "ops-admin", region: "us-east-2", accountId: "111111111111", roleName: "Admin" },
         ]);
       }),
     ),

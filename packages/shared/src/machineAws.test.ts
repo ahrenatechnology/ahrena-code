@@ -221,10 +221,49 @@ describe("sanitizeAwsConnector", () => {
       startUrlHost: "example-portal.awsapps.com",
       region: "us-east-2",
       expiresAt: "2026-01-01T00:00:00.000Z",
-      profiles: [{ name: "ops-admin", region: "us-east-2" }],
+      profiles: [
+        { name: "ops-admin", region: "us-east-2", accountId: "111111111111", roleName: "Admin" },
+      ],
     });
-    expect(JSON.stringify(view)).not.toMatch(/111111111111|Admin|accountId|roleName/);
     expect(view?.outOfScope).toEqual([{ name: "keys", reason: "no-sso" }]);
+  });
+
+  it("#565/AC-3 omits an absent account id or role name and keeps an older server's profile", () => {
+    const profilesOf = (profiles: ReadonlyArray<unknown>) =>
+      sanitizeAwsConnector(awsAnswer(idle, { profiles }), new Map())?.sessions[0]?.profiles;
+    const older = profilesOf([{ name: "ops-admin", region: "us-east-2" }]);
+    expect(older).toEqual([{ name: "ops-admin", region: "us-east-2" }]);
+    const partial = profilesOf([
+      { name: "a", region: null, accountId: "111111111111" },
+      { name: "b", region: null, roleName: "Admin" },
+      { name: "c", region: null, accountId: null, roleName: "" },
+    ]);
+    expect(partial).toEqual([
+      { name: "a", region: null, accountId: "111111111111" },
+      { name: "b", region: null, roleName: "Admin" },
+      { name: "c", region: null },
+    ]);
+    for (const profile of partial ?? []) {
+      expect(Object.values(profile)).not.toContain(undefined);
+    }
+  });
+
+  it("#565/AC-1 drops an account id that is not twelve digits and a role name over its cap", () => {
+    const profiles = sanitizeAwsConnector(
+      awsAnswer(idle, {
+        profiles: [
+          { name: "a", region: null, accountId: "12345", roleName: "R".repeat(65) },
+          { name: "b", region: null, accountId: 111111111111, roleName: 7 },
+          { name: "c", region: null, accountId: "1111111111111", roleName: "R".repeat(64) },
+        ],
+      }),
+      new Map(),
+    )?.sessions[0]?.profiles;
+    expect(profiles).toEqual([
+      { name: "a", region: null },
+      { name: "b", region: null },
+      { name: "c", region: null, roleName: "R".repeat(64) },
+    ]);
   });
 
   it("refuses an answer with an unknown connector state and caps long lists", () => {
