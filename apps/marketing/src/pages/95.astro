@@ -1,7 +1,7 @@
 ---
 import RetroIcon from "../components/RetroIcon.astro";
 import RetroBox from "../components/RetroBox.astro";
-import { GITHUB_REPOSITORY_URL } from "../lib/site";
+import { GITHUB_REPOSITORY_URL, LEGAL_URL, PRIVACY_POLICY_URL } from "../lib/site";
 import { MARKETING_STATS } from "../lib/stats";
 import "../styles/retro.css";
 
@@ -179,7 +179,7 @@ const userDigits = MARKETING_STATS.users.replaceAll(",", "").padStart(7, "0").sp
           <footer class="site-footer">
             <div class="visitor-counter"><div class="counter-digits" aria-label={`${MARKETING_STATS.users} users`}>{userDigits.map((digit) => <span aria-hidden="true">{digit}</span>)}</div><span>developers use Ahrena Code.</span></div>
             <p>© {new Date().getFullYear()} T3 Tools Inc.</p>
-            <nav aria-label="Footer"><a href="/">Back to the present</a><a href={GITHUB_REPOSITORY_URL}>GitHub</a><a href="/privacy-policy">Privacy</a><a href="/terms-of-service">Terms</a></nav>
+            <nav aria-label="Footer"><a href="/">Back to the present</a><a href={GITHUB_REPOSITORY_URL}>GitHub</a><a href={PRIVACY_POLICY_URL}>Privacy</a><a href={LEGAL_URL}>Terms</a></nav>
           </footer>
         </main>
 
