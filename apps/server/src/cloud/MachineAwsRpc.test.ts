@@ -141,7 +141,7 @@ it.layer(NodeServices.layer)("MachineAwsRpc", (it) => {
   );
 
   it.effect(
-    "#565/AC-1 a read-only client's sessions answer has each profile's name and region, not its account id or role name",
+    "a read-only client's sessions answer has each profile's name and region, not its account id or role name",
     () =>
       withMachine({ version: "aws-cli/2.22.1" }, (_fake, service) =>
         Effect.gen(function* () {
