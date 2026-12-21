@@ -1012,9 +1012,9 @@ describe("#522/AC-2 the import list leaves out what is already shown", () => {
     ).toEqual({ status: "hosts", hosts: [host("fresh", "i-0bbbbbbbbbbbbbbbb")] });
   });
 
-  it("falls back to the no-usable-host row when every Host is already shown, and keeps other statuses", () => {
+  it("reports all-shown, not no-usable-host, when every Host is already shown, and keeps other statuses", () => {
     expect(panelOf(state(connection()), host("workstation"))).toEqual({
-      status: "no-usable-host",
+      status: "all-shown",
     });
     expect(
       mapSsmState(state(connection()), context({ importPanel: { status: "reading" } }))

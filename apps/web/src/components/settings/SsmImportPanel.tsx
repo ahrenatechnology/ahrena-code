@@ -89,6 +89,8 @@ export function SsmImportPanel({
       </div>
     );
   }
+  // Every Host of the file is already a machine or a saved connection: nothing to say or pick.
+  if (panel.status === "all-shown") return <></>;
   if (panel.status !== "hosts") {
     const copy =
       panel.status === "no-file"

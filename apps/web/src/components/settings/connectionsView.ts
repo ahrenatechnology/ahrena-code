@@ -277,7 +277,9 @@ export interface SsmImportHost {
 
 export type SsmImportPanel =
   | { readonly status: "hosts"; readonly hosts: readonly SsmImportHost[] }
-  | { readonly status: "reading" | "no-file" | "unreadable" | "no-usable-host" };
+  | {
+      readonly status: "reading" | "no-file" | "unreadable" | "no-usable-host" | "all-shown";
+    };
 
 export interface SsmAwsSessionOption {
   readonly name: string;

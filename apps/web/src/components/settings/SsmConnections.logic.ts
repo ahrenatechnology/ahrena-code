@@ -366,7 +366,7 @@ const sshConfigMachineId = (alias: string): string =>
 /**
  * The import list leaves out a Host the section already shows: as a machine (by the id the desktop
  * gives it, or by its label) or as a saved connection (by its machine or its name). When that
- * leaves nothing, it is the "no usable Host" row.
+ * leaves nothing, the panel is `all-shown`: the file had Hosts, so it is not "no usable Host".
  */
 function withoutShown(panel: SsmImportPanel, state: DesktopSsmState | null): SsmImportPanel {
   if (panel.status !== "hosts") return panel;
@@ -384,7 +384,7 @@ function withoutShown(panel: SsmImportPanel, state: DesktopSsmState | null): Ssm
     );
     return !asMachine && !asSaved;
   });
-  return hosts.length === 0 ? { status: "no-usable-host" } : { status: "hosts", hosts };
+  return hosts.length === 0 ? { status: "all-shown" } : { status: "hosts", hosts };
 }
 
 /** The regions the SSM form offers; a session in another region adds its own. */
