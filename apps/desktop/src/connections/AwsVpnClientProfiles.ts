@@ -6,6 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 /** One profile AWS VPN Client lists, read but not yet checked: the checks are the import's. */
@@ -13,7 +14,7 @@ export type AwsVpnClientCandidate =
   | {
       readonly _tag: "Found";
       readonly name: string;
-      readonly content: string;
+      readonly content: Redacted.Redacted<string>;
       /** The client's own index marks the profile as SAML sign-in. */
       readonly federatedAuth: boolean;
     }
@@ -97,7 +98,7 @@ const make = Effect.gen(function* () {
       if (read._tag === "NotFile") return { _tag: "Unreadable", name } as const;
       if (read._tag === "TooLarge") return { _tag: "TooLarge", name } as const;
       const federatedAuth = entry.FederatedAuthType === SAML_AUTH_TYPE;
-      return { _tag: "Found", name, content: read.text, federatedAuth } as const;
+      return { _tag: "Found", name, content: Redacted.make(read.text), federatedAuth } as const;
     },
     (effect, _configs, entry) =>
       effect.pipe(

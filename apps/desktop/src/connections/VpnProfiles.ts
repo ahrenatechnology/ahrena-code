@@ -45,7 +45,7 @@ const judgeDetected = (candidate: AwsVpnClientCandidate): DetectionVerdict => {
   if (candidate._tag === "Unreadable") {
     return { _tag: "Refused", reason: "not-a-profile", subject: null };
   }
-  const inspection = inspectProfile(candidate.content);
+  const inspection = inspectProfile(Redacted.value(candidate.content));
   return inspection._tag === "Refused"
     ? { _tag: "Refused", reason: inspection.reason, subject: inspection.subject }
     : { _tag: "Accepted", inspection };
@@ -162,7 +162,7 @@ export function makeProfiles({
           needsCredentials: verdict.inspection.needsCredentials && !federated,
           hostsConfirmedAt: null,
           credentials: "ask",
-          profile: Redacted.make(candidate.content),
+          profile: candidate.content,
           secrets: null,
         });
       }

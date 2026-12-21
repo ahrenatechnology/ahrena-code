@@ -8,6 +8,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
+import * as Redacted from "effect/Redacted";
+import * as NodeUtil from "node:util";
 import * as AwsVpnClientProfiles from "./AwsVpnClientProfiles.ts";
 import { VALID_PROFILE } from "./test/vpnFakes.ts";
 
@@ -79,6 +81,14 @@ const withHome = <A, E>(
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
+// The candidates with each Found profile's text exposed, to compare what was read.
+const unwrapped = (candidates: ReadonlyArray<AwsVpnClientProfiles.AwsVpnClientCandidate>) =>
+  candidates.map((candidate) =>
+    candidate._tag === "Found"
+      ? { ...candidate, content: Redacted.value(candidate.content) }
+      : candidate,
+  );
+
 const detect = Effect.gen(function* () {
   const source = yield* AwsVpnClientProfiles.AwsVpnClientProfiles;
   return yield* source.detect;
@@ -98,7 +108,7 @@ describe("AwsVpnClientProfiles", () => {
             FederatedAuthType: 1,
           },
         ]);
-        assert.deepStrictEqual(yield* detect, [
+        assert.deepStrictEqual(unwrapped(yield* detect), [
           { _tag: "Found", name: "acme-prod", content: VALID_PROFILE, federatedAuth: false },
           { _tag: "Found", name: "acme-saml", content: VALID_PROFILE, federatedAuth: true },
         ]);
@@ -218,5 +228,27 @@ describe("AwsVpnClientProfiles", () => {
           }),
         growingAfterStat("ConnectionProfiles"),
       ),
+  );
+
+  it.effect("#519/AC-3 keeps a profile's text out of anything that renders the candidate", () =>
+    withHome(({ configs, fileSystem, index }) =>
+      Effect.gen(function* () {
+        yield* fileSystem.writeFileString(`${configs}/acme-prod`, VALID_PROFILE);
+        yield* index([{ ProfileName: "acme-prod", OvpnConfigFilePath: `${configs}/acme-prod` }]);
+        const [candidate] = yield* detect;
+        assert.equal(candidate?._tag, "Found");
+        const content = candidate?._tag === "Found" ? candidate.content : "";
+        for (const rendered of [
+          String(content),
+          JSON.stringify(content),
+          NodeUtil.inspect(content),
+          JSON.stringify(candidate),
+          NodeUtil.inspect(candidate, { depth: null }),
+        ]) {
+          assert.notInclude(rendered, "vpn.example.com");
+          assert.notInclude(rendered, "BEGIN CERTIFICATE");
+        }
+      }),
+    ),
   );
 });

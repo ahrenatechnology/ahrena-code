@@ -186,7 +186,12 @@ const found = (
   name: string,
   content = VALID_PROFILE,
   federatedAuth = false,
-): AwsVpnClientCandidate => ({ _tag: "Found", name, content, federatedAuth });
+): AwsVpnClientCandidate => ({
+  _tag: "Found",
+  name,
+  content: Redacted.make(content),
+  federatedAuth,
+});
 
 describe("VpnProfiles detection of AWS VPN Client profiles", () => {
   it.effect("#519/AC-1 lists a saved profile as ready, without the import dialog", () =>

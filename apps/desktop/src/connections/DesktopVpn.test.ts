@@ -45,7 +45,12 @@ describe("DesktopVpn detected profiles", () => {
     scenario(
       {
         detected: [
-          { _tag: "Found", name: "acme-prod", content: VALID_PROFILE, federatedAuth: false },
+          {
+            _tag: "Found",
+            name: "acme-prod",
+            content: Redacted.make(VALID_PROFILE),
+            federatedAuth: false,
+          },
         ],
       },
       (h) =>
