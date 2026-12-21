@@ -1,5 +1,7 @@
 import { namesRoleOrAgent } from "@t3tools/provider-core/server/subagentProjection";
 
+import { firstLineTitle } from "../mcp/firstLineTitle.ts";
+
 export type ChildTitleRefusal = "missing" | "role_name" | "copies_user_message";
 
 export type ChildTitleCheck =
@@ -45,14 +47,15 @@ const refused = (refusal: ChildTitleRefusal): ChildTitleCheck => ({
 /**
  * Whether a caller-supplied title can name a child session: present, about the work rather
  * than a role or agent, and not a copy of the message that triggered the delegation.
- * Role names come from the framework's own agent list and the person's Auto name.
+ * Role names come from the framework's own agent list and the person's Auto name. Thread lists
+ * show only a title's first non-blank line, so that line is what is checked and returned.
  */
 export const checkChildTitle = (input: {
   readonly title: string | undefined;
   readonly userMessage?: string | undefined;
   readonly autoDisplayName: string;
 }): ChildTitleCheck => {
-  const title = input.title?.trim();
+  const title = firstLineTitle(input.title);
   if (title === undefined || title.length === 0) return refused("missing");
   if (namesRoleOrAgent(title, input.autoDisplayName)) return refused("role_name");
   if (input.userMessage !== undefined && copiesUserMessage(title, input.userMessage))
@@ -65,8 +68,8 @@ export const checkChildTitle = (input: {
  * must still be present, because a blank one would become the thread's sidebar name.
  */
 export const checkWorkflowStepTitle = (title: string | undefined): ChildTitleCheck => {
-  const trimmed = title?.trim();
-  return trimmed === undefined || trimmed.length === 0
+  const firstLine = firstLineTitle(title);
+  return firstLine === undefined || firstLine.length === 0
     ? refused("missing")
-    : { ok: true, title: trimmed };
+    : { ok: true, title: firstLine };
 };

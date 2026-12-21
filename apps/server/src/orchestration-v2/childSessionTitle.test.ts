@@ -62,6 +62,25 @@ describe("checkChildTitle", () => {
     });
   });
 
+  it("#551/AC-2 refuses a title whose first line only names a role, because lists show only that line", () => {
+    expect(refusal("Tech lead\nPlan #551 child titles")).toBe("role_name");
+    expect(refusal("\n  Athena \r\nDiagnose the WS connection")).toBe("role_name");
+  });
+
+  it("#551/AC-3 refuses a title whose first line copies the start of the message, whatever follows", () => {
+    const message = "pode seguir, manda pra Athena começar a implementação do issue 551 agora";
+    expect(refusal("pode seguir, manda pra Athena começar\n#551", message)).toBe(
+      "copies_user_message",
+    );
+  });
+
+  it("#551/AC-4 returns the first line of a multi-line title, the one the sidebar shows", () => {
+    expect(check("\n  Diagnose WS connection  \n#551 details")).toEqual({
+      ok: true,
+      title: "Diagnose WS connection",
+    });
+  });
+
   it("#551/AC-2 accepts a title that mentions a role but names the work", () => {
     expect(refusal("Athena: plan #551 child titles")).toBe("accepted");
     expect(refusal("Tech lead handoff for the billing export")).toBe("accepted");
@@ -116,6 +135,18 @@ describe("checkChildTitle", () => {
 describe("checkWorkflowStepTitle", () => {
   it.each([undefined, "", "  "])("#551/AC-1 refuses a blank step title (%j)", (title) => {
     expect(checkWorkflowStepTitle(title)).toMatchObject({ ok: false, refusal: "missing" });
+  });
+  it("#551/AC-1 refuses a step title with no non-blank line", () => {
+    expect(checkWorkflowStepTitle("\n \u2028 \r\n")).toMatchObject({
+      ok: false,
+      refusal: "missing",
+    });
+  });
+  it("#551/AC-4 returns the first line of a multi-line step title", () => {
+    expect(checkWorkflowStepTitle("\n fix: write \nmore")).toEqual({
+      ok: true,
+      title: "fix: write",
+    });
   });
   it("#551/AC-4 takes a step's own name, role-like or not", () => {
     expect(checkWorkflowStepTitle(" fix: write ")).toEqual({ ok: true, title: "fix: write" });
