@@ -64,6 +64,7 @@ export function createMachineAwsPortals(): MachineAwsPortals {
       const known = byEnvironment.get(environmentId)?.get(session);
       const trusted =
         code !== null &&
+        acceptVerificationUri(code.verificationUri) !== null &&
         known !== undefined &&
         deviceCodeOnSessionPortal(code.verificationUri, known.startUrlHost, known.region);
       return trusted ? login : { ...login, deviceCode: null };

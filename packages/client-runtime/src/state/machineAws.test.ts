@@ -198,6 +198,21 @@ describe("createMachineAwsPortals", () => {
     expect(codeOf(PRIMARY, PORTAL_URI)).toBeNull();
   });
 
+  it("#549/AC-2 drops a sign-in's code whose link is off AWS even when the sessions answer named that host", () => {
+    const portals = createMachineAwsPortals();
+    portals.read(REMOTE, {
+      ...answer([session("ops", "expired")]),
+      sessions: [{ ...session("ops", "expired"), startUrlHost: "portal.example.com" }],
+    });
+
+    const login = portals.judgeLogin(
+      REMOTE,
+      "ops",
+      runningWith("https://portal.example.com/device"),
+    );
+    expect(login.deviceCode).toBeNull();
+  });
+
   it("#549/AC-2 drops a sign-in's code for a session it never read", () => {
     const portals = createMachineAwsPortals();
     expect(portals.judgeLogin(REMOTE, "ops", runningWith(PORTAL_URI)).deviceCode).toBeNull();
