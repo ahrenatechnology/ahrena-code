@@ -2729,8 +2729,8 @@ export function AboutSettingsPanel() {
           {...setting("privacy-policy")}
           description={
             telemetryOff === undefined
-              ? gt`Policies for upstream T3 services. These are not an Ahrena privacy policy.`
-              : gt`Policies for upstream T3 services. These are not an Ahrena privacy policy. ${{ telemetryOff }}`
+              ? gt`How Ahrena Code handles your data, connected services, and privacy choices.`
+              : gt`How Ahrena Code handles your data, connected services, and privacy choices. ${{ telemetryOff }}`
           }
           control={
             <Button

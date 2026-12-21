@@ -117,12 +117,26 @@ export const DesktopSsmCloudLink = Schema.Struct({
 });
 export type DesktopSsmCloudLink = typeof DesktopSsmCloudLink.Type;
 
+/**
+ * The AWS session whose credentials ended, and when. Only the desktop's own reading of the session
+ * fills it: a reason found in a run's record names no session.
+ */
+export const DesktopSsmExpiredSession = Schema.Struct({
+  sessionId: DesktopAwsSessionId,
+  expiredAt: Schema.NullOr(Schema.String.check(Schema.isMaxLength(40))),
+});
+export type DesktopSsmExpiredSession = typeof DesktopSsmExpiredSession.Type;
+
 /** Only the code of a reason, when it has one. No line of any log is ever part of this. */
 export const DesktopSsmError = Schema.Struct({
   reason: DesktopSsmReason,
   at: Schema.String.check(Schema.isMaxLength(40)),
   exitCode: Schema.NullOr(Schema.Int),
   holder: Schema.NullOr(Schema.String.check(Schema.isMaxLength(40))),
+  /** For `sso-expired` read by the desktop itself; null when the reason came from a run's record. */
+  session: Schema.NullOr(DesktopSsmExpiredSession).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
 });
 export type DesktopSsmError = typeof DesktopSsmError.Type;
 
@@ -158,6 +172,10 @@ export type DesktopSsmActions = typeof DesktopSsmActions.Type;
 export const DesktopSsmTunnel = Schema.Struct({
   sessionId: DesktopAwsSessionId,
   since: Schema.String.check(Schema.isMaxLength(40)),
+  /** The session it started with has expired: the process still lives and is being stopped. */
+  ended: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** A stop of this process did not finish in its time limit, and the process still lives. */
+  stopFailed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });
 export type DesktopSsmTunnel = typeof DesktopSsmTunnel.Type;
 
@@ -255,3 +273,42 @@ export const DesktopSsmSshConfigImport = Schema.Struct({
   proxyCommand: Schema.NullOr(Schema.String.check(Schema.isMaxLength(2048))),
 });
 export type DesktopSsmSshConfigImport = typeof DesktopSsmSshConfigImport.Type;
+
+/** The session and region whose online managed machines the person asks to list. */
+export const DesktopSsmMachineSearchRequest = Schema.Struct({
+  sessionId: DesktopAwsSessionId,
+  region: DesktopAwsRegion,
+});
+export type DesktopSsmMachineSearchRequest = typeof DesktopSsmMachineSearchRequest.Type;
+
+/** One online managed machine. The name and platform are what SSM reports, cleaned and bounded. */
+export const DesktopSsmMachine = Schema.Struct({
+  id: DesktopSsmTargetId,
+  name: Schema.NullOr(Schema.String.check(Schema.isMaxLength(64))),
+  platform: Schema.NullOr(Schema.String.check(Schema.isMaxLength(32))),
+});
+export type DesktopSsmMachine = typeof DesktopSsmMachine.Type;
+
+/** Why a search failed, as a closed list. Never a line of what AWS answered. */
+export const DesktopSsmMachineSearchFailure = Schema.Literals([
+  "expired",
+  "denied",
+  "timed-out",
+  "failed",
+]);
+export type DesktopSsmMachineSearchFailure = typeof DesktopSsmMachineSearchFailure.Type;
+
+/**
+ * The outcome of a search: the machines found (`truncated` when the list was cut at its bound),
+ * a reason it failed, or `disabled` while the Labs flag is off.
+ */
+export const DesktopSsmMachineSearch = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("ok"),
+    machines: Schema.Array(DesktopSsmMachine).check(Schema.isMaxLength(200)),
+    truncated: Schema.Boolean,
+  }),
+  Schema.Struct({ status: Schema.Literal("error"), reason: DesktopSsmMachineSearchFailure }),
+  Schema.Struct({ status: Schema.Literal("disabled") }),
+]);
+export type DesktopSsmMachineSearch = typeof DesktopSsmMachineSearch.Type;

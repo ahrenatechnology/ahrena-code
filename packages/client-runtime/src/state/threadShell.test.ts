@@ -1000,6 +1000,74 @@ describe("v2 thread shell lists", () => {
     registry.dispose();
   });
 
+  // The parent's own run ended and the work it waits on sits behind a task parked on its helper.
+  it.each([
+    { hop: "a task on the linked environment waiting on its helper", localTask: false },
+    { hop: "a local task whose helper runs on the linked environment", localTask: true },
+  ])("#510/AC-2 counts a parent as working while $hop runs", ({ localTask }) => {
+    const { registry, threads, snapshotAtom } = makeHarness([environmentId, remoteEnvironmentId]);
+    const subagentOf = (parent: OrchestrationV2ThreadShell) => ({
+      ...v2ThreadShell.lineage,
+      parentThreadId: parent.id,
+      relationshipToParent: "subagent" as const,
+    });
+    const running = {
+      status: "running" as const,
+      activityRunStatus: "running" as const,
+      creationSource: "mcp" as const,
+    };
+    const parent = {
+      ...v2ThreadShell,
+      latestRunId: RunId.make("parent-run"),
+      status: "completed" as const,
+    };
+    const task = {
+      ...v2ThreadShell,
+      ...running,
+      id: ThreadId.make("athena-task"),
+      blockedOnThreadWait: true,
+      ...(localTask
+        ? { lineage: subagentOf(parent) }
+        : { delegatedFrom: { environmentId, threadId: parent.id, title: parent.title } }),
+    };
+    const helper = {
+      ...v2ThreadShell,
+      ...running,
+      id: ThreadId.make("builder-helper"),
+      ...(localTask
+        ? { delegatedFrom: { environmentId, threadId: task.id, title: task.title } }
+        : { lineage: subagentOf(task) }),
+    };
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: localTask ? [parent, task] : [parent],
+    });
+    registry.set(snapshotAtom(remoteEnvironmentId), {
+      ...v2ShellSnapshot,
+      threads: localTask ? [helper] : [task, helper],
+    });
+    const parentShell = threads.threadShellAtom({ environmentId, threadId: parent.id });
+    const dispose = registry.mount(parentShell);
+    expect({
+      working: isThreadWorking(registry.get(parentShell)!),
+      status: resolveThreadListStatus(registry.get(parentShell)!),
+    }).toEqual({ working: true, status: "working" });
+
+    const finished = <T extends object>(thread: T) => ({
+      ...thread,
+      status: "completed" as const,
+      activityRunStatus: null,
+      blockedOnThreadWait: false,
+    });
+    registry.set(snapshotAtom(remoteEnvironmentId), {
+      ...v2ShellSnapshot,
+      threads: (localTask ? [helper] : [task, helper]).map(finished),
+    });
+    expect(isThreadWorking(registry.get(parentShell)!)).toBe(false);
+    dispose();
+    registry.dispose();
+  });
+
   it.each([{ reason: "switched-off", state: { enabled: false } }])(
     "leaves $reason environments out of navigation until restored",
     ({ state }) => {

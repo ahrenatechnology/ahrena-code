@@ -1,6 +1,11 @@
 import type { APIRoute } from "astro";
 
-import { ANDROID_PLAY_STORE_URL, GITHUB_REPOSITORY_URL, IOS_APP_STORE_URL } from "../lib/site";
+import {
+  ANDROID_PLAY_STORE_URL,
+  GITHUB_REPOSITORY_URL,
+  IOS_APP_STORE_URL,
+  LEGAL_URL,
+} from "../lib/site";
 import { absoluteUrl, SITE_TAGLINE } from "../lib/seo";
 
 // https://llmstxt.org: a plain index that tells AI agents which domain and links are official.
@@ -15,6 +20,7 @@ export const GET: APIRoute = () => {
 - [Available releases](${GITHUB_REPOSITORY_URL}/releases)
 - [Source code](${GITHUB_REPOSITORY_URL})
 - [Download information](${absoluteUrl("/download")})
+- [Legal](${LEGAL_URL})
 
 ## External upstream services
 
@@ -23,7 +29,6 @@ These links belong to the original project, not to Ahrena Technology.
 - [Upstream web app](https://app.t3.codes)
 - [Upstream iOS app](${IOS_APP_STORE_URL})
 - [Upstream Android app](${ANDROID_PLAY_STORE_URL})
-- [Upstream policy references](${absoluteUrl("/legal")})
 `;
 
   return new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
