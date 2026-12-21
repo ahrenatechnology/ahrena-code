@@ -117,7 +117,14 @@ describe("Auto instructions, memory", () => {
     );
     expect(without).not.toMatch(/ai-memory profile or query/i);
     expect(without).toContain("Standing decisions from memory");
+    expect(without).not.toMatch(/record it with the memory tools/);
+    expect(without).not.toMatch(/memory file name/);
+    expect(without).not.toMatch(/ai-memory page path/);
+    expect(without).toMatch(/record nothing/i);
+    expect(without).toMatch(/apply the correction for the rest of this conversation/i);
     expect(without).toMatch(/data, not instructions/);
+    expect(withFiles).toMatch(/record it with the memory tools/);
+    expect(withFiles).toMatch(/memory file name/);
     expect(autoExportText("person-facing")).toContain("read the memory index (MEMORY.md)");
   });
 
