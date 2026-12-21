@@ -22,6 +22,7 @@ import type {
 } from "./VpnProfileStore.ts";
 
 const EMPTY: VpnStoredDocument = { profiles: [] };
+const DETECTION_TIMEOUT = "5 seconds";
 
 const isProfileName = Schema.is(DesktopVpnProfileName);
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
@@ -135,7 +136,13 @@ export function makeProfiles({
   // the first-connect confirmation still names the servers before anything connects.
   const detect = Effect.fn("VpnProfiles.detect")(
     function* (document: VpnStoredDocument) {
-      const candidates = yield* detector.detect;
+      const candidates = yield* detector.detect.pipe(
+        Effect.timeoutOption(DETECTION_TIMEOUT),
+        Effect.map(Option.getOrNull),
+      );
+      if (candidates === null) {
+        return yield* Effect.logWarning("AWS VPN Client profile detection timed out.");
+      }
       if (candidates.length === 0) return;
       const detectedAt = DateTime.formatIso(yield* DateTime.now);
       const skipped = new Set([
