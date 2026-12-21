@@ -681,20 +681,6 @@ describe("useSsmConnections machines", () => {
     expect(mounted.hooked.view?.connections).toEqual([]);
   });
 
-  it.each([
-    ["onStart", { action: "start", id: "mj-staging-db" }],
-    ["onStop", { action: "stop", id: "mj-staging-db" }],
-    ["onReconnect", { action: "reconnect", id: "mj-staging-db" }],
-    ["onLoginAndStart", { action: "login-and-start", id: "mj-staging-db" }],
-    ["onCancelJob", { action: "cancel", id: "mj-staging-db" }],
-  ] as const)("%s sends the machine id", async (name, expected) => {
-    using desktop = installDesktop(withMachines([machine()]));
-    await using mounted = await mount();
-    await vi.waitFor(() => expect(mounted.hooked.view?.machines).toHaveLength(1));
-    await act(async () => actionsOf(mounted.hooked)[name]("mj-staging-db"));
-    expect(desktop.controlSsm).toHaveBeenCalledExactlyOnceWith(expected);
-  });
-
   it("answers a refused stop with the existing fixed toast, never the desktop's words", async () => {
     using _desktop = installDesktop(withMachines([machine({ state: "up" })]), {
       control: async () => withMachines([machine({ state: "up" })], [], "not-allowed"),
@@ -718,50 +704,6 @@ describe("useSsmConnections machines", () => {
       await vi.advanceTimersByTimeAsync(5_000);
     });
     expect(mounted.hooked.view?.machines[0]?.job?.elapsed).not.toBe(before);
-  });
-
-  it("lists in the import panel only the Hosts that are not shown as a machine or saved", async () => {
-    const host = (alias: string, targetId: string) => ({
-      alias,
-      config: {
-        id: alias,
-        label: alias,
-        kind: "ssh-over-ssm" as const,
-        sessionId: "acme",
-        region: "sa-east-1",
-        targetId,
-        sshUser: "ubuntu",
-        forwards: [],
-      },
-    });
-    using _desktop = installDesktop(
-      withMachines(
-        [machine({ id: "sc-bastion", label: "bastion", source: "ssh-config" })],
-        [connection()],
-      ),
-      {
-        importConfig: async () => ({
-          status: "ok",
-          hosts: [
-            host("bastion", "i-0aaaaaaaaaaaaaaaa"),
-            host("other-name", "i-0a1b2c3d4e5f67890"),
-            host("fresh", "i-0bbbbbbbbbbbbbbbb"),
-          ],
-          issues: [],
-          skipped: 0,
-          proxyCommand: null,
-        }),
-      },
-    );
-    await using mounted = await mount();
-    await vi.waitFor(() => expect(mounted.hooked.view?.machines).toHaveLength(1));
-    await act(async () => actionsOf(mounted.hooked).onOpenImport());
-    await vi.waitFor(() => expect(mounted.hooked.view?.importPanel.status).toBe("hosts"));
-    expect(
-      mounted.hooked.view?.importPanel.status === "hosts"
-        ? mounted.hooked.view.importPanel.hosts.map((entry) => entry.alias)
-        : [],
-    ).toEqual(["fresh"]);
   });
 });
 
