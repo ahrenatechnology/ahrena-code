@@ -8022,6 +8022,16 @@
   "c5411f9b4e5753a8": "Buscar proyectos...",
   "a39800db88f2d5c6": ["Ajustes del proyecto ", ["project"]],
   "67869bdb794465ef": "Resultados de búsqueda de hilos",
+  "71fbb3b5632387ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " chat más tiene esta etiqueta"],
+        "other": [["count"], " chats más tienen esta etiqueta"]
+      }
+    ]
+  ],
   "234faf7d865dd9e7": "No se pudo buscar en los mensajes de los hilos",
   "783b07af89f80cc1": "No se encontraron hilos",
   "ca631f58b4dc43da": "No hay hilos activos en estos proyectos",
@@ -8460,6 +8470,7 @@
     " más en Elementos vinculados"
   ],
   "4d6f7abb7c73b034": "Pila",
+  "9576921fa60d6fcb": "No se pudieron actualizar las etiquetas",
   "0c48e9d021669ff5": [
     [
       "count",
@@ -8755,6 +8766,7 @@
   "1ec1d0e5f1f3b568": "Continuar en un chat nuevo…",
   "3c857a9759c68dc6": "Regenerando…",
   "a63790d180d14271": "Regenerar título",
+  "b0682a61894cc9c4": "Etiquetas…",
   "9d28d58651b90271": "Marcar como no leído",
   "6e877b0f8c1cf78e": "Sin grupo",
   "37217296b2d03faf": "Mover a un proyecto…",
@@ -16203,92 +16215,46 @@
   "bbb132fa3d1b96f5": "Personalidad de Auto",
   "bb45f1f3e73b1a88": "Mixto",
   "73ae213e9dd0e4ad": "Válida",
-  "100b09abb69f786c": "No guardada",
   "4e5f462e72515eca": "Caducada",
   "10341f538c324db4": "Sin sesión",
   "a069b8e067b76254": "Esperándote",
-  "3e6433fd2b144d66": "Elegir cuenta",
   "921e608e5fef7ef6": "Error",
-  "dd00a1ae7e29294b": ["caduca a las ", ["time"], " (en ", ["duration"], ")"],
   "81f117fc04288ace": ["caducó a las ", ["time"]],
-  "a6627181f510aa24": "https://my-org.awsapps.com/start",
   "937b7f25a549ac5a": "Región",
-  "40b865f7f3f22560": "Elige la región",
   "4f1c7fdfd093a841": "AWS",
-  "4f7b3858eaff555e": "Inicia sesión mediante el IAM Identity Center de tu organización. No necesitas tener instalada la AWS CLI.",
-  "453bc3e3ef2bdb32": "¿Cerrar sesión en AWS?",
-  "366bf979d02d5e30": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Al cerrar sesión se termina la sesión en este equipo y se cierra ",
-          ["count"],
-          " túnel SSM abierto de la sesión ",
-          ["session"],
-          ". Los servidores de los nodos siguen funcionando."
-        ],
-        "other": [
-          "Al cerrar sesión se termina la sesión en este equipo y se cierran ",
-          ["count"],
-          " túneles SSM abiertos de la sesión ",
-          ["session"],
-          ". Los servidores de los nodos siguen funcionando."
-        ]
-      }
-    ]
-  ],
-  "66716f12b6afb42f": "Cerrar sesión y cerrar túneles",
+  "79145dfbd4212ffb": "Sesiones de IAM Identity Center encontradas en tu configuración de AWS. Usan la AWS CLI, así que el inicio de sesión se comparte con tu terminal.",
   "f2c751af35c5bd06": "El código caducó",
   "0b78d8668772c095": "La página de AWS no se confirmó a tiempo. Genera un código nuevo e inténtalo de nuevo.",
-  "0ebb4cfe895d535c": "Se denegó el acceso en el navegador",
-  "6b5934a59e980e2c": "El inicio de sesión se canceló o se rechazó en la página de AWS. Inténtalo de nuevo.",
   "ba24947f7bd27615": "No se pudo conectar con AWS",
   "050f1ebb04ddec9a": "Revisa tu conexión a internet e inténtalo de nuevo.",
-  "16d5ef626591686c": "AWS no reconoció esta URL de inicio o región",
-  "be109f9ad0514403": "Compruébalos con quien administra tu acceso a AWS.",
   "a5c928e2b1fe40ff": "El inicio de sesión no se completó",
   "5c3765486016814c": "AWS no pudo completar la solicitud. Intenta iniciar sesión de nuevo.",
   "009262130d94258e": "Tu sesión de AWS caducó",
   "d1a4b464b98fcf21": "Los túneles SSM que usan esta sesión se caen con ella. Para volver a levantarlos, inicia sesión de nuevo.",
-  "267c7e4523dcc108": "No se pudo guardar la sesión de forma segura en este Mac",
-  "26d4faca8e59c766": "El inicio de sesión dura hasta que cierres la app y no se conservará después.",
   "c4827349af46a4fa": "Generar código nuevo",
   "cdb33d4b3f4289df": "Iniciar sesión",
   "3da86cef81e602b8": "Iniciar sesión de nuevo",
-  "76e554d2a25e067f": "Cambiar de cuenta o rol",
   "78a1a02732fc74e8": "Cerrar sesión",
-  "b09fd4084983ad18": "Quitar sesión",
-  "2381137e1d750e76": "Sesiones encontradas en ~/.aws/config",
   "ddf98d2cedac167b": "Importar desde la configuración de AWS",
-  "5f2232bfd64fe3e1": "URL de inicio",
-  "9d7972eab91ae593": "La dirección del portal de acceso de tu organización. El nombre de la sesión se toma de ella.",
-  "3f227dd7770f2208": "Introduce una dirección https, como https://my-org.awsapps.com/start",
+  "00149f4340226428": "No hay ninguna sesión de IAM Identity Center en tu configuración de AWS.",
   "b56c8c003c79841d": "Región",
-  "f26c9abaaf0e7332": "Añadir sesión",
-  "7152049df70ee8d3": "No hay sesión de AWS. Usa Añadir sesión para indicar la URL de inicio y la región.",
   "95be2cd408b68de0": "NUBE",
   "8e3ffbc72c781c0b": "SESIÓN",
   "d47e4552498e7c8d": "CUENTA Y ROL",
   "67afd65df1946e7b": "ESTADO",
   "8fd76fb760f07d7b": "Acciones",
-  "b840d228f6a86d55": "Al iniciar sesión se abre el navegador de este Mac y el acceso se completa mediante el SDK de AWS, sin la AWS CLI.",
+  "d41f23ffc0b8e8cf": "Perfiles sin IAM Identity Center",
+  "e4c530bae9471ee1": "No se administran aquí.",
+  "93380ba209be0b7e": "Iniciar sesión ejecuta el login de la AWS CLI, y la sesión queda en la caché propia de la CLI.",
   "17cdfdd56d10330a": [
     "Abre el navegador, inicia sesión y comprueba que el código de la página es este. El código es válido durante ",
     ["time"],
     " más."
   ],
+  "b6c2fec3cefce10f": "Termina de iniciar sesión en la página que la AWS CLI abrió en tu navegador.",
   "fc4d22d805be5987": "Cuenta",
-  "ba8341d11497781a": "Rol",
   "366e370da9d8b04c": "Abrir navegador",
   "daf8daec701f0863": "Cuenta",
-  "5c9d8e78473e997d": "Cuentas que puedes usar en este portal.",
-  "22c0520e4b53450c": "Obteniendo cuentas…",
-  "882899ce03a4baa3": "Rol",
-  "731833c63daa24aa": "Lo que Ahrena Code puede hacer en esa cuenta.",
-  "82388185acf46839": "Obteniendo roles…",
-  "cc56a3f531a20c49": "Puedes cambiar la cuenta o el rol más tarde sin volver a iniciar sesión.",
   "61918b75e76d6335": "Equilibrado",
   "60be730d7d5032dc": "Rendimiento",
   "1cf82eac83527dee": "Ahorro de batería",
@@ -20879,7 +20845,7 @@
   "e30b840393c5dc4c": "Import",
   "b353654c23407cf0": "Sign in to AWS first, in the section above.",
   "4c3795171e2992a6": "SSM",
-  "29e5a801436744d5": "Connections to machines on AWS, opened through AWS Systems Manager. You do not need the AWS CLI or the Session Manager plugin installed.",
+  "65c26316902204f0": "Conexiones con máquinas en AWS, abiertas mediante AWS Systems Manager. Usan la sesión de la AWS CLI del perfil elegido, por lo que la AWS CLI v2 debe estar instalada y con la sesión iniciada. No necesitas tener instalado el plugin de Session Manager.",
   "076a5a5782841070": "No se pudieron leer las conexiones SSM guardadas. Inténtalo de nuevo.",
   "79ca15a1fb79879b": "Sign in to AWS first",
   "509861772dba555c": "A connection uses an AWS session. Sign in in the section above.",
@@ -22302,13 +22268,9 @@
   "ff7de17df4c78208": "La API del portapapeles no está disponible para copiar el código de AWS.",
   "f40df651bc5d3503": "No se pudo copiar el código de AWS al portapapeles.",
   "fba368ff0369d797": "No se pudo copiar el código",
-  "7f6f6a8f67be4383": "Cerraste sesión en AWS",
   "b8470add23e5f263": "No se pudo conectar con la aplicación de escritorio.",
   "918b35e730fabe40": "Hay otra acción de AWS en curso.",
-  "cebcea4a94843958": "Esa cuenta o ese rol ya no está disponible. Inicia sesión de nuevo.",
   "48d238512b58104a": "Esa sesión ya no existe.",
-  "66ce024a9397767c": "Ya existe una sesión con ese nombre.",
-  "ed480e77064a0205": "Puedes tener hasta 32 sesiones.",
   "1591611d81463719": "Esta conexión no puede probar los hosts de dispositivos.",
   "abf442f5d96ccc55": "No se pudieron guardar las acciones del proyecto",
   "6e3ed65e6d847101": "No hay ninguna máquina disponible o se está guardando otro cambio de acciones.",
@@ -24823,6 +24785,54 @@
   "4b0d04596075e4c8": "Todos los repositorios usan la cuenta predeterminada. Añade una anulación para usar otro inicio de sesión en un propietario o repositorio.",
   "1c62629150f90c20": "Todos los repositorios de este propietario",
   "d474542c17ada902": "Añadir anulación",
+  "a9c744b211a180ea": "Etiquetas",
+  "969bda42a0c00b71": ["Una etiqueta puede tener como máximo ", ["max"], " caracteres."],
+  "af04ffe503bc271c": "Una etiqueta debe ser una sola línea de texto.",
+  "f88f0d7b775ee1db": ["Este chat ya tiene la etiqueta ", ["tag"], "."],
+  "2b68ff9d4c1a01a0": "Busca #etiqueta en la barra lateral para ver los chats que la usan.",
+  "85d9e6e1590f3bf5": "Este chat aún no tiene etiquetas",
+  "c1fdf153780cfba3": ["Quitar la etiqueta ", ["tag"]],
+  "cb0336321f37a909": "Guardando etiqueta…",
+  "2e4b3bd04932b653": "Añadir una etiqueta",
+  "ec70556525118ca9": ["Ya existe una etiqueta ", ["tag"], " con otras mayúsculas y minúsculas."],
+  "0aa9f4d764968a61": "Usadas en otros chats",
+  "994985765c9d39a5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " chat"],
+        "other": [["count"], " chats"]
+      }
+    ]
+  ],
+  "d38ae2f7d4dd9f4c": "Listo",
+  "42898b2442a34c25": ["Mostrar chats con la etiqueta ", ["tag"]],
+  "bbe8744dcc9663e0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " etiqueta más: ", ["tags"]],
+        "other": [["count"], " etiquetas más: ", ["tags"]]
+      }
+    ]
+  ],
+  "1ac4d5c1f542ad84": "Aún no hay etiquetas. Añade una desde el menú de un chat: Etiquetas…",
+  "b6571c5313f6baf4": "Elige una etiqueta para ver sus chats",
+  "0a890f48b065ebb4": "Etiquetas en uso",
+  "544809a1c9ac274f": [
+    "Ningún chat con la etiqueta",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
   "90f1d23f6384747c": "No se pudo guardar el vínculo de la VPN. Inténtalo de nuevo.",
   "4ad03c9432bfc532": "Subagentes bajo los hilos",
   "79f74730c0b17def": "Restablecer los subagentes bajo los hilos al valor predeterminado",

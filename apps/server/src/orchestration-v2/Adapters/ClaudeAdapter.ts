@@ -3176,6 +3176,26 @@ export const CLAUDE_READ_ONLY_AHRENA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
   "mcp__ahrena-code__ahrena_submit_output",
 ];
 
+// Every toolkit's Tool.Readonly tools, which read or show something and change no state; ClaudeAdapter.test.ts
+// checks this against the annotations. Approval-required threads pre-approve only these, so a tool that sends,
+// writes, creates, merges or delegates, and the `tool_call` relay, goes to the permission prompt.
+export const CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
+  ...CLAUDE_READ_ONLY_AHRENA_MCP_ALLOWED_TOOLS,
+  "mcp__ahrena-code__list_issues",
+  "mcp__ahrena-code__read_issue",
+  "mcp__ahrena-code__list_thread_issues",
+  "mcp__ahrena-code__list_thread_pull_requests",
+  "mcp__ahrena-code__read_pull_request_guide",
+  "mcp__ahrena-code__pull_request_read",
+  "mcp__ahrena-code__pull_request_list",
+  "mcp__ahrena-code__ci_logs",
+  "mcp__ahrena-code__device_list",
+  "mcp__ahrena-code__device_screenshot",
+  "mcp__ahrena-code__preview_status",
+  "mcp__ahrena-code__preview_wait_for",
+  "mcp__ahrena-code__tool_search",
+];
+
 // The name this adapter registers Ahrena Code's MCP server under, and so the one Claude gives for it.
 const CLAUDE_AHRENA_MCP_SERVER = "ahrena-code";
 
@@ -3186,12 +3206,23 @@ const CLAUDE_AHRENA_MCP_SERVER = "ahrena-code";
 export type ClaudePullRequestGate = "ask" | "deny";
 
 // Creating or merging a pull request acts on the repository's remote, and a thread started from an
-// issue's text can be steered by whoever wrote the text, so the app's wildcard pre-approval stops short of them.
+// issue's text can be steered by whoever wrote the text, so these two are held back even where a launch
+// argument or a `tool_call` relay would otherwise run them without asking.
 const CLAUDE_PULL_REQUEST_GATED_TOOLS: ReadonlySet<string> = new Set([
   "pull_request_create",
   "pull_request_merge",
 ]);
 const CLAUDE_AHRENA_TOOL_CALL_RELAY = "tool_call";
+
+/**
+ * The relay runs any tool by name, so a session rule on it would pre-approve every
+ * state-changing target behind it. It is approved one call at a time.
+ */
+function isAhrenaToolCallRelay(toolName: string): boolean {
+  return (
+    toolName === `${claudeMcpToolPrefix(CLAUDE_AHRENA_MCP_SERVER)}${CLAUDE_AHRENA_TOOL_CALL_RELAY}`
+  );
+}
 
 // A hook only runs for calls its matcher names, so every other tool pays no round trip.
 const CLAUDE_PULL_REQUEST_GATE_MATCHER = `^${claudeMcpToolPrefix(CLAUDE_AHRENA_MCP_SERVER)}(?:${[
@@ -3214,10 +3245,9 @@ export function claudeCallsGatedPullRequestTool(toolName: string, toolInput: unk
 }
 
 /**
- * Approval-required threads put the gated calls to a person. A thread that cannot ask (approvals
- * off) refuses them instead of letting the pre-approval run them. A read-only sandbox gets the
- * gate too: it pre-approves no pull request tool, but a launch argument that bypasses permissions
- * would run them anyway. Other modes are left as they are.
+ * Approval-required threads put the gated calls to a person; a thread that cannot ask refuses them.
+ * Neither gated tool is pre-approved, and the `tool_call` relay gets no standing grant either. The
+ * gate still holds them back when a permission-bypassing launch argument or the relay reaches them.
  */
 export function claudePullRequestGate(
   runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy,
@@ -3228,7 +3258,7 @@ export function claudePullRequestGate(
 }
 
 // The hook's decision outranks allowedTools and the permission mode: an "ask" reaches the permission
-// callback even where the wildcard or bypassPermissions would let the call run. The hook is the
+// callback even where bypassPermissions would let the call run. The hook is the
 // only check that sees the target of a `tool_call` relay; `claudePullRequestGateSettings` covers the
 // direct calls where another settings source turns hooks off.
 const gatePullRequestTools =
@@ -3267,9 +3297,9 @@ function claudePullRequestGateSettings(gate: ClaudePullRequestGate | undefined):
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_AHRENA_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 
-// allowedTools pre-approves calls; tools controls availability. Pre-approve Ahrena Code tools for headless modes,
-// limited to annotated read-only tools in read-only sandboxes. A wildcard cannot be subtracted from, so the
-// pull request tools the pre-approval would cover are held back by `claudePullRequestGate`'s hook instead.
+// allowedTools pre-approves calls; tools controls availability. Modes that do not ask before acting pre-approve
+// every Ahrena Code tool with the wildcard. Read-only sandboxes and approval-required threads (those with a
+// `claudePullRequestGate`) pre-approve only annotated read-only tools, so every other call asks first.
 
 export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
@@ -3289,7 +3319,9 @@ export function claudeMcpQueryOverrides(input: {
   const tools = session.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
   const mcpAllowedTools = input.readOnlySandbox
     ? CLAUDE_READ_ONLY_AHRENA_MCP_ALLOWED_TOOLS
-    : [CLAUDE_AHRENA_MCP_TOOL_WILDCARD];
+    : input.pullRequestGate !== undefined
+      ? CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS
+      : [CLAUDE_AHRENA_MCP_TOOL_WILDCARD];
   // The user's servers are not pre-approved: full access already skips the
   // prompt, so an allow rule would only bypass the modes that ask to approve.
   return {
@@ -5383,6 +5415,7 @@ const CLAUDE_NO_STANDING_GRANT_OPTIONS = [
 ] satisfies ReadonlyArray<ProviderApprovalOption>;
 
 export function claudeApprovalPresentation(input: {
+  readonly toolName: string;
   readonly permissionMode: PermissionMode;
   readonly prompt: string;
   readonly callbackOptions: Pick<
@@ -5410,7 +5443,8 @@ export function claudeApprovalPresentation(input: {
   return {
     ...(reason === "" || reason === input.prompt ? {} : { reason }),
     ...(fullAccessOverride === undefined ? {} : { fullAccessOverride }),
-    ...(input.callbackOptions.suppressAlwaysAllowRule === true
+    ...(input.callbackOptions.suppressAlwaysAllowRule === true ||
+    isAhrenaToolCallRelay(input.toolName)
       ? { options: CLAUDE_NO_STANDING_GRANT_OPTIONS }
       : {}),
   };
@@ -5426,14 +5460,15 @@ export function permissionResultFromDecision(input: {
   /** Under an administrator's ceiling, Ahrena Code's mode is the only one; Claude cannot switch it. */
   readonly managedCeiling?: boolean;
 }): PermissionResult {
+  const standingGrant =
+    input.decision === "acceptForSession" && !isAhrenaToolCallRelay(input.toolName);
   if (input.decision === "accept" || input.decision === "acceptForSession") {
     return {
       behavior: "allow",
       updatedInput: input.toolInput,
       toolUseID: input.toolUseID,
-      decisionClassification:
-        input.decision === "acceptForSession" ? "user_permanent" : "user_temporary",
-      ...(input.decision === "acceptForSession"
+      decisionClassification: standingGrant ? "user_permanent" : "user_temporary",
+      ...(standingGrant
         ? {
             updatedPermissions: toSessionPermissionUpdates(
               input.toolName,
@@ -15102,6 +15137,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             requestKind,
             prompt,
             presentation: claudeApprovalPresentation({
+              toolName,
               permissionMode: context.queryPolicy.permissionMode,
               prompt,
               callbackOptions,

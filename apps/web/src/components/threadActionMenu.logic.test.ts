@@ -89,6 +89,7 @@ describe("buildThreadActionMenuItems", () => {
             "unsnooze",
             "rename",
             "regenerate-title",
+            "tags",
             "auto-settle",
             "archive",
             "delete",
@@ -99,6 +100,7 @@ describe("buildThreadActionMenuItems", () => {
             "snooze",
             "rename",
             "regenerate-title",
+            "tags",
             "auto-settle",
             "archive",
             "delete",
@@ -110,6 +112,13 @@ describe("buildThreadActionMenuItems", () => {
       ).toBe(true);
     },
   );
+
+  it("offers Tags where rename is unavailable, and gates it on operate", () => {
+    const items = buildThreadActionMenuItems({ ...baseState, canRename: false });
+    expect(items.map((item) => item.id)).toContain("tags");
+    expect(items.find((item) => item.id === "tags")?.disabled).toBeFalsy();
+    expect(threadActionRequiresOperate("tags")).toBe(true);
+  });
 
   it("disables archive, moving and turning into a project while the thread is running", () => {
     const items = buildThreadActionMenuItems({
@@ -125,6 +134,18 @@ describe("buildThreadActionMenuItems", () => {
 });
 
 describe("buildSidebarThreadMenuItems", () => {
+  it("offers Tags where rename is not available", () => {
+    const items = buildSidebarThreadMenuItems({
+      ...baseState,
+      grouped: false,
+      canMoveWorkspace: true,
+      confirmsDelete: false,
+      canRename: false,
+    });
+    expect(items.map((item) => item.id)).toContain("tags");
+    expect(items.find((item) => item.id === "tags")?.disabled).toBeFalsy();
+  });
+
   it("keeps guest sharing, copying and triage open to read-only clients", () => {
     const items = buildSidebarThreadMenuItems({
       ...baseState,
@@ -146,6 +167,7 @@ describe("buildSidebarThreadMenuItems", () => {
       "pin",
       "rename",
       "regenerate-title",
+      "tags",
       "organize",
       "group",
       "move-workspace",

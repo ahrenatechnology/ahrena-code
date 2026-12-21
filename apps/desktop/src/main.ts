@@ -1,13 +1,12 @@
-import * as AwsSsoApi from "./cloud/AwsSsoApi.ts";
-import * as AwsSsoStore from "./cloud/AwsSsoStore.ts";
+import * as AwsCli from "./cloud/AwsCli.ts";
 import * as DesktopAwsCloud from "./cloud/DesktopAwsCloud.ts";
-import * as DesktopAwsCredentials from "./cloud/DesktopAwsCredentials.ts";
 import * as DesktopSsm from "./connections/ssm/DesktopSsm.ts";
 import * as SsmProxyLayer from "./connections/ssm/proxy/SsmProxyLayer.ts";
 import * as SsmConnectionStore from "./connections/ssm/SsmConnectionStore.ts";
 import * as SsmPortProbe from "./connections/ssm/SsmPortProbe.ts";
 import * as SsmMachineSearch from "./connections/ssm/SsmMachineSearch.ts";
 import * as SsmStartSession from "./connections/ssm/SsmStartSession.ts";
+import * as AwsVpnClientProfiles from "./connections/AwsVpnClientProfiles.ts";
 import * as DesktopVpn from "./connections/DesktopVpn.ts";
 import * as VpnHelperClient from "./connections/VpnHelperClient.ts";
 import * as VpnBrowserSignIn from "./connections/VpnBrowserSignIn.ts";
@@ -251,11 +250,7 @@ const layerDesktopLocalEnvironmentAuth = DesktopLocalEnvironmentAuth.layer.pipe(
   Layer.provideMerge(layerDesktopBackend),
 );
 
-const layerDesktopAws = DesktopAwsCloud.layer.pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(AwsSsoApi.layer, AwsSsoStore.layer, DesktopAwsCredentials.layer),
-  ),
-);
+const layerDesktopAws = DesktopAwsCloud.layer.pipe(Layer.provideMerge(AwsCli.layer));
 
 const layerDesktopSsm = DesktopSsm.layer.pipe(
   Layer.provide(
@@ -274,6 +269,7 @@ const layerDesktopVpn = DesktopVpn.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       VpnProfileStore.layer,
+      AwsVpnClientProfiles.layer,
       VpnHelperClient.layerFromEnvironment,
       VpnPorts.tunnelProbeLayer,
       VpnBrowserSignIn.layer,

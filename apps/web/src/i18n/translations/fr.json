@@ -8065,6 +8065,16 @@
   "c5411f9b4e5753a8": "Rechercher des projets...",
   "a39800db88f2d5c6": ["Paramètres du projet ", ["project"]],
   "67869bdb794465ef": "Résultats de la recherche de fils",
+  "71fbb3b5632387ef": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " autre discussion a ce tag"],
+        "other": [["count"], " autres discussions ont ce tag"]
+      }
+    ]
+  ],
   "234faf7d865dd9e7": "Impossible de rechercher dans les messages des fils",
   "783b07af89f80cc1": "Aucun fil trouvé",
   "ca631f58b4dc43da": "Aucun fil actif dans ces projets",
@@ -8503,6 +8513,7 @@
     " de plus dans Éléments associés"
   ],
   "4d6f7abb7c73b034": "Pile",
+  "9576921fa60d6fcb": "Impossible de mettre à jour les tags",
   "0c48e9d021669ff5": [
     [
       "count",
@@ -8798,6 +8809,7 @@
   "1ec1d0e5f1f3b568": "Continuer dans un nouveau chat…",
   "3c857a9759c68dc6": "Régénération…",
   "a63790d180d14271": "Régénérer le titre",
+  "b0682a61894cc9c4": "Tags…",
   "9d28d58651b90271": "Marquer comme non lu",
   "6e877b0f8c1cf78e": "Sans groupe",
   "37217296b2d03faf": "Déplacer vers un projet…",
@@ -16272,92 +16284,46 @@
   "bbb132fa3d1b96f5": "Personnalité d'Auto",
   "bb45f1f3e73b1a88": "Mixte",
   "73ae213e9dd0e4ad": "Valide",
-  "100b09abb69f786c": "Non enregistrée",
   "4e5f462e72515eca": "Expirée",
   "10341f538c324db4": "Aucune session",
   "a069b8e067b76254": "En attente de vous",
-  "3e6433fd2b144d66": "Choisir un compte",
   "921e608e5fef7ef6": "Erreur",
-  "dd00a1ae7e29294b": ["expire à ", ["time"], " (dans ", ["duration"], ")"],
   "81f117fc04288ace": ["a expiré à ", ["time"]],
-  "a6627181f510aa24": "https://my-org.awsapps.com/start",
   "937b7f25a549ac5a": "Région",
-  "40b865f7f3f22560": "Choisissez la région",
   "4f1c7fdfd093a841": "AWS",
-  "4f7b3858eaff555e": "Connectez-vous via l'IAM Identity Center de votre organisation. Vous n'avez pas besoin d'installer l'AWS CLI.",
-  "453bc3e3ef2bdb32": "Se déconnecter d'AWS ?",
-  "366bf979d02d5e30": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "La déconnexion met fin à la session sur cet ordinateur et ferme ",
-          ["count"],
-          " tunnel SSM ouvert de la session ",
-          ["session"],
-          ". Les serveurs des nœuds continuent de fonctionner."
-        ],
-        "other": [
-          "La déconnexion met fin à la session sur cet ordinateur et ferme ",
-          ["count"],
-          " tunnels SSM ouverts de la session ",
-          ["session"],
-          ". Les serveurs des nœuds continuent de fonctionner."
-        ]
-      }
-    ]
-  ],
-  "66716f12b6afb42f": "Se déconnecter et fermer les tunnels",
+  "79145dfbd4212ffb": "Sessions IAM Identity Center trouvées dans votre configuration AWS. Elles utilisent l'AWS CLI, donc la connexion est partagée avec votre terminal.",
   "f2c751af35c5bd06": "Le code a expiré",
   "0b78d8668772c095": "La page AWS n'a pas été confirmée à temps. Générez un nouveau code et réessayez.",
-  "0ebb4cfe895d535c": "L'accès a été refusé dans le navigateur",
-  "6b5934a59e980e2c": "La connexion a été annulée ou refusée sur la page AWS. Réessayez.",
   "ba24947f7bd27615": "Impossible de joindre AWS",
   "050f1ebb04ddec9a": "Vérifiez votre connexion Internet et réessayez.",
-  "16d5ef626591686c": "AWS n'a pas reconnu cette URL de démarrage ou cette région",
-  "be109f9ad0514403": "Vérifiez les deux auprès de la personne qui gère votre accès AWS.",
   "a5c928e2b1fe40ff": "La connexion n'a pas abouti",
   "5c3765486016814c": "AWS n'a pas pu terminer la requête. Essayez de vous reconnecter.",
   "009262130d94258e": "Votre session AWS a expiré",
   "d1a4b464b98fcf21": "Les tunnels SSM qui utilisent cette session tombent avec elle. Pour les relancer, reconnectez-vous.",
-  "267c7e4523dcc108": "Impossible d'enregistrer la session de façon sécurisée sur ce Mac",
-  "26d4faca8e59c766": "La connexion reste valable jusqu'à la fermeture de l'app et ne sera pas conservée ensuite.",
   "c4827349af46a4fa": "Générer un nouveau code",
   "cdb33d4b3f4289df": "Se connecter",
   "3da86cef81e602b8": "Se reconnecter",
-  "76e554d2a25e067f": "Changer de compte ou de rôle",
   "78a1a02732fc74e8": "Se déconnecter",
-  "b09fd4084983ad18": "Supprimer la session",
-  "2381137e1d750e76": "Sessions trouvées dans ~/.aws/config",
   "ddf98d2cedac167b": "Importer depuis la configuration AWS",
-  "5f2232bfd64fe3e1": "URL de démarrage",
-  "9d7972eab91ae593": "L'adresse du portail d'accès de votre organisation. Le nom de la session en est tiré.",
-  "3f227dd7770f2208": "Saisissez une adresse https, par exemple https://my-org.awsapps.com/start",
+  "00149f4340226428": "Aucune session IAM Identity Center dans votre configuration AWS.",
   "b56c8c003c79841d": "Région",
-  "f26c9abaaf0e7332": "Ajouter une session",
-  "7152049df70ee8d3": "Aucune session AWS. Utilisez « Ajouter une session » pour saisir l'URL de démarrage et la région.",
   "95be2cd408b68de0": "CLOUD",
   "8e3ffbc72c781c0b": "SESSION",
   "d47e4552498e7c8d": "COMPTE ET RÔLE",
   "67afd65df1946e7b": "ÉTAT",
   "8fd76fb760f07d7b": "Actions",
-  "b840d228f6a86d55": "La connexion ouvre le navigateur de ce Mac et se termine via le SDK AWS, sans l'AWS CLI.",
+  "d41f23ffc0b8e8cf": "Profils sans IAM Identity Center",
+  "e4c530bae9471ee1": "Ils ne sont pas gérés ici.",
+  "93380ba209be0b7e": "Se connecter lance le login de l'AWS CLI, et la session reste dans le cache propre de la CLI.",
   "17cdfdd56d10330a": [
     "Ouvrez le navigateur, connectez-vous et vérifiez que le code affiché sur la page est celui-ci. Le code est valable encore ",
     ["time"],
     "."
   ],
+  "b6c2fec3cefce10f": "Terminez la connexion sur la page que l'AWS CLI a ouverte dans votre navigateur.",
   "fc4d22d805be5987": "Compte",
-  "ba8341d11497781a": "Rôle",
   "366e370da9d8b04c": "Ouvrir le navigateur",
   "daf8daec701f0863": "Compte",
-  "5c9d8e78473e997d": "Comptes que vous pouvez utiliser dans ce portail.",
-  "22c0520e4b53450c": "Récupération des comptes…",
-  "882899ce03a4baa3": "Rôle",
-  "731833c63daa24aa": "Ce qu'Ahrena Code peut faire dans ce compte.",
-  "82388185acf46839": "Récupération des rôles…",
-  "cc56a3f531a20c49": "Vous pourrez changer de compte ou de rôle plus tard sans vous reconnecter.",
   "61918b75e76d6335": "Équilibré",
   "60be730d7d5032dc": "Performance",
   "1cf82eac83527dee": "Économie de batterie",
@@ -20967,7 +20933,7 @@
   "e30b840393c5dc4c": "Import",
   "b353654c23407cf0": "Sign in to AWS first, in the section above.",
   "4c3795171e2992a6": "SSM",
-  "29e5a801436744d5": "Connections to machines on AWS, opened through AWS Systems Manager. You do not need the AWS CLI or the Session Manager plugin installed.",
+  "65c26316902204f0": "Connexions à des machines sur AWS, ouvertes via AWS Systems Manager. Elles utilisent la session de l'AWS CLI du profil choisi : l'AWS CLI v2 doit donc être installée et connectée. Le plugin Session Manager n'a pas besoin d'être installé.",
   "076a5a5782841070": "Impossible de lire les connexions SSM enregistrées. Réessayez.",
   "79ca15a1fb79879b": "Sign in to AWS first",
   "509861772dba555c": "A connection uses an AWS session. Sign in in the section above.",
@@ -22411,13 +22377,9 @@
   "ff7de17df4c78208": "L'API du presse-papiers n'est pas disponible pour copier le code AWS.",
   "f40df651bc5d3503": "Impossible de copier le code AWS dans le presse-papiers.",
   "fba368ff0369d797": "Impossible de copier le code",
-  "7f6f6a8f67be4383": "Vous êtes déconnecté d'AWS",
   "b8470add23e5f263": "Impossible de joindre l'application de bureau.",
   "918b35e730fabe40": "Une autre action AWS est en cours.",
-  "cebcea4a94843958": "Ce compte ou ce rôle n'est plus disponible. Reconnectez-vous.",
   "48d238512b58104a": "Cette session n'existe plus.",
-  "66ce024a9397767c": "Une session portant ce nom existe déjà.",
-  "ed480e77064a0205": "Vous pouvez conserver jusqu'à 32 sessions.",
   "1591611d81463719": "Cette connexion ne peut pas tester les hôtes d’appareils.",
   "abf442f5d96ccc55": "Échec de l’enregistrement des actions du projet",
   "6e3ed65e6d847101": "Aucune machine disponible, ou une autre modification d’action est en cours d’enregistrement.",
@@ -24920,6 +24882,54 @@
   "4b0d04596075e4c8": "Chaque dépôt utilise le compte par défaut. Ajoutez un remplacement pour utiliser un autre identifiant pour un propriétaire ou un dépôt.",
   "1c62629150f90c20": "Tous les dépôts de ce propriétaire",
   "d474542c17ada902": "Ajouter un remplacement",
+  "a9c744b211a180ea": "Tags",
+  "969bda42a0c00b71": ["Un tag peut contenir au maximum ", ["max"], " caractères."],
+  "af04ffe503bc271c": "Un tag doit tenir sur une seule ligne de texte.",
+  "f88f0d7b775ee1db": ["Cette discussion a déjà le tag ", ["tag"], "."],
+  "2b68ff9d4c1a01a0": "Recherchez #tag dans la barre latérale pour lister les discussions qui l’utilisent.",
+  "85d9e6e1590f3bf5": "Cette discussion n’a pas encore de tags",
+  "c1fdf153780cfba3": ["Supprimer le tag ", ["tag"]],
+  "cb0336321f37a909": "Enregistrement du tag…",
+  "2e4b3bd04932b653": "Ajouter un tag",
+  "ec70556525118ca9": ["Un tag ", ["tag"], " existe déjà, avec une casse différente."],
+  "0aa9f4d764968a61": "Utilisés dans d’autres discussions",
+  "994985765c9d39a5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " discussion"],
+        "other": [["count"], " discussions"]
+      }
+    ]
+  ],
+  "d38ae2f7d4dd9f4c": "Terminé",
+  "42898b2442a34c25": ["Afficher les discussions avec le tag ", ["tag"]],
+  "bbe8744dcc9663e0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " autre tag : ", ["tags"]],
+        "other": [["count"], " autres tags : ", ["tags"]]
+      }
+    ]
+  ],
+  "1ac4d5c1f542ad84": "Aucun tag pour l’instant. Ajoutez-en un depuis le menu d’une discussion : Tags…",
+  "b6571c5313f6baf4": "Choisissez un tag pour lister ses discussions",
+  "0a890f48b065ebb4": "Tags utilisés",
+  "544809a1c9ac274f": [
+    "Aucune discussion avec le tag",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
   "90f1d23f6384747c": "Impossible d'enregistrer le lien VPN. Réessayez.",
   "4ad03c9432bfc532": "Sous-agents sous les fils",
   "79f74730c0b17def": "Réinitialiser les sous-agents sous les fils à la valeur par défaut",

@@ -2,7 +2,6 @@ import {
   DesktopSsmConnectionConfig,
   type DesktopAwsSessionEntry,
   type DesktopAwsState,
-  type DesktopSsmAction,
   type DesktopSsmConnectionView,
   type DesktopSsmPortView,
   type DesktopSsmSshConfigImport,
@@ -273,19 +272,13 @@ function connectionView(
   };
 }
 
-const sessionOptions = (
-  aws: DesktopAwsState | null,
-  nowMs: number,
-): readonly SsmAwsSessionOption[] =>
-  (aws?.sessions ?? []).map((entry) => {
-    const expiresAtMs = instantOf(entry.expiresAt);
-    return {
-      name: entry.id,
-      region: entry.setup.region,
-      expired: entry.status === "expired",
-      live: entry.status === "valid" && expiresAtMs !== null && expiresAtMs > nowMs,
-    };
-  });
+const sessionOptions = (aws: DesktopAwsState | null): readonly SsmAwsSessionOption[] =>
+  (aws?.sessions ?? []).map((entry) => ({
+    name: entry.id,
+    region: entry.setup.region,
+    expired: entry.status === "expired",
+    live: entry.status === "valid",
+  }));
 
 /** What the person is shown of a search: the machines, or one reason from a closed list. */
 export function machineSearchViewOf(result: DesktopSsmMachineSearch): SsmMachineSearchView {
@@ -305,6 +298,39 @@ export function machineSearchViewOf(result: DesktopSsmMachineSearch): SsmMachine
   }
 }
 
+/** The regions the SSM form offers; a session in another region adds its own. */
+const AWS_REGIONS: readonly string[] = [
+  "af-south-1",
+  "ap-east-1",
+  "ap-northeast-1",
+  "ap-northeast-2",
+  "ap-northeast-3",
+  "ap-south-1",
+  "ap-south-2",
+  "ap-southeast-1",
+  "ap-southeast-2",
+  "ap-southeast-3",
+  "ap-southeast-4",
+  "ca-central-1",
+  "ca-west-1",
+  "eu-central-1",
+  "eu-central-2",
+  "eu-north-1",
+  "eu-south-1",
+  "eu-south-2",
+  "eu-west-1",
+  "eu-west-2",
+  "eu-west-3",
+  "il-central-1",
+  "me-central-1",
+  "me-south-1",
+  "sa-east-1",
+  "us-east-1",
+  "us-east-2",
+  "us-west-1",
+  "us-west-2",
+];
+
 /** Maps what the desktop publishes into what the SSM section draws; `null` while its module is disabled. */
 export function mapSsmState(
   state: DesktopSsmState | null,
@@ -314,67 +340,17 @@ export function mapSsmState(
   const connections = state?.connections ?? [];
   return {
     connections: connections.map((view) => connectionView(view, context)),
-    awsSessions: sessionOptions(context.aws, context.nowMs),
-    regions: context.awsView?.regions ?? [],
+    awsSessions: sessionOptions(context.aws),
+    regions: [
+      ...new Set([
+        ...AWS_REGIONS,
+        ...(context.aws?.sessions ?? []).map((entry) => entry.setup.region),
+      ]),
+    ].toSorted(),
     canSearchMachines: context.canSearchMachines,
     importPanel: context.importPanel,
     // A first save the desktop refused is a problem with an empty list, not an unreadable file.
     unreadable: state === null ? context.readFailed : state.storeUnreadable,
-  };
-}
-
-const isStopping = (view: DesktopSsmConnectionView): boolean =>
-  view.job?.state === "running" && view.job.kind === "stop";
-
-/**
- * A tunnel process runs on the AWS session it started with, not on the one saved since: an edit
- * made while it is up applies on the next start.
- */
-const holdsTunnelOf = (view: DesktopSsmConnectionView, sessionId: string): boolean =>
-  view.tunnel?.sessionId === sessionId;
-
-/** The ids of the tunnels of one AWS session whose process lives, one being stopped aside. */
-export function openTunnelIds(state: DesktopSsmState | null, sessionId: string): readonly string[] {
-  return (state?.connections ?? [])
-    .filter((view) => holdsTunnelOf(view, sessionId) && !isStopping(view))
-    .map((view) => view.config.id);
-}
-
-/**
- * What stops everything an AWS session still runs, in order: a job on the saved session is
- * canceled (a stop answers `busy` while it runs), a live tunnel on the session it started with is
- * stopped, whatever its ports answer. A stop already running needs nothing.
- */
-export function stopActionsOf(
-  state: DesktopSsmState | null,
-  sessionId: string,
-): readonly DesktopSsmAction[] {
-  const actions: DesktopSsmAction[] = [];
-  for (const view of state?.connections ?? []) {
-    const id = view.config.id;
-    const holdsTunnel = holdsTunnelOf(view, sessionId);
-    if (view.job?.state === "running") {
-      if (view.job.kind !== "stop" && (view.config.sessionId === sessionId || holdsTunnel)) {
-        actions.push({ action: "cancel", id });
-      }
-    } else if (holdsTunnel) {
-      actions.push({ action: "stop", id });
-    }
-  }
-  return actions;
-}
-
-/** Puts the number of open tunnels on each AWS session, which only this state knows. */
-export function withOpenTunnels(
-  view: AwsSectionView,
-  state: DesktopSsmState | null,
-): AwsSectionView {
-  return {
-    ...view,
-    sessions: view.sessions.map((session) => ({
-      ...session,
-      openTunnels: openTunnelIds(state, session.name).length,
-    })),
   };
 }
 

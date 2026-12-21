@@ -10,14 +10,8 @@ import {
   type SsmSdkStartInput,
 } from "./SsmStartSession.ts";
 
-const SECRET = "secret-access-key-of-the-role-9f8e7d";
+const SECRET = "text-the-sdk-put-in-its-message-9f8e7d";
 const TOKEN = "session-token-of-the-ssm-session-1a2b3c";
-const environment = {
-  AWS_ACCESS_KEY_ID: Redacted.make("AKIAEXAMPLE"),
-  AWS_SECRET_ACCESS_KEY: Redacted.make(SECRET),
-  AWS_SESSION_TOKEN: Redacted.make("role-session-token"),
-  AWS_REGION: "sa-east-1",
-};
 const input = {
   region: "sa-east-1",
   targetId: "i-0123456789abcdef0",
@@ -25,7 +19,7 @@ const input = {
     documentName: "AWS-StartSSHSession",
     parameters: { portNumber: ["22"] },
   },
-  environment,
+  profile: "acme-admin",
 };
 const answer = { SessionId: "dev-0abc", TokenValue: TOKEN, StreamUrl: "wss://stream" };
 
@@ -33,7 +27,7 @@ const serviceOf = (send: SsmSdkStart) => makeSsmStartSession(send);
 const named = (name: string) => Object.assign(new Error(`boom ${SECRET}`), { name });
 
 describe("#444/AC-6 StartSession through the SDK", () => {
-  it.effect("#444/AC-6 asks for the document of the request with the role credentials", () => {
+  it.effect("#444/AC-6 asks for the document of the request with the session's CLI profile", () => {
     const seen: SsmSdkStartInput[] = [];
     return Effect.gen(function* () {
       const payload = yield* serviceOf(async (call) => {
@@ -47,7 +41,7 @@ describe("#444/AC-6 StartSession through the SDK", () => {
       assert.equal(seen[0]?.target, "i-0123456789abcdef0");
       assert.equal(seen[0]?.documentName, "AWS-StartSSHSession");
       assert.deepEqual(seen[0]?.parameters, { portNumber: ["22"] });
-      assert.equal(seen[0]?.credentials.secretAccessKey, SECRET);
+      assert.equal(seen[0]?.profile, "acme-admin");
     });
   });
 
@@ -62,6 +56,7 @@ describe("#444/AC-6 StartSession through the SDK", () => {
 
   it.effect.each([
     ["ExpiredTokenException", "expired"],
+    ["TokenProviderError", "expired"],
     ["AccessDeniedException", "denied"],
     ["TargetNotConnected", "target-offline"],
     ["InternalFailure", "failed"],
@@ -89,18 +84,4 @@ describe("#444/AC-6 StartSession through the SDK", () => {
       assert.notInclude(error.message, SECRET);
     }),
   );
-
-  it.effect("#444/AC-5 an environment without credentials is denied before any call", () => {
-    let calls = 0;
-    return Effect.gen(function* () {
-      const error = yield* serviceOf(async () => {
-        calls += 1;
-        return answer;
-      })
-        .start({ ...input, environment: { AWS_REGION: "sa-east-1" } })
-        .pipe(Effect.flip);
-      assert.equal(error.reason, "denied");
-      assert.equal(calls, 0);
-    });
-  });
 });

@@ -17,7 +17,6 @@ vi.mock("electron", () => ({
 }));
 
 import { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
-import { DesktopAwsCredentials } from "../../cloud/DesktopAwsCredentials.ts";
 import * as DesktopSsm from "../../connections/ssm/DesktopSsm.ts";
 import { SsmMachineLister } from "../../connections/ssm/SsmMachineSearch.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
@@ -119,7 +118,7 @@ describe("searchSsmMachines", () => {
         problem: null,
       },
     ],
-    importable: [],
+    outOfScope: [],
     flow: null,
     problem: null,
   };
@@ -131,9 +130,10 @@ describe("searchSsmMachines", () => {
         get: Effect.succeedSome({ ...DEFAULT_CLIENT_SETTINGS, cloudConnectionsEnabled: labsOn }),
       }),
       // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the session is read, never signed in
-      Layer.mock(DesktopAwsCloud)({ getState: Effect.succeed(aws) }),
-      // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- only the environment of a profile is read
-      Layer.mock(DesktopAwsCredentials)({ environment: () => Effect.succeed({}) }),
+      Layer.mock(DesktopAwsCloud)({
+        getState: Effect.succeed(aws),
+        profileOf: () => Effect.succeed({ name: "acme-admin", region: null }),
+      }),
       Layer.succeed(SsmMachineLister, {
         list: (call) => {
           listed.push(call.region);

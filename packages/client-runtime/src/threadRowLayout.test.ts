@@ -10,6 +10,7 @@ import {
   setSidebarRowTokenForm,
   SIDEBAR_ROW_ITEMS,
   storedSidebarRowLayout,
+  withoutMobileUntrackedRowItems,
   withoutSidebarRowItem,
   type SidebarRowLayout,
 } from "./threadRowLayout.ts";
@@ -35,6 +36,27 @@ describe("stored thread row layouts", () => {
     expect(layout.hidden.map((token) => token.id)).not.toContain("title");
     expect(layout.keepLines).toEqual([]);
     expect(resolveSidebarRowLayout(storedSidebarRowLayout(layout))).toEqual(layout);
+  });
+});
+
+describe("the tags item", () => {
+  it("follows the environment on the default bottom line and starts hidden on mobile", () => {
+    expect(ids(resolveSidebarRowLayout({}).bottom)?.slice(0, 3)).toEqual([
+      "environment",
+      "tags",
+      "spacer",
+    ]);
+    expect(ids(resolveSidebarRowLayout({}, MOBILE_DEFAULT_STORED_LAYOUT).hidden)).toContain("tags");
+  });
+
+  it("never takes a line on mobile, however the layout was stored or set by an agent", () => {
+    const layout = resolveSidebarRowLayout(
+      { top: ["title", "tags"], bottom: ["terminals", "environment"] },
+      MOBILE_DEFAULT_STORED_LAYOUT,
+    );
+    const mobile = withoutMobileUntrackedRowItems(layout);
+    expect(VISIBLE_LINES.flatMap((line) => ids(mobile[line]))).not.toContain("tags");
+    expect(VISIBLE_LINES.flatMap((line) => ids(mobile[line]))).not.toContain("terminals");
   });
 });
 
