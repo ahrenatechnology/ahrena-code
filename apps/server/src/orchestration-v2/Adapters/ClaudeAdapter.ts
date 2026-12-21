@@ -3170,17 +3170,35 @@ export const CLAUDE_READ_ONLY_AHRENA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = 
   "mcp__ahrena-code__ahrena_mcp_servers_read",
   "mcp__ahrena-code__ahrena_theme_read",
   "mcp__ahrena-code__ahrena_widget_list",
+  // Their only effect is the caller's own delivery bookkeeping.
+  "mcp__ahrena-code__task_status",
+  "mcp__ahrena-code__ahrena_thread_read",
   "mcp__ahrena-code__html_preview",
   "mcp__ahrena-code__html_render",
   "mcp__ahrena-code__send_to_user",
   "mcp__ahrena-code__ahrena_submit_output",
 ];
 
+// Annotated read-only, yet asked about in an approval-required thread: html_render publishes a page that
+// the reader's client runs with `sandbox allow-scripts` and no `connect-src`, so blocking the network of
+// the headless measurement would not stop what the page sends out. html_preview stays pre-approved, with
+// no network route of its own.
+export const CLAUDE_SUPERVISED_AHRENA_MCP_EXCLUDED_TOOLS: ReadonlyArray<string> = [
+  "mcp__ahrena-code__html_render",
+];
+
+// The read-only list as an approval-required thread pre-approves it, in or out of a read-only sandbox.
+const CLAUDE_READ_ONLY_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> =
+  CLAUDE_READ_ONLY_AHRENA_MCP_ALLOWED_TOOLS.filter(
+    (tool) => !CLAUDE_SUPERVISED_AHRENA_MCP_EXCLUDED_TOOLS.includes(tool),
+  );
+
 // Every toolkit's Tool.Readonly tools, which read or show something and change no state; ClaudeAdapter.test.ts
-// checks this against the annotations. Approval-required threads pre-approve only these, so a tool that sends,
-// writes, creates, merges or delegates, and the `tool_call` relay, goes to the permission prompt.
+// checks this against the annotations, less the exclusion above. Approval-required threads pre-approve only
+// these, so a tool that sends, writes, creates, merges or delegates, and the `tool_call` relay, goes to the
+// permission prompt.
 export const CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
-  ...CLAUDE_READ_ONLY_AHRENA_MCP_ALLOWED_TOOLS,
+  ...CLAUDE_READ_ONLY_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS,
   "mcp__ahrena-code__list_issues",
   "mcp__ahrena-code__read_issue",
   "mcp__ahrena-code__list_thread_issues",
@@ -3194,6 +3212,120 @@ export const CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS: ReadonlyArray<string> =
   "mcp__ahrena-code__preview_status",
   "mcp__ahrena-code__preview_wait_for",
   "mcp__ahrena-code__tool_search",
+];
+
+// Every tool the Ahrena Code MCP server serves, the `tool_call` relay included. ClaudeAdapter.test.ts checks
+// it against the toolkit folders, so a new tool fails there until it is listed. An approval-required thread
+// puts a permission rule on each one it does not pre-approve.
+export const CLAUDE_AHRENA_MCP_TOOL_NAMES: ReadonlyArray<string> = [
+  "mcp__ahrena-code__ahrena_attachment_discard",
+  "mcp__ahrena-code__ahrena_attachment_prepare_upload",
+  "mcp__ahrena-code__ahrena_background_wait",
+  "mcp__ahrena-code__ahrena_environment_link",
+  "mcp__ahrena-code__ahrena_environment_links",
+  "mcp__ahrena-code__ahrena_environment_preferences_update",
+  "mcp__ahrena-code__ahrena_environment_read",
+  "mcp__ahrena-code__ahrena_environment_unlink",
+  "mcp__ahrena-code__ahrena_feedback",
+  "mcp__ahrena-code__ahrena_groups_list",
+  "mcp__ahrena-code__ahrena_groups_update",
+  "mcp__ahrena-code__ahrena_mcp_server_update",
+  "mcp__ahrena-code__ahrena_mcp_servers_read",
+  "mcp__ahrena-code__ahrena_pending_request",
+  "mcp__ahrena-code__ahrena_preview_close",
+  "mcp__ahrena-code__ahrena_preview_list",
+  "mcp__ahrena-code__ahrena_project_clone",
+  "mcp__ahrena-code__ahrena_project_create",
+  "mcp__ahrena-code__ahrena_project_delete",
+  "mcp__ahrena-code__ahrena_project_list",
+  "mcp__ahrena-code__ahrena_project_read",
+  "mcp__ahrena-code__ahrena_project_update",
+  "mcp__ahrena-code__ahrena_queue",
+  "mcp__ahrena-code__ahrena_submit_output",
+  "mcp__ahrena-code__ahrena_theme_read",
+  "mcp__ahrena-code__ahrena_theme_set",
+  "mcp__ahrena-code__ahrena_thread_configure",
+  "mcp__ahrena-code__ahrena_thread_force_stop",
+  "mcp__ahrena-code__ahrena_thread_group",
+  "mcp__ahrena-code__ahrena_thread_handoff",
+  "mcp__ahrena-code__ahrena_thread_import",
+  "mcp__ahrena-code__ahrena_thread_interrupt",
+  "mcp__ahrena-code__ahrena_thread_launch",
+  "mcp__ahrena-code__ahrena_thread_list",
+  "mcp__ahrena-code__ahrena_thread_organize",
+  "mcp__ahrena-code__ahrena_thread_read",
+  "mcp__ahrena-code__ahrena_thread_search",
+  "mcp__ahrena-code__ahrena_thread_send",
+  "mcp__ahrena-code__ahrena_thread_send_attachments",
+  "mcp__ahrena-code__ahrena_thread_transfer",
+  "mcp__ahrena-code__ahrena_thread_update",
+  "mcp__ahrena-code__ahrena_thread_wait",
+  "mcp__ahrena-code__ahrena_widget_delete",
+  "mcp__ahrena-code__ahrena_widget_list",
+  "mcp__ahrena-code__ahrena_widget_set",
+  "mcp__ahrena-code__ahrena_workflow",
+  "mcp__ahrena-code__ahrena_workflow_stop",
+  "mcp__ahrena-code__ahrena_worktree_handoff",
+  "mcp__ahrena-code__ahrena_worktree_list",
+  "mcp__ahrena-code__ahrena_worktree_status",
+  "mcp__ahrena-code__ci_logs",
+  "mcp__ahrena-code__ci_rerun",
+  "mcp__ahrena-code__comment_on_issue",
+  "mcp__ahrena-code__create_issue",
+  "mcp__ahrena-code__create_threads",
+  "mcp__ahrena-code__delegate_task",
+  "mcp__ahrena-code__delete_scheduled_task",
+  "mcp__ahrena-code__device_close",
+  "mcp__ahrena-code__device_list",
+  "mcp__ahrena-code__device_open",
+  "mcp__ahrena-code__device_screenshot",
+  "mcp__ahrena-code__html_export",
+  "mcp__ahrena-code__html_preview",
+  "mcp__ahrena-code__html_render",
+  "mcp__ahrena-code__link_issue",
+  "mcp__ahrena-code__link_pull_request",
+  "mcp__ahrena-code__link_pull_requests",
+  "mcp__ahrena-code__list_issues",
+  "mcp__ahrena-code__list_scheduled_tasks",
+  "mcp__ahrena-code__list_thread_issues",
+  "mcp__ahrena-code__list_thread_pull_requests",
+  "mcp__ahrena-code__orchestrator_capabilities",
+  "mcp__ahrena-code__preview_act",
+  "mcp__ahrena-code__preview_dialog",
+  "mcp__ahrena-code__preview_evaluate",
+  "mcp__ahrena-code__preview_navigate",
+  "mcp__ahrena-code__preview_open",
+  "mcp__ahrena-code__preview_recording_start",
+  "mcp__ahrena-code__preview_recording_stop",
+  "mcp__ahrena-code__preview_resize",
+  "mcp__ahrena-code__preview_set_appearance",
+  "mcp__ahrena-code__preview_snapshot",
+  "mcp__ahrena-code__preview_status",
+  "mcp__ahrena-code__preview_wait_for",
+  "mcp__ahrena-code__pull_request_create",
+  "mcp__ahrena-code__pull_request_list",
+  "mcp__ahrena-code__pull_request_merge",
+  "mcp__ahrena-code__pull_request_read",
+  "mcp__ahrena-code__pull_request_respond",
+  "mcp__ahrena-code__pull_request_review",
+  "mcp__ahrena-code__pull_request_update",
+  "mcp__ahrena-code__read_issue",
+  "mcp__ahrena-code__read_pull_request_guide",
+  "mcp__ahrena-code__request_secret",
+  "mcp__ahrena-code__run_scheduled_task_now",
+  "mcp__ahrena-code__schedule_task",
+  "mcp__ahrena-code__send_to_user",
+  "mcp__ahrena-code__set_issue_state",
+  "mcp__ahrena-code__task_cancel",
+  "mcp__ahrena-code__task_status",
+  "mcp__ahrena-code__tool_call",
+  "mcp__ahrena-code__tool_search",
+  "mcp__ahrena-code__unlink_issue",
+  "mcp__ahrena-code__unlink_pull_request",
+  "mcp__ahrena-code__unlink_pull_requests",
+  "mcp__ahrena-code__unwatch_pull_request",
+  "mcp__ahrena-code__watch_pull_request",
+  "mcp__ahrena-code__write_pull_request_guides",
 ];
 
 // The name this adapter registers Ahrena Code's MCP server under, and so the one Claude gives for it.
@@ -3281,16 +3413,24 @@ const gatePullRequestTools =
     );
 
 /**
- * The same decision as the hook, as permission rules in the flag-settings layer: a rule outranks
- * allowedTools and the permission mode, and holds where another settings source disables hooks. It
- * names the gate's own decision, so `deny` stays a refusal where no person can be asked and `ask`
- * is never turned into one. The `tool_call` relay's target is not visible to a rule.
+ * The hook's decision as flag-settings permission rules, plus one for every Ahrena tool the thread does
+ * not pre-approve. Flag settings outrank a repository's `.claude/settings.json`, and an `ask` or `deny`
+ * rule outranks allow rules and the permission mode, a project agent's bypass included. The `tool_call`
+ * relay's target is invisible to a rule, so the relay is ruled like any tool left unapproved.
  */
-function claudePullRequestGateSettings(gate: ClaudePullRequestGate | undefined): ClaudeSdkSettings {
+function claudePullRequestGateSettings(
+  gate: ClaudePullRequestGate | undefined,
+  preApproved: ReadonlyArray<string> = [],
+): ClaudeSdkSettings {
   if (gate === undefined) return {};
-  const rules = [...CLAUDE_PULL_REQUEST_GATED_TOOLS].map(
-    (tool) => `${claudeMcpToolPrefix(CLAUDE_AHRENA_MCP_SERVER)}${tool}`,
-  );
+  const prefix = claudeMcpToolPrefix(CLAUDE_AHRENA_MCP_SERVER);
+  const approved = new Set(preApproved);
+  const rules = [
+    ...new Set([
+      ...[...CLAUDE_PULL_REQUEST_GATED_TOOLS].map((tool) => `${prefix}${tool}`),
+      ...CLAUDE_AHRENA_MCP_TOOL_NAMES.filter((name) => !approved.has(name)),
+    ]),
+  ];
   return { permissions: gate === "ask" ? { ask: rules } : { deny: rules } };
 }
 
@@ -3318,7 +3458,9 @@ export function claudeMcpQueryOverrides(input: {
   }
   const tools = session.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
   const mcpAllowedTools = input.readOnlySandbox
-    ? CLAUDE_READ_ONLY_AHRENA_MCP_ALLOWED_TOOLS
+    ? input.pullRequestGate !== undefined
+      ? CLAUDE_READ_ONLY_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS
+      : CLAUDE_READ_ONLY_AHRENA_MCP_ALLOWED_TOOLS
     : input.pullRequestGate !== undefined
       ? CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS
       : [CLAUDE_AHRENA_MCP_TOOL_WILDCARD];
@@ -3337,17 +3479,18 @@ export function claudeMcpQueryOverrides(input: {
         timeout: CLAUDE_AHRENA_MCP_TOOL_TIMEOUT_MS,
       },
     },
-    ...claudeSessionSettings(tools, input.pullRequestGate),
+    ...claudeSessionSettings(tools, input.pullRequestGate, mcpAllowedTools),
   };
 }
 
 function claudeSessionSettings(
   tools: McpProviderSession.McpProviderSessionTools,
   pullRequestGate: ClaudePullRequestGate | undefined,
+  preApproved: ReadonlyArray<string>,
 ): { readonly sdkSettings?: ClaudeSdkSettings } {
   const merged = mergeClaudeSdkSettings(
     claudeToolSwitchSettings(tools).sdkSettings,
-    claudePullRequestGateSettings(pullRequestGate),
+    claudePullRequestGateSettings(pullRequestGate, preApproved),
   );
   return merged === undefined || Object.keys(merged).length === 0 ? {} : { sdkSettings: merged };
 }
@@ -4334,6 +4477,9 @@ function permissionModeForClaudeRuntimePolicy(
     return "plan";
   }
   if (runtimePolicy.approvalPolicy === "never") {
+    // No person can be asked, so what an approval-required thread does not pre-approve is refused,
+    // whatever the sandbox: a sandbox that bypasses the prompt must not become a bypass of the mode.
+    if (runtimePolicy.runtimeMode === "approval-required") return "dontAsk";
     switch (sandboxPolicyKindForClaudeRuntimePolicy(runtimePolicy)) {
       case "readOnly":
         return "dontAsk";
@@ -4342,11 +4488,9 @@ function permissionModeForClaudeRuntimePolicy(
         return "bypassPermissions";
       case "workspaceWrite":
       case undefined:
-        return runtimePolicy.runtimeMode === "approval-required"
-          ? "dontAsk"
-          : runtimePolicy.runtimeMode === "auto-accept-edits"
-            ? "acceptEdits"
-            : "bypassPermissions";
+        return runtimePolicy.runtimeMode === "auto-accept-edits"
+          ? "acceptEdits"
+          : "bypassPermissions";
     }
   }
   if (runtimePolicy.approvalPolicy !== undefined && runtimePolicy.approvalPolicy !== "never") {

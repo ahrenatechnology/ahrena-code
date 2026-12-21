@@ -117,7 +117,8 @@ const TaskStatusTool = Tool.make("task_status", {
   dependencies,
 })
   .annotate(Tool.Title, "Get delegated task status")
-  .annotate(Tool.Readonly, false)
+  // Its only effect is the caller's own delivery bookkeeping (marking a child result read).
+  .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
@@ -269,7 +270,8 @@ const ThreadReadTool = Tool.make("ahrena_thread_read", {
 })
   .annotate(Tool.Title, "Read a Ahrena Code thread")
   .annotate(Tool.Strict, true)
-  .annotate(Tool.Readonly, false)
+  // Its only effect is the caller's own delivery bookkeeping (marking a child result read).
+  .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 

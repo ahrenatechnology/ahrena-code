@@ -102,6 +102,11 @@ const pageSource = Effect.fn("HtmlToolkit.pageSource")(function* (input: {
   return { path: input.path, localImages };
 });
 
+// A thread that asks before it acts has html_preview pre-approved, so the page it measures gets no
+// route out: a page that names a public host would otherwise reach it without a prompt.
+export const previewNetworkFor = (runtimeMode: RuntimeMode): "public" | "none" =>
+  runtimeMode === "approval-required" ? "none" : "public";
+
 // The calling thread's working directory, derived as the runtime policy derives it
 // (orchestration-v2/RuntimePolicy.ts): its worktree, else its project's workspace root. It decides
 // which scratch folder is a write root, so the caller's own is the only one. Undefined when the
@@ -166,9 +171,11 @@ const handlers = {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const htmlRender = yield* HtmlRender.HtmlRender;
       const source = yield* pageSource(input);
+      const { limits } = yield* loadCaller();
       const { png, ...preview } = yield* htmlRender
         .preview({
           ...source,
+          network: previewNetworkFor(limits.runtimeMode),
           threadId: scope.thread?.threadId,
           width: input.width,
           appearance: input.appearance,

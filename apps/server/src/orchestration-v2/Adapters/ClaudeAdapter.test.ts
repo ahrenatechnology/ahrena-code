@@ -98,6 +98,7 @@ import { IssuesToolkit } from "../../mcp/toolkits/issues/tools.ts";
 import { PreviewToolkit } from "../../mcp/toolkits/preview/tools.ts";
 import { PullRequestsToolkit } from "../../mcp/toolkits/pullRequests/tools.ts";
 import { ToolSearchToolkit } from "../../mcp/toolkits/toolSearch/tools.ts";
+import * as McpToolExposure from "../../mcp/McpToolExposure.ts";
 import { WorkflowToolkit } from "../../mcp/toolkits/workflow/tools.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import {
@@ -751,6 +752,63 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.deepEqual(queryPolicy, expected as ClaudeAdapter.ClaudeRuntimeQueryPolicy);
   });
 
+  it.each([
+    ["dangerFullAccess", { type: "dangerFullAccess" as const }],
+    ["externalSandbox", { type: "externalSandbox" as const, networkAccess: "restricted" as const }],
+    ["workspaceWrite", { type: "workspaceWrite" as const }],
+    [
+      "readOnly",
+      { type: "readOnly" as const, access: { type: "fullAccess" as const }, networkAccess: false },
+    ],
+    ["no sandbox policy", undefined],
+  ])(
+    "#536/AC-2 refuses what an approval-required thread does not pre-approve whatever the sandbox: %s",
+    (_name, sandboxPolicy) => {
+      const queryPolicy = ClaudeAdapter.claudeRuntimeQueryPolicyForRuntimePolicy(
+        ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+          runtimeMode: "approval-required",
+          approvalPolicy: "never",
+          interactionMode: "default",
+          cwd: "/workspace",
+          ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
+        }),
+      );
+      assert.equal(queryPolicy.permissionMode, "dontAsk");
+      assert.isFalse(queryPolicy.installPermissionCallback);
+      assert.isUndefined(queryPolicy.allowDangerouslySkipPermissions);
+    },
+  );
+
+  it.each([
+    ["full-access", "dangerFullAccess", "bypassPermissions"],
+    ["full-access", "externalSandbox", "bypassPermissions"],
+    ["full-access", undefined, "bypassPermissions"],
+    ["auto", "dangerFullAccess", "bypassPermissions"],
+    ["auto", "workspaceWrite", "bypassPermissions"],
+    ["auto-accept-edits", "workspaceWrite", "acceptEdits"],
+  ] as const)(
+    "#536/AC-2 maps %s with approvals off and sandbox %s to %s as before",
+    (runtimeMode, sandboxKind, permissionMode) => {
+      const queryPolicy = ClaudeAdapter.claudeRuntimeQueryPolicyForRuntimePolicy(
+        ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+          runtimeMode,
+          approvalPolicy: "never",
+          interactionMode: "default",
+          cwd: "/workspace",
+          ...(sandboxKind === undefined
+            ? {}
+            : {
+                sandboxPolicy:
+                  sandboxKind === "externalSandbox"
+                    ? { type: sandboxKind, networkAccess: "restricted" }
+                    : { type: sandboxKind },
+              }),
+        }),
+      );
+      assert.equal(queryPolicy.permissionMode, permissionMode);
+    },
+  );
+
   const AHRENA_MCP_SERVERS = {
     "ahrena-code": {
       type: "http",
@@ -799,17 +857,8 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     );
   });
 
-  it("#525/AC-1 pre-approves exactly the annotated read-only tools of every toolkit in a supervised thread", () => {
-    const overrides = ClaudeAdapter.claudeMcpQueryOverrides({
-      mcpSession: makeMcpSession(ThreadId.make("thread-claude-mcp-supervised")),
-      readOnlySandbox: false,
-      pullRequestGate: "ask",
-    });
-    assert.deepEqual(
-      overrides.allowedTools,
-      ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS,
-    );
-
+  // Every toolkit the server registers, by folder. A new toolkit folder fails here until it joins the list.
+  const ahrenaToolkits = () => {
     const toolkits = {
       attachment: AttachmentToolkit,
       device: DeviceToolkit,
@@ -830,7 +879,6 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       workflow: WorkflowToolkit,
       worktree: WorktreeToolkit,
     };
-    // A new toolkit folder fails here until it joins the list above.
     const toolkitFolders = NodeFS.readdirSync(
       NodePath.join(import.meta.dirname, "../../mcp/toolkits"),
       { withFileTypes: true },
@@ -839,6 +887,21 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       .map((entry) => entry.name)
       .sort();
     assert.deepEqual(toolkitFolders, Object.keys(toolkits).sort());
+    return toolkits;
+  };
+
+  it("#525/AC-1 pre-approves exactly the annotated read-only tools of every toolkit in a supervised thread", () => {
+    const overrides = ClaudeAdapter.claudeMcpQueryOverrides({
+      mcpSession: makeMcpSession(ThreadId.make("thread-claude-mcp-supervised")),
+      readOnlySandbox: false,
+      pullRequestGate: "ask",
+    });
+    assert.deepEqual(
+      overrides.allowedTools,
+      ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS,
+    );
+
+    const toolkits = ahrenaToolkits();
     const readOnlyToolNames = [
       ...new Set(
         Object.values(toolkits)
@@ -847,10 +910,54 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           .map((tool) => `mcp__ahrena-code__${tool.name}`),
       ),
     ].sort();
+    // html_render is annotated read-only, but the page it publishes runs scripts in the reader's client
+    // with no connect-src, so an approval-required thread asks before it.
+    const excluded = ["mcp__ahrena-code__html_render"];
     assert.deepEqual(
       [...ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS].sort(),
-      readOnlyToolNames,
+      readOnlyToolNames.filter((name) => !excluded.includes(name)),
     );
+    assert.deepEqual([...ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_EXCLUDED_TOOLS], excluded);
+    // task_status and ahrena_thread_read only record the caller's own delivery.
+    for (const name of ["task_status", "ahrena_thread_read", "html_preview"]) {
+      assert.include(
+        ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS,
+        `mcp__ahrena-code__${name}`,
+      );
+    }
+  });
+
+  it("#536/AC-3 lists every Ahrena MCP tool, so a supervised thread can name each one it does not pre-approve", () => {
+    const names = [
+      ...new Set(
+        Object.values(ahrenaToolkits())
+          .flatMap((toolkit) => Object.values(toolkit.tools))
+          .map((tool) => `mcp__ahrena-code__${tool.name}`),
+      ),
+      // The relay is registered outside the toolkits (McpHttpServer's registerToolCall).
+      `mcp__ahrena-code__${McpToolExposure.TOOL_CALL}`,
+    ].sort();
+    assert.deepEqual([...ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_NAMES].sort(), names);
+    assert.lengthOf(new Set(ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_NAMES), names.length);
+  });
+
+  it("#536/AC-1 keeps html_render pre-approved in a read-only sandbox outside an approval-required thread, and asks inside one", () => {
+    const render = "mcp__ahrena-code__html_render";
+    const session = makeMcpSession(ThreadId.make("thread-claude-mcp-render"));
+    const plain = ClaudeAdapter.claudeMcpQueryOverrides({
+      mcpSession: session,
+      readOnlySandbox: true,
+    });
+    assert.include(plain.allowedTools ?? [], render);
+    assert.isUndefined(plain.sdkSettings);
+    const supervised = ClaudeAdapter.claudeMcpQueryOverrides({
+      mcpSession: session,
+      readOnlySandbox: true,
+      pullRequestGate: "ask",
+    });
+    assert.notInclude(supervised.allowedTools ?? [], render);
+    assert.include(supervised.allowedTools ?? [], "mcp__ahrena-code__html_preview");
+    assert.include(supervised.sdkSettings?.permissions?.ask ?? [], render);
   });
 
   it("invalidates live-query reuse when MCP credentials rotate or tracked folders change", () => {
@@ -1363,7 +1470,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       () =>
         Effect.gen(function* () {
           const opened = yield* openTurn(APPROVAL_REQUIRED);
-          assert.deepEqual(permissionsOf(opened)?.ask, GATED_RULES);
+          assert.includeMembers(permissionsOf(opened)?.ask ?? [], GATED_RULES);
           assert.isUndefined(permissionsOf(opened)?.deny);
         }).pipe(Effect.provide(layerAdapterTest)),
     );
@@ -1371,7 +1478,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     it.effect("#499/AC-1 denies both tools in the settings where approvals are off", () =>
       Effect.gen(function* () {
         const opened = yield* openTurn({ ...APPROVAL_REQUIRED, approvalPolicy: "never" });
-        assert.deepEqual(permissionsOf(opened)?.deny, GATED_RULES);
+        assert.includeMembers(permissionsOf(opened)?.deny ?? [], GATED_RULES);
         assert.isUndefined(permissionsOf(opened)?.ask);
       }).pipe(Effect.provide(layerAdapterTest)),
     );
@@ -1412,7 +1519,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
               "ask",
             ]);
           }
-          assert.deepEqual(permissionsOf(opened)?.ask, GATED_RULES);
+          assert.includeMembers(permissionsOf(opened)?.ask ?? [], GATED_RULES);
         }).pipe(Effect.provide(layerAdapterTest)),
     );
 
@@ -1424,7 +1531,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           sandboxPolicy: READ_ONLY_SANDBOX,
         });
         assert.deepEqual(yield* decisionsFor(opened, PR_TOOL("pull_request_merge"), {}), ["deny"]);
-        assert.deepEqual(permissionsOf(opened)?.deny, GATED_RULES);
+        assert.includeMembers(permissionsOf(opened)?.deny ?? [], GATED_RULES);
       }).pipe(Effect.provide(layerAdapterTest)),
     );
 
@@ -1460,7 +1567,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           skillOverrides: { "grill-me": "off" },
           deniedMcpServers: [{ serverName: "docs" }],
         });
-        assert.deepEqual(permissionsOf(opened)?.ask, GATED_RULES);
+        assert.includeMembers(permissionsOf(opened)?.ask ?? [], GATED_RULES);
       }).pipe(Effect.provide(layerAdapterTest)),
     );
 
@@ -1472,7 +1579,8 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           { servers: [], disabledSkills: ["grill-me"], fingerprint: "a" },
         );
         assert.deepEqual(permissionsOf(opened)?.allow, ["Bash(ls)"]);
-        assert.deepEqual(permissionsOf(opened)?.ask, ["Bash(rm:*)", ...GATED_RULES]);
+        assert.equal(permissionsOf(opened)?.ask?.[0], "Bash(rm:*)");
+        assert.includeMembers(permissionsOf(opened)?.ask ?? [], GATED_RULES);
         assert.deepEqual(permissionsOf(opened)?.deny, ["Read(.env)"]);
         assert.deepInclude(opened.settings, { skillOverrides: { lint: "off", "grill-me": "off" } });
       }).pipe(Effect.provide(layerAdapterTest)),
@@ -1514,6 +1622,72 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           assert.isUndefined(matcher.onFailure);
         }
       }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    const AHRENA_ASKED = (opened: ClaudeAdapter.ClaudeAgentSdkQueryOptions, rule: "ask" | "deny") =>
+      permissionsOf(opened)?.[rule] ?? [];
+
+    it.effect(
+      "#536/AC-3 asks, in the flag settings, for every Ahrena tool the thread does not pre-approve",
+      () =>
+        Effect.gen(function* () {
+          const opened = yield* openTurn(APPROVAL_REQUIRED);
+          const allowed = opened.allowedTools ?? [];
+          const asked = AHRENA_ASKED(opened, "ask");
+          for (const tool of ["delegate_task", "html_render", "tool_call", "ahrena_thread_send"]) {
+            assert.include(asked, PR_TOOL(tool));
+          }
+          for (const tool of ["task_status", "ahrena_thread_read", "html_preview", "tool_search"]) {
+            assert.include(allowed, PR_TOOL(tool));
+            assert.notInclude(asked, PR_TOOL(tool));
+          }
+          for (const name of ClaudeAdapter.CLAUDE_AHRENA_MCP_TOOL_NAMES) {
+            assert.notEqual(allowed.includes(name), asked.includes(name), name);
+          }
+          assert.lengthOf(new Set(asked), asked.length);
+          assert.isUndefined(permissionsOf(opened)?.deny);
+        }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("#536/AC-3 denies those tools where approvals are off, whatever the sandbox", () =>
+      Effect.gen(function* () {
+        for (const sandboxPolicy of [
+          undefined,
+          { type: "dangerFullAccess" as const },
+          { type: "externalSandbox" as const, networkAccess: "restricted" as const },
+          READ_ONLY_SANDBOX,
+        ]) {
+          const opened = yield* openTurn({
+            ...APPROVAL_REQUIRED,
+            approvalPolicy: "never",
+            ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
+          });
+          assert.equal(opened.permissionMode, "dontAsk");
+          assert.isUndefined(opened.allowDangerouslySkipPermissions);
+          const denied = AHRENA_ASKED(opened, "deny");
+          assert.include(denied, PR_TOOL("delegate_task"));
+          assert.include(denied, PR_TOOL("html_render"));
+          assert.notInclude(denied, PR_TOOL("task_status"));
+          assert.isUndefined(permissionsOf(opened)?.ask);
+        }
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect(
+      "#536/AC-1 pre-approves html_preview but not html_render in an approval-required thread",
+      () =>
+        Effect.gen(function* () {
+          const allowed = (yield* openTurn(APPROVAL_REQUIRED)).allowedTools ?? [];
+          assert.include(allowed, PR_TOOL("html_preview"));
+          assert.notInclude(allowed, PR_TOOL("html_render"));
+          const readOnly = yield* openTurn({
+            runtimeMode: "full-access",
+            approvalPolicy: "never",
+            sandboxPolicy: READ_ONLY_SANDBOX,
+          });
+          assert.include(readOnly.allowedTools ?? [], PR_TOOL("html_render"));
+          assert.isUndefined(permissionsOf(readOnly));
+        }).pipe(Effect.provide(layerAdapterTest)),
     );
 
     it("#499/AC-1 reopens a live query when the gate changes under the same policy key", () => {
