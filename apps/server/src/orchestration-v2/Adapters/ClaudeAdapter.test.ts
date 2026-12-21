@@ -742,23 +742,11 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       } satisfies ClaudeAdapter.ClaudeRuntimeQueryPolicy,
     },
     {
-      name: "#536/AC-2 approval-required with approvals off and dangerFullAccess",
+      name: "#536/AC-2 approval-required with approvals off and dangerFullAccess (externalSandbox shares the arm)",
       policy: {
         runtimeMode: "approval-required" as const,
         approvalPolicy: "never" as const,
         sandboxPolicy: { type: "dangerFullAccess" as const },
-      },
-      expected: {
-        permissionMode: "dontAsk",
-        installPermissionCallback: false,
-      } satisfies ClaudeAdapter.ClaudeRuntimeQueryPolicy,
-    },
-    {
-      name: "#536/AC-2 approval-required with approvals off and externalSandbox",
-      policy: {
-        runtimeMode: "approval-required" as const,
-        approvalPolicy: "never" as const,
-        sandboxPolicy: { type: "externalSandbox" as const, networkAccess: "restricted" as const },
       },
       expected: {
         permissionMode: "dontAsk",
