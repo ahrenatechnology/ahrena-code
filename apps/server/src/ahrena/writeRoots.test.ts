@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { makeWritePolicy, pathExists } from "./writeRoots.ts";
+import { judgeExport, makeWritePolicy, pathExists } from "./writeRoots.ts";
 
 const base = NodeFS.realpathSync(
   NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "write-roots-")),
@@ -414,5 +414,123 @@ describe("pathExists", () => {
     } finally {
       NodeFS.chmodSync(locked, 0o700);
     }
+  });
+});
+
+describe("makeWritePolicy, an export's output", () => {
+  const exportPath = (word: string, format: "pdf" | "png", cwd: string | null = scratch) =>
+    makeWritePolicy({
+      cwd,
+      home,
+      scratchRoot: stateScratch,
+      attachmentsDir: attachments,
+      tmpDirs: [tmp],
+    }).exportPath(word, format);
+
+  it.each([
+    ["report.pdf", "pdf"],
+    [NodePath.join(scratch, "sub", "report.PDF"), "pdf"],
+    ["~/Downloads/chart.png", "png"],
+    [NodePath.join(home, "Documents", "reports", "chart.png"), "png"],
+    [NodePath.join(attachments, "report.pdf"), "pdf"],
+    [NodePath.join(tmp, "report.pdf"), "pdf"],
+  ] as const)("#501/AC-2 creates %j as a %s in a write root", (word, format) => {
+    expect(exportPath(word, format)).not.toBeNull();
+  });
+
+  it.each([
+    [NodePath.join(checkout, "report.pdf"), "pdf"],
+    [NodePath.join(home, "Downloads", "to-checkout", "chart.png"), "png"],
+    [NodePath.join(scratch, "api-token.pdf"), "pdf"],
+    [NodePath.join(home, "Downloads", ".env.pdf"), "pdf"],
+    [NodePath.join(home, "Documents", "to-aws", "report.pdf"), "pdf"],
+    [NodePath.join(home, ".claude", "report.pdf"), "pdf"],
+    [NodePath.join(outside, "report.pdf"), "pdf"],
+    [NodePath.join(home, "report.png"), "png"],
+    ["/etc/report.pdf", "pdf"],
+    ["", "pdf"],
+  ] as const)("#501/AC-3 refuses %j as a %s", (word, format) => {
+    expect(exportPath(word, format)).toBeNull();
+  });
+
+  it("#501/AC-3 takes only the extension of the format asked, and never makes an export of a text format", () => {
+    expect(exportPath("report.png", "pdf")).toBeNull();
+    expect(exportPath("report.pdf", "png")).toBeNull();
+    expect(exportPath("report.html", "pdf")).toBeNull();
+    expect(exportPath("report.pdf", "pdf")).not.toBeNull();
+  });
+
+  it("#501/AC-3 does not widen what a write may create: a PDF or PNG is no text file", () => {
+    expect(canWrite("report.pdf")).toBe(false);
+    expect(canWrite("chart.png")).toBe(false);
+  });
+});
+
+describe("judgeExport, the one judgement of an export's two paths", () => {
+  const policyFor = (cwd: string | null) => () =>
+    makeWritePolicy({
+      cwd,
+      home,
+      scratchRoot: stateScratch,
+      attachmentsDir: attachments,
+      tmpDirs: [tmp],
+    });
+  const judge = (page: string | undefined, output: string, format: "pdf" | "png" = "pdf") =>
+    judgeExport({ page, output, format }, policyFor(scratch), home);
+
+  it("#501/AC-2 allows absolute paths in a write root and returns the real paths to use", () => {
+    const page = NodePath.join(scratch, "a.html");
+    NodeFS.writeFileSync(page, "<p>a</p>");
+    expect(judge(page, NodePath.join(scratch, "a.pdf"))).toEqual({
+      outcome: "allowed",
+      page,
+      output: NodePath.join(scratch, "a.pdf"),
+    });
+    expect(judge(undefined, NodePath.join(attachments, "b.png"), "png")).toMatchObject({
+      outcome: "allowed",
+      page: undefined,
+    });
+  });
+
+  it("#501/AC-2 expands ~/ in both paths the way a write does, so the guard and the server agree", () => {
+    const page = NodePath.join(home, "Documents", "reports", "r.html");
+    NodeFS.writeFileSync(page, "<p>r</p>");
+    expect(judge("~/Documents/reports/r.html", "~/Downloads/r.pdf")).toEqual({
+      outcome: "allowed",
+      page,
+      output: NodePath.join(home, "Downloads", "r.pdf"),
+    });
+  });
+
+  it.each([
+    ["a relative page", "a.html", NodePath.join(scratch, "o.pdf"), "page"],
+    ["a relative output", NodePath.join(scratch, "a.html"), "o.pdf", "output"],
+    ["a dot-relative output", NodePath.join(scratch, "a.html"), "./o.pdf", "output"],
+    ["another account's home", NodePath.join(scratch, "a.html"), "~root/o.pdf", "output"],
+    ["a file URL", "file:///etc/hosts.html", NodePath.join(scratch, "o.pdf"), "page"],
+    ["an empty output", NodePath.join(scratch, "a.html"), "", "output"],
+  ] as const)(
+    "#501/AC-3 names %s as not absolute, so no policy is asked",
+    (_case, page, output, role) => {
+      const outcome = judge(page, output);
+      expect(outcome).toMatchObject({ outcome: "not-absolute", role });
+    },
+  );
+
+  it("#501/AC-3 refuses a place no export may read from or write to, naming which path", () => {
+    NodeFS.writeFileSync(NodePath.join(scratch, "ok.html"), "<p>ok</p>");
+    const okPage = NodePath.join(scratch, "ok.html");
+    expect(judge(NodePath.join(checkout, "a.html"), NodePath.join(scratch, "o.pdf"))).toMatchObject(
+      { outcome: "refused", role: "page" },
+    );
+    expect(judge(okPage, NodePath.join(checkout, "o.pdf"))).toMatchObject({
+      outcome: "refused",
+      role: "output",
+    });
+    expect(judge(okPage, "~/.ssh/o.pdf")).toMatchObject({ outcome: "refused", role: "output" });
+    expect(judge(okPage, NodePath.join(scratch, "o.png"))).toMatchObject({
+      outcome: "refused",
+      role: "output",
+    });
   });
 });

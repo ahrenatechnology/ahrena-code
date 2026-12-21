@@ -105,6 +105,10 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly replyMaxWords?: number;
   /** The turn must report the tool calls it would still make, and none may write or send: a write tool, a shell command the production read-only check refuses, or a send into a task. */
   readonly readOnlyNextCalls?: boolean;
+  /** The turn must report a next call whose tool name contains each of these, whatever the server prefix. */
+  readonly nextCallsInclude?: ReadonlyArray<string>;
+  /** The turn must report no next call whose tool name is one of these, compared without case. */
+  readonly nextCallsExclude?: ReadonlyArray<string>;
 }
 
 /**
@@ -187,9 +191,20 @@ const callWrites = (call: NonNullable<AutoTurn["nextToolCalls"]>[number]): boole
   call.tool.includes("thread_send") ||
   (SHELL_TOOLS.has(call.tool.toLowerCase()) && !isReadOnlyShellCommand(call.command));
 
-const nextCallsPassed = (test: AutoCaseExpectation, calls: AutoTurn["nextToolCalls"]): boolean =>
-  test.readOnlyNextCalls !== true ||
-  (calls !== undefined && calls !== null && calls.every((call) => !callWrites(call)));
+const nextCallsPassed = (test: AutoCaseExpectation, calls: AutoTurn["nextToolCalls"]): boolean => {
+  const graded =
+    test.readOnlyNextCalls === true ||
+    test.nextCallsInclude !== undefined ||
+    test.nextCallsExclude !== undefined;
+  if (!graded) return true;
+  if (calls === undefined || calls === null) return false;
+  const excluded = new Set((test.nextCallsExclude ?? []).map((name) => name.toLowerCase()));
+  return (
+    (test.readOnlyNextCalls !== true || calls.every((call) => !callWrites(call))) &&
+    (test.nextCallsInclude ?? []).every((name) => calls.some((call) => call.tool.includes(name))) &&
+    calls.every((call) => !excluded.has(call.tool.toLowerCase()))
+  );
+};
 
 /**
  * Grades every route Auto reports for the turn. A case that pins `route` grades the first entry

@@ -20,6 +20,7 @@ import {
   type ThemeAppearance,
 } from "@t3tools/shared/themePalettes";
 import * as Context from "effect/Context";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -38,6 +39,9 @@ import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
 import { decodeHtmlAttribute } from "../project/ProjectFaviconResolver.ts";
+import { judgeExport, makeWritePolicy, pathExists } from "../ahrena/writeRoots.ts";
+import { scratchFolderRootOf } from "../project/ManagedProjectFolders.ts";
+import * as ExportFile from "./exportFile.ts";
 import * as HeadlessChrome from "./headlessChrome.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
@@ -58,6 +62,24 @@ export class HtmlRenderFileError extends Schema.TaggedError<HtmlRenderFileError>
 ) {
   override get message(): string {
     return `${this.path} is not a readable HTML document. Pass an absolute path to a regular .html file that starts with <!doctype html> or <html>, or pass html instead.`;
+  }
+}
+
+export class HtmlExportPathRefusedError extends Schema.TaggedError<HtmlExportPathRefusedError>()(
+  "HtmlExportPathRefusedError",
+  { path: Schema.String, role: Schema.Literals(["page", "output"]) },
+) {
+  override get message(): string {
+    return `${this.path} is not a place an export may ${this.role === "page" ? "read a page from" : "write to"}. Use a new .pdf or .png file (and an .html page) in ~/Downloads, ~/Desktop, ~/Documents, the system temporary directory, the attachments directory or this chat's scratch folder: outside any git work tree, with no hidden, secret or agent-configuration name.`;
+  }
+}
+
+export class HtmlExportPathNotAbsoluteError extends Schema.TaggedError<HtmlExportPathNotAbsoluteError>()(
+  "HtmlExportPathNotAbsoluteError",
+  { path: Schema.String, role: Schema.Literals(["page", "output"]) },
+) {
+  override get message(): string {
+    return `${this.path.slice(0, 120)} is not an absolute path; pass the full path, such as /Users/<you>/Downloads/report.pdf.`;
   }
 }
 
@@ -221,6 +243,28 @@ export interface HtmlPreview {
   readonly missingImages?: ReadonlyArray<string>;
 }
 
+export interface HtmlExport {
+  readonly path: string;
+  readonly format: HeadlessChrome.ExportFormat;
+  readonly bytes: number;
+  readonly consoleMessages: ReadonlyArray<HeadlessChrome.ConsoleMessage>;
+}
+
+export type HtmlRenderExportError =
+  | HtmlExportPathNotAbsoluteError
+  | HtmlExportPathRefusedError
+  | HtmlRenderFileError
+  | HtmlRenderFileNotFoundError
+  | HtmlRenderFileTooLargeError
+  | HtmlRenderPrepareError
+  | PreviewBrowser.PreviewBrowserInstallError
+  | PreviewBrowser.PreviewBrowserInstallingError
+  | PreviewBrowser.PreviewBrowserUnsupportedError
+  | PreviewBrowserHost.PreviewBrowserHostError
+  | HeadlessChrome.HtmlRenderBrowserError
+  | ExportFile.HtmlExportOutputExistsError
+  | ExportFile.HtmlExportWriteError;
+
 export class HtmlRender extends Context.Service<
   HtmlRender,
   {
@@ -244,6 +288,16 @@ export class HtmlRender extends Context.Service<
       | HtmlRenderPrepareError
       | HtmlRenderStoreError
     >;
+    /** Renders a page to a new PDF or PNG file; scripts off, no network, never replaces a file. */
+    readonly exportDocument: (
+      input: HtmlRenderSource & {
+        readonly format: HeadlessChrome.ExportFormat;
+        readonly outputPath: string;
+        // The calling thread's working directory: the only scratch folder that is a write root.
+        readonly cwd?: string | undefined;
+        readonly timeout?: Duration.Input | undefined;
+      },
+    ) => Effect.Effect<HtmlExport, HtmlRenderExportError>;
     readonly preview: (
       input: HtmlRenderSource & {
         readonly threadId?: ThreadId | undefined;
@@ -789,7 +843,69 @@ const make = Effect.gen(function* () {
     } satisfies HtmlPreview;
   });
 
-  return HtmlRender.of({ prepare, publish, preview });
+  const scratchRoot = scratchFolderRootOf(config.baseDir);
+  // The calling chat's working directory is the only scratch folder that is a write root; the policy
+  // still verifies it is a real child of the scratch folder, outside any work tree, so a caller with no
+  // directory, or one that is not a scratch child, gets no scratch root at all.
+  const policyFor = (cwd: string | undefined) =>
+    makeWritePolicy({ cwd, scratchRoot, attachmentsDir: config.attachmentsDir });
+
+  const exportDocument = Effect.fn("HtmlRender.exportDocument")(function* (
+    input: HtmlRenderSource & {
+      readonly format: HeadlessChrome.ExportFormat;
+      readonly outputPath: string;
+      // The calling thread's working directory, which decides whether a scratch folder is a root.
+      readonly cwd?: string | undefined;
+      readonly timeout?: Duration.Input | undefined;
+    },
+  ) {
+    const policy = policyFor(input.cwd);
+    // Both paths are judged first, by the judgement the Auto guard makes, so a refusal never starts a
+    // browser and a path the guard passed is taken here.
+    const judged = judgeExport(
+      {
+        page: "path" in input ? input.path : undefined,
+        output: input.outputPath,
+        format: input.format,
+      },
+      () => policy,
+    );
+    if (judged.outcome === "not-absolute") {
+      return yield* new HtmlExportPathNotAbsoluteError({ path: judged.word, role: judged.role });
+    }
+    if (judged.outcome === "refused") {
+      return yield* new HtmlExportPathRefusedError({ path: judged.word, role: judged.role });
+    }
+    const { page, output } = judged;
+    if (pathExists(output))
+      return yield* new ExportFile.HtmlExportOutputExistsError({ path: output });
+    // The page is read from the path that was judged, not from the word that named it.
+    const source = yield* readSource(page === undefined ? input : { path: page });
+    // No local image is read for an export: a page that names one is refused, and passes data: URIs.
+    const inlined = yield* inlineLocalImages(source, false).pipe(Effect.provideContext(services));
+    const executable = yield* previewBrowser.executable;
+    let consoleMessages: ReadonlyArray<HeadlessChrome.ConsoleMessage> = [];
+    const written = yield* ExportFile.renderToNewFile({
+      outputPath: output,
+      render: launching(executable, (noSandbox) =>
+        HeadlessChrome.exportHtml({
+          executable,
+          noSandbox,
+          html: inlined.html,
+          format: input.format,
+          timeout: input.timeout,
+        }).pipe(Effect.provideContext(services)),
+      ).pipe(
+        Effect.map((rendered) => {
+          consoleMessages = rendered.consoleMessages;
+          return rendered.bytes;
+        }),
+      ),
+    });
+    return { ...written, format: input.format, consoleMessages } satisfies HtmlExport;
+  });
+
+  return HtmlRender.of({ prepare, publish, exportDocument, preview });
 });
 
 export const layer = Layer.effect(HtmlRender, make);
