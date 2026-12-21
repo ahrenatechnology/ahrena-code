@@ -19,9 +19,7 @@ import { T3_HOME } from "../e2e.config.ts";
 import { auditAccessibility } from "./axe.ts";
 import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
-// Wireframe: docs/wireframes/auto-display-name.md (approved by Fernando on 2026-12-20).
-// Red until the web layers put the "Nome do Auto" row in Settings > Labs > Beta and make the
-// composer control, the agent shelf and the sidebar coordinator read the resolved name.
+// Wireframe: docs/wireframes/auto-display-name.md
 
 const settingsPath = NodePath.join(T3_HOME, "userdata/settings.json");
 const BETA_SECTION = "section#beta";
@@ -99,7 +97,6 @@ test(
     });
     const thread = await launchAutoThread(app.baseUrl!, project);
 
-    // The screen text is pt-BR, as the wireframe's copy is.
     const open = (target: string | { readonly threadId: string }) =>
       t3.open(target, { language: "pt-BR" });
     // Opening a page with a language replaces the device's client settings, so Labs asks again, and its page
@@ -110,7 +107,6 @@ test(
       await expect(screen.getByLabel("Personalidade do Auto", { exact: true })).toBeVisible();
     };
 
-    // Every surface that shows Auto, in the chat of an Auto thread.
     const expectSurfaces = async (name: string) => {
       await open(thread);
       await screen.getByLabel("Abrir prateleira de agentes", { exact: true }).waitFor({
@@ -131,10 +127,8 @@ test(
       await app.screenshot(`surfaces-${name.toLowerCase().replaceAll(" ", "-")}`);
     };
 
-    // Default: nothing set, every surface says Ahrena Auto.
     await expectSurfaces(DEFAULT_NAME);
 
-    // Set the name: a field below the Ahrena Auto toggle, placeholder is the default.
     await openLabs();
     const field = screen.getByLabel("Nome do Auto", { exact: true });
     await expect(field).toBeVisible();
@@ -150,13 +144,11 @@ test(
     await expect.poll(storedName).toBe("Ada");
     await app.screenshot("field-filled-ada");
 
-    // Kept after a reload: the row reads the server value again.
     await openLabs();
     await expect(screen.getByLabel("Nome do Auto", { exact: true })).toHaveValue("Ada");
 
     await expectSurfaces("Ada");
 
-    // Clear: an empty field is stored as the default and every surface falls back.
     await openLabs();
     const stored = screen.getByLabel("Nome do Auto", { exact: true });
     await expect(stored).toHaveValue("Ada");
@@ -169,7 +161,6 @@ test(
     await expect(stored).toHaveValue("");
     await expectSurfaces(DEFAULT_NAME);
 
-    // Settings search finds the field.
     await openLabs();
     await browser.keyboard.press("Control+k");
     await screen
