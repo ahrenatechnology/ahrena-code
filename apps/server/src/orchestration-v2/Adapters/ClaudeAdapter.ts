@@ -3214,6 +3214,16 @@ const CLAUDE_PULL_REQUEST_GATED_TOOLS: ReadonlySet<string> = new Set([
 ]);
 const CLAUDE_AHRENA_TOOL_CALL_RELAY = "tool_call";
 
+/**
+ * The relay runs any tool by name, so a session rule on it would pre-approve every
+ * state-changing target behind it. It is approved one call at a time.
+ */
+function isAhrenaToolCallRelay(toolName: string): boolean {
+  return (
+    toolName === `${claudeMcpToolPrefix(CLAUDE_AHRENA_MCP_SERVER)}${CLAUDE_AHRENA_TOOL_CALL_RELAY}`
+  );
+}
+
 // A hook only runs for calls its matcher names, so every other tool pays no round trip.
 const CLAUDE_PULL_REQUEST_GATE_MATCHER = `^${claudeMcpToolPrefix(CLAUDE_AHRENA_MCP_SERVER)}(?:${[
   ...CLAUDE_PULL_REQUEST_GATED_TOOLS,
@@ -5406,6 +5416,7 @@ const CLAUDE_NO_STANDING_GRANT_OPTIONS = [
 ] satisfies ReadonlyArray<ProviderApprovalOption>;
 
 export function claudeApprovalPresentation(input: {
+  readonly toolName?: string;
   readonly permissionMode: PermissionMode;
   readonly prompt: string;
   readonly callbackOptions: Pick<
@@ -5433,7 +5444,8 @@ export function claudeApprovalPresentation(input: {
   return {
     ...(reason === "" || reason === input.prompt ? {} : { reason }),
     ...(fullAccessOverride === undefined ? {} : { fullAccessOverride }),
-    ...(input.callbackOptions.suppressAlwaysAllowRule === true
+    ...(input.callbackOptions.suppressAlwaysAllowRule === true ||
+    (input.toolName !== undefined && isAhrenaToolCallRelay(input.toolName))
       ? { options: CLAUDE_NO_STANDING_GRANT_OPTIONS }
       : {}),
   };
@@ -5449,14 +5461,15 @@ export function permissionResultFromDecision(input: {
   /** Under an administrator's ceiling, Ahrena Code's mode is the only one; Claude cannot switch it. */
   readonly managedCeiling?: boolean;
 }): PermissionResult {
+  const standingGrant =
+    input.decision === "acceptForSession" && !isAhrenaToolCallRelay(input.toolName);
   if (input.decision === "accept" || input.decision === "acceptForSession") {
     return {
       behavior: "allow",
       updatedInput: input.toolInput,
       toolUseID: input.toolUseID,
-      decisionClassification:
-        input.decision === "acceptForSession" ? "user_permanent" : "user_temporary",
-      ...(input.decision === "acceptForSession"
+      decisionClassification: standingGrant ? "user_permanent" : "user_temporary",
+      ...(standingGrant
         ? {
             updatedPermissions: toSessionPermissionUpdates(
               input.toolName,
@@ -15125,6 +15138,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             requestKind,
             prompt,
             presentation: claudeApprovalPresentation({
+              toolName,
               permissionMode: context.queryPolicy.permissionMode,
               prompt,
               callbackOptions,

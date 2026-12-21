@@ -2005,6 +2005,53 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
     });
   });
 
+  describe("#525 the tool_call relay never carries a standing grant", () => {
+    const relay = "mcp__ahrena-code__tool_call";
+
+    it("#525/AC-1 offers only Decline and Approve for the relay, and keeps the session option for other tools", () => {
+      const relayPresentation = ClaudeAdapter.claudeApprovalPresentation({
+        toolName: relay,
+        permissionMode: "default",
+        prompt: "Claude wants to call tool_call",
+        callbackOptions: {},
+      });
+      assert.deepEqual(relayPresentation.options, [
+        { decision: "decline", label: "Decline" },
+        { decision: "accept", label: "Approve" },
+      ]);
+
+      const otherPresentation = ClaudeAdapter.claudeApprovalPresentation({
+        toolName: "mcp__ahrena-code__create_issue",
+        permissionMode: "default",
+        prompt: "Claude wants to call create_issue",
+        callbackOptions: {},
+      });
+      assert.equal(otherPresentation.options, undefined);
+    });
+
+    it("#525/AC-1 treats acceptForSession on the relay as one approval with no session rule", () => {
+      const result = ClaudeAdapter.permissionResultFromDecision({
+        toolName: relay,
+        decision: "acceptForSession",
+        toolInput: { name: "delegate_task" },
+        toolUseID: "relay-1",
+        suggestions: [
+          {
+            type: "addRules",
+            rules: [{ toolName: relay }],
+            behavior: "allow",
+            destination: "session",
+          },
+        ],
+      });
+      assert.equal(result.behavior, "allow");
+      if (result.behavior === "allow") {
+        assert.equal(result.decisionClassification, "user_temporary");
+        assert.equal("updatedPermissions" in result, false);
+      }
+    });
+  });
+
   // regression: #15892 #27854 explicit refusals stay user_reject and preserve user feedback
   it("keeps explicit user refusals as user_reject and scopes session permission updates", () => {
     const plain = ClaudeAdapter.permissionResultFromDecision({
