@@ -174,10 +174,10 @@
   "211c77ee4b942cf9": ["A sessão da AWS do perfil ", ["profile"], " expirou."],
   "dca976b5122ccb52": "Entre para conectar este ambiente.",
   "d2c60c72dce56502": "Entrar",
-  "e7faeb9949200186": [
+  "8870750d9c53ffee": [
     "Entrada na AWS cancelada: a sessão do perfil ",
     ["profile"],
-    " expirou. Escolha Entrar para conectar."
+    " expirou. Conecte de novo para entrar."
   ],
   "1cf3eda3c00343a1": "Se você extraiu um AppImage, altere o atalho para abrir o AppImage original ou instale o pacote .deb no Ubuntu ou Debian. Se usou um gerenciador de pacotes, atualize por ele.",
   "936b24e87270b744": "Nightly",

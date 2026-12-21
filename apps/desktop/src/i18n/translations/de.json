@@ -175,10 +175,10 @@
   "211c77ee4b942cf9": ["Your AWS session for profile ", ["profile"], " has expired."],
   "dca976b5122ccb52": "Sign in to connect this environment.",
   "d2c60c72dce56502": "Sign in",
-  "e7faeb9949200186": [
+  "8870750d9c53ffee": [
     "AWS sign-in cancelled: the session for profile ",
     ["profile"],
-    " has expired. Choose Sign in to connect."
+    " has expired. Connect again to sign in."
   ],
   "1cf3eda3c00343a1": "Falls du ein AppImage entpackt hast, ändere das Ziel deiner Verknüpfung auf die ursprüngliche AppImage-Datei oder installiere unter Ubuntu oder Debian das .deb-Paket. Bei einer Installation über einen Paketmanager nutze diesen für Updates.",
   "936b24e87270b744": "Nightly",

@@ -354,13 +354,14 @@ it.effect(
         assert.strictEqual(fixture.probed.length, 2);
         yield* TestClock.adjust("2 minutes");
         fixture.probes["barte-admin"] = "expired";
-        const later = yield* cloud.refresh;
+        // Settings reads through getState, never refresh: the read itself looks again at an ended token.
+        const later = yield* cloud.getState;
         assert.notStrictEqual(entry(later, "barte")?.status, "valid");
         assert.strictEqual(entry(later, "barte")?.status, "expired");
         // corp is within the five minutes and has no expiry to pass: it is not probed again.
         assert.deepStrictEqual(fixture.probed, ["barte-admin", "corp-ops", "barte-admin"]);
         // The expiry passed once; the new probe was taken after it, so the next read waits its five minutes.
-        yield* cloud.refresh;
+        yield* cloud.getState;
         assert.strictEqual(fixture.probed.length, 3);
       }),
     );

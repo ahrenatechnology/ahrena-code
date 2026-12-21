@@ -78,7 +78,7 @@ export const makeEnsureSsmSignIn = (deps: SsmSignInDeps) => {
           profile,
           // The web keeps a message with "cancel" in it blocked, not retried: the cancelled result carries it.
           message: m(
-            msg`AWS sign-in cancelled: the session for profile ${{ profile }} has expired. Choose Sign in to connect.`,
+            msg`AWS sign-in cancelled: the session for profile ${{ profile }} has expired. Connect again to sign in.`,
           ),
         });
       }

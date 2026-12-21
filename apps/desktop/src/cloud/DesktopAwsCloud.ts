@@ -191,6 +191,12 @@ const makeWith = Effect.fn("DesktopAwsCloud.make")(function* (
       Effect.orElseSucceed(() => NO_CACHE),
     );
 
+  const hasEndedSince = (known: Probed | undefined, cache: SsoCacheReading, nowMs: number) => {
+    if (known === undefined || cache.expiresAt === null) return false;
+    const endMs = DateTime.toEpochMillis(DateTime.makeUnsafe(cache.expiresAt));
+    return endMs <= nowMs && known.atMs < endMs;
+  };
+
   const probeSession = Effect.fn("DesktopAwsCloud.probeSession")(function* (
     session: AwsConfigSession,
     force: boolean,
@@ -202,11 +208,7 @@ const makeWith = Effect.fn("DesktopAwsCloud.make")(function* (
     const known = probes.get(session.name);
     // The probe stays the authority (the CLI may renew a token), but a token whose end has passed since
     // the last probe is looked at again at once, so a session that ended is not shown as valid.
-    const endedSince =
-      known !== undefined &&
-      cache.expiresAt !== null &&
-      DateTime.toEpochMillis(DateTime.makeUnsafe(cache.expiresAt)) <= nowMs &&
-      known.atMs < DateTime.toEpochMillis(DateTime.makeUnsafe(cache.expiresAt));
+    const endedSince = hasEndedSince(probes.get(session.name), cache, nowMs);
     if (
       first === undefined ||
       (!force && !endedSince && known !== undefined && nowMs - known.atMs < PROBE_EVERY_MS)
@@ -414,6 +416,13 @@ const makeWith = Effect.fn("DesktopAwsCloud.make")(function* (
     getState: Effect.gen(function* () {
       if (!(yield* enabled)) return DISABLED;
       yield* ensureLoaded;
+      // A read from Settings never probes on its own; one whose cached token ended since its last probe does,
+      // so an ended session is not shown as valid. With no end passed it costs one clock read.
+      const nowMs = yield* Clock.currentTimeMillis;
+      const ended = config.sessions.some((session) =>
+        hasEndedSince(probes.get(session.name), caches.get(session.name) ?? NO_CACHE, nowMs),
+      );
+      if (ended) yield* reload(false);
       return yield* snapshot;
     }),
     refresh,

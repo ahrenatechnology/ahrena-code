@@ -29,12 +29,31 @@ import * as DesktopSshPasswordPrompts from "./DesktopSshPasswordPrompts.ts";
 const PROFILE = "ahrena-workstation";
 const SSH_CONFIG = [
   "Host ssm-box",
-  "  HostName mi-0123456789abcdef0",
+  "  HostName mi-test",
   `  ProxyCommand ~/.ssh/ssm-proxy.sh %h %p ${PROFILE} us-east-1`,
   "Host plain-box",
   "  HostName box.example.test",
   "",
 ].join("\n");
+
+const TRANSLATIONS_DIR = NodePath.join(import.meta.dirname, "../i18n/translations");
+const catalog = (file: string): Record<string, unknown> =>
+  JSON.parse(NodeFS.readFileSync(NodePath.join(TRANSLATIONS_DIR, file), "utf8"));
+const textOf = (value: unknown): string =>
+  typeof value === "string"
+    ? value
+    : Array.isArray(value)
+      ? value.map((part) => (typeof part === "string" ? part : "")).join("")
+      : "";
+/** The expired-session message of every locale's catalog; its key is the one whose English text starts as below. */
+const cancelledCatalogValues = (): ReadonlyArray<string> => {
+  const key = Object.keys(catalog("en.json")).find((candidate) =>
+    textOf(catalog("en.json")[candidate]).startsWith("AWS sign-in cancelled"),
+  );
+  return key === undefined
+    ? []
+    : NodeFS.readdirSync(TRANSLATIONS_DIR).map((file) => textOf(catalog(file)[key]));
+};
 
 const target = (alias: string): DesktopSshEnvironmentTarget => ({
   alias,
@@ -235,6 +254,10 @@ describe("DesktopSshEnvironment.ensureEnvironment through an SSM ProxyCommand", 
           assert.include(result.failure.message, PROFILE);
           // The web keeps a message with "cancel" in it blocked, instead of retrying the connect.
           assert.include(result.failure.message.toLowerCase(), "cancel");
+          // The same holds in every catalog the message is resolved from, found by its English text.
+          assert.isAbove(cancelledCatalogValues().length, 0);
+          for (const value of cancelledCatalogValues())
+            assert.include(value.toLowerCase(), "cancel");
           assert.notInclude(result.failure.message, BANNER_TIMEOUT);
           // The person was offered the sign-in once, and ssh never ran.
           assert.deepStrictEqual(fixture.events, [`sign-in:${PROFILE}`, "dialog:Sign in|Cancel"]);
