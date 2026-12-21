@@ -89,8 +89,19 @@ export function SsmImportPanel({
       </div>
     );
   }
-  // Every Host of the file is already a machine or a saved connection: nothing to say or pick.
-  if (panel.status === "all-shown") return <></>;
+  // Every Host of the file is already a machine or a saved connection: nothing to pick, so say so.
+  if (panel.status === "all-shown") {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-4">
+        <p className="text-sm text-muted-foreground">
+          <T>Every host from ~/.ssh/config is already in the list.</T>
+        </p>
+        <Button size="sm" variant="ghost-muted" onClick={onCancel}>
+          <T>Cancel</T>
+        </Button>
+      </div>
+    );
+  }
   if (panel.status !== "hosts") {
     const copy =
       panel.status === "no-file"
