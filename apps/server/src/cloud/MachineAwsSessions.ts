@@ -48,6 +48,8 @@ const LOGIN_TIMEOUT_MS = Duration.toMillis(LOGIN_TIMEOUT);
 const KILL_GRACE = Duration.seconds(5);
 /** How long AWS accepts a device code; the CLI does not report it. */
 const DEVICE_CODE_TTL_MS = 10 * 60_000;
+/** How long a sign-in's answer waits for the CLI to print its link and code. */
+const PROMPT_WAIT = Duration.seconds(20);
 const MAX_SCAN_CHARS = 16 * 1024;
 const MAX_KEPT_CHARS = 16 * 1024;
 const MAX_CONFIG_BYTES = 1_000_000;
@@ -78,6 +80,11 @@ export class MachineAwsSessions extends Context.Service<
     /** Starts `aws sso login` by device code for one session of the machine's config, by name. */
     readonly startLogin: (name: string) => Effect.Effect<StartLoginResult>;
     readonly cancelLogin: (name: string) => Effect.Effect<CancelLoginResult>;
+    /**
+     * Starts the sign-in like `startLogin`, then answers once the CLI has printed its link and code
+     * (or the sign-in ended, or {@link PROMPT_WAIT} passed): the login it returns carries them.
+     */
+    readonly signIn: (name: string) => Effect.Effect<StartLoginResult>;
     /** Returns once the session's latest sign-in has ended; at once when there is none. */
     readonly awaitLogin: (name: string) => Effect.Effect<void>;
   }
@@ -190,6 +197,8 @@ interface Run {
   scanning: boolean;
   scanned: string;
   readonly done: Deferred.Deferred<void>;
+  /** Done once the scan found the code, gave up looking, or the run ended. */
+  readonly prompted: Deferred.Deferred<void>;
   fiber: Fiber.Fiber<void> | null;
 }
 
@@ -373,19 +382,21 @@ const make = Effect.gen(function* () {
       const found = extractDeviceCode(running.scanned);
       if (found.verificationUri === null || found.userCode === null) {
         running.scanning = running.scanned.length < MAX_SCAN_CHARS;
+        if (!running.scanning) yield* Deferred.succeed(running.prompted, undefined);
         return;
       }
       running.scanning = false;
       running.scanned = "";
-      if (!deviceCodeOnSessionPortal(found.verificationUri, session.startUrlHost, session.region))
-        return;
-      const now = yield* Clock.currentTimeMillis;
-      const expiresMs = Math.min(now + DEVICE_CODE_TTL_MS, running.startedMs + LOGIN_TIMEOUT_MS);
-      running.deviceCode = {
-        verificationUri: found.verificationUri,
-        userCode: found.userCode,
-        expiresAt: isoOf(expiresMs),
-      };
+      if (deviceCodeOnSessionPortal(found.verificationUri, session.startUrlHost, session.region)) {
+        const now = yield* Clock.currentTimeMillis;
+        const expiresMs = Math.min(now + DEVICE_CODE_TTL_MS, running.startedMs + LOGIN_TIMEOUT_MS);
+        running.deviceCode = {
+          verificationUri: found.verificationUri,
+          userCode: found.userCode,
+          expiresAt: isoOf(expiresMs),
+        };
+      }
+      yield* Deferred.succeed(running.prompted, undefined);
     });
 
   const finishRun = Effect.fn("MachineAwsSessions.finishRun")(function* (
@@ -403,6 +414,7 @@ const make = Effect.gen(function* () {
       session: session.name,
       outcome: running.state,
     });
+    yield* Deferred.succeed(running.prompted, undefined);
     yield* Deferred.succeed(running.done, undefined);
     if (running.state === "succeeded") yield* lock.withPermits(1)(probeSession(session));
   });
@@ -453,6 +465,7 @@ const make = Effect.gen(function* () {
       scanning: true,
       scanned: "",
       done: yield* Deferred.make<void>(),
+      prompted: yield* Deferred.make<void>(),
       fiber: null,
     };
     state.runs.set(name, running);
@@ -462,6 +475,18 @@ const make = Effect.gen(function* () {
       Effect.forkIn(scope),
     );
     return { kind: "started", login: loginView(running) };
+  });
+
+  const signIn = Effect.fn("MachineAwsSessions.signIn")(function* (
+    name: string,
+  ): Effect.fn.Return<StartLoginResult> {
+    const started = yield* startLogin(name);
+    if (started.kind === "refused") return started;
+    const running = state.runs.get(name);
+    if (running !== undefined) {
+      yield* Deferred.await(running.prompted).pipe(Effect.timeoutOption(PROMPT_WAIT));
+    }
+    return { kind: started.kind, login: loginView(running) };
   });
 
   const cancelLogin = Effect.fn("MachineAwsSessions.cancelLogin")(function* (
@@ -485,7 +510,7 @@ const make = Effect.gen(function* () {
     return running === undefined ? Effect.void : Deferred.await(running.done);
   };
 
-  return MachineAwsSessions.of({ view, startLogin, cancelLogin, awaitLogin });
+  return MachineAwsSessions.of({ view, startLogin, signIn, cancelLogin, awaitLogin });
 });
 
 export const layer = Layer.effect(MachineAwsSessions, make);

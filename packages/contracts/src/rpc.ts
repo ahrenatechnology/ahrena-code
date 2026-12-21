@@ -1,4 +1,11 @@
 import { ChatGroupSyncState } from "./chatGroups.ts";
+import {
+  MachineAwsConnector,
+  MachineAwsSignInEnded,
+  MachineAwsSignInError,
+  MachineAwsSignInInput,
+  MachineAwsSignInStarted,
+} from "./machineAws.ts";
 import { WsContextWindowDetailRpc } from "./contextWindowBreakdown.ts";
 import {
   OrchestrationV2SearchThreadError,
@@ -752,6 +759,11 @@ export const WS_METHODS = {
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
   cloudInstallRelayClient: "cloud.installRelayClient",
 
+  machineAwsSessions: "machineAws.sessions",
+  machineAwsSignInStart: "machineAws.signInStart",
+  machineAwsSignInWait: "machineAws.signInWait",
+  machineAwsSignInCancel: "machineAws.signInCancel",
+
   pullRequestsList: "pullRequests.list",
   pullRequestsListStats: "pullRequests.listStats",
   pullRequestsFilterOptions: "pullRequests.filterOptions",
@@ -1411,6 +1423,34 @@ const WsCloudInstallRelayClientRpc = Rpc.make(WS_METHODS.cloudInstallRelayClient
   success: RelayClientInstallProgressEventSchema,
   error: Schema.Union([RelayClientInstallFailedError, EnvironmentAuthorizationError]),
   stream: true,
+});
+
+// The machine's AWS SSO sessions and their state; carries no token or cache content.
+const WsMachineAwsSessionsRpc = Rpc.make(WS_METHODS.machineAwsSessions, {
+  payload: Schema.Struct({}),
+  success: MachineAwsConnector,
+  error: EnvironmentAuthorizationError,
+});
+
+// Starts `aws sso login` by device code and answers once the link and code are known; the server
+// finishes the sign-in on its own, so a client can leave meanwhile.
+const WsMachineAwsSignInStartRpc = Rpc.make(WS_METHODS.machineAwsSignInStart, {
+  payload: MachineAwsSignInInput,
+  success: MachineAwsSignInStarted,
+  error: Schema.Union([MachineAwsSignInError, EnvironmentAuthorizationError]),
+});
+
+// Resolves when the session's sign-in ends, however long the person takes (the server caps it).
+const WsMachineAwsSignInWaitRpc = Rpc.make(WS_METHODS.machineAwsSignInWait, {
+  payload: MachineAwsSignInInput,
+  success: MachineAwsSignInEnded,
+  error: Schema.Union([MachineAwsSignInError, EnvironmentAuthorizationError]),
+});
+
+const WsMachineAwsSignInCancelRpc = Rpc.make(WS_METHODS.machineAwsSignInCancel, {
+  payload: MachineAwsSignInInput,
+  success: MachineAwsSignInEnded,
+  error: Schema.Union([MachineAwsSignInError, EnvironmentAuthorizationError]),
 });
 
 const WsServerReportClientActivityRpc = Rpc.make(WS_METHODS.serverReportClientActivity, {
@@ -2952,6 +2992,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerReportClientActivityRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,
+  WsMachineAwsSessionsRpc,
+  WsMachineAwsSignInStartRpc,
+  WsMachineAwsSignInWaitRpc,
+  WsMachineAwsSignInCancelRpc,
   WsPullRequestsListRpc,
   WsPullRequestsListStatsRpc,
   WsPullRequestsFilterOptionsRpc,
