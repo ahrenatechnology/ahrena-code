@@ -1,5 +1,7 @@
 import {
+  AuthSettingsWriteScope,
   MachineAwsSignInError,
+  type AuthEnvironmentScope,
   type MachineAwsConnector,
   type MachineAwsSignInEnded,
   type MachineAwsSignInInput,
@@ -18,11 +20,25 @@ const connectorOf = (view: AwsConnectorView): Effect.Effect<MachineAwsConnector>
     : Effect.succeed(kept);
 };
 
+/**
+ * Account id and role name name the machine's accounts: only the app's own settings screen needs
+ * them, so a caller without the standard client scope gets each profile's name and region only.
+ */
+const withoutAccountDetail = (connector: MachineAwsConnector): MachineAwsConnector => ({
+  ...connector,
+  sessions: connector.sessions.map((session) => ({
+    ...session,
+    profiles: session.profiles.map(({ name, region }) => ({ name, region })),
+  })),
+});
+
 const refused = (reason: MachineAwsSignInError["reason"]) =>
   Effect.fail(new MachineAwsSignInError({ reason }));
 
 export interface MachineAwsRpc {
-  readonly sessions: Effect.Effect<MachineAwsConnector>;
+  readonly sessions: (
+    scopes: ReadonlyArray<AuthEnvironmentScope>,
+  ) => Effect.Effect<MachineAwsConnector>;
   readonly signInStart: (
     input: MachineAwsSignInInput,
   ) => Effect.Effect<MachineAwsSignInStarted, MachineAwsSignInError>;
@@ -35,7 +51,13 @@ export interface MachineAwsRpc {
 }
 
 export const make = (service: MachineAwsSessions["Service"]): MachineAwsRpc => ({
-  sessions: service.view.pipe(Effect.flatMap(connectorOf)),
+  sessions: (scopes) =>
+    service.view.pipe(
+      Effect.flatMap(connectorOf),
+      Effect.map((connector) =>
+        scopes.includes(AuthSettingsWriteScope) ? connector : withoutAccountDetail(connector),
+      ),
+    ),
 
   signInStart: Effect.fn("MachineAwsRpc.signInStart")(function* (
     input: MachineAwsSignInInput,
