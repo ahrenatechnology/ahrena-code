@@ -48,11 +48,14 @@ const make = Effect.gen(function* () {
   const home = yield* HostProcess.HomeDirectory;
   const clientDirectory = path.join(home, ".config", "AWSVPNClient");
 
-  // One open, then every check and the read go through that handle, so the file cannot change between
+  // A path stat turns away a pipe or device before open, which would block on a pipe with no writer. Then
+  // one open, and every check and the read go through that handle, so the file cannot change between
   // them. The read stops one byte past the cap, whatever the file grows to after the stat.
   const readBounded = (file: string, cap: number) =>
     Effect.scoped(
       Effect.gen(function* () {
+        const before = yield* fileSystem.stat(file);
+        if (before.type !== "File") return { _tag: "NotFile" } as const;
         const handle = yield* fileSystem.open(file, { flag: "r" });
         const info = yield* handle.stat;
         if (info.type !== "File") return { _tag: "NotFile" } as const;

@@ -6,8 +6,10 @@ import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
+import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import * as Redacted from "effect/Redacted";
 import * as NodeUtil from "node:util";
 import * as AwsVpnClientProfiles from "./AwsVpnClientProfiles.ts";
@@ -52,7 +54,10 @@ const withHome = <A, E>(
   }) => Effect.Effect<
     A,
     E,
-    FileSystem.FileSystem | Path.Path | AwsVpnClientProfiles.AwsVpnClientProfiles
+    | FileSystem.FileSystem
+    | Path.Path
+    | ChildProcessSpawner.ChildProcessSpawner
+    | AwsVpnClientProfiles.AwsVpnClientProfiles
   >,
   wrapFileSystem: (real: FileSystem.FileSystem) => FileSystem.FileSystem = (real) => real,
 ) =>
@@ -88,6 +93,19 @@ const unwrapped = (candidates: ReadonlyArray<AwsVpnClientProfiles.AwsVpnClientCa
       ? { ...candidate, content: Redacted.value(candidate.content) }
       : candidate,
   );
+
+// A named pipe: opening it for reading blocks until a writer appears. The finalizer opens it read-write
+// so a thread still blocked in a test's open is released.
+const makeFifo = (file: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    yield* Effect.acquireRelease(
+      Effect.scoped(
+        Effect.flatMap(ChildProcess.make("mkfifo", [file]), (handle) => handle.exitCode),
+      ),
+      () => Effect.scoped(fileSystem.open(file, { flag: "r+" })).pipe(Effect.ignore),
+    );
+  });
 
 const detect = Effect.gen(function* () {
   const source = yield* AwsVpnClientProfiles.AwsVpnClientProfiles;
@@ -249,6 +267,43 @@ describe("AwsVpnClientProfiles", () => {
           assert.notInclude(rendered, "BEGIN CERTIFICATE");
         }
       }),
+    ),
+  );
+
+  it.effect("#519/AC-3 returns when a profile file is a named pipe, without opening it", () =>
+    withHome(({ configs, fileSystem, index }) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* makeFifo(`${configs}/pipe`);
+          yield* fileSystem.writeFileString(`${configs}/acme-prod`, VALID_PROFILE);
+          yield* index([
+            { ProfileName: "pipe", OvpnConfigFilePath: `${configs}/pipe` },
+            { ProfileName: "acme-prod", OvpnConfigFilePath: `${configs}/acme-prod` },
+          ]);
+          const detected = yield* Effect.timeoutOption(detect, "2 seconds");
+          assert.isTrue(Option.isSome(detected));
+          assert.deepStrictEqual(unwrapped(Option.getOrElse(detected, () => [])), [
+            { _tag: "Unreadable", name: "pipe" },
+            { _tag: "Found", name: "acme-prod", content: VALID_PROFILE, federatedAuth: false },
+          ]);
+        }),
+      ),
+    ),
+  );
+
+  it.effect("#519/AC-4 returns when the profile index is a named pipe, without opening it", () =>
+    withHome(({ client }) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* makeFifo(`${client}/ConnectionProfiles`);
+          const detected = yield* Effect.timeoutOption(detect, "2 seconds");
+          assert.isTrue(Option.isSome(detected));
+          assert.deepStrictEqual(
+            Option.getOrElse(detected, () => ["hung"]),
+            [],
+          );
+        }),
+      ),
     ),
   );
 });
