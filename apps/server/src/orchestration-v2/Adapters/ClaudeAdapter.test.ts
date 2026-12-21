@@ -1288,6 +1288,12 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
           ]) {
             assert.notInclude(allowed, PR_TOOL(tool));
           }
+          // Where approvals are off, Claude refuses what is not pre-approved instead of asking.
+          const never = yield* openTurn({ ...APPROVAL_REQUIRED, approvalPolicy: "never" });
+          assert.deepEqual(
+            never.allowedTools,
+            ClaudeAdapter.CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS,
+          );
         }).pipe(Effect.provide(layerAdapterTest)),
     );
 
