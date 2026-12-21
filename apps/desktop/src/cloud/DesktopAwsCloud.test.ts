@@ -69,6 +69,10 @@ interface Options {
   readonly env?: Record<string, string>;
   readonly cli?: AwsCliInfo;
   readonly probes?: Record<string, AwsProbe["result"]>;
+  readonly probeWith?: (
+    profile: string,
+    call: number,
+  ) => Effect.Effect<AwsProbe["result"]> | undefined;
   readonly cache?: Record<string, string>;
   readonly login?: (
     target: string,
@@ -83,6 +87,7 @@ function setup(options: Options = {}) {
   const probes: Record<string, AwsProbe["result"]> = { ...options.probes };
   const cache: Record<string, string> = { ...options.cache };
   const probed: string[] = [];
+  const calls: Record<string, number> = {};
   const logins: Array<{ name: string; deviceCode: boolean }> = [];
   const opened: string[] = [];
   const logs: string[] = [];
@@ -99,9 +104,13 @@ function setup(options: Options = {}) {
     AwsCli.of({
       detect: Effect.succeed(options.cli ?? { state: "ready", deviceCode: true }),
       probe: (profile) =>
-        Effect.sync(() => {
+        Effect.suspend(() => {
           probed.push(profile);
-          return { result: probes[profile] ?? "unknown", accountId: null } as AwsProbe;
+          calls[profile] = (calls[profile] ?? 0) + 1;
+          const own = options.probeWith?.(profile, calls[profile]);
+          return (own ?? Effect.sync(() => probes[profile] ?? "unknown")).pipe(
+            Effect.map((result) => ({ result, accountId: null }) as AwsProbe),
+          );
         }),
       login: (input) =>
         Effect.suspend(() => {
@@ -363,6 +372,34 @@ it.effect(
         // The expiry passed once; the new probe was taken after it, so the next read waits its five minutes.
         yield* cloud.getState;
         assert.strictEqual(fixture.probed.length, 3);
+      }),
+    );
+  },
+);
+
+it.effect(
+  "#554/AC-1 keeps the newer probe result when an older probe of the same session finishes last",
+  () => {
+    const gate = Deferred.makeUnsafe<void>();
+    const fixture = setup({
+      probes: { "barte-admin": "ok", "corp-ops": "ok" },
+      probeWith: (profile, call) =>
+        profile === "barte-admin" && call === 1
+          ? Deferred.await(gate).pipe(Effect.as("expired" as const))
+          : undefined,
+    });
+    return withCloud(fixture, (cloud) =>
+      Effect.gen(function* () {
+        const older = yield* Effect.forkChild(control(cloud, { action: "import" }));
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("1 minute");
+        const newer = yield* control(cloud, { action: "import" });
+        assert.strictEqual(entry(newer, "barte")?.status, "valid");
+        yield* Deferred.succeed(gate, undefined);
+        yield* Fiber.join(older);
+        assert.strictEqual(fixture.probed.filter((name) => name === "barte-admin").length, 2);
+        const stored = yield* cloud.getState;
+        assert.strictEqual(entry(stored, "barte")?.status, "valid");
       }),
     );
   },
