@@ -1,15 +1,15 @@
 import type {
   DesktopAwsAction,
-  DesktopAwsImportableSession,
+  DesktopAwsFlow,
   DesktopAwsProblem,
+  DesktopAwsSessionEntry,
   DesktopAwsState,
 } from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -21,15 +21,34 @@ import * as Stream from "effect/Stream";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
-import { AwsFlowError, makeAwsSignInSteps, type AwsFlowView } from "./AwsSignInSteps.ts";
-import { AwsSsoApi } from "./AwsSsoApi.ts";
-import { readSsoSessions } from "./AwsSsoConfigImport.ts";
-import { projectAwsState } from "./AwsStateProjection.ts";
-import { AwsSsoStore, type AwsSessionRecord } from "./AwsSsoStore.ts";
-import { DesktopAwsCredentials } from "./DesktopAwsCredentials.ts";
+import {
+  AwsCli,
+  sessionStateOf,
+  type AwsCliInfo,
+  type AwsDeviceCode,
+  type AwsProbeResult,
+} from "./AwsCli.ts";
+import {
+  awsConfigPath,
+  parseAwsConfig,
+  type AwsConfig,
+  type AwsConfigSession,
+} from "./AwsConfig.ts";
+import { readSsoCache, type SsoCacheReading } from "./AwsSsoCache.ts";
 
-const MAX_SESSIONS = 32;
-const MAX_PROFILES = 200;
+/** A session is probed at most this often; a sign-in or the import action probes at once. */
+const PROBE_EVERY_MS = 5 * 60_000;
+const PROBE_CONCURRENCY = 4;
+const WATCH_SETTLE = "300 millis";
+/** How long AWS accepts a device code; the CLI does not report it. */
+const DEVICE_CODE_MS = 10 * 60_000;
+const MAX_CONFIG_CHARS = 1_000_000;
+
+export interface AwsUsableProfile {
+  readonly name: string;
+  /** The profile's own `region`, or `null` when it names none; never the session's `sso_region`. */
+  readonly region: string | null;
+}
 
 export class DesktopAwsCloud extends Context.Service<
   DesktopAwsCloud,
@@ -41,394 +60,298 @@ export class DesktopAwsCloud extends Context.Service<
     readonly subscribe: (
       listener: (state: DesktopAwsState) => Effect.Effect<void>,
     ) => Effect.Effect<void>;
+    /** The profile the app signs a session's AWS calls with: the first one the config lists for it. */
+    readonly profileOf: (sessionId: string) => Effect.Effect<AwsUsableProfile | null>;
   }
 >()("@t3tools/desktop/cloud/DesktopAwsCloud") {}
 
 const DISABLED: DesktopAwsState = {
   status: "disabled",
   sessions: [],
-  importable: [],
+  outOfScope: [],
   flow: null,
   problem: null,
 };
 
-/** Where the flow returns to when an operation stops before reaching its own end state. */
-const restingStatus = (view: AwsFlowView): AwsFlowView["status"] => {
-  if (view.session !== null) return "ready";
-  if (view.selectedAccountId !== null && view.roles.length > 0) return "choosing-role";
-  return view.accounts.length > 0 ? "choosing-account" : "signed-out";
-};
+interface Probed {
+  readonly result: AwsProbeResult;
+  readonly atMs: number;
+}
 
-const freshView = (sessionId: string): AwsFlowView => ({
-  sessionId,
-  status: "signing-in",
-  deviceCode: null,
-  accounts: [],
-  selectedAccountId: null,
-  roles: [],
-  session: null,
-});
+interface ActiveFlow {
+  readonly sessionId: string;
+  readonly step: DesktopAwsFlow["step"];
+  readonly deviceCode: {
+    readonly userCode: string;
+    readonly verificationUri: string;
+    readonly expiresAt: string;
+  } | null;
+  readonly cancel: Deferred.Deferred<void>;
+}
 
-const sameProfile = (
-  a: { readonly accountId: string; readonly roleName: string },
-  b: { readonly accountId: string; readonly roleName: string },
-) => a.accountId === b.accountId && a.roleName === b.roleName;
+const EMPTY_CONFIG: AwsConfig = { sessions: [], outOfScope: [] };
+const NO_CACHE: SsoCacheReading = { exists: false, expiresAt: null };
 
-/** What importing a configured session would still add to the sessions already known. */
-const stillImportable = (
-  configured: ReadonlyArray<DesktopAwsImportableSession>,
-  records: ReadonlyArray<AwsSessionRecord>,
-) =>
-  configured.filter((found) => {
-    const known = records.find((record) => record.id === found.name);
-    return (
-      known === undefined ||
-      found.profiles.some((profile) => !known.profiles.some((p) => sameProfile(p, profile)))
-    );
-  });
-
-const mergeImported = (
-  records: ReadonlyArray<AwsSessionRecord>,
-  configured: ReadonlyArray<DesktopAwsImportableSession>,
-): ReadonlyArray<AwsSessionRecord> => {
-  const next = [...records];
-  for (const found of configured) {
-    const index = next.findIndex((record) => record.id === found.name);
-    const known = index === -1 ? null : next[index]!;
-    if (known === null && next.length >= MAX_SESSIONS) continue;
-    const base: AwsSessionRecord = known ?? {
-      id: found.name,
-      setup: { startUrl: found.startUrl, region: found.region },
-      registration: null,
-      token: null,
-      selection: null,
-      profiles: [],
-    };
-    const added = found.profiles.filter((p) => !base.profiles.some((q) => sameProfile(q, p)));
-    const merged = { ...base, profiles: [...base.profiles, ...added].slice(0, MAX_PROFILES) };
-    if (index === -1) next.push(merged);
-    else next[index] = merged;
-  }
-  return next;
-};
-
-/** Every session's record and the one running flow, with the one way to change each. */
-const makeHolder = Effect.gen(function* () {
-  const store = yield* AwsSsoStore;
-  const changes = yield* PubSub.sliding<void>(1);
-  let records: ReadonlyArray<AwsSessionRecord> = [];
-  let view: AwsFlowView | null = null;
-  let problems: ReadonlyMap<string, DesktopAwsProblem> = new Map();
-  let configured: ReadonlyArray<DesktopAwsImportableSession> = [];
-  let storageFailed = false;
-  let loaded = false;
-  const notify = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
-  const mutate = (change: () => void) =>
-    Effect.suspend(() => {
-      change();
-      return notify;
-    });
-  const persist = Effect.suspend(() => store.save({ sessions: records })).pipe(
-    Effect.andThen(
-      Effect.sync(() => {
-        storageFailed = false;
-      }),
-    ),
-    Effect.catchTags({
-      AwsSsoStoreError: (error) =>
-        Effect.logWarning("AWS sign-in could not be stored.", { reason: error.reason }).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              storageFailed = true;
-            }),
-          ),
-        ),
-    }),
-  );
-  const setRecords = (next: ReadonlyArray<AwsSessionRecord>) =>
-    Effect.suspend(() => {
-      records = next;
-      return persist.pipe(Effect.andThen(notify));
-    });
-  const load = Effect.suspend(() => {
-    if (loaded) return Effect.void;
-    loaded = true;
-    return store.load.pipe(
-      Effect.catchTags({
-        AwsSsoStoreError: (error) =>
-          Effect.logWarning("AWS sign-in store could not be read.", { reason: error.reason }).pipe(
-            Effect.as(Option.none<{ readonly sessions: ReadonlyArray<AwsSessionRecord> }>()),
-          ),
-      }),
-      Effect.flatMap((found) =>
-        Option.isNone(found)
-          ? Effect.void
-          : mutate(() => {
-              records = found.value.sessions;
-            }),
-      ),
-    );
-  });
-  const beginFlow = (sessionId: string) =>
-    mutate(() => {
-      view =
-        view?.sessionId === sessionId ? { ...view, status: "signing-in" } : freshView(sessionId);
-      const rest = new Map(problems);
-      rest.delete(sessionId);
-      problems = rest;
-    });
-  const finishFlow = (sessionId: string, problem: DesktopAwsProblem | null) =>
-    mutate(() => {
-      if (view?.sessionId === sessionId) {
-        const status = view.status === "signing-in" ? restingStatus(view) : view.status;
-        view = { ...view, status, deviceCode: null };
-      }
-      if (problem !== null) problems = new Map(problems).set(sessionId, problem);
-    });
-  const dismissFlow = (sessionId: string) =>
-    mutate(() => {
-      if (view?.sessionId === sessionId) view = null;
-    });
-  const forget = (sessionId: string) =>
-    Effect.suspend(() => {
-      if (view?.sessionId === sessionId) view = null;
-      const rest = new Map(problems);
-      rest.delete(sessionId);
-      problems = rest;
-      return setRecords(records.filter((record) => record.id !== sessionId));
-    });
+const entryOf = (
+  session: AwsConfigSession,
+  probe: Probed | undefined,
+  cache: SsoCacheReading,
+  flow: ActiveFlow | null,
+  problem: DesktopAwsProblem | undefined,
+): DesktopAwsSessionEntry => {
+  const state = sessionStateOf(probe?.result ?? null, cache.exists);
+  const status =
+    flow?.sessionId === session.name
+      ? "signing-in"
+      : state === "valid"
+        ? "valid"
+        : state === "expired"
+          ? "expired"
+          : "signed-out";
+  const first = session.profiles[0];
+  const unreachable = state === "unknown" && probe !== undefined;
   return {
-    changes,
-    load,
-    beginFlow,
-    finishFlow,
-    dismissFlow,
-    forget,
-    setRecords,
-    read: Effect.sync(() => ({ records, view, problems, storageFailed, configured })),
-    setConfigured: (found: ReadonlyArray<DesktopAwsImportableSession>) =>
-      mutate(() => {
-        configured = found;
-      }),
-    session: (id: string) =>
-      Effect.suspend(() => {
-        const found = records.find((record) => record.id === id);
-        return found === undefined
-          ? Effect.die("AWS sign-in has no such session.")
-          : Effect.succeed(found);
-      }),
-    updateSession: (id: string, patch: Partial<AwsSessionRecord>) =>
-      Effect.suspend(() =>
-        setRecords(records.map((record) => (record.id === id ? { ...record, ...patch } : record))),
-      ),
-    view: Effect.suspend(() =>
-      view === null ? Effect.die("AWS sign-in has no flow.") : Effect.succeed(view),
-    ),
-    publishView: (patch: Partial<AwsFlowView>) =>
-      mutate(() => {
-        if (view !== null) view = { ...view, ...patch };
-      }),
+    id: session.name,
+    setup: { startUrl: session.startUrl, region: session.region },
+    status,
+    expiresAt: state === "valid" || state === "expired" ? cache.expiresAt : null,
+    profiles: session.profiles.map((p) => ({
+      name: p.name,
+      accountId: p.accountId,
+      roleName: p.roleName,
+    })),
+    activeProfile:
+      state === "valid" && first !== undefined
+        ? { accountId: first.accountId, roleName: first.roleName }
+        : null,
+    problem: problem ?? (unreachable && status === "signed-out" ? "unreachable" : null),
   };
-});
+};
 
-const make = Effect.gen(function* () {
+const makeWith = Effect.fn("DesktopAwsCloud.make")(function* (
+  readEnv: () => Readonly<Record<string, string | undefined>>,
+) {
   const settings = yield* DesktopClientSettings.DesktopClientSettings;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const shell = yield* ElectronShell.ElectronShell;
-  const credentials = yield* DesktopAwsCredentials;
-  const api = yield* AwsSsoApi;
+  const cli = yield* AwsCli;
   const files = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const scope = yield* Scope.Scope;
-  const holder = yield* makeHolder;
-  const stepsFor = (id: string) =>
-    makeAwsSignInSteps({
-      sessionId: id,
-      api,
-      credentials,
-      openBrowser: shell.openExternal,
-      document: holder.session(id),
-      state: holder.view,
-      update: (patch) => holder.updateSession(id, patch),
-      publish: holder.publishView,
-    });
-  let cancelActive: Deferred.Deferred<void> | null = null;
+  const changes = yield* PubSub.sliding<void>(1);
+  const notify = PubSub.publish(changes, undefined).pipe(Effect.asVoid);
+
+  let config: AwsConfig = EMPTY_CONFIG;
+  let cliInfo: AwsCliInfo | null = null;
+  let loaded = false;
+  let flow: ActiveFlow | null = null;
+  const probes = new Map<string, Probed>();
+  const caches = new Map<string, SsoCacheReading>();
+  const problems = new Map<string, DesktopAwsProblem>();
+
+  const configPath = () => awsConfigPath(readEnv(), environment.homeDirectory);
   const enabled = settings.get.pipe(
     Effect.map((value) => Option.isSome(value) && value.value.cloudConnectionsEnabled),
     Effect.orElseSucceed(() => false),
   );
-  const project = Effect.gen(function* () {
-    const held = yield* holder.read;
+
+  const readConfig = Effect.suspend(() => fileSystem.readFileString(configPath())).pipe(
+    Effect.map((text) => parseAwsConfig(text.slice(0, MAX_CONFIG_CHARS))),
+    Effect.orElseSucceed(() => EMPTY_CONFIG),
+  );
+  const readCache = (session: AwsConfigSession) =>
+    readSsoCache(environment.homeDirectory, {
+      kind: session.kind,
+      name: session.name,
+      startUrl: session.startUrl,
+    }).pipe(
+      Effect.provideContext(files),
+      Effect.orElseSucceed(() => NO_CACHE),
+    );
+
+  const probeSession = Effect.fn("DesktopAwsCloud.probeSession")(function* (
+    session: AwsConfigSession,
+    force: boolean,
+  ) {
+    const cache = yield* readCache(session);
+    caches.set(session.name, cache);
+    const first = session.profiles[0];
     const nowMs = yield* Clock.currentTimeMillis;
-    const live = new Set<string>();
-    for (const record of held.records) {
-      if (record.selection === null) continue;
-      const exit = yield* Effect.exit(
-        credentials.environment({
-          sessionId: record.id,
-          accountId: record.selection.accountId,
-          roleName: record.selection.roleName,
-        }),
-      );
-      if (Exit.isSuccess(exit)) live.add(record.id);
-    }
-    return projectAwsState({
-      records: held.records,
-      view: held.view,
-      problems: held.problems,
-      storageFailed: held.storageFailed,
-      operating: cancelActive !== null,
-      importable: stillImportable(held.configured, held.records),
-      live,
-      nowMs,
-      problem: null,
-    });
+    const known = probes.get(session.name);
+    if (
+      first === undefined ||
+      (!force && known !== undefined && nowMs - known.atMs < PROBE_EVERY_MS)
+    )
+      return;
+    const probe = yield* cli.probe(first.name);
+    probes.set(session.name, { result: probe.result, atMs: nowMs });
   });
+
+  /** Reads the config, detects the CLI, and probes what is due. */
+  const reload = Effect.fn("DesktopAwsCloud.reload")(function* (force: boolean) {
+    loaded = true;
+    if (cliInfo === null || cliInfo.state !== "ready") cliInfo = yield* cli.detect;
+    if (cliInfo.state !== "ready") {
+      config = EMPTY_CONFIG;
+      return yield* notify;
+    }
+    config = yield* readConfig;
+    const names = new Set(config.sessions.map((s) => s.name));
+    for (const known of probes.keys()) if (!names.has(known)) probes.delete(known);
+    yield* Effect.forEach(config.sessions, (session) => probeSession(session, force), {
+      concurrency: PROBE_CONCURRENCY,
+      discard: true,
+    });
+    yield* notify;
+  });
+
   const snapshot = Effect.gen(function* () {
-    return (yield* enabled) ? yield* project : DISABLED;
+    if (!(yield* enabled)) return DISABLED;
+    if (cliInfo !== null && cliInfo.state !== "ready") {
+      const problem = cliInfo.state === "missing" ? "cli-missing" : "cli-unsupported";
+      return { ...DISABLED, problem } satisfies DesktopAwsState;
+    }
+    return {
+      status: flow === null ? "idle" : "signing-in",
+      sessions: config.sessions.map((session) =>
+        entryOf(
+          session,
+          probes.get(session.name),
+          caches.get(session.name) ?? NO_CACHE,
+          flow,
+          problems.get(session.name),
+        ),
+      ),
+      outOfScope: config.outOfScope,
+      flow:
+        flow === null
+          ? null
+          : { sessionId: flow.sessionId, step: flow.step, deviceCode: flow.deviceCode },
+      problem: null,
+    } satisfies DesktopAwsState;
   });
   const refuse = (problem: DesktopAwsProblem) =>
     snapshot.pipe(Effect.map((state) => ({ ...state, problem })));
-  const settle = (
+
+  const ensureLoaded = Effect.suspend(() => (loaded ? Effect.void : reload(false)));
+  const refresh = Effect.gen(function* () {
+    if (!(yield* enabled)) return DISABLED;
+    yield* reload(false);
+    return yield* snapshot;
+  });
+
+  const publishCode = Effect.fn("DesktopAwsCloud.publishCode")(function* (
     sessionId: string,
-    problem: DesktopAwsProblem | null,
+    code: AwsDeviceCode,
+  ) {
+    const nowMs = yield* Clock.currentTimeMillis;
+    if (flow?.sessionId !== sessionId) return;
+    flow = {
+      ...flow,
+      step: "device-code",
+      deviceCode: {
+        userCode: code.userCode,
+        verificationUri: code.verificationUri,
+        expiresAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs + DEVICE_CODE_MS)),
+      },
+    };
+    yield* notify;
+    yield* shell.openExternal(code.verificationUri).pipe(Effect.ignore);
+  });
+
+  const outcomeProblem = (
+    outcome: "succeeded" | "failed" | "timed-out" | "cancelled",
+  ): DesktopAwsProblem | null =>
+    outcome === "succeeded"
+      ? null
+      : outcome === "failed"
+        ? "failed"
+        : outcome === "timed-out"
+          ? "expired"
+          : "cancelled";
+
+  const runSignIn = Effect.fn("DesktopAwsCloud.runSignIn")(function* (
+    session: AwsConfigSession,
     owner: Deferred.Deferred<void>,
-  ) =>
-    Effect.suspend(() => {
-      if (cancelActive !== owner) return Effect.void;
-      cancelActive = null;
-      return holder.finishFlow(sessionId, problem);
-    });
-  const execute = (
-    sessionId: string,
-    work: Effect.Effect<void, AwsFlowError>,
-    cancel: Deferred.Deferred<void>,
-  ) =>
-    Effect.raceFirst(
-      work.pipe(
-        Effect.as<DesktopAwsProblem | null>(null),
-        Effect.catchTags({
-          AwsFlowError: (error) => Effect.succeed<DesktopAwsProblem | null>(error.problem),
-        }),
+  ) {
+    const info = cliInfo;
+    const outcome = yield* Effect.raceFirst(
+      cli.login({
+        target: { kind: session.kind, name: session.name },
+        deviceCode: info?.deviceCode === true,
+        onDeviceCode: (code) => publishCode(session.name, code),
+      }),
+      Deferred.await(owner).pipe(Effect.as("cancelled" as const)),
+    );
+    let problem = outcomeProblem(outcome);
+    if (outcome === "succeeded") {
+      yield* probeSession(session, true);
+      if (sessionStateOf(probes.get(session.name)?.result ?? null, true) !== "valid")
+        problem = "failed";
+    }
+    if (flow?.cancel !== owner) return;
+    flow = null;
+    if (problem === null) problems.delete(session.name);
+    else problems.set(session.name, problem);
+    yield* notify;
+  });
+
+  const signIn = Effect.fn("DesktopAwsCloud.signIn")(function* (sessionId: string) {
+    const session = config.sessions.find((s) => s.name === sessionId);
+    if (session === undefined) return yield* refuse("unknown-session");
+    if (flow !== null) return yield* refuse("busy");
+    const cancel = yield* Deferred.make<void>();
+    flow = { sessionId, step: "working", deviceCode: null, cancel };
+    problems.delete(sessionId);
+    yield* notify;
+    yield* Effect.forkIn(
+      runSignIn(session, cancel).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("AWS sign-in stopped unexpectedly.", {
             sessionId,
-            interrupted: Cause.hasInterruptsOnly(cause),
-          }).pipe(Effect.as<DesktopAwsProblem | null>("failed")),
+            operation: "sign-in",
+          }).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                if (flow?.cancel === cancel) flow = null;
+                problems.set(sessionId, "failed");
+                void cause;
+              }),
+            ),
+            Effect.andThen(notify),
+          ),
         ),
       ),
-      Deferred.await(cancel).pipe(Effect.as<DesktopAwsProblem | null>("cancelled")),
-    ).pipe(Effect.flatMap((problem) => settle(sessionId, problem, cancel)));
-  const start = Effect.fn("DesktopAwsCloud.start")(function* (
-    sessionId: string,
-    work: Effect.Effect<void, AwsFlowError>,
-  ) {
-    if (cancelActive !== null) return yield* refuse("busy");
-    const cancel = yield* Deferred.make<void>();
-    cancelActive = cancel;
-    yield* holder.beginFlow(sessionId);
-    yield* Effect.forkIn(execute(sessionId, work, cancel), scope);
-    return yield* snapshot;
-  });
-  const knownSession = (id: string) =>
-    holder.read.pipe(Effect.map((held) => held.records.some((record) => record.id === id)));
-  const withSession = Effect.fn("DesktopAwsCloud.withSession")(function* (
-    sessionId: string,
-    work: (steps: ReturnType<typeof stepsFor>) => Effect.Effect<void, AwsFlowError>,
-  ) {
-    if (!(yield* knownSession(sessionId))) return yield* refuse("unknown-session");
-    return yield* start(sessionId, work(stepsFor(sessionId)));
-  });
-  const addSession = Effect.fn("DesktopAwsCloud.addSession")(function* (
-    action: Extract<DesktopAwsAction, { action: "add-session" }>,
-  ) {
-    const { records } = yield* holder.read;
-    if (records.some((record) => record.id === action.sessionId))
-      return yield* refuse("session-exists");
-    if (records.length >= MAX_SESSIONS) return yield* refuse("too-many-sessions");
-    yield* holder.setRecords([
-      ...records,
-      {
-        id: action.sessionId,
-        setup: { startUrl: action.startUrl, region: action.region },
-        registration: null,
-        token: null,
-        selection: null,
-        profiles: [],
-      },
-    ]);
-    return yield* snapshot;
-  });
-  const removeSession = Effect.fn("DesktopAwsCloud.removeSession")(function* (sessionId: string) {
-    const { records, view } = yield* holder.read;
-    const found = records.find((record) => record.id === sessionId);
-    if (found === undefined) return yield* refuse("unknown-session");
-    if (cancelActive !== null && view?.sessionId === sessionId) return yield* refuse("busy");
-    const forget = credentials.clear(sessionId).pipe(Effect.andThen(holder.forget(sessionId)));
-    if (found.token === null) {
-      yield* forget;
-      return yield* snapshot;
-    }
-    return yield* start(sessionId, stepsFor(sessionId).revoke.pipe(Effect.andThen(forget)));
-  });
-  const importAll = Effect.fn("DesktopAwsCloud.import")(function* () {
-    const held = yield* holder.read;
-    const merged = mergeImported(held.records, held.configured);
-    if (merged !== held.records) yield* holder.setRecords(merged);
-    return yield* snapshot;
-  });
-  const refresh = Effect.gen(function* () {
-    if (!(yield* enabled)) return DISABLED;
-    yield* holder.load;
-    yield* holder.setConfigured(
-      yield* readSsoSessions(environment.homeDirectory).pipe(Effect.provideContext(files)),
+      scope,
     );
     return yield* snapshot;
   });
-  const cancel = Effect.fn("DesktopAwsCloud.cancel")(function* (sessionId: string) {
-    const { view } = yield* holder.read;
-    if (view?.sessionId !== sessionId) return yield* snapshot;
-    if (cancelActive !== null) yield* Deferred.succeed(cancelActive, undefined);
-    else yield* holder.dismissFlow(sessionId);
+
+  const cancelFlow = Effect.fn("DesktopAwsCloud.cancel")(function* (sessionId: string) {
+    if (flow?.sessionId === sessionId) yield* Deferred.succeed(flow.cancel, undefined);
     return yield* snapshot;
   });
-  const dispatch = (action: DesktopAwsAction) => {
-    switch (action.action) {
-      case "cancel":
-        return cancel(action.sessionId);
-      case "add-session":
-        return addSession(action);
-      case "remove-session":
-        return removeSession(action.sessionId);
-      case "import":
-        return importAll();
-      case "sign-in":
-        return withSession(action.sessionId, (steps) => steps.signIn);
-      case "select-account":
-        return withSession(action.sessionId, (steps) => steps.selectAccount(action.accountId));
-      case "select-role":
-        return withSession(action.sessionId, (steps) =>
-          steps.selectRole(action.accountId, action.roleName),
-        );
-      case "verify":
-        return withSession(action.sessionId, (steps) => steps.verify);
-      case "sign-out":
-        return withSession(action.sessionId, (steps) => steps.signOut);
-    }
-  };
+
   const control = Effect.fn("DesktopAwsCloud.control")(function* (action: DesktopAwsAction) {
-    if (action.action === "cancel") return yield* dispatch(action);
+    if (action.action === "cancel") return yield* cancelFlow(action.sessionId);
     if (!(yield* enabled)) return DISABLED;
-    yield* holder.load;
-    return yield* dispatch(action);
+    if (action.action === "import") {
+      yield* reload(true);
+      return yield* snapshot;
+    }
+    yield* ensureLoaded;
+    return yield* signIn(action.sessionId);
   });
+
   const configure = Effect.gen(function* () {
-    if (!(yield* enabled) && cancelActive !== null)
-      yield* Deferred.succeed(cancelActive, undefined);
+    if (!(yield* enabled) && flow !== null) yield* Deferred.succeed(flow.cancel, undefined);
   });
+
   const subscribe = Effect.fn("DesktopAwsCloud.subscribe")(function* (
     listener: (state: DesktopAwsState) => Effect.Effect<void>,
   ) {
-    const subscription = yield* PubSub.subscribe(holder.changes).pipe(
+    const subscription = yield* PubSub.subscribe(changes).pipe(
       Effect.provideService(Scope.Scope, scope),
     );
     yield* Stream.fromSubscription(subscription).pipe(
@@ -436,15 +359,54 @@ const make = Effect.gen(function* () {
       Effect.forkIn(scope),
     );
   });
-  return DesktopAwsCloud.of({
-    getState: Effect.andThen(enabled, (on) =>
-      on ? holder.load.pipe(Effect.andThen(snapshot)) : snapshot,
+
+  const profileOf = Effect.fn("DesktopAwsCloud.profileOf")(function* (sessionId: string) {
+    if (!(yield* enabled)) return null;
+    yield* ensureLoaded;
+    const first = config.sessions.find((s) => s.name === sessionId)?.profiles[0];
+    return first === undefined ? null : { name: first.name, region: first.region };
+  });
+
+  const reloadIfOn = enabled.pipe(
+    Effect.flatMap((on) => (on && loaded ? reload(false) : Effect.void)),
+  );
+  // A missing config directory or a watch the platform refuses only means the file is not followed.
+  const watchConfig = Effect.suspend(() =>
+    fileSystem.watch(path.dirname(configPath())).pipe(
+      Stream.filter((event) => path.basename(event.path) === path.basename(configPath())),
+      Stream.debounce(WATCH_SETTLE),
+      Stream.runForEach(() => reloadIfOn),
     ),
+  ).pipe(Effect.ignore);
+  const tick = Effect.sleep(PROBE_EVERY_MS).pipe(Effect.andThen(reloadIfOn), Effect.forever);
+  yield* Effect.forkIn(watchConfig, scope);
+  yield* Effect.forkIn(tick, scope);
+
+  return DesktopAwsCloud.of({
+    getState: Effect.gen(function* () {
+      if (!(yield* enabled)) return DISABLED;
+      yield* ensureLoaded;
+      return yield* snapshot;
+    }),
     refresh,
     control,
     configure,
     subscribe,
+    profileOf,
   });
 });
 
-export const layer = Layer.effect(DesktopAwsCloud, make);
+export const layerWithEnv = (
+  readEnv: () => Readonly<Record<string, string | undefined>>,
+): Layer.Layer<
+  DesktopAwsCloud,
+  never,
+  | DesktopClientSettings.DesktopClientSettings
+  | DesktopEnvironment.DesktopEnvironment
+  | ElectronShell.ElectronShell
+  | AwsCli
+  | FileSystem.FileSystem
+  | Path.Path
+> => Layer.effect(DesktopAwsCloud, makeWith(readEnv));
+
+export const layer = layerWithEnv(() => process.env);

@@ -1,5 +1,4 @@
 import * as Effect from "effect/Effect";
-import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess } from "effect/process";
@@ -18,8 +17,8 @@ export class SsmTunnelProcessError extends Schema.TaggedError<SsmTunnelProcessEr
 
 export interface RunTunnelInput {
   readonly spec: TunnelSpec;
-  /** The role credentials: they reach the child through its environment and nowhere else. */
-  readonly credentials: Readonly<Record<string, Redacted.Redacted<string> | string>>;
+  /** The AWS CLI profile and region: they reach the child through its environment and nowhere else. */
+  readonly environment: Readonly<Record<string, string>>;
   /** Every chunk the child writes, from both of its output streams. */
   readonly onOutput: (chunk: Uint8Array) => void;
 }
@@ -49,7 +48,7 @@ export const runTunnelProcess = (
           env:
             input.spec.inheritEnv === "without-aws"
               ? { ...environmentWithoutAws(), ...input.spec.env }
-              : { ...input.credentials, ...input.spec.env },
+              : { ...input.environment, ...input.spec.env },
           extendEnv: input.spec.inheritEnv !== "without-aws",
           killSignal: "SIGTERM",
           forceKillAfter: "3 seconds",

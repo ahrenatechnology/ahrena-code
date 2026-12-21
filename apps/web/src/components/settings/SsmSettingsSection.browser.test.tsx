@@ -145,8 +145,6 @@ const actionSpies = () =>
     onSignInActions: {
       onOpenBrowser: vi.fn(),
       onCopyCode: vi.fn(),
-      onSelectAccount: vi.fn(),
-      onChooseAccountAndRole: vi.fn(),
     },
   }) satisfies SsmSectionActions;
 
