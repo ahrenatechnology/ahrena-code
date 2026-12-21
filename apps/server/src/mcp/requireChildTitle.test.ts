@@ -7,10 +7,11 @@ import { requireChildTitle } from "./requireChildTitle.ts";
 type Services = Parameters<typeof requireChildTitle>[0];
 type Scope = Parameters<typeof requireChildTitle>[1];
 
+// The gate reads only `thread.threadId`; building the full invocation scope would add nothing.
 const thread = { thread: { threadId: ThreadId.make("thread:parent") } } as unknown as Scope;
 
-const servicesWith = (messages: ReadonlyArray<Record<string, unknown>>, readFails = false) =>
-  ({
+const servicesWith = (messages: ReadonlyArray<Record<string, unknown>>, readFails = false) => {
+  const stubs = {
     settings: { getSettings: Effect.succeed({ autoDisplayName: "" }) },
     threads: {
       getThreadRecords: () =>
@@ -18,7 +19,10 @@ const servicesWith = (messages: ReadonlyArray<Record<string, unknown>>, readFail
           ? Effect.fail({ _tag: "ReadFailure", detail: "db password=hunter2" })
           : Effect.succeed({ messages }),
     },
-  }) as unknown as Services;
+  };
+  // Only `getSettings` and `getThreadRecords` are stubbed: they are the only calls the gate makes.
+  return stubs as unknown as Services;
+};
 
 it.effect("#551/AC-3 compares the title with the latest message the person wrote", () =>
   Effect.gen(function* () {

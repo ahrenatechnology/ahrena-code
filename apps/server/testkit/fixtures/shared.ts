@@ -985,7 +985,7 @@ export function field(value: unknown, key: string): unknown {
 export function assertMeaningfulChildThreadTitle(
   child: OrchestrationV2ThreadProjection,
   parent: OrchestrationV2ThreadProjection,
-) {
+): void {
   const title = child.thread.title;
   assert.isString(title);
   assert.notEqual(title.trim(), "", `child thread ${child.thread.id} must have a title`);

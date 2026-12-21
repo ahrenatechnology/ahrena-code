@@ -141,7 +141,8 @@ const clientLaunchHarness = (input: {
         // The seeded caller has no stored messages; the launch gate reads none for it.
         getThreadRecords: (threadId, ...rest) =>
           threadId === input.callerThread?.id
-            ? (Effect.succeed({ messages: [] }) as unknown as ReturnType<
+            ? // The gate reads only `messages`, so the other record sections are left out of the stub.
+              (Effect.succeed({ messages: [] }) as unknown as ReturnType<
                 typeof real.getThreadRecords
               >)
             : real.getThreadRecords(threadId, ...rest),
