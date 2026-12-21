@@ -13,6 +13,7 @@ import {
   type AwsLoginState,
   type AwsLoginView,
   type AwsProbeResult,
+  type AwsSessionLoginView,
   type AwsSessionView,
 } from "@t3tools/shared/machineAws";
 import * as Clock from "effect/Clock";
@@ -75,9 +76,8 @@ export type CancelLoginResult =
 export class MachineAwsSessions extends Context.Service<
   MachineAwsSessions,
   {
-    /** The machine's AWS SSO sessions and their state. Probes only the sessions not probed in 5 min. */
+    /** Probes only the sessions not probed in the last five minutes. */
     readonly view: Effect.Effect<AwsConnectorView>;
-    /** Starts `aws sso login` by device code for one session of the machine's config, by name. */
     readonly startLogin: (name: string) => Effect.Effect<StartLoginResult>;
     readonly cancelLogin: (name: string) => Effect.Effect<CancelLoginResult>;
     /**
@@ -85,7 +85,6 @@ export class MachineAwsSessions extends Context.Service<
      * (or the sign-in ended, or {@link PROMPT_WAIT} passed): the login it returns carries them.
      */
     readonly signIn: (name: string) => Effect.Effect<StartLoginResult>;
-    /** Returns once the session's latest sign-in has ended; at once when there is none. */
     readonly awaitLogin: (name: string) => Effect.Effect<void>;
   }
 >()("ahrena-code/cloud/MachineAwsSessions") {}
@@ -101,7 +100,6 @@ interface CliRun {
 interface CliInput {
   readonly args: ReadonlyArray<string>;
   readonly timeout: Duration.Input;
-  /** `ignore` never opens the pipe; `text` keeps a capped copy; `tap` also hands each piece on. */
   readonly stdout: "ignore" | "text" | "tap";
   readonly stderr: "ignore" | "text";
   readonly onStdout?: (text: string) => Effect.Effect<void>;
@@ -197,20 +195,23 @@ interface Run {
   scanning: boolean;
   scanned: string;
   readonly done: Deferred.Deferred<void>;
-  /** Done once the scan found the code, gave up looking, or the run ended. */
   readonly prompted: Deferred.Deferred<void>;
   fiber: Fiber.Fiber<void> | null;
 }
 
 const isoOf = (ms: number): string => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
-const loginView = (run: Run | undefined): AwsLoginView => ({
+const sessionLoginView = (run: Run | undefined): AwsSessionLoginView => ({
   state: run?.state ?? "idle",
   mode: run === undefined ? null : "device-code",
   startedAt: run === undefined ? null : isoOf(run.startedMs),
   endedAt: run?.endedMs == null ? null : isoOf(run.endedMs),
   timeoutSeconds: LOGIN_TIMEOUT_MS / 1000,
   exitCode: run?.exitCode ?? null,
+});
+
+const loginView = (run: Run | undefined): AwsLoginView => ({
+  ...sessionLoginView(run),
   deviceCode: run?.state === "running" ? run.deviceCode : null,
 });
 
@@ -272,7 +273,7 @@ const make = Effect.gen(function* () {
     return info;
   });
 
-  /** Re-reads the file when its modification time or size changed; a parse error keeps the last good reading. */
+  /** A parse error keeps the last good reading. */
   const refreshConfig = Effect.fn("MachineAwsSessions.refreshConfig")(function* () {
     const info = yield* fileSystem.stat(configFile).pipe(Effect.option);
     if (Option.isNone(info)) {
@@ -290,12 +291,12 @@ const make = Effect.gen(function* () {
         ? Option.none<string>()
         : yield* fileSystem.readFileString(configFile).pipe(Effect.option);
     if (Option.isNone(body)) {
-      state.file = { status: "error", error: { line: 0, message: "could not read the file" } };
+      state.file = { status: "error", error: { line: 0, reason: "unreadable" } };
       return;
     }
     const parsed = parseAwsConfig(body.value);
     if (!parsed.ok) {
-      state.file = { status: "error", error: { line: parsed.line, message: parsed.message } };
+      state.file = { status: "error", error: { line: parsed.line, reason: parsed.reason } };
       return;
     }
     state.config = parsed.config;
@@ -354,7 +355,7 @@ const make = Effect.gen(function* () {
       expiresAt: cache.expiresAt,
       checkedAt: probe === undefined ? null : isoOf(probe.atMs),
       profiles: session.profiles,
-      login: loginView(state.runs.get(session.name)),
+      login: sessionLoginView(state.runs.get(session.name)),
     } satisfies AwsSessionView;
   });
 
@@ -374,7 +375,7 @@ const make = Effect.gen(function* () {
     } satisfies AwsConnectorView;
   }).pipe(Effect.withSpan("MachineAwsSessions.view"));
 
-  /** Picks the code out of the CLI's stdout; a link off the session's portal is never kept. */
+  /** A link off the session's portal is never kept. */
   const scanStdout = (session: AwsConfigSession, running: Run) =>
     Effect.fnUntraced(function* (text: string) {
       if (!running.scanning || running.state !== "running") return;

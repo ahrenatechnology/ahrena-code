@@ -45,10 +45,9 @@ describe("parseAwsConfig", () => {
       startUrlHost: "example-portal.awsapps.com",
       region: "us-east-2",
       loginSupported: true,
-      profiles: [
-        { name: "dev-admin", accountId: "111111111111", roleName: "Admin", region: "eu-west-1" },
-      ],
     });
+    expect(dev?.profiles).toEqual([{ name: "dev-admin", region: "eu-west-1" }]);
+    expect(JSON.stringify(parsed.config)).not.toMatch(/111111111111|222222222222|Admin|Reader/);
     expect(unsafe).toMatchObject({ name: "--debug", loginSupported: false });
     expect(old).toMatchObject({ name: "old", kind: "legacy", startUrlHost: "legacy.awsapps.com" });
     expect(parsed.config.outOfScope).toEqual([
@@ -73,7 +72,7 @@ describe("parseAwsConfig", () => {
     expect(parseAwsConfig("[profile a]\nregion us-east-1\n")).toEqual({
       ok: false,
       line: 2,
-      message: "expected key = value",
+      reason: "expected-key-value",
     });
     expect(parseAwsConfig("region = us-east-1\n")).toMatchObject({ ok: false, line: 1 });
   });

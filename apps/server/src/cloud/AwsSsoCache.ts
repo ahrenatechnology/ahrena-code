@@ -18,7 +18,6 @@ export interface SsoCacheKey {
 }
 
 export interface SsoCacheReading {
-  /** A cache file for the session is there: the CLI signed in on this machine at least once. */
   readonly exists: boolean;
   readonly expiresAt: string | null;
 }

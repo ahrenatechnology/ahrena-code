@@ -10,18 +10,9 @@ import * as Effect from "effect/Effect";
 
 import type { MachineAwsSessions } from "./MachineAwsSessions.ts";
 
-/**
- * The answer is re-projected like a client re-projects it: known enums, capped texts, a code only
- * on the session's own portal. The service is trusted, so its own portals seed the memory.
- */
+/** The answer is re-projected like a client re-projects it; the service is trusted, not its shape. */
 const connectorOf = (view: AwsConnectorView): Effect.Effect<MachineAwsConnector> => {
-  const portals = new Map(
-    view.sessions.map((session) => [
-      session.name,
-      { startUrlHost: session.startUrlHost, region: session.region },
-    ]),
-  );
-  const kept = sanitizeAwsConnector(view, portals);
+  const kept = sanitizeAwsConnector(view, new Map());
   return kept === null
     ? Effect.die("The machine's AWS sessions could not be projected.")
     : Effect.succeed(kept);
@@ -30,8 +21,20 @@ const connectorOf = (view: AwsConnectorView): Effect.Effect<MachineAwsConnector>
 const refused = (reason: MachineAwsSignInError["reason"]) =>
   Effect.fail(new MachineAwsSignInError({ reason }));
 
-/** The transport's view of `MachineAwsSessions`: contract shapes in, contract shapes out. */
-export const make = (service: MachineAwsSessions["Service"]) => ({
+export interface MachineAwsRpc {
+  readonly sessions: Effect.Effect<MachineAwsConnector>;
+  readonly signInStart: (
+    input: MachineAwsSignInInput,
+  ) => Effect.Effect<MachineAwsSignInStarted, MachineAwsSignInError>;
+  readonly signInWait: (
+    input: MachineAwsSignInInput,
+  ) => Effect.Effect<MachineAwsSignInEnded, MachineAwsSignInError>;
+  readonly signInCancel: (
+    input: MachineAwsSignInInput,
+  ) => Effect.Effect<MachineAwsSignInEnded, MachineAwsSignInError>;
+}
+
+export const make = (service: MachineAwsSessions["Service"]): MachineAwsRpc => ({
   sessions: service.view.pipe(Effect.flatMap(connectorOf)),
 
   signInStart: Effect.fn("MachineAwsRpc.signInStart")(function* (
@@ -49,7 +52,7 @@ export const make = (service: MachineAwsSessions["Service"]) => ({
     const view = yield* service.view;
     const session = view.sessions.find((candidate) => candidate.name === input.session);
     if (session === undefined) return yield* refused("unknown");
-    return { login: session.login };
+    return { login: { ...session.login, deviceCode: null } };
   }),
 
   signInCancel: Effect.fn("MachineAwsRpc.signInCancel")(function* (

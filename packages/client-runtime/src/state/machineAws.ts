@@ -22,11 +22,25 @@ import { request, requestGuarded } from "../rpc/client.ts";
 import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
 
 /**
- * Trust on first use, kept per environment for the life of the runtime: a device code is shown
- * only when an earlier answer from that environment, without a code, named the same portal for
- * the session. An answer cannot vouch for its own code.
+ * Trust on first use, kept per environment for the life of the runtime: a sign-in's device code is
+ * shown only when an earlier `sessions` answer from that environment named the same portal for the
+ * session. An answer cannot vouch for its own code.
  */
-export function createMachineAwsPortals() {
+export interface MachineAwsPortals {
+  readonly read: (environmentId: EnvironmentId, body: unknown) => AwsConnectorView | null;
+  /** `read` as a query step: an answer that cannot be projected is a defect, never passed on raw. */
+  readonly project: (
+    environmentId: EnvironmentId,
+    body: unknown,
+  ) => Effect.Effect<AwsConnectorView>;
+  readonly judgeLogin: (
+    environmentId: EnvironmentId,
+    session: string,
+    login: MachineAwsLogin,
+  ) => MachineAwsLogin;
+}
+
+export function createMachineAwsPortals(): MachineAwsPortals {
   const byEnvironment = new Map<EnvironmentId, SessionPortals>();
   const of = (environmentId: EnvironmentId) => {
     const known = byEnvironment.get(environmentId);
@@ -35,16 +49,17 @@ export function createMachineAwsPortals() {
     byEnvironment.set(environmentId, created);
     return created;
   };
+  const read: MachineAwsPortals["read"] = (environmentId, body) =>
+    sanitizeAwsConnector(body, of(environmentId));
   return {
-    /** An environment's sessions answer, re-projected field by field; null when it is no answer. */
-    read: (environmentId: EnvironmentId, body: unknown): AwsConnectorView | null =>
-      sanitizeAwsConnector(body, of(environmentId)),
-    /** A sign-in's login with its code dropped unless it is on the portal learned for the session. */
-    judgeLogin: (
-      environmentId: EnvironmentId,
-      session: string,
-      login: MachineAwsLogin,
-    ): MachineAwsLogin => {
+    read,
+    project: (environmentId, body) => {
+      const view = read(environmentId, body);
+      return view === null
+        ? Effect.die("The environment's AWS sessions answer could not be projected.")
+        : Effect.succeed(view);
+    },
+    judgeLogin: (environmentId, session, login) => {
       const code = login.deviceCode;
       const known = byEnvironment.get(environmentId)?.get(session);
       const trusted =
@@ -61,8 +76,12 @@ export interface MachineAwsEnvironmentInput {
   readonly label: string;
   /** The server the desktop itself hosts: its sessions are the Mac's, listed from the desktop. */
   readonly isLocal: boolean;
-  /** Re-projected with `createMachineAwsPortals().read`; null until the environment has answered. */
   readonly connector: AwsConnectorView | null;
+  /**
+   * Each session's latest sign-in command answer, judged with `judgeLogin`: the row's code comes
+   * from here, as a `sessions` answer carries none.
+   */
+  readonly signIns?: ReadonlyMap<string, MachineAwsLogin>;
 }
 
 const MAC_STATE = {
@@ -99,7 +118,7 @@ const macRows = (state: DesktopAwsState): ReadonlyArray<MachineAwsRow> =>
   });
 
 const environmentRows = (input: MachineAwsEnvironmentInput): ReadonlyArray<MachineAwsRow> => {
-  const { connector } = input;
+  const { connector, signIns } = input;
   if (input.isLocal || connector === null) return [];
   return connector.sessions.map((session) => {
     const running = session.login.state === "running";
@@ -114,7 +133,7 @@ const environmentRows = (input: MachineAwsEnvironmentInput): ReadonlyArray<Machi
       expiresAt: session.expiresAt,
       signingIn: running,
       signInAvailable: session.loginSupported && connector.cli.deviceCodeSupported && !running,
-      deviceCode: session.login.deviceCode,
+      deviceCode: running ? (signIns?.get(session.name)?.deviceCode ?? null) : null,
     };
   });
 };
@@ -134,15 +153,48 @@ export function aggregateMachineAwsSessions(input: {
   ];
 }
 
+type MachineAwsRuntime<R, E> = Atom.AtomRuntime<
+  EnvironmentRegistry | Persistence.EnvironmentCacheStore | R,
+  E
+>;
+
+export interface MachineAwsEnvironmentAtoms<R, E> {
+  readonly sessions: ReturnType<
+    typeof createEnvironmentRpcQueryAtomFamily<
+      EnvironmentRegistry | Persistence.EnvironmentCacheStore | R,
+      E,
+      typeof WS_METHODS.machineAwsSessions
+    >
+  >;
+  readonly portals: MachineAwsPortals;
+  readonly signIn: MachineAwsSignInCommand<R, E, typeof WS_METHODS.machineAwsSignInStart>;
+  readonly waitForSignIn: MachineAwsSignInCommand<R, E, typeof WS_METHODS.machineAwsSignInWait>;
+  readonly cancelSignIn: MachineAwsSignInCommand<R, E, typeof WS_METHODS.machineAwsSignInCancel>;
+}
+
+type MachineAwsSignInCommand<
+  R,
+  E,
+  TTag extends
+    | typeof WS_METHODS.machineAwsSignInStart
+    | typeof WS_METHODS.machineAwsSignInWait
+    | typeof WS_METHODS.machineAwsSignInCancel,
+> = ReturnType<
+  typeof createEnvironmentRpcCommand<
+    EnvironmentRegistry | Persistence.EnvironmentCacheStore | R,
+    E,
+    TTag
+  >
+>;
+
 /**
- * Each connected environment's AWS sessions and the sign-in there. The sign-in commands are
- * unscheduled, as a pending one waits on the person for minutes.
+ * The sign-in commands are unscheduled, as a pending one waits on the person for minutes.
  *
  * @public Consumed by the Settings AWS screen, which stacks on this contract.
  */
 export function createMachineAwsEnvironmentAtoms<R, E>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry | Persistence.EnvironmentCacheStore | R, E>,
-) {
+  runtime: MachineAwsRuntime<R, E>,
+): MachineAwsEnvironmentAtoms<R, E> {
   const portals = createMachineAwsPortals();
   const sessions = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:machine-aws:sessions",
@@ -151,7 +203,7 @@ export function createMachineAwsEnvironmentAtoms<R, E>(
     execute: Effect.fn("MachineAws.sessions")(function* (input) {
       const { target } = yield* EnvironmentSupervisor.EnvironmentSupervisor;
       const answer = yield* request(WS_METHODS.machineAwsSessions, input);
-      return portals.read(target.environmentId, answer) ?? answer;
+      return yield* portals.project(target.environmentId, answer);
     }),
   });
   const refresh = (environmentId: Parameters<typeof sessions>[0]["environmentId"]) =>

@@ -221,8 +221,9 @@ describe("sanitizeAwsConnector", () => {
       startUrlHost: "example-portal.awsapps.com",
       region: "us-east-2",
       expiresAt: "2026-01-01T00:00:00.000Z",
-      profiles: [{ name: "ops-admin", accountId: "111111111111", roleName: "Admin" }],
+      profiles: [{ name: "ops-admin", region: "us-east-2" }],
     });
+    expect(JSON.stringify(view)).not.toMatch(/111111111111|Admin|accountId|roleName/);
     expect(view?.outOfScope).toEqual([{ name: "keys", reason: "no-sso" }]);
   });
 
@@ -239,45 +240,37 @@ describe("sanitizeAwsConnector", () => {
     expect(sanitizeAwsConnector(many, new Map())?.sessions).toHaveLength(100);
   });
 
-  it("keeps a device code only after a code-free reading of the same portal, and only while running", () => {
+  it("never carries a device code on a session, running or not", () => {
     const portals: SessionPortals = new Map();
-    // Trust on first use: an answer that already carries a code teaches the Mac nothing.
-    const first = sanitizeAwsConnector(awsAnswer(running(CODE)), portals);
-    expect(first?.sessions[0]?.login.deviceCode).toBeNull();
-
-    expect(sanitizeAwsConnector(awsAnswer(idle), portals)).not.toBeNull();
-    const trusted = sanitizeAwsConnector(awsAnswer(running(CODE)), portals);
-    expect(trusted?.sessions[0]?.login.deviceCode).toEqual(CODE);
-
-    const finished = sanitizeAwsConnector(
-      awsAnswer({ ...running(CODE), state: "succeeded" }),
-      portals,
-    );
-    expect(finished?.sessions[0]?.login.deviceCode).toBeNull();
-  });
-
-  it("drops a code whose link is off the remembered portal or whose answer moved the portal", () => {
-    const portals: SessionPortals = new Map();
-    sanitizeAwsConnector(awsAnswer(idle), portals);
-    const offPortal = { ...CODE, verificationUri: "https://other-portal.awsapps.com/start" };
-    expect(
-      sanitizeAwsConnector(awsAnswer(running(offPortal)), portals)?.sessions[0]?.login.deviceCode,
-    ).toBeNull();
-    const moved = awsAnswer(running(offPortal), { startUrlHost: "other-portal.awsapps.com" });
-    expect(sanitizeAwsConnector(moved, portals)?.sessions[0]?.login.deviceCode).toBeNull();
-  });
-
-  it("drops a code with a bad link, a bad shape or no expiry", () => {
-    const portals: SessionPortals = new Map();
-    sanitizeAwsConnector(awsAnswer(idle), portals);
-    for (const bad of [
-      { ...CODE, verificationUri: "http://example-portal.awsapps.com/start" },
-      { ...CODE, userCode: "abcd-efgh" },
-      { ...CODE, expiresAt: "soon" },
-    ]) {
-      expect(
-        sanitizeAwsConnector(awsAnswer(running(bad)), portals)?.sessions[0]?.login.deviceCode,
-      ).toBeNull();
+    for (const login of [idle, running(CODE), { ...running(CODE), state: "succeeded" }]) {
+      const view = sanitizeAwsConnector(awsAnswer(login), portals);
+      expect(view?.sessions[0]?.login).not.toHaveProperty("deviceCode");
+      expect(JSON.stringify(view)).not.toMatch(/ABCD-EFGH|device\?user_code|verificationUri/);
     }
+  });
+
+  it("remembers a session's portal from its first reading, and keeps it", () => {
+    const portals: SessionPortals = new Map();
+    sanitizeAwsConnector(awsAnswer(idle), portals);
+    sanitizeAwsConnector(awsAnswer(idle, { startUrlHost: "other-portal.awsapps.com" }), portals);
+    expect(portals.get("ops")).toEqual({
+      startUrlHost: "example-portal.awsapps.com",
+      region: "us-east-2",
+    });
+  });
+
+  it("keeps a failed config file as a line and a reason code, never as text", () => {
+    const fileError = (error: unknown) =>
+      sanitizeAwsConnector(
+        { ...awsAnswer(idle), configFile: { status: "error", error } },
+        new Map(),
+      )?.configFile;
+    expect(
+      fileError({ line: 3, reason: "invalid-section-header", message: "invalid section header" }),
+    ).toEqual({ status: "error", error: { line: 3, reason: "invalid-section-header" } });
+    expect(fileError({ line: 2, message: "free text from the file" })).toEqual({
+      status: "error",
+      error: { line: 2, reason: "unreadable" },
+    });
   });
 });

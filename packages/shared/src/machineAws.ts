@@ -23,21 +23,28 @@ export interface AwsDeviceCode {
   readonly userCode: string;
   readonly expiresAt: string;
 }
-export interface AwsLoginView {
+export interface AwsSessionLoginView {
   readonly state: AwsLoginState;
   readonly mode: "device-code" | null;
   readonly startedAt: string | null;
   readonly endedAt: string | null;
   readonly timeoutSeconds: number | null;
   readonly exitCode: number | null;
+}
+export interface AwsLoginView extends AwsSessionLoginView {
   readonly deviceCode: AwsDeviceCode | null;
 }
 export interface AwsProfileView {
   readonly name: string;
-  readonly accountId: string | null;
-  readonly roleName: string | null;
   readonly region: string | null;
 }
+const AWS_CONFIG_FILE_FAILURES = [
+  "unreadable",
+  "invalid-section-header",
+  "expected-key-value",
+  "key-outside-section",
+] as const;
+export type AwsConfigFileFailure = (typeof AWS_CONFIG_FILE_FAILURES)[number];
 export interface AwsSessionView {
   readonly name: string;
   readonly kind: "sso-session" | "legacy";
@@ -48,7 +55,7 @@ export interface AwsSessionView {
   readonly expiresAt: string | null;
   readonly checkedAt: string | null;
   readonly profiles: ReadonlyArray<AwsProfileView>;
-  readonly login: AwsLoginView;
+  readonly login: AwsSessionLoginView;
 }
 export interface AwsConnectorView {
   readonly state: AwsConnectorState;
@@ -59,7 +66,7 @@ export interface AwsConnectorView {
   };
   readonly configFile: {
     readonly status: "ok" | "missing" | "error";
-    readonly error?: { readonly line: number; readonly message: string };
+    readonly error?: { readonly line: number; readonly reason: AwsConfigFileFailure };
   };
   readonly sessions: ReadonlyArray<AwsSessionView>;
   readonly outOfScope: ReadonlyArray<{
@@ -99,7 +106,6 @@ const WORST_FIRST: ReadonlyArray<AwsSessionState> = [
   "valid",
 ];
 
-/** `aws-cli/2.22.1 Python/…` to major and minor; null when it is not the CLI's banner. */
 export const parseAwsVersion = (text: string): { major: number; minor: number } | null => {
   const found = /aws-cli\/(\d+)\.(\d+)/.exec(text);
   return found === null ? null : { major: Number(found[1]), minor: Number(found[2]) };
@@ -175,7 +181,6 @@ export const classifyProbe = (exitCode: number | null, stderr: string): AwsProbe
   return EXPIRED_ON_STDERR.some((pattern) => pattern.test(stderr)) ? "expired" : "unknown";
 };
 
-/** What the row shows: the probe says whether it works, the cache file whether it ever did. */
 export const sessionStateOf = (
   probe: AwsProbeResult | null,
   hasCache: boolean,
@@ -211,23 +216,7 @@ const int = (value: unknown): number | null =>
 const list = (value: unknown, max: number): ReadonlyArray<unknown> =>
   Array.isArray(value) ? value.slice(0, max) : [];
 
-const sanitizeDeviceCode = (value: unknown, state: AwsLoginState): AwsDeviceCode | null => {
-  if (!isObject(value) || state !== "running") return null;
-  const uri =
-    typeof value["verificationUri"] === "string"
-      ? acceptVerificationUri(value["verificationUri"])
-      : null;
-  const code =
-    typeof value["userCode"] === "string" && USER_CODE.test(value["userCode"])
-      ? value["userCode"]
-      : null;
-  const expiresAt = iso(value["expiresAt"]);
-  return uri !== null && code !== null && expiresAt !== null
-    ? { verificationUri: uri, userCode: code, expiresAt }
-    : null;
-};
-
-const sanitizeLogin = (value: unknown): AwsLoginView | null => {
+const sanitizeLogin = (value: unknown): AwsSessionLoginView | null => {
   if (!isObject(value)) return null;
   const state = oneOf(value["state"], AWS_LOGIN_STATES);
   if (state === null) return null;
@@ -239,55 +228,22 @@ const sanitizeLogin = (value: unknown): AwsLoginView | null => {
     endedAt: iso(value["endedAt"]),
     timeoutSeconds: timeout !== null && timeout > 0 && timeout <= 3600 ? timeout : null,
     exitCode: int(value["exitCode"]),
-    deviceCode: sanitizeDeviceCode(value["deviceCode"], state),
   };
 };
 
-/**
- * The answer that carries a code is unauthenticated, so the code is judged against the portal and
- * region remembered from an EARLIER answer without a code (trust on first use), never against what
- * the same answer claims. No earlier reading, or a different portal: the code is dropped.
- */
-const judgeDeviceCode = (
-  login: AwsLoginView,
-  sessionName: string,
-  startUrlHost: string | null,
-  region: string | null,
-  portals: SessionPortals,
-): AwsLoginView => {
-  const known = portals.get(sessionName);
-  const code = login.deviceCode;
-  if (code === null) {
-    if (known === undefined) portals.set(sessionName, { startUrlHost, region });
-    return login;
-  }
-  const trusted =
-    known !== undefined &&
-    known.startUrlHost === startUrlHost &&
-    known.region === region &&
-    deviceCodeOnSessionPortal(code.verificationUri, known.startUrlHost, known.region);
-  return trusted ? login : { ...login, deviceCode: null };
-};
-
-const IDLE_LOGIN: AwsLoginView = {
+const IDLE_LOGIN: AwsSessionLoginView = {
   state: "idle",
   mode: null,
   startedAt: null,
   endedAt: null,
   timeoutSeconds: null,
   exitCode: null,
-  deviceCode: null,
 };
 
 const sanitizeProfile = (value: unknown): AwsProfileView | null => {
   const name = isObject(value) ? text(value["name"], 128) : null;
   if (!isObject(value) || name === null) return null;
-  return {
-    name,
-    accountId: text(value["accountId"], 32),
-    roleName: text(value["roleName"], 128),
-    region: text(value["region"], 64),
-  };
+  return { name, region: text(value["region"], 64) };
 };
 
 const sanitizeSession = (value: unknown, portals: SessionPortals): AwsSessionView | null => {
@@ -298,7 +254,7 @@ const sanitizeSession = (value: unknown, portals: SessionPortals): AwsSessionVie
   if (name === null || state === null || kind === null) return null;
   const startUrlHost = text(value["startUrlHost"], 253);
   const region = text(value["region"], 64);
-  const login = sanitizeLogin(value["login"]) ?? IDLE_LOGIN;
+  if (!portals.has(name)) portals.set(name, { startUrlHost, region });
   return {
     name,
     kind,
@@ -312,14 +268,15 @@ const sanitizeSession = (value: unknown, portals: SessionPortals): AwsSessionVie
       const kept = sanitizeProfile(profile);
       return kept === null ? [] : [kept];
     }),
-    login: judgeDeviceCode(login, name, startUrlHost, region, portals),
+    login: sanitizeLogin(value["login"]) ?? IDLE_LOGIN,
   };
 };
 
 /**
  * A machine's connector answer, re-projected field by field: known enums only, texts and lists
- * capped, a device code only when its link is accepted, its code has the AWS shape and its portal
- * is the one remembered for the session. Whatever else the answer carries is dropped.
+ * capped, no device code and no account id. Each session's portal is remembered from its first
+ * reading (trust on first use), so a later sign-in answer is judged against what this answer, and
+ * not the sign-in's own, said. Whatever else the answer carries is dropped.
  */
 export const sanitizeAwsConnector = (
   body: unknown,
@@ -346,7 +303,7 @@ export const sanitizeAwsConnector = (
             status: fileStatus,
             error: {
               line: int(fileError["line"]) ?? 0,
-              message: text(fileError["message"], 200) ?? "",
+              reason: oneOf(fileError["reason"], AWS_CONFIG_FILE_FAILURES) ?? "unreadable",
             },
           }
         : { status: fileStatus },

@@ -1,9 +1,7 @@
-import { SAFE_CLI_NAME } from "@t3tools/shared/machineAws";
+import { SAFE_CLI_NAME, type AwsConfigFileFailure } from "@t3tools/shared/machineAws";
 
 export interface AwsConfigProfile {
   readonly name: string;
-  readonly accountId: string | null;
-  readonly roleName: string | null;
   readonly region: string | null;
 }
 
@@ -30,7 +28,7 @@ export interface AwsConfig {
 
 export type AwsConfigParse =
   | { readonly ok: true; readonly config: AwsConfig }
-  | { readonly ok: false; readonly line: number; readonly message: string };
+  | { readonly ok: false; readonly line: number; readonly reason: AwsConfigFileFailure };
 
 interface Section {
   readonly kind: "profile" | "sso-session" | "other";
@@ -42,7 +40,6 @@ const SECTION = /^\[\s*([^\]]*?)\s*\]\s*(?:[#;].*)?$/;
 const KEY_VALUE = /^([A-Za-z0-9_.-]+)\s*=\s*(.*)$/;
 const NAMED_SECTION = /^(profile|sso-session)\s+(.+)$/;
 
-/** `AWS_CONFIG_FILE`, else `~/.aws/config`, as the CLI resolves it. */
 export const awsConfigPath = (
   env: Readonly<Record<string, string | undefined>>,
   home: string,
@@ -76,13 +73,15 @@ const valueOf = (section: Section, key: string): string | null => {
 
 const profileOf = (section: Section): AwsConfigProfile => ({
   name: section.name,
-  accountId: valueOf(section, "sso_account_id"),
-  roleName: valueOf(section, "sso_role_name"),
   region: valueOf(section, "region"),
 });
 
 type Lines = { readonly ok: true; readonly sections: ReadonlyArray<Section> } | AwsConfigFailure;
-type AwsConfigFailure = { readonly ok: false; readonly line: number; readonly message: string };
+type AwsConfigFailure = {
+  readonly ok: false;
+  readonly line: number;
+  readonly reason: AwsConfigFileFailure;
+};
 
 const readSections = (text: string): Lines => {
   const sections: Section[] = [];
@@ -92,23 +91,27 @@ const readSections = (text: string): Lines => {
   const lines = text.split(/\r?\n/);
   for (const [index, raw] of lines.entries()) {
     const line = raw.trim();
-    const fail = (message: string): AwsConfigFailure => ({ ok: false, line: index + 1, message });
+    const fail = (reason: AwsConfigFileFailure): AwsConfigFailure => ({
+      ok: false,
+      line: index + 1,
+      reason,
+    });
     if (line === "" || line.startsWith("#") || line.startsWith(";")) continue;
     if (/^\s/.test(raw) && openKey) {
-      if (!KEY_VALUE.test(line)) return fail("expected key = value");
+      if (!KEY_VALUE.test(line)) return fail("expected-key-value");
       continue;
     }
     if (line.startsWith("[")) {
       const header = SECTION.exec(line)?.[1];
-      if (header === undefined || header === "") return fail("invalid section header");
+      if (header === undefined || header === "") return fail("invalid-section-header");
       current = sectionOf(header);
       sections.push(current);
       openKey = false;
       continue;
     }
     const pair = KEY_VALUE.exec(line);
-    if (pair === null) return fail("expected key = value");
-    if (current === null) return fail("key outside a section");
+    if (pair === null) return fail("expected-key-value");
+    if (current === null) return fail("key-outside-section");
     const value = (pair[2] ?? "").trim();
     current.keys.set((pair[1] ?? "").toLowerCase(), value);
     openKey = value === "";
@@ -165,11 +168,7 @@ const groupSessions = (sections: ReadonlyArray<Section>): AwsConfig => {
   return { sessions: [...sessions, ...legacy], outOfScope };
 };
 
-/**
- * Pure: the AWS CLI configuration grouped into SSO sessions with their profiles. Only the keys the
- * connector shows are kept, and a line that is not a section, a comment, a `key = value` or a
- * sub-key of an empty key is a parse error with its line number and nothing of the file.
- */
+/** A parse error carries its line number and a reason code, never any of the file's text. */
 export const parseAwsConfig = (text: string): AwsConfigParse => {
   const read = readSections(text);
   return read.ok ? { ok: true, config: groupSessions(read.sections) } : read;

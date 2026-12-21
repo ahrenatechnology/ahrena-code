@@ -5,8 +5,8 @@ import { EnvironmentId } from "./baseSchemas.ts";
 /*
  * What a machine reports about its AWS SSO sessions, and the sign-in a client may run there. The
  * caps mirror `sanitizeAwsConnector` in `@t3tools/shared/machineAws`, which every answer passes
- * through on both ends, so nothing it keeps can fail a check here. No token, client secret or
- * cache content has a field: a field not named below does not cross the wire.
+ * through on both ends, so nothing it keeps can fail a check here. No token, client secret,
+ * cache content or account id has a field: a field not named below does not cross the wire.
  */
 
 const Text = (max: number) => Schema.String.check(Schema.isMaxLength(max));
@@ -26,6 +26,14 @@ export const MachineAwsSessionState = Schema.Literals([
   "unknown",
 ]);
 export type MachineAwsSessionState = typeof MachineAwsSessionState.Type;
+
+export const MachineAwsConfigFileFailure = Schema.Literals([
+  "unreadable",
+  "invalid-section-header",
+  "expected-key-value",
+  "key-outside-section",
+]);
+export type MachineAwsConfigFileFailure = typeof MachineAwsConfigFileFailure.Type;
 
 export const MachineAwsConnectorState = Schema.Literals([
   "missing-cli",
@@ -57,13 +65,20 @@ export const MachineAwsDeviceCode = Schema.Struct({
 });
 export type MachineAwsDeviceCode = typeof MachineAwsDeviceCode.Type;
 
-export const MachineAwsLogin = Schema.Struct({
+/** A session's sign-in as the read-scoped `sessions` answer shows it: never with a code. */
+export const MachineAwsSessionLogin = Schema.Struct({
   state: MachineAwsLoginState,
   mode: Schema.NullOr(Schema.Literal("device-code")),
   startedAt: Schema.NullOr(IsoInstant),
   endedAt: Schema.NullOr(IsoInstant),
   timeoutSeconds: Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3600 }))),
   exitCode: Schema.NullOr(Schema.Int),
+});
+export type MachineAwsSessionLogin = typeof MachineAwsSessionLogin.Type;
+
+/** A sign-in command's answer: the session's login plus the code, which needs `settings:write`. */
+export const MachineAwsLogin = Schema.Struct({
+  ...MachineAwsSessionLogin.fields,
   /** Present only while the sign-in runs; the client drops it unless its portal is the session's. */
   deviceCode: Schema.NullOr(MachineAwsDeviceCode),
 });
@@ -71,8 +86,6 @@ export type MachineAwsLogin = typeof MachineAwsLogin.Type;
 
 export const MachineAwsProfile = Schema.Struct({
   name: Text(128),
-  accountId: Schema.NullOr(Text(32)),
-  roleName: Schema.NullOr(Text(128)),
   region: Schema.NullOr(Text(64)),
 });
 export type MachineAwsProfile = typeof MachineAwsProfile.Type;
@@ -87,7 +100,7 @@ export const MachineAwsSession = Schema.Struct({
   expiresAt: Schema.NullOr(IsoInstant),
   checkedAt: Schema.NullOr(IsoInstant),
   profiles: Schema.Array(MachineAwsProfile).check(Schema.isMaxLength(100)),
-  login: MachineAwsLogin,
+  login: MachineAwsSessionLogin,
 });
 export type MachineAwsSession = typeof MachineAwsSession.Type;
 
@@ -100,7 +113,9 @@ export const MachineAwsConnector = Schema.Struct({
   }),
   configFile: Schema.Struct({
     status: Schema.Literals(["ok", "missing", "error"]),
-    error: Schema.optionalKey(Schema.Struct({ line: Schema.Int, message: Text(200) })),
+    error: Schema.optionalKey(
+      Schema.Struct({ line: Schema.Int, reason: MachineAwsConfigFileFailure }),
+    ),
   }),
   sessions: Schema.Array(MachineAwsSession).check(Schema.isMaxLength(100)),
   /** Profiles the machine's config holds that the app does not manage, by name only. */
@@ -116,14 +131,12 @@ export type MachineAwsConnector = typeof MachineAwsConnector.Type;
 export const MachineAwsSignInInput = Schema.Struct({ session: MachineAwsSessionName });
 export type MachineAwsSignInInput = typeof MachineAwsSignInInput.Type;
 
-/** The sign-in began (or one was already running) and, if the CLI printed one, its code. */
 export const MachineAwsSignInStarted = Schema.Struct({
   status: Schema.Literals(["started", "already-running"]),
   login: MachineAwsLogin,
 });
 export type MachineAwsSignInStarted = typeof MachineAwsSignInStarted.Type;
 
-/** The session's latest sign-in: how a wait ended, or what a cancel left. */
 export const MachineAwsSignInEnded = Schema.Struct({ login: MachineAwsLogin });
 export type MachineAwsSignInEnded = typeof MachineAwsSignInEnded.Type;
 
@@ -150,7 +163,6 @@ export class MachineAwsSignInError extends Schema.TaggedError<MachineAwsSignInEr
   }
 }
 
-/** Where a session lives: the desktop's own machine, or a connected environment's. */
 export const MachineAwsMachine = Schema.Struct({
   kind: Schema.Literals(["local", "environment"]),
   environmentId: Schema.NullOr(EnvironmentId),
@@ -159,15 +171,12 @@ export const MachineAwsMachine = Schema.Struct({
 });
 export type MachineAwsMachine = typeof MachineAwsMachine.Type;
 
-/** One session row, whichever machine it came from. */
 export const MachineAwsRow = Schema.Struct({
   machine: MachineAwsMachine,
   name: Text(128),
   state: MachineAwsSessionState,
   expiresAt: Schema.NullOr(IsoInstant),
-  /** A sign-in is running there now. */
   signingIn: Schema.Boolean,
-  /** A sign-in can be started now. */
   signInAvailable: Schema.Boolean,
   deviceCode: Schema.NullOr(MachineAwsDeviceCode),
 });

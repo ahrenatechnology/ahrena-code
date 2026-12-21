@@ -1,5 +1,8 @@
 import { EnvironmentId, type DesktopAwsState, type MachineAwsLogin } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import { describe, expect, it } from "@effect/vitest";
 
 import {
   aggregateMachineAwsSessions,
@@ -32,9 +35,7 @@ const session = (name: string, state: string, login: unknown = IDLE_LOGIN) => ({
   state,
   expiresAt: state === "expired" ? "2026-01-01T00:00:00.000Z" : null,
   checkedAt: "2026-01-02T00:00:00.000Z",
-  profiles: [
-    { name: `${name}-admin`, accountId: "111111111111", roleName: "Admin", region: "us-east-2" },
-  ],
+  profiles: [{ name: `${name}-admin`, region: "us-east-2" }],
   login,
 });
 
@@ -109,13 +110,14 @@ describe("aggregateMachineAwsSessions", () => {
     expect(rows.map((row) => [row.name, row.signInAvailable])).toEqual([["ops", false]]);
   });
 
-  it("shows the running sign-in's code on the row, from either machine", () => {
+  it("#549/AC-2 shows the code of the sign-in's own answer on the row, from either machine", () => {
     const portals = createMachineAwsPortals();
     portals.read(REMOTE, answer([session("ops", "expired")]));
     const running = portals.read(
       REMOTE,
-      answer([session("ops", "expired", runningWith(PORTAL_URI))]),
+      answer([session("ops", "expired", { ...IDLE_LOGIN, state: "running", mode: "device-code" })]),
     );
+    const signIns = new Map([["ops", portals.judgeLogin(REMOTE, "ops", runningWith(PORTAL_URI))]]);
     const rows = aggregateMachineAwsSessions({
       local: {
         ...MAC,
@@ -131,7 +133,7 @@ describe("aggregateMachineAwsSessions", () => {
         },
       },
       environments: [
-        { environmentId: REMOTE, label: "Build box", isLocal: false, connector: running },
+        { environmentId: REMOTE, label: "Build box", isLocal: false, connector: running, signIns },
       ],
     });
     expect(rows.map((row) => [row.name, row.signingIn, row.deviceCode?.userCode])).toEqual([
@@ -139,34 +141,32 @@ describe("aggregateMachineAwsSessions", () => {
       ["ops", true, "ABCD-EFGH"],
     ]);
   });
+
+  it("#549/AC-2 gives an environment row no code when its sessions answer is all there is", () => {
+    const portals = createMachineAwsPortals();
+    const running = portals.read(
+      REMOTE,
+      answer([session("ops", "expired", { ...IDLE_LOGIN, state: "running", mode: "device-code" })]),
+    );
+    const [row] = aggregateMachineAwsSessions({
+      local: null,
+      environments: [
+        { environmentId: REMOTE, label: "Build box", isLocal: false, connector: running },
+      ],
+    });
+    expect([row?.signingIn, row?.deviceCode]).toEqual([true, null]);
+  });
 });
 
 describe("createMachineAwsPortals", () => {
-  it("#549/AC-2 drops a device code on a host that is not the session's portal", () => {
+  it("#549/AC-2 never reads a device code out of a sessions answer", () => {
     const portals = createMachineAwsPortals();
-    portals.read(REMOTE, answer([session("ops", "expired")]));
-
-    const foreign = portals.read(
-      REMOTE,
-      answer([session("ops", "expired", runningWith(FOREIGN_URI))]),
-    );
-    expect(foreign?.sessions[0]?.login.state).toBe("running");
-    expect(foreign?.sessions[0]?.login.deviceCode).toBeNull();
-
-    const own = portals.read(REMOTE, answer([session("ops", "expired", runningWith(PORTAL_URI))]));
-    expect(own?.sessions[0]?.login.deviceCode?.verificationUri).toBe(PORTAL_URI);
+    const read = portals.read(REMOTE, answer([session("ops", "expired", runningWith(PORTAL_URI))]));
+    expect(read?.sessions[0]?.login.state).toBe("running");
+    expect(read?.sessions[0]?.login).not.toHaveProperty("deviceCode");
   });
 
-  it("#549/AC-2 shows no code from an environment it never read without one", () => {
-    const portals = createMachineAwsPortals();
-    const first = portals.read(
-      REMOTE,
-      answer([session("ops", "expired", runningWith(PORTAL_URI))]),
-    );
-    expect(first?.sessions[0]?.login.deviceCode).toBeNull();
-  });
-
-  it("#549/AC-2 judges a sign-in's code against the portal learned before it", () => {
+  it("#549/AC-2 drops a sign-in's code whose link is not on the portal learned before it", () => {
     const portals = createMachineAwsPortals();
     portals.read(REMOTE, answer([session("ops", "expired")]));
     const codeOf = (environmentId: typeof REMOTE, verificationUri: string) =>
@@ -176,4 +176,21 @@ describe("createMachineAwsPortals", () => {
     expect(codeOf(REMOTE, FOREIGN_URI)).toBeNull();
     expect(codeOf(PRIMARY, PORTAL_URI)).toBeNull();
   });
+
+  it("#549/AC-2 drops a sign-in's code for a session it never read", () => {
+    const portals = createMachineAwsPortals();
+    expect(portals.judgeLogin(REMOTE, "ops", runningWith(PORTAL_URI)).deviceCode).toBeNull();
+  });
+
+  it.effect(
+    "#549/AC-2 fails the query when an answer cannot be projected, never passing it raw",
+    () =>
+      Effect.gen(function* () {
+        const portals = createMachineAwsPortals();
+        const refused = yield* Effect.exit(portals.project(REMOTE, { state: "weird" }));
+        expect(Exit.isFailure(refused) && Cause.hasDies(refused.cause)).toBe(true);
+        const kept = yield* portals.project(REMOTE, answer([session("ops", "valid")]));
+        expect(kept.sessions[0]?.name).toBe("ops");
+      }),
+  );
 });
