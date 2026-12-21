@@ -145,8 +145,6 @@ const actionSpies = () =>
     onSignInActions: {
       onOpenBrowser: vi.fn(),
       onCopyCode: vi.fn(),
-      onSelectAccount: vi.fn(),
-      onChooseAccountAndRole: vi.fn(),
     },
   }) satisfies SsmSectionActions;
 
@@ -189,7 +187,7 @@ const stateCases: readonly StateCase[] = [
     view: view([]),
     texts: [
       "SSM",
-      "Conexões com máquinas na AWS, abertas pelo AWS Systems Manager. Não é preciso ter o AWS CLI nem o plugin do Session Manager instalados.",
+      "Conexões com máquinas na AWS, abertas pelo AWS Systems Manager. Elas usam a sessão da AWS CLI do perfil escolhido, então a AWS CLI v2 precisa estar instalada e com o login feito. Não é preciso ter o plugin do Session Manager instalado.",
       "Nenhuma conexão configurada",
       "Adicione uma máquina na AWS para abrir uma conexão com ela, ou importe um Host do seu ~/.ssh/config.",
     ],

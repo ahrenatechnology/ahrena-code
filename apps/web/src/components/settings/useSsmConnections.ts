@@ -27,7 +27,6 @@ import {
   importPanelFrom,
   machineSearchViewOf,
   mapSsmState,
-  stopActionsOf,
 } from "./SsmConnections.logic";
 
 const SLOW_TICK_MS = 30_000;
@@ -54,11 +53,6 @@ export function useSsmConnections(aws: {
   readonly view: SsmSectionView | null;
   readonly state: DesktopSsmState | null;
   readonly actions: SsmSectionActions;
-  /**
-   * Stops what an AWS session still runs: cancels a start or login in progress and stops each
-   * tunnel that is up. Resolves to whether every one of them was accepted.
-   */
-  readonly stopTunnelsOf: (sessionName: string) => Promise<boolean>;
 } {
   const gt = useGT();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
@@ -189,31 +183,6 @@ export function useSsmConnections(aws: {
   const configOf = (id: string): DesktopSsmConnectionConfig | undefined =>
     latest.current?.connections.find((connection) => connection.config.id === id)?.config;
 
-  const stopTunnelsOf = async (sessionName: string): Promise<boolean> => {
-    const bridge = window.desktopBridge;
-    // A desktop without the SSM bridge holds no SSM tunnel: signing out of AWS goes on.
-    if (!bridge?.getSsmState) return true;
-    let current = latest.current;
-    if (current === null) {
-      // The state was never read (the first read is pending or failed): read it before deciding nothing runs.
-      const initial = revision.current;
-      let value: DesktopSsmState;
-      try {
-        value = await bridge.getSsmState();
-      } catch {
-        reportUnreachable();
-        return false;
-      }
-      if (revision.current === initial) accept(value);
-      current = latest.current ?? value;
-    }
-    for (const action of stopActionsOf(current, sessionName)) {
-      const answer = await send(action);
-      if (answer === null || answer.problem !== null) return false;
-    }
-    return true;
-  };
-
   const actions: SsmSectionActions = {
     onStart: (id) => void send({ action: "start", id }),
     onStop: (id) => void send({ action: "stop", id }),
@@ -292,8 +261,6 @@ export function useSsmConnections(aws: {
     onSignInActions: {
       onOpenBrowser: aws.actions.onOpenBrowser,
       onCopyCode: aws.actions.onCopyCode,
-      onSelectAccount: aws.actions.onSelectAccount,
-      onChooseAccountAndRole: aws.actions.onChooseAccountAndRole,
     },
   };
 
@@ -310,5 +277,5 @@ export function useSsmConnections(aws: {
           readFailed,
           canSearchMachines: typeof window.desktopBridge?.searchSsmMachines === "function",
         });
-  return { view, state, actions, stopTunnelsOf };
+  return { view, state, actions };
 }
