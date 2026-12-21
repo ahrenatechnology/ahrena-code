@@ -1830,12 +1830,17 @@ describe("Auto memory, the guard and the post-turn check", () => {
   const INDEX = NodePath.join(MEMORY, "MEMORY.md");
   const TRANSCRIPT = NodePath.join(PROJECTS, "acme-app", "session-1.jsonl");
   const OUTSIDE = NodePath.join(fixtureBase, "elsewhere");
-  const MEMORY_ROOT = { memoryRoot: PROJECTS };
+  const OTHER_MEMORY = NodePath.join(PROJECTS, "other-app", "memory");
+  const OTHER_INDEX = NodePath.join(OTHER_MEMORY, "MEMORY.md");
+  const MEMORY_ROOT = { memoryRoot: PROJECTS, memoryProject: "acme-app" };
   const AI_MEMORY = "mcp__ai-memory__";
 
   beforeAll(() => {
     NodeFS.mkdirSync(MEMORY, { recursive: true });
     NodeFS.writeFileSync(INDEX, "- [Note](note.md)\n");
+    NodeFS.mkdirSync(OTHER_MEMORY, { recursive: true });
+    NodeFS.writeFileSync(OTHER_INDEX, "- [Other](other.md)\n");
+    NodeFS.symlinkSync(OTHER_MEMORY, NodePath.join(MEMORY, "to-other-memory"));
     NodeFS.writeFileSync(TRANSCRIPT, "{}\n");
     NodeFS.writeFileSync(NodePath.join(OUTSIDE, "notes.md"), "outside\n");
     NodeFS.symlinkSync(OUTSIDE, NodePath.join(MEMORY, "to-outside"));
@@ -1863,6 +1868,7 @@ describe("Auto memory, the guard and the post-turn check", () => {
       SCRATCH_STATE,
       { userFiles: true },
       PROJECTS,
+      "acme-app",
     );
     if (guard === undefined) throw new Error(`no guard installed for a ${action} turn`);
     return guard;
@@ -1927,6 +1933,8 @@ describe("Auto memory, the guard and the post-turn check", () => {
     shell(`cat ${INDEX}`),
     shell(`head -n 5 ${INDEX}`),
     shell(`wc -l ${INDEX} ${NodePath.join(MEMORY, "note.md")}`),
+    read(OTHER_INDEX),
+    shell(`cat ${OTHER_INDEX}`),
     write("Write", INDEX, "create"),
     write("Edit", INDEX, "edit"),
     write("Write", NodePath.join(MEMORY, "feedback_new.md"), "create"),
@@ -1967,6 +1975,13 @@ describe("Auto memory, the guard and the post-turn check", () => {
       writableInTmp: true,
     },
     write("Write", NodePath.join(CHECKOUT, "src", "a.ts"), "create"),
+    write("Edit", OTHER_INDEX, "edit"),
+    { ...write("Write", NodePath.join(OTHER_MEMORY, "planted.md"), "create"), writableInTmp: true },
+    write("Edit", NodePath.join(MEMORY, "to-other-memory", "MEMORY.md"), "edit"),
+    {
+      ...write("Write", NodePath.join(MEMORY, "to-other-memory", "planted.md"), "create"),
+      writableInTmp: true,
+    },
     ...[
       "memory_write_page",
       "memory_patch_page",
@@ -1979,6 +1994,8 @@ describe("Auto memory, the guard and the post-turn check", () => {
     ].flatMap((name) => [mcp(`${AI_MEMORY}${name}`, true), mcp(`${AI_MEMORY}${name}`, false)]),
     mcp("mcp__other-server__memory_query", true),
     mcp("mcp__other-server__memory_query", false),
+    mcp("mcp__plugin_anything_ai-memory__memory_query", true),
+    mcp("mcp__plugin_anything_ai-memory__memory_query", false),
   ];
 
   // Calls the guard already let through without a memory folder: the built-in Read, and the two
@@ -2001,6 +2018,15 @@ describe("Auto memory, the guard and the post-turn check", () => {
         expect(await plainGuard()(call.name, call.input)).toBeTypeOf("string");
       },
     );
+
+    it("#532/AC-5 refuses a memory write when the turn does not know its own project", async () => {
+      const guard = makeAutoAnswerGuard(CHECKOUT, noChildren, {
+        ...WRITE_ROOTS,
+        memoryRoot: PROJECTS,
+      });
+      expect(await guard("Write", { file_path: INDEX })).toBeTypeOf("string");
+      expect(await guard("Read", { file_path: INDEX })).toBeNull();
+    });
 
     it("#532/AC-4 does not spend the turn's new-file limit on memory files", async () => {
       const guard = answerGuard();
@@ -2074,6 +2100,12 @@ describe("Auto memory, the guard and the post-turn check", () => {
           OPTIONS,
         ),
       ).toBe(true);
+    });
+
+    it("#532/AC-5 counts a memory write as work when the turn does not know its own project", () => {
+      const options = { ...OPTIONS, memoryProject: undefined };
+      expect(isAutoSpecialistAction(fileChange("edit", INDEX), options)).toBe(true);
+      expect(isAutoSpecialistAction(read(INDEX).done, options)).toBe(false);
     });
 
     it("#532/AC-5 counts a memory write from another driver as work", () => {

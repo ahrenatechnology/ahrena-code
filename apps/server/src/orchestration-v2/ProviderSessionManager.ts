@@ -3194,6 +3194,7 @@ export const layerWithOptions = (
                           scratchRoot,
                           { userFiles: autoOffersUserFiles(runtime.driver) },
                           runtime.autoMemoryRoot,
+                          runtime.autoMemoryProject,
                         );
                         if (
                           autoAnswerGuard !== undefined &&
@@ -3306,6 +3307,7 @@ export const layerWithOptions = (
                           scratchRoot,
                           { userFiles: autoOffersUserFiles(runtime.driver) },
                           runtime.autoMemoryRoot,
+                          runtime.autoMemoryProject,
                         );
                         if (
                           autoAnswerGuard !== undefined &&
@@ -3695,6 +3697,7 @@ export const layerWithOptions = (
                           attachmentsDir,
                           scratchRoot,
                           memoryRoot: entry.runtime.autoMemoryRoot,
+                          memoryProject: entry.runtime.autoMemoryProject,
                         })
                       )
                         return false;
@@ -3756,6 +3759,7 @@ export const layerWithOptions = (
                             attachmentsDir,
                             scratchRoot,
                             memoryRoot: entry.runtime.autoMemoryRoot,
+                            memoryProject: entry.runtime.autoMemoryProject,
                           }),
                         ),
                         Effect.orElseSucceed(() => false),

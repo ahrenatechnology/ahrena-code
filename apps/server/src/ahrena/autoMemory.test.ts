@@ -4,7 +4,13 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { canAccessMemoryFile, isAiMemoryReadTool, isMemoryEntryPath } from "./autoMemory.ts";
+import {
+  canAccessMemoryFile,
+  canWriteMemoryFile,
+  claudeProjectFolder,
+  isAiMemoryReadTool,
+  isMemoryEntryPath,
+} from "./autoMemory.ts";
 
 const PROJECTS = "/home/user/.claude/projects";
 
@@ -119,6 +125,121 @@ describe("canAccessMemoryFile", () => {
   });
 });
 
+describe("claudeProjectFolder", () => {
+  it.each([
+    ["/Users/ana/work/acme-app", "-Users-ana-work-acme-app"],
+    [
+      "/Users/ana/.ahrena-code/scratch/2026-12-09-a_b",
+      "-Users-ana--ahrena-code-scratch-2026-12-09-a-b",
+    ],
+    ["/tmp/a b/ç", "-tmp-a-b--"],
+  ])("#532/AC-4 names the project folder of %j", (cwd, folder) => {
+    expect(claudeProjectFolder(cwd)).toBe(folder);
+  });
+
+  it("#532/AC-4 keeps a path of 200 characters whole", () => {
+    const cwd = `/${"a".repeat(199)}`;
+    expect(claudeProjectFolder(cwd)).toBe(`-${"a".repeat(199)}`);
+  });
+
+  it("#532/AC-4 cuts a longer path to 200 characters and a base-36 hash of the whole path", () => {
+    const cwd = `/${"a".repeat(260)}`;
+    const folder = claudeProjectFolder(cwd);
+    expect(folder.slice(0, 201)).toBe(`-${"a".repeat(199)}-`);
+    // Claude Code's hash: the Java string hash of the path, as a base-36 absolute value.
+    expect(folder.slice(201)).toBe("ldr47l");
+    expect(claudeProjectFolder(`${cwd}b`)).not.toBe(folder);
+  });
+});
+
+describe("canWriteMemoryFile", () => {
+  const base = NodeFS.realpathSync(
+    NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "auto-memory-write-")),
+  );
+  const projects = NodePath.join(base, "home", ".claude", "projects");
+  const memory = NodePath.join(projects, "acme-app", "memory");
+  const other = NodePath.join(projects, "other-app", "memory");
+
+  beforeAll(() => {
+    NodeFS.mkdirSync(memory, { recursive: true });
+    NodeFS.mkdirSync(other, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(memory, "MEMORY.md"), "- [Note](note.md)\n");
+    NodeFS.writeFileSync(NodePath.join(other, "MEMORY.md"), "- [Other](other.md)\n");
+    NodeFS.symlinkSync(other, NodePath.join(memory, "to-other-memory"));
+    NodeFS.symlinkSync(NodePath.join(other, "MEMORY.md"), NodePath.join(memory, "other-index.md"));
+    NodeFS.mkdirSync(NodePath.join(projects, "linked-app"), { recursive: true });
+    NodeFS.symlinkSync(other, NodePath.join(projects, "linked-app", "memory"));
+  });
+
+  afterAll(() => {
+    NodeFS.rmSync(base, { recursive: true, force: true });
+  });
+
+  it.each([
+    ["an existing index", () => NodePath.join(memory, "MEMORY.md")],
+    ["a file that does not exist yet", () => NodePath.join(memory, "feedback_new.md")],
+    ["a file in a folder that does not exist yet", () => NodePath.join(memory, "new", "a.md")],
+  ])("#532/AC-4 accepts %s of the session's own project", (_name, path) => {
+    expect(canWriteMemoryFile(projects, "acme-app", path())).toBe(true);
+  });
+
+  it("#532/AC-4 accepts a write when the own memory folder does not exist yet", () => {
+    const fresh = NodePath.join(projects, "fresh-app", "memory", "MEMORY.md");
+    expect(canWriteMemoryFile(projects, "fresh-app", fresh)).toBe(true);
+  });
+
+  it.each([
+    ["a memory file of another project", () => NodePath.join(other, "n.md")],
+    ["an existing memory file of another project", () => NodePath.join(other, "MEMORY.md")],
+    [
+      "a link that leads to another project's memory folder",
+      () => NodePath.join(memory, "to-other-memory", "n.md"),
+    ],
+    ["a link to another project's memory file", () => NodePath.join(memory, "other-index.md")],
+    [
+      "a memory folder of the own project that is a link to another's",
+      () => NodePath.join(projects, "linked-app", "memory", "n.md"),
+    ],
+    ["a path that climbs into another project", () => `${memory}/../../other-app/memory/n.md`],
+    [
+      "a transcript of the own project",
+      () => NodePath.join(projects, "acme-app", "session-1.jsonl"),
+    ],
+    ["the memory folder itself", () => memory],
+    ["a relative path", () => "memory/MEMORY.md"],
+    ["a path with a null byte", () => `${memory}/MEMORY.md\0.txt`],
+  ])("#532/AC-5 refuses %s", (_name, path) => {
+    expect(canWriteMemoryFile(projects, "acme-app", path())).toBe(false);
+  });
+
+  it("#532/AC-5 refuses a link named as the own project folder when it leads to another project", () => {
+    expect(
+      canWriteMemoryFile(
+        projects,
+        "linked-app",
+        NodePath.join(projects, "linked-app", "memory", "n.md"),
+      ),
+    ).toBe(false);
+  });
+
+  it("#532/AC-5 refuses every write when the own project folder or the projects folder is unknown", () => {
+    const path = NodePath.join(memory, "MEMORY.md");
+    expect(canWriteMemoryFile(projects, undefined, path)).toBe(false);
+    expect(canWriteMemoryFile(undefined, "acme-app", path)).toBe(false);
+    expect(canWriteMemoryFile(projects, "", path)).toBe(false);
+    expect(canWriteMemoryFile(projects, "..", path)).toBe(false);
+    expect(canWriteMemoryFile(projects, "acme-app/..", path)).toBe(false);
+    expect(canWriteMemoryFile(NodePath.join(base, "none"), "acme-app", path)).toBe(false);
+  });
+
+  it("#532/AC-4 still lets the read side open another project's memory", () => {
+    expect(canAccessMemoryFile(projects, NodePath.join(other, "MEMORY.md"))).toBe(true);
+    expect(canAccessMemoryFile(projects, NodePath.join(memory, "to-other-memory", "n.md"))).toBe(
+      true,
+    );
+  });
+});
+
 describe("isAiMemoryReadTool", () => {
   it.each([
     "memory_query",
@@ -164,6 +285,13 @@ describe("isAiMemoryReadTool", () => {
     "memory_query",
     "mcp__other__memory_query",
     "mcp__my-ai-memory__memory_query",
+    "mcp__plugin_anything_ai-memory__memory_query",
+    "mcp__plugin_ai-memory_other__memory_query",
+    "mcp__plugin_ai-memory_ai-memory_extra__memory_query",
+    "mcp__plugin_evil_ai-memory__memory_query",
+    "mcp__x_ai-memory__memory_query",
+    "mcp__AI-MEMORY__memory_query",
+    "mcp__plugin_ai-memory_ai-memory__plugin_ai-memory_ai-memory__memory_query",
     "mcp__claude_ai_memory__memory_query",
     "mcp__ai-memory",
     "ai-memory__memory_query",

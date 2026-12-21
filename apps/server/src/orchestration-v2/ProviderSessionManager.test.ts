@@ -467,6 +467,8 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly enforcesAutoAnswerGuard?: boolean;
     /** The Claude projects folder an adapter offers Auto for its memory. */
     readonly autoMemoryRoot?: string;
+    /** The project folder under `autoMemoryRoot` the session's own memory lives in. */
+    readonly autoMemoryProject?: string;
     readonly canResumeAfterRestart?: boolean;
     readonly runtimeIdleTimeoutMs?: number;
     readonly hangSessionScopeClose?: boolean;
@@ -603,6 +605,9 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           ...(options.autoMemoryRoot === undefined
             ? {}
             : { autoMemoryRoot: options.autoMemoryRoot }),
+          ...(options.autoMemoryProject === undefined
+            ? {}
+            : { autoMemoryProject: options.autoMemoryProject }),
           ...(options.canResumeAfterRestart === undefined
             ? {}
             : { canResumeAfterRestart: options.canResumeAfterRestart }),
@@ -732,6 +737,7 @@ function layerTest(input: {
   readonly backgroundTasksEndWithProcess?: boolean;
   readonly enforcesAutoAnswerGuard?: boolean;
   readonly autoMemoryRoot?: string;
+  readonly autoMemoryProject?: string;
   readonly canResumeAfterRestart?: boolean;
   readonly runtimeIdleTimeoutMs?: number;
   readonly hangSessionScopeClose?: boolean;
@@ -804,6 +810,9 @@ function layerTest(input: {
         ? {}
         : { enforcesAutoAnswerGuard: input.enforcesAutoAnswerGuard }),
       ...(input.autoMemoryRoot === undefined ? {} : { autoMemoryRoot: input.autoMemoryRoot }),
+      ...(input.autoMemoryProject === undefined
+        ? {}
+        : { autoMemoryProject: input.autoMemoryProject }),
       ...(input.canResumeAfterRestart === undefined
         ? {}
         : { canResumeAfterRestart: input.canResumeAfterRestart }),
@@ -3194,7 +3203,11 @@ const AUTO_MEMORY_FIXTURE = (() => {
   const transcript = NodePath.join(projects, "acme-app", "session-1.jsonl");
   NodeFS.writeFileSync(index, "- [Note](note.md)\n");
   NodeFS.writeFileSync(transcript, "{}\n");
-  return { projects, index, transcript };
+  const otherMemory = NodePath.join(projects, "other-app", "memory");
+  NodeFS.mkdirSync(otherMemory, { recursive: true });
+  const otherIndex = NodePath.join(otherMemory, "MEMORY.md");
+  NodeFS.writeFileSync(otherIndex, "- [Other](other.md)\n");
+  return { projects, project: "acme-app", index, transcript, otherIndex };
 })();
 
 it.effect.each([
@@ -3837,9 +3850,15 @@ it.effect.each([
           "delegate_task",
         );
         if ("memory" in scenario) {
-          // The runtime's memory folder reaches the guard: a memory write passes, a transcript write does not.
+          // The runtime's memory folder reaches the guard: a write to the session's own project memory
+          // passes; a transcript write and a write to another project's memory do not.
           assert.isNull(
             yield* Effect.promise(() => guard!("Write", { file_path: AUTO_MEMORY_FIXTURE.index })),
+          );
+          assert.isString(
+            yield* Effect.promise(() =>
+              guard!("Edit", { file_path: AUTO_MEMORY_FIXTURE.otherIndex }),
+            ),
           );
           assert.isString(
             yield* Effect.promise(() =>
@@ -3893,7 +3912,12 @@ it.effect.each([
           autoEvidenceReadFailure,
           resumed,
           ...("unenforced" in scenario ? { enforcesAutoAnswerGuard: false } : {}),
-          ...("memory" in scenario ? { autoMemoryRoot: AUTO_MEMORY_FIXTURE.projects } : {}),
+          ...("memory" in scenario
+            ? {
+                autoMemoryRoot: AUTO_MEMORY_FIXTURE.projects,
+                autoMemoryProject: AUTO_MEMORY_FIXTURE.project,
+              }
+            : {}),
         }),
       ),
     );

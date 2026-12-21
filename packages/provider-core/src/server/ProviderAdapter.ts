@@ -945,9 +945,14 @@ export interface ProviderAdapterSessionRuntime {
   readonly enforcesAutoAnswerGuard?: true;
   /**
    * Set only by an adapter whose provider keeps the account's memory in `<root>/<project>/memory/`.
-   * Auto's guard and post-turn check let a turn read and edit the files under it.
+   * Auto's guard and post-turn check let a turn read the files under every project's folder.
    */
   readonly autoMemoryRoot?: string;
+  /**
+   * The name of the project folder under `autoMemoryRoot` that is this session's own. Auto's guard
+   * and post-turn check let a turn edit only the memory files there; without it none is editable.
+   */
+  readonly autoMemoryProject?: string;
   readonly getModelContextWindow?: (
     modelSelection: ModelSelection,
     cwd?: string | null,

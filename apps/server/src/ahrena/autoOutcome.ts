@@ -11,7 +11,7 @@ import {
   unwrapShellInvocation,
   type ReadOnlyShellOptions,
 } from "./readOnlyShell.ts";
-import { canAccessMemoryFile, isAiMemoryReadTool } from "./autoMemory.ts";
+import { canAccessMemoryFile, canWriteMemoryFile, isAiMemoryReadTool } from "./autoMemory.ts";
 import { judgeExport, makeWritePolicy, pathExists, type WriteRootOptions } from "./writeRoots.ts";
 
 export function autoInteractionAllowsCompletion(
@@ -73,8 +73,9 @@ function isProxiedCoordinationTool(input: unknown, memoryRoot?: string): boolean
 
 export interface AutoSpecialistActionOptions extends ReadOnlyShellOptions {
   // The Claude account's `projects` folder: files under `<project>/memory/` are the person's memory,
-  // which Auto may read and edit.
+  // which Auto may read in every project and edit only in the session's own (`memoryProject`).
   readonly memoryRoot?: string | undefined;
+  readonly memoryProject?: string | undefined;
   readonly attachmentsDir?: string | undefined;
   readonly scratchRoot?: string | undefined;
   readonly home?: string | undefined;
@@ -153,7 +154,7 @@ function writesOnlyUserFiles(
       creditsCreate &&
       edit.operation !== undefined &&
       isInPlaceOperation(edit.operation) &&
-      canAccessMemoryFile(options.memoryRoot, edit.path)
+      canWriteMemoryFile(options.memoryRoot, options.memoryProject, edit.path)
     )
       return true;
     const real = policy.realPath(edit.path);
@@ -710,6 +711,7 @@ function makeUserFileWriteCheck(
   cwd: string | null,
   writeRoots: Omit<WriteRootOptions, "cwd">,
   memoryRoot: string | undefined,
+  memoryProject: string | undefined,
 ): UserFileWriteCheck {
   const policy = makeWritePolicy({ ...writeRoots, cwd });
   const created = new Set<string>();
@@ -736,7 +738,7 @@ function makeUserFileWriteCheck(
     }
     const paths = writtenPaths(toolName, toolInput);
     if (paths === null) return null;
-    if (paths.every((path) => canAccessMemoryFile(memoryRoot, path))) return true;
+    if (paths.every((path) => canWriteMemoryFile(memoryRoot, memoryProject, path))) return true;
     if (!paths.every((path) => policy.canWrite(path))) return false;
     // No await in this function: the existence check and the record are one step.
     const target = createdPath(toolName, toolInput);
@@ -760,11 +762,14 @@ export function makeAutoAnswerGuard(
   cwd: string | null,
   isChildTask: (threadId: string) => Promise<boolean>,
   options: Omit<WriteRootOptions, "cwd"> &
-    Partial<AutoUserFilesOffer> & { readonly memoryRoot?: string | undefined } = {},
+    Partial<AutoUserFilesOffer> & {
+      readonly memoryRoot?: string | undefined;
+      readonly memoryProject?: string | undefined;
+    } = {},
 ): AutoAnswerGuard {
-  const { userFiles = true, memoryRoot, ...writeRoots } = options;
+  const { userFiles = true, memoryRoot, memoryProject, ...writeRoots } = options;
   const refusal = autoRestrictedInstructions({ userFiles }).answerRefusal;
-  const checkWrite = makeUserFileWriteCheck(cwd, writeRoots, memoryRoot);
+  const checkWrite = makeUserFileWriteCheck(cwd, writeRoots, memoryRoot, memoryProject);
   const shell = { cwd, memoryRoot };
   return async (toolName, toolInput) => {
     if (isRefusedCall(shell, toolName, toolInput)) return refusal;
@@ -788,8 +793,9 @@ function makeAutoRestrictedWriteGuard(
   cwd: string | null,
   options: Omit<WriteRootOptions, "cwd"> = {},
   memoryRoot?: string,
+  memoryProject?: string,
 ): AutoAnswerGuard {
-  const checkWrite = makeUserFileWriteCheck(cwd, options, memoryRoot);
+  const checkWrite = makeUserFileWriteCheck(cwd, options, memoryRoot, memoryProject);
   return async (toolName, toolInput) => {
     if (
       toolName === "Bash" &&
@@ -832,10 +838,11 @@ export function autoAnswerGuardFor(
   scratchRoot?: string,
   offer: Partial<AutoUserFilesOffer> = {},
   memoryRoot?: string,
+  memoryProject?: string,
 ): AutoAnswerGuard | undefined {
   if (!autoRunCarriesGuard(interaction, requestId, offer)) return undefined;
   const writeRoots = { attachmentsDir, scratchRoot };
   return interaction?.runtimeDecision?.action === "answer"
-    ? makeAutoAnswerGuard(cwd, isChildTask, { ...writeRoots, ...offer, memoryRoot })
-    : makeAutoRestrictedWriteGuard(cwd, writeRoots, memoryRoot);
+    ? makeAutoAnswerGuard(cwd, isChildTask, { ...writeRoots, ...offer, memoryRoot, memoryProject })
+    : makeAutoRestrictedWriteGuard(cwd, writeRoots, memoryRoot, memoryProject);
 }

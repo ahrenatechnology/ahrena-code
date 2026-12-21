@@ -20617,20 +20617,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           const providerThread = providerThreads.find(
             (candidate) => candidate.id === run.providerThreadId,
           );
-          const memoryRoot =
+          const memoryRuntime =
             providerThread?.providerSessionId == null
               ? undefined
               : Option.getOrUndefined(
                   yield* providerSessions
                     .get(providerThread.providerSessionId)
                     .pipe(mapDispatchError(command)),
-                )?.autoMemoryRoot;
+                );
+          const memoryRoot = memoryRuntime?.autoMemoryRoot;
+          const memoryProject = memoryRuntime?.autoMemoryProject;
           if (
             hasAutoSpecialistAction(actions.turnItems, {
               cwd,
               attachmentsDir,
               scratchRoot,
               memoryRoot,
+              memoryProject,
             })
           )
             return yield* new OrchestratorDispatchError({
