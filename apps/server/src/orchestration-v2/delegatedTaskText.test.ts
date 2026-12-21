@@ -6,7 +6,11 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 
-import { delegatedTaskText, isSameRoleDelegation } from "./delegatedTaskText.ts";
+import {
+  delegatedTaskText,
+  titleDelegatedTask,
+  isSameRoleDelegation,
+} from "./delegatedTaskText.ts";
 
 const parentThreadId = ThreadId.make("thread:parent");
 const apollo = {
@@ -69,5 +73,23 @@ describe("isSameRoleDelegation", () => {
     ["another role", apollo, ATHENA_FRAMEWORK_AGENT, false],
   ] as const)("%s", (_name, parent, requested, expected) => {
     expect(isSameRoleDelegation(parent, requested)).toBe(expected);
+  });
+});
+
+describe("titleDelegatedTask", () => {
+  it("#510/AC-1 prefers the given title and otherwise names the work from the task's first line", () => {
+    expect(titleDelegatedTask({ title: "  Plan  ", task: "Ignored" })).toBe("Plan");
+    expect(titleDelegatedTask({ task: "\n  Implement the planned interface\nthen test it" })).toBe(
+      "Implement the planned interface",
+    );
+    const task =
+      "Export the quarterly ledger to PDF and PNG so finance can attach both files to the audit request";
+    const long = titleDelegatedTask({ task })!;
+    const kept = long.slice(0, -1);
+    expect(long.length).toBeLessThanOrEqual(72);
+    expect(long.endsWith("…")).toBe(true);
+    // Cut between words, never inside one.
+    expect(task.startsWith(`${kept} `)).toBe(true);
+    expect(titleDelegatedTask({ task: "  \n " })).toBeUndefined();
   });
 });

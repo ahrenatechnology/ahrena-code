@@ -477,6 +477,8 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly scopeCloseReached?: Deferred.Deferred<void>;
     readonly scopeCloseGate?: Deferred.Deferred<void>;
     readonly eventStreamsEnded?: Queue.Queue<ProviderSessionId>;
+    /** Defaults to codex; the MCP capability grant reads the driver. */
+    readonly driver?: ProviderDriverKind;
   } = {},
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
@@ -508,7 +510,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
   );
   return ProviderAdapter.ProviderAdapter.of({
     instanceId: ProviderInstanceId.make("codex"),
-    driver: CODEX_DRIVER,
+    driver: options.driver ?? CODEX_DRIVER,
     viewedIdlePolicy: codexViewedIdlePolicy,
     requiresInstallationWhileRunning: true,
     getCapabilities: () => Effect.succeed(options.capabilities ?? CodexCapabilities),
@@ -751,6 +753,7 @@ function layerTest(input: {
   readonly toolCallSweepGate?: ToolCallSweepGate;
   /** Every provider event the manager ingests fails to publish. */
   readonly ingestFails?: boolean;
+  readonly driver?: ProviderDriverKind;
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -820,6 +823,7 @@ function layerTest(input: {
       ...(input.eventStreamsEnded === undefined
         ? {}
         : { eventStreamsEnded: input.eventStreamsEnded }),
+      ...(input.driver === undefined ? {} : { driver: input.driver }),
     }).pipe(
       Effect.map((adapter) =>
         ProviderAdapterRegistry.layerSingle({
@@ -2316,6 +2320,109 @@ it.effect("ProviderSessionManagerV2 honors a project browser-access opt-out", ()
     });
     assert.isDefined(captured);
     assert.equal(captured?.browserToolsAvailable, false);
+  }),
+);
+
+const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
+
+// The grant is the only thing that keeps html_export away from a provider that is not offered user files.
+it.effect.each([
+  { name: "a claudeAgent instance is granted user-files", driver: CLAUDE_DRIVER, granted: true },
+  { name: "a non-Claude instance is not granted user-files", driver: CODEX_DRIVER, granted: false },
+])("ProviderSessionManagerV2 MCP credential: $name", ({ driver, granted }) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const mcpConfigs = yield* Ref.make<
+      ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+    >([]);
+    const effect = Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const registry = yield* McpSessionRegistry.McpSessionRegistry;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make(`thread-provider-session-manager-user-files-${driver}`);
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+
+      const token = (yield* Ref.get(mcpConfigs))[0]?.authorizationHeader.replace(/^Bearer\s+/, "");
+      assert.isDefined(token);
+      const resolved = yield* registry.resolve(token!);
+      assert.equal(resolved?.capabilities.has("user-files"), granted);
+
+      yield* manager.close(providerSessionId);
+    });
+
+    yield* effect.pipe(
+      Effect.provide(layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs, driver })),
+    );
+  }),
+);
+
+// A credential issued before the instance's driver changed must not keep, or lack, user-files.
+it.effect.each([
+  {
+    name: "a stored credential without user-files is replaced for a claudeAgent instance",
+    driver: CLAUDE_DRIVER,
+    storedCapabilities: new Set(["preview"] as const),
+    granted: true,
+  },
+  {
+    name: "a stored credential with user-files is replaced for a non-Claude instance",
+    driver: CODEX_DRIVER,
+    storedCapabilities: new Set(["preview", "user-files"] as const),
+    granted: false,
+  },
+])("ProviderSessionManagerV2 MCP credential: $name", ({ driver, storedCapabilities, granted }) =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const mcpConfigs = yield* Ref.make<
+      ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+    >([]);
+    const effect = Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const registry = yield* McpSessionRegistry.McpSessionRegistry;
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make(`thread-provider-session-manager-user-files-stale-${driver}`);
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const stored = yield* registry.issue({
+        threadId,
+        providerInstanceId: modelSelection.instanceId,
+        capabilities: storedCapabilities,
+      });
+      yield* mcpSessions.set({ ...stored.config, subagent: false });
+      const storedToken = stored.config.authorizationHeader.replace(/^Bearer\s+/, "");
+
+      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+
+      const token = (yield* Ref.get(mcpConfigs))[0]?.authorizationHeader.replace(/^Bearer\s+/, "");
+      assert.isDefined(token);
+      assert.notEqual(token, storedToken);
+      assert.isUndefined(yield* registry.resolve(storedToken));
+      const resolved = yield* registry.resolve(token!);
+      assert.equal(resolved?.capabilities.has("user-files"), granted);
+
+      yield* manager.close(providerSessionId);
+    });
+
+    yield* effect.pipe(
+      Effect.provide(layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs, driver })),
+    );
   }),
 );
 

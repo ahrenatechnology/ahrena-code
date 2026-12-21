@@ -71,8 +71,19 @@ export function summarizeSubagentStatuses(
     .join(" · ");
 }
 
+// Delegated titles stored before they were named after their work: "<agent> → <role>: <title>".
+const LEGACY_ROUTING_PREFIX = /^[^→:\n]{1,60} → [^:\n]{1,60}: (?=\S)/u;
+const BARE_ROLE_SLUG = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/u;
+
+function stripLegacyRoutingPrefix(title: string): string {
+  const stripped = title.replace(LEGACY_ROUTING_PREFIX, "");
+  if (stripped === title || !BARE_ROLE_SLUG.test(stripped)) return stripped;
+  const words = stripped.replace(/-/gu, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 export function formatSubagentDisplayTitle(title: string): string {
-  const displayTitle = title.replace(/^Subagent:\s*/i, "");
+  const displayTitle = stripLegacyRoutingPrefix(title.replace(/^Subagent:\s*/i, ""));
   const path = /^\/root\/(?:[^/]+\/)*([^/]+)\/?$/u.exec(displayTitle);
   if (path === null) return displayTitle;
 

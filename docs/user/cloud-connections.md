@@ -28,14 +28,14 @@ Only one sign-in runs at a time. While one is waiting, the buttons of the other 
 
 The SSM section, below AWS, opens tunnels to machines in your AWS account through AWS Systems Manager. You do not need the AWS CLI or the Session Manager plugin.
 
-1. Choose **Add connection**, or **Import from ~/.ssh/config** to start from a `Host` you already have. Pick the AWS session, the region and the machine id (`i-…` or `mi-…`). For an SSH connection, add the user and the ports to forward, from a port on this Mac to a port on the machine.
+1. Choose **Add connection**, or **Import from ~/.ssh/config** to start from a `Host` you already have. Pick the AWS session and the region, then the machine: choose **Search machines** to list the machines of that session and region that are online in Systems Manager and pick one, or type its id (`i-…` or `mi-…`) yourself. The search needs the session to be signed in, and it only reads. For an SSH connection, add the user and the ports to forward, from a port on this Mac to a port on the machine.
 2. Choose **Start the tunnel**. When the session has expired, the main button is **Sign in to AWS and start the tunnel**: it signs in under the same card, then brings the tunnel up.
 3. When the card says **Connected**, the forwarded ports are listed with their state. **Stop the tunnel** closes it; **Reconnect** closes it and opens it again.
 
 An imported connection shows a `ProxyCommand` line to paste into that `Host` in your `~/.ssh/config`, so `ssh` and your editor reach the machine through Ahrena. Ahrena never changes that file.
 
-A connection keeps its settings when you edit it, and a tunnel that is up is left alone until you stop it. If a tunnel does not come up, the card says why in a few words: the session expired, a port on this Mac is busy, the machine's SSM agent is offline, the host is unknown in your `~/.ssh/config`, or the SSH key was refused.
+A connection keeps its settings when you edit it, and a tunnel that is up is left alone until you stop it. A tunnel closes by itself when the AWS session it started with expires, so renew the session before that to keep it; the card warns you 15 minutes ahead. If a tunnel does not come up, the card says why in a few words: the session expired, a port on this Mac is busy, the machine's SSM agent is offline, the host is unknown in your `~/.ssh/config`, or the SSH key was refused.
 
-Cloud authentication is separate from access to a Code environment. This increment does not yet discover cloud machines, install remote servers, or replace pairing and Sharing & access. GCP and Azure do not have production adapters in this increment.
+Cloud authentication is separate from access to a Code environment. This increment does not install remote servers, or replace pairing and Sharing & access. GCP and Azure do not have production adapters in this increment.
 
 See the [AWS IAM Identity Center documentation](https://docs.aws.amazon.com/singlesignon/latest/userguide/what-is.html) for where to find your start URL. Native sign-in still requires validation on an authorized test account; automated tests use simulated AWS clients.

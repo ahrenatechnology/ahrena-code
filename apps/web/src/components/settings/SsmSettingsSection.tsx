@@ -184,6 +184,7 @@ export function SsmSettingsSection({
           regions={view.regions}
           others={others}
           showChangesNote={editedConnection?.state === "up"}
+          onSearchMachines={view.canSearchMachines ? actions.onSearchMachines : undefined}
           onCancel={() => setForm(null)}
           onSave={async (draft) => {
             const kept = await actions.onSave({

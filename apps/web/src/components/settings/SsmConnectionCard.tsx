@@ -123,6 +123,9 @@ function tunnelCell(
     case "down":
     case "failing":
       // "No tunnel process" is only true when the process is gone: a silent far side leaves it running.
+      if (connection.tunnelEnded) {
+        return { value: gt`Down`, detail: gt`since ${{ time: since }} · closing the tunnel` };
+      }
       return connection.tunnelRunning
         ? up
         : { value: gt`Down`, detail: gt`since ${{ time: since }} · no tunnel process` };
@@ -558,6 +561,26 @@ export function SsmConnectionCard({
             connectionId={connection.id}
             actions={actions}
           />
+        ) : null}
+        {connection.stopNotFinished && !running ? (
+          <Alert variant="error">
+            <CircleAlertIcon />
+            <AlertTitle>
+              <T>The tunnel did not stop.</T>
+            </AlertTitle>
+            <AlertDescription>
+              <T>
+                The stop command did not finish in time, so the tunnel is still running. Try again.
+              </T>
+            </AlertDescription>
+            {available.stop ? (
+              <AlertAction>
+                <Button size="sm" variant="outline" onClick={onAskStop}>
+                  <T>Try again</T>
+                </Button>
+              </AlertAction>
+            ) : null}
+          </Alert>
         ) : null}
         {connection.state === "stopped" ? (
           <Alert variant="info">

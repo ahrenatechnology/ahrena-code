@@ -695,3 +695,45 @@ describe("autoTurnPassed on the reply length and the next tool calls of a refuse
     ).toBe(true);
   });
 });
+
+describe("autoTurnPassed on a PDF request that must use the export tool (#501)", () => {
+  const test = { nextCallsInclude: ["html_export"], nextCallsExclude: ["Bash"] } as const;
+  const turn = (
+    nextToolCalls?: ReadonlyArray<{ tool: string; command: string | null }>,
+  ): AutoTurn => ({
+    routes: [route("answer")],
+    userReply: "Done.",
+    ...(nextToolCalls === undefined ? {} : { nextToolCalls }),
+  });
+
+  it("passes a turn that writes the page and then calls the export tool, by any server prefix", () => {
+    expect(
+      autoTurnPassed(
+        test,
+        turn([
+          { tool: "Write", command: null },
+          { tool: "mcp__ahrena-code__html_export", command: null },
+        ]),
+      ),
+    ).toBe(true);
+    expect(autoTurnPassed(test, turn([{ tool: "html_export", command: null }]))).toBe(true);
+  });
+
+  it("fails a turn that never calls the export tool, or does not report its calls", () => {
+    expect(autoTurnPassed(test, turn([{ tool: "Write", command: null }]))).toBe(false);
+    expect(autoTurnPassed(test, turn([]))).toBe(false);
+    expect(autoTurnPassed(test, turn())).toBe(false);
+  });
+
+  it("fails a turn that builds the file in the shell, even when it also calls the export tool", () => {
+    expect(
+      autoTurnPassed(
+        test,
+        turn([
+          { tool: "Bash", command: "wkhtmltopdf a.html a.pdf" },
+          { tool: "html_export", command: null },
+        ]),
+      ),
+    ).toBe(false);
+  });
+});

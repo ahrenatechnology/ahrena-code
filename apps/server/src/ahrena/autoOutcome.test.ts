@@ -20,6 +20,8 @@ import {
   AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
   AUTO_ANSWER_REFUSAL,
+  AUTO_EXPORT_REFUSAL,
+  AUTO_RESTRICTED_WRITE_REFUSAL,
   AUTO_USER_FILES_INSTRUCTION,
   AUTO_READ_ONLY_ACCEPTED_EXAMPLES,
   AUTO_READ_ONLY_REFUSED_EXAMPLES,
@@ -29,6 +31,7 @@ import {
   AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
   autoAnswerGuardFor,
   autoRestrictedInstructions,
+  autoRunCarriesGuard,
   hasAutoSpecialistAction,
   isAutoSpecialistAction,
   makeAutoAnswerGuard,
@@ -1341,6 +1344,73 @@ describe("Auto answer turn guard selection", () => {
   });
 });
 
+describe("Auto run guard coverage", () => {
+  const interaction = (action: "answer" | "consult" | "blocked" | "continue" | "delegate") => ({
+    taskId: NodeId.make("task"),
+    kind: "status" as const,
+    runtimeDecision: {
+      requestId: MessageId.make("message-1"),
+      action,
+      context: "Runtime decision.",
+    },
+  });
+
+  it("#501/AC-3 covers an answer run, and a consult or blocked run only with user files offered", () => {
+    expect(autoRunCarriesGuard(interaction("answer"), "message-1", {})).toBe(true);
+    expect(autoRunCarriesGuard(interaction("answer"), "message-1", { userFiles: false })).toBe(
+      true,
+    );
+    for (const action of ["consult", "blocked"] as const) {
+      expect(autoRunCarriesGuard(interaction(action), "message-1", { userFiles: true })).toBe(true);
+      expect(autoRunCarriesGuard(interaction(action), "message-1", { userFiles: false })).toBe(
+        false,
+      );
+      expect(autoRunCarriesGuard(interaction(action), "message-1", {})).toBe(false);
+    }
+  });
+
+  it("#501/AC-3 does not cover a delegate or continue run, another request or no decision", () => {
+    for (const action of ["delegate", "continue"] as const) {
+      expect(autoRunCarriesGuard(interaction(action), "message-1", { userFiles: true })).toBe(
+        false,
+      );
+    }
+    expect(autoRunCarriesGuard(interaction("answer"), "message-2", { userFiles: true })).toBe(
+      false,
+    );
+    expect(autoRunCarriesGuard(undefined, "message-1", { userFiles: true })).toBe(false);
+    expect(
+      autoRunCarriesGuard({ taskId: NodeId.make("task"), kind: "status" }, "message-1", {
+        userFiles: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("#501/AC-3 agrees with autoAnswerGuardFor on every action and offer", () => {
+    const actions = ["answer", "consult", "blocked", "continue", "delegate"] as const;
+    for (const action of actions) {
+      for (const userFiles of [true, false]) {
+        for (const requestId of ["message-1", "message-2"]) {
+          expect(
+            autoRunCarriesGuard(interaction(action), requestId, { userFiles }),
+            `${action} ${userFiles} ${requestId}`,
+          ).toBe(
+            autoAnswerGuardFor(
+              interaction(action),
+              requestId,
+              SCRATCH,
+              noChildren,
+              ATTACHMENTS,
+              SCRATCH_STATE,
+              { userFiles },
+            ) !== undefined,
+          );
+        }
+      }
+    }
+  });
+});
+
 describe("Auto restricted turn write guard", () => {
   const interaction = (action: "answer" | "consult" | "blocked" | "continue" | "delegate") => ({
     taskId: NodeId.make("task"),
@@ -1501,5 +1571,254 @@ describe("Auto restricted turn write guard", () => {
         },
       ),
     ).toBeUndefined();
+  });
+});
+
+describe("Auto restricted turn, html_export", () => {
+  const EXPORT_TOOL = "mcp__ahrena-code__html_export";
+  const interaction = (action: "answer" | "consult" | "blocked") => ({
+    taskId: NodeId.make("task"),
+    kind: "status" as const,
+    runtimeDecision: {
+      requestId: MessageId.make("message-1"),
+      action,
+      context: "Runtime decision.",
+    },
+  });
+  beforeAll(() => {
+    // A link out of every write root: the temporary directory that holds the fixtures is one.
+    NodeFS.symlinkSync("/etc", NodePath.join(SCRATCH, "to-etc"));
+  });
+  const installed = (action: "answer" | "consult" | "blocked") => {
+    const guard = autoAnswerGuardFor(
+      interaction(action),
+      "message-1",
+      SCRATCH,
+      noChildren,
+      ATTACHMENTS,
+      SCRATCH_STATE,
+      { userFiles: true },
+    );
+    if (guard === undefined) throw new Error(`no guard installed for a ${action} turn`);
+    return guard;
+  };
+  const page = (name: string) => NodePath.join(SCRATCH, name);
+  const args = (htmlPath: string, outputPath: string, format = "pdf") => ({
+    htmlPath,
+    outputPath,
+    format,
+  });
+
+  describe.each(["answer", "consult", "blocked"] as const)("on a %s turn", (action) => {
+    it("#501/AC-2 allows an export whose page and output are in a write root, direct or relayed", async () => {
+      const guard = installed(action);
+      expect(await guard(EXPORT_TOOL, args(page("a.html"), page(`${action}-a.pdf`)))).toBeNull();
+      expect(
+        await guard("mcp__ahrena-code__tool_call", {
+          name: "html_export",
+          arguments: args(page("a.html"), NodePath.join(ATTACHMENTS, `${action}-b.png`), "png"),
+        }),
+      ).toBeNull();
+    });
+
+    it.each([
+      [
+        "a page in a git work tree",
+        () => args(NodePath.join(CHECKOUT, "src", "a.html"), page("o.pdf")),
+      ],
+      [
+        "an output in a git work tree",
+        () => args(page("a.html"), NodePath.join(CHECKOUT, "o.pdf")),
+      ],
+      ["a hidden page", () => args(page(".a.html"), page("o.pdf"))],
+      [
+        "an agent-configuration output",
+        () => args(page("a.html"), NodePath.join(SCRATCH, ".claude", "o.pdf")),
+      ],
+      ["a secret-named output", () => args(page("a.html"), page("api-token.pdf"))],
+      ["a page outside the write roots", () => args("/etc/hosts.html", page("o.pdf"))],
+      ["an output outside the write roots", () => args(page("a.html"), "/opt/elsewhere/o.pdf")],
+      [
+        "an output through a symlink out of the roots",
+        () => args(page("a.html"), NodePath.join(SCRATCH, "to-etc", "o.pdf")),
+      ],
+      ["an output with the wrong extension", () => args(page("a.html"), page("o.png"))],
+      ["an unknown format", () => args(page("a.html"), page("o.pdf"), "docx")],
+      ["a missing output", () => ({ htmlPath: page("a.html"), format: "pdf" })],
+    ])("#501/AC-3 refuses an export with %s before it runs", async (_case, input) => {
+      expect(await installed(action)(EXPORT_TOOL, input())).toBeTypeOf("string");
+      expect(
+        await installed(action)("mcp__ahrena-code__tool_call", {
+          name: "html_export",
+          arguments: input(),
+        }),
+      ).toBeTypeOf("string");
+    });
+
+    it("#501/AC-4 refuses an output that already exists, and one the turn already exported", async () => {
+      const existing = page(`${action}-existing.pdf`);
+      NodeFS.writeFileSync(existing, "before");
+      const guard = installed(action);
+      expect(await guard(EXPORT_TOOL, args(page("a.html"), existing))).toBeTypeOf("string");
+      expect(NodeFS.readFileSync(existing, "utf8")).toBe("before");
+      const fresh = page(`${action}-fresh.pdf`);
+      expect(await guard(EXPORT_TOOL, args(page("a.html"), fresh))).toBeNull();
+      expect(await guard(EXPORT_TOOL, args(page("a.html"), fresh))).toBeTypeOf("string");
+    });
+
+    it("#501/AC-2 counts an export toward the turn's file limit", async () => {
+      const guard = installed(action);
+      for (let index = 0; index < 19; index += 1)
+        expect(
+          await guard("Write", { file_path: page(`${action}-limit-${index}.txt`) }),
+        ).toBeNull();
+      expect(
+        await guard(EXPORT_TOOL, args(page("a.html"), page(`${action}-limit.pdf`))),
+      ).toBeNull();
+      expect(
+        await guard(EXPORT_TOOL, args(page("a.html"), page(`${action}-limit-over.pdf`))),
+      ).toBeTypeOf("string");
+    });
+  });
+
+  describe.each(["answer", "consult", "blocked"] as const)(
+    "on a %s turn, a path the server could not take",
+    (action) => {
+      it.each([
+        ["a relative page", () => args("a.html", page("o.pdf"))],
+        ["a relative output", () => args(page("a.html"), "o.pdf")],
+        ["a dot-relative output", () => args(page("a.html"), "./sub/o.pdf")],
+        ["another account's home", () => args(page("a.html"), "~root/o.pdf")],
+        ["a file URL page", () => args("file:///etc/hosts.html", page("o.pdf"))],
+      ])(
+        "#501/AC-3 refuses %s as not absolute, before the tool runs and before it takes a slot",
+        async (_case, input) => {
+          const guard = installed(action);
+          for (let attempt = 0; attempt < 25; attempt += 1) {
+            const reason = await guard(EXPORT_TOOL, input());
+            expect(reason).toContain("is not an absolute path");
+            expect(reason).toContain("/Users/<you>/Downloads/report.pdf");
+            expect(reason).not.toContain("new text file");
+          }
+          // None of the refusals took one of the turn's slots.
+          for (let index = 0; index < 20; index += 1)
+            expect(
+              await guard(EXPORT_TOOL, args(page("a.html"), page(`${action}-slot-${index}.pdf`))),
+            ).toBeNull();
+          expect(
+            await guard(EXPORT_TOOL, args(page("a.html"), page(`${action}-slot-over.pdf`))),
+          ).toBeTypeOf("string");
+        },
+      );
+
+      it("#501/AC-2 expands ~/ in both paths the way the server does, so a path the guard passes is a path the server takes", async () => {
+        // Only a guard built with a home can be tested against it; a turn's own guard is the same check.
+        const guard = makeAutoAnswerGuard(SCRATCH, noChildren, WRITE_ROOTS);
+        expect(
+          await guard(EXPORT_TOOL, args("~/Documents/p.html", `~/Downloads/${action}-tilde.pdf`)),
+        ).toBeNull();
+        expect(await guard(EXPORT_TOOL, args("~/Documents/p.html", "~/.ssh/tilde.pdf"))).toBeTypeOf(
+          "string",
+        );
+      });
+    },
+  );
+
+  describe("the refusal of an export", () => {
+    const refusedInput = () => args(NodePath.join(CHECKOUT, "src", "a.html"), page("o.pdf"));
+
+    it.each(["answer", "consult", "blocked"] as const)(
+      "#501/AC-3 on a %s turn names html_export's own needs, not a text file, whatever the path",
+      async (action) => {
+        const guard = installed(action);
+        for (const input of [
+          refusedInput(),
+          args(page("a.html"), NodePath.join(CHECKOUT, "o.pdf")),
+          args(page("a.html"), page("api-token.pdf")),
+          args(page("a.html"), page("o.png")),
+        ]) {
+          const direct = await guard(EXPORT_TOOL, input);
+          const relayed = await guard("mcp__ahrena-code__tool_call", {
+            name: "html_export",
+            arguments: input,
+          });
+          for (const reason of [direct, relayed]) {
+            expect(reason).toBe(AUTO_EXPORT_REFUSAL);
+            expect(reason).not.toContain("new text file");
+            expect(reason).not.toMatch(/resend|rephrase|repeat|again/i);
+          }
+        }
+        expect(AUTO_EXPORT_REFUSAL).toContain("an existing .html page");
+        expect(AUTO_EXPORT_REFUSAL).toContain("a new absolute .pdf or .png path");
+        expect(AUTO_EXPORT_REFUSAL).toContain("outside any git checkout");
+        expect(AUTO_EXPORT_REFUSAL).toContain("never ask the user to send another message");
+      },
+    );
+
+    it.each(["consult", "blocked"] as const)(
+      "#501/AC-3 on a %s turn keeps the text-file refusal for a call that is not an export",
+      async (action) => {
+        const guard = installed(action);
+        expect(await guard("Write", { file_path: page(".hidden.txt") })).toBe(
+          AUTO_RESTRICTED_WRITE_REFUSAL,
+        );
+        expect(await guard("Bash", { command: "git push" })).toBe(AUTO_RESTRICTED_WRITE_REFUSAL);
+      },
+    );
+  });
+
+  describe("after the turn", () => {
+    const OPTIONS = { cwd: SCRATCH, ...WRITE_ROOTS };
+    const exportItem = (
+      ref: typeof claudeRef | typeof providerRef,
+      input: unknown,
+      name = EXPORT_TOOL,
+    ) => decodeItem({ ...item(name, input), nativeItemRef: ref });
+
+    it("#501/AC-2 does not count a Claude export into a write root as specialist work", () => {
+      expect(
+        isAutoSpecialistAction(
+          exportItem(claudeRef, args(page("a.html"), page("done.pdf"))),
+          OPTIONS,
+        ),
+      ).toBe(false);
+      expect(
+        isAutoSpecialistAction(
+          exportItem(
+            claudeRef,
+            { name: "html_export", arguments: args(page("a.html"), page("done.png"), "png") },
+            "mcp__ahrena-code__tool_call",
+          ),
+          OPTIONS,
+        ),
+      ).toBe(false);
+    });
+
+    it("#501/AC-3 counts an export outside the write roots, or from another driver, as specialist work", () => {
+      expect(
+        isAutoSpecialistAction(
+          exportItem(claudeRef, args(page("a.html"), NodePath.join(CHECKOUT, "o.pdf"))),
+          OPTIONS,
+        ),
+      ).toBe(true);
+      expect(
+        isAutoSpecialistAction(
+          exportItem(providerRef, args(page("a.html"), page("other.pdf"))),
+          OPTIONS,
+        ),
+      ).toBe(true);
+    });
+
+    it("#501/AC-2 counts more than the file limit of exports in a run as specialist work", () => {
+      const items = Array.from({ length: 21 }, (_, index) =>
+        decodeItem({
+          ...exportItem(claudeRef, args(page("a.html"), page(`run-${index}.pdf`))),
+          id: `item-${index}`,
+          ordinal: index,
+        }),
+      );
+      expect(hasAutoSpecialistAction(items.slice(0, 20), OPTIONS)).toBe(false);
+      expect(hasAutoSpecialistAction(items, OPTIONS)).toBe(true);
+    });
   });
 });

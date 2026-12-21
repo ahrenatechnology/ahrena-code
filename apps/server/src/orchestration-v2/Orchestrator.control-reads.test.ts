@@ -3592,7 +3592,9 @@ it.effect("#459/AC-3 titles a delegation and its notice after the configured dis
       creationSource: "mcp",
     });
     const projection = yield* projections.getThreadProjection(parentThreadId);
-    assert.isTrue(projection.turnItems.some((item) => item.title?.includes("Ari → athena")));
+    // The delegation reads as its work, never "<who> → <role>: ".
+    const delegation = projection.turnItems.find((item) => item.type === "subagent");
+    assert.equal(delegation?.title, "Plan");
     assert.isTrue(
       projection.turnItems.some(
         (item) =>
@@ -3662,8 +3664,9 @@ it.effect(
       assert.deepEqual(child.thread.agentSelection, ATHENA_FRAMEWORK_AGENT);
       assert.deepEqual(first.thread.agentSelection, DEFAULT_FRAMEWORK_AGENT);
       const childRun = child.runs[0]!;
+      const { title: _untitled, ...untitledRequest } = request;
       yield* orchestrator.dispatch({
-        ...request,
+        ...untitledRequest,
         commandId: CommandId.make("auto:nested-specialist"),
         parentThreadId: child.thread.id,
         parentRunId: childRun.id,
@@ -3681,6 +3684,8 @@ it.effect(
         coordinator.subagents[0]!.childThreadId!,
       );
       assert.equal(specialist.thread.agentSelection?.id, "ahrena-engineering-frontend:daedalus");
+      // With no title, the child is named after its task, not "<who> → <role>: <slug>".
+      assert.equal(specialist.thread.title, "Implement the planned interface");
       assert.deepEqual(
         (yield* projections.getThreadProjection(parentThreadId)).thread.agentSelection,
         DEFAULT_FRAMEWORK_AGENT,
@@ -3704,7 +3709,10 @@ it.effect(
             message.text.includes("accepted API") && message.text.includes(parentThreadId),
         ),
       );
-      assert.isTrue(first.turnItems.some((item) => item.title?.includes("Ahrena Auto → athena")));
+      // The child's title says what it does, with no routing prefix or role slug.
+      assert.equal(child.thread.title, "Plan");
+      assert.equal(first.turnItems.find((item) => item.type === "subagent")?.title, "Plan");
+      assert.isFalse(first.turnItems.some((item) => item.title?.includes("→")));
       assert.deepEqual(first.thread.modelSelection, modelSelection);
       yield* orchestrator.dispatch(request);
       const replayed = yield* projections.getThreadProjection(parentThreadId);
@@ -3773,7 +3781,7 @@ it.effect(
       assert.deepEqual(second.thread.autoState?.coordinatorAgent, ATHENA_FRAMEWORK_AGENT);
       assert.deepEqual(second.thread.agentSelection, DEFAULT_FRAMEWORK_AGENT);
       assert.equal(second.thread.autoState?.handoffs, 2);
-      assert.isTrue(second.turnItems.some((item) => item.title?.includes("Ahrena Auto → themis")));
+      assert.isFalse(second.turnItems.some((item) => item.title?.includes("→")));
       const secondTask = second.subagents.find((item) => item.id !== task.id)!;
       yield* projections.apply({
         id: EventId.make("auto:second-finished"),

@@ -6,6 +6,12 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import type { AwsChildEnvironment } from "../../cloud/DesktopAwsCredentials.ts";
+import {
+  credentialsOfEnvironment,
+  namedFieldsOf,
+  reasonOfException,
+  type SsmSdkCredentials,
+} from "./SsmSdk.ts";
 import type { SsmSessionPayload, SsmSessionRequest } from "./SsmTunnelSpec.ts";
 
 export const SsmStartSessionFailureReason = Schema.Literals([
@@ -50,11 +56,7 @@ export class SsmStartSession extends Context.Service<
 
 export interface SsmSdkStartInput {
   readonly region: string;
-  readonly credentials: {
-    readonly accessKeyId: string;
-    readonly secretAccessKey: string;
-    readonly sessionToken: string;
-  };
+  readonly credentials: SsmSdkCredentials;
   readonly target: string;
   readonly documentName: string;
   readonly parameters: Readonly<Record<string, ReadonlyArray<string>>>;
@@ -71,60 +73,22 @@ export type SsmSdkStart = (input: SsmSdkStartInput) => Promise<SsmSdkStartOutput
 
 const REQUEST_TIMEOUT = "30 seconds";
 
-const REASON_BY_EXCEPTION: Readonly<Record<string, typeof SsmStartSessionFailureReason.Type>> = {
-  ExpiredTokenException: "expired",
-  ExpiredToken: "expired",
-  RequestExpired: "expired",
-  AccessDeniedException: "denied",
-  UnauthorizedException: "denied",
-  UnrecognizedClientException: "denied",
-  InvalidClientTokenId: "denied",
-  TargetNotConnected: "target-offline",
-};
-
-const reasonOf = (thrown: unknown): typeof SsmStartSessionFailureReason.Type =>
-  REASON_BY_EXCEPTION[thrown instanceof Error ? thrown.name : ""] ?? "failed";
-
-const namedFields = (
-  thrown: unknown,
-): Pick<SsmStartSessionError, "exceptionName" | "requestId" | "httpStatusCode"> => {
-  if (!(thrown instanceof Error)) return {};
-  const metadata: { requestId?: unknown; httpStatusCode?: unknown } =
-    "$metadata" in thrown && typeof thrown.$metadata === "object" && thrown.$metadata !== null
-      ? thrown.$metadata
-      : {};
-  return {
-    exceptionName: thrown.name,
-    ...(typeof metadata.requestId === "string" ? { requestId: metadata.requestId } : {}),
-    ...(typeof metadata.httpStatusCode === "number"
-      ? { httpStatusCode: metadata.httpStatusCode }
-      : {}),
-  };
-};
-
-const plain = (value: Redacted.Redacted<string> | string | undefined): string | undefined =>
-  value === undefined ? undefined : typeof value === "string" ? value : Redacted.value(value);
-
 export const makeSsmStartSession = (send: SsmSdkStart): SsmStartSession["Service"] => ({
   start: Effect.fn("SsmStartSession.start")(function* (input) {
-    const accessKeyId = plain(input.environment["AWS_ACCESS_KEY_ID"]);
-    const secretAccessKey = plain(input.environment["AWS_SECRET_ACCESS_KEY"]);
-    const sessionToken = plain(input.environment["AWS_SESSION_TOKEN"]);
-    if (accessKeyId === undefined || secretAccessKey === undefined || sessionToken === undefined) {
-      return yield* new SsmStartSessionError({ reason: "denied" });
-    }
+    const credentials = credentialsOfEnvironment(input.environment);
+    if (credentials === undefined) return yield* new SsmStartSessionError({ reason: "denied" });
     const out = yield* Effect.tryPromise({
       try: (abortSignal) =>
         send({
           region: input.region,
-          credentials: { accessKeyId, secretAccessKey, sessionToken },
+          credentials,
           target: input.targetId,
           documentName: input.request.documentName,
           parameters: input.request.parameters,
           abortSignal,
         }),
       catch: (thrown) =>
-        new SsmStartSessionError({ reason: reasonOf(thrown), ...namedFields(thrown) }),
+        new SsmStartSessionError({ reason: reasonOfException(thrown), ...namedFieldsOf(thrown) }),
     }).pipe(
       Effect.timeoutOrElse({
         duration: REQUEST_TIMEOUT,
