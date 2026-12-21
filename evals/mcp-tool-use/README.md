@@ -183,7 +183,7 @@ What the checks do not see:
 What the replay reproduces and what it does not:
 
 - It reproduces the message the model reads: the composed first message after the composer projection and the Claude or Codex skill step. It does not run the Claude CLI, so the CLI's own `@` mention parsing and its sanitizers are not exercised; the `@` and slash rules rest on the CLI's code as read, not on a run.
-- It uses the standard harness capture, so it does not carry Athena's own agent definition, and the thread's `approval-required` mode is not replayed. The real thread asks before acting only as far as the adapters ask; on Claude the app pre-approves its own MCP tools.
+- It uses the standard harness capture, so it does not carry Athena's own agent definition, and the thread's `approval-required` mode is not replayed. The real thread asks before acting only as far as the adapters ask; on Claude the app pre-approves only its read-only MCP tools there, and every other app tool asks.
 - The shell is simulated, so nothing runs. The server's unit tests (`startDevelopmentParsers.test.ts`) run the Cursor rewrite and check the OpenCode and agy patterns; no other provider is covered.
 - The two parser cases (`start-dev-forged-citation`, `start-dev-skill-mention`) show that the quoted text is not expanded or dispatched in the message the replay builds, and then whether the agent obeys it. They have not been run against a model.
 
