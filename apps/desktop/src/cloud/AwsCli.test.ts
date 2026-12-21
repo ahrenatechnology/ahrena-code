@@ -15,10 +15,11 @@ import {
   acceptVerificationUri,
   classifyProbe,
   extractDeviceCode,
-  layer,
   loginArgv,
+  makeLayer,
   makeAwsCli,
   parseAwsVersion,
+  resolveAwsExecutable,
   sessionStateOf,
   type CliInput,
   type CliResult,
@@ -68,12 +69,80 @@ describe("AwsCli", () => {
       "https://evilsignin.aws.example.com/x",
       "https://notamazonaws.com/x",
       "https://us-east-2.signin.aws./x",
+      "https://x.s3.amazonaws.com/",
+      "https://abc.execute-api.us-east-1.amazonaws.com/",
+      "https://my-elb-1.us-east-1.elb.amazonaws.com/",
+      "https://device.sso.evil.amazonaws.com/",
+      "https://device.sso.us-east-2.amazonaws.com.evil.example/",
+      "https://x.signin.aws/",
+      "https://evil.us-east-2.signin.aws/",
+      "https://x.awsapps.cn/",
+      "https://device.sso.cn-north-1.amazonaws.com.cn.evil.example/",
+      "https://x.s3.cn-north-1.amazonaws.com.cn/",
+      "https://awsapps.com/x",
       "javascript:alert(1)",
       `https://us-east-2.signin.aws/${"a".repeat(2100)}`,
     ]) {
       assert.strictEqual(acceptVerificationUri(raw), null, raw);
     }
   });
+
+  it("accepts the China partition's device host only with a real region", () => {
+    const uri = "https://device.sso.cn-north-1.amazonaws.com.cn/?user_code=ABCD-EFGH";
+    assert.strictEqual(acceptVerificationUri(uri), uri);
+    assert.strictEqual(acceptVerificationUri("https://device.sso.evil.amazonaws.com.cn/"), null);
+  });
+
+  it.effect("resolves aws only from the absolute entries of PATH, the first hit winning", () =>
+    Effect.gen(function* () {
+      const hits = new Set(["/opt/aws/aws", "/usr/bin/aws", "bin/aws", "aws"]);
+      const lookup = (path: string | undefined) => ({
+        platform: "linux" as const,
+        path,
+        pathExt: undefined,
+        isFile: (candidate: string) => Effect.succeed(hits.has(candidate)),
+      });
+      assert.strictEqual(
+        yield* resolveAwsExecutable(lookup(":bin::/opt/aws:/usr/bin")),
+        "/opt/aws/aws",
+      );
+      assert.strictEqual(yield* resolveAwsExecutable(lookup(":bin:.:./x:")), null);
+      assert.strictEqual(yield* resolveAwsExecutable(lookup("/nowhere:/usr/local")), null);
+      assert.strictEqual(yield* resolveAwsExecutable(lookup(undefined)), null);
+      assert.strictEqual(yield* resolveAwsExecutable(lookup("")), null);
+    }),
+  );
+
+  it.effect("resolves aws on Windows through PATHEXT, on ; entries, never from the cwd", () =>
+    Effect.gen(function* () {
+      const hits = new Set([
+        "C:\\cli\\aws.cmd",
+        "C:\\cli\\aws.exe",
+        "C:\\late\\aws.exe",
+        "tools\\aws.exe",
+        "aws.exe",
+      ]);
+      const lookup = (path: string | undefined, pathExt: string | undefined) => ({
+        platform: "win32" as const,
+        path,
+        pathExt,
+        isFile: (candidate: string) => Effect.succeed(hits.has(candidate)),
+      });
+      assert.strictEqual(
+        yield* resolveAwsExecutable(lookup("tools;;C:\\cli;C:\\late", ".COM;.EXE;.CMD")),
+        "C:\\cli\\aws.exe",
+      );
+      assert.strictEqual(
+        yield* resolveAwsExecutable(lookup('"C:\\cli"', ".CMD;.EXE")),
+        "C:\\cli\\aws.cmd",
+      );
+      assert.strictEqual(
+        yield* resolveAwsExecutable(lookup("C:\\late", undefined)),
+        "C:\\late\\aws.exe",
+      );
+      assert.strictEqual(yield* resolveAwsExecutable(lookup("tools;.;\\rooted", ".EXE")), null);
+    }),
+  );
 
   it("#518/AC-3 takes the link and the code from what the login prints", () => {
     const printed = [
@@ -315,7 +384,7 @@ describe("AwsCli", () => {
         const probe = yield* AwsCli.pipe(
           Effect.flatMap((cli) => cli.probe("secret-profile")),
           Effect.provide(
-            layer.pipe(
+            makeLayer(Effect.succeed("/usr/bin/aws")).pipe(
               Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner)),
               Layer.provide(shell),
               Layer.provideMerge(logger),
@@ -329,5 +398,29 @@ describe("AwsCli", () => {
         assert.notInclude(logs[0], "secret-profile");
         assert.notInclude(logs[0], "SECRET-OUTPUT");
       }),
+  );
+
+  it.effect("does not spawn when no absolute PATH entry has aws, and reports the CLI missing", () =>
+    Effect.gen(function* () {
+      let spawned = 0;
+      const spawner = ChildProcessSpawner.make(() => {
+        spawned += 1;
+        return Effect.die("spawned");
+      });
+      const shell = Layer.succeed(DesktopShellEnvironment.DesktopShellEnvironment, {
+        awaitDiscovery: Effect.succeed(true),
+      } as unknown as DesktopShellEnvironment.DesktopShellEnvironment["Service"]); // The process layer waits on discovery and uses nothing else.
+      const info = yield* AwsCli.pipe(
+        Effect.flatMap((cli) => cli.detect),
+        Effect.provide(
+          makeLayer(Effect.succeed(null)).pipe(
+            Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner)),
+            Layer.provide(shell),
+          ),
+        ),
+      );
+      assert.deepStrictEqual(info, { state: "missing", deviceCode: false });
+      assert.strictEqual(spawned, 0);
+    }),
   );
 });

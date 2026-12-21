@@ -1,7 +1,10 @@
+import { DesktopAwsRegion } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -68,7 +71,20 @@ export const parseAwsVersion = (text: string): { major: number; minor: number } 
   return found === null ? null : { major: Number(found[1]), minor: Number(found[2]) };
 };
 
-const AWS_HOST = /(^|\.)(awsapps\.com|awsapps\.com\.cn|amazonaws\.com|amazonaws\.com\.cn|aws)$/;
+const isAwsRegion = Schema.is(DesktopAwsRegion);
+const DEVICE_HOST = /^device\.sso\.([^.]+)\.amazonaws\.com(\.cn)?$/;
+const SIGNIN_HOST = /^([^.]+)\.signin\.aws$/;
+const PORTAL_HOST = /^[^.]+(\.[^.]+)*\.awsapps\.com$/;
+
+/**
+ * Hosts AWS runs the device authorization on: the region's device page, its sign-in host, the
+ * Identity Center portal. Other amazonaws.com names (S3 websites, API gateways, load balancers)
+ * can be published by anyone, so they are not accepted.
+ */
+const isDeviceAuthorizationHost = (hostname: string): boolean => {
+  const region = DEVICE_HOST.exec(hostname)?.[1] ?? SIGNIN_HOST.exec(hostname)?.[1];
+  return region === undefined ? PORTAL_HOST.test(hostname) : isAwsRegion(region);
+};
 
 /** The link the login asks the person to open: https, no credentials, no port, on an AWS host. */
 export const acceptVerificationUri = (raw: string): string | null => {
@@ -76,7 +92,7 @@ export const acceptVerificationUri = (raw: string): string | null => {
   const url = Option.getOrNull(Option.liftThrowable((value: string) => new URL(value))(raw));
   if (url === null) return null;
   const plain = url.protocol === "https:" && url.username === "" && url.password === "";
-  return plain && url.port === "" && AWS_HOST.test(url.hostname) ? raw : null;
+  return plain && url.port === "" && isDeviceAuthorizationHost(url.hostname) ? raw : null;
 };
 
 const USER_CODE = /\b[A-Z0-9]{4}-[A-Z0-9]{4}\b/;
@@ -92,6 +108,41 @@ export const extractDeviceCode = (text: string): AwsDeviceCode | null => {
   }
   return null;
 };
+
+export interface AwsExecutableLookup {
+  readonly platform: NodeJS.Platform;
+  readonly path: string | undefined;
+  readonly pathExt: string | undefined;
+  readonly isFile: (candidate: string) => Effect.Effect<boolean>;
+}
+
+const WINDOWS_ABSOLUTE = /^([a-zA-Z]:[\\/]|\\\\[^\\/])/;
+const DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD";
+
+/**
+ * The absolute path `aws` resolves to on the given PATH, or `null`. Relative and empty entries
+ * are skipped: they resolve against the working directory, which a repository can fill.
+ */
+export const resolveAwsExecutable = Effect.fn("AwsCli.resolveAwsExecutable")(function* (
+  lookup: AwsExecutableLookup,
+) {
+  const windows = lookup.platform === "win32";
+  const separator = windows ? "\\" : "/";
+  const extensions = windows
+    ? (lookup.pathExt ?? DEFAULT_PATHEXT).split(";").filter((ext) => ext.startsWith("."))
+    : [""];
+  for (const raw of (lookup.path ?? "").split(windows ? ";" : ":")) {
+    const entry = windows ? raw.replace(/^"(.*)"$/, "$1") : raw;
+    const absolute = windows ? WINDOWS_ABSOLUTE.test(entry) : entry.startsWith("/");
+    if (!absolute) continue;
+    const directory = entry.replace(/[\\/]+$/, "");
+    for (const extension of extensions) {
+      const candidate = `${directory}${separator}aws${extension.toLowerCase()}`;
+      if (yield* lookup.isFile(candidate)) return candidate;
+    }
+  }
+  return null;
+});
 
 export const loginArgv = (
   target: AwsLoginTarget,
@@ -202,78 +253,107 @@ export const makeAwsCli = (cli: AwsCliProcess["Service"]): AwsCli["Service"] => 
 
 const processEnvironment = { AWS_PAGER: "", AWS_EC2_METADATA_DISABLED: "true" } as const;
 
-/** Runs `aws` by name: the desktop has put the login shell's PATH into this process by then. */
-const layerProcess = Layer.effect(
-  AwsCliProcess,
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const shell = yield* DesktopShellEnvironment.DesktopShellEnvironment;
-    const run = Effect.fn("AwsCliProcess.run")(
-      function* (input: CliInput) {
-        yield* shell.awaitDiscovery;
-        const child = yield* spawner.spawn(
-          ChildProcess.make("aws", input.args, {
-            stdin: "ignore",
-            env: processEnvironment,
-            extendEnv: true,
-            killSignal: "SIGTERM",
-            forceKillAfter: KILL_GRACE,
-          }),
-        );
-        const out = yield* Ref.make("");
-        const collect = Effect.fn("AwsCliProcess.stdout")(function* (text: string) {
-          yield* Ref.update(out, (before) => (before.length > 65536 ? before : before + text));
-          if (input.onStdout !== undefined) yield* input.onStdout(text);
-        });
-        const [, stderr, exit] = yield* Effect.all(
-          [
-            child.stdout.pipe(Stream.decodeText(), Stream.runForEach(collect)),
-            child.stderr.pipe(Stream.decodeText(), Stream.mkString),
-            child.exitCode,
-          ],
-          { concurrency: "unbounded" },
-        );
-        return {
-          exitCode: Number(exit),
-          stdout: yield* Ref.get(out),
-          stderr: stderr.slice(0, 16384),
-          timedOut: false,
-        } satisfies CliResult;
-      },
-      Effect.scoped,
-      (self, input) =>
-        self.pipe(
-          Effect.timeoutOption(input.timeout),
-          Effect.map(
-            Option.getOrElse((): CliResult => ({
-              exitCode: null,
-              stdout: "",
-              stderr: "",
-              timedOut: true,
-            })),
-          ),
-          Effect.tapError((error) =>
-            Effect.logWarning("The aws process could not run.", {
+/** Looks `aws` up on the PATH the desktop took from the login shell, once discovery has run. */
+const locateAws = Effect.fn("AwsCli.locateAws")(function* (fileSystem: FileSystem.FileSystem) {
+  const environment = yield* HostProcess.Environment;
+  return yield* resolveAwsExecutable({
+    platform: yield* HostProcess.Platform,
+    path: environment.PATH,
+    pathExt: environment.PATHEXT,
+    isFile: (candidate) =>
+      fileSystem.stat(candidate).pipe(
+        Effect.map((info) => info.type === "File"),
+        Effect.orElseSucceed(() => false), // Missing or unreadable means this entry has no aws.
+      ),
+  });
+});
+
+const notRun = (): CliResult => ({ exitCode: null, stdout: "", stderr: "", timedOut: false });
+
+/** Runs the `aws` found at an absolute path on the login shell's PATH, never one named bare. */
+const makeLayerProcess = (locate: Effect.Effect<string | null>) =>
+  Layer.effect(
+    AwsCliProcess,
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const shell = yield* DesktopShellEnvironment.DesktopShellEnvironment;
+      const run = Effect.fn("AwsCliProcess.run")(
+        function* (input: CliInput) {
+          yield* shell.awaitDiscovery;
+          const executable = yield* locate;
+          if (executable === null) {
+            yield* Effect.logWarning("The aws process could not run.", {
               operation: input.args[0] ?? "unknown",
-              failure: error._tag,
-              code: error.reason._tag,
+              failure: "NotFound",
+            });
+            return notRun();
+          }
+          const child = yield* spawner.spawn(
+            ChildProcess.make(executable, input.args, {
+              stdin: "ignore",
+              env: processEnvironment,
+              extendEnv: true,
+              killSignal: "SIGTERM",
+              forceKillAfter: KILL_GRACE,
             }),
-          ),
-          Effect.orElseSucceed((): CliResult => ({
-            exitCode: null,
-            stdout: "",
-            stderr: "",
+          );
+          const out = yield* Ref.make("");
+          const collect = Effect.fn("AwsCliProcess.stdout")(function* (text: string) {
+            yield* Ref.update(out, (before) => (before.length > 65536 ? before : before + text));
+            if (input.onStdout !== undefined) yield* input.onStdout(text);
+          });
+          const [, stderr, exit] = yield* Effect.all(
+            [
+              child.stdout.pipe(Stream.decodeText(), Stream.runForEach(collect)),
+              child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+              child.exitCode,
+            ],
+            { concurrency: "unbounded" },
+          );
+          return {
+            exitCode: Number(exit),
+            stdout: yield* Ref.get(out),
+            stderr: stderr.slice(0, 16384),
             timedOut: false,
-          })),
-        ),
-    );
-    return { run };
+          } satisfies CliResult;
+        },
+        Effect.scoped,
+        (self, input) =>
+          self.pipe(
+            Effect.timeoutOption(input.timeout),
+            Effect.map(
+              Option.getOrElse((): CliResult => ({
+                exitCode: null,
+                stdout: "",
+                stderr: "",
+                timedOut: true,
+              })),
+            ),
+            Effect.tapError((error) =>
+              Effect.logWarning("The aws process could not run.", {
+                operation: input.args[0] ?? "unknown",
+                failure: error._tag,
+                code: error.reason._tag,
+              }),
+            ),
+            Effect.orElseSucceed(notRun),
+          ),
+      );
+      return { run };
+    }),
+  );
+
+export const makeLayer = (locate: Effect.Effect<string | null>) =>
+  Layer.effect(
+    AwsCli,
+    Effect.gen(function* () {
+      return makeAwsCli(yield* AwsCliProcess);
+    }),
+  ).pipe(Layer.provide(makeLayerProcess(locate)));
+
+export const layer = Layer.unwrap(
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    return makeLayer(locateAws(fileSystem));
   }),
 );
-
-export const layer = Layer.effect(
-  AwsCli,
-  Effect.gen(function* () {
-    return makeAwsCli(yield* AwsCliProcess);
-  }),
-).pipe(Layer.provide(layerProcess));
