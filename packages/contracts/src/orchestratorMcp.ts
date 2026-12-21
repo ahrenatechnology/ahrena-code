@@ -354,8 +354,9 @@ export type OrchestratorMcpTaskCancelResult = typeof OrchestratorMcpTaskCancelRe
 
 export const OrchestratorMcpCreateThreadRequest = Schema.Struct({
   prompt: Schema.optional(OrchestratorMcpPrompt),
+  // Optional on the wire so a blank one reaches the server's own refusal, not a decode error.
   title: Schema.optional(
-    OrchestratorMcpTitle.annotate({
+    Schema.String.check(Schema.isMaxLength(512)).annotate({
       description: `${CHILD_TITLE_DESCRIPTION} Required without \`prompt\`.`,
     }),
   ),

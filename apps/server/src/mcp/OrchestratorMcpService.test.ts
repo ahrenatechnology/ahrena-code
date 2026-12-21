@@ -3570,6 +3570,19 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 .title,
               "Auth review",
             );
+            // a blank title with no prompt names nothing, so it is refused.
+            const blankTitled = yield* service
+              .createThreads(scope, {
+                threads: [{ ...request.threads[0]!, title: "   " }],
+                clientRequestId: "blank-title",
+              })
+              .pipe(Effect.flip);
+            assert.equal(
+              blankTitled.code,
+              "invalid_request",
+              "#551/AC-1 blank create_threads title",
+            );
+            assert.include(blankTitled.message, "`title` is required");
             // a supplied title that only names a role is refused before a thread exists.
             const roleTitled = yield* service
               .createThreads(scope, {
@@ -3577,7 +3590,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 clientRequestId: "role-title",
               })
               .pipe(Effect.flip);
-            assert.equal(roleTitled.code, "invalid_request");
+            assert.equal(
+              roleTitled.code,
+              "invalid_request",
+              "#551/AC-2 role-only create_threads title",
+            );
             assert.include(roleTitled.message, "names a role or an agent");
             // and a title that copies the user's message is refused too.
             const copied = yield* service
@@ -3586,7 +3603,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 clientRequestId: "copied-title",
               })
               .pipe(Effect.flip);
-            assert.equal(copied.code, "invalid_request");
+            assert.equal(copied.code, "invalid_request", "#551/AC-3 copied create_threads title");
             assert.include(copied.message, "copies the user's message");
             // with neither a title nor a prompt nothing names the thread, and nothing in the batch
             // is created, not even the valid request listed before it.
@@ -3600,7 +3617,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 clientRequestId: "unnamed-thread",
               })
               .pipe(Effect.flip);
-            assert.equal(unnamed.code, "invalid_request");
+            assert.equal(
+              unnamed.code,
+              "invalid_request",
+              "#551/AC-1 untitled create_threads request",
+            );
             assert.include(unnamed.message, "`title` is required");
             assert.equal(yield* countThreads, threadsBefore);
           }

@@ -516,6 +516,45 @@ it.effect("#551/AC-2 refuses a launch titled after a role or an agent and create
   ),
 );
 
+it.effect("#551/AC-1 refuses a launch with no title or a blank one and creates no thread", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+      });
+      for (const params of [{ projectId }, { projectId, title: "   " }]) {
+        const result = yield* call("ahrena_thread_launch", params);
+        expect(result.at(-1)?.result).toMatchObject({
+          code: "invalid_request",
+          message: expect.stringContaining("`title` is required"),
+        });
+      }
+      expect(launched).toHaveLength(0);
+    }),
+  ),
+);
+
+it.effect("#551/AC-5 launches without a title only when the title is generated from the task", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+      });
+      const result = yield* call("ahrena_thread_launch", {
+        projectId,
+        generateTitle: true,
+        message: "Diagnose the WS connection (#551)",
+      });
+      expect(result.at(-1)?.result).not.toMatchObject({ code: "invalid_request" });
+      expect(launched.map((launch) => launch.title)).toEqual(["New thread"]);
+    }),
+  ),
+);
+
 it.effect("launches a review only with PR access and a recognized URL", () =>
   Effect.scoped(
     Effect.gen(function* () {

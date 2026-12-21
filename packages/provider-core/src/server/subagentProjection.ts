@@ -26,11 +26,51 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Struct from "effect/Struct";
 import { derive } from "./IdAllocator.ts";
-import { isOrchestrationV2WorkActive, latestProviderTurnForAttempt } from "@t3tools/contracts";
+import {
+  AHRENA_AUTO_ID,
+  FRAMEWORK_AGENTS,
+  isOrchestrationV2WorkActive,
+  latestProviderTurnForAttempt,
+  OrchestratorMcpTaskRole,
+} from "@t3tools/contracts";
 
 function trimmed(value: string | null | undefined): string | undefined {
   const result = value?.trim();
   return result && result.length > 0 ? result : undefined;
+}
+
+/** For names: "Tech lead", "tech-lead" and "TechLead" are one name, so separators vanish. */
+const comparableName = (text: string): string =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s_-]+/gu, "")
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+
+const afterColon = (id: string) => id.slice(id.lastIndexOf(":") + 1);
+
+const roleKeys = (autoDisplayName: string | undefined): ReadonlySet<string> =>
+  new Set(
+    [
+      ...FRAMEWORK_AGENTS.flatMap((agent) => [
+        agent.id,
+        afterColon(agent.id),
+        agent.name,
+        agent.role,
+      ]),
+      ...OrchestratorMcpTaskRole.literals,
+      AHRENA_AUTO_ID,
+      afterColon(AHRENA_AUTO_ID),
+      ...(autoDisplayName === undefined ? [] : [autoDisplayName]),
+    ].map(comparableName),
+  );
+
+/**
+ * Whether a title only repeats a role or agent name (case, spacing and hyphens do not matter).
+ * Role names come from the framework's own agent list and, when given, the person's Auto name.
+ */
+export function namesRoleOrAgent(title: string, autoDisplayName?: string): boolean {
+  return roleKeys(autoDisplayName).has(comparableName(title));
 }
 
 export function subagentThreadTitle(input: {
@@ -38,7 +78,11 @@ export function subagentThreadTitle(input: {
   readonly prompt: string;
   readonly ordinal: number;
 }): string {
-  const detail = trimmed(input.title) ?? trimmed(input.prompt);
+  // A provider's own label for a child can be its role or agent name, which says nothing about the work.
+  const providerTitle = trimmed(input.title);
+  const detail =
+    (providerTitle !== undefined && !namesRoleOrAgent(providerTitle) ? providerTitle : undefined) ??
+    trimmed(input.prompt);
   if (detail === undefined) {
     // Never the parent's title: it would read as the same session twice in the sidebar.
     return `Subagent ${input.ordinal}`;

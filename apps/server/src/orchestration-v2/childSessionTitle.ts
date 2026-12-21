@@ -1,4 +1,4 @@
-import { AHRENA_AUTO_ID, FRAMEWORK_AGENTS, OrchestratorMcpTaskRole } from "@t3tools/contracts";
+import { namesRoleOrAgent } from "@t3tools/provider-core/server/subagentProjection";
 
 export type ChildTitleRefusal = "missing" | "role_name" | "copies_user_message";
 
@@ -27,28 +27,6 @@ const trimEdgePunctuation = (text: string): string =>
 const comparable = (text: string): string =>
   trimEdgePunctuation(normalized(text).replace(/[\s_-]+/gu, " "));
 
-/** For names: "Tech lead", "tech-lead" and "TechLead" are one name, so separators vanish. */
-const comparableName = (text: string): string =>
-  trimEdgePunctuation(normalized(text).replace(/[\s_-]+/gu, ""));
-
-const afterColon = (id: string) => id.slice(id.lastIndexOf(":") + 1);
-
-const roleKeys = (autoDisplayName: string): ReadonlySet<string> =>
-  new Set(
-    [
-      ...FRAMEWORK_AGENTS.flatMap((agent) => [
-        agent.id,
-        afterColon(agent.id),
-        agent.name,
-        agent.role,
-      ]),
-      ...OrchestratorMcpTaskRole.literals,
-      AHRENA_AUTO_ID,
-      afterColon(AHRENA_AUTO_ID),
-      autoDisplayName,
-    ].map(comparableName),
-  );
-
 const withoutEllipsis = (text: string) => text.replace(/(?:…|\.{3})\s*$/u, "");
 
 const copiesUserMessage = (title: string, userMessage: string): boolean => {
@@ -76,7 +54,7 @@ export const checkChildTitle = (input: {
 }): ChildTitleCheck => {
   const title = input.title?.trim();
   if (title === undefined || title.length === 0) return refused("missing");
-  if (roleKeys(input.autoDisplayName).has(comparableName(title))) return refused("role_name");
+  if (namesRoleOrAgent(title, input.autoDisplayName)) return refused("role_name");
   if (input.userMessage !== undefined && copiesUserMessage(title, input.userMessage))
     return refused("copies_user_message");
   return { ok: true, title };

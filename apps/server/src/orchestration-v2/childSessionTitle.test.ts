@@ -95,4 +95,20 @@ describe("checkChildTitle", () => {
       title: "Diagnose WS connection + list workstation AWS sessions",
     });
   });
+
+  it("#551/AC-7 refuses in English, with the cause and how to retry", () => {
+    const howToFix =
+      'Retry with a short title that names the subject of the work, plus the issue number when there is one, in the user\'s language (for example "Diagnose WS connection + list workstation AWS sessions").';
+    const message = (title: string | undefined, userMessage?: string) => {
+      const result = check(title, userMessage);
+      return result.ok ? "accepted" : result.message;
+    };
+    expect(message("  ")).toBe(`\`title\` is required and was missing or blank. ${howToFix}`);
+    expect(message("Tech lead")).toBe(
+      `\`title\` only names a role or an agent, not the work. ${howToFix}`,
+    );
+    expect(message("Fix the login redirect", "Fix the login redirect")).toBe(
+      `\`title\` copies the user's message instead of naming the subject. ${howToFix}`,
+    );
+  });
 });

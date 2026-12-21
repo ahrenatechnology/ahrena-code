@@ -180,7 +180,12 @@ const ThreadLaunchTool = Tool.make("ahrena_thread_launch", {
         description: "Dedicated review thread's PR URL; it settles on merge.",
       }),
     ),
-    title: TrimmedNonEmptyString.annotate({ description: CHILD_TITLE_DESCRIPTION }),
+    // Optional on the wire so a call without one reaches the server's own refusal.
+    title: Schema.optional(
+      Schema.String.check(Schema.isMaxLength(512)).annotate({
+        description: `${CHILD_TITLE_DESCRIPTION} Required unless \`generateTitle\`.`,
+      }),
+    ),
     generateTitle: Schema.optional(Schema.Boolean),
     modelSelection: Schema.optional(OrchestratorMcpModelSelection),
     agentSelection: Schema.optional(

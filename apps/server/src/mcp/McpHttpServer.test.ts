@@ -279,6 +279,7 @@ const callSnapshot = (args: Record<string, unknown>) => callTool("preview_snapsh
 const layerRecordingTools = (calls: Array<unknown>) => {
   const RecordingToolkit = Toolkit.make(
     OrchestratorToolkit.tools.delegate_task,
+    OrchestratorToolkit.tools.create_threads,
     OrchestratorToolkit.tools.ahrena_thread_list,
     OrchestratorToolkit.tools.ahrena_thread_read,
     OrchestratorToolkit.tools.ahrena_thread_wait,
@@ -299,6 +300,7 @@ const layerRecordingTools = (calls: Array<unknown>) => {
     RecordingToolkit,
     McpToolAccess.toLayer(RecordingToolkit, {
       delegate_task: record,
+      create_threads: record,
       ahrena_thread_list: record,
       ahrena_thread_read: record,
       ahrena_thread_wait: record,
@@ -580,6 +582,31 @@ it.effect(
       yield* callTool("delegate_task", { task: "Inspect", title: "   " });
 
       expect(calls).toEqual([{ task: "Inspect", title: "   " }]);
+    }).pipe(Effect.provide(layerRecordingTools(calls)));
+  },
+);
+
+it.effect(
+  "#551/AC-1 hands a missing or blank launch title to the handler, which refuses it with the fix",
+  () => {
+    const calls: Array<unknown> = [];
+    return Effect.gen(function* () {
+      yield* callTool("ahrena_thread_launch", { scratch: true });
+      yield* callTool("ahrena_thread_launch", { scratch: true, title: "   " });
+
+      expect(calls).toEqual([{ scratch: true }, { scratch: true, title: "   " }]);
+    }).pipe(Effect.provide(layerRecordingTools(calls)));
+  },
+);
+
+it.effect(
+  "#551/AC-1 hands a blank create_threads title to the handler, which refuses it with the fix",
+  () => {
+    const calls: Array<unknown> = [];
+    return Effect.gen(function* () {
+      yield* callTool("create_threads", { threads: [{ title: "   ", prompt: "Review auth" }] });
+
+      expect(calls).toEqual([{ threads: [{ title: "   ", prompt: "Review auth" }] }]);
     }).pipe(Effect.provide(layerRecordingTools(calls)));
   },
 );

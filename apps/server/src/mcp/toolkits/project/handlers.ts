@@ -668,7 +668,8 @@ const launchesThread = McpToolAccess.startsThreads(
         threadId,
         projectId,
         ...(reviewPullRequest === undefined ? {} : { reviewPullRequest }),
-        title: firstLineTitle(input.title) ?? input.title,
+        // A generated title replaces this placeholder once the task is read.
+        title: firstLineTitle(input.title) ?? input.title ?? "New thread",
         ...(input.generateTitle === undefined ? {} : { generateTitle: input.generateTitle }),
         ...(input.generateTitle === true ? {} : { titleRenamed: true }),
         modelSelection,
