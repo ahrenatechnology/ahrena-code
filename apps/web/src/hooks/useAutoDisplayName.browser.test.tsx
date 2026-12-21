@@ -15,7 +15,6 @@ function Probe() {
   return <p data-testid="name">{useAutoDisplayName(environmentId)}</p>;
 }
 
-// A hook probe needs no route, so every render passes `router: false`.
 function setup(autoDisplayName: string) {
   vi.mocked(useEnvironmentSettings).mockImplementation(((
     id: EnvironmentId,

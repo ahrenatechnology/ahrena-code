@@ -59,7 +59,6 @@ export function AgentShelf(props: {
   provider: string;
   busy: boolean;
   compact: boolean;
-  /** The resolved Auto name of `environmentId`. */
   autoName?: string;
 }): ReactElement {
   const gt = useGT();

@@ -14,7 +14,6 @@ export function ThreadCoordinator({
   autoName = DEFAULT_AUTO_DISPLAY_NAME,
 }: {
   thread: EnvironmentThreadShell;
-  /** The resolved Auto name of the environment that owns the thread. */
   autoName?: string;
 }): ReactElement {
   const gt = useGT();

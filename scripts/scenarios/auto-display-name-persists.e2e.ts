@@ -19,8 +19,6 @@ import { T3_HOME } from "../e2e.config.ts";
 import { auditAccessibility } from "./axe.ts";
 import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
-// Wireframe: docs/wireframes/auto-display-name.md
-
 const settingsPath = NodePath.join(T3_HOME, "userdata/settings.json");
 const BETA_SECTION = "section#beta";
 const DEFAULT_NAME = "Ahrena Auto";
@@ -99,8 +97,6 @@ test(
 
     const open = (target: string | { readonly threadId: string }) =>
       t3.open(target, { language: "pt-BR" });
-    // Opening a page with a language replaces the device's client settings, so Labs asks again, and its page
-    // stays inert until the person acknowledges that its features are unfinished.
     const openLabs = async () => {
       await open("/settings/labs");
       await screen.getByRole("button", "Entendi").tap();
@@ -156,7 +152,6 @@ test(
     await browser.keyboard.press("Control+a");
     await browser.keyboard.press("Backspace");
     await browser.keyboard.press("Enter");
-    // The server leaves a value equal to its default out of the file.
     await expect.poll(async () => (await storedName()) ?? "").toBe("");
     await expect(stored).toHaveValue("");
     await expectSurfaces(DEFAULT_NAME);
