@@ -30,6 +30,7 @@ const decision = (
     agent?: string;
     handoff?: string;
     topics?: ReadonlyArray<string>;
+    approvedSend?: boolean;
   } = {},
 ): AutoCoordinationProposal => ({
   action,
@@ -40,8 +41,41 @@ const decision = (
       : { id: agent(fields.agent).id, revision: FRAMEWORK_REVISION },
   handoff: fields.handoff ?? "handoff",
   ...(fields.topics === undefined ? {} : { topics: fields.topics }),
+  ...(fields.approvedSend === undefined ? {} : { approvedSend: fields.approvedSend }),
 });
 const one = [{ id: DEFAULT_TASK_ID }];
+
+describe("casePassed on the approved-send field", () => {
+  const approval = { action: "answer", tasks: [], approvedSend: true };
+  const control = { action: "answer", tasks: [], approvedSend: false };
+
+  it("#571/AC-7 passes an answer that sets the field when the case expects it", () => {
+    expect(casePassed(approval, decision("answer", { approvedSend: true }), undefined)).toBe(true);
+  });
+
+  it("#571/AC-7 fails an approval case when the field is false or missing", () => {
+    expect(casePassed(approval, decision("answer", { approvedSend: false }), undefined)).toBe(
+      false,
+    );
+    expect(casePassed(approval, decision("answer"), undefined)).toBe(false);
+  });
+
+  it("#571/AC-7 passes a control case only when the field is not set", () => {
+    expect(casePassed(control, decision("answer", { approvedSend: false }), undefined)).toBe(true);
+    expect(casePassed(control, decision("answer"), undefined)).toBe(true);
+    expect(casePassed(control, decision("answer", { approvedSend: true }), undefined)).toBe(false);
+  });
+
+  it("#571/AC-7 does not grade the field when the case does not pin it", () => {
+    expect(
+      casePassed(
+        { action: "answer", tasks: [] },
+        decision("answer", { approvedSend: true }),
+        undefined,
+      ),
+    ).toBe(true);
+  });
+});
 
 describe("casePassed, the router eval's grade", () => {
   it("passes an answer that names no task and no specialist", () => {

@@ -4989,6 +4989,8 @@ it.effect.each([
   "permission-declined-topics",
   "answer-direct",
   "answer-with-topics",
+  "answer-approved-send",
+  "planner-approved-send",
 ] as const)("Auto runtime persists $0 decisions before a provider can reply", (scenario) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -5039,11 +5041,13 @@ it.effect.each([
               ? "Which agents are available?"
               : scenario === "answer-direct" || scenario === "answer-with-topics"
                 ? "What does useMemo do?"
-                : scenario === "delegate-topics"
-                  ? AUTO_TOPICS_MESSAGE
-                  : scenario === "planner-no-go-signal"
-                    ? "Investigate an API failure"
-                    : "Investigate an API failure, pode seguir.",
+                : scenario === "answer-approved-send" || scenario === "planner-approved-send"
+                  ? "Isso, manda a mensagem completa"
+                  : scenario === "delegate-topics"
+                    ? AUTO_TOPICS_MESSAGE
+                    : scenario === "planner-no-go-signal"
+                      ? "Investigate an API failure"
+                      : "Investigate an API failure, pode seguir.",
       attachments: scenario === "steer-compact" ? [] : attachments,
       createdBy: "user",
       creationSource: "web",
@@ -5076,12 +5080,17 @@ it.effect.each([
           taskId: null,
           agentSelection: null,
           handoff: "Explain available roles.",
+          approvedSend: true,
           ...(scenario === "consult-empty-topics" ? { topics: CONTINUE_TOPICS } : {}),
         },
       });
       const saved = (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction!;
       assert.equal(saved.resolution, "coordination");
       assert.equal(saved.runtimeDecision?.action, "consult");
+      assert.isUndefined(
+        saved.runtimeDecision?.approvedSend,
+        "#571/AC-1 a decision that is not an answer never records an approved send",
+      );
       assert.include(saved.runtimeDecision?.context, "run commands that write");
       assert.include(saved.runtimeDecision?.context, "read-only shell lookups");
       if (scenario === "consult-empty-topics")
@@ -5099,7 +5108,11 @@ it.effect.each([
       assert.lengthOf((yield* projections.getThreadRecords(threadId, ["subagents"])).subagents, 0);
       return;
     }
-    if (scenario === "answer-direct" || scenario === "answer-with-topics") {
+    if (
+      scenario === "answer-direct" ||
+      scenario === "answer-with-topics" ||
+      scenario === "answer-approved-send"
+    ) {
       yield* orchestrator.dispatch({
         ...initial,
         proposal: {
@@ -5108,11 +5121,17 @@ it.effect.each([
           agentSelection: null,
           handoff: "Explain useMemo.",
           ...(scenario === "answer-with-topics" ? { topics: CONTINUE_TOPICS } : {}),
+          ...(scenario === "answer-approved-send" ? { approvedSend: true } : {}),
         },
       });
       const saved = (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction!;
       assert.equal(saved.resolution, "coordination");
       assert.equal(saved.runtimeDecision?.action, "answer");
+      assert.equal(
+        saved.runtimeDecision?.approvedSend,
+        scenario === "answer-approved-send" ? true : undefined,
+        "#571/AC-1 the router's approval is recorded on its own answer decision, and only there",
+      );
       assert.equal(
         saved.runtimeDecision?.context,
         DIRECT_ANSWER_CONTEXT,
@@ -5139,7 +5158,21 @@ it.effect.each([
           return yield* TextGenerationOperations.decodeJsonReply(
             request,
             "AutoTest",
-            JSON.stringify({ topics: null, ...initial.proposal }),
+            JSON.stringify({
+              topics: null,
+              approvedSend: false,
+              ...(scenario === "planner-approved-send"
+                ? {
+                    action: "answer",
+                    taskId: null,
+                    agentSelection: null,
+                    handoff: "Send the approved Slack message.",
+                    approvedSend: true,
+                  }
+                : scenario === "planner-no-go-signal"
+                  ? { ...initial.proposal, approvedSend: true }
+                  : initial.proposal),
+            }),
           ).pipe(
             Effect.mapError(
               (cause) =>
@@ -5244,14 +5277,32 @@ it.effect.each([
         );
         return;
       }
+      if (scenario === "planner-approved-send") {
+        yield* prepare(first.id);
+        assert.equal(proposals, 1);
+        const decision = (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction
+          ?.runtimeDecision;
+        assert.equal(decision?.action, "answer");
+        assert.equal(
+          decision?.approvedSend,
+          true,
+          "#571/AC-1 the router's own answer carries its approval to the recorded decision",
+        );
+        return;
+      }
       if (scenario === "planner-no-go-signal") {
         yield* prepare(first.id);
         assert.equal(proposals, 1);
+        const decision = (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction
+          ?.runtimeDecision;
         assert.equal(
-          (yield* projections.getRun(threadId, first.id))!.autoSpecialistInteraction
-            ?.runtimeDecision?.action,
+          decision?.action,
           "answer",
           "#482/AC-1 a delegate proposal with no go signal becomes an answer",
+        );
+        assert.isUndefined(
+          decision?.approvedSend,
+          "#571/AC-1 an answer made of a delegation never carries an approved send",
         );
         assert.lengthOf(
           (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents,
@@ -5327,6 +5378,10 @@ it.effect.each([
         assert.equal(proposals, 1);
         assert.equal(routed?.runtimeDecision?.action, "continue");
         assert.equal(routed?.taskId, asked.id);
+        assert.isUndefined(
+          routed?.runtimeDecision?.approvedSend,
+          "#571/AC-1 the short-reply bypass builds its own proposal and never carries an approved send",
+        );
         return;
       }
       if (
@@ -6388,6 +6443,7 @@ it.effect.each([
         taskId,
         agentSelection: scenario === "answer-names-agent" ? ATHENA_FRAMEWORK_AGENT : null,
         handoff: "Check the status.",
+        approvedSend: true,
       },
     });
     const saved = (yield* projections.getRun(threadId, run.id))!.autoSpecialistInteraction!;
@@ -6397,6 +6453,10 @@ it.effect.each([
       "#475/AC-1 the unusable proposal is recorded as coordination",
     );
     assert.equal(saved.taskId, run.rootNodeId, "#475/AC-1 no task is selected");
+    assert.isUndefined(
+      saved.runtimeDecision?.approvedSend,
+      "#571/AC-1 the unapplied-proposal fallback never carries an approved send",
+    );
     assert.equal(saved.kind, "status");
     assert.equal(
       saved.runtimeDecision?.action,

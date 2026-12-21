@@ -29,7 +29,9 @@ import {
   AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
   AUTO_COORDINATION_TOPICS_NO_ACTION_INSTRUCTION,
+  AUTO_SEND_REFUSAL,
   autoAnswerGuardFor,
+  autoInteractionApprovesSend,
   autoRestrictedInstructions,
   autoRunCarriesGuard,
   hasAutoSpecialistAction,
@@ -578,7 +580,7 @@ describe("Auto answer turn guard", () => {
 
   // A lookup under `answer` must not become a send, reply or write, however the tool is named.
   it.each([
-    ["snake case", "mcp__claude_ai_Slack__slack_send_message", {}],
+    ["snake case", "mcp__claude_ai_Slack__slack_update_message", {}],
     ["camel case", "mcp__github__updateIssue", {}],
     ["an Ahrena forge write", "mcp__ahrena-code__comment_on_issue", {}],
     ["a relayed forge write", "mcp__ahrena-code__tool_call", { name: "pull_request_merge" }],
@@ -1820,5 +1822,149 @@ describe("Auto restricted turn, html_export", () => {
       expect(hasAutoSpecialistAction(items.slice(0, 20), OPTIONS)).toBe(false);
       expect(hasAutoSpecialistAction(items, OPTIONS)).toBe(true);
     });
+  });
+});
+
+const SEND = "mcp__claude_ai_Slack__slack_send_message";
+const RELAY = "mcp__ahrena-code__tool_call";
+const OUTBOUND_MESSAGES = [
+  SEND,
+  "mcp__claude_ai_Gmail__gmail_send_email",
+  "mcp__slack__post_message",
+  "mcp__slack__reply_to_thread",
+  "mcp__github__comment_on_issue",
+];
+
+describe("Auto answer turn with an approved send", () => {
+  const OPTIONS = { cwd: SCRATCH, ...WRITE_ROOTS };
+  const approved = () => makeAutoAnswerGuard(CWD, noChildren, { approvedSend: true });
+  const unapproved = () => makeAutoAnswerGuard(CWD, noChildren);
+
+  it.each(OUTBOUND_MESSAGES)(
+    "#571/AC-2 allows %s, direct or relayed through tool_call",
+    async (name) => {
+      expect(await approved()(name, { text: "hi" })).toBeNull();
+      expect(await approved()(RELAY, { name, arguments: { text: "hi" } })).toBeNull();
+    },
+  );
+
+  it("#571/AC-2 builds that guard from a decision that records the approval for this request", async () => {
+    const interaction = (approvedSend?: true, action: "answer" | "delegate" = "answer") => ({
+      taskId: NodeId.make("task"),
+      kind: "status" as const,
+      runtimeDecision: {
+        requestId: MessageId.make("message-1"),
+        action,
+        context: "Runtime decision.",
+        ...(approvedSend === undefined ? {} : { approvedSend }),
+      },
+    });
+    const guardOf = (value: ReturnType<typeof interaction>, requestId = "message-1") =>
+      autoAnswerGuardFor(value, requestId, CWD, noChildren);
+    expect(await guardOf(interaction(true))?.(SEND, {})).toBeNull();
+    expect(await guardOf(interaction())?.(SEND, {})).toBe(AUTO_SEND_REFUSAL);
+    expect(guardOf(interaction(true), "message-2")).toBeUndefined();
+    expect(autoInteractionApprovesSend(interaction(true), "message-1")).toBe(true);
+    expect(autoInteractionApprovesSend(interaction(), "message-1")).toBe(false);
+    expect(autoInteractionApprovesSend(interaction(true), "message-2")).toBe(false);
+    expect(autoInteractionApprovesSend(interaction(true, "delegate"), "message-1")).toBe(false);
+    expect(autoInteractionApprovesSend(undefined, "message-1")).toBe(false);
+  });
+
+  it("#571/AC-2 does not count an approved send as specialist work, direct or relayed", () => {
+    const options = { ...OPTIONS, approvedSend: true };
+    for (const name of OUTBOUND_MESSAGES) {
+      expect(isAutoSpecialistAction(item(name), options), name).toBe(false);
+      expect(isAutoSpecialistAction(item("tool_call", { name }), options), name).toBe(false);
+    }
+    expect(hasAutoSpecialistAction([item(SEND)], options)).toBe(false);
+  });
+
+  it("#571/AC-2 #571/AC-4 keeps counting every other connector call as work after an approved send", () => {
+    const options = { ...OPTIONS, approvedSend: true };
+    for (const name of [
+      "mcp__claude_ai_Slack__slack_create_canvas",
+      "mcp__slack__send_and_delete_message",
+      "mcp__github__merge_pull_request",
+    ])
+      expect(isAutoSpecialistAction(item(name), options), name).toBe(true);
+    expect(isAutoSpecialistAction(item("tool_call", {}), options)).toBe(true);
+  });
+
+  it("#571/AC-3 counts a send as work when no approval was recorded", () => {
+    expect(isAutoSpecialistAction(item(SEND), OPTIONS)).toBe(true);
+    expect(isAutoSpecialistAction(item("tool_call", { name: SEND }), OPTIONS)).toBe(true);
+  });
+
+  it.each(OUTBOUND_MESSAGES)(
+    "#571/AC-3 refuses %s before it runs when no send was approved",
+    async (name) => {
+      expect(await unapproved()(name, {})).toBe(AUTO_SEND_REFUSAL);
+      expect(await unapproved()(RELAY, { name, arguments: {} })).toBe(AUTO_SEND_REFUSAL);
+    },
+  );
+
+  it.each([
+    ["a create", "mcp__claude_ai_Slack__slack_create_canvas", {}],
+    ["an update", "mcp__claude_ai_Slack__slack_update_message", {}],
+    ["a delete", "mcp__claude_ai_Slack__slack_delete_message", {}],
+    ["a merge", "mcp__github__merge_pull_request", {}],
+    ["a draft", "mcp__claude_ai_Gmail__gmail_create_draft", {}],
+    ["a send that also deletes", "mcp__x__send_and_delete_message", {}],
+    ["a comment that also closes", "mcp__x__add_comment_and_close", {}],
+    ["a send after a write verb", "mcp__x__create_and_send_message", {}],
+    ["a relayed create", RELAY, { name: "mcp__claude_ai_Slack__slack_create_canvas" }],
+    ["a relay with no target", RELAY, {}],
+    ["an Ahrena forge comment", "mcp__ahrena-code__comment_on_issue", {}],
+    ["a relayed Ahrena forge write", RELAY, { name: "pull_request_merge" }],
+    ["an Ahrena tool not allowed today", "mcp__ahrena-code__send_message_to_thread", {}],
+    ["an Ahrena tool by another server alias", "mcp__t3-code__comment_on_issue", {}],
+    ["Bash that writes", "Bash", { command: "gh issue comment 1 --body hi" }],
+    ["Bash that redirects", "Bash", { command: "echo hi > out.txt" }],
+    ["an agent", "Agent", { prompt: "send it" }],
+  ])("#571/AC-4 still refuses %s with an approved send", async (_shape, name, input) => {
+    const reason = await approved()(name, input);
+    expect(reason).not.toBeNull();
+    expect(reason).not.toBe(AUTO_SEND_REFUSAL);
+  });
+
+  it("#571/AC-4 keeps ahrena_thread_send to the turn's own child tasks", async () => {
+    const guard = makeAutoAnswerGuard(CWD, async (id) => id === "child", { approvedSend: true });
+    expect(await guard("mcp__ahrena-code__ahrena_thread_send", { threadId: "child" })).toBeNull();
+    expect(
+      await guard("mcp__ahrena-code__ahrena_thread_send", { threadId: "other" }),
+    ).not.toBeNull();
+  });
+
+  it.each([true, false])(
+    "#571/AC-5 allows ahrena_feedback, direct or relayed (approved send %s)",
+    async (approvedSend) => {
+      const guard = makeAutoAnswerGuard(CWD, noChildren, { approvedSend });
+      for (const name of ["mcp__ahrena-code__ahrena_feedback", "mcp__t3-code__ahrena_feedback"])
+        expect(await guard(name, { text: "x" }), name).toBeNull();
+      expect(await guard(RELAY, { name: "ahrena_feedback", arguments: {} })).toBeNull();
+    },
+  );
+
+  it("#571/AC-6 does not send the model to delegate_task for a send", async () => {
+    const reason = await unapproved()(SEND, {});
+    expect(reason).toBe(AUTO_SEND_REFUSAL);
+    expect(reason).not.toContain("delegate_task");
+    expect(reason).toContain(
+      "goes out only in the turn where the user's message approves the final text",
+    );
+    expect(reason).toContain("Show the user the final text and ask for that ok");
+  });
+
+  it("#571/AC-6 keeps the never-ask-to-resend rule in the send refusal", () => {
+    expect(AUTO_SEND_REFUSAL).toContain(
+      "Never ask the user to resend, rephrase or repeat a request",
+    );
+    expect(AUTO_SEND_REFUSAL).toContain("what was not sent and why");
+  });
+
+  it("#571/AC-6 leaves the refusal of every other call as it is", async () => {
+    expect(await unapproved()("mcp__github__updateIssue", {})).toBe(AUTO_ANSWER_REFUSAL);
+    expect(AUTO_ANSWER_REFUSAL).toContain("delegate_task");
   });
 });

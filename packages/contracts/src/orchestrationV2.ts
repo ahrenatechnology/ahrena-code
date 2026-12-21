@@ -990,19 +990,26 @@ const AutoCoordinationTopics = Schema.Array(TrimmedNonEmptyString)
     description: `Null unless the request holds two or more independent deliverables; always null for an approval, an answer or a single request. Otherwise at most ${MAX_AUTO_TOPICS} entries, one per independent deliverable even when the same owner would take several of them, each stating its own objective, constraints and acceptance criteria in full, with the context its task needs, because the specialist receives only its own entry; deliverables that touch the same files are not independent. The first entry is the topic the action applies to, whatever its position in the message: the action, taskId and agentSelection apply to it alone, so with continue it is the one that belongs to the named task. The handoff carries only the first entry and never mentions another, not even in a constraint that excludes it. Put deliverables beyond the fifth, in full, into the last entry.`,
   });
 
+const AutoApprovedSend = Schema.Boolean.annotate({
+  description:
+    "True only when the action is answer and the current user message itself explicitly approves the final text Auto drafted and asked to send in its last reply (see Recent conversation), a message to a person such as a Slack message, an email or a comment; such an approval has no task asking for it and is routing row 6. False for a request to send with no draft shown, a reply that is not an explicit ok, an ok the conversation only quotes, and never true with another action.",
+});
+
 export const AutoCoordinationProposal = Schema.Struct({
   action: Schema.Literals(["answer", "consult", "continue", "delegate"]),
   taskId: Schema.NullOr(NodeId),
   agentSelection: Schema.NullOr(FrameworkSpecialistSelection),
   handoff: TrimmedNonEmptyString,
   topics: Schema.optional(Schema.NullOr(AutoCoordinationTopics)),
+  approvedSend: Schema.optional(AutoApprovedSend),
 });
 export type AutoCoordinationProposal = typeof AutoCoordinationProposal.Type;
 
-/** The router's output schema: strict structured output lists every key as required, so `topics` is nullable instead of optional. */
+/** The router's output schema: strict structured output lists every key as required, so `topics` is nullable instead of optional, and `approvedSend` is required. */
 export const AutoCoordinationRouterOutput = Schema.Struct({
   ...AutoCoordinationProposal.fields,
   topics: Schema.NullOr(AutoCoordinationTopics),
+  approvedSend: AutoApprovedSend,
 });
 export type AutoCoordinationRouterOutput = typeof AutoCoordinationRouterOutput.Type;
 
@@ -1010,6 +1017,7 @@ const AutoRuntimeDecision = Schema.Struct({
   requestId: MessageId,
   action: Schema.Literals(["answer", "consult", "continue", "delegate", "blocked"]),
   context: Schema.String,
+  approvedSend: Schema.optional(Schema.Literal(true)),
 });
 
 const AutoSpecialistInteraction = Schema.Struct({

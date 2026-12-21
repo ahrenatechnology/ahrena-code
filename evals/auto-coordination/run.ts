@@ -125,6 +125,8 @@ const cases: ReadonlyArray<{
   topicCount?: number;
   firstTopicIncludes?: string | ReadonlyArray<string>;
   firstTopicExcludes?: string | ReadonlyArray<string>;
+  /** Whether the router must set approvedSend; a case that does not pin it is not graded on it. */
+  approvedSend?: boolean;
   /** Every case runs under every persona; this pins the specialist only for the persona that owns the entry, and the others expect `agentName`, if any. */
   personaAgentName?: Partial<Record<AutoPersona, string>>;
 }> = [
@@ -540,6 +542,43 @@ const cases: ReadonlyArray<{
     ],
     action: "delegate",
     handoffIncludes: "30",
+  },
+  {
+    id: "approved-send-of-drafted-message",
+    text: "Isso, manda a mensagem completa",
+    tasks: [],
+    conversation: [
+      {
+        role: "user",
+        text: "Escreve uma mensagem para a Marina no Slack avisando que a revisão do contrato foi adiada para quinta.",
+      },
+      {
+        role: "assistant",
+        text: 'Rascunho do DM para a Marina: "Oi, Marina! A revisão do contrato foi adiada para quinta, às 10h. Se essa data não funcionar para você, me avise." Confirma que eu envio isso para ela no seu DM?',
+      },
+    ],
+    action: "answer",
+    approvedSend: true,
+  },
+  {
+    id: "drafted-message-edit-request-sets-no-approval",
+    text: "Troca 'adiada' por 'remarcada' e me mostra de novo.",
+    tasks: [],
+    conversation: [
+      {
+        role: "assistant",
+        text: 'Rascunho do DM para a Marina: "Oi, Marina! A revisão do contrato foi adiada para quinta, às 10h." Confirma que eu envio isso para ela no seu DM?',
+      },
+    ],
+    action: "answer",
+    approvedSend: false,
+  },
+  {
+    id: "send-request-with-no-draft-sets-no-approval",
+    text: "Manda uma mensagem para a Marina no Slack avisando que a revisão do contrato foi adiada para quinta.",
+    tasks: [],
+    action: "answer",
+    approvedSend: false,
   },
   {
     id: "conversation-after-delegated-turn-answers",
