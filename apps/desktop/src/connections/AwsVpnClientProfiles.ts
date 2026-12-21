@@ -4,6 +4,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
@@ -46,12 +47,35 @@ const make = Effect.gen(function* () {
   const home = yield* HostProcess.HomeDirectory;
   const clientDirectory = path.join(home, ".config", "AWSVPNClient");
 
+  // One open, then every check and the read go through that handle, so the file cannot change between
+  // them. The read stops one byte past the cap, whatever the file grows to after the stat.
+  const readBounded = (file: string, cap: number) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* fileSystem.open(file, { flag: "r" });
+        const info = yield* handle.stat;
+        if (info.type !== "File") return { _tag: "NotFile" } as const;
+        if (Number(info.size) > cap) return { _tag: "TooLarge" } as const;
+        const chunks: Array<Uint8Array> = [];
+        let total = 0;
+        while (total <= cap) {
+          const chunk = yield* handle.readAlloc(cap + 1 - total);
+          if (Option.isNone(chunk) || chunk.value.length === 0) break;
+          chunks.push(chunk.value);
+          total += chunk.value.length;
+        }
+        if (total > cap) return { _tag: "TooLarge" } as const;
+        const text = new TextDecoder("utf-8").decode(Buffer.concat(chunks));
+        return { _tag: "Read", text } as const;
+      }),
+    );
+
   // A missing, oversized or malformed index is "nothing detected"; the log line carries no path or content.
   const readIndex = Effect.gen(function* () {
     const file = path.join(clientDirectory, "ConnectionProfiles");
-    const info = yield* fileSystem.stat(file);
-    if (info.type !== "File" || Number(info.size) > MAX_INDEX_BYTES) return [];
-    const index = yield* decodeIndex(yield* fileSystem.readFileString(file));
+    const read = yield* readBounded(file, MAX_INDEX_BYTES);
+    if (read._tag !== "Read") return [];
+    const index = yield* decodeIndex(read.text);
     return index.ConnectionProfiles.slice(0, DESKTOP_VPN_MAX_PROFILES);
   }).pipe(
     Effect.catchCause(() =>
@@ -69,14 +93,11 @@ const make = Effect.gen(function* () {
         path.resolve(clientDirectory, entry.OvpnConfigFilePath),
       );
       if (!resolved.startsWith(configs + path.sep)) return { _tag: "Unreadable", name } as const;
-      const info = yield* fileSystem.stat(resolved);
-      if (info.type !== "File") return { _tag: "Unreadable", name } as const;
-      if (Number(info.size) > DESKTOP_VPN_MAX_PROFILE_BYTES) {
-        return { _tag: "TooLarge", name } as const;
-      }
-      const content = yield* fileSystem.readFileString(resolved);
+      const read = yield* readBounded(resolved, DESKTOP_VPN_MAX_PROFILE_BYTES);
+      if (read._tag === "NotFile") return { _tag: "Unreadable", name } as const;
+      if (read._tag === "TooLarge") return { _tag: "TooLarge", name } as const;
       const federatedAuth = entry.FederatedAuthType === SAML_AUTH_TYPE;
-      return { _tag: "Found", name, content, federatedAuth } as const;
+      return { _tag: "Found", name, content: read.text, federatedAuth } as const;
     },
     (effect, _configs, entry) =>
       effect.pipe(

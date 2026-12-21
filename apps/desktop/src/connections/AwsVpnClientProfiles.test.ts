@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { DESKTOP_VPN_MAX_PROFILE_BYTES } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -15,6 +16,26 @@ interface Entry {
   readonly OvpnConfigFilePath: string;
   readonly FederatedAuthType?: number;
 }
+
+// A file system whose opened handle for `suffix` reports a small file yet keeps producing bytes, as a
+// file does that grows between the check and the read. Only a read through that one handle, bounded by
+// the cap, survives it; the whole-file readers still see the small file on disk.
+const growingAfterStat =
+  (suffix: string) =>
+  (real: FileSystem.FileSystem): FileSystem.FileSystem => ({
+    ...real,
+    open: (file, options) =>
+      Effect.map(real.open(file, options), (handle) =>
+        file.endsWith(suffix)
+          ? {
+              ...handle,
+              stat: Effect.map(handle.stat, (info) => ({ ...info, size: ByteSize.bytes(1) })),
+              read: (buffer) => Effect.sync(() => (buffer.fill(120), buffer.length)),
+              readAlloc: (size) => Effect.succeedSome(new Uint8Array(size).fill(120)),
+            }
+          : handle,
+      ),
+  });
 
 // A home directory with AWS VPN Client's layout, built under a temporary directory.
 const withHome = <A, E>(
@@ -31,6 +52,7 @@ const withHome = <A, E>(
     E,
     FileSystem.FileSystem | Path.Path | AwsVpnClientProfiles.AwsVpnClientProfiles
   >,
+  wrapFileSystem: (real: FileSystem.FileSystem) => FileSystem.FileSystem = (real) => real,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -48,6 +70,9 @@ const withHome = <A, E>(
       Effect.provide(
         AwsVpnClientProfiles.layer.pipe(
           Layer.provide(Layer.succeed(HostProcess.HomeDirectory, dir)),
+          Layer.provide(
+            Layer.effect(FileSystem.FileSystem, Effect.map(FileSystem.FileSystem, wrapFileSystem)),
+          ),
           Layer.provideMerge(NodeServices.layer),
         ),
       ),
@@ -163,5 +188,35 @@ describe("AwsVpnClientProfiles", () => {
         assert.equal(yield* fileSystem.readFileString(`${client}/ConnectionProfiles`), indexBefore);
       }),
     ),
+  );
+
+  it.effect(
+    "#519/AC-3 reads a profile once through its opened handle, however it grows after stat",
+    () =>
+      withHome(
+        ({ configs, fileSystem, index }) =>
+          Effect.gen(function* () {
+            yield* fileSystem.writeFileString(`${configs}/growing`, VALID_PROFILE);
+            yield* index([{ ProfileName: "growing", OvpnConfigFilePath: `${configs}/growing` }]);
+            assert.deepStrictEqual(yield* detect, [{ _tag: "TooLarge", name: "growing" }]);
+          }),
+        growingAfterStat("growing"),
+      ),
+  );
+
+  it.effect(
+    "#519/AC-3 reads the index once through its opened handle, however it grows after stat",
+    () =>
+      withHome(
+        ({ configs, fileSystem, index }) =>
+          Effect.gen(function* () {
+            yield* fileSystem.writeFileString(`${configs}/acme-prod`, VALID_PROFILE);
+            yield* index([
+              { ProfileName: "acme-prod", OvpnConfigFilePath: `${configs}/acme-prod` },
+            ]);
+            assert.deepStrictEqual(yield* detect, []);
+          }),
+        growingAfterStat("ConnectionProfiles"),
+      ),
   );
 });
