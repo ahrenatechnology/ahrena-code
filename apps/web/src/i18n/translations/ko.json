@@ -19817,7 +19817,7 @@
   "e30b840393c5dc4c": "Import",
   "b353654c23407cf0": "Sign in to AWS first, in the section above.",
   "4c3795171e2992a6": "SSM",
-  "29e5a801436744d5": "Connections to machines on AWS, opened through AWS Systems Manager. You do not need the AWS CLI or the Session Manager plugin installed.",
+  "65c26316902204f0": "AWS의 머신에 대한 연결은 AWS Systems Manager를 통해 열립니다. 선택한 프로필의 AWS CLI 세션을 사용하므로 AWS CLI v2가 설치되어 있고 로그인되어 있어야 합니다. Session Manager 플러그인은 설치하지 않아도 됩니다.",
   "076a5a5782841070": "저장된 SSM 연결을 읽지 못했습니다. 다시 시도하세요.",
   "79ca15a1fb79879b": "Sign in to AWS first",
   "509861772dba555c": "A connection uses an AWS session. Sign in in the section above.",

@@ -19496,7 +19496,7 @@
   "e30b840393c5dc4c": "Import",
   "b353654c23407cf0": "Sign in to AWS first, in the section above.",
   "4c3795171e2992a6": "SSM",
-  "29e5a801436744d5": "Connections to machines on AWS, opened through AWS Systems Manager. You do not need the AWS CLI or the Session Manager plugin installed.",
+  "65c26316902204f0": "通过 AWS Systems Manager 打开到 AWS 上机器的连接。连接使用所选配置文件的 AWS CLI 会话，因此需要安装 AWS CLI v2 并已登录。无需安装 Session Manager 插件。",
   "076a5a5782841070": "无法读取已保存的 SSM 连接。请重试。",
   "79ca15a1fb79879b": "Sign in to AWS first",
   "509861772dba555c": "A connection uses an AWS session. Sign in in the section above.",

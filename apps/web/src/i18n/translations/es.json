@@ -20827,7 +20827,7 @@
   "e30b840393c5dc4c": "Import",
   "b353654c23407cf0": "Sign in to AWS first, in the section above.",
   "4c3795171e2992a6": "SSM",
-  "29e5a801436744d5": "Connections to machines on AWS, opened through AWS Systems Manager. You do not need the AWS CLI or the Session Manager plugin installed.",
+  "65c26316902204f0": "Conexiones con máquinas en AWS, abiertas mediante AWS Systems Manager. Usan la sesión de la AWS CLI del perfil elegido, por lo que la AWS CLI v2 debe estar instalada y con la sesión iniciada. No necesitas tener instalado el plugin de Session Manager.",
   "076a5a5782841070": "No se pudieron leer las conexiones SSM guardadas. Inténtalo de nuevo.",
   "79ca15a1fb79879b": "Sign in to AWS first",
   "509861772dba555c": "A connection uses an AWS session. Sign in in the section above.",

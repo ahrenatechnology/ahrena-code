@@ -2,7 +2,7 @@
 
 In the desktop app, enable **Cloud connections** in Settings → Labs. Open **Environments** from the Connections shortcut and use the AWS section.
 
-Ahrena signs in to AWS IAM Identity Center itself, through the AWS SDK. The AWS CLI is not required and does not need to be installed.
+Ahrena reads your IAM Identity Center sessions from the AWS CLI, so the AWS CLI v2 must be installed and the session signed in, as it is in your terminal.
 
 The AWS section lists every IAM Identity Center session you use, one row each: the session name, the account and role in use, its state (**Valid** or **Expired**, with the expiry time) and a button. Use one session per organisation, for example one for each AWS access portal.
 
@@ -26,7 +26,7 @@ Only one sign-in runs at a time. While one is waiting, the buttons of the other 
 
 ## Use SSM connections
 
-The SSM section, below AWS, opens tunnels to machines in your AWS account through AWS Systems Manager. You do not need the AWS CLI or the Session Manager plugin.
+The SSM section, below AWS, opens tunnels to machines in your AWS account through AWS Systems Manager. The connections use the AWS CLI session of the profile you choose, so the AWS CLI v2 must be installed and signed in. You do not need the Session Manager plugin.
 
 1. Choose **Add connection**, or **Import from ~/.ssh/config** to start from a `Host` you already have. Pick the AWS session and the region, then the machine: choose **Search machines** to list the machines of that session and region that are online in Systems Manager and pick one, or type its id (`i-…` or `mi-…`) yourself. The search needs the session to be signed in, and it only reads. For an SSH connection, add the user and the ports to forward, from a port on this Mac to a port on the machine.
 2. Choose **Start the tunnel**. When the session has expired, the main button is **Sign in to AWS and start the tunnel**: it signs in under the same card, then brings the tunnel up.
