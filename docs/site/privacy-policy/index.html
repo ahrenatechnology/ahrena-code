@@ -143,10 +143,13 @@
       <p>
         Quando habilitada, a telemetria envia metadados de uso, versões, categorias de eventos e
         medidas técnicas associados a um identificador de instalação aleatório, com hash. Os eventos
-        comuns não incluem prompts, conteúdo de arquivos, credenciais ou nomes de dispositivos. Ao
-        usar o Ahrena Connect, tempos de conexão, caminhos de requisição, identificadores de
-        ambiente e de conversa e tipos de erro são enviados ao Axiom para diagnóstico, sem
-        endereços, registros ou rastros de pilha.
+        também levam, com hash, o identificador de cada dispositivo cliente que se conecta e, se a
+        instalação ou o cliente estiver conectado a uma conta do Ahrena Connect, o identificador
+        dessa conta. Os eventos comuns não incluem prompts, conteúdo de arquivos, credenciais ou
+        nomes de dispositivos. Ao usar o Ahrena Connect, tempos de conexão, caminhos de requisição,
+        identificadores de conta, de dispositivo móvel, de ambiente e de conversa, tipos de erro e
+        os registros de erro e os dados de desempenho do aplicativo móvel, que podem incluir rastros
+        de pilha, são enviados ao Axiom para diagnóstico, sem endereços.
       </p>
       <p>
         Para desabilitar a coleta, defina <code>AHRENA_CODE_TELEMETRY_ENABLED=false</code> ou
