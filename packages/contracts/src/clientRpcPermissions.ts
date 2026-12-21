@@ -87,6 +87,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.vcsSwitchRef]: AuthSourceControlWriteScope,
   [WS_METHODS.vcsInit]: AuthSourceControlWriteScope,
 
+  // Signing in writes the machine's AWS credential cache, as a source-control sign-in does its token.
+  [WS_METHODS.machineAwsSignInStart]: AuthSettingsWriteScope,
+  [WS_METHODS.machineAwsSignInWait]: AuthSettingsWriteScope,
+  [WS_METHODS.machineAwsSignInCancel]: AuthSettingsWriteScope,
+
   // Starts an agent session on this environment that can read its logs and database.
   [WS_METHODS.serverPrepareTriage]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,

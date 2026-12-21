@@ -818,6 +818,10 @@
     "./chatGroups": {
       "types": "./src/chatGroups.ts",
       "import": "./src/chatGroups.ts"
+    },
+    "./machineAws": {
+      "types": "./src/machineAws.ts",
+      "import": "./src/machineAws.ts"
     }
   },
   "scripts": {

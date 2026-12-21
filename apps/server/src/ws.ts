@@ -335,6 +335,8 @@ import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
+import * as MachineAwsRpc from "./cloud/MachineAwsRpc.ts";
+import * as MachineAwsSessions from "./cloud/MachineAwsSessions.ts";
 import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
 import * as SourceControlBuiltInDrivers from "./sourceControl/builtInDrivers.ts";
 import * as SourceControlProviderRegistry from "./sourceControl/SourceControlProviderRegistry.ts";
@@ -3490,6 +3492,7 @@ export const layerWsRpc = (
         const sourceControlRepositories =
           yield* SourceControlRepositoryService.SourceControlRepositoryService;
         const sourceControlSignIn = yield* SourceControlSignIn.SourceControlSignIn;
+        const machineAws = MachineAwsRpc.make(yield* MachineAwsSessions.MachineAwsSessions);
         const withPullRequestViewer = pullRequests.withRoutingCredential;
         // The panel's reads for a pull request the user opened go out during a rate-limit pause.
         const openedPullRequestRead = Effect.provideService(
@@ -4583,6 +4586,10 @@ export const layerWsRpc = (
             sourceControlRepositories.cloneRepository(input),
           [WS_METHODS.sourceControlPublishHost]: (input) =>
             sourceControlRepositories.publishHost(input),
+          [WS_METHODS.machineAwsSessions]: () => machineAws.sessions,
+          [WS_METHODS.machineAwsSignInStart]: (input) => machineAws.signInStart(input),
+          [WS_METHODS.machineAwsSignInWait]: (input) => machineAws.signInWait(input),
+          [WS_METHODS.machineAwsSignInCancel]: (input) => machineAws.signInCancel(input),
           [WS_METHODS.sourceControlSignInStart]: (input) => sourceControlSignIn.start(input),
           [WS_METHODS.sourceControlSignInWait]: (input) => sourceControlSignIn.wait(input),
           [WS_METHODS.sourceControlSignInCancel]: (input) => sourceControlSignIn.cancel(input),
