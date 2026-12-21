@@ -2,7 +2,7 @@
 
 The `t3` command runs and manages Ahrena Code servers, background services, remote access, threads, workflows, and diagnostics. Run `ahrena --help` or `ahrena <command> --help` for full flags.
 
-See [Install Ahrena Code](./install.md#command-line) for installation (`curl -fsSL https://t3.codes/install.sh | sh`, `irm https://t3.codes/install.ps1 | iex`, or `npx ahrena-code@latest`).
+See [Install Ahrena Code](./install.md#command-line) for installation (`curl -fsSL https://raw.githubusercontent.com/ahrenatechnology/ahrena-code/main/scripts/install.sh | sh`, `irm https://raw.githubusercontent.com/ahrenatechnology/ahrena-code/main/scripts/install.ps1 | iex`, or `npx ahrena-code@latest`).
 
 ## Running and connecting
 

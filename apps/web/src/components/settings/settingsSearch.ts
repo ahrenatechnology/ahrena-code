@@ -594,6 +594,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Auto voice style tone product manager tech lead neutral themis athena")],
   },
   {
+    id: "auto-display-name",
+    title: msg("Auto name"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("Auto name rename call assistant coordinator display label")],
+  },
+  {
     id: "explicit-handoff",
     title: msg("Continuation handoffs"),
     to: "/settings/labs",

@@ -16222,6 +16222,12 @@
   "cbff27b770de81c2": "Configuração necessária",
   "1c5879d287821457": "Definir como padrão",
   "4082cde5252183e6": "Acessível em",
+  "9eff526e3f181894": "Nome do Auto",
+  "08b7b82f275493f8": [
+    "O nome com que o Auto aparece no compositor, na prateleira de agentes e na barra lateral. Deixe vazio para usar Ahrena Auto. Até ",
+    ["max"],
+    " caracteres. Vale para todos os clientes deste servidor."
+  ],
   "d64b34892912ad5c": "Neutro",
   "f492ce04ea9b4965": "Product Manager",
   "057a9523528dfadf": "Tech Lead",
@@ -22108,6 +22114,7 @@
   "e43e8519d72ec060": "beta abas chat navegador documentos área de trabalho",
   "535729964a8eaf25": "Ahrena agentes experimentais continuação",
   "c4a42d5471320ac7": "Auto voz estilo tom product manager tech lead neutro themis athena",
+  "b39f2a5432e9beb3": "Auto nome renomear chamar assistente coordenador rótulo",
   "743dda5e37bdd614": "beta pastas projeto árvore barra lateral clássica",
   "43eeee8c6cc810b8": "beta barra lateral sem graça pasta linhas várias linhas branch pull request detalhes",
   "87826b0c9c56666e": "ocultar chamadas de ferramentas comandos edições pesquisas registro de trabalho atividade chat silencioso zen só respostas finais",
