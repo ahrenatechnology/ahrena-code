@@ -215,7 +215,10 @@ const makeWith = Effect.fn("DesktopAwsCloud.make")(function* (
     )
       return;
     const probe = yield* cli.probe(first.name);
-    probes.set(session.name, { result: probe.result, atMs: nowMs });
+    // Probes of one session can overlap; the one that started last is the newer answer, whoever finishes last.
+    const stored = probes.get(session.name);
+    if (stored === undefined || stored.atMs <= nowMs)
+      probes.set(session.name, { result: probe.result, atMs: nowMs });
   });
 
   /** Reads the config, detects the CLI, and probes what is due. */
