@@ -1,4 +1,4 @@
-import { PortSchema } from "@t3tools/contracts";
+import { DesktopSsmLabel, PortSchema } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -59,7 +59,7 @@ const Connection = Schema.Struct({
 });
 const Entry = Schema.Struct({
   id: Id,
-  label: Schema.String,
+  label: DesktopSsmLabel,
   port: PortSchema,
   reconnect: Schema.optionalKey(Schema.Unknown),
   connection: Schema.optionalKey(Schema.Unknown),

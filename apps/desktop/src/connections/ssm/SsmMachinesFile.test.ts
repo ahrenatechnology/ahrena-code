@@ -114,9 +114,16 @@ describe("#520/AC-1 machines.json", () => {
     assert.deepEqual(both.machines[0]?.start.argv, START);
   });
 
+  it("#520/AC-1 a label the wire contract refuses makes the entry invalid", () => {
+    const tab = parseMachinesFile(file([workstation({ label: "my\tbox" })]));
+    assert.deepEqual(tab, { status: "invalid", reason: "bad-entry" });
+  });
+
   it("#520/AC-1 applies the limits on label, command and timeout", () => {
-    const long = parseMachinesFile(file([workstation({ label: "x".repeat(80) })]));
+    const long = parseMachinesFile(file([workstation({ label: "x".repeat(60) })]));
     assert.equal(long.status === "ok" && long.machines[0]?.label.length, 40);
+    const beyondWire = parseMachinesFile(file([workstation({ label: "x".repeat(65) })]));
+    assert.deepEqual(beyondWire, { status: "invalid", reason: "bad-entry" });
     const slow = parseMachinesFile(
       file([workstation({ connection: { start: { command: START, timeoutSeconds: 901 } } })]),
     );
