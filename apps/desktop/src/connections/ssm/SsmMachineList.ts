@@ -1,3 +1,7 @@
+import {
+  DESKTOP_SSM_MACHINE_ID_MAX_LENGTH,
+  DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH,
+} from "@t3tools/contracts";
 import type { MachineCommand, MachineEntry } from "./SsmMachinesFile.ts";
 import type { DetectedHost } from "./SsmSshDetect.ts";
 
@@ -17,8 +21,6 @@ export interface MachineSpec {
 export type DroppedReason = "id-collision" | "too-many";
 
 const MAX_MACHINES = 64;
-const MAX_ID_LENGTH = 63;
-const MAX_LABEL_LENGTH = 40;
 const START_TIMEOUT_SECONDS = 180;
 const SAFE_ALIAS = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$/;
 
@@ -26,7 +28,7 @@ const idOf = (prefix: string, name: string): string =>
   `${prefix}-${name
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")
-    .replace(/^-+|-+$/g, "")}`.slice(0, MAX_ID_LENGTH);
+    .replace(/^-+|-+$/g, "")}`.slice(0, DESKTOP_SSM_MACHINE_ID_MAX_LENGTH);
 
 /**
  * The machines of one reading: machines.json entries first, then the detected ssh hosts the file
@@ -77,7 +79,7 @@ export function buildMachines(input: {
     if (alias === undefined) continue;
     place({
       id: idOf("sc", alias),
-      label: alias.slice(0, MAX_LABEL_LENGTH),
+      label: alias.slice(0, DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH),
       source: "ssh-config",
       port: host.port,
       start: {

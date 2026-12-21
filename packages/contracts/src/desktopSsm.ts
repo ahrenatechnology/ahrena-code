@@ -3,8 +3,13 @@ import * as Schema from "effect/Schema";
 import { PortSchema } from "./baseSchemas.ts";
 import { DesktopAwsRegion, DesktopAwsSessionId } from "./desktopCloud.ts";
 
+/** The longest machine id; `DesktopSsmConnectionId`'s pattern is built from it. */
+export const DESKTOP_SSM_MACHINE_ID_MAX_LENGTH = 63;
+/** The longest machine label the list shows; `DesktopSsmLabel` accepts more on the wire. */
+export const DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH = 40;
+
 export const DesktopSsmConnectionId = Schema.String.check(
-  Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,62}$/),
+  Schema.isPattern(new RegExp(`^[a-z0-9][a-z0-9-]{0,${DESKTOP_SSM_MACHINE_ID_MAX_LENGTH - 1}}$`)),
 );
 /** A managed node: an EC2 instance (`i-`) or a hybrid-activated machine (`mi-`). */
 export const DesktopSsmTargetId = Schema.String.check(Schema.isPattern(/^m?i-[0-9a-f]{8,17}$/));

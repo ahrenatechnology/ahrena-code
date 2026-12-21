@@ -1,4 +1,8 @@
-import { DesktopSsmLabel, PortSchema } from "@t3tools/contracts";
+import {
+  DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH,
+  DesktopSsmLabel,
+  PortSchema,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -39,7 +43,6 @@ export type MachinesFileReading =
     };
 
 const MAX_BYTES = 1_000_000;
-const MAX_LABEL_LENGTH = 40;
 const DEFAULT_START_TIMEOUT_SECONDS = 180;
 
 const Id = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,63}$/));
@@ -148,7 +151,7 @@ export function parseMachinesFile(text: string): MachinesFileReading {
     if (connection === null) continue;
     machines.push({
       id,
-      label: label.trim().slice(0, MAX_LABEL_LENGTH),
+      label: label.trim().slice(0, DESKTOP_SSM_MACHINE_LABEL_MAX_LENGTH),
       port,
       ...connection,
     });
