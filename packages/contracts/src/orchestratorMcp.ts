@@ -59,11 +59,13 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
+/** What every `title` a model gives a new child or thread is asked to be. */
+export const CHILD_TITLE_DESCRIPTION =
+  "A short title naming the subject of the work, plus the issue number when there is one, in the user's language. Never a role or agent name, nor the user's message.";
 // Blank must reach the server, which refuses it with the retryable error that says how to fix it;
 // a schema failure here would only report a decoding error.
 const OrchestratorMcpChildTitle = Schema.String.check(Schema.isMaxLength(512)).annotate({
-  description:
-    "Required. A short title naming the subject of the work, plus the issue number when there is one, in the user's language. Never a role or agent name, nor the user's message.",
+  description: `Required. ${CHILD_TITLE_DESCRIPTION}`,
 });
 export const OrchestratorMcpClientRequestId = TrimmedNonEmptyString.check(Schema.isMaxLength(256))
   .check(
@@ -352,7 +354,11 @@ export type OrchestratorMcpTaskCancelResult = typeof OrchestratorMcpTaskCancelRe
 
 export const OrchestratorMcpCreateThreadRequest = Schema.Struct({
   prompt: Schema.optional(OrchestratorMcpPrompt),
-  title: Schema.optional(OrchestratorMcpTitle),
+  title: Schema.optional(
+    OrchestratorMcpTitle.annotate({
+      description: `${CHILD_TITLE_DESCRIPTION} Required without \`prompt\`.`,
+    }),
+  ),
   target: Schema.optional(OrchestratorMcpTarget),
   runtimeMode: Schema.optional(OrchestratorMcpRuntimeMode),
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),

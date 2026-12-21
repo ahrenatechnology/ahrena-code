@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { FRAMEWORK_AGENTS } from "@t3tools/contracts";
+import { FRAMEWORK_AGENTS, OrchestratorMcpTaskRole } from "@t3tools/contracts";
 
 import { checkChildTitle } from "./childSessionTitle.ts";
 
@@ -27,6 +27,7 @@ describe("checkChildTitle", () => {
   it.each([
     "Tech lead",
     "tech-lead",
+    "TechLead",
     "TECH  LEAD",
     "  Tech_Lead. ",
     "Athena",
@@ -44,6 +45,13 @@ describe("checkChildTitle", () => {
       for (const title of [agent.id, agent.name, agent.role]) {
         expect(refusal(title), title).toBe("role_name");
       }
+    }
+  });
+
+  it("#551/AC-2 refuses every delegate_task role value, from the contract's source of truth", () => {
+    for (const role of OrchestratorMcpTaskRole.literals) {
+      expect(refusal(role), role).toBe("role_name");
+      expect(refusal(role.toUpperCase()), role).toBe("role_name");
     }
   });
 

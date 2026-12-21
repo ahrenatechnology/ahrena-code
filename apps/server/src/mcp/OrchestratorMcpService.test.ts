@@ -3177,14 +3177,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         return { result, commands };
       });
 
-    it.effect.each([
-      ["omitted", {}],
-      ["blank", { title: "   " }],
-    ] as const)(
-      "#551/AC-1 delegate_task with a %s title fails with a retryable error and creates no task",
-      ([, input]) =>
+    it.effect(
+      "#551/AC-1 delegate_task with no title fails with a retryable error and creates no task",
+      () =>
         Effect.gen(function* () {
-          const { result, commands } = yield* delegate(input);
+          const { result, commands } = yield* delegate({});
           assert.isTrue(Result.isFailure(result));
           if (Result.isSuccess(result)) return;
           assert.equal(result.failure.code, "invalid_request");
@@ -3194,27 +3191,25 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         }),
     );
 
-    it.effect.each(["Tech lead", "tech-lead", "TECH  LEAD", "Athena"])(
-      "#551/AC-2 delegate_task refuses the role-only title %j and creates no task",
-      (title) =>
-        Effect.gen(function* () {
-          const { result, commands } = yield* delegate({ title });
-          assert.isTrue(Result.isFailure(result));
-          if (Result.isSuccess(result)) return;
-          assert.equal(result.failure.code, "invalid_request");
-          assert.include(result.failure.message, "names a role or an agent");
-          assert.lengthOf(commands, 0);
-        }),
+    // The wrapper layer holds one row per refusal kind; the normalization variants of each
+    // kind live in childSessionTitle.test.ts.
+    it.effect("#551/AC-2 delegate_task refuses a role-only title and creates no task", () =>
+      Effect.gen(function* () {
+        const { result, commands } = yield* delegate({ title: "Tech lead" });
+        assert.isTrue(Result.isFailure(result));
+        if (Result.isSuccess(result)) return;
+        assert.equal(result.failure.code, "invalid_request");
+        assert.include(result.failure.message, "names a role or an agent");
+        assert.lengthOf(commands, 0);
+      }),
     );
 
-    it.effect.each([
-      "pode seguir, manda pra Athena começar a implementação",
-      "Pode seguir, manda pra Athena co…",
-    ])("#551/AC-3 delegate_task refuses %j, a copy of the user's message", (title) =>
+    it.effect("#551/AC-3 delegate_task refuses a copy of the user's message", () =>
       Effect.gen(function* () {
-        const { result, commands } = yield* delegate({ title }, [
+        const message = "pode seguir, manda pra Athena começar a implementação";
+        const { result, commands } = yield* delegate({ title: message }, [
           "Older request",
-          "pode seguir, manda pra Athena começar a implementação",
+          message,
         ]);
         assert.isTrue(Result.isFailure(result));
         if (Result.isSuccess(result)) return;
@@ -3478,8 +3473,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             attachments: [],
             dispatchMode: { type: "start_immediately" },
           });
+          const threadTarget = { target: { driverKind: driver, model } };
+          // An idle thread has no prompt to name it from, so it carries its own title.
           const request = {
-            threads: [{ target: { driverKind: driver, model } }],
+            threads: [{ ...threadTarget, title: "Idle thread for retry checks" }],
             clientRequestId: "create-retry",
           };
           const first = yield* service.createThreads(scope, request);
@@ -3525,7 +3522,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
 
           if (parentEnabled) {
             const emojiAtLimit = yield* service.createThreads(scope, {
-              threads: [{ ...request.threads[0]!, prompt: `${"a".repeat(76)}😀 and more work.` }],
+              threads: [{ ...threadTarget, prompt: `${"a".repeat(76)}😀 and more work.` }],
               clientRequestId: "emoji-title",
             });
             const titled = yield* orchestrator.getThreadProjection(
@@ -3547,7 +3544,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             const multilinePrompt = yield* service.createThreads(scope, {
               threads: [
                 {
-                  ...request.threads[0]!,
+                  ...threadTarget,
                   prompt: "Review the auth flow\n\nPay special attention to token renewal.",
                 },
               ],
@@ -3591,6 +3588,21 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               .pipe(Effect.flip);
             assert.equal(copied.code, "invalid_request");
             assert.include(copied.message, "copies the user's message");
+            // with neither a title nor a prompt nothing names the thread, and nothing in the batch
+            // is created, not even the valid request listed before it.
+            const countThreads = service
+              .listThreads(scope, { allProjects: true, limit: 100 })
+              .pipe(Effect.map((listed) => listed.threads.length));
+            const threadsBefore = yield* countThreads;
+            const unnamed = yield* service
+              .createThreads(scope, {
+                threads: [{ ...threadTarget, prompt: "Review the auth flow" }, threadTarget],
+                clientRequestId: "unnamed-thread",
+              })
+              .pipe(Effect.flip);
+            assert.equal(unnamed.code, "invalid_request");
+            assert.include(unnamed.message, "`title` is required");
+            assert.equal(yield* countThreads, threadsBefore);
           }
 
           yield* settings.updateSettings({

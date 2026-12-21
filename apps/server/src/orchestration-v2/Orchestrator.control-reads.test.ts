@@ -5481,6 +5481,17 @@ it.effect.each([
         acceptedDelegationContext(ATHENA_FRAMEWORK_AGENT.id),
         "#298/AC-3 context as before",
       );
+      // The router hands over the person's own words as the task, so the child is not named
+      // from them: it takes a neutral name until the thread-title generator names its subject.
+      const routed = (yield* projections.getThreadRecords(delegated.childThreadId!, ["messages"]))
+        .thread;
+      const userText = "Investigate an API failure, pode seguir.";
+      assert.notInclude(routed.title, "Investigate", "#551/AC-5 not the user's message");
+      assert.isFalse(userText.startsWith(routed.title), "#551/AC-5 not a prefix of the message");
+      assert.isDefined(
+        routed.titleRegeneration,
+        "#551/AC-5 the existing title generator is armed for the child",
+      );
       return;
     }
     if (scenario === "steer-compact") {

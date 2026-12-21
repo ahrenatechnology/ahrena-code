@@ -3886,11 +3886,12 @@ const make = Effect.gen(function* () {
         const cwd = yield* parentWorkspaceCwd(parent);
         const key = yield* requestKey(input.clientRequestId);
         // A supplied title is held to the same rule as a delegation's; an absent one is named
-        // from the prompt below. Every title is checked before the first thread exists.
+        // from the prompt below, so a request with neither has nothing to name the thread from.
+        // Every request is checked before the first thread exists.
         yield* Effect.forEach(
           input.threads,
           (request) =>
-            request.title === undefined
+            request.title === undefined && request.prompt !== undefined
               ? Effect.void
               : requireChildTitle(
                   { threads: threadManagement, settings: serverSettings },

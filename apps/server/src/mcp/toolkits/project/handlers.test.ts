@@ -531,7 +531,7 @@ it.effect("launches a review only with PR access and a recognized URL", () =>
           call("ahrena_thread_launch", {
             projectId,
             modelSelection,
-            title: "Review",
+            title: "Review PR 42",
             reviewPullRequest,
           });
         if (!pullRequests) {

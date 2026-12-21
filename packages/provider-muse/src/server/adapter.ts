@@ -588,7 +588,6 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
             endKey,
             subagentThreadTitle({
               prompt,
-              title: item.role ?? null,
               ordinal: childrenByItemId.size + 1,
             }),
           );

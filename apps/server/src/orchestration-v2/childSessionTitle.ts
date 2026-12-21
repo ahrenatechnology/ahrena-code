@@ -1,4 +1,4 @@
-import { AHRENA_AUTO_ID, FRAMEWORK_AGENTS } from "@t3tools/contracts";
+import { AHRENA_AUTO_ID, FRAMEWORK_AGENTS, OrchestratorMcpTaskRole } from "@t3tools/contracts";
 
 export type ChildTitleRefusal = "missing" | "role_name" | "copies_user_message";
 
@@ -18,13 +18,18 @@ const REFUSAL_MESSAGES: Record<ChildTitleRefusal, string> = {
   copies_user_message: `\`title\` copies the user's message instead of naming the subject. ${HOW_TO_FIX}`,
 };
 
-/** Case, spacing, hyphen and edge punctuation do not make two names different. */
+const normalized = (text: string): string => text.normalize("NFKC").toLowerCase();
+
+const trimEdgePunctuation = (text: string): string =>
+  text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+
+/** For copies: case, spacing, hyphen and edge punctuation do not make two texts different. */
 const comparable = (text: string): string =>
-  text
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[\s_-]+/gu, " ")
-    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+  trimEdgePunctuation(normalized(text).replace(/[\s_-]+/gu, " "));
+
+/** For names: "Tech lead", "tech-lead" and "TechLead" are one name, so separators vanish. */
+const comparableName = (text: string): string =>
+  trimEdgePunctuation(normalized(text).replace(/[\s_-]+/gu, ""));
 
 const afterColon = (id: string) => id.slice(id.lastIndexOf(":") + 1);
 
@@ -37,10 +42,11 @@ const roleKeys = (autoDisplayName: string): ReadonlySet<string> =>
         agent.name,
         agent.role,
       ]),
+      ...OrchestratorMcpTaskRole.literals,
       AHRENA_AUTO_ID,
       afterColon(AHRENA_AUTO_ID),
       autoDisplayName,
-    ].map(comparable),
+    ].map(comparableName),
   );
 
 const withoutEllipsis = (text: string) => text.replace(/(?:…|\.{3})\s*$/u, "");
@@ -70,7 +76,7 @@ export const checkChildTitle = (input: {
 }): ChildTitleCheck => {
   const title = input.title?.trim();
   if (title === undefined || title.length === 0) return refused("missing");
-  if (roleKeys(input.autoDisplayName).has(comparable(title))) return refused("role_name");
+  if (roleKeys(input.autoDisplayName).has(comparableName(title))) return refused("role_name");
   if (input.userMessage !== undefined && copiesUserMessage(title, input.userMessage))
     return refused("copies_user_message");
   return { ok: true, title };
