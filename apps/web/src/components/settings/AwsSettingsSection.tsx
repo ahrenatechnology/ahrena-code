@@ -5,20 +5,14 @@ import {
   RefreshCwIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { plural, part, T, useGT } from "gt-react";
-import { useId, useState, type ReactElement } from "react";
+import { T, useGT } from "gt-react";
+import type { ReactElement } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
-import { Label } from "../ui/label";
-import { MenuItem } from "../ui/menu";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { AwsSignInPanel } from "./AwsSignInPanel";
-import { isValidStartUrl } from "./AwsSettingsSection.logic";
-import { ConfirmConnectionDialog, RowMenu } from "./ConnectionsParts";
 import type {
   AwsSectionActions,
   AwsSectionView,
@@ -34,11 +28,9 @@ type BadgeVariant = "success" | "warning" | "outline" | "info" | "error";
 
 const STATE_BADGE: Record<AwsSessionState["kind"], BadgeVariant> = {
   valid: "outline",
-  "not-saved": "outline",
   expired: "error",
   "no-session": "outline",
   "signing-in": "info",
-  choosing: "info",
   error: "error",
 };
 
@@ -46,11 +38,9 @@ function SessionStateCell({ state }: { readonly state: AwsSessionState }): React
   const gt = useGT();
   const labels: Record<AwsSessionState["kind"], string> = {
     valid: gt`Valid`,
-    "not-saved": gt({ context: "AWS session state, feminine" })`Not saved`,
     expired: gt({ context: "AWS session state, feminine" })`Expired`,
     "no-session": gt`No session`,
     "signing-in": gt`Waiting for you`,
-    choosing: gt`Choose account`,
     error: gt`Error`,
   };
   return (
@@ -58,11 +48,6 @@ function SessionStateCell({ state }: { readonly state: AwsSessionState }): React
       <Badge variant={STATE_BADGE[state.kind]} size="sm">
         {labels[state.kind]}
       </Badge>
-      {state.kind === "valid" || state.kind === "not-saved" ? (
-        <p className="text-xs text-muted-foreground">
-          {gt`expires at ${{ time: state.expiresAtTime }} (in ${{ duration: state.expiresIn }})`}
-        </p>
-      ) : null}
       {state.kind === "expired" ? (
         <p className="text-xs text-muted-foreground">
           {gt`expired at ${{ time: state.expiredAtTime }}`}
@@ -82,20 +67,10 @@ function errorCopy(
         title: gt`The code expired`,
         description: gt`The AWS page was not confirmed in time. Generate a new code and try again.`,
       };
-    case "denied":
-      return {
-        title: gt`Access was denied in the browser`,
-        description: gt`Sign-in was cancelled or refused on the AWS page. Try again.`,
-      };
     case "network":
       return {
         title: gt`Could not reach AWS`,
         description: gt`Check your internet connection and try again.`,
-      };
-    case "url-or-region-refused":
-      return {
-        title: gt`AWS did not recognize this start URL or region`,
-        description: gt`Check both with whoever manages your AWS access.`,
       };
     case "failed":
       return {
@@ -129,19 +104,6 @@ function SessionAlert({
       </Alert>
     );
   }
-  if (state.kind === "not-saved") {
-    return (
-      <Alert variant="warning">
-        <TriangleAlertIcon />
-        <AlertTitle>
-          <T>Could not store the session securely on this Mac</T>
-        </AlertTitle>
-        <AlertDescription>
-          <T>The sign-in lasts until you quit the app and will not be kept afterwards.</T>
-        </AlertDescription>
-      </Alert>
-    );
-  }
   if (state.kind === "error") {
     const copy = errorCopy(state.cause, gt);
     return (
@@ -157,7 +119,7 @@ function SessionAlert({
       </Alert>
     );
   }
-  if (state.kind === "signing-in" || state.kind === "choosing") {
+  if (state.kind === "signing-in") {
     return (
       <AwsSignInPanel
         sessionName={session.name}
@@ -173,22 +135,16 @@ function SessionAlert({
 function SessionRow({
   session,
   actions,
-  onAskSignOut,
 }: {
   readonly session: AwsSessionView;
   readonly actions: AwsSectionActions;
-  readonly onAskSignOut: (session: AwsSessionView) => void;
 }): ReactElement {
   const state = session.state;
   const needsPrimarySignIn =
     state.kind === "expired" || state.kind === "no-session" || state.kind === "error";
   const hasAlertRow =
-    state.kind === "expired" ||
-    state.kind === "not-saved" ||
-    state.kind === "error" ||
-    state.kind === "signing-in" ||
-    state.kind === "choosing";
-  const signedIn = state.kind === "valid" || state.kind === "not-saved";
+    state.kind === "expired" || state.kind === "error" || state.kind === "signing-in";
+  const signedIn = state.kind === "valid";
   return (
     <>
       <TableRow>
@@ -221,21 +177,6 @@ function SessionRow({
                 <T context="AWS sign-in button">Sign in again</T>
               </Button>
             ) : null}
-            <RowMenu>
-              {signedIn ? (
-                <>
-                  <MenuItem onClick={() => actions.onChangeAccountOrRole(session.name)}>
-                    <T>Change account or role</T>
-                  </MenuItem>
-                  <MenuItem variant="destructive" onClick={() => onAskSignOut(session)}>
-                    <T>Sign out</T>
-                  </MenuItem>
-                </>
-              ) : null}
-              <MenuItem variant="destructive" onClick={() => actions.onRemoveSession(session.name)}>
-                <T>Remove session</T>
-              </MenuItem>
-            </RowMenu>
           </div>
         </TableCell>
       </TableRow>
@@ -250,126 +191,6 @@ function SessionRow({
   );
 }
 
-function ImportableSessions({
-  importable,
-  onImport,
-}: {
-  readonly importable: AwsSectionView["importable"];
-  readonly onImport: () => void;
-}): ReactElement {
-  return (
-    <div className="space-y-2 border-b px-3 py-3 sm:px-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-medium">
-          <T>Sessions found in ~/.aws/config</T>
-        </p>
-        <Button size="sm" variant="outline" onClick={onImport}>
-          <T>Import from AWS config</T>
-        </Button>
-      </div>
-      <ul className="space-y-0.5 text-xs text-muted-foreground">
-        {importable.map((session) => (
-          <li key={session.name} className="flex items-center gap-1.5">
-            <span className="font-mono">{session.name}</span>
-            <span aria-hidden>·</span>
-            <span>{session.region}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function AddSessionForm({
-  regions,
-  canCancel,
-  onSubmit,
-  onCancel,
-}: {
-  readonly regions: readonly string[];
-  readonly canCancel: boolean;
-  readonly onSubmit: (input: { readonly startUrl: string; readonly region: string }) => void;
-  readonly onCancel: () => void;
-}): ReactElement {
-  const gt = useGT();
-  const urlId = useId();
-  const regionId = useId();
-  const hintId = useId();
-  const errorId = useId();
-  const [startUrl, setStartUrl] = useState("");
-  const [region, setRegion] = useState<string | null>(null);
-  const [touched, setTouched] = useState(false);
-  const urlValid = isValidStartUrl(startUrl);
-  const showError = touched && !urlValid;
-  return (
-    <form
-      className="space-y-3 px-3 py-3 sm:px-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!urlValid || region === null) return;
-        onSubmit({ startUrl: startUrl.trim(), region });
-      }}
-    >
-      <div className="space-y-1">
-        <Label htmlFor={urlId}>
-          <T>Start URL</T>
-        </Label>
-        <Input
-          id={urlId}
-          type="url"
-          autoComplete="off"
-          placeholder={gt`https://my-org.awsapps.com/start`}
-          value={startUrl}
-          aria-invalid={showError}
-          aria-describedby={showError ? `${hintId} ${errorId}` : hintId}
-          onChange={(event) => setStartUrl(event.target.value)}
-          onBlur={() => setTouched(true)}
-        />
-        <p id={hintId} className="text-xs text-muted-foreground">
-          <T>The address of your organization's access portal. The session name comes from it.</T>
-        </p>
-        {showError ? (
-          <p id={errorId} className="text-xs text-destructive-foreground">
-            <T>Enter an https address, like https://my-org.awsapps.com/start</T>
-          </p>
-        ) : null}
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Label htmlFor={regionId}>
-          <T>Region</T>
-        </Label>
-        <Select
-          value={region ?? ""}
-          onValueChange={(value) => {
-            if (value !== null && value !== "") setRegion(value);
-          }}
-        >
-          <SelectTrigger id={regionId} size="sm" aria-label={gt`Region`}>
-            <SelectValue>{region ?? gt`Choose the region`}</SelectValue>
-          </SelectTrigger>
-          <SelectPopup>
-            {regions.map((name) => (
-              <SelectItem key={name} value={name}>
-                {name}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="sm" disabled={!urlValid || region === null}>
-          <T context="AWS sign-in button">Sign in</T>
-        </Button>
-        {canCancel ? (
-          <Button type="button" size="sm" variant="ghost-muted" onClick={onCancel}>
-            <T>Cancel</T>
-          </Button>
-        ) : null}
-      </div>
-    </form>
-  );
-}
-
 export function AwsSettingsSection({
   view,
   actions,
@@ -378,36 +199,21 @@ export function AwsSettingsSection({
   readonly actions: AwsSectionActions;
 }): ReactElement {
   const gt = useGT();
-  const [adding, setAdding] = useState(false);
-  const [signingOut, setSigningOut] = useState<AwsSessionView | null>(null);
   const empty = view.sessions.length === 0;
-  const askSignOut = (session: AwsSessionView) => {
-    if (session.openTunnels === 0) {
-      actions.onSignOut(session.name);
-      return;
-    }
-    setSigningOut(session);
-  };
   return (
     <SettingsSection
       id="connections-aws"
       title={gt`AWS`}
-      description={gt`Sign in through your organization's IAM Identity Center. You do not need the AWS CLI installed.`}
+      description={gt`Sessions of IAM Identity Center found in your AWS config. They use the AWS CLI, so the sign-in is shared with your terminal.`}
       headerAction={
-        <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
-          <T>Add session</T>
+        <Button size="sm" variant="outline" onClick={() => actions.onImportFromConfig()}>
+          <T>Import from AWS config</T>
         </Button>
       }
     >
-      {view.importable.length > 0 ? (
-        <ImportableSessions
-          importable={view.importable}
-          onImport={() => actions.onImportFromConfig()}
-        />
-      ) : null}
       {empty ? (
         <p className="px-3 py-3 text-sm text-muted-foreground sm:px-4">
-          <T>No AWS session. Use Add session to enter the start URL and region.</T>
+          <T>No IAM Identity Center session in your AWS config.</T>
         </p>
       ) : (
         <Table>
@@ -434,53 +240,32 @@ export function AwsSettingsSection({
           </TableHeader>
           <TableBody>
             {view.sessions.map((session) => (
-              <SessionRow
-                key={session.name}
-                session={session}
-                actions={actions}
-                onAskSignOut={askSignOut}
-              />
+              <SessionRow key={session.name} session={session} actions={actions} />
             ))}
           </TableBody>
         </Table>
       )}
-      {empty || adding ? (
-        <AddSessionForm
-          regions={view.regions}
-          canCancel={!empty}
-          onCancel={() => setAdding(false)}
-          onSubmit={(input) => {
-            setAdding(false);
-            actions.onAddSession(input);
-          }}
-        />
+      {view.outOfScope.length > 0 ? (
+        <div className="space-y-1 border-t px-3 py-3 sm:px-4">
+          <p className="text-sm font-medium">
+            <T>Profiles without IAM Identity Center</T>
+          </p>
+          <p className="text-xs text-muted-foreground">
+            <T>They are not managed here.</T>
+          </p>
+          <ul className="space-y-0.5 text-xs text-muted-foreground">
+            {view.outOfScope.map((name) => (
+              <li key={name} className="font-mono">
+                {name}
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       <p className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground sm:px-4">
         <InfoIcon className="size-3.5 shrink-0" />
-        <T>
-          Sign in opens this Mac's browser and completes the login through the AWS SDK, without the
-          AWS CLI.
-        </T>
+        <T>Sign in runs the AWS CLI login, and the session stays in the CLI's own cache.</T>
       </p>
-      <ConfirmConnectionDialog
-        open={signingOut !== null}
-        onOpenChange={(open) => {
-          if (!open) setSigningOut(null);
-        }}
-        title={gt`Sign out of AWS?`}
-        description={gt`${plural(
-          { count: signingOut?.openTunnels ?? 0 },
-          {
-            one: part`Signing out ends the session on this computer and closes the ${{ count: signingOut?.openTunnels ?? 0 }} open SSM tunnel of session ${{ session: signingOut?.name ?? "" }}. The servers on the nodes keep running.`,
-            other: part`Signing out ends the session on this computer and closes the ${{ count: signingOut?.openTunnels ?? 0 }} open SSM tunnels of session ${{ session: signingOut?.name ?? "" }}. The servers on the nodes keep running.`,
-          },
-        )}`}
-        cancelLabel={gt`Cancel`}
-        confirmLabel={gt`Sign out and close tunnels`}
-        onConfirm={() => {
-          if (signingOut !== null) actions.onSignOut(signingOut.name);
-        }}
-      />
     </SettingsSection>
   );
 }

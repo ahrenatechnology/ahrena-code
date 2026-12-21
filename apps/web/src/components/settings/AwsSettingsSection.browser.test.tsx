@@ -1,4 +1,3 @@
-import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -17,18 +16,17 @@ const session = (
   state: AwsSessionState,
   overrides: Partial<AwsSessionView> = {},
 ): AwsSessionView => ({
-  name: "acme",
-  startUrl: "https://acme.awsapps.com/start",
-  region: "sa-east-1",
+  name: "barte",
+  startUrl: "https://barte.awsapps.com/start",
+  region: "us-east-2",
   state,
   account: null,
-  openTunnels: 0,
   ...overrides,
 });
 
 const signedIn = session(
-  { kind: "valid", expiresAtTime: "22:02", expiresIn: "7 h 58 min" },
-  { account: { name: "acme-producao", role: "AdministratorAccess" } },
+  { kind: "valid" },
+  { account: { name: "111122223333", role: "AdministratorAccess" } },
 );
 const expired = session(
   { kind: "expired", expiredAtTime: "09:15" },
@@ -37,34 +35,22 @@ const expired = session(
 
 const view = (
   sessions: readonly AwsSessionView[],
-  importable: AwsSectionView["importable"] = [],
-): AwsSectionView => ({
-  sessions,
-  regions: ["sa-east-1", "us-east-1"],
-  importable,
-});
+  outOfScope: readonly string[] = [],
+): AwsSectionView => ({ sessions, outOfScope });
 
 const actionSpies = () =>
   ({
-    onAddSession: vi.fn(),
     onImportFromConfig: vi.fn(),
     onSignIn: vi.fn(),
     onCancelSignIn: vi.fn(),
     onOpenBrowser: vi.fn(),
     onCopyCode: vi.fn(),
-    onSelectAccount: vi.fn(),
-    onChooseAccountAndRole: vi.fn(),
-    onChangeAccountOrRole: vi.fn(),
-    onSignOut: vi.fn(),
-    onRemoveSession: vi.fn(),
   }) satisfies AwsSectionActions;
 
-const element = (sectionView: AwsSectionView, actions: AwsSectionActions): ReactElement => (
-  <AwsSettingsSection view={sectionView} actions={actions} />
-);
-
 async function renderAws(sectionView: AwsSectionView, actions = actionSpies()) {
-  const screen = await render(element(sectionView, actions), { locale: "pt-BR" });
+  const screen = await render(<AwsSettingsSection view={sectionView} actions={actions} />, {
+    locale: "pt-BR",
+  });
   return { screen, actions };
 }
 
@@ -80,36 +66,33 @@ interface StateCase {
 
 const stateCases: readonly StateCase[] = [
   {
-    label: "14 no session yet, the add form is open",
+    label: "14 no session in the AWS config",
     view: view([]),
     texts: [
       "AWS",
-      "Entre pelo IAM Identity Center da sua organização. Não é preciso ter o AWS CLI instalado.",
-      "Nenhuma sessão da AWS. Use Adicionar sessão para informar a URL de início e a região.",
-      "URL de início",
-      "O endereço do portal de acesso da sua organização. O nome da sessão vem dele.",
-      "Entrar abre o navegador deste Mac e conclui o login pelo SDK da AWS, sem a AWS CLI.",
+      "Sessões do IAM Identity Center encontradas na sua configuração da AWS. Elas usam a AWS CLI, então o login é compartilhado com o seu terminal.",
+      "Nenhuma sessão do IAM Identity Center na sua configuração da AWS.",
+      "Entrar executa o login da AWS CLI, e a sessão fica no cache da própria CLI.",
     ],
-    buttons: ["Entrar", "Adicionar sessão"],
-    absent: ["Cancelar"],
+    buttons: ["Importar da configuração da AWS"],
+    absent: ["Entrar", "Adicionar sessão"],
   },
   {
-    label: "17 signed in, with the account, the role and the expiry",
+    label: "17 signed in, with the account and the role",
     view: view([signedIn, expired]),
     texts: [
       "NUVEM",
       "SESSÃO",
       "CONTA E PAPEL",
       "ESTADO",
-      "acme",
-      "sa-east-1",
+      "barte",
+      "us-east-2",
       "Válida",
-      "acme-producao · AdministratorAccess",
-      "expira às 22:02 (em 7 h 58 min)",
+      "111122223333 · AdministratorAccess",
       "Expirada",
       "expirou às 09:15",
     ],
-    buttons: ["Entrar de novo", "Entrar", "Adicionar sessão"],
+    buttons: ["Entrar de novo", "Entrar"],
   },
   {
     label: "18 expired, with what stops working",
@@ -122,9 +105,9 @@ const stateCases: readonly StateCase[] = [
     absent: ["Entrar de novo"],
   },
   {
-    label: "20 signed out, URL and region kept",
+    label: "20 signed out",
     view: view([session({ kind: "no-session" })]),
-    texts: ["Sem sessão", "-", "acme", "sa-east-1"],
+    texts: ["Sem sessão", "-", "barte", "us-east-2"],
     buttons: ["Entrar"],
   },
   {
@@ -139,29 +122,11 @@ const stateCases: readonly StateCase[] = [
     absent: ["Entrar"],
   },
   {
-    label: "16 choosing the account and role, lists loading",
-    view: view([
-      session({ kind: "choosing", accounts: null, roles: null, selectedAccountId: null }),
-    ]),
-    texts: ["Escolher conta", "Conta", "Papel", "Buscando contas…", "Buscando papéis…"],
-    buttons: ["Continuar", "Cancelar"],
-  },
-  {
-    label: "16 choosing the account and role, lists loaded",
-    view: view([
-      session({
-        kind: "choosing",
-        accounts: [{ id: "123456789012", name: "acme-producao" }],
-        roles: ["AdministratorAccess", "ReadOnlyAccess"],
-        selectedAccountId: null,
-      }),
-    ]),
-    texts: [
-      "Contas a que você tem acesso neste portal.",
-      "O que o Ahrena Code pode fazer nessa conta.",
-      "Você pode trocar a conta ou o papel depois, sem entrar de novo.",
-    ],
-    buttons: ["Continuar"],
+    label: "15 signing in, the CLI opened the browser",
+    view: view([session({ kind: "signing-in", userCode: null, codeRemaining: "" })]),
+    texts: ["Conclua o login na página que a AWS CLI abriu no navegador."],
+    buttons: ["Cancelar"],
+    absent: ["Copiar código", "Abrir navegador"],
   },
   {
     label: "21 error, code expired",
@@ -170,15 +135,6 @@ const stateCases: readonly StateCase[] = [
       "Erro",
       "O código expirou",
       "A página da AWS não foi confirmada a tempo. Gere um novo código e tente de novo.",
-    ],
-    buttons: ["Entrar", "Gerar novo código"],
-  },
-  {
-    label: "21 error, denied in the browser",
-    view: view([session({ kind: "error", cause: "denied" })]),
-    texts: [
-      "O acesso foi negado no navegador",
-      "O login foi cancelado ou recusado na página da AWS. Tente de novo.",
     ],
     buttons: ["Entrar", "Gerar novo código"],
   },
@@ -192,16 +148,7 @@ const stateCases: readonly StateCase[] = [
     buttons: ["Entrar", "Gerar novo código"],
   },
   {
-    label: "21 error, AWS refused the URL",
-    view: view([session({ kind: "error", cause: "url-or-region-refused" })]),
-    texts: [
-      "A AWS não reconheceu esta URL de início ou região",
-      "Confira os dois com quem cuida do seu acesso à AWS.",
-    ],
-    buttons: ["Entrar", "Gerar novo código"],
-  },
-  {
-    label: "21 error, the desktop did not say why",
+    label: "21 error, the sign-in did not finish",
     view: view([session({ kind: "error", cause: "failed" })]),
     texts: [
       "O login não foi concluído",
@@ -210,33 +157,10 @@ const stateCases: readonly StateCase[] = [
     buttons: ["Entrar", "Gerar novo código"],
   },
   {
-    label: "14b sessions found in ~/.aws/config, with the table empty",
-    view: view([], [{ name: "corp", region: "eu-west-1" }]),
-    texts: ["Sessões encontradas em ~/.aws/config", "corp", "eu-west-1"],
-    buttons: ["Importar da configuração da AWS", "Entrar"],
-  },
-  {
-    label: "14b sessions found in ~/.aws/config, with a session already listed",
-    view: view([signedIn], [{ name: "corp", region: "eu-west-1" }]),
-    texts: ["Sessões encontradas em ~/.aws/config", "corp", "acme-producao · AdministratorAccess"],
-    buttons: ["Importar da configuração da AWS", "Entrar de novo"],
-  },
-  {
-    label: "14c storage unavailable, the sign-in lasts until the app quits",
-    view: view([
-      session(
-        { kind: "not-saved", expiresAtTime: "22:02", expiresIn: "7 h 58 min" },
-        { account: { name: "acme-producao", role: "AdministratorAccess" } },
-      ),
-    ]),
-    texts: [
-      "Não salva",
-      "expira às 22:02 (em 7 h 58 min)",
-      "Não foi possível guardar a sessão com segurança neste Mac",
-      "O login vale até você sair do app e não será mantido depois.",
-    ],
-    buttons: ["Entrar de novo", "Adicionar sessão"],
-    absent: ["Tentar de novo", "Gerar novo código"],
+    label: "14 profiles without IAM Identity Center are listed and not managed",
+    view: view([signedIn], ["static-keys"]),
+    texts: ["Perfis sem IAM Identity Center", "Eles não são gerenciados aqui.", "static-keys"],
+    buttons: ["Entrar de novo"],
   },
 ];
 
@@ -250,64 +174,15 @@ describe("AwsSettingsSection states", () => {
     for (const name of state.buttons) {
       await expect.element(button(name).first()).toBeVisible();
     }
-    if (state.view.importable.length === 0) {
-      await expect
-        .element(screen.getByText("Sessões encontradas em ~/.aws/config"))
-        .not.toBeInTheDocument();
-    }
     for (const name of state.absent ?? []) {
       await expect.element(button(name)).not.toBeInTheDocument();
     }
+    if (state.view.outOfScope.length === 0) {
+      await expect
+        .element(screen.getByText("Perfis sem IAM Identity Center"))
+        .not.toBeInTheDocument();
+    }
     expect(await auditAccessibility(screen.container)).toEqual([]);
-  });
-});
-
-describe("AwsSettingsSection account and role (state 16)", () => {
-  const choosing = (roles: readonly string[] | null) =>
-    view([
-      session({
-        kind: "choosing",
-        accounts: [
-          { id: "123456789012", name: "acme-producao" },
-          { id: "210987654321", name: "acme-sandbox" },
-        ],
-        roles,
-        selectedAccountId: null,
-      }),
-    ]);
-
-  it("forgets the role when the account changes, so a stale role cannot be sent", async () => {
-    const { screen, actions } = await renderAws(
-      choosing(["AdministratorAccess", "ReadOnlyAccess"]),
-    );
-    await using _screen = screen;
-    await userEvent.click(page.getByRole("combobox", { name: "Conta" }));
-    await userEvent.click(page.getByRole("option", { name: "acme-producao" }));
-    await userEvent.click(page.getByRole("combobox", { name: "Papel" }));
-    await userEvent.click(page.getByRole("option", { name: "ReadOnlyAccess" }));
-    await expect.element(button("Continuar")).toBeEnabled();
-    await userEvent.click(page.getByRole("combobox", { name: "Conta" }));
-    await userEvent.click(page.getByRole("option", { name: "acme-sandbox" }));
-    await expect.element(button("Continuar")).toBeDisabled();
-    expect(actions.onChooseAccountAndRole).not.toHaveBeenCalled();
-  });
-
-  it("ties the Conta and Papel labels to their selects, so clicking the label opens the list", async () => {
-    const { screen } = await renderAws(choosing(["AdministratorAccess", "ReadOnlyAccess"]));
-    await using _screen = screen;
-    await userEvent.click(page.getByText("Conta", { exact: true }));
-    await expect.element(page.getByRole("option", { name: "acme-producao" })).toBeVisible();
-    await userEvent.keyboard("{Escape}");
-    await userEvent.click(page.getByText("Papel", { exact: true }));
-    await expect.element(page.getByRole("option", { name: "ReadOnlyAccess" })).toBeVisible();
-  });
-
-  it("keeps Continuar off while the roles of the account are loading", async () => {
-    const { screen } = await renderAws(choosing(null));
-    await using _screen = screen;
-    await userEvent.click(page.getByRole("combobox", { name: "Conta" }));
-    await userEvent.click(page.getByRole("option", { name: "acme-producao" }));
-    await expect.element(button("Continuar")).toBeDisabled();
   });
 });
 
@@ -323,116 +198,21 @@ describe("AwsSettingsSection device code (state 15)", () => {
 });
 
 describe("AwsSettingsSection actions", () => {
-  it("continues with the account and role picked from what AWS lists", async () => {
-    const { screen, actions } = await renderAws(
-      view([
-        session({
-          kind: "choosing",
-          accounts: [{ id: "123456789012", name: "acme-producao" }],
-          roles: ["AdministratorAccess", "ReadOnlyAccess"],
-          selectedAccountId: null,
-        }),
-      ]),
-    );
+  it("signs in the session of the row, and reads the config again from the header", async () => {
+    const { screen, actions } = await renderAws(view([expired]));
     await using _screen = screen;
-    await expect.element(button("Continuar")).toBeDisabled();
-    await userEvent.click(page.getByRole("combobox", { name: "Conta" }));
-    await userEvent.click(page.getByRole("option", { name: "acme-producao" }));
-    expect(actions.onSelectAccount).toHaveBeenCalledExactlyOnceWith("acme", "123456789012");
-    await userEvent.click(page.getByRole("combobox", { name: "Papel" }));
-    await userEvent.click(page.getByRole("option", { name: "ReadOnlyAccess" }));
-    await userEvent.click(button("Continuar"));
-    expect(actions.onChooseAccountAndRole).toHaveBeenCalledExactlyOnceWith({
-      sessionName: "acme",
-      accountId: "123456789012",
-      role: "ReadOnlyAccess",
-    });
-  });
-});
-
-describe("AwsSettingsSection import from the AWS config (state 14b)", () => {
-  it("sends one import for the whole block, not one per line", async () => {
-    const { screen, actions } = await renderAws(
-      view(
-        [],
-        [
-          { name: "corp", region: "eu-west-1" },
-          { name: "lab", region: "us-east-1" },
-        ],
-      ),
-    );
-    await using _screen = screen;
-    await expect.element(page.getByText("lab", { exact: true })).toBeVisible();
+    await userEvent.click(button("Entrar"));
+    expect(actions.onSignIn).toHaveBeenCalledExactlyOnceWith("acme-sandbox");
     await userEvent.click(button("Importar da configuração da AWS"));
     expect(actions.onImportFromConfig).toHaveBeenCalledOnce();
   });
-});
 
-describe("AwsSettingsSection sign out (state 19)", () => {
-  it("confirms first when tunnels opened with the session are open, and names them", async () => {
-    const { screen, actions } = await renderAws(view([{ ...signedIn, openTunnels: 2 }]));
-    await using _screen = screen;
-    await userEvent.click(button("Mais ações"));
-    await userEvent.click(page.getByRole("menuitem", { name: "Sair" }));
-    expect(actions.onSignOut).not.toHaveBeenCalled();
-    await expect.element(page.getByRole("alertdialog").getByText("Sair da AWS?")).toBeVisible();
-    await expect
-      .element(
-        page.getByText(
-          "Sair encerra a sessão neste computador e fecha os 2 túneis SSM abertos com a sessão acme. Os servidores nos nós continuam rodando.",
-        ),
-      )
-      .toBeVisible();
-    expect(await auditAccessibility(document.body)).toEqual([]);
-    await userEvent.click(
-      page.getByRole("alertdialog").getByRole("button", { name: "Sair e fechar túneis" }),
+  it("cancels the sign-in in progress of its session", async () => {
+    const { screen, actions } = await renderAws(
+      view([session({ kind: "signing-in", userCode: null, codeRemaining: "" })]),
     );
-    expect(actions.onSignOut).toHaveBeenCalledExactlyOnceWith("acme");
-  });
-});
-
-describe("AwsSettingsSection add session (state 14)", () => {
-  it("keeps Entrar off until the URL and the region are valid, then adds the session", async () => {
-    const { screen, actions } = await renderAws(view([]));
     await using _screen = screen;
-    await expect.element(button("Entrar")).toBeDisabled();
-    await userEvent.fill(page.getByLabelText("URL de início"), "https://acme.awsapps.com/start");
-    await expect.element(button("Entrar")).toBeDisabled();
-    await userEvent.click(page.getByRole("combobox", { name: "Região" }));
-    await userEvent.click(page.getByRole("option", { name: "sa-east-1" }));
-    await expect.element(button("Entrar")).toBeEnabled();
-    await userEvent.click(button("Entrar"));
-    expect(actions.onAddSession).toHaveBeenCalledExactlyOnceWith({
-      startUrl: "https://acme.awsapps.com/start",
-      region: "sa-east-1",
-    });
-  });
-
-  it("explains an address that is not https on blur, not on each keystroke", async () => {
-    const { screen } = await renderAws(view([]));
-    await using _screen = screen;
-    const input = page.getByLabelText("URL de início");
-    await userEvent.type(input, "acme.awsapps.com");
-    await expect
-      .element(
-        page.getByText("Informe um endereço https, como https://minha-org.awsapps.com/start"),
-      )
-      .not.toBeInTheDocument();
-    await userEvent.tab();
-    await expect
-      .element(
-        page.getByText("Informe um endereço https, como https://minha-org.awsapps.com/start"),
-      )
-      .toBeVisible();
-    await expect.element(input).toHaveAttribute("aria-invalid", "true");
-    expect(await auditAccessibility(screen.container)).toEqual([]);
-  });
-
-  it("opens the same form from the header button when sessions already exist", async () => {
-    const { screen } = await renderAws(view([signedIn]));
-    await using _screen = screen;
-    await expect.element(page.getByLabelText("URL de início")).not.toBeInTheDocument();
-    await userEvent.click(button("Adicionar sessão"));
-    await expect.element(page.getByLabelText("URL de início")).toBeVisible();
+    await userEvent.click(button("Cancelar"));
+    expect(actions.onCancelSignIn).toHaveBeenCalledExactlyOnceWith("barte");
   });
 });

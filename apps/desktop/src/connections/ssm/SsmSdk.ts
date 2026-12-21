@@ -1,13 +1,11 @@
-import * as Redacted from "effect/Redacted";
-
-import type { AwsChildEnvironment } from "../../cloud/DesktopAwsCredentials.ts";
-
 /** What an SSM SDK exception means to the person, from its name alone. */
 export type SsmSdkReason = "expired" | "denied" | "target-offline" | "failed";
 
 const REASON_BY_EXCEPTION: Readonly<Record<string, SsmSdkReason>> = {
   ExpiredTokenException: "expired",
   ExpiredToken: "expired",
+  TokenProviderError: "expired",
+  CredentialsProviderError: "expired",
   RequestExpired: "expired",
   AccessDeniedException: "denied",
   UnauthorizedException: "denied",
@@ -41,23 +39,13 @@ export const namedFieldsOf = (thrown: unknown): SsmSdkNamedFields => {
   };
 };
 
-export interface SsmSdkCredentials {
-  readonly accessKeyId: string;
-  readonly secretAccessKey: string;
-  readonly sessionToken: string;
-}
-
-const plain = (value: Redacted.Redacted<string> | string | undefined): string | undefined =>
-  value === undefined ? undefined : typeof value === "string" ? value : Redacted.value(value);
-
-/** The role credentials of an environment `DesktopAwsCredentials` gave, or undefined when one is missing. */
-export const credentialsOfEnvironment = (
-  environment: AwsChildEnvironment,
-): SsmSdkCredentials | undefined => {
-  const accessKeyId = plain(environment["AWS_ACCESS_KEY_ID"]);
-  const secretAccessKey = plain(environment["AWS_SECRET_ACCESS_KEY"]);
-  const sessionToken = plain(environment["AWS_SESSION_TOKEN"]);
-  return accessKeyId === undefined || secretAccessKey === undefined || sessionToken === undefined
-    ? undefined
-    : { accessKeyId, secretAccessKey, sessionToken };
-};
+/**
+ * The environment a child process gets for a profile of the AWS CLI's own session cache: the
+ * profile to sign with and the region of the call, never a key. `AWS_REGION` is the connection's
+ * region, not the `sso_region` of the session.
+ */
+export const profileEnvironment = (profile: string, region: string): Record<string, string> => ({
+  AWS_PROFILE: profile,
+  AWS_REGION: region,
+  AWS_DEFAULT_REGION: region,
+});

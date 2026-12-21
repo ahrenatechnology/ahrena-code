@@ -28,7 +28,6 @@ import { TestClock } from "effect/testing";
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
-import { DesktopAwsCredentials } from "../../cloud/DesktopAwsCredentials.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import { make } from "./DesktopSsm.ts";
 import { SsmConnectionStore, SsmConnectionStoreError } from "./SsmConnectionStore.ts";
@@ -52,7 +51,8 @@ const partial = record + "." + process.pid + ".tmp";
 fs.writeFileSync(partial, JSON.stringify({
   argv: process.argv.slice(2),
   path: process.env.PATH ?? null,
-  accessKey: process.env.AWS_SECRET_ACCESS_KEY ?? null,
+  profile: process.env.AWS_PROFILE ?? null,
+  region: process.env.AWS_REGION ?? null,
   session: process.env.AHRENA_SSM_SESSION ?? null,
   awsVariables: Object.keys(process.env).filter((name) => name.startsWith("AWS_")),
   response: process.env.AWS_SSM_START_SESSION_RESPONSE ?? null,
@@ -72,7 +72,8 @@ setInterval(() => {}, 1000);
 const RecordSchema = Schema.Struct({
   argv: Schema.Array(Schema.String),
   path: Schema.NullOr(Schema.String),
-  accessKey: Schema.NullOr(Schema.String),
+  profile: Schema.NullOr(Schema.String),
+  region: Schema.NullOr(Schema.String),
   session: Schema.NullOr(Schema.String),
   awsVariables: Schema.Array(Schema.String),
   response: Schema.NullOr(Schema.String),
@@ -147,17 +148,8 @@ const awsState = (status: SessionStatus, signingIn = false): DesktopAwsState => 
       problem: null,
     },
   ],
-  importable: [],
-  flow: signingIn
-    ? {
-        sessionId: "acme",
-        step: "device-code",
-        deviceCode: null,
-        accounts: [],
-        selectedAccountId: null,
-        roles: [],
-      }
-    : null,
+  outOfScope: [],
+  flow: signingIn ? { sessionId: "acme", step: "device-code", deviceCode: null } : null,
   problem: null,
 });
 
@@ -169,8 +161,6 @@ interface Options {
   readonly saveFails?: boolean;
   readonly packaged?: boolean;
   readonly loadFailsWith?: "io" | "corrupt";
-  /** When the `acme` session ends, in milliseconds on the test clock (its status says `valid`). */
-  readonly acmeEndsAt?: number;
   /** A start of the SSM session that never answers. */
   readonly startHangs?: boolean;
   /** What each call of the SSM start does, in order; a call past the list succeeds. */
@@ -190,10 +180,7 @@ function setup(options: Options = {}) {
   NodeFS.writeFileSync(sshPath, FAKE_PLUGIN, { mode: 0o755 });
   const recordPath = NodePath.join(directory, "ssm", "record.json");
 
-  let aws =
-    options.acmeEndsAt === undefined
-      ? awsState(options.session ?? "valid")
-      : acmeAws("valid", at(options.acmeEndsAt));
+  let aws = awsState(options.session ?? "valid");
   const released = Deferred.makeUnsafe<void>();
   let spawns = 0;
   let enabled = true;
@@ -217,6 +204,7 @@ function setup(options: Options = {}) {
       refresh: Effect.sync(() => aws),
       configure: Effect.void,
       subscribe: (listener) => Effect.sync(() => void listeners.push(listener)),
+      profileOf: () => Effect.succeed({ name: "acme-admin", region: "us-east-1" }),
       control: (action) =>
         Effect.sync(() => {
           awsCalls.push(action);
@@ -225,16 +213,6 @@ function setup(options: Options = {}) {
         }),
     }),
   );
-  // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real credentials service reads the AWS config files; the test supplies fixed profiles
-  const credentials = Layer.mock(DesktopAwsCredentials, {
-    environment: () =>
-      Effect.succeed({
-        AWS_ACCESS_KEY_ID: Redacted.make("AKIAEXAMPLE"),
-        AWS_SECRET_ACCESS_KEY: Redacted.make(SECRET),
-        AWS_SESSION_TOKEN: Redacted.make("role-session-token"),
-        AWS_REGION: "sa-east-1",
-      }),
-  });
   const startSession = Layer.succeed(
     SsmStartSession,
     SsmStartSession.of({
@@ -316,7 +294,6 @@ function setup(options: Options = {}) {
   ).pipe(Layer.provide(NodeServices.layer));
   const dependencies = Layer.mergeAll(
     cloud,
-    credentials,
     startSession,
     probe,
     store,
@@ -455,7 +432,7 @@ const run = <A, E>(
 
 describe("#444/AC-1 a tunnel opens from the bundled plugin alone", () => {
   it.live(
-    "#444/AC-1 #444/AC-2 a port-forward runs with an empty PATH and the credentials only in its environment",
+    "#444/AC-1 #444/AC-2 #518/AC-5 a port-forward runs with an empty PATH and the CLI profile and the connection's own region only in its environment",
     () =>
       run({ initial: [portForward] }, (h) =>
         withEmptyPath(
@@ -465,8 +442,10 @@ describe("#444/AC-1 a tunnel opens from the bundled plugin alone", () => {
             yield* until(is("api", "up"));
             const seen = h.record();
             assert.equal(seen.path, "");
-            assert.equal(seen.accessKey, SECRET);
-            assert.notInclude(JSON.stringify(seen.argv), SECRET);
+            assert.equal(seen.profile, "acme-admin");
+            assert.equal(seen.region, "sa-east-1");
+            assert.deepEqual(h.startCalls[0]?.profile, "acme-admin");
+            assert.notInclude(JSON.stringify(seen.argv), "acme-admin");
             assert.equal(seen.argv[0], "AWS_SSM_START_SESSION_RESPONSE");
             assert.notInclude(JSON.stringify(seen.argv), TOKEN);
             assert.include(seen.response ?? "", TOKEN);
@@ -1100,22 +1079,22 @@ const gone = (id: string) => (state: DesktopSsmState) => view(state, id)?.tunnel
 const stepIs = (id: string, wanted: string) => (state: DesktopSsmState) =>
   view(state, id)?.job?.step === wanted && view(state, id)?.job?.state === "running";
 const hungOn = { hangFirstSpawns: 1 } as const;
-const acmeSession = { sessionId: "acme", expiredAt: at(300_000) };
+const acmeSession = { sessionId: "acme", expiredAt: at(0) };
 
 describe("#445/AC-2 a session's tunnels stop when the session expires", () => {
   it.effect(
-    "#445/AC-2 stops the tunnel when the expiry passes by the wall clock, though the status still says valid; the card and the tray read State 24, never stopped",
+    "#518/AC-2 stops the tunnel when the AWS CLI session expires; the card and the tray read State 24, never stopped",
     () =>
-      run({ warm: true, initial: [portForward], acmeEndsAt: 300_000 }, (h) =>
+      run({ warm: true, initial: [portForward] }, (h) =>
         Effect.gen(function* () {
           const { ssm, until } = yield* h.open;
           yield* ssm.control(act({ action: "start", id: "api" }));
           yield* until(is("api", "up"));
           const { pid, grandchild } = h.record();
-          yield* TestClock.adjust("4 minutes");
+          yield* h.emit(acmeAws("valid", at(0)));
           assert.equal(view(yield* ssm.getState, "api")?.state, "up");
           assert.isTrue(alive(pid));
-          yield* TestClock.adjust("70 seconds");
+          yield* h.emit(acmeAws("expired", at(0)));
           yield* until(gone("api"));
           const shown = view(yield* ssm.getState, "api");
           assert.equal(shown?.state, "failing");
@@ -1134,32 +1113,33 @@ describe("#445/AC-2 a session's tunnels stop when the session expires", () => {
       ),
   );
 
-  it.effect("#445/AC-2 a session renewed before it expires keeps its tunnel", () =>
-    run({ warm: true, initial: [portForward], acmeEndsAt: 300_000 }, (h) =>
-      Effect.gen(function* () {
-        const { ssm, until } = yield* h.open;
-        yield* ssm.control(act({ action: "start", id: "api" }));
-        yield* until(is("api", "up"));
-        const { pid } = h.record();
-        yield* TestClock.adjust("4 minutes");
-        yield* h.emit(acmeAws("valid", at(36_000_000)));
-        yield* TestClock.adjust("10 minutes");
-        const shown = view(yield* ssm.getState, "api");
-        assert.equal(shown?.state, "up");
-        assert.isTrue(alive(pid));
-      }),
-    ),
+  it.effect(
+    "#518/AC-2 a valid session whose cached access token ended keeps its tunnel: the CLI renews it",
+    () =>
+      run({ warm: true, initial: [portForward] }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until } = yield* h.open;
+          yield* ssm.control(act({ action: "start", id: "api" }));
+          yield* until(is("api", "up"));
+          const { pid } = h.record();
+          yield* h.emit(acmeAws("valid", at(0)));
+          yield* TestClock.adjust("10 minutes");
+          const shown = view(yield* ssm.getState, "api");
+          assert.equal(shown?.state, "up");
+          assert.isTrue(alive(pid));
+        }),
+      ),
   );
 
   it.effect(
     "#445/AC-2 after a drop, signing in only offers Start, claims no expiry and names no record",
     () =>
-      run({ warm: true, initial: [portForward], acmeEndsAt: 300_000 }, (h) =>
+      run({ warm: true, initial: [portForward] }, (h) =>
         Effect.gen(function* () {
           const { ssm, until } = yield* h.open;
           yield* ssm.control(act({ action: "start", id: "api" }));
           yield* until(is("api", "up"));
-          yield* TestClock.adjust("301 seconds");
+          yield* h.emit(acmeAws("expired", at(0)));
           yield* until(gone("api"));
           yield* h.emit(acmeAws("valid", at(36_000_000)));
           const shown = view(yield* ssm.getState, "api");
@@ -1176,38 +1156,36 @@ describe("#445/AC-2 a session's tunnels stop when the session expires", () => {
     "#445/AC-2 stops every tunnel of the session at once and leaves another session's tunnel alone",
     () => {
       const other: DesktopSsmConnectionConfig = { ...portForward, id: "other", sessionId: "beta" };
-      return run(
-        { warm: true, initial: [portForward, sshOverSsm, other], acmeEndsAt: 300_000 },
-        (h) =>
-          Effect.gen(function* () {
-            const { ssm, until } = yield* h.open;
-            for (const id of ["api", "workstation", "other"]) {
-              yield* ssm.control(act({ action: "start", id }));
-              yield* until(is(id, "up"));
-            }
-            yield* TestClock.adjust("301 seconds");
-            yield* until((state) => gone("api")(state) && gone("workstation")(state));
-            const state = yield* ssm.getState;
-            for (const id of ["api", "workstation"]) {
-              assert.equal(view(state, id)?.lastError?.reason, "sso-expired");
-              assert.equal(view(state, id)?.lastError?.session?.sessionId, "acme");
-            }
-            assert.equal(view(state, "other")?.state, "up");
-            assert.isNotNull(view(state, "other")?.tunnel);
-          }),
+      return run({ warm: true, initial: [portForward, sshOverSsm, other] }, (h) =>
+        Effect.gen(function* () {
+          const { ssm, until } = yield* h.open;
+          for (const id of ["api", "workstation", "other"]) {
+            yield* ssm.control(act({ action: "start", id }));
+            yield* until(is(id, "up"));
+          }
+          yield* h.emit(acmeAws("expired", at(0)));
+          yield* until((state) => gone("api")(state) && gone("workstation")(state));
+          const state = yield* ssm.getState;
+          for (const id of ["api", "workstation"]) {
+            assert.equal(view(state, id)?.lastError?.reason, "sso-expired");
+            assert.equal(view(state, id)?.lastError?.session?.sessionId, "acme");
+          }
+          assert.equal(view(state, "other")?.state, "up");
+          assert.isNotNull(view(state, "other")?.tunnel);
+        }),
       );
     },
   );
 
   it.effect("#445/AC-2 one tunnel slow to die does not hold back the others", () =>
-    run({ warm: true, initial: [portForward, sshOverSsm], acmeEndsAt: 300_000, ...hungOn }, (h) =>
+    run({ warm: true, initial: [portForward, sshOverSsm], ...hungOn }, (h) =>
       Effect.gen(function* () {
         const { ssm, until } = yield* h.open;
         for (const id of ["api", "workstation"]) {
           yield* ssm.control(act({ action: "start", id }));
           yield* until(is(id, "up"));
         }
-        yield* TestClock.adjust("301 seconds");
+        yield* h.emit(acmeAws("expired", at(0)));
         yield* until(gone("workstation"));
         const state = yield* ssm.getState;
         assert.equal(view(state, "workstation")?.lastError?.reason, "sso-expired");
@@ -1223,7 +1201,7 @@ describe("#445/AC-2 a session's tunnels stop when the session expires", () => {
   it.effect(
     "#445/AC-2 a connection edited to another session keeps the session it started with: the drop follows the first, with a reason",
     () =>
-      run({ warm: true, initial: [portForward], acmeEndsAt: 300_000 }, (h) =>
+      run({ warm: true, initial: [portForward] }, (h) =>
         Effect.gen(function* () {
           const { ssm, until } = yield* h.open;
           yield* ssm.control(act({ action: "start", id: "api" }));
@@ -1231,7 +1209,7 @@ describe("#445/AC-2 a session's tunnels stop when the session expires", () => {
           yield* ssm.control(
             act({ action: "update-connection", config: { ...portForward, sessionId: "beta" } }),
           );
-          yield* TestClock.adjust("301 seconds");
+          yield* h.emit(acmeAws("expired", at(0)));
           yield* until(gone("api"));
           const shown = view(yield* ssm.getState, "api");
           assert.equal(shown?.config.sessionId, "beta");
@@ -1270,43 +1248,10 @@ describe("#445/AC-2 a session's tunnels stop when the session expires", () => {
       ),
   );
 
-  it.effect(
-    "#445/AC-2 an expiry that passes while the person signs in again drops the tunnel",
-    () =>
-      run({ warm: true, initial: [portForward], acmeEndsAt: 300_000 }, (h) =>
-        Effect.gen(function* () {
-          const { ssm, until } = yield* h.open;
-          yield* ssm.control(act({ action: "start", id: "api" }));
-          yield* until(is("api", "up"));
-          yield* TestClock.adjust("4 minutes");
-          yield* h.emit(acmeAws("signing-in", at(300_000)));
-          assert.equal(view(yield* ssm.getState, "api")?.cloud.expiresAt, at(300_000));
-          yield* TestClock.adjust("70 seconds");
-          yield* until(gone("api"));
-          assert.equal(view(yield* ssm.getState, "api")?.lastError?.reason, "sso-expired");
-        }),
-      ),
-  );
-
-  it.effect("#445/AC-2 a sign-in that finished before the expiry keeps the tunnel", () =>
-    run({ warm: true, initial: [portForward], acmeEndsAt: 300_000 }, (h) =>
-      Effect.gen(function* () {
-        const { ssm, until } = yield* h.open;
-        yield* ssm.control(act({ action: "start", id: "api" }));
-        yield* until(is("api", "up"));
-        yield* TestClock.adjust("4 minutes");
-        yield* h.emit(acmeAws("signing-in", at(300_000)));
-        yield* h.emit(acmeAws("valid", at(36_000_000)));
-        yield* TestClock.adjust("2 minutes");
-        assert.equal(view(yield* ssm.getState, "api")?.state, "up");
-      }),
-    ),
-  );
-
   it.effect.each(["start", "reconnect"] as const)(
     "#445/AC-2 a %s in flight, in its read step, ends with the expiry as its reason, not a generic one",
     (kind) =>
-      run({ warm: true, initial: [portForward], acmeEndsAt: 40_000 }, (h) =>
+      run({ warm: true, initial: [portForward] }, (h) =>
         Effect.gen(function* () {
           const { ssm, until } = yield* h.open;
           if (kind === "reconnect") {
@@ -1316,7 +1261,7 @@ describe("#445/AC-2 a session's tunnels stop when the session expires", () => {
           h.setProbe("outside");
           yield* ssm.control(act({ action: kind, id: "api" }));
           yield* until(stepIs("api", "read"));
-          yield* TestClock.adjust("45 seconds");
+          yield* h.emit(acmeAws("expired", at(0)));
           yield* until(gone("api"));
           yield* TestClock.adjust("1 second");
           yield* until(jobIs("api", "failed"));

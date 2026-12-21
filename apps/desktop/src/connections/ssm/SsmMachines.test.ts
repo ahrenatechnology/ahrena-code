@@ -24,7 +24,6 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
-import { DesktopAwsCredentials } from "../../cloud/DesktopAwsCredentials.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import { make } from "./DesktopSsm.ts";
 import { SsmConnectionStore } from "./SsmConnectionStore.ts";
@@ -92,7 +91,7 @@ const awsState = (status: "valid" | "expired" | "signed-out"): DesktopAwsState =
       problem: null,
     },
   ],
-  importable: [],
+  outOfScope: [],
   flow: null,
   problem: null,
 });
@@ -135,6 +134,7 @@ function setup(
       refresh: Effect.sync(() => aws),
       configure: Effect.void,
       subscribe: () => Effect.void,
+      profileOf: () => Effect.succeed({ name: "ahrena-workstation", region: "us-east-1" }),
       control: (action) =>
         Effect.sync(() => {
           if (action.action === "sign-in") {
@@ -145,8 +145,6 @@ function setup(
         }),
     }),
   );
-  // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the machines never read credentials; the service requires the tag
-  const credentials = Layer.mock(DesktopAwsCredentials, {});
   // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the machines never open an SSM session; the service requires the tag
   const startSession = Layer.mock(SsmStartSession, {});
   const probe = Layer.succeed(
@@ -212,7 +210,6 @@ function setup(
   );
   const dependencies = Layer.mergeAll(
     cloud,
-    credentials,
     startSession,
     probe,
     store,

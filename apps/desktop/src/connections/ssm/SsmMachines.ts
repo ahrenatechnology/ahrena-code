@@ -267,7 +267,7 @@ export const makeMachines = (deps: MachinesDeps): Machines => {
         failure: runtime.failure,
         probe: runtime.probe,
         assumedUp: runtime.assumedUp,
-        cloud: sessionId === null ? null : cloudLookup(aws, sessionId, now),
+        cloud: sessionId === null ? null : cloudLookup(aws, sessionId),
         now,
         memo: runtime.memo,
       });

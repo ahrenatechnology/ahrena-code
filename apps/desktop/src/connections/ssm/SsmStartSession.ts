@@ -5,13 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
-import type { AwsChildEnvironment } from "../../cloud/DesktopAwsCredentials.ts";
-import {
-  credentialsOfEnvironment,
-  namedFieldsOf,
-  reasonOfException,
-  type SsmSdkCredentials,
-} from "./SsmSdk.ts";
+import { namedFieldsOf, reasonOfException } from "./SsmSdk.ts";
 import type { SsmSessionPayload, SsmSessionRequest } from "./SsmTunnelSpec.ts";
 
 export const SsmStartSessionFailureReason = Schema.Literals([
@@ -40,8 +34,8 @@ export interface SsmStartSessionInput {
   readonly region: string;
   readonly targetId: string;
   readonly request: SsmSessionRequest;
-  /** The role credentials of the linked session, as `DesktopAwsCredentials.environment` gives them. */
-  readonly environment: AwsChildEnvironment;
+  /** The AWS CLI profile of the linked session; the SDK reads its cached sign-in itself. */
+  readonly profile: string;
 }
 
 /** The AWS SDK boundary of an SSM tunnel: the one call that opens a session. */
@@ -56,7 +50,7 @@ export class SsmStartSession extends Context.Service<
 
 export interface SsmSdkStartInput {
   readonly region: string;
-  readonly credentials: SsmSdkCredentials;
+  readonly profile: string;
   readonly target: string;
   readonly documentName: string;
   readonly parameters: Readonly<Record<string, ReadonlyArray<string>>>;
@@ -75,13 +69,11 @@ const REQUEST_TIMEOUT = "30 seconds";
 
 export const makeSsmStartSession = (send: SsmSdkStart): SsmStartSession["Service"] => ({
   start: Effect.fn("SsmStartSession.start")(function* (input) {
-    const credentials = credentialsOfEnvironment(input.environment);
-    if (credentials === undefined) return yield* new SsmStartSessionError({ reason: "denied" });
     const out = yield* Effect.tryPromise({
       try: (abortSignal) =>
         send({
           region: input.region,
-          credentials,
+          profile: input.profile,
           target: input.targetId,
           documentName: input.request.documentName,
           parameters: input.request.parameters,
@@ -113,7 +105,7 @@ export const makeSsmStartSession = (send: SsmSdkStart): SsmStartSession["Service
 const sdkSend: SsmSdkStart = async (input) => {
   const client = new SSMClient({
     region: input.region,
-    credentials: input.credentials,
+    profile: input.profile,
     ignoreConfiguredEndpointUrls: true,
   });
   try {

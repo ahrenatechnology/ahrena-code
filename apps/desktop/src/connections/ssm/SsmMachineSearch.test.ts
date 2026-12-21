@@ -4,13 +4,8 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
-import * as Redacted from "effect/Redacted";
 import { TestClock } from "effect/testing";
 
-import {
-  AwsCredentialsUnavailableError,
-  DesktopAwsCredentials,
-} from "../../cloud/DesktopAwsCredentials.ts";
 import { DesktopAwsCloud } from "../../cloud/DesktopAwsCloud.ts";
 import {
   makeSsmMachineLister,
@@ -22,14 +17,8 @@ import {
   type SsmSdkDescribeOutput,
 } from "./SsmMachineSearch.ts";
 
-const SECRET = "secret-access-key-of-the-role-9f8e7d";
-const environment = {
-  AWS_ACCESS_KEY_ID: Redacted.make("AKIAEXAMPLE"),
-  AWS_SECRET_ACCESS_KEY: Redacted.make(SECRET),
-  AWS_SESSION_TOKEN: Redacted.make("role-session-token"),
-  AWS_REGION: "sa-east-1",
-};
-const input = { region: "sa-east-1", environment };
+const SECRET = "text-the-sdk-put-in-its-message-9f8e7d";
+const input = { region: "sa-east-1", profile: "acme-admin" };
 const idOf = (n: number) => `i-${n.toString(16).padStart(17, "0")}`;
 const online = (n: number, extra: Record<string, string> = {}) => ({
   InstanceId: idOf(n),
@@ -48,7 +37,7 @@ const never: SsmSdkDescribe = () => new Promise<SsmSdkDescribeOutput>(() => {});
 
 describe("#445 the managed machines of a session and region", () => {
   it.effect(
-    "asks for the online machines of the region with the role credentials, 50 at a time",
+    "asks for the online machines of the region with the session's CLI profile, 50 at a time",
     () => {
       const seen: SsmSdkDescribeInput[] = [];
       return Effect.gen(function* () {
@@ -60,7 +49,7 @@ describe("#445 the managed machines of a session and region", () => {
         assert.equal(seen[0]?.region, "sa-east-1");
         assert.equal(seen[0]?.maxResults, 50);
         assert.isUndefined(seen[0]?.nextToken);
-        assert.equal(seen[0]?.credentials.secretAccessKey, SECRET);
+        assert.equal(seen[0]?.profile, "acme-admin");
         assert.isFalse(seen[0]?.abortSignal.aborted);
       });
     },
@@ -334,20 +323,6 @@ describe("#445 the managed machines of a session and region", () => {
       assert.equal(error.reason, "failed");
     }),
   );
-
-  it.effect("is denied, with no call, when the environment holds no credentials", () => {
-    let calls = 0;
-    return Effect.gen(function* () {
-      const error = yield* makeSsmMachineLister(async () => {
-        calls += 1;
-        return {};
-      })
-        .list({ region: "sa-east-1", environment: { AWS_REGION: "sa-east-1" } })
-        .pipe(Effect.flip);
-      assert.equal(error.reason, "denied");
-      assert.equal(calls, 0);
-    });
-  });
 });
 
 const NOW = Date.parse("2026-01-01T12:00:00.000Z");
@@ -369,15 +344,14 @@ const stateWith = (
       problem: null,
     },
   ],
-  importable: [],
+  outOfScope: [],
   flow: null,
   problem: null,
 });
 
 interface Harness {
-  readonly listed: Array<{ region: string; environment: unknown }>;
-  readonly profiles: Array<unknown>;
-  readonly layer: Layer.Layer<DesktopAwsCloud | DesktopAwsCredentials | SsmMachineLister>;
+  readonly listed: Array<{ region: string; profile: string }>;
+  readonly layer: Layer.Layer<DesktopAwsCloud | SsmMachineLister>;
 }
 
 const harness = (
@@ -386,24 +360,16 @@ const harness = (
     machines: [{ id: idOf(1), name: "api", platform: "Linux" }],
     truncated: false,
   }),
-  credentialsFail = false,
+  profile: { name: string; region: string | null } | null = { name: "acme-admin", region: null },
 ): Harness => {
   const listed: Harness["listed"] = [];
-  const profiles: unknown[] = [];
   return {
     listed,
-    profiles,
     layer: Layer.mergeAll(
-      // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the cloud service is read for its state alone; a sign-in would be a call this mock does not have
-      Layer.mock(DesktopAwsCloud)({ getState: Effect.succeed(aws) }),
-      // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- only the environment of a profile is read
-      Layer.mock(DesktopAwsCredentials)({
-        environment: (profile) => {
-          profiles.push(profile);
-          return credentialsFail
-            ? Effect.fail(new AwsCredentialsUnavailableError({ reason: "expired" }))
-            : Effect.succeed(environment);
-        },
+      // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the cloud service is read for its state and profile alone; a sign-in would be a call this mock does not have
+      Layer.mock(DesktopAwsCloud)({
+        getState: Effect.succeed(aws),
+        profileOf: () => Effect.succeed(profile),
       }),
       Layer.succeed(SsmMachineLister, {
         list: (call) => {
@@ -426,10 +392,7 @@ describe("#445/AC-2 the search the person asks for", () => {
         machines: [{ id: idOf(1), name: "api", platform: "Linux" }],
         truncated: false,
       });
-      assert.deepEqual(h.profiles, [
-        { sessionId: "acme", accountId: "111111111111", roleName: "Admin" },
-      ]);
-      assert.deepEqual(h.listed, [{ region: "us-east-2", environment }]);
+      assert.deepEqual(h.listed, [{ region: "us-east-2", profile: "acme-admin" }]);
     }).pipe(Effect.provide(h.layer));
   });
 
@@ -453,7 +416,6 @@ describe("#445/AC-2 the search the person asks for", () => {
     return Effect.gen(function* () {
       assert.deepEqual(yield* searchMachines(false, request), { status: "disabled" });
       assert.equal(h.listed.length, 0);
-      assert.equal(h.profiles.length, 0);
     }).pipe(Effect.provide(h.layer));
   });
 
@@ -461,9 +423,6 @@ describe("#445/AC-2 the search the person asks for", () => {
     ["a session that is signed out", "signed-out", null],
     ["a session that expired", "expired", "2026-01-01T09:00:00.000Z"],
     ["a session that is signing in again", "signing-in", "2026-01-01T18:00:00.000Z"],
-    ["a valid session whose expiry has passed by the clock", "valid", "2026-01-01T11:59:59.999Z"],
-    ["a valid session that expires this instant", "valid", "2026-01-01T12:00:00.000Z"],
-    ["a valid session that names no expiry", "valid", null],
   ] as const)("is expired for %s, with no sign-in and no call", ([, status, expiresAt]) => {
     const h = harness(stateWith(status, expiresAt));
     return Effect.gen(function* () {
@@ -473,7 +432,6 @@ describe("#445/AC-2 the search the person asks for", () => {
         reason: "expired",
       });
       assert.equal(h.listed.length, 0);
-      assert.equal(h.profiles.length, 0);
     }).pipe(Effect.provide(h.layer));
   });
 
@@ -489,21 +447,24 @@ describe("#445/AC-2 the search the person asks for", () => {
     }).pipe(Effect.provide(h.layer));
   });
 
-  it.effect("is expired when the credentials are gone though the session reads valid", () => {
-    const h = harness(
-      stateWith("valid", "2026-01-01T18:00:00.000Z"),
-      Effect.succeed({ machines: [], truncated: false }),
-      true,
-    );
-    return Effect.gen(function* () {
-      yield* TestClock.setTime(NOW);
-      assert.deepEqual(yield* searchMachines(true, request), {
-        status: "error",
-        reason: "expired",
-      });
-      assert.equal(h.listed.length, 0);
-    }).pipe(Effect.provide(h.layer));
-  });
+  it.effect(
+    "is expired when the config no longer names a profile for a session that reads valid",
+    () => {
+      const h = harness(
+        stateWith("valid", "2026-01-01T18:00:00.000Z"),
+        Effect.succeed({ machines: [], truncated: false }),
+        null,
+      );
+      return Effect.gen(function* () {
+        yield* TestClock.setTime(NOW);
+        assert.deepEqual(yield* searchMachines(true, request), {
+          status: "error",
+          reason: "expired",
+        });
+        assert.equal(h.listed.length, 0);
+      }).pipe(Effect.provide(h.layer));
+    },
+  );
 
   it.effect.each(["expired", "denied", "timed-out", "failed"] as const)(
     "gives the reason %s and nothing AWS said",
@@ -527,39 +488,34 @@ describe("#445/AC-2 the search the person asks for", () => {
     },
   );
 
-  it.effect(
-    "reports the named fields of a failure, and never the credentials or the machines",
-    () => {
-      const lines: string[] = [];
-      const logger = Logger.make(({ message }) => {
-        lines.push(JSON.stringify(message));
-      });
-      const h = harness(
-        stateWith("valid", "2026-01-01T18:00:00.000Z"),
-        Effect.fail(
-          new SsmMachineListError({
-            reason: "denied",
-            exceptionName: "AccessDeniedException",
-            requestId: "req-9",
-            httpStatusCode: 400,
-          }),
-        ),
-      );
-      return Effect.gen(function* () {
-        yield* TestClock.setTime(NOW);
-        yield* searchMachines(true, request);
-        const text = lines.join("\n");
-        assert.include(text, "AccessDeniedException");
-        assert.include(text, "req-9");
-        assert.include(text, "DescribeInstanceInformation");
-        for (const forbidden of [SECRET, "111111111111", "AKIAEXAMPLE", "acme"]) {
-          assert.notInclude(text, forbidden);
-        }
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(h.layer, Logger.layer([logger], { mergeWithExisting: false })),
-        ),
-      );
-    },
-  );
+  it.effect("reports the named fields of a failure, and never the profile or the machines", () => {
+    const lines: string[] = [];
+    const logger = Logger.make(({ message }) => {
+      lines.push(JSON.stringify(message));
+    });
+    const h = harness(
+      stateWith("valid", "2026-01-01T18:00:00.000Z"),
+      Effect.fail(
+        new SsmMachineListError({
+          reason: "denied",
+          exceptionName: "AccessDeniedException",
+          requestId: "req-9",
+          httpStatusCode: 400,
+        }),
+      ),
+    );
+    return Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      yield* searchMachines(true, request);
+      const text = lines.join("\n");
+      assert.include(text, "AccessDeniedException");
+      assert.include(text, "req-9");
+      assert.include(text, "DescribeInstanceInformation");
+      for (const forbidden of [SECRET, "111111111111", "acme-admin"]) {
+        assert.notInclude(text, forbidden);
+      }
+    }).pipe(
+      Effect.provide(Layer.mergeAll(h.layer, Logger.layer([logger], { mergeWithExisting: false }))),
+    );
+  });
 });

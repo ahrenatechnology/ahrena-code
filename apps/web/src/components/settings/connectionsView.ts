@@ -108,16 +108,9 @@ export interface VpnSectionActions {
   readonly onReadAgain: () => void;
 }
 
-export interface AwsAccountOption {
-  readonly id: string;
-  readonly name: string;
-}
-
 export type AwsSignInErrorCause =
   | "code-expired"
-  | "denied"
   | "network"
-  | "url-or-region-refused"
   /** The desktop reports that the sign-in failed without saying why. */
   | "failed";
 
@@ -125,29 +118,13 @@ export type AwsSessionState =
   | { readonly kind: "no-session" }
   | {
       readonly kind: "signing-in";
-      readonly userCode: string;
+      /** `null` while the AWS CLI opens the browser itself and shows no code. */
+      readonly userCode: string | null;
       /** Remaining time of the code as `m:ss`. */
       readonly codeRemaining: string;
     }
-  | {
-      readonly kind: "choosing";
-      /** `null` while AWS is still listing. */
-      readonly accounts: readonly AwsAccountOption[] | null;
-      readonly roles: readonly string[] | null;
-      readonly selectedAccountId: string | null;
-    }
-  | {
-      readonly kind: "valid";
-      readonly expiresAtTime: string;
-      readonly expiresIn: string;
-    }
+  | { readonly kind: "valid" }
   | { readonly kind: "expired"; readonly expiredAtTime: string }
-  /** State 14c: signed in, but the OS could not store the sign-in; it lasts until the app quits. */
-  | {
-      readonly kind: "not-saved";
-      readonly expiresAtTime: string;
-      readonly expiresIn: string;
-    }
   | { readonly kind: "error"; readonly cause: AwsSignInErrorCause };
 
 export interface AwsSessionView {
@@ -155,40 +132,22 @@ export interface AwsSessionView {
   readonly startUrl: string;
   readonly region: string;
   readonly state: AwsSessionState;
-  /** The account and role in use; `null` before a first sign-in and after a sign-out. */
+  /** The account and role the session's first profile reaches; `null` while it is not signed in. */
   readonly account: { readonly name: string; readonly role: string } | null;
-  /** SSM tunnels opened with this session that are open now. */
-  readonly openTunnels: number;
-}
-
-/** An `sso-session` found in `~/.aws/config` (State 14b). */
-export interface AwsImportableSessionView {
-  readonly name: string;
-  readonly region: string;
 }
 
 export interface AwsSectionView {
   readonly sessions: readonly AwsSessionView[];
-  readonly regions: readonly string[];
-  readonly importable: readonly AwsImportableSessionView[];
+  /** Profiles of `~/.aws/config` that do not use IAM Identity Center; listed, never managed. */
+  readonly outOfScope: readonly string[];
 }
 
 export interface AwsSectionActions {
-  readonly onAddSession: (input: { readonly startUrl: string; readonly region: string }) => void;
   readonly onImportFromConfig: () => void;
   readonly onSignIn: (sessionName: string) => void;
   readonly onCancelSignIn: (sessionName: string) => void;
   readonly onOpenBrowser: (sessionName: string) => void;
   readonly onCopyCode: (code: string) => void;
-  readonly onSelectAccount: (sessionName: string, accountId: string) => void;
-  readonly onChooseAccountAndRole: (input: {
-    readonly sessionName: string;
-    readonly accountId: string;
-    readonly role: string;
-  }) => void;
-  readonly onChangeAccountOrRole: (sessionName: string) => void;
-  readonly onSignOut: (sessionName: string) => void;
-  readonly onRemoveSession: (sessionName: string) => void;
 }
 
 export type SsmState = "up" | "down" | "failing" | "starting" | "stopping" | "stopped";
@@ -403,14 +362,8 @@ export interface SsmSectionActions {
   readonly onSignInActions: AwsSignInPanelActions;
 }
 
-/** What the inline sign-in panel (States 15 and 16) calls; the AWS section and the SSM card share it. */
+/** What the inline sign-in panel calls; the AWS section and the SSM card share it. */
 export interface AwsSignInPanelActions {
   readonly onOpenBrowser: (sessionName: string) => void;
   readonly onCopyCode: (code: string) => void;
-  readonly onSelectAccount: (sessionName: string, accountId: string) => void;
-  readonly onChooseAccountAndRole: (input: {
-    readonly sessionName: string;
-    readonly accountId: string;
-    readonly role: string;
-  }) => void;
 }

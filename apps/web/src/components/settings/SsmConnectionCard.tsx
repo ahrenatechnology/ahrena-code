@@ -377,9 +377,7 @@ function JobBand({
           ))}
         </ol>
       )}
-      {connection.signIn &&
-      (connection.signIn.state.kind === "signing-in" ||
-        connection.signIn.state.kind === "choosing") ? (
+      {connection.signIn && connection.signIn.state.kind === "signing-in" ? (
         <AwsSignInPanel
           sessionName={connection.signIn.sessionName}
           state={connection.signIn.state}

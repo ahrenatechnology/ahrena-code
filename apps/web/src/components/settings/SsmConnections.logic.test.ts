@@ -14,9 +14,6 @@ import {
   idFromName,
   importPanelFrom,
   mapSsmState,
-  openTunnelIds,
-  stopActionsOf,
-  withOpenTunnels,
   type SsmViewContext,
 } from "./SsmConnections.logic";
 import type { AwsSectionView, SsmConnectionDraft, SsmImportHost } from "./connectionsView";
@@ -39,7 +36,7 @@ const awsEntry = (overrides: Partial<DesktopAwsSessionEntry> = {}): DesktopAwsSe
 const awsState = (...sessions: DesktopAwsSessionEntry[]): DesktopAwsState => ({
   status: "idle",
   sessions,
-  importable: [],
+  outOfScope: [],
   flow: null,
   problem: null,
 });
@@ -51,10 +48,8 @@ const awsView = (names: readonly string[] = ["acme"]): AwsSectionView => ({
     region: "sa-east-1",
     state: { kind: "no-session" },
     account: null,
-    openTunnels: 0,
   })),
-  regions: ["sa-east-1"],
-  importable: [],
+  outOfScope: [],
 });
 
 const context = (overrides: Partial<SsmViewContext> = {}): SsmViewContext => ({
@@ -518,15 +513,14 @@ describe("#445/AC-2 the section view", () => {
     expect(first(state(connection())).proxyCommandLine).toBeNull();
   });
 
-  it("lets a machine search start only for a session signed in and not past its expiry by the clock", () => {
+  it("lets a machine search start only for a session the AWS CLI reports signed in", () => {
     const live = (entry: DesktopAwsSessionEntry) =>
       mapSsmState(state(), context({ aws: awsState(entry) }))?.awsSessions[0]?.live;
     expect(live(awsEntry())).toBe(true);
     expect(live(awsEntry({ status: "signed-out", expiresAt: null }))).toBe(false);
     expect(live(awsEntry({ status: "expired" }))).toBe(false);
-    // The desktop may not have noticed the expiry yet: the clock decides here too.
-    expect(live(awsEntry({ expiresAt: ago(1) }))).toBe(false);
-    expect(live(awsEntry({ expiresAt: null }))).toBe(false);
+    // The CLI renews the cached access token: an old `expiresAt` of a valid session does not end it.
+    expect(live(awsEntry({ expiresAt: ago(1) }))).toBe(true);
   });
 
   it("passes on whether the desktop can search machines", () => {
@@ -561,94 +555,6 @@ describe("#445/AC-2 the section view", () => {
     );
     expect(refusedSave?.unreadable).toBe(false);
     expect(mapSsmState(null, context({ readFailed: true }))?.unreadable).toBe(true);
-  });
-});
-
-describe("#445/AC-2 the tunnels a session holds", () => {
-  it("counts the up tunnels of each session onto the AWS view", () => {
-    const view = withOpenTunnels(
-      awsView(["acme", "beta"]),
-      state(
-        connection(),
-        connection({ config: { ...sshConfig, id: "second" } }),
-        connection({ config: { ...sshConfig, id: "third", sessionId: "beta" }, state: "down" }),
-      ),
-    );
-    expect(view.sessions.map((session) => session.openTunnels)).toEqual([2, 0]);
-    expect(withOpenTunnels(awsView(), null).sessions[0]?.openTunnels).toBe(0);
-  });
-
-  it("holds a tunnel by the session it started with, not the one saved after an edit", () => {
-    const edited = connection({ config: { ...sshConfig, sessionId: "beta" } });
-    const input = state({
-      ...edited,
-      tunnel: { sessionId: "acme", since: ago(60), ended: false, stopFailed: false },
-    });
-    expect(openTunnelIds(input, "acme")).toEqual(["workstation"]);
-    expect(openTunnelIds(input, "beta")).toEqual([]);
-    expect(stopActionsOf(input, "acme")).toEqual([{ action: "stop", id: "workstation" }]);
-    expect(stopActionsOf(input, "beta")).toEqual([]);
-  });
-
-  it("stops a tunnel whose process lives while its ports do not answer, and skips one with no process", () => {
-    const silent = connection({
-      state: "down",
-      tunnel: { sessionId: "acme", since: ago(600), ended: false, stopFailed: false },
-      lastError: {
-        reason: "core-not-answering",
-        at: ago(30),
-        exitCode: null,
-        holder: null,
-        session: null,
-      },
-      actions: { start: true, stop: true, reconnect: true, loginAndStart: false },
-    });
-    const gone = connection({ config: { ...sshConfig, id: "gone" }, state: "down" });
-    const input = state(silent, gone);
-    expect(openTunnelIds(input, "acme")).toEqual(["workstation"]);
-    expect(stopActionsOf(input, "acme")).toEqual([{ action: "stop", id: "workstation" }]);
-  });
-
-  it("cancels a job of the session, and leaves a stop that already runs alone", () => {
-    const job = (kind: "start" | "stop") => ({
-      kind,
-      steps: ["start"] as const,
-      step: "start" as const,
-      state: "running" as const,
-      startedAt: ago(5),
-      endedAt: null,
-      stepStartedAt: ago(5),
-      stepTimeoutSeconds: null,
-    });
-    const starting = connection({ state: "starting", job: job("start") });
-    const stopping = connection({
-      config: { ...sshConfig, id: "leaving" },
-      state: "stopping",
-      job: job("stop"),
-      tunnel: { sessionId: "acme", since: ago(600), ended: false, stopFailed: false },
-    });
-    const input = state(starting, stopping);
-    expect(stopActionsOf(input, "acme")).toEqual([{ action: "cancel", id: "workstation" }]);
-    expect(openTunnelIds(input, "acme")).toEqual([]);
-    const reconnecting = connection({
-      config: { ...sshConfig, sessionId: "beta" },
-      state: "starting",
-      job: job("start"),
-      tunnel: { sessionId: "acme", since: ago(600), ended: false, stopFailed: false },
-    });
-    expect(stopActionsOf(state(reconnecting), "acme")).toEqual([
-      { action: "cancel", id: "workstation" },
-    ]);
-  });
-
-  it("lists the ids of the up tunnels of one session", () => {
-    const input = state(
-      connection(),
-      connection({ config: { ...sshConfig, id: "second", sessionId: "beta" } }),
-      connection({ config: { ...sshConfig, id: "third" }, state: "stopped" }),
-    );
-    expect(openTunnelIds(input, "acme")).toEqual(["workstation"]);
-    expect(openTunnelIds(null, "acme")).toEqual([]);
   });
 });
 
@@ -1041,7 +947,6 @@ describe("#520/AC-1 the machines the desktop reports", () => {
               region: "sa-east-1",
               state: { kind: "signing-in", userCode: "ABCD-EFGH", codeRemaining: "9:42" },
               account: null,
-              openTunnels: 0,
             },
           ],
         },

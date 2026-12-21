@@ -9,11 +9,10 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Fiber from "effect/Fiber";
-import * as Redacted from "effect/Redacted";
 
 import { runTunnelProcess } from "./SsmTunnelProcess.ts";
 
-const SECRET = "secret-access-key-of-the-role-9f8e7d";
+const PROFILE = "barte-admin";
 const FAKE_PLUGIN = `#!${process.execPath}
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
@@ -21,7 +20,7 @@ const grandchild = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]
 fs.writeFileSync(process.env.FAKE_RECORD, JSON.stringify({
   argv: process.argv.slice(2),
   path: process.env.PATH ?? null,
-  accessKey: process.env.AWS_SECRET_ACCESS_KEY ?? null,
+  profile: process.env.AWS_PROFILE ?? null,
   pid: process.pid,
   grandchild: grandchild.pid,
 }));
@@ -42,7 +41,7 @@ const alive = (pid: number): boolean => {
 const RecordSchema = Schema.Struct({
   argv: Schema.Array(Schema.String),
   path: Schema.NullOr(Schema.String),
-  accessKey: Schema.NullOr(Schema.String),
+  profile: Schema.NullOr(Schema.String),
   pid: Schema.Number,
   grandchild: Schema.Number,
 });
@@ -69,27 +68,27 @@ const specOf = (plugin: string, record: string, args: ReadonlyArray<string>) => 
   localPorts: [],
   inheritEnv: "all" as const,
 });
-const credentials = { AWS_SECRET_ACCESS_KEY: Redacted.make(SECRET) };
+const environment = { AWS_PROFILE: PROFILE };
 const readRecord = (path: string): Record =>
   decodeRecord(JSON.parse(NodeFS.readFileSync(path, "utf8")));
 
 describe("#444/AC-3 the owned process tree", () => {
   it.live(
-    "#444/AC-1 #444/AC-2 runs the plugin by its absolute path with an empty PATH and the credentials only in its environment",
+    "#444/AC-1 #444/AC-2 runs the plugin by its absolute path with an empty PATH and the profile only in its environment",
     () =>
       withPlugin((plugin, record) =>
         Effect.gen(function* () {
           const ready = yield* Deferred.make<void>();
           const fiber = yield* runTunnelProcess({
             spec: specOf(plugin, record, ["session", "sa-east-1"]),
-            credentials,
+            environment,
             onOutput: () => Deferred.doneUnsafe(ready, Effect.void),
           }).pipe(Effect.forkChild);
           yield* Deferred.await(ready);
           const seen = readRecord(record);
           assert.equal(seen.path, "");
-          assert.equal(seen.accessKey, SECRET);
-          assert.notInclude(JSON.stringify(seen.argv), SECRET);
+          assert.equal(seen.profile, PROFILE);
+          assert.notInclude(JSON.stringify(seen.argv), PROFILE);
           yield* Fiber.interrupt(fiber);
         }).pipe(Effect.provide(NodeServices.layer)),
       ),
@@ -101,7 +100,7 @@ describe("#444/AC-3 the owned process tree", () => {
         const ready = yield* Deferred.make<void>();
         const fiber = yield* runTunnelProcess({
           spec: specOf(plugin, record, ["session"]),
-          credentials,
+          environment,
           onOutput: () => Deferred.doneUnsafe(ready, Effect.void),
         }).pipe(Effect.forkChild);
         yield* Deferred.await(ready);
@@ -120,7 +119,7 @@ describe("#444/AC-3 the owned process tree", () => {
         const written: Uint8Array[] = [];
         const code = yield* runTunnelProcess({
           spec: specOf(plugin, record, ["exit-3"]),
-          credentials,
+          environment,
           onOutput: (chunk) => written.push(chunk),
         });
         assert.equal(code, 3);

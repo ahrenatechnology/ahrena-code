@@ -228,15 +228,6 @@ catalogs:
     '@aws-sdk/client-ssm':
       specifier: 3.1183.0
       version: 3.1183.0
-    '@aws-sdk/client-sso':
-      specifier: 3.1183.0
-      version: 3.1183.0
-    '@aws-sdk/client-sso-oidc':
-      specifier: 3.1183.0
-      version: 3.1183.0
-    '@aws-sdk/client-sts':
-      specifier: 3.1183.0
-      version: 3.1183.0
     '@distilled.cloud/cloudflare':
       specifier: 1.0.0-rc.18
       version: 1.0.0-rc.18
@@ -542,15 +533,6 @@ importers:
   apps/desktop:
     dependencies:
       '@aws-sdk/client-ssm':
-        specifier: 'catalog:'
-        version: 3.1183.0
-      '@aws-sdk/client-sso':
-        specifier: 'catalog:'
-        version: 3.1183.0
-      '@aws-sdk/client-sso-oidc':
-        specifier: 'catalog:'
-        version: 3.1183.0
-      '@aws-sdk/client-sts':
         specifier: 'catalog:'
         version: 3.1183.0
       '@clerk/electron':
@@ -3451,18 +3433,6 @@ packages:
 
   '@aws-sdk/client-ssm@3.1183.0':
     resolution: {integrity: sha512-GA5Vfr9OzgTNLLETU0mLu3GB1c0EBRviH7HrZObzlY5g35roZ41LNcpbQnn96vmSch4htVP4ya5il5ZN1dlMZQ==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/client-sso-oidc@3.1183.0':
-    resolution: {integrity: sha512-8k005XdsVsL0D/GThLAJroPY6euLhnQsANAdS6uUQJ6w4SdDZ82CgUVSceGgPWiKjMSNcsTV7mR09s33z8t1uQ==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/client-sso@3.1183.0':
-    resolution: {integrity: sha512-d7kYUoUbJwpfq0ruMvPD2U1SofOxnJGeX6wgw/uJ7ToCijwPpic23whm8Fw8XtdwxIRLJlqZ64un+dIPtMkGBA==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/client-sts@3.1183.0':
-    resolution: {integrity: sha512-upMg6sWtMhxCeAImDWBx68RdktAfYXE/X9tUgDI+mJ/IsyJZNUPgQTpnHclTApoWTUB/EiWKLw4BTDK+l6+Ziw==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/core@3.982.2':
@@ -15809,39 +15779,6 @@ snapshots:
     dependencies:
       '@aws-sdk/core': 3.982.2
       '@aws-sdk/credential-provider-node': 3.973.2
-      '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.2
-      '@smithy/fetch-http-handler': 5.8.1
-      '@smithy/node-http-handler': 4.14.2
-      '@smithy/types': 4.21.0
-      tslib: 2.8.1
-
-  '@aws-sdk/client-sso-oidc@3.1183.0':
-    dependencies:
-      '@aws-sdk/core': 3.982.2
-      '@aws-sdk/credential-provider-node': 3.973.2
-      '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.2
-      '@smithy/fetch-http-handler': 5.8.1
-      '@smithy/node-http-handler': 4.14.2
-      '@smithy/types': 4.21.0
-      tslib: 2.8.1
-
-  '@aws-sdk/client-sso@3.1183.0':
-    dependencies:
-      '@aws-sdk/core': 3.982.2
-      '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.2
-      '@smithy/fetch-http-handler': 5.8.1
-      '@smithy/node-http-handler': 4.14.2
-      '@smithy/types': 4.21.0
-      tslib: 2.8.1
-
-  '@aws-sdk/client-sts@3.1183.0':
-    dependencies:
-      '@aws-sdk/core': 3.982.2
-      '@aws-sdk/credential-provider-node': 3.973.2
-      '@aws-sdk/signature-v4-multi-region': 3.996.53
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.43.2
       '@smithy/fetch-http-handler': 5.8.1

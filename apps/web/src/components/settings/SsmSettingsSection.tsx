@@ -116,7 +116,7 @@ export function SsmSettingsSection({
     <SettingsSection
       id="connections-ssm"
       title={gt`SSM`}
-      description={gt`Connections to machines on AWS, opened through AWS Systems Manager. You do not need the AWS CLI or the Session Manager plugin installed.`}
+      description={gt`Connections to machines on AWS, opened through AWS Systems Manager. They use the AWS CLI session of the profile you choose, so the AWS CLI v2 must be installed and signed in. You do not need the Session Manager plugin installed.`}
       headerAction={empty || view.unreadable ? null : entryButtons}
     >
       {view.unreadable ? (
