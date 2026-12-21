@@ -3,7 +3,12 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture, type ThreadFixtureOverrides } from "./test-fixtures";
-import { chatStatus, selectStatusTabThreads } from "./sidebarChatGroups";
+import {
+  chatStatus,
+  groupChats,
+  PINNED_CHAT_GROUP_ID,
+  selectStatusTabThreads,
+} from "./sidebarChatGroups";
 
 function shell(id: string, overrides: ThreadFixtureOverrides = {}): EnvironmentThreadShell {
   return makeThreadFixture({
@@ -20,41 +25,25 @@ describe("selectStatusTabThreads", () => {
   const plain = shell("plain");
   const claude = shell("claude");
 
-  it("drops pinned chats when the pinned section is hidden", () => {
-    const result = selectStatusTabThreads([pinned, plain], 0, {
-      hidePinned: true,
-      matchesAgent: null,
-    });
-    expect(ids(result.threads)).toEqual(ids([plain]));
-  });
-
-  it("keeps pinned chats when the pinned section is shown", () => {
-    const result = selectStatusTabThreads([pinned, plain], 0, {
-      hidePinned: false,
-      matchesAgent: null,
-    });
+  it("keeps pinned chats, which a status tab lists with the rest", () => {
+    const result = selectStatusTabThreads([pinned, plain], 0, { matchesAgent: null });
     expect(ids(result.threads)).toEqual(ids([pinned, plain]));
   });
 
   it("keeps only chats that match the active agent filter", () => {
     const result = selectStatusTabThreads([plain, claude], 0, {
-      hidePinned: false,
       matchesAgent: (thread) => thread.id === claude.id,
     });
     expect(ids(result.threads)).toEqual(ids([claude]));
   });
 
   it("keeps the unloaded settled extra when loaded settled chats are removed", () => {
-    const settledPinned = shell("settled-pinned", {
-      pinnedAt: "2026-01-01T00:00:00.000Z",
-      settledOverride: "settled",
+    const settledClaude = shell("settled-claude", { settledOverride: "settled" });
+    const settledPlain = shell("settled-plain", { settledOverride: "settled" });
+    const result = selectStatusTabThreads([settledClaude, settledPlain], 5, {
+      matchesAgent: (thread) => thread.id === settledClaude.id,
     });
-    const settled = shell("settled", { settledOverride: "settled" });
-    const result = selectStatusTabThreads([settledPinned, settled], 5, {
-      hidePinned: true,
-      matchesAgent: null,
-    });
-    expect(ids(result.threads)).toEqual(ids([settled]));
+    expect(ids(result.threads)).toEqual(ids([settledClaude]));
     expect(result.settledCount).toBe(4);
   });
 });
@@ -146,5 +135,42 @@ describe("chatStatus for a final message that asks the user", () => {
       latestRunAsksUser: false,
     });
     expect(chatStatus(plain, now)).toBe("idle");
+  });
+});
+
+describe("a pinned parent whose child works", () => {
+  const now = "2026-01-02T00:00:00.000Z";
+  const parent = shell("parent", {
+    pinnedAt: "2026-01-01T00:00:00.000Z",
+    remoteWorking: true,
+  });
+  const group = { id: "infra", name: "Infra", collapsed: false, threadKeys: [] as string[] };
+  const placed = (entries: ReturnType<typeof groupChats>) =>
+    entries.flatMap((entry) => entry.threads.map((thread) => [entry.group.id, thread.id] as const));
+
+  it("#552/AC-2 reads as working", () => {
+    expect(chatStatus(parent, now)).toBe("working");
+  });
+
+  it("#552/AC-2 is listed under Working while the pinned strip hides the Pinned group", () => {
+    const entries = groupChats([group], [parent], "working", now, false, false, [], true);
+    expect(placed(entries)).toEqual([["", parent.id]]);
+  });
+
+  it("#552/AC-2 keeps the Pinned group for the unfiltered list", () => {
+    const entries = groupChats([group], [parent], "all", now, false, false, [], true);
+    expect(placed(entries)).toEqual([[PINNED_CHAT_GROUP_ID, parent.id]]);
+  });
+
+  it("#552/AC-2 keeps pinned chats in the Pinned group while that section is shown", () => {
+    const entries = groupChats([group], [parent], "working", now, false, false, [], false);
+    expect(placed(entries)).toEqual([[PINNED_CHAT_GROUP_ID, parent.id]]);
+  });
+
+  it("#552/AC-2 counts the pinned parent in the Working tab", () => {
+    const { threads } = selectStatusTabThreads([parent, shell("plain")], 0, {
+      matchesAgent: null,
+    });
+    expect(threads.filter((thread) => chatStatus(thread, now) === "working")).toEqual([parent]);
   });
 });
