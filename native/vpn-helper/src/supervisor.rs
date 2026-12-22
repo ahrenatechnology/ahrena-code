@@ -606,9 +606,15 @@ fn release_hold(shared: &Shared) {
     if covered_by_startup || session.stop_requested {
         return;
     }
-    shared.logger.info("engine restarted; releasing its hold");
     if let Some(writer) = session.writer.as_mut() {
-        let _ = send_commands(writer, &["hold release".to_owned()]);
+        if send_commands(writer, &["hold release".to_owned()]).is_ok() {
+            shared.logger.info("engine restarted; releasing its hold");
+        } else {
+            shared
+                .logger
+                .info("could not release the engine's hold after a restart");
+            session.failure = Some(Failure::MANAGEMENT_UNUSABLE);
+        }
     }
 }
 
@@ -769,6 +775,29 @@ mod tests {
         harness.says(RECONNECTING);
         harness.says(HOLD);
         assert_eq!(harness.written(), "");
+    }
+
+    #[test]
+    fn a_hold_release_that_cannot_be_written_is_reported() {
+        let Harness {
+            shared,
+            dir,
+            engine,
+            sink,
+            _tmp,
+        } = Harness::new(false);
+        drop(engine);
+        handle_line(&shared, &dir, RECONNECTING);
+        handle_line(&shared, &dir, HOLD);
+        let status = shared.lock().report();
+        assert_eq!(status.failure, Some(FailureCode::ManagementUnavailable));
+        let lines = sink.lines();
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("could not release the engine's hold after a restart"))
+        );
+        assert!(!lines.iter().any(|l| l.contains("releasing its hold")));
     }
 
     #[test]
