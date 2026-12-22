@@ -37,6 +37,10 @@ export interface AwsLoginView extends AwsSessionLoginView {
 export interface AwsProfileView {
   readonly name: string;
   readonly region: string | null;
+  /** Twelve digits; absent when the profile has none. */
+  readonly accountId?: string;
+  /** At most 64 characters; absent when the profile has none. */
+  readonly roleName?: string;
 }
 const AWS_CONFIG_FILE_FAILURES = [
   "unreadable",
@@ -85,6 +89,8 @@ const USER_CODE = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 const MAX_VERIFICATION_URI_CHARS = 2048;
 const MAX_SESSIONS = 100;
 const MAX_PROFILES = 100;
+const MAX_ROLE_NAME_CHARS = 64;
+const ACCOUNT_ID = /^[0-9]{12}$/;
 
 const AWS_HOST = /(^|\.)(awsapps\.com|amazonaws\.com|aws)$/;
 const REGION_TEXT = /^[a-z0-9-]{1,32}$/;
@@ -243,7 +249,16 @@ const IDLE_LOGIN: AwsSessionLoginView = {
 const sanitizeProfile = (value: unknown): AwsProfileView | null => {
   const name = isObject(value) ? text(value["name"], 128) : null;
   if (!isObject(value) || name === null) return null;
-  return { name, region: text(value["region"], 64) };
+  const accountId = value["accountId"];
+  const roleName = value["roleName"];
+  return {
+    name,
+    region: text(value["region"], 64),
+    ...(typeof accountId === "string" && ACCOUNT_ID.test(accountId) ? { accountId } : {}),
+    ...(typeof roleName === "string" && roleName !== "" && roleName.length <= MAX_ROLE_NAME_CHARS
+      ? { roleName }
+      : {}),
+  };
 };
 
 const sanitizeSession = (value: unknown, portals: SessionPortals): AwsSessionView | null => {
@@ -274,7 +289,7 @@ const sanitizeSession = (value: unknown, portals: SessionPortals): AwsSessionVie
 
 /**
  * A machine's connector answer, re-projected field by field: known enums only, texts and lists
- * capped, no device code and no account id. Each session's portal is remembered from its first
+ * capped, no device code, and only a profile's account id and role name beyond its name and region. Each session's portal is remembered from its first
  * reading (trust on first use), so a later sign-in answer is judged against what this answer, and
  * not the sign-in's own, said. Whatever else the answer carries is dropped.
  */

@@ -4586,7 +4586,7 @@ export const layerWsRpc = (
             sourceControlRepositories.cloneRepository(input),
           [WS_METHODS.sourceControlPublishHost]: (input) =>
             sourceControlRepositories.publishHost(input),
-          [WS_METHODS.machineAwsSessions]: () => machineAws.sessions,
+          [WS_METHODS.machineAwsSessions]: () => machineAws.sessions(currentSession.scopes),
           [WS_METHODS.machineAwsSignInStart]: (input) => machineAws.signInStart(input),
           [WS_METHODS.machineAwsSignInWait]: (input) => machineAws.signInWait(input),
           [WS_METHODS.machineAwsSignInCancel]: (input) => machineAws.signInCancel(input),
