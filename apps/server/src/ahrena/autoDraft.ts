@@ -40,29 +40,49 @@ export function isWrittenByPerson(message: Authorship): boolean {
   );
 }
 
-const DRAFT_TITLE = /(?:^|\s)title="([^"]+)"/;
+// The attributes the chat header takes a block's title from (web `extractFenceTitle`), each with its
+// whole value so that nothing inside a quoted one counts as another attribute.
+const FENCE_TITLE_ATTRIBUTE = /(?:^|\s)(title|file(?:name)?)=("[^"]*"|'[^']*'|\S*)/gi;
+const FENCE_TITLE_VALUE = /^(?:"(?!\s*")([^"]+)"|'(?!\s*')([^']+)'|([^\s"']\S*))/;
+
+// The subject of a draft fence. Null when the header could show another title than the send would
+// carry, or a blank one: that block is not a draft that can be sent.
+function draftSubject(meta: string): string | null | undefined {
+  const [attribute, ...others] = meta.matchAll(FENCE_TITLE_ATTRIBUTE);
+  if (attribute === undefined) return undefined;
+  if (others.length > 0 || attribute[1]?.toLowerCase() !== "title") return null;
+  const value = FENCE_TITLE_VALUE.exec(attribute[2] ?? "");
+  return (value?.[1] ?? value?.[2] ?? value?.[3])?.trim() || null;
+}
+
+// Only skips parsing a reply with no line that opens a draft fence: it never adds a draft, and says
+// nothing about approval.
+const DRAFT_FENCE_LINE = /(^|[\r\n])[ \t>*+\-\d.)]*(`{3,}|~{3,})[ \t]*draft\b/;
+
+// Routing asks for the same reply's drafts more than once.
+const draftsByMessage = new WeakMap<object, ReadonlyArray<AutoDraft>>();
 
 /**
- * The drafts one of Auto's replies shows: each `draft` block the screen is certain to show, numbered
- * in order.
+ * The drafts one of Auto's replies shows: each sendable `draft` block the screen is certain to show,
+ * numbered in order.
  */
 export function autoDraftsIn(message: {
   readonly id?: MessageId | undefined;
   readonly text: string;
 }): ReadonlyArray<AutoDraft> {
   const messageId = message.id;
-  if (messageId === undefined) return [];
-  return chatMarkdownShownCodeBlocks(message.text)
-    .filter((block) => block.lang === "draft" && block.text.trim() !== "")
-    .map(({ text, meta }, index) => {
-      const subject = DRAFT_TITLE.exec(meta)?.[1];
-      return {
-        id: `${messageId}#${index + 1}`,
-        messageId,
-        text,
-        ...(subject === undefined ? {} : { subject }),
-      };
-    });
+  if (messageId === undefined || !DRAFT_FENCE_LINE.test(message.text)) return [];
+  const known = draftsByMessage.get(message);
+  if (known !== undefined) return known;
+  const drafts = chatMarkdownShownCodeBlocks(message.text)
+    .flatMap(({ lang, meta, text }) => {
+      const subject = draftSubject(meta);
+      if (lang !== "draft" || text.trim() === "" || subject === null) return [];
+      return [{ text, ...(subject === undefined ? {} : { subject }) }];
+    })
+    .map((draft, index) => ({ id: `${messageId}#${index + 1}`, messageId, ...draft }));
+  draftsByMessage.set(message, drafts);
+  return drafts;
 }
 
 /** Auto's last reply: the latest run of assistant messages that no person's message divides. */
@@ -133,10 +153,12 @@ export function approvedAutoDraft(input: {
 }): AutoDraft | undefined {
   const { draftId, message, history, cited } = input;
   if (!isWrittenByPerson(message)) return undefined;
-  const draft = [...history, ...cited]
-    .filter((item) => item.role === "assistant")
-    .flatMap(autoDraftsIn)
-    .find((item) => item.id === draftId);
+  // The id names its reply, so no other reply is parsed.
+  const repliedId = draftId.slice(0, draftId.lastIndexOf("#"));
+  const replied = [...history, ...cited].find(
+    (item) => item.role === "assistant" && item.id === repliedId,
+  );
+  const draft = replied && autoDraftsIn(replied).find((item) => item.id === draftId);
   if (draft === undefined) return undefined;
   const { ownText, quotes } = readAutoRequest(message);
   if (quotes.some((quote) => quote.commentedMessageId === draft.messageId)) return draft;
