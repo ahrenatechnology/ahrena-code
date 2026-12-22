@@ -4,8 +4,8 @@ import type { MachineAwsEnvironment } from "./MachineAwsSessions.logic";
 
 /**
  * Where the screen reads each connected environment's AWS sessions and runs the sign-in there. The
- * screen's state is driven against this seam; the contract layer wires it to the machine AWS RPC
- * queries and commands. A login it returns has been judged already: its code is kept only when its
+ * screen's state is driven against this seam, which `useMachineAwsEnvironments` wires to the machine
+ * AWS RPC. A login it returns has been judged already: its code is kept only when its
  * portal is the session's own.
  */
 export interface MachineAwsEnvironmentsSource {
@@ -21,7 +21,7 @@ export interface MachineAwsEnvironmentsSource {
   readonly signIn: (environmentId: EnvironmentId, session: string) => Promise<MachineAwsLogin>;
   /**
    * Resolves with the login's last state once the sign-in ends. It is a request the machine holds
-   * open, so it rejects when `signal` aborts, and the contract layer interrupts the RPC then; the
+   * open, so it rejects when `signal` aborts, which interrupts the RPC; the
    * screen aborts it when the row's run is replaced or canceled and when the page goes away.
    */
   readonly waitForSignIn: (
@@ -31,15 +31,3 @@ export interface MachineAwsEnvironmentsSource {
   ) => Promise<MachineAwsLogin>;
   readonly cancelSignIn: (environmentId: EnvironmentId, session: string) => Promise<void>;
 }
-
-const NOT_WIRED = () =>
-  Promise.reject(new Error("No environment feeds the AWS sessions screen yet."));
-
-/** The source until the contract layer wires the machine AWS queries and commands: no environment. */
-export const NO_MACHINE_AWS_ENVIRONMENTS: MachineAwsEnvironmentsSource = {
-  environments: [],
-  refresh: () => undefined,
-  signIn: NOT_WIRED,
-  waitForSignIn: NOT_WIRED,
-  cancelSignIn: NOT_WIRED,
-};

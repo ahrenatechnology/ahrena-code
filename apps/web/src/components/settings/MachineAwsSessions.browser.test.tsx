@@ -1,24 +1,42 @@
-// Red until the contract layer; named for MachineAwsSessions.tsx, which the components layer creates (docs/wireframes/machine-aws-sessions.md).
+// Named for MachineAwsSessions.tsx (docs/wireframes/machine-aws-sessions.md).
 // The whole app renders at /settings/connections; the fake layers are the socket (test/fakeEnvironment.ts)
 // and the desktop bridge (the Mac's sessions), which a scripts/scenarios test cannot supply.
 import "../../index.css";
 import { createMemoryHistory } from "@tanstack/react-router";
+import {
+  BearerConnectionCredential,
+  BearerConnectionProfile,
+  BearerConnectionRegistration,
+  BearerConnectionTarget,
+} from "@t3tools/client-runtime/connection";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   DEFAULT_CLIENT_SETTINGS,
   WS_METHODS,
   type DesktopAwsAction,
   type DesktopAwsState,
   type DesktopBridge,
+  type MachineAwsConnector,
+  type MachineAwsSession,
+  type MachineAwsSessionLogin,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
+import { environmentCatalog } from "~/connection/catalog";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { formatShortTimestamp } from "~/timestampFormat";
-import { answerRpc, installFakeEnvironment, type FakeDriver } from "../../../test/fakeEnvironment";
+import { auditAccessibility } from "../../../test/axe";
+import {
+  answerRpc,
+  ENVIRONMENT_ID,
+  installFakeEnvironment,
+  type FakeDriver,
+} from "../../../test/fakeEnvironment";
 import { render } from "../../../test/render";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- page-level test with a stand-in desktop bridge and the socket as the only fake layer; scenarios cannot supply window.desktopBridge.
@@ -44,7 +62,6 @@ const VERIFICATION_URI = `https://${PORTAL_HOST}/start/#/device?user_code=ABCD-E
 const USER_CODE = "ABCD-EFGH";
 const MAC_EXPIRES_AT = "2100-01-01T22:02:00.000Z";
 const WORKSTATION_EXPIRED_AT = "2026-12-19T09:15:00.000Z";
-// Optional MachineAwsProfile fields the backend adds separately; they are not on main yet, so the fixture is loosely typed.
 const ACCOUNT_ID = "123456789012";
 const ROLE_NAME = "AdministratorAccess";
 const WORKSTATION_NEW_EXPIRY = "2100-01-01T21:44:00.000Z";
@@ -56,13 +73,13 @@ const IDLE_LOGIN = {
   endedAt: null,
   timeoutSeconds: 300,
   exitCode: null,
-} as const;
+} satisfies MachineAwsSessionLogin;
 const RUNNING_LOGIN = {
   ...IDLE_LOGIN,
   state: "running",
   mode: "device-code",
   startedAt: "2026-12-19T14:00:00.000Z",
-} as const;
+} satisfies MachineAwsSessionLogin;
 const DEVICE_CODE = {
   verificationUri: VERIFICATION_URI,
   userCode: USER_CODE,
@@ -70,7 +87,11 @@ const DEVICE_CODE = {
   expiresAt: "2100-01-01T00:10:00.000Z",
 };
 
-const workstationSession = (state: "valid" | "expired", login: object, expiresAt: string) => ({
+const workstationSession = (
+  state: "valid" | "expired",
+  login: MachineAwsSessionLogin,
+  expiresAt: string,
+): MachineAwsSession => ({
   name: SESSION,
   kind: "sso-session",
   startUrlHost: PORTAL_HOST,
@@ -84,7 +105,7 @@ const workstationSession = (state: "valid" | "expired", login: object, expiresAt
   ],
   login,
 });
-const workstationAnswer = (sessions: ReadonlyArray<object>) => ({
+const workstationAnswer = (sessions: MachineAwsConnector["sessions"]): MachineAwsConnector => ({
   state: "valid",
   cli: { found: true, version: 2, deviceCodeSupported: true },
   configFile: { status: "ok" },
@@ -155,6 +176,49 @@ function installDesktop() {
   };
 }
 
+/** A saved connection to another machine: the desktop with no environment of its own lists only these. */
+async function connectEnvironment() {
+  const connectionId = "render-connection";
+  const route = { connectionId, environmentId: ENVIRONMENT_ID, label: MACHINE };
+  // At startup the app briefly lists the fake server as this computer's own and then drops it; a
+  // registration made in between is ignored.
+  const dropped = Promise.withResolvers<void>();
+  const settle = () => {
+    const { entries } = appAtomRegistry.get(environmentCatalog.catalogValueAtom);
+    if (!entries.has(ENVIRONMENT_ID)) dropped.resolve();
+  };
+  const unsubscribe = appAtomRegistry.subscribe(environmentCatalog.catalogValueAtom, settle);
+  settle();
+  await dropped.promise;
+  unsubscribe();
+  await runAtomCommand(
+    appAtomRegistry,
+    environmentCatalog.register,
+    new BearerConnectionRegistration({
+      target: new BearerConnectionTarget(route),
+      profile: new BearerConnectionProfile({
+        ...route,
+        httpBaseUrl: window.location.origin,
+        wsBaseUrl: window.location.origin.replace(/^http/, "ws"),
+      }),
+      credential: new BearerConnectionCredential({ token: "fixture" }),
+    }),
+  );
+  return {
+    [Symbol.asyncDispose]: async () => {
+      await runAtomCommand(appAtomRegistry, environmentCatalog.remove, ENVIRONMENT_ID);
+    },
+  };
+}
+
+// The app's cold start is loading this page's lazy route chunks: paid here, so no case's time limit covers it.
+const coldRouter = getRouter(createMemoryHistory({ initialEntries: ["/settings/connections"] }));
+await Promise.all(
+  coldRouter
+    .getMatchedRoutes("/settings/connections")
+    .matchedRoutes.map((route) => coldRouter.loadRouteChunk(route)),
+);
+
 const openAwsSettings = async () => {
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -173,10 +237,9 @@ const stateCell = (machine: string, state: string) =>
   rowOf(machine).getByRole("cell", { name: state, exact: true });
 // A substring match: the cell words the time as `até {time}` or `expirou às {time}`.
 const expiryCell = (machine: string, iso: string) =>
-  rowOf(machine).getByRole("cell", { name: time(iso) });
+  rowOf(machine).getByRole("cell", { name: time(iso), exact: false });
 
-// Red by design: the contract layer removes `.fails` from a case once it passes, and `it.fails` turning red is the signal.
-it.fails("#550/AC-1 lists the Mac's session and a connected environment's, each with its machine, state and expiry", async () => {
+it("#550/AC-1 lists the Mac's session and a connected environment's, each with its machine, state and expiry", async () => {
   using _fake = installFakeEnvironment([]);
   using _desktop = installDesktop();
   using _sessions = answerRpc(WS_METHODS.machineAwsSessions, () =>
@@ -185,6 +248,7 @@ it.fails("#550/AC-1 lists the Mac's session and a connected environment's, each 
     ),
   );
   await using _app = await openAwsSettings();
+  await using _environment = await connectEnvironment();
 
   // By text, not by role: a `th` without `scope` is a `cell` to the browser's role engine, never a `columnheader`.
   for (const header of ["MÁQUINA", "SESSÃO", "CONTA E PAPEL", "ESTADO", "EXPIRA"]) {
@@ -207,7 +271,7 @@ it.fails("#550/AC-1 lists the Mac's session and a connected environment's, each 
     .toBeVisible();
 });
 
-it.fails("#550/AC-2 signs in on the environment, shows its link and code until it completes, then shows the new expiry", async () => {
+it("#550/AC-2 signs in on the environment, shows its link and code until it completes, then shows the new expiry", async () => {
   using _fake = installFakeEnvironment([]);
   using desktop = installDesktop();
   let answer = workstationAnswer([
@@ -243,7 +307,8 @@ it.fails("#550/AC-2 signs in on the environment, shows its link and code until i
       }),
     ),
   );
-  await using _app = await openAwsSettings();
+  await using app = await openAwsSettings();
+  await using _environment = await connectEnvironment();
 
   await userEvent.click(
     rowOf(MACHINE).getByRole("button", { name: "Entrar de novo", exact: true }),
@@ -262,6 +327,7 @@ it.fails("#550/AC-2 signs in on the environment, shows its link and code until i
   await userEvent.click(page.getByRole("button", { name: "Abrir navegador" }));
   expect(desktop.openExternal).toHaveBeenCalledExactlyOnceWith(VERIFICATION_URI);
   await expect.element(page.getByRole("button", { name: "Cancelar" })).toBeVisible();
+  expect(await auditAccessibility(app.container)).toEqual([]);
 
   signIn.resolve();
   await expect.element(stateCell(MACHINE, "Válida")).toBeVisible();
@@ -269,15 +335,99 @@ it.fails("#550/AC-2 signs in on the environment, shows its link and code until i
   await expect.element(page.getByText(USER_CODE, { exact: true })).not.toBeInTheDocument();
 });
 
-it.fails("#550/AC-1 keeps the other machines' rows when one machine's sessions cannot be read", async () => {
+it("#550/AC-1 keeps the other machines' rows when one machine's sessions cannot be read", async () => {
   using _fake = installFakeEnvironment([]);
   using _desktop = installDesktop();
-  using _sessions = answerRpc(WS_METHODS.machineAwsSessions, () => Effect.die("unreachable"));
+  using _sessions = answerRpc(WS_METHODS.machineAwsSessions, () =>
+    Effect.die("machine-read-failure-detail"),
+  );
   await using _app = await openAwsSettings();
+  await using _environment = await connectEnvironment();
 
   await expect.element(stateCell("Este Mac", "Válida")).toBeVisible();
   await expect
     .element(page.getByText(`Não foi possível ler as sessões de ${MACHINE}.`, { exact: false }))
     .toBeVisible();
   await expect.element(page.getByRole("button", { name: "Tentar de novo" })).toBeVisible();
+  expect(document.body.textContent).not.toContain("machine-read-failure-detail");
+});
+
+it("#562/AC-4 reads a machine again on Atualizar instead of showing the answer it already has", async () => {
+  using _fake = installFakeEnvironment([]);
+  using _desktop = installDesktop();
+  let answer = workstationAnswer([
+    workstationSession("expired", IDLE_LOGIN, WORKSTATION_EXPIRED_AT),
+  ]);
+  using _sessions = answerRpc(WS_METHODS.machineAwsSessions, () => Effect.sync(() => answer));
+  await using _app = await openAwsSettings();
+  await using _environment = await connectEnvironment();
+  await expect.element(stateCell(MACHINE, "Expirada")).toBeVisible();
+
+  answer = workstationAnswer([workstationSession("valid", IDLE_LOGIN, WORKSTATION_NEW_EXPIRY)]);
+  await userEvent.click(page.getByRole("button", { name: "Atualizar" }));
+
+  await expect.element(stateCell(MACHINE, "Válida")).toBeVisible();
+  await expect.element(expiryCell(MACHINE, WORKSTATION_NEW_EXPIRY)).toBeVisible();
+});
+
+it("#550/AC-2 releases the environment's held wait when the sign-in is canceled", async () => {
+  using _fake = installFakeEnvironment([]);
+  using _desktop = installDesktop();
+  const held = vi.fn();
+  const released = vi.fn();
+  using _sessions = answerRpc(WS_METHODS.machineAwsSessions, () =>
+    Effect.succeed(
+      workstationAnswer([workstationSession("expired", IDLE_LOGIN, WORKSTATION_EXPIRED_AT)]),
+    ),
+  );
+  using _start = answerRpc(WS_METHODS.machineAwsSignInStart, () =>
+    Effect.succeed({ status: "started", login: { ...RUNNING_LOGIN, deviceCode: DEVICE_CODE } }),
+  );
+  using _wait = answerRpc(WS_METHODS.machineAwsSignInWait, () =>
+    Effect.suspend(() => {
+      held();
+      return Effect.never;
+    }).pipe(Effect.onInterrupt(() => Effect.sync(released))),
+  );
+  using _cancel = answerRpc(WS_METHODS.machineAwsSignInCancel, () =>
+    Effect.succeed({ login: { ...IDLE_LOGIN, state: "canceled", deviceCode: null } }),
+  );
+  await using _app = await openAwsSettings();
+  await using _environment = await connectEnvironment();
+  await userEvent.click(
+    rowOf(MACHINE).getByRole("button", { name: "Entrar de novo", exact: true }),
+  );
+  await vi.waitFor(() => expect(held).toHaveBeenCalled());
+
+  await userEvent.click(page.getByRole("button", { name: "Cancelar" }));
+
+  await vi.waitFor(() => expect(released).toHaveBeenCalledOnce());
+});
+
+it("#550/AC-2 keeps a refused sign-in's error text off the screen and the console", async () => {
+  using _fake = installFakeEnvironment([]);
+  using _desktop = installDesktop();
+  const machineText = "provider-detail-that-stays-on-the-machine";
+  using consoleError = vi.spyOn(console, "error");
+  using consoleWarn = vi.spyOn(console, "warn");
+  using _sessions = answerRpc(WS_METHODS.machineAwsSessions, () =>
+    Effect.succeed(
+      workstationAnswer([workstationSession("expired", IDLE_LOGIN, WORKSTATION_EXPIRED_AT)]),
+    ),
+  );
+  using _start = answerRpc(WS_METHODS.machineAwsSignInStart, () => Effect.die(machineText));
+  await using _app = await openAwsSettings();
+  await using _environment = await connectEnvironment();
+
+  await userEvent.click(
+    rowOf(MACHINE).getByRole("button", { name: "Entrar de novo", exact: true }),
+  );
+
+  await expect
+    .element(page.getByText(`Não foi possível começar o login em ${MACHINE}`))
+    .toBeVisible();
+  expect(document.body.textContent).not.toContain(machineText);
+  expect([...consoleError.mock.calls, ...consoleWarn.mock.calls].flat().join(" ")).not.toContain(
+    machineText,
+  );
 });

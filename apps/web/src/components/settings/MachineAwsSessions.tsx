@@ -13,7 +13,7 @@ import { AwsSignInPanel } from "./AwsSignInPanel";
 import { DisabledReason } from "./ConnectionsParts";
 import { SettingsSection } from "./settingsLayout";
 
-/** The account and role of a profile; both are optional until the server sends them. */
+/** The account and role of a profile; a machine sends neither when the profile sets none. */
 export interface MachineAwsAccount {
   readonly accountId?: string | undefined;
   readonly roleName?: string | undefined;

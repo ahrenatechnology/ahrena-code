@@ -72,12 +72,6 @@ const macOutcome = (entry: DesktopAwsSessionEntry | undefined): MachineAwsSignIn
     ? null
     : (MAC_OUTCOME[entry.problem] ?? null);
 
-/** A profile's field the contract does not carry yet; absent until a machine sends it. */
-const optionalText = (source: object, field: string): string | undefined => {
-  const value: unknown = Reflect.get(source, field);
-  return typeof value === "string" ? value : undefined;
-};
-
 const hasCliProblem = (state: DesktopAwsState): boolean =>
   state.problem === "cli-missing" || state.problem === "cli-unsupported";
 
@@ -209,9 +203,9 @@ function environmentEntries(
   return rows.map((row) => {
     const session = connector.sessions.find((candidate) => candidate.name === row.name);
     return sessionEntry(input, row, {
-      profiles: (session?.profiles ?? []).map((profile) => ({
-        accountId: optionalText(profile, "accountId"),
-        roleName: optionalText(profile, "roleName"),
+      profiles: (session?.profiles ?? []).map(({ accountId, roleName }) => ({
+        accountId,
+        roleName,
       })),
       outcome: input.outcomes.get(machineAwsKey(machine, row.name)) ?? null,
     });
