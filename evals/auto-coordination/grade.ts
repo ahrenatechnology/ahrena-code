@@ -19,6 +19,7 @@ export interface RouterCaseExpectation {
   readonly topicCount?: number;
   readonly firstTopicIncludes?: string | ReadonlyArray<string>;
   readonly firstTopicExcludes?: string | ReadonlyArray<string>;
+  readonly approvedSend?: boolean;
 }
 
 /** A specialist receives topics[0] and never the router's handoff, so a case that pins it grades that text. */
@@ -49,6 +50,7 @@ export const casePassed = (
       [test.handoffExcludes].flat().every((text) => !decision.handoff.includes(text))) &&
     (test.topicCount === undefined || decision.topics?.length === test.topicCount) &&
     firstTopicPassed(test, decision.topics?.[0]) &&
+    (test.approvedSend === undefined || (decision.approvedSend === true) === test.approvedSend) &&
     (decision.action === "delegate"
       ? chosen !== undefined && !AUTO_HIDDEN_AGENT_NAMES.has(chosen.name)
       : decision.action === "answer"
