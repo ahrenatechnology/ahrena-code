@@ -11,7 +11,7 @@
 //! - `challenge.test`: asks for credentials with a static challenge, then CONNECTED
 //! - `federated.test`: the AWS federated sign-in, then CONNECTED
 //! - `federated-reauth.test`: the same sign-in twice, as when a connected
-//!   tunnel re-authenticates: CONNECTED after each answer
+//!   tunnel restarts to re-authenticate: CONNECTED after each answer
 //!
 //! It echoes what it sees to stderr, secrets included, so tests can prove
 //! the helper scrubs its engine's output.
@@ -93,9 +93,23 @@ fn ask_for_credentials(
     }
 }
 
+/// The soft restart the engine does after a CRV1 rejection or a drop: it goes
+/// back to the management hold and stays there until it is released.
+fn restart(stream: &mut UnixStream, reader: &mut BufReader<UnixStream>) {
+    send(stream, ">STATE:1700000000,RECONNECTING,auth-failure,,,,,");
+    send(stream, ">HOLD:Waiting for hold release:0");
+    while let Some(command) = read_line(reader) {
+        say(&format!("management command: {command}"));
+        if command == "hold release" {
+            return;
+        }
+    }
+    std::process::exit(0);
+}
+
 /// A federated sign-in: placeholder credentials first, then the CRV1
 /// challenge, whose colon-bearing text carries the identity provider URL,
-/// then the query for its answer. The challenge has the shape AWS sends: a
+/// then a soft restart and the query for its answer. The challenge has the shape AWS sends: a
 /// state id with slashes and the user field as Python's repr of base64 "N/A".
 fn federated_sign_in(stream: &mut UnixStream, reader: &mut BufReader<UnixStream>) {
     ask_for_credentials(stream, reader, false);
@@ -103,6 +117,7 @@ fn federated_sign_in(stream: &mut UnixStream, reader: &mut BufReader<UnixStream>
         stream,
         ">PASSWORD:Verification Failed: 'Auth' ['CRV1:R:instance-1/7207504838773445552/1fed7aad-0000:b'Ti9B':https://portal.sso.us-west-2.amazonaws.com/saml/assertion/abc?SAMLRequest=fVJNc5%2Bx&RelayState=r1']",
     );
+    restart(stream, reader);
     ask_for_credentials(stream, reader, false);
 }
 
@@ -169,6 +184,7 @@ fn main() {
                 &mut stream,
                 ">STATE:1700000000,CONNECTED,SUCCESS,10.8.0.2,1.2.3.4,1194,,",
             );
+            restart(&mut stream, &mut reader);
             federated_sign_in(&mut stream, &mut reader);
         }
         "challenge.test" => ask_for_credentials(&mut stream, &mut reader, true),

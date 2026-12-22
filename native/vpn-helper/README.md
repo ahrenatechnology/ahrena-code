@@ -257,8 +257,10 @@ a value it does not know, since both enums can grow.
 The helper starts the engine with `--management <socket in the session dir>
 unix --management-client --management-hold --management-query-passwords
 --script-security 1` (after `--config <profile> --verb 3`), listens on that socket itself, then sends `state on` and
-`hold release`. A value that contains a control character is refused, so an
-answer cannot add a management command.
+`hold release`. The engine goes back to the hold on every soft restart (after
+the CRV1 rejection, or a dropped connection), and the helper releases it again
+unless a stop was requested. A value that contains a control character is
+refused, so an answer cannot add a management command.
 
 ## Layout
 
