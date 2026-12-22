@@ -27,11 +27,10 @@ it.layer(NodeServices.layer)("MachineAwsSessions", (it) => {
           [ops?.name, ops?.kind, ops?.state, ops?.startUrlHost, ops?.region, ops?.expiresAt],
           ["ops", "sso-session", "expired", PORTAL_HOST, "us-east-2", "2026-01-01T00:00:00.000Z"],
         );
-        assert.deepStrictEqual(ops?.profiles, [{ name: "ops-admin", region: "us-east-2" }]);
-        assert.notMatch(
-          JSON.stringify(view),
-          /SECRET|start"|111111111111|Admin"|accountId|roleName|"deviceCode"/,
-        );
+        assert.deepStrictEqual(ops?.profiles, [
+          { name: "ops-admin", region: "us-east-2", accountId: "111111111111", roleName: "Admin" },
+        ]);
+        assert.notMatch(JSON.stringify(view), /SECRET|start"|"deviceCode"/);
       }),
     ),
   );

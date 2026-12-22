@@ -1148,7 +1148,7 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
         });
         expect(backgroundSent.threadId).toBe(foreignThreadId);
         const delegate = yield* service
-          .delegateTask(makeScope(), { task: "requires a run" })
+          .delegateTask(makeScope(), { title: "Needs a run", task: "requires a run" })
           .pipe(Effect.flip);
         expect(delegate.code).toBe("parent_not_active");
         const create = yield* service

@@ -4,6 +4,7 @@ import type { ProviderReplayTranscript } from "@t3tools/contracts";
 import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
 import {
   assertBaseProjection,
+  assertMeaningfulChildThreadTitle,
   assertExecutionNodeKinds,
   assertNoExtraAppRunsForProviderChildren,
   assertRunProviderTurnCardinality,
@@ -39,8 +40,9 @@ export function assertSubagentV2Output(
   assert.equal(subagent.origin, "provider_native");
   assert.equal(subagent.createdBy, "agent");
   assert.equal(subagent.driver, "codex");
-  // Codex names v2 agents by path from the root; the model picks the leaf name.
-  assert.match(subagent.title ?? "", /^\/root\/[^/]+$/u);
+  // The agent path (`/root/alpha`) is an address, not a name: the provider subagent
+  // carries no title and the child thread derives one from the task prompt.
+  assert.isNull(subagent.title);
   assert.equal(subagent.prompt, "");
   assert.equal(subagent.status, "completed");
   assert.equal(subagent.result, "Hello.");
@@ -69,6 +71,7 @@ export function assertSubagentV2Output(
 
   const childProjection = result.projections.get(subagent.childThreadId);
   assert.isDefined(childProjection);
+  assertMeaningfulChildThreadTitle(childProjection, projection);
   assert.equal(childProjection.thread.lineage.parentThreadId, projection.thread.id);
   assert.equal(childProjection.thread.lineage.relationshipToParent, "subagent");
   assert.equal(childProjection.thread.activeProviderThreadId, providerThread.id);

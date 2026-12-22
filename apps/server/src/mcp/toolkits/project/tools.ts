@@ -18,6 +18,7 @@ import {
   ProjectCreatePayload,
   ProjectUpdatePayload,
   ProjectId,
+  CHILD_TITLE_DESCRIPTION,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
@@ -164,7 +165,7 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
 const ThreadLaunchTool = Tool.make("ahrena_thread_launch", {
   ...shared,
   description:
-    "Top-level thread. Task in `message`. Inherits project, model, modes (cannot exceed yours). Outside a thread: `projectId` or `scratch`. Reuse `clientRequestId` to retry or check via `ahrena_thread_list`. Follow: `ahrena_thread_read`/`ahrena_thread_wait`. Cite `link`.",
+    "Top-level thread. Task in `message`; `title` names its subject. Inherits project, model, modes (cannot exceed yours). Outside a thread: `projectId` or `scratch`. Reuse `clientRequestId` to retry or check via `ahrena_thread_list`. Follow: `ahrena_thread_read`/`ahrena_thread_wait`. Cite `link`.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
@@ -179,7 +180,12 @@ const ThreadLaunchTool = Tool.make("ahrena_thread_launch", {
         description: "Dedicated review thread's PR URL; it settles on merge.",
       }),
     ),
-    title: TrimmedNonEmptyString,
+    // Optional on the wire so a call without one reaches the server's own refusal.
+    title: Schema.optional(
+      Schema.String.check(Schema.isMaxLength(512)).annotate({
+        description: `${CHILD_TITLE_DESCRIPTION} Required unless \`generateTitle\`.`,
+      }),
+    ),
     generateTitle: Schema.optional(Schema.Boolean),
     modelSelection: Schema.optional(OrchestratorMcpModelSelection),
     agentSelection: Schema.optional(

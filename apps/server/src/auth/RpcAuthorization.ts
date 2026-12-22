@@ -165,7 +165,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: AuthOrchestrationOperateScope,
   [WS_METHODS.cloudGetRelayClientStatus]: AuthRelayReadScope,
   [WS_METHODS.cloudInstallRelayClient]: AuthRelayWriteScope,
-  // Names, states and expiries of the machine's AWS sessions, read as the host's resources are.
+  // Every orchestration:read caller gets the names, states and expiries of the machine's AWS
+  // sessions; only a caller with the standard client scope (settings:write) also gets each
+  // profile's account id and role name.
   [WS_METHODS.machineAwsSessions]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsList]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsListStats]: AuthOrchestrationReadScope,

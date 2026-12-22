@@ -1774,6 +1774,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
           yield* service.delegateTask(scope, {
+            title: "Summarize the change",
             task: "Start unrelated work",
             handoff: "Independent objective",
             agentSelection: ATHENA_FRAMEWORK_AGENT,
@@ -1880,7 +1881,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         const waiting = yield* service
-          .delegateTask(scope, { task: "Review the change.", mode: "wait" })
+          .delegateTask(scope, {
+            title: "Summarize the change",
+            task: "Review the change.",
+            mode: "wait",
+          })
           .pipe(Effect.forkChild);
         yield* Deferred.await(subscribed);
         if (wake === "Node fetch's 300 s idle timeout") {
@@ -2002,7 +2007,12 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         const budget = scenario.timeoutMs === undefined ? {} : { timeoutMs: scenario.timeoutMs };
         const waiting = yield* service
-          .delegateTask(scope, { task: "Review the change.", mode: "wait", ...budget })
+          .delegateTask(scope, {
+            title: "Summarize the change",
+            task: "Review the change.",
+            mode: "wait",
+            ...budget,
+          })
           .pipe(
             Effect.tap(() => Deferred.succeed(returned, undefined)),
             Effect.forkChild,
@@ -2643,6 +2653,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
           const delegation = service.delegateTask(scope, {
+            title: "Summarize the change",
             task: "Review the change.",
             target: { providerInstanceId: museInstanceId, model },
             mode: "async",
@@ -2799,6 +2810,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
           const result = yield* service
             .delegateTask(scope, {
+              title: "Summarize the change",
               task: "Add a line to a/README.md.",
               isolation: "worktree",
               mode: "async",
@@ -2912,6 +2924,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           yield* Effect.gen(function* () {
             const service = yield* OrchestratorMcpService.OrchestratorMcpService;
             yield* service.delegateTask(scope, {
+              title: "Summarize the change",
               task: "Change a and b together.",
               isolation: "worktree",
               mode: "async",
@@ -3017,6 +3030,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             const service = yield* OrchestratorMcpService.OrchestratorMcpService;
             const result = yield* service
               .delegateTask(scope, {
+                title: "Summarize the change",
                 task: "List your folder.",
                 isolation: "worktree",
                 mode: "async",
@@ -3090,6 +3104,132 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       ),
   );
 
+  describe("child session titles", () => {
+    const delegate = (
+      input: { readonly title?: string },
+      userMessages: ReadonlyArray<string> = ["Please look at the diff."],
+    ) =>
+      Effect.gen(function* () {
+        const commands: Array<OrchestrationV2ServerCommand> = [];
+        const task = makeSubagent({
+          id: taskId,
+          threadId: parentThreadId,
+          runId: parentRunId,
+          parentNodeId,
+          providerInstanceId: codexInstanceId,
+          childThreadId,
+          prompt: "Summarize the diff.",
+          model: "gpt-5.4",
+          status: "running",
+        });
+        const result = yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          return yield* service
+            .delegateTask(scope, {
+              task: "Summarize the diff.",
+              mode: "async",
+              clientRequestId: "child-title",
+              ...input,
+            })
+            .pipe(Effect.result);
+        }).pipe(
+          Effect.provide(
+            layerOrchestratorMcp({
+              providers: [
+                providerSnapshot({
+                  instanceId: codexInstanceId,
+                  driver: ProviderDriverKind.make("codex"),
+                  model: "gpt-5.4",
+                }),
+              ],
+              adapterInstanceIds: [codexInstanceId],
+              wrapThreads: (real) =>
+                ThreadManagementService.ThreadManagementService.of({
+                  ...real,
+                  hasReceipt: () => Effect.succeed(false),
+                  getThreadRecords: (threadId) =>
+                    Effect.succeed(
+                      threadId === parentThreadId
+                        ? {
+                            ...parentProjection(commands.length > 0 ? [task] : []),
+                            messages: userMessages.map((text, index) =>
+                              makeMessage({
+                                id: MessageId.make(`message:child-title:${index}`),
+                                threadId: parentThreadId,
+                                role: "user",
+                                createdBy: "user",
+                                creationSource: "web",
+                                text,
+                              }),
+                            ),
+                          }
+                        : childProjection,
+                    ),
+                  dispatch: (command) =>
+                    Effect.sync(() => {
+                      commands.push(command);
+                      return { sequence: 1, storedEvents: [subagentUpdatedEvent(1, task)] };
+                    }),
+                }),
+            }),
+          ),
+        );
+        return { result, commands };
+      });
+
+    it.effect(
+      "#551/AC-1 delegate_task with no title fails with a retryable error and creates no task",
+      () =>
+        Effect.gen(function* () {
+          const { result, commands } = yield* delegate({});
+          assert.isTrue(Result.isFailure(result));
+          if (Result.isSuccess(result)) return;
+          assert.equal(result.failure.code, "invalid_request");
+          assert.include(result.failure.message, "`title` is required");
+          assert.include(result.failure.message, "issue number");
+          assert.lengthOf(commands, 0);
+        }),
+    );
+
+    // The wrapper layer holds one row per refusal kind; the normalization variants of each
+    // kind live in childSessionTitle.test.ts.
+    it.effect("#551/AC-2 delegate_task refuses a role-only title and creates no task", () =>
+      Effect.gen(function* () {
+        const { result, commands } = yield* delegate({ title: "Tech lead" });
+        assert.isTrue(Result.isFailure(result));
+        if (Result.isSuccess(result)) return;
+        assert.equal(result.failure.code, "invalid_request");
+        assert.include(result.failure.message, "names a role or an agent");
+        assert.lengthOf(commands, 0);
+      }),
+    );
+
+    it.effect("#551/AC-3 delegate_task refuses a copy of the user's message", () =>
+      Effect.gen(function* () {
+        const message = "pode seguir, manda pra Athena começar a implementação";
+        const { result, commands } = yield* delegate({ title: message }, [
+          "Older request",
+          message,
+        ]);
+        assert.isTrue(Result.isFailure(result));
+        if (Result.isSuccess(result)) return;
+        assert.equal(result.failure.code, "invalid_request");
+        assert.include(result.failure.message, "copies the user's message");
+        assert.lengthOf(commands, 0);
+      }),
+    );
+
+    it.effect("#551/AC-4 delegate_task hands a valid title to the child unchanged", () =>
+      Effect.gen(function* () {
+        const title = "Diagnose WS connection + list workstation AWS sessions";
+        const { result, commands } = yield* delegate({ title });
+        assert.isTrue(Result.isSuccess(result));
+        assert.lengthOf(commands, 1);
+        assert.deepInclude(commands[0], { type: "delegated_task.request", title });
+      }),
+    );
+  });
+
   it.effect("driver-only delegation skips an instance the project turned off", () =>
     Effect.gen(function* () {
       const altInstanceId = ProviderInstanceId.make("codex-alt");
@@ -3110,6 +3250,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         const result = yield* service.delegateTask(scope, {
+          title: "Summarize the change",
           task: "Summarize the diff.",
           target: { driverKind: ProviderDriverKind.make("codex") },
           mode: "async",
@@ -3208,6 +3349,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
           const delegation = yield* Effect.forkChild(
             service.delegateTask(scope, {
+              title: "Summarize the change",
               task: "Summarize the diff.",
               target: { driverKind: ProviderDriverKind.make("codex") },
               mode,
@@ -3331,8 +3473,10 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             attachments: [],
             dispatchMode: { type: "start_immediately" },
           });
+          const threadTarget = { target: { driverKind: driver, model } };
+          // An idle thread has no prompt to name it from, so it carries its own title.
           const request = {
-            threads: [{ target: { driverKind: driver, model } }],
+            threads: [{ ...threadTarget, title: "Idle thread for retry checks" }],
             clientRequestId: "create-retry",
           };
           const first = yield* service.createThreads(scope, request);
@@ -3378,7 +3522,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
 
           if (parentEnabled) {
             const emojiAtLimit = yield* service.createThreads(scope, {
-              threads: [{ ...request.threads[0]!, prompt: `${"a".repeat(76)}😀 and more work.` }],
+              threads: [{ ...threadTarget, prompt: `${"a".repeat(76)}😀 and more work.` }],
               clientRequestId: "emoji-title",
             });
             const titled = yield* orchestrator.getThreadProjection(
@@ -3400,7 +3544,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             const multilinePrompt = yield* service.createThreads(scope, {
               threads: [
                 {
-                  ...request.threads[0]!,
+                  ...threadTarget,
                   prompt: "Review the auth flow\n\nPay special attention to token renewal.",
                 },
               ],
@@ -3426,6 +3570,60 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 .title,
               "Auth review",
             );
+            // a blank title with no prompt names nothing, so it is refused.
+            const blankTitled = yield* service
+              .createThreads(scope, {
+                threads: [{ ...request.threads[0]!, title: "   " }],
+                clientRequestId: "blank-title",
+              })
+              .pipe(Effect.flip);
+            assert.equal(
+              blankTitled.code,
+              "invalid_request",
+              "#551/AC-1 blank create_threads title",
+            );
+            assert.include(blankTitled.message, "`title` is required");
+            // a supplied title that only names a role is refused before a thread exists.
+            const roleTitled = yield* service
+              .createThreads(scope, {
+                threads: [{ ...request.threads[0]!, title: "Tech lead", prompt: "Review auth" }],
+                clientRequestId: "role-title",
+              })
+              .pipe(Effect.flip);
+            assert.equal(
+              roleTitled.code,
+              "invalid_request",
+              "#551/AC-2 role-only create_threads title",
+            );
+            assert.include(roleTitled.message, "names a role or an agent");
+            // and a title that copies the user's message is refused too.
+            const copied = yield* service
+              .createThreads(scope, {
+                threads: [{ ...request.threads[0]!, title: "Create a thread." }],
+                clientRequestId: "copied-title",
+              })
+              .pipe(Effect.flip);
+            assert.equal(copied.code, "invalid_request", "#551/AC-3 copied create_threads title");
+            assert.include(copied.message, "copies the user's message");
+            // with neither a title nor a prompt nothing names the thread, and nothing in the batch
+            // is created, not even the valid request listed before it.
+            const countThreads = service
+              .listThreads(scope, { allProjects: true, limit: 100 })
+              .pipe(Effect.map((listed) => listed.threads.length));
+            const threadsBefore = yield* countThreads;
+            const unnamed = yield* service
+              .createThreads(scope, {
+                threads: [{ ...threadTarget, prompt: "Review the auth flow" }, threadTarget],
+                clientRequestId: "unnamed-thread",
+              })
+              .pipe(Effect.flip);
+            assert.equal(
+              unnamed.code,
+              "invalid_request",
+              "#551/AC-1 untitled create_threads request",
+            );
+            assert.include(unnamed.message, "`title` is required");
+            assert.equal(yield* countThreads, threadsBefore);
           }
 
           yield* settings.updateSettings({
@@ -3690,6 +3888,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             if (testCase.selectedInstanceId === null) {
               const error = yield* service
                 .delegateTask(scope, {
+                  title: "Summarize the change",
                   task: "Summarize the diff.",
                   target,
                   mode: "async",
@@ -3740,6 +3939,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               return;
             }
             const result = yield* service.delegateTask(scope, {
+              title: "Summarize the change",
               task: "Summarize the diff.",
               target,
               mode: "async",
@@ -4490,6 +4690,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             const capabilities = yield* service.capabilities(scope);
             assert.deepEqual(capabilities.inheritedOptions, inherited.options);
             yield* service.delegateTask(scope, {
+              title: "Summarize the change",
               task: "Review the change.",
               target: yield* decodeTarget(testCase.target),
               mode: "async",
@@ -4564,6 +4765,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
           const outcome = yield* service
             .delegateTask(scope, {
+              title: "Summarize the change",
               task: "Review the change.",
               target: yield* decodeTarget({ options: mode }),
               mode: "async",

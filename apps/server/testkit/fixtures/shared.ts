@@ -978,6 +978,21 @@ export function field(value: unknown, key: string): unknown {
   return Predicate.hasProperty(value, key) ? value[key] : undefined;
 }
 
+/**
+ * A child thread must carry a meaningful name of its own: never empty, never the
+ * parent's title, never a provider agent path such as `/root/alpha`.
+ */
+export function assertMeaningfulChildThreadTitle(
+  child: OrchestrationV2ThreadProjection,
+  parent: OrchestrationV2ThreadProjection,
+): void {
+  const title = child.thread.title;
+  assert.isString(title);
+  assert.notEqual(title.trim(), "", `child thread ${child.thread.id} must have a title`);
+  assert.notEqual(title, parent.thread.title, "child title must not reuse the parent title");
+  assert.notMatch(title, /^\/root(\/|$)/u, "child title must not be a provider agent path");
+}
+
 export function projectionFor(
   result: OrchestratorV2ScenarioResult,
   scenario: string,

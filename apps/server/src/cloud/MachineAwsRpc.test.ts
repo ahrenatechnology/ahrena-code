@@ -1,6 +1,9 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  AuthOrchestrationReadScope,
+  AuthStandardClientScopes,
+  mcpClientScopes,
   MachineAwsConnector,
   MachineAwsSignInEnded,
   MachineAwsSignInStarted,
@@ -106,7 +109,7 @@ it.layer(NodeServices.layer)("MachineAwsRpc", (it) => {
   it.effect("#549/AC-4 the sessions answer carries no cache content and fits the contract", () =>
     withMachine({ version: "aws-cli/2.22.1" }, (_fake, service, logs) =>
       Effect.gen(function* () {
-        const connector = yield* MachineAwsRpc.make(service).sessions;
+        const connector = yield* MachineAwsRpc.make(service).sessions(AuthStandardClientScopes);
         const onWire = JSON.stringify(yield* encodeConnector(connector));
         assert.notMatch(onWire, /SECRET|accessToken|refreshToken|clientSecret|"startUrl"/);
         assert.deepStrictEqual(yield* decodeConnector(JSON.parse(onWire)), connector);
@@ -122,17 +125,62 @@ it.layer(NodeServices.layer)("MachineAwsRpc", (it) => {
     ),
   );
 
-  it.effect("#549/AC-4 the sessions answer carries neither the account id nor the role name", () =>
+  it.effect("#565/AC-1 the sessions answer carries the profile's account id and role name", () =>
     withMachine({ version: "aws-cli/2.22.1" }, (_fake, service) =>
       Effect.gen(function* () {
-        const connector = yield* MachineAwsRpc.make(service).sessions;
+        const connector = yield* MachineAwsRpc.make(service).sessions(AuthStandardClientScopes);
         const onWire = JSON.stringify(yield* encodeConnector(connector));
-        assert.notMatch(onWire, /111111111111|Admin"|accountId|roleName/);
+        assert.match(onWire, /"accountId":"111111111111"/);
+        assert.match(onWire, /"roleName":"Admin"/);
+        assert.notMatch(onWire, /SECRET/);
         assert.deepStrictEqual(connector.sessions[1]?.profiles, [
-          { name: "ops-admin", region: "us-east-2" },
+          { name: "ops-admin", region: "us-east-2", accountId: "111111111111", roleName: "Admin" },
         ]);
       }),
     ),
+  );
+
+  it.effect(
+    "a read-only client's sessions answer has each profile's name and region, not its account id or role name",
+    () =>
+      withMachine({ version: "aws-cli/2.22.1" }, (_fake, service) =>
+        Effect.gen(function* () {
+          const rpc = MachineAwsRpc.make(service);
+          for (const scopes of [mcpClientScopes("read-only"), [AuthOrchestrationReadScope]]) {
+            const connector = yield* rpc.sessions(scopes);
+            const onWire = JSON.stringify(yield* encodeConnector(connector));
+            assert.notMatch(onWire, /accountId|roleName|111111111111|Admin/);
+            assert.deepStrictEqual(connector.sessions[1]?.profiles, [
+              { name: "ops-admin", region: "us-east-2" },
+            ]);
+            assert.deepStrictEqual(
+              connector.sessions.map((session) => [session.name, session.state]),
+              [
+                ["dev", "valid"],
+                ["ops", "expired"],
+              ],
+            );
+          }
+        }),
+      ),
+  );
+
+  it.effect(
+    "#565/AC-2 the app's standard client gets each profile's account id and role name",
+    () =>
+      withMachine({ version: "aws-cli/2.22.1" }, (_fake, service) =>
+        Effect.gen(function* () {
+          const connector = yield* MachineAwsRpc.make(service).sessions(AuthStandardClientScopes);
+          assert.deepStrictEqual(connector.sessions[1]?.profiles, [
+            {
+              name: "ops-admin",
+              region: "us-east-2",
+              accountId: "111111111111",
+              roleName: "Admin",
+            },
+          ]);
+        }),
+      ),
   );
 
   it.effect("#549/AC-2 the sessions answer never carries the code while a sign-in runs", () =>
@@ -142,7 +190,7 @@ it.layer(NodeServices.layer)("MachineAwsRpc", (it) => {
         const started = yield* rpc.signInStart({ session: "ops" });
         assert.strictEqual(started.login.deviceCode?.userCode, "ABCD-EFGH");
 
-        const connector = yield* rpc.sessions;
+        const connector = yield* rpc.sessions(AuthStandardClientScopes);
         const onWire = JSON.stringify(yield* encodeConnector(connector));
         assert.strictEqual(connector.sessions[1]?.login.state, "running");
         assert.notMatch(onWire, /ABCD-EFGH|device\?user_code|"deviceCode"|verificationUri/);
@@ -155,7 +203,7 @@ it.layer(NodeServices.layer)("MachineAwsRpc", (it) => {
       { version: "aws-cli/2.22.1" },
       (_fake, service) =>
         Effect.gen(function* () {
-          const connector = yield* MachineAwsRpc.make(service).sessions;
+          const connector = yield* MachineAwsRpc.make(service).sessions(AuthStandardClientScopes);
           const onWire = yield* encodeConnector(connector);
           assert.deepStrictEqual(onWire.configFile, {
             status: "error",
