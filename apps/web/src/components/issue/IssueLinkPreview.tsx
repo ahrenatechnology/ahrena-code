@@ -75,7 +75,6 @@ export function IssueLinkPreviewFallback({
   ) : (
     <>
       <IssuePreviewCardBody detail={detail} />
-      {/* The card around a fallback pads it; the footer's border runs edge to edge. */}
       <div className="-mx-3 mt-3 -mb-3 empty:hidden">
         <IssuePreviewDevelopment detail={detail} target={target} />
       </div>

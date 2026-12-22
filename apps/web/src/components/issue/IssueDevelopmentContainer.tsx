@@ -65,7 +65,6 @@ export function IssueDevelopmentContainer({
   const loadedThreadRefs = useEnvironmentThreadRefs(environmentId);
   const relationsAtom = issueEnvironment.linkedThreads({ environmentId, input: issue });
   const relations = useEnvironmentQuery(listsThreads ? relationsAtom : null);
-  // A refresh clears the query's data for a moment; the card must not fall back to loading.
   const [lastRelations, setLastRelations] = useState<IssueLinkedThreadsResult | null>(
     relations.data,
   );

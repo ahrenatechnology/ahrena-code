@@ -63,21 +63,24 @@ describe("startDevelopmentRejection", () => {
     expect(startDevelopmentRejection(error)).toEqual(expected);
   });
 
-  it("reports a failure as named fields, never its text", () => {
-    expect(startDevelopmentFailureFields(failed("send", "failed"))).toEqual({
-      operation: "issues.startDevelopment",
-      code: "StartDevelopmentFailedError",
+  it("reports a failure with the issue and safe error fields, never its text", () => {
+    const at = { operation: "issues.startDevelopment", environmentId: "env", ...key };
+    const input = { ...key, creationSource: "web" };
+    const fields = (error: unknown) => startDevelopmentFailureFields("env" as never, input, error);
+
+    expect(fields(failed("send", "failed"))).toMatchObject({
+      ...at,
+      errorTag: "StartDevelopmentFailedError",
       stage: "send",
       reason: "failed",
       correlationId: "c-1",
     });
-    expect(Object.values(startDevelopmentFailureFields(operation("rate-limited")))).not.toContain(
-      "SECRET upstream text",
-    );
-    expect(startDevelopmentFailureFields(new Error("SECRET"))).toEqual({
-      operation: "issues.startDevelopment",
-      code: "unknown",
-    });
+    const rpc = Object.assign(new Error("SECRET"), { _tag: "RpcClientError", traceId: "t-1" });
+    expect(fields(rpc)).toMatchObject({ ...at, errorTag: "RpcClientError", traceId: "t-1" });
+    expect(fields(rpc)).not.toHaveProperty("creationSource");
+    for (const error of [rpc, operation("rate-limited")]) {
+      expect(JSON.stringify(fields(error))).not.toContain("SECRET");
+    }
   });
 });
 

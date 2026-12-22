@@ -1,6 +1,8 @@
+import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
+  type EnvironmentId,
   IssueClosedError,
   IssueModelRequiredError,
   IssueOperationError,
@@ -10,6 +12,7 @@ import {
   StartDevelopmentFailedError,
   type IssueStateCategory,
   type ModelSelection,
+  type ThreadIssueKey,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
@@ -54,25 +57,23 @@ export function startDevelopmentRejection(error: unknown): StartDevelopmentRejec
   return failed({ kind: "tracker", cause: rateLimited ? "rate-limited" : "other" });
 }
 
-export function startDevelopmentFailureFields(error: unknown): Record<string, string> {
-  const operation = "issues.startDevelopment";
-  if (isStartDevelopmentFailed(error)) {
-    const { _tag: code, stage, reason, correlationId } = error;
-    return { operation, code, stage, reason, correlationId };
-  }
-  if (isIssueOperation(error) || isIssueUnavailable(error)) {
-    const { _tag: code, reason } = error;
-    return { operation, code, ...(reason === undefined ? {} : { reason }) };
-  }
-  if (
-    isIssueClosed(error) ||
-    isIssueTooLong(error) ||
-    isIssueModelRequired(error) ||
-    isIssueUnmappedRepository(error)
-  ) {
-    return { operation, code: error._tag };
-  }
-  return { operation, code: "unknown" };
+export function startDevelopmentFailureFields(
+  environmentId: EnvironmentId,
+  { tracker, host, scope, key }: ThreadIssueKey,
+  error: unknown,
+): Record<string, string> {
+  return {
+    operation: "issues.startDevelopment",
+    environmentId,
+    tracker,
+    host,
+    scope,
+    key,
+    ...(isStartDevelopmentFailed(error)
+      ? { stage: error.stage, reason: error.reason, correlationId: error.correlationId }
+      : {}),
+    ...safeErrorLogAttributes(error),
+  };
 }
 
 export function issueStartAction({
@@ -86,7 +87,6 @@ export function issueStartAction({
   readonly supported: boolean;
   readonly permitted: boolean;
 }): "available" | "forbidden" | "hidden" {
-  // The server maps git-host repositories only, so a standalone tracker has nothing to start on.
   if (state === "closed" || !supported || sourceControlClients.find(tracker) === undefined) {
     return "hidden";
   }
@@ -147,7 +147,6 @@ export function startDevelopmentModel({
   const isDefault = (selection: ModelSelection) =>
     selection.instanceId === configured?.instanceId && selection.model === configured.model;
   if (picked !== null) {
-    // Picking the default back restores the options saved with it.
     return isDefault(picked) && configured !== null
       ? { selection: configured, isProjectDefault: true }
       : { selection: picked, isProjectDefault: false };

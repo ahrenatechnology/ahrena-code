@@ -42,7 +42,6 @@ export function StartDevelopmentDialogContainer(): ReactNode {
   const target = useAtomValue(startDevelopmentTargetAtom);
   if (target === null) return null;
   const { environmentId, input } = target;
-  // Another issue starts over: its pick and failure are its own.
   return (
     <StartDevelopment
       key={JSON.stringify([environmentId, input.host, input.scope, input.key])}
@@ -131,7 +130,10 @@ function StartDevelopment({ target }: { target: StartDevelopmentTarget }) {
     }
     if (isAtomCommandInterrupted(result)) return;
     const error = squashAtomCommandFailure(result);
-    console.warn("Could not start development", startDevelopmentFailureFields(error));
+    console.warn(
+      "Could not start development",
+      startDevelopmentFailureFields(environmentId, input, error),
+    );
     const next = startDevelopmentRejection(error);
     setRejection(next);
     if (next.kind === "model-required") {
