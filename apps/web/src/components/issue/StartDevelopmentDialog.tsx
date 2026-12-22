@@ -54,7 +54,6 @@ export interface StartDevelopmentDialogProps {
   readonly open: boolean;
   readonly view: StartDevelopmentView;
   readonly pending: boolean;
-  /** The caller clears it on a new pick. */
   readonly failure: StartDevelopmentFailure | null;
   readonly onOpenChange: (open: boolean) => void;
   readonly onPickModel: (instanceId: ProviderInstanceId, model: string) => void;

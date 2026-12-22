@@ -17,13 +17,11 @@ export function LinkedPullRequestRow({
     readonly repository: string;
     readonly number: number;
     readonly url: string;
-    /** Title and state are absent when nothing has read the pull request yet. */
     readonly title?: string;
     readonly state?: PullRequestState;
     readonly isDraft?: boolean;
     readonly closesIssue?: boolean;
   };
-  /** The issue's own repository, left off a pull request that lives in it. */
   scope: string;
   onSelect: (() => void) | null;
 }): ReactElement {

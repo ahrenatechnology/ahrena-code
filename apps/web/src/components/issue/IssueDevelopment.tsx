@@ -25,10 +25,8 @@ export type IssueDevelopmentThreads =
 
 export interface IssueDevelopmentProps {
   readonly surface: "preview" | "panel";
-  /** The issue's own repository, left off a pull request that lives in it. */
   readonly repository: string;
   readonly startAction: "available" | "forbidden" | "hidden";
-  /** Visible threads only, in the server's order: active first, then most recent. */
   readonly threads: IssueDevelopmentThreads;
   readonly openKey?: string;
   readonly onStart: () => void;
@@ -200,7 +198,6 @@ function StartAction({
       </Button>
     );
   }
-  // `aria-disabled` rather than `disabled`, which would drop focus and the reason's tooltip.
   return (
     <SharedTooltipTrigger
       render={<Button size="sm" aria-disabled="true" />}
