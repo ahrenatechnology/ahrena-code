@@ -2,11 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { normalizeLineBreaks, type FileContents } from "@pierre/diffs";
 import { Editor, type EditorFactory, type EditorOptions, type Marker } from "@pierre/diffs/edit";
 import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
-import {
-  type EnvironmentId,
-  type WorkflowDefinitionDraftInput,
-  type WorkflowDefinitionProblem,
-} from "@t3tools/contracts";
+import { type EnvironmentId, type WorkflowDefinitionProblem } from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
   atomCommandFailureMessage,
@@ -14,7 +10,7 @@ import {
 import { useBlocker } from "@tanstack/react-router";
 import { getMessages, T, useGT, Var } from "gt-react";
 import { FileCode2Icon, PlusIcon } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { requestConfirmDialog } from "../../confirmDialog";
@@ -38,21 +34,12 @@ import {
 } from "./WorkflowDefinitionEditor.logic";
 import { WorkflowBuiltInList } from "./WorkflowBuiltInList";
 import { WorkflowDraftPanel, WorkflowDraftProblems } from "./WorkflowDraftPanel";
-import {
-  draftPanelState,
-  dropDraftProblems,
-  EMPTY_WORKFLOW_DRAFT,
-  readDraftReply,
-  restoreDraft,
-  savedDraft,
-  sendDraft,
-  settleDraft,
-} from "./workflowDraftPanel.logic";
 import { WorkflowGraphSectionQuery } from "./WorkflowGraphSectionQuery";
 import { WorkflowGraphView } from "./WorkflowGraphView";
 import { WorkflowProblemList } from "./WorkflowProblemList";
 import { graphsOfFile } from "./workflowGraph.logic";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
+import { useWorkflowDraft } from "./useWorkflowDraft";
 
 type DefinitionEditor = Editor<"file", undefined, undefined>;
 const createEditor: EditorFactory<undefined, undefined> = (editorType, options, editStateKey) =>
@@ -79,6 +66,23 @@ const markersOf = (problems: ReadonlyArray<WorkflowDefinitionProblem>): Array<Ma
           },
         ],
   );
+
+function BesideDraftPanel({
+  children,
+  panel,
+  onKeyDown,
+}: {
+  readonly children: ReactNode;
+  readonly panel: ReactNode;
+  readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col md:flex-row" onKeyDown={onKeyDown}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+      {panel}
+    </div>
+  );
+}
 
 function Surface({
   environmentId,
@@ -122,16 +126,6 @@ function Surface({
   const save = useAtomCommand(serverEnvironment.saveWorkflowDefinition, {
     label: "workflow definition save",
   });
-  const canDraft = useAtomValue(
-    serverEnvironment.draftWorkflowDefinition.permissionAtom(environmentId),
-  );
-  // The panel says what failed. The default reporters would write the whole cause, with whatever
-  // the server or the transport put in it, to the console.
-  const requestDraft = useAtomCommand(serverEnvironment.draftWorkflowDefinition, {
-    label: "workflow definition draft",
-    reportFailure: false,
-    reportDefect: false,
-  });
   // What the draft started from. The file on disk moving past it is someone else's edit.
   const [baseline, setBaseline] = useState(source);
   // The file as this editor last took note of it, so only a real change on disk is acted on: after
@@ -151,8 +145,6 @@ function Surface({
   const saving = savingText !== null;
   const [savedOnce, setSavedOnce] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [draftPanel, setDraftPanel] = useState(EMPTY_WORKFLOW_DRAFT);
-  const drafting = draftPanel.run.kind === "working";
   // Told apart in the diff component's cache from the disk text of the same length and revision.
   const textsPut = useRef(0);
   // The view is local state so switching never trips the unsaved-changes blocker.
@@ -177,17 +169,35 @@ function Surface({
   const matchesBaseline = (text: string) => normalizeLineBreaks(text) === normalizedBaseline;
   const dirty = edited !== null && !matchesBaseline(edited);
   const buffer = edited ?? shown.contents;
-  // The text the editor holds when a draft's reply lands, which is renders after it was asked for.
-  const bufferRef = useRef(buffer);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a pending draft reply has to know what the editor holds by the time it arrives
-  useEffect(() => {
-    bufferRef.current = buffer;
-  }, [buffer]);
-  /** Put `text` in the editor in place of what it holds. */
   const show = (text: string) => {
     textsPut.current += 1;
     setShown(fileOf(path, text, `${revision}:${textsPut.current}`));
   };
+  const draftRequest = useWorkflowDraft({
+    environmentId,
+    name,
+    buffer,
+    unsaved: dirty,
+    saving,
+    offline,
+    deleting,
+    // The component draws from `shown` while read-only, so that has to be the person's text.
+    onSend: (text) => {
+      if (text !== shown.contents) show(text);
+    },
+    onDrafted: (text) => {
+      show(text);
+      setEdited(text);
+      setProblems([]);
+      setFailure(null);
+      setSavedOnce(false);
+      setView("code");
+    },
+    onRestore: (text) => {
+      show(text);
+      setEdited(text);
+    },
+  });
   const adopt = () => {
     setBaseline(source);
     setShown(fileOf(path, source, revision));
@@ -196,7 +206,7 @@ function Surface({
     setFailure(null);
     setSavedOnce(false);
     setStaleAt(null);
-    setDraftPanel(dropDraftProblems);
+    draftRequest.dropProblems();
   };
   if (source !== seen) {
     setSeen(source);
@@ -229,44 +239,12 @@ function Surface({
       return;
     }
     setProblems(result.value.problems);
-    setDraftPanel((now) => savedDraft(now, edited));
+    draftRequest.saved(edited);
     setWritten(result.value.changed);
     if (!result.value.changed) return;
     setBaseline(edited);
     setStaleAt((now) => staleAfterSave(now, overwrote));
     setSavedOnce(true);
-  };
-  const sendRequest = async () => {
-    const input: WorkflowDefinitionDraftInput = {
-      name,
-      source: buffer,
-      request: draftPanel.request,
-    };
-    // The component draws from `shown` while it is read-only, so that has to be the person's text.
-    if (input.source !== shown.contents) show(input.source);
-    setDraftPanel(sendDraft);
-    const reply = await requestDraft({ environmentId, input });
-    const messages = reply._tag === "Failure" ? await getMessages() : undefined;
-    const outcome = readDraftReply(
-      reply,
-      { sent: input.source, buffer: bufferRef.current },
-      messages,
-    );
-    if (outcome.kind === "drafted") {
-      show(outcome.applied);
-      setEdited(outcome.applied);
-      setProblems([]);
-      setFailure(null);
-      setSavedOnce(false);
-      setView("code");
-    }
-    setDraftPanel((now) => settleDraft(now, outcome));
-  };
-  const restore = () => {
-    if (draftPanel.run.kind !== "drafted") return;
-    show(draftPanel.run.sent);
-    setEdited(draftPanel.run.sent);
-    setDraftPanel(restoreDraft);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
@@ -297,13 +275,13 @@ function Surface({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the editor draws markers itself and takes them only through its own method
   useEffect(() => {
-    editorRef.current?.setMarkers(markersOf([...draftPanel.problems, ...problems]));
-  }, [draftPanel.problems, problems]);
+    editorRef.current?.setMarkers(markersOf([...draftRequest.problems, ...problems]));
+  }, [draftRequest.problems, problems]);
 
   const editorOptions: EditorOptions<"file", undefined, undefined> = {
     onAttach: (editor) => {
       editorRef.current = editor;
-      editor.setMarkers(markersOf([...draftPanel.problems, ...problems]));
+      editor.setMarkers(markersOf([...draftRequest.problems, ...problems]));
     },
     onComplete: () => {
       editorRef.current = null;
@@ -320,7 +298,7 @@ function Surface({
           : null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col md:flex-row" onKeyDown={onKeyDown}>
+    <BesideDraftPanel onKeyDown={onKeyDown} panel={<WorkflowDraftPanel {...draftRequest.panel} />}>
       {actions === null
         ? null
         : createPortal(
@@ -367,100 +345,85 @@ function Surface({
             </>,
             actions,
           )}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {stale ? (
-          <div
-            role="status"
-            className="flex shrink-0 items-center gap-3 border-b px-4 py-2 text-xs"
-          >
-            <span className="min-w-0 flex-1 text-muted-foreground">
-              <T>The file changed on disk while you were editing. Saving replaces that change.</T>
-            </span>
-            <Button size="xs" variant="outline" disabled={saving} onClick={adopt}>
-              <T>Load the file and drop my changes</T>
-            </Button>
-          </div>
-        ) : null}
-        {onDisk.length > 0 && problems.length === 0 ? (
-          <WorkflowProblemList
-            title={
-              graphShown
-                ? gt`The file on disk does not load. This is the graph of the last version that did.`
-                : gt`The file on disk does not load. The last version that did keeps running.`
-            }
-            problems={onDisk}
-          />
-        ) : null}
-        {problems.length > 0 ? (
-          <WorkflowProblemList
-            title={
-              written
-                ? gt`Saved, but it does not run yet.`
-                : gt`Not saved. Nothing changed on the server.`
-            }
-            problems={problems}
-          />
-        ) : null}
-        <WorkflowDraftProblems problems={draftPanel.problems} />
-        {failure === null ? null : (
-          <WorkflowProblemList title={gt`Could not save`} problems={[{ message: failure }]} />
-        )}
-        {graphShown ? (
-          <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-auto">
-            <WorkflowGraphView empty={graphs.length === 0}>
-              {graphs.map((ref) => (
-                <WorkflowGraphSectionQuery
-                  key={`${ref.workflow}@${ref.version}`}
-                  environmentId={environmentId}
-                  {...ref}
-                />
-              ))}
-            </WorkflowGraphView>
-          </div>
-        ) : null}
-        {/* Hidden, not unmounted, so the draft and the editor's undo history stay. */}
-        <div className={cn("flex min-h-0 flex-1 flex-col", graphShown && "hidden")}>
-          <EditProvider createEditor={createEditor}>
-            <Virtualizer
-              className="min-h-0 flex-1 overflow-auto"
-              config={{ overscrollSize: 600, intersectionObserverMargin: 1200 }}
-            >
-              <File
-                file={shown}
-                // A draft stays editable while the permission is briefly unknown, so it is not lost.
-                edit={editable && !drafting && (canSave || dirty)}
-                editorOptions={editorOptions}
-                onEditChange={({ file }) => {
-                  // Undoing every edit over a change on disk leaves nothing of the person's own, so
-                  // the editor takes up the file as it is now.
-                  if (stale && !saving && matchesBaseline(file.contents)) adopt();
-                  else setEdited(file.contents);
-                }}
-                options={{
-                  disableFileHeader: true,
-                  overflow: "scroll",
-                  theme: diffThemeName,
-                  preferredHighlighter: PREFERRED_HIGHLIGHTER,
-                  themeType: resolvedTheme,
-                  onPostRender: (_container, instance, phase) => onPostRender(instance.file, phase),
-                }}
-                className="min-h-full"
-              />
-            </Virtualizer>
-          </EditProvider>
+      {stale ? (
+        <div role="status" className="flex shrink-0 items-center gap-3 border-b px-4 py-2 text-xs">
+          <span className="min-w-0 flex-1 text-muted-foreground">
+            <T>The file changed on disk while you were editing. Saving replaces that change.</T>
+          </span>
+          <Button size="xs" variant="outline" disabled={saving} onClick={adopt}>
+            <T>Load the file and drop my changes</T>
+          </Button>
         </div>
+      ) : null}
+      {onDisk.length > 0 && problems.length === 0 ? (
+        <WorkflowProblemList
+          title={
+            graphShown
+              ? gt`The file on disk does not load. This is the graph of the last version that did.`
+              : gt`The file on disk does not load. The last version that did keeps running.`
+          }
+          problems={onDisk}
+        />
+      ) : null}
+      {problems.length > 0 ? (
+        <WorkflowProblemList
+          title={
+            written
+              ? gt`Saved, but it does not run yet.`
+              : gt`Not saved. Nothing changed on the server.`
+          }
+          problems={problems}
+        />
+      ) : null}
+      <WorkflowDraftProblems problems={draftRequest.problems} />
+      {failure === null ? null : (
+        <WorkflowProblemList title={gt`Could not save`} problems={[{ message: failure }]} />
+      )}
+      {graphShown ? (
+        <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-auto">
+          <WorkflowGraphView empty={graphs.length === 0}>
+            {graphs.map((ref) => (
+              <WorkflowGraphSectionQuery
+                key={`${ref.workflow}@${ref.version}`}
+                environmentId={environmentId}
+                {...ref}
+              />
+            ))}
+          </WorkflowGraphView>
+        </div>
+      ) : null}
+      {/* Hidden, not unmounted, so the draft and the editor's undo history stay. */}
+      <div className={cn("flex min-h-0 flex-1 flex-col", graphShown && "hidden")}>
+        <EditProvider createEditor={createEditor}>
+          <Virtualizer
+            className="min-h-0 flex-1 overflow-auto"
+            config={{ overscrollSize: 600, intersectionObserverMargin: 1200 }}
+          >
+            <File
+              file={shown}
+              // A draft stays editable while the permission is briefly unknown, so it is not lost.
+              edit={editable && !draftRequest.drafting && (canSave || dirty)}
+              editorOptions={editorOptions}
+              onEditChange={({ file }) => {
+                // Undoing every edit over a change on disk leaves nothing of the person's own, so
+                // the editor takes up the file as it is now.
+                if (stale && !saving && matchesBaseline(file.contents)) adopt();
+                else setEdited(file.contents);
+              }}
+              options={{
+                disableFileHeader: true,
+                overflow: "scroll",
+                theme: diffThemeName,
+                preferredHighlighter: PREFERRED_HIGHLIGHTER,
+                themeType: resolvedTheme,
+                onPostRender: (_container, instance, phase) => onPostRender(instance.file, phase),
+              }}
+              className="min-h-full"
+            />
+          </Virtualizer>
+        </EditProvider>
       </div>
-      <WorkflowDraftPanel
-        state={draftPanelState(draftPanel, { buffer, unsaved: dirty, saving })}
-        request={draftPanel.request}
-        onRequestChange={(request) => setDraftPanel((now) => ({ ...now, request }))}
-        onSend={() => void sendRequest()}
-        onRestore={restore}
-        allowed={canDraft || offline}
-        offline={offline}
-        deleting={deleting}
-      />
-    </div>
+    </BesideDraftPanel>
   );
 }
 
