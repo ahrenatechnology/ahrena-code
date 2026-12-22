@@ -229,7 +229,7 @@ function makeWorld(input: WorldInput = {}) {
               }
               deletes.push(command.threadId);
               if (input.deleteFails === true) return yield* cleanupFailure(command.type);
-              return {} as OrchestratorModule.OrchestratorV2DispatchResult;
+              return { sequence: 0, storedEvents: [] };
             }),
           sendToThread: (send) =>
             Effect.gen(function* () {
