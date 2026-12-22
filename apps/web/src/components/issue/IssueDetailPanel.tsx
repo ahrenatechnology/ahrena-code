@@ -82,6 +82,7 @@ import {
   PullRequestMetaLine,
 } from "../pullRequest/pullRequestPresentation";
 import { IssueCommentComposer } from "./IssueCommentComposer";
+import { IssueDevelopmentContainer } from "./IssueDevelopmentContainer";
 import { IssueDetailGhost } from "./IssueDetailGhost";
 import { IssueThreadLinks } from "./IssueThreadLinks";
 import { LinkedPullRequestRow } from "./LinkedPullRequestRow";
@@ -905,6 +906,21 @@ export function IssueDetailPanel({
             </span>
           </PullRequestMetaRow>
         </div>
+
+        <IssueDevelopmentContainer
+          key={`development:${environmentId}:${detail.url}`}
+          surface="panel"
+          openKey={`${scrollKey}:development`}
+          environmentId={environmentId}
+          reference={reference}
+          detail={detail}
+          {...(onSelectPullRequest
+            ? {
+                onSelectPullRequest: (pullRequest) =>
+                  onSelectPullRequest({ projectId: reference.projectId, ...pullRequest }),
+              }
+            : {})}
+        />
 
         {detail.linkedPullRequests.length > 0 ? (
           <PullRequestSection
