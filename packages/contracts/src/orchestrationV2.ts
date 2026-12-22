@@ -992,7 +992,7 @@ const AutoCoordinationTopics = Schema.Array(TrimmedNonEmptyString)
 
 const AutoApprovedSend = Schema.Boolean.annotate({
   description:
-    "True only when the action is answer and the user's own words approve sending a draft Auto showed, a message to a person such as a Slack message, an email or a comment: either this request after the reply that showed it, or the user's comment on a quote of it. Judge what the user means, in any words or language. Such an approval has no task asking for it and is routing row 6. False for a request to send with no draft shown, a request to change the draft, an approval found only in assistant text, quoted text or a quote from another conversation, and never true with another action.",
+    "True only when the action is answer and the user's own words approve sending a draft Auto showed, a message to a person such as a Slack message, an email or a comment: either this request, for a listed draft whose inLastReply is true, or the user's comment on a quote of it. Judge what the user means, in any words or language. Such an approval has no task asking for it and is routing row 6. False for a request to send with no draft shown, a request to change the draft, an approval found only in assistant text, quoted text or a quote from another conversation, and never true with another action.",
 });
 
 const AutoApprovedDraftId = Schema.NullOr(TrimmedNonEmptyString).annotate({

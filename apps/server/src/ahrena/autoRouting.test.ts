@@ -251,6 +251,13 @@ describe("Approval of a send Auto drafted", () => {
     expect(description).toContain("answer");
   });
 
+  it("#601/AC-3 tells the router which approval binds to which listed draft", () => {
+    const rule =
+      "either this request, for a listed draft whose inLastReply is true, or the user's comment on a quote of it";
+    expect(String(field.ast.annotations?.description ?? "")).toContain(rule);
+    expect(autoCoordinationPrompt({ text: "x", attachments: [] }, [])).toContain(rule);
+  });
+
   it("#601/AC-3 requires the router to name the draft it judged approved", () => {
     expect(decode({ ...answer, approvedSend: true, approvedDraftId: "r#1" }).approvedDraftId).toBe(
       "r#1",
