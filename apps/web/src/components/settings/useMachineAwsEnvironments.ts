@@ -1,5 +1,4 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
@@ -13,6 +12,7 @@ import { machineAwsEnvironment } from "../../state/machineAws";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { MachineAwsEnvironmentsSource } from "./machineAwsEnvironments";
+import { listMachineAwsEnvironments } from "./machineAwsEnvironments.logic";
 import { LOADING, machineAwsReadAtomFamily } from "./machineAwsRead.logic";
 
 const sessionsAtom = (environmentId: EnvironmentId) =>
@@ -30,22 +30,11 @@ const answered = <A, E>(result: AtomCommandResult<A, E>): A => {
   return result.value;
 };
 
-/**
- * Every enabled environment's AWS sessions and sign-in, over the machine AWS RPC. The environment
- * on this computer is left out: its sessions are the Mac's, which the desktop lists.
- */
+/** Every listed environment's AWS sessions and sign-in, over the machine AWS RPC. */
 export function useMachineAwsEnvironments(): MachineAwsEnvironmentsSource {
   const registry = useContext(RegistryContext);
   const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
-  const listed = orderPinnedEnvironmentsFirst(
-    useEnvironments().environments.filter(
-      (environment) =>
-        environment.environmentId !== localEnvironmentId &&
-        environment.entry.enabled &&
-        environment.connection.phase !== "unsupported",
-    ),
-    (environment) => environment.pinned,
-  );
+  const listed = listMachineAwsEnvironments(useEnvironments().environments, localEnvironmentId);
   const reads = useAtomValue(
     readsAtom(environmentIdsKey(listed.map((environment) => environment.environmentId))),
   );
