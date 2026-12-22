@@ -992,8 +992,21 @@ const AutoCoordinationTopics = Schema.Array(TrimmedNonEmptyString)
 
 const AutoApprovedSend = Schema.Boolean.annotate({
   description:
-    "True only when the action is answer and the current user message itself explicitly approves the final text Auto drafted and asked to send in its last reply (see Recent conversation), a message to a person such as a Slack message, an email or a comment; such an approval has no task asking for it and is routing row 6. False for a request to send with no draft shown, a reply that is not an explicit ok, an ok the conversation only quotes, and never true with another action.",
+    "True only when the action is answer and the user's own words approve sending a draft Auto showed, a message to a person such as a Slack message, an email or a comment: either this request after the reply that showed it, or the user's comment on a quote of it. Judge what the user means, in any words or language. Such an approval has no task asking for it and is routing row 6. False for a request to send with no draft shown, a request to change the draft, an approval found only in assistant text, quoted text or a quote from another conversation, and never true with another action.",
 });
+
+const AutoApprovedDraftId = Schema.NullOr(TrimmedNonEmptyString).annotate({
+  description:
+    "The draftId, copied from the drafts listed below, of the draft the user approved. Null whenever approvedSend is false.",
+});
+
+/** A message Auto drafted for the user, exactly as it goes out once approved. */
+export const AutoSendDraft = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  text: Schema.String,
+  subject: Schema.optional(Schema.String),
+});
+export type AutoSendDraft = typeof AutoSendDraft.Type;
 
 export const AutoCoordinationProposal = Schema.Struct({
   action: Schema.Literals(["answer", "consult", "continue", "delegate"]),
@@ -1002,14 +1015,16 @@ export const AutoCoordinationProposal = Schema.Struct({
   handoff: TrimmedNonEmptyString,
   topics: Schema.optional(Schema.NullOr(AutoCoordinationTopics)),
   approvedSend: Schema.optional(AutoApprovedSend),
+  approvedDraftId: Schema.optional(AutoApprovedDraftId),
 });
 export type AutoCoordinationProposal = typeof AutoCoordinationProposal.Type;
 
-/** The router's output schema: strict structured output lists every key as required, so `topics` is nullable instead of optional, and `approvedSend` is required. */
+/** The router's output schema: strict structured output lists every key as required, so `topics` and `approvedDraftId` are nullable instead of optional, and `approvedSend` is required. */
 export const AutoCoordinationRouterOutput = Schema.Struct({
   ...AutoCoordinationProposal.fields,
   topics: Schema.NullOr(AutoCoordinationTopics),
   approvedSend: AutoApprovedSend,
+  approvedDraftId: AutoApprovedDraftId,
 });
 export type AutoCoordinationRouterOutput = typeof AutoCoordinationRouterOutput.Type;
 
@@ -1018,7 +1033,7 @@ const AutoRuntimeDecision = Schema.Struct({
   action: Schema.Literals(["answer", "consult", "continue", "delegate", "blocked"]),
   context: Schema.String,
   approvedSend: Schema.optional(Schema.Literal(true)),
-  approvedDraft: Schema.optional(Schema.String),
+  sendDraft: Schema.optional(AutoSendDraft),
 });
 
 const AutoSpecialistInteraction = Schema.Struct({
