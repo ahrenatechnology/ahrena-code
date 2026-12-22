@@ -281,6 +281,7 @@ export const make = Effect.gen(function* () {
             new TextGenerationError({
               operation: "generateWorkflowDraft",
               detail: "The selected provider cannot draft workflows.",
+              unsupported: true,
             }),
           ),
       );

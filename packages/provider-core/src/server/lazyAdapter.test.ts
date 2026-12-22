@@ -408,3 +408,30 @@ it.effect("reads capabilities from the loaded adapter once it has loaded", () =>
     assert.deepStrictEqual(yield* withStatic.getCapabilities(), loadedCapabilities);
   }).pipe(Effect.scoped),
 );
+
+it.effect("says a loaded provider that cannot draft workflows does not support it", () =>
+  Effect.gen(function* () {
+    const unused = () => Effect.die(new Error("unused"));
+    const textGen = yield* makeLazyProviderTextGeneration({
+      driver: DRIVER,
+      load: Effect.succeed({
+        generateCommitMessage: unused,
+        generatePrContent: unused,
+        generateBranchName: unused,
+        generateThreadTitle: unused,
+        generateReviewGuide: unused,
+        generateTranscriptionPostProcessing: unused,
+      } satisfies ProviderTextGeneration),
+    });
+
+    const error = yield* Effect.flip(
+      textGen.generateWorkflowDraft({
+        cwd: "/tmp",
+        prompt: "draft",
+        modelSelection: OPEN_INPUT.modelSelection,
+      }),
+    );
+
+    assert.strictEqual(error.unsupported, true);
+  }).pipe(Effect.scoped),
+);

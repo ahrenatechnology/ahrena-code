@@ -219,6 +219,7 @@ export const makeLazyProviderTextGeneration = Effect.fn("ProviderTextGeneration.
               new TextGenerationError({
                 operation: "generateWorkflowDraft",
                 detail: `${options.driver} cannot draft workflows.`,
+                unsupported: true,
               }),
             ),
         ),

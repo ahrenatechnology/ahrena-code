@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   ProviderInstanceId,
+  ServerSettingsFailure,
   TextGenerationError,
   type WorkflowDefinitionDraftInput,
 } from "@t3tools/contracts";
@@ -12,6 +13,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as NodeUtil from "node:util";
 
@@ -48,9 +50,23 @@ const operations = (model: Model) =>
     { enforcesOutputSchema: true },
   );
 
+const SETTINGS = ServerSettings.layerTest({
+  workflowsEnabled: true,
+  textGenerationModelSelection: MODEL,
+});
+
+/** Keeps every line logged while `effect` runs, as someone on call would read it. */
+const logging = (logged: Array<string>) =>
+  Effect.provide(
+    Logger.layer([
+      Logger.make(({ message }) => logged.push(NodeUtil.inspect(message, { depth: null }))),
+    ]),
+  );
+
 /** Drafts `INPUT` beside a definitions folder holding it, through `textGeneration`. */
 const draftThrough = Effect.fn("draftThrough")(function* (
   textGeneration: TextGeneration.TextGeneration["Service"],
+  settings: typeof SETTINGS = SETTINGS,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -62,12 +78,7 @@ const draftThrough = Effect.fn("draftThrough")(function* (
     Effect.provide(
       WorkflowDrafts.layer.pipe(
         Layer.provide(Layer.succeed(TextGeneration.TextGeneration, textGeneration)),
-        Layer.provide(
-          ServerSettings.layerTest({
-            workflowsEnabled: true,
-            textGenerationModelSelection: MODEL,
-          }),
-        ),
+        Layer.provide(settings),
       ),
     ),
     Effect.result,
@@ -129,13 +140,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("WorkflowDrafts", (i
   ])("#576/AC-3 a reply that cannot be decoded becomes a problem: %s", ([, text]) =>
     Effect.gen(function* () {
       const logged: Array<string> = [];
-      const result = yield* draft(() => Effect.succeed(text!)).pipe(
-        Effect.provide(
-          Logger.layer([
-            Logger.make(({ message }) => logged.push(NodeUtil.inspect(message, { depth: null }))),
-          ]),
-        ),
-      );
+      const result = yield* draft(() => Effect.succeed(text!)).pipe(logging(logged));
       assert.deepStrictEqual(result._tag === "Success" && result.success, {
         source: "",
         problems: [{ message: "The model's reply was not a usable file." }],
@@ -150,15 +155,6 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("WorkflowDrafts", (i
     }),
   );
 
-  it.effect("#576/AC-3 a text generation that cannot draft fails with a reference", () =>
-    Effect.gen(function* () {
-      const { generateWorkflowDraft: _, ...textGeneration } = operations(reply(PROPOSED));
-      const result = yield* draftThrough(textGeneration);
-      assert.strictEqual(result._tag, "Failure");
-      assert.include(result._tag === "Failure" ? result.failure.message : "", "Reference:");
-    }),
-  );
-
   it.effect("#576/AC-3 a proposal is read and never run", () =>
     Effect.gen(function* () {
       const witness = "workflowDraftRanTheProposal";
@@ -168,20 +164,101 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("WorkflowDrafts", (i
     }),
   );
 
-  it.effect("#576/AC-3 a failed generation reaches the caller without the provider's text", () =>
+  /** The one line a failed draft logs, matched to the reference its caller was given. */
+  const assertFailureLogged = (
+    result: Effect.Success<ReturnType<typeof draft>>,
+    logged: ReadonlyArray<string>,
+    category: string,
+  ) => {
+    assert.strictEqual(result._tag, "Failure");
+    const message = result._tag === "Failure" ? result.failure.message : "";
+    const reference = /^Could not draft the workflow\. Reference: (.+)\.$/.exec(message)?.[1];
+    assert.isDefined(reference);
+    assert.lengthOf(logged, 1);
+    assert.include(logged[0], "Could not draft a workflow");
+    assert.include(logged[0], `category: '${category}'`);
+    assert.include(logged[0], reference);
+    assert.notInclude(logged[0], "secret");
+  };
+
+  it.effect("#576/AC-3 unreadable settings are logged without a provider instance", () =>
     Effect.gen(function* () {
+      const logged: Array<string> = [];
+      const settings = Layer.effect(
+        ServerSettings.ServerSettingsService,
+        Effect.map(ServerSettings.ServerSettingsService, (readable) => ({
+          ...readable,
+          getSettings: Effect.fail(
+            new ServerSettingsFailure({
+              settingsPath: "/secret/settings.json",
+              operation: "read-file",
+              cause: new Error("file-system-secret-detail"),
+            }),
+          ),
+        })),
+      ).pipe(Layer.provide(SETTINGS));
+      const result = yield* draftThrough(operations(reply(PROPOSED)), settings).pipe(
+        logging(logged),
+      );
+      assertFailureLogged(result, logged, "settings-unreadable");
+      assert.notInclude(logged[0], "instanceId");
+    }),
+  );
+
+  it.effect.each([
+    ["generation-failed", false],
+    ["provider-cannot-draft", true],
+  ] as const)("#576/AC-3 a failed generation is logged as %s", ([category, unsupported]) =>
+    Effect.gen(function* () {
+      const logged: Array<string> = [];
       const result = yield* draft(() =>
         Effect.fail(
           new TextGenerationError({
             operation: "generateWorkflowDraft",
             detail: "provider-secret-detail",
+            cause: new Error("provider-secret-cause"),
+            unsupported,
           }),
         ),
+      ).pipe(logging(logged));
+      assertFailureLogged(result, logged, category);
+      assert.include(logged[0], `instanceId: '${MODEL.instanceId}'`);
+    }),
+  );
+
+  it.effect("#576/AC-3 a text generation that cannot draft fails with a reference", () =>
+    Effect.gen(function* () {
+      const logged: Array<string> = [];
+      const { generateWorkflowDraft: _, ...textGeneration } = operations(reply(PROPOSED));
+      const result = yield* draftThrough(textGeneration).pipe(logging(logged));
+      assertFailureLogged(result, logged, "provider-cannot-draft");
+      assert.include(logged[0], `instanceId: '${MODEL.instanceId}'`);
+    }),
+  );
+
+  it.effect("#576/AC-3 a draft that cannot be set up is not blamed on the provider", () =>
+    Effect.gen(function* () {
+      const logged: Array<string> = [];
+      const fileSystem = yield* FileSystem.FileSystem;
+      const result = yield* draft(reply(PROPOSED)).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fileSystem,
+          makeTempDirectoryScoped: (options) =>
+            options?.prefix === "t3-workflow-draft-"
+              ? Effect.fail(
+                  PlatformError.systemError({
+                    _tag: "PermissionDenied",
+                    module: "FileSystem",
+                    method: "makeTempDirectoryScoped",
+                    description: "file-system-secret-detail",
+                  }),
+                )
+              : fileSystem.makeTempDirectoryScoped(options),
+        }),
+        logging(logged),
       );
-      assert.strictEqual(result._tag, "Failure");
-      const message = result._tag === "Failure" ? result.failure.message : "";
-      assert.include(message, "Could not draft the workflow");
-      assert.notInclude(message, "provider-secret-detail");
+      assertFailureLogged(result, logged, "setup-failed");
+      assert.include(logged[0], `instanceId: '${MODEL.instanceId}'`);
     }),
   );
 });

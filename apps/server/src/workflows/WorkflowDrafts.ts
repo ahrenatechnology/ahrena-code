@@ -1,4 +1,5 @@
 import {
+  type ProviderInstanceId,
   TextGenerationError,
   type WorkflowDefinitionDraftInput,
   type WorkflowDefinitionDraftResult,
@@ -48,6 +49,19 @@ const UNUSABLE_REPLY: WorkflowDefinitionDraftResult = {
   problems: [{ message: "The model's reply was not a usable file." }],
 };
 
+/** What someone on call would go and fix when a draft fails. */
+type DraftFailureCategory =
+  | "settings-unreadable"
+  | "setup-failed"
+  | "provider-cannot-draft"
+  | "generation-failed";
+
+/** Anything but a text generation error happened before the provider was asked. */
+const generationFailureCategory = (error: { _tag: string }): DraftFailureCategory => {
+  if (!isTextGenerationError(error)) return "setup-failed";
+  return error.unsupported ? "provider-cannot-draft" : "generation-failed";
+};
+
 /** What keeps a reply from being a file, which parsing alone does not say. */
 const replyProblems = (source: string): ReadonlyArray<WorkflowDefinitionProblem> => {
   const text = source.trim();
@@ -87,6 +101,7 @@ const make = Effect.gen(function* () {
         new TextGenerationError({
           operation: "generateWorkflowDraft",
           detail: "The configured provider cannot draft workflows.",
+          unsupported: true,
         }),
       )
     );
@@ -95,18 +110,26 @@ const make = Effect.gen(function* () {
   return WorkflowDrafts.of({
     draft: Effect.fn("WorkflowDrafts.draft")(function* (input) {
       // The provider's and the file system's own text stays here: the caller gets a reference.
-      const failed = Effect.fn("WorkflowDrafts.failed")(function* (error: { _tag: string }) {
+      const failed = Effect.fn("WorkflowDrafts.failed")(function* (
+        error: { _tag: string },
+        category: DraftFailureCategory,
+        instanceId?: ProviderInstanceId,
+      ) {
         const correlationId = yield* random.uuidV4().pipe(Effect.orDie);
         yield* Effect.logWarning("Could not draft a workflow", {
           operation: "workflows.draftDefinition",
+          category,
           errorTag: error._tag,
+          ...(instanceId === undefined ? {} : { instanceId }),
           correlationId,
         });
         return yield* new WorkflowRequestError({
           message: `Could not draft the workflow. Reference: ${correlationId}.`,
         });
       });
-      const settings = yield* settingsService.getSettings.pipe(Effect.catch(failed));
+      const settings = yield* settingsService.getSettings.pipe(
+        Effect.catch((error) => failed(error, "settings-unreadable")),
+      );
       if (!settings.workflowsEnabled) {
         return yield* new WorkflowRequestError({ message: Workflows.OFF });
       }
@@ -123,7 +146,9 @@ const make = Effect.gen(function* () {
       });
       const reply = yield* generate(input, modelSelection).pipe(
         Effect.catch((error) =>
-          isTextGenerationError(error) && error.invalidReply ? unusable(error) : failed(error),
+          isTextGenerationError(error) && error.invalidReply
+            ? unusable(error)
+            : failed(error, generationFailureCategory(error), modelSelection.instanceId),
         ),
       );
       if (reply === null) return UNUSABLE_REPLY;
