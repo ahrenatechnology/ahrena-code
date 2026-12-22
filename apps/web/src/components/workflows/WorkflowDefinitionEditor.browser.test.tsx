@@ -155,8 +155,15 @@ describe("WorkflowDefinitionEditor chat panel", () => {
     await expect.element(page.getByText("Unsaved changes")).toBeVisible();
     await expect.element(save()).toBeEnabled();
     const problems = page.getByRole("alert").filter({ hasText: "The draft has problems." });
-    await expect.element(problems).toHaveTextContent("Nothing was saved.");
-    await expect.element(problems).toHaveTextContent('Expected ";".');
+    await expect.element(problems).toMatchTextContent("Nothing was saved.");
+    await expect.element(problems).toMatchTextContent('Expected ";".');
+    expect(editor.writes).toEqual([]);
+
+    await page.getByRole("button", { name: "Restore the previous text" }).click();
+    await vi.waitFor(() => expect(bufferText()).toContain("const release = 1;"), untilHighlighted);
+    expect(bufferText()).not.toContain("const weekly = 2;");
+    await expect.element(problems).not.toBeInTheDocument();
+    await expect.element(save()).toBeDisabled();
     expect(editor.writes).toEqual([]);
   });
 
@@ -177,7 +184,7 @@ describe("WorkflowDefinitionEditor chat panel", () => {
     editor.fail("Could not draft the workflow.");
 
     const alert = page.getByRole("alert").filter({ hasText: "Could not write the draft" });
-    await expect.element(alert).toHaveTextContent("Could not draft the workflow.");
+    await expect.element(alert).toMatchTextContent("Could not draft the workflow.");
     await expect.element(send()).toBeEnabled();
     await expect.element(requestBox()).toHaveValue(REQUEST);
     await vi.waitFor(() => expect(editorIsEditable()).toBe(true), untilHighlighted);
