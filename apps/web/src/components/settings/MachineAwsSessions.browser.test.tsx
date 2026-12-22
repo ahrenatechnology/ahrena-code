@@ -182,11 +182,15 @@ async function connectEnvironment() {
   const route = { connectionId, environmentId: ENVIRONMENT_ID, label: MACHINE };
   // At startup the app briefly lists the fake server as this computer's own and then drops it; a
   // registration made in between is ignored.
-  await vi.waitFor(() =>
-    expect(
-      appAtomRegistry.get(environmentCatalog.catalogValueAtom).entries.has(ENVIRONMENT_ID),
-    ).toBe(false),
-  );
+  const dropped = Promise.withResolvers<void>();
+  const settle = () => {
+    const { entries } = appAtomRegistry.get(environmentCatalog.catalogValueAtom);
+    if (!entries.has(ENVIRONMENT_ID)) dropped.resolve();
+  };
+  const unsubscribe = appAtomRegistry.subscribe(environmentCatalog.catalogValueAtom, settle);
+  settle();
+  await dropped.promise;
+  unsubscribe();
   await runAtomCommand(
     appAtomRegistry,
     environmentCatalog.register,
@@ -206,6 +210,14 @@ async function connectEnvironment() {
     },
   };
 }
+
+// The app's cold start is loading this page's lazy route chunks: paid here, so no case's time limit covers it.
+const coldRouter = getRouter(createMemoryHistory({ initialEntries: ["/settings/connections"] }));
+await Promise.all(
+  coldRouter
+    .getMatchedRoutes("/settings/connections")
+    .matchedRoutes.map((route) => coldRouter.loadRouteChunk(route)),
+);
 
 const openAwsSettings = async () => {
   __setClientSettingsForTests({
