@@ -482,6 +482,8 @@ import {
   WorkflowAnswerInput,
   WorkflowRequestError,
   WorkflowDefinitionChangeResult,
+  WorkflowDefinitionDraftInput,
+  WorkflowDefinitionDraftResult,
   WorkflowDefinitionDeleteInput,
   WorkflowDefinitionFiles,
   WorkflowDefinitionGetInput,
@@ -737,6 +739,7 @@ export const WS_METHODS = {
   workflowsCancel: "workflows.cancel",
   workflowsGetDefinition: "workflows.getDefinition",
   workflowsSaveDefinition: "workflows.saveDefinition",
+  workflowsDraftDefinition: "workflows.draftDefinition",
   workflowsDeleteDefinition: "workflows.deleteDefinition",
   workflowsGraph: "workflows.graph",
 
@@ -2741,6 +2744,12 @@ const WsWorkflowsSaveDefinitionRpc = Rpc.make(WS_METHODS.workflowsSaveDefinition
   error: EnvironmentAuthorizationError,
 });
 
+const WsWorkflowsDraftDefinitionRpc = Rpc.make(WS_METHODS.workflowsDraftDefinition, {
+  payload: WorkflowDefinitionDraftInput,
+  success: WorkflowDefinitionDraftResult,
+  error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
+});
+
 const WsWorkflowsDeleteDefinitionRpc = Rpc.make(WS_METHODS.workflowsDeleteDefinition, {
   payload: WorkflowDefinitionDeleteInput,
   success: WorkflowDefinitionChangeResult,
@@ -2973,6 +2982,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsCancelRpc,
   WsWorkflowsGetDefinitionRpc,
   WsWorkflowsSaveDefinitionRpc,
+  WsWorkflowsDraftDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
   WsWorkflowsGraphRpc,
   WsScheduledTasksSubscribeRpc,

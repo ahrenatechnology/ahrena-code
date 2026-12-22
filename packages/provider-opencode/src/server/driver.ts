@@ -219,6 +219,12 @@ function selectOpenCodeRuntimeTextGeneration(
   v2: ProviderTextGeneration,
 ): ProviderTextGeneration {
   return {
+    // Both runtimes are built from a runner, so both have it.
+    generateWorkflowDraft: (input) =>
+      byOpenCodeRuntime(resolve, {
+        v1: v1.generateWorkflowDraft!(input),
+        v2: v2.generateWorkflowDraft!(input),
+      }),
     generateCommitMessage: (input) =>
       byOpenCodeRuntime(resolve, {
         v1: v1.generateCommitMessage(input),

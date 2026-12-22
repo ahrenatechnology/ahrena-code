@@ -32,6 +32,12 @@ export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: 
 const TRANSCRIPTION_JSON_REPLY_INSTRUCTION =
   'Return only a JSON object with a single "transcription" string containing the cleaned transcript. This response format overrides any output-format instructions above. Do not include Markdown fences or commentary.';
 
+export const WorkflowDraftOutput = Schema.Struct({ source: Schema.String });
+
+// Like the transcription one: only for runners that decode JSON from plain text.
+const WORKFLOW_DRAFT_JSON_REPLY_INSTRUCTION =
+  'Return only a JSON object with a single "source" string containing the whole file. Do not include Markdown fences or commentary outside the object.';
+
 export type Operation = keyof ProviderTextGeneration;
 
 export interface Request<S extends Schema.Top> {
@@ -249,7 +255,22 @@ export function fromRunner(
     });
   });
 
+  const generateWorkflowDraft: NonNullable<ProviderTextGeneration["generateWorkflowDraft"]> =
+    Effect.fn(`${name}.generateWorkflowDraft`)(function* (input) {
+      return yield* run({
+        operation: "generateWorkflowDraft",
+        cwd: input.cwd,
+        prompt: options?.enforcesOutputSchema
+          ? input.prompt
+          : `${input.prompt}\n\n${WORKFLOW_DRAFT_JSON_REPLY_INSTRUCTION}`,
+        outputSchema: WorkflowDraftOutput,
+        modelSelection: input.modelSelection,
+        responseTimeout: "3 minutes",
+      });
+    });
+
   return {
+    generateWorkflowDraft,
     generateAutoCoordination: (input) =>
       run({
         operation: "generateAutoCoordination",

@@ -1,0 +1,145 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import {
+  ProviderInstanceId,
+  TextGenerationError,
+  type WorkflowDefinitionDraftInput,
+} from "@t3tools/contracts";
+import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+
+import * as ServerSettings from "../serverSettings.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as WorkflowDrafts from "./WorkflowDrafts.ts";
+
+const CURRENT = `const { workflow } = Ahrena;
+workflow("release", { version: 1, payload: Schema.Struct({}) }, () => Effect.void);
+`;
+const PROPOSED = CURRENT.replace("Effect.void", 'Effect.succeed("checked")');
+const INPUT: WorkflowDefinitionDraftInput = {
+  name: "release.ts",
+  source: CURRENT,
+  request: "quando eu pedir um release, rode o check e me avise",
+};
+const encodeReply = Schema.encodeSync(
+  Schema.fromJsonString(TextGenerationOperations.WorkflowDraftOutput),
+);
+const MODEL = { instanceId: ProviderInstanceId.make("codex"), model: "configured-writer" };
+
+type Request = Parameters<TextGenerationOperations.Runner>[0];
+/** What the model replies with, or how its provider fails. */
+type Model = (request: Request) => Effect.Effect<string, TextGenerationError>;
+
+/** Drafts `INPUT` beside a definitions folder holding it, against `model`. */
+const draft = Effect.fn("draft")(function* (model: Model) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const folder = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflow-drafts-" });
+  yield* fileSystem.writeFileString(path.join(folder, INPUT.name), CURRENT);
+  // The real operations every provider is built from, over a runner that stands for the model.
+  const textGeneration = TextGenerationOperations.fromRunner(
+    "Test",
+    (request) =>
+      model(request).pipe(
+        Effect.flatMap((source) =>
+          TextGenerationOperations.decodeJsonReply(request, "Test", encodeReply({ source })),
+        ),
+      ),
+    { enforcesOutputSchema: true },
+  );
+  const result = yield* Effect.flatMap(WorkflowDrafts.WorkflowDrafts, (drafts) =>
+    drafts.draft(INPUT),
+  ).pipe(
+    Effect.provide(
+      WorkflowDrafts.layer.pipe(
+        Layer.provide(Layer.succeed(TextGeneration.TextGeneration, textGeneration)),
+        Layer.provide(
+          ServerSettings.layerTest({
+            workflowsEnabled: true,
+            textGenerationModelSelection: MODEL,
+          }),
+        ),
+      ),
+    ),
+    Effect.result,
+  );
+  assert.deepStrictEqual(yield* fileSystem.readDirectory(folder), [INPUT.name]);
+  assert.strictEqual(yield* fileSystem.readFileString(path.join(folder, INPUT.name)), CURRENT);
+  return result;
+});
+
+const reply = (source: string) => () => Effect.succeed(source);
+
+it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("WorkflowDrafts", (it) => {
+  it.effect("#576/AC-1 draft returns a proposal and leaves disk alone", () =>
+    Effect.gen(function* () {
+      const result = yield* draft(reply(PROPOSED));
+      assert.deepStrictEqual(result._tag === "Success" && result.success, {
+        source: PROPOSED,
+        problems: [],
+      });
+    }),
+  );
+
+  it.effect("#576/AC-2 prompt carries skill, source and request through TextGeneration", () =>
+    Effect.gen(function* () {
+      const calls: Array<Request> = [];
+      yield* draft((request) => {
+        calls.push(request);
+        return Effect.succeed(PROPOSED);
+      });
+      assert.lengthOf(calls, 1);
+      const [call] = calls;
+      assert.include(call?.prompt, "# Ahrena Code workflows");
+      assert.notInclude(call?.prompt, "name: ahrena-workflows");
+      assert.include(call?.prompt, CURRENT);
+      assert.include(call?.prompt, INPUT.request);
+      assert.strictEqual(call?.modelSelection.instanceId, MODEL.instanceId);
+      assert.strictEqual(call?.modelSelection.model, MODEL.model);
+    }),
+  );
+
+  it.effect.each([
+    ["empty", ""],
+    ["prose around the code", `Here is your file:\n\n${PROPOSED}\nIt now runs the check.`],
+    ["code fences", `\`\`\`ts\n${PROPOSED}\`\`\``],
+    ["text that does not parse", "workflow(\n  'x',\n];\n"],
+  ])("#576/AC-3 unusable replies become problems: %s", ([, source]) =>
+    Effect.gen(function* () {
+      const result = yield* draft(reply(source!));
+      assert.strictEqual(result._tag, "Success");
+      assert.isAbove(result._tag === "Success" ? result.success.problems.length : 0, 0);
+    }),
+  );
+
+  it.effect("#576/AC-3 a proposal is read and never run", () =>
+    Effect.gen(function* () {
+      const witness = "workflowDraftRanTheProposal";
+      Reflect.deleteProperty(globalThis, witness);
+      yield* draft(reply(`globalThis.${witness} = true;\n${PROPOSED}`));
+      assert.isFalse(witness in globalThis);
+    }),
+  );
+
+  it.effect("#576/AC-3 a failed generation reaches the caller without the provider's text", () =>
+    Effect.gen(function* () {
+      const result = yield* draft(() =>
+        Effect.fail(
+          new TextGenerationError({
+            operation: "generateWorkflowDraft",
+            detail: "provider-secret-detail",
+          }),
+        ),
+      );
+      assert.strictEqual(result._tag, "Failure");
+      const message = result._tag === "Failure" ? result.failure.message : "";
+      assert.include(message, "Could not draft the workflow");
+      assert.notInclude(message, "provider-secret-detail");
+    }),
+  );
+});

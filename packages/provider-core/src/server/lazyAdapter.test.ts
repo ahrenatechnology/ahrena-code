@@ -293,6 +293,7 @@ it.effect(
           const unsupported = (operation: string) =>
             Effect.fail(new TextGenerationError({ operation, detail: "unused" }));
           return {
+            generateWorkflowDraft: () => Effect.succeed({ source: `draft:${dep.label}` }),
             generateCommitMessage: () => unsupported("generateCommitMessage"),
             generatePrContent: () => unsupported("generatePrContent"),
             generateBranchName: () => unsupported("generateBranchName"),
@@ -332,6 +333,15 @@ it.effect(
       assert.strictEqual(loadAttempts, 2);
       assert.deepStrictEqual(r1, { title: "title:tg-service" });
       assert.deepStrictEqual(r2, { title: "title:tg-service" });
+      // The optional operation is forwarded too, or lazily loaded providers could not draft.
+      assert.deepStrictEqual(
+        yield* textGen.generateWorkflowDraft!({
+          cwd: "/tmp",
+          prompt: "draft",
+          modelSelection: OPEN_INPUT.modelSelection,
+        }),
+        { source: "draft:tg-service" },
+      );
       assert.deepStrictEqual(finalized, ["attempt-1"]);
 
       yield* Scope.close(ownerScope, Exit.void);

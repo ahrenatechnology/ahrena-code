@@ -379,6 +379,9 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       ),
     );
   const textGeneration: ProviderInstance["textGeneration"] = {
+    // The native generation is built from a runner, so it has it.
+    generateWorkflowDraft: (value) =>
+      protect("generateWorkflowDraft", nativeGeneration.generateWorkflowDraft!(value)),
     generateCommitMessage: (value) =>
       protect("generateCommitMessage", nativeGeneration.generateCommitMessage(value)),
     generatePrContent: (value) =>
