@@ -11,6 +11,7 @@ import { textDirection } from "~/textDirection";
 import { PullRequestActorAvatar } from "../pullRequest/pullRequestPresentation";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { IssueDevelopmentContainer } from "./IssueDevelopmentContainer";
 import { issueStatePresentation } from "./issuePresentation";
 
 export interface IssueLinkPreviewTarget {
@@ -53,6 +54,7 @@ export function IssueLinkPreview({
           <div className="p-3">
             <IssuePreviewCardBody detail={detail} />
           </div>
+          <IssuePreviewDevelopment detail={detail} target={target} />
         </PreviewCardPopup>
       )}
     </PreviewCard>
@@ -71,7 +73,31 @@ export function IssueLinkPreviewFallback({
   return detail === null ? (
     <p className="break-all text-xs text-muted-foreground">{originalUrl}</p>
   ) : (
-    <IssuePreviewCardBody detail={detail} />
+    <>
+      <IssuePreviewCardBody detail={detail} />
+      {/* The card around a fallback pads it; the footer's border runs edge to edge. */}
+      <div className="-mx-3 mt-3 -mb-3 empty:hidden">
+        <IssuePreviewDevelopment detail={detail} target={target} />
+      </div>
+    </>
+  );
+}
+
+function IssuePreviewDevelopment({
+  detail,
+  target,
+}: {
+  detail: IssueDetail;
+  target: IssueLinkPreviewTarget;
+}) {
+  return (
+    <IssueDevelopmentContainer
+      key={`${target.environmentId}:${detail.url}`}
+      surface="preview"
+      environmentId={target.environmentId}
+      reference={target.input}
+      detail={detail}
+    />
   );
 }
 
