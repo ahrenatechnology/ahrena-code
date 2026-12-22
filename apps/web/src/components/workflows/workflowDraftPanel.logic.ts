@@ -13,7 +13,6 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-/** Where the last request of the editor's draft panel stands. */
 export type WorkflowDraftPanelState =
   | { readonly kind: "empty" }
   | { readonly kind: "working"; readonly asked: string }
@@ -36,7 +35,6 @@ export type WorkflowDraftPanelState =
 
 export type WorkflowDraftNote = "replaced" | "readBeforeSave" | "unchanged" | "seeProblems";
 
-/** What the panel says about a reply, in reading order. */
 export const draftPanelNotes = (state: WorkflowDraftPanelState): Array<WorkflowDraftNote> => {
   if (state.kind !== "drafted" && state.kind !== "unchanged") return [];
   const notes: Array<WorkflowDraftNote> = [];
@@ -62,7 +60,6 @@ export const isDraftSendKey = (
 ): boolean =>
   event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229;
 
-/** What came of one request, judged against the editor as it is when the reply lands. */
 export type WorkflowDraftOutcome =
   | { readonly kind: "interrupted" }
   | { readonly kind: "failed"; readonly message: string | null }
@@ -96,11 +93,9 @@ type WorkflowDraftRun =
       readonly saved: boolean;
     };
 
-/** The panel's memory for one open file. */
 export interface WorkflowDraft {
   readonly request: string;
   readonly run: WorkflowDraftRun;
-  /** What the last draft left to fix in the editor's text. */
   readonly problems: ReadonlyArray<WorkflowDefinitionProblem>;
 }
 
@@ -124,7 +119,6 @@ const isDeclaredFailure = Schema.is(
   Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
 );
 
-/** Reads a reply to the request that sent `sent`, with the editor now holding `buffer`. */
 export const readDraftReply = (
   reply: AtomCommandResult<WorkflowDefinitionDraftResult, unknown>,
   editor: { readonly sent: string; readonly buffer: string },
@@ -144,7 +138,6 @@ export const readDraftReply = (
   return { kind: "drafted", sent: editor.sent, applied: source, problems };
 };
 
-/** Where the panel goes once the request it is working on has come to something. */
 export const settleDraft = (draft: WorkflowDraft, outcome: WorkflowDraftOutcome): WorkflowDraft => {
   if (draft.run.kind !== "working") return draft;
   const { asked } = draft.run;
@@ -168,14 +161,12 @@ export const settleDraft = (draft: WorkflowDraft, outcome: WorkflowDraftOutcome)
   }
 };
 
-/** The panel once the text that was sent is back in the editor. */
 export const restoreDraft = (draft: WorkflowDraft): WorkflowDraft => ({
   ...draft,
   run: { kind: "empty" },
   problems: [],
 });
 
-/** Another text took the editor, so what the draft left to fix is no longer in it. */
 export const dropDraftProblems = (draft: WorkflowDraft): WorkflowDraft =>
   draft.problems.length === 0 ? draft : { ...draft, problems: [] };
 

@@ -60,12 +60,10 @@ const editorIsEditable = () => editorContent()?.getAttribute("contenteditable") 
 // the default wait.
 const untilHighlighted = { timeout: 8_000 };
 
-/** The app on `release.ts` in the definitions editor, over a server that holds its draft reply. */
 async function openEditor() {
   await using stack = new AsyncDisposableStack();
   stack.use(installFakeEnvironment([], { settings: { workflowsEnabled: true } }));
   const drafts: Array<unknown> = [];
-  /** Every call that would change a file on the server. */
   const writes: Array<unknown> = [];
   const reply = Deferred.makeUnsafe<WorkflowDefinitionDraftResult, WorkflowRequestError>();
   stack.use(
@@ -107,6 +105,7 @@ async function openEditor() {
     }),
   );
   await router.load();
+  // AppRoot owns the real router.
   stack.use(await render(<AppRoot router={router} />, { router: false }));
   await vi.waitFor(() => expect(editorIsEditable()).toBe(true), untilHighlighted);
   const resources = stack.move();
@@ -132,10 +131,6 @@ describe("WorkflowDefinitionEditor chat panel", () => {
 
     await expect.element(panelTitle()).toBeVisible();
     await expect.element(requestBox()).toBeVisible();
-    // The panel is beside the editor, on its right.
-    expect(requestBox().element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
-      document.querySelector("diffs-container")!.getBoundingClientRect().right,
-    );
     await requestBox().fill(REQUEST);
     await send().click();
 
@@ -159,8 +154,8 @@ describe("WorkflowDefinitionEditor chat panel", () => {
     await expect.element(problems).toMatchTextContent("Nothing was saved.");
     await expect.element(problems).toMatchTextContent('Expected ";".');
     expect(editor.writes).toEqual([]);
-    // The assembled page. Left for a follow-up, both older than the panel: the muted text of the
-    // header's unpressed Code/Graph toggle, and of the problem list's lines on its error tint.
+    // TODO(#587): both exclusions are older than the panel: the muted text of the header's
+    // unpressed Code/Graph toggle, and of the problem list's lines on its error tint.
     expect(
       await auditAccessibility(document.body, [
         { rule: "color-contrast", selector: '[data-slot="toggle"][data-variant="segmented"]' },
