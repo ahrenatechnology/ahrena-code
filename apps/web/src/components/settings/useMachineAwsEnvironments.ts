@@ -5,8 +5,6 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
-import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
 import { useContext } from "react";
 
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
@@ -15,32 +13,12 @@ import { machineAwsEnvironment } from "../../state/machineAws";
 import { localEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { MachineAwsEnvironmentsSource } from "./machineAwsEnvironments";
-import type { MachineAwsRead } from "./MachineAwsSessions.logic";
-
-const LOADING: MachineAwsRead = { status: "loading" };
+import { LOADING, machineAwsReadAtomFamily } from "./machineAwsRead.logic";
 
 const sessionsAtom = (environmentId: EnvironmentId) =>
   machineAwsEnvironment.sessions({ environmentId, input: {} });
 
-/**
- * One environment's read: a new object each time the machine answers or fails, and the same one
- * while a re-read is in flight, so only a real read can open a sign-in wait.
- */
-const readAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get): MachineAwsRead => {
-    const result = get(sessionsAtom(environmentId));
-    const previous = Option.getOrUndefined(get.self<MachineAwsRead>());
-    if (result._tag === "Success") {
-      if (result.waiting && previous !== undefined && previous.status !== "unreadable") {
-        return previous;
-      }
-      return { status: "ready", connector: result.value };
-    }
-    // A failed machine that is being asked again reads as loading until it answers.
-    if (result._tag === "Initial" || result.waiting) return LOADING;
-    return { status: "unreadable" };
-  }),
-);
+const readAtom = machineAwsReadAtomFamily(sessionsAtom);
 
 const readsAtom = environmentAtomList("web-machine-aws-reads", readAtom);
 
