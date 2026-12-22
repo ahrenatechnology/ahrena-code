@@ -2,7 +2,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { normalizeLineBreaks, type FileContents } from "@pierre/diffs";
 import { Editor, type EditorFactory, type EditorOptions, type Marker } from "@pierre/diffs/edit";
 import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
-import { type EnvironmentId, type WorkflowDefinitionProblem } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type WorkflowDefinitionDraftInput,
+  type WorkflowDefinitionProblem,
+} from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
   atomCommandFailureMessage,
@@ -34,6 +38,17 @@ import {
 } from "./WorkflowDefinitionEditor.logic";
 import { WorkflowBuiltInList } from "./WorkflowBuiltInList";
 import { WorkflowDraftPanel, WorkflowDraftProblems } from "./WorkflowDraftPanel";
+import {
+  draftPanelState,
+  dropDraftProblems,
+  EMPTY_WORKFLOW_DRAFT,
+  readDraftReply,
+  type RequestWorkflowDraft,
+  restoreDraft,
+  savedDraft,
+  sendDraft,
+  settleDraft,
+} from "./workflowDraftPanel.logic";
 import { WorkflowGraphSectionQuery } from "./WorkflowGraphSectionQuery";
 import { WorkflowGraphView } from "./WorkflowGraphView";
 import { WorkflowProblemList } from "./WorkflowProblemList";
@@ -44,7 +59,7 @@ type DefinitionEditor = Editor<"file", undefined, undefined>;
 const createEditor: EditorFactory<undefined, undefined> = (editorType, options, editStateKey) =>
   new Editor(editorType, options, editStateKey);
 
-const fileOf = (path: string, contents: string, revision: number): FileContents => ({
+const fileOf = (path: string, contents: string, revision: number | string): FileContents => ({
   name: path,
   contents,
   cacheKey: `workflow-definition:${path}:${revision}:${contents.length}`,
@@ -79,6 +94,7 @@ function Surface({
   onDelete,
   onClose,
   actions,
+  requestDraft,
 }: {
   readonly environmentId: EnvironmentId;
   readonly name: string;
@@ -98,6 +114,8 @@ function Surface({
   readonly onClose: () => void;
   /** Where in the page's header the file's status and its actions go. */
   readonly actions: HTMLElement | null;
+  /** Asks for a draft of this file. Absent where nothing drafts. */
+  readonly requestDraft?: RequestWorkflowDraft | undefined;
 }) {
   const { resolvedTheme } = useTheme();
   const diffThemeName = useDiffThemeName(resolvedTheme);
@@ -127,7 +145,10 @@ function Surface({
   const saving = savingText !== null;
   const [savedOnce, setSavedOnce] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [request, setRequest] = useState("");
+  const [draftPanel, setDraftPanel] = useState(EMPTY_WORKFLOW_DRAFT);
+  const drafting = draftPanel.run.kind === "working";
+  // Told apart in the diff component's cache from the disk text of the same length and revision.
+  const textsPut = useRef(0);
   // The view is local state so switching never trips the unsaved-changes blocker.
   const [view, setView] = useState<"code" | "graph">("code");
   const graphShown = workflows !== undefined && view === "graph";
@@ -149,6 +170,18 @@ function Surface({
   const normalizedBaseline = normalizeLineBreaks(baseline);
   const matchesBaseline = (text: string) => normalizeLineBreaks(text) === normalizedBaseline;
   const dirty = edited !== null && !matchesBaseline(edited);
+  const buffer = edited ?? shown.contents;
+  // The text the editor holds when a draft's reply lands, which is renders after it was asked for.
+  const bufferRef = useRef(buffer);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a pending draft reply has to know what the editor holds by the time it arrives
+  useEffect(() => {
+    bufferRef.current = buffer;
+  }, [buffer]);
+  /** Put `text` in the editor in place of what it holds. */
+  const show = (text: string) => {
+    textsPut.current += 1;
+    setShown(fileOf(path, text, `${revision}:${textsPut.current}`));
+  };
   const adopt = () => {
     setBaseline(source);
     setShown(fileOf(path, source, revision));
@@ -157,6 +190,7 @@ function Surface({
     setFailure(null);
     setSavedOnce(false);
     setStaleAt(null);
+    setDraftPanel(dropDraftProblems);
   };
   if (source !== seen) {
     setSeen(source);
@@ -189,11 +223,44 @@ function Surface({
       return;
     }
     setProblems(result.value.problems);
+    setDraftPanel((now) => savedDraft(now, edited));
     setWritten(result.value.changed);
     if (!result.value.changed) return;
     setBaseline(edited);
     setStaleAt((now) => staleAfterSave(now, overwrote));
     setSavedOnce(true);
+  };
+  const sendRequest = async (ask: RequestWorkflowDraft) => {
+    const input: WorkflowDefinitionDraftInput = {
+      name,
+      source: buffer,
+      request: draftPanel.request,
+    };
+    // The component draws from `shown` while it is read-only, so that has to be the person's text.
+    if (input.source !== shown.contents) show(input.source);
+    setDraftPanel(sendDraft);
+    const reply = await ask(input);
+    const messages = reply._tag === "Failure" ? await getMessages() : undefined;
+    const outcome = readDraftReply(
+      reply,
+      { sent: input.source, buffer: bufferRef.current },
+      messages,
+    );
+    if (outcome.kind === "drafted") {
+      show(outcome.applied);
+      setEdited(outcome.applied);
+      setProblems([]);
+      setFailure(null);
+      setSavedOnce(false);
+      setView("code");
+    }
+    setDraftPanel((now) => settleDraft(now, outcome));
+  };
+  const restore = () => {
+    if (draftPanel.run.kind !== "drafted") return;
+    show(draftPanel.run.sent);
+    setEdited(draftPanel.run.sent);
+    setDraftPanel(restoreDraft);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
@@ -224,13 +291,13 @@ function Surface({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the editor draws markers itself and takes them only through its own method
   useEffect(() => {
-    editorRef.current?.setMarkers(markersOf(problems));
-  }, [problems]);
+    editorRef.current?.setMarkers(markersOf([...draftPanel.problems, ...problems]));
+  }, [draftPanel.problems, problems]);
 
   const editorOptions: EditorOptions<"file", undefined, undefined> = {
     onAttach: (editor) => {
       editorRef.current = editor;
-      editor.setMarkers(markersOf(problems));
+      editor.setMarkers(markersOf([...draftPanel.problems, ...problems]));
     },
     onComplete: () => {
       editorRef.current = null;
@@ -328,7 +395,7 @@ function Surface({
             problems={problems}
           />
         ) : null}
-        <WorkflowDraftProblems problems={[]} />
+        <WorkflowDraftProblems problems={draftPanel.problems} />
         {failure === null ? null : (
           <WorkflowProblemList title={gt`Could not save`} problems={[{ message: failure }]} />
         )}
@@ -355,7 +422,7 @@ function Surface({
               <File
                 file={shown}
                 // A draft stays editable while the permission is briefly unknown, so it is not lost.
-                edit={editable && (canSave || dirty)}
+                edit={editable && !drafting && (canSave || dirty)}
                 editorOptions={editorOptions}
                 onEditChange={({ file }) => {
                   // Undoing every edit over a change on disk leaves nothing of the person's own, so
@@ -378,9 +445,11 @@ function Surface({
         </div>
       </div>
       <WorkflowDraftPanel
-        state={{ kind: "empty" }}
-        request={request}
-        onRequestChange={setRequest}
+        state={draftPanelState(draftPanel, { buffer, unsaved: dirty, saving })}
+        request={draftPanel.request}
+        onRequestChange={(request) => setDraftPanel((now) => ({ ...now, request }))}
+        onSend={requestDraft === undefined ? undefined : () => void sendRequest(requestDraft)}
+        onRestore={restore}
         allowed={canSave || offline}
         offline={offline}
         deleting={deleting}
@@ -411,6 +480,7 @@ export default function WorkflowDefinitionEditor({
   onOpen,
   onOpenBuiltIn,
   actions,
+  requestDraft,
 }: {
   readonly environmentId: EnvironmentId;
   readonly file: string | null;
@@ -419,6 +489,8 @@ export default function WorkflowDefinitionEditor({
   readonly onOpen: (file: string | null) => void;
   readonly onOpenBuiltIn: (name: string) => void;
   readonly actions: HTMLElement | null;
+  /** Asks for a draft of the open file. */
+  readonly requestDraft?: RequestWorkflowDraft | undefined;
 }) {
   const query = useEnvironmentQuery(
     serverEnvironment.workflowDefinition({ environmentId, input: {} }),
@@ -542,6 +614,7 @@ export default function WorkflowDefinitionEditor({
             onDelete={single || shown === null ? undefined : () => removeFile(file)}
             onClose={() => onOpen(null)}
             actions={actions}
+            requestDraft={requestDraft}
           />
         </DiffWorkerPoolProvider>
       </div>

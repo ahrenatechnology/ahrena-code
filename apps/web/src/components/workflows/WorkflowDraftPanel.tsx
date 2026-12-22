@@ -83,7 +83,7 @@ function DraftOutcome({
         <div className="select-text">
           <WorkflowProblemList
             title={gt`Could not write the draft`}
-            problems={[{ message: state.message }]}
+            problems={state.message === null ? [] : [{ message: state.message }]}
           />
         </div>
       ) : null}
