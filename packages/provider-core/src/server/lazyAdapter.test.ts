@@ -335,7 +335,7 @@ it.effect(
       assert.deepStrictEqual(r2, { title: "title:tg-service" });
       // The optional operation is forwarded too, or lazily loaded providers could not draft.
       assert.deepStrictEqual(
-        yield* textGen.generateWorkflowDraft!({
+        yield* textGen.generateWorkflowDraft({
           cwd: "/tmp",
           prompt: "draft",
           modelSelection: OPEN_INPUT.modelSelection,

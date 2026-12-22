@@ -39,7 +39,10 @@ import { compareSemverVersions } from "@t3tools/shared/semver";
 import type * as OpenCodeAdapter from "./adapter.ts";
 import { OpenCode2ProviderCapabilities, OpenCodeProviderCapabilities } from "./capabilities.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
+import type {
+  DraftingTextGeneration,
+  ProviderTextGeneration,
+} from "@t3tools/provider-core/server/textGeneration";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { openCodeUsageReader, type OpenCodeUsageReaderEnv } from "./usage.ts";
 import { withUsageAccess, workspaceUsage } from "@t3tools/provider-core/server/usageLimits";
@@ -215,15 +218,14 @@ function selectOpenCodeRuntimeAdapter(input: {
 
 function selectOpenCodeRuntimeTextGeneration(
   resolve: Effect.Effect<ProbedOpenCode, OpenCodeRuntime.OpenCodeRuntimeError>,
-  v1: ProviderTextGeneration,
-  v2: ProviderTextGeneration,
+  v1: DraftingTextGeneration,
+  v2: DraftingTextGeneration,
 ): ProviderTextGeneration {
   return {
-    // Both runtimes are built from a runner, so both have it.
     generateWorkflowDraft: (input) =>
       byOpenCodeRuntime(resolve, {
-        v1: v1.generateWorkflowDraft!(input),
-        v2: v2.generateWorkflowDraft!(input),
+        v1: v1.generateWorkflowDraft(input),
+        v2: v2.generateWorkflowDraft(input),
       }),
     generateCommitMessage: (input) =>
       byOpenCodeRuntime(resolve, {

@@ -168,3 +168,7 @@ export interface ProviderTextGeneration {
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
 }
+
+/** A text generation known to draft workflows, as every one built from a runner does. */
+export type DraftingTextGeneration = ProviderTextGeneration &
+  Required<Pick<ProviderTextGeneration, "generateWorkflowDraft">>;
