@@ -11,18 +11,19 @@ import {
 } from "react";
 
 import { RelativeTime } from "~/components/RelativeTime";
+import { loadOptionalChunk } from "~/lib/chunkReloadGuard";
 import { issueEnvironment } from "~/state/issues";
 import { useEnvironmentQuery } from "~/state/query";
 import { textDirection } from "~/textDirection";
 
 import { PullRequestActorAvatar } from "../pullRequest/pullRequestPresentation";
+import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { issueStatePresentation } from "./issuePresentation";
 
-// Lazy because the block leads back to ChatMarkdown, which imports this preview.
 const LazyIssueDevelopmentContainer = lazy(() =>
-  import("./IssueDevelopmentContainer").then((module) => ({
+  loadOptionalChunk(() => import("./IssueDevelopmentContainer")).then((module) => ({
     default: module.IssueDevelopmentContainer,
   })),
 );
@@ -103,15 +104,17 @@ function IssuePreviewDevelopment({
   target: IssueLinkPreviewTarget;
 }) {
   return (
-    <Suspense fallback={null}>
-      <LazyIssueDevelopmentContainer
-        key={`${target.environmentId}:${detail.url}`}
-        surface="preview"
-        environmentId={target.environmentId}
-        reference={target.input}
-        detail={detail}
-      />
-    </Suspense>
+    <RenderErrorBoundary fallback={null}>
+      <Suspense fallback={null}>
+        <LazyIssueDevelopmentContainer
+          key={`${target.environmentId}:${detail.url}`}
+          surface="preview"
+          environmentId={target.environmentId}
+          reference={target.input}
+          detail={detail}
+        />
+      </Suspense>
+    </RenderErrorBoundary>
   );
 }
 
