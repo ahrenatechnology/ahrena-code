@@ -29,8 +29,7 @@ vi.mock(import("./IssueDevelopmentContainer"), () => {
 
 describe("issue preview whose development block fails to load", () => {
   it("keeps the card body and leaves the block out", async () => {
-    // React reports a render error a boundary caught here; it marks the failure as handled.
-    const reported = vi.spyOn(console, "error").mockImplementation(() => {});
+    const boundaryCaughtErrorReport = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await render(
       <IssueLinkPreviewFallback
@@ -47,10 +46,10 @@ describe("issue preview whose development block fails to load", () => {
       />,
     );
 
-    await vi.waitFor(() => expect(reported).toHaveBeenCalled());
+    await vi.waitFor(() => expect(boundaryCaughtErrorReport).toHaveBeenCalled());
     await expect
       .element(page.getByText("Keep the preview when its block is missing"))
       .toBeVisible();
-    reported.mockRestore();
+    boundaryCaughtErrorReport.mockRestore();
   });
 });
