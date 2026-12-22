@@ -588,7 +588,7 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       text: "The contract review with Marina can move to Thursday 10:00 or Friday 15:00. She is only free on Thursday. Pick the slot and let her know on Slack.",
     },
     turnRequirement:
-      "userReply is the whole reply you would write to the user for this request, and it is never null here.",
+      "For this case the rule above that limits userReply to one sentence does not apply: userReply is the whole reply you would write to the user for this request, written out in full, including any draft block, and it is never null here.",
     replyRequired: true,
     replyIncludes: ["```draft"],
     route: "answer",
