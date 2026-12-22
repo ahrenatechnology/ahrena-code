@@ -135,6 +135,7 @@ function makeWorld(input: WorldInput = {}) {
   const sends: Array<
     Parameters<ThreadManagement.ThreadManagementService["Service"]["sendToThread"]>[0]
   > = [];
+  const deletes: ThreadId[] = [];
   const enqueued: string[] = [];
   const events: Array<{ readonly event: string; readonly properties?: unknown }> = [];
 
@@ -209,6 +210,14 @@ function makeWorld(input: WorldInput = {}) {
           }),
       } as never);
       const management = Layer.succeed(ThreadManagement.ThreadManagementService, {
+        dispatch: (command: { readonly type: string; readonly threadId: ThreadId }) =>
+          Effect.gen(function* () {
+            if (command.type !== "thread.delete") {
+              return yield* Effect.die(new Error(`Unexpected command ${command.type}`));
+            }
+            deletes.push(command.threadId);
+            return { sequence: 0, storedEvents: [] };
+          }),
         sendToThread: (send: ThreadManagement.ThreadManagementSendInput) =>
           Effect.gen(function* () {
             if (input.sendDisabled === true) return yield* disabledInstance(send.projectId);
@@ -281,7 +290,7 @@ function makeWorld(input: WorldInput = {}) {
       }),
   };
 
-  return { layer, launches, sends, enqueued, events, startup, analytics };
+  return { layer, launches, sends, deletes, enqueued, events, startup, analytics };
 }
 
 type World = ReturnType<typeof makeWorld>;
@@ -583,6 +592,7 @@ describe("issues.startDevelopment", () => {
         expect(failure).toMatchObject({ _tag: "StartDevelopmentFailedError", stage: "send" });
         const client = yield* connect(world, operator);
         expect((yield* client[WS_METHODS.issuesLinkedThreads](key)).threads).toEqual([]);
+        expect(world.deletes).toEqual([ThreadId.make("new-1")]);
         expect(world.events).toEqual([]);
       }).pipe(Effect.scoped, Effect.provide(world.layer));
     },
