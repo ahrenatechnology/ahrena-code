@@ -116,6 +116,10 @@ impl Session {
         }
     }
 
+    fn is_running(&self) -> bool {
+        !matches!(self.phase, State::Idle | State::Failed)
+    }
+
     fn report(&self) -> StatusReport {
         StatusReport {
             state: self.phase,
@@ -184,6 +188,12 @@ impl Supervisor {
         self.shared.lock().report()
     }
 
+    /// Whether a session holds the engine, from the accepted start until its
+    /// cleanup is done. A failed session is over.
+    pub fn is_running(&self) -> bool {
+        self.shared.lock().is_running()
+    }
+
     /// Vet `profile`, write it privately and start the bundled engine on it.
     pub fn start(&self, profile: &str) -> Result<(), SupervisorError> {
         let sanitized = sanitize(profile)?;
@@ -207,7 +217,7 @@ impl Supervisor {
 
     fn claim(&self, federated: bool) -> Result<(), SupervisorError> {
         let mut session = self.shared.lock();
-        if !matches!(session.phase, State::Idle | State::Failed) {
+        if session.is_running() {
             return Err(SupervisorError::Busy);
         }
         *session = Session::idle();
@@ -247,7 +257,7 @@ impl Supervisor {
     /// Ask the engine to stop. The state moves to `idle` once it has exited.
     pub fn stop(&self) -> Result<(), SupervisorError> {
         let mut session = self.shared.lock();
-        if matches!(session.phase, State::Idle | State::Failed) {
+        if !session.is_running() {
             return Err(SupervisorError::NotRunning);
         }
         session.stop_requested = true;

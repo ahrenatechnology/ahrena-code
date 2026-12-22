@@ -14,6 +14,7 @@ use crate::protocol::{
     CONNECTION_BUSY_MESSAGE, ErrorCode, ProtocolError, Request, Response, read_request,
     write_response,
 };
+use crate::replacement::{ReplyHold, Retirement, StartOutcome};
 use crate::supervisor::{Supervisor, SupervisorError};
 
 /// How long a connected client may stay silent before it is dropped.
@@ -64,6 +65,7 @@ pub struct Server {
     policy: PeerPolicy,
     supervisor: Arc<Supervisor>,
     logger: Logger,
+    retirement: Option<Arc<Retirement>>,
 }
 
 impl Server {
@@ -80,7 +82,14 @@ impl Server {
             policy,
             supervisor,
             logger,
+            retirement: None,
         }
+    }
+
+    /// Leave for the current build once an update replaces this one.
+    pub fn with_retirement(mut self, retirement: Arc<Retirement>) -> Self {
+        self.retirement = Some(retirement);
+        self
     }
 
     /// Accept connections forever, each served on its own thread.
@@ -142,7 +151,9 @@ impl Server {
         let mut reader = BufReader::new(stream);
         let mut writer = stream;
         loop {
-            let response = match read_request(&mut reader) {
+            // A hold outlives the write below: a replaced helper exits only
+            // once its refusal has left.
+            let (response, _hold) = match read_request(&mut reader) {
                 Ok(None) => return Ok(()),
                 Ok(Some(request)) => self.dispatch(request),
                 Err(ProtocolError::Io(_)) => return Ok(()),
@@ -154,19 +165,23 @@ impl Server {
                     );
                     return Ok(());
                 }
-                Err(error) => Response::error(ErrorCode::BadRequest, &error.to_string()),
+                Err(error) => (
+                    Response::error(ErrorCode::BadRequest, &error.to_string()),
+                    None,
+                ),
             };
             write_response(&mut writer, &response)?;
         }
     }
 
-    fn dispatch(&self, request: Request) -> Response {
+    fn dispatch(&self, request: Request) -> (Response, Option<ReplyHold<'_>>) {
         let result = match request {
             Request::Start { profile } => {
                 self.logger.info("request: start");
-                self.supervisor
-                    .start(profile.expose_secret())
-                    .map(|()| Response::Ok)
+                match self.start(profile.expose_secret()) {
+                    StartOutcome::Ran(result) => result.map(|()| Response::Ok),
+                    StartOutcome::Refused(hold) => return (self.refuse_replaced(), Some(hold)),
+                }
             }
             Request::Stop {} => {
                 self.logger.info("request: stop");
@@ -190,12 +205,30 @@ impl Server {
                     .map(|()| Response::Ok)
             }
         };
-        result.unwrap_or_else(|error| {
+        let response = result.unwrap_or_else(|error| {
             let (code, message) = describe(&error);
             self.logger
                 .info(&format!("request failed: {code:?}: {error}"));
             Response::error(code, &message)
-        })
+        });
+        (response, None)
+    }
+
+    fn start(&self, profile: &str) -> StartOutcome<'_> {
+        match &self.retirement {
+            Some(retirement) => retirement.start(profile),
+            None => StartOutcome::Ran(self.supervisor.start(profile)),
+        }
+    }
+
+    /// The answer to a start on a replaced helper: its engine pins are those
+    /// of the build it came from.
+    fn refuse_replaced(&self) -> Response {
+        self.logger.info("start refused: the helper was updated");
+        Response::error(
+            ErrorCode::EngineUnavailable,
+            "the helper was updated; try again",
+        )
     }
 }
 

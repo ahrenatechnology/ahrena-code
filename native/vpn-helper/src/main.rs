@@ -17,8 +17,21 @@ use ahrena_vpn_helper::peer::{CLIENT_IDENTIFIER, PeerPolicy};
 use ahrena_vpn_helper::pin::Pins;
 use ahrena_vpn_helper::platform::{system_code_signature, system_engine_signature};
 use ahrena_vpn_helper::redact::SecretRegistry;
+use ahrena_vpn_helper::replacement::{FileImage, ProcessExit, Retirement};
 use ahrena_vpn_helper::server::Server;
 use ahrena_vpn_helper::supervisor::{Supervisor, SupervisorConfig};
+
+/// How often the helper looks for an update that replaced it.
+const REPLACEMENT_CHECK_INTERVAL: Duration = Duration::from_secs(5);
+
+/// Ends the process with success; launchd (`KeepAlive`) starts it again.
+struct ExitProcess;
+
+impl ProcessExit for ExitProcess {
+    fn exit(&self) {
+        std::process::exit(0);
+    }
+}
 
 fn main() -> ExitCode {
     let logger = Logger::new(Arc::new(StderrSink::new()), SecretRegistry::default());
@@ -32,6 +45,9 @@ fn main() -> ExitCode {
 }
 
 fn run(logger: &Logger) -> Result<(), String> {
+    // Recorded first, so an update that lands during startup is still seen.
+    let exe = std::env::current_exe().map_err(|e| format!("cannot find itself: {e}"))?;
+    let image = FileImage::record(&exe).map_err(|e| format!("cannot find itself: {e}"))?;
     let checker =
         system_code_signature().ok_or("code-signing checks are not available on this platform")?;
     let client_pins = pins("client", built_client_pins(), logger)?;
@@ -45,7 +61,6 @@ fn run(logger: &Logger) -> Result<(), String> {
     let policy = PeerPolicy::for_team(built_team_id(), CLIENT_IDENTIFIER, checker)
         .map_err(|e| e.to_string())?
         .with_pins(client_pins);
-    let exe = std::env::current_exe().map_err(|e| format!("cannot find itself: {e}"))?;
     let bundled = locate_engine(&exe).map_err(|e| e.to_string())?;
     let signature =
         system_engine_signature(built_team_id(), DEFAULT_ENGINE_IDENTIFIER, engine_pins)
@@ -66,18 +81,22 @@ fn run(logger: &Logger) -> Result<(), String> {
         Duration::from_secs(30),
         Duration::from_secs(5),
     );
-    let supervisor =
-        Supervisor::new(config, logger.clone()).map_err(|e| format!("work directory: {e}"))?;
+    let supervisor = Arc::new(
+        Supervisor::new(config, logger.clone()).map_err(|e| format!("work directory: {e}"))?,
+    );
     let listener = bind_socket(Path::new(SOCKET_PATH)).map_err(|e| format!("socket: {e}"))?;
     logger.info("listening");
-    Arc::new(Server::new(
-        listener,
-        policy,
-        Arc::new(supervisor),
+    let retirement = Arc::new(Retirement::new(
+        Box::new(image),
+        Arc::clone(&supervisor),
+        Box::new(ExitProcess),
         logger.clone(),
-    ))
-    .run()
-    .map_err(|e| format!("server stopped: {e}"))
+    ));
+    Arc::clone(&retirement).watch(REPLACEMENT_CHECK_INTERVAL);
+    let server = Server::new(listener, policy, supervisor, logger.clone());
+    Arc::new(server.with_retirement(retirement))
+        .run()
+        .map_err(|e| format!("server stopped: {e}"))
 }
 
 /// Parse a build-time pin list. A list that does not parse stops the helper:

@@ -13,8 +13,10 @@ use ahrena_vpn_helper::peer::{
     CLIENT_IDENTIFIER, CS_RUNTIME, CodeSignature, PeerError, PeerPolicy, PeerToken, SigningInfo,
 };
 use ahrena_vpn_helper::redact::SecretRegistry;
+use ahrena_vpn_helper::replacement::Retirement;
 use ahrena_vpn_helper::server::Server;
 use ahrena_vpn_helper::supervisor::Supervisor;
+use common::replacement::{Exits, Image};
 use common::{profile, session_dirs};
 use serde_json::{Value, json};
 
@@ -373,4 +375,32 @@ fn a_flood_of_unauthorized_connections_does_not_leave_an_authorized_client_busy(
     // The flood is gone, so even a single attempt is served.
     let served = forward_status(&h, &Backoff::new(1, Duration::from_millis(20)));
     assert_eq!(served["state"], "idle", "{served}");
+}
+
+#[test]
+fn a_start_on_a_replaced_helper_is_answered_engine_unavailable_before_the_exit() {
+    let h = harness(true);
+    let exits = Arc::new(AtomicUsize::new(0));
+    let retirement = Retirement::new(
+        Box::new(Image(Arc::new(true.into()))),
+        Arc::clone(&h.supervisor),
+        Box::new(Exits(Arc::clone(&exits))),
+        Logger::new(h.env.sink.clone(), SecretRegistry::default()),
+    );
+    let server = Arc::into_inner(h.server)
+        .expect("sole owner")
+        .with_retirement(Arc::new(retirement));
+    let handle = std::thread::spawn(move || server.serve_one().expect("serve"));
+    let writer = UnixStream::connect(&h.socket).expect("connect");
+    let mut client = Client {
+        reader: BufReader::new(writer.try_clone().expect("clone")),
+        writer,
+    };
+    let refused = client.send(&json!({"type": "start", "profile": profile("connect.test")}));
+    assert_eq!(refused["code"], "engine_unavailable");
+    assert_eq!(refused["message"], "the helper was updated; try again");
+    drop(client);
+    handle.join().expect("server thread");
+    assert_eq!(exits.load(Ordering::SeqCst), 1);
+    assert!(session_dirs(&h.env.work_root).is_empty());
 }
