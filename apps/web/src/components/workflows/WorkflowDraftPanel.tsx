@@ -14,7 +14,6 @@ import {
 } from "./workflowDraftPanel.logic";
 import { WorkflowProblemList } from "./WorkflowProblemList";
 
-/** What a draft left to fix in the text it put in the editor, shown above the code. */
 export function WorkflowDraftProblems({
   problems,
 }: {
@@ -30,7 +29,6 @@ export function WorkflowDraftProblems({
   );
 }
 
-/** How the last request went: what was asked, and what came of it. */
 function DraftOutcome({
   state,
   onRestore,
@@ -97,10 +95,7 @@ function DraftOutcome({
   );
 }
 
-/**
- * The column beside the workflow editor where a person asks for changes to the open file. It has
- * no way to save: that stays with the editor.
- */
+// The panel has no way to save: that stays with the editor.
 export function WorkflowDraftPanel({
   state,
   request,
@@ -116,7 +111,6 @@ export function WorkflowDraftPanel({
   readonly onRequestChange: (request: string) => void;
   readonly onSend: () => void;
   readonly onRestore?: (() => void) | undefined;
-  /** Whether this person may change the server's workflows. */
   readonly allowed: boolean;
   readonly offline: boolean;
   readonly deleting: boolean;
@@ -163,7 +157,7 @@ export function WorkflowDraftPanel({
           >
             <Textarea
               size="sm"
-              aria-label={gt`Request`}
+              aria-label={gt({ context: "noun, the text of the request" })`Request`}
               placeholder={gt`What should this file do?`}
               value={request}
               disabled={running}
