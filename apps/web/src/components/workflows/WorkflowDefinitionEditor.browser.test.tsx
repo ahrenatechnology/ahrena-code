@@ -19,6 +19,7 @@ import "~/components/workflows/WorkflowDefinitionEditor";
 import "~/components/workflows/WorkflowsPage";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
+import { auditAccessibility } from "../../../test/axe";
 import {
   answerRpc,
   ENVIRONMENT_ID,
@@ -158,6 +159,14 @@ describe("WorkflowDefinitionEditor chat panel", () => {
     await expect.element(problems).toMatchTextContent("Nothing was saved.");
     await expect.element(problems).toMatchTextContent('Expected ";".');
     expect(editor.writes).toEqual([]);
+    // The assembled page. Left for a follow-up, both older than the panel: the muted text of the
+    // header's unpressed Code/Graph toggle, and of the problem list's lines on its error tint.
+    expect(
+      await auditAccessibility(document.body, [
+        { rule: "color-contrast", selector: '[data-slot="toggle"][data-variant="segmented"]' },
+        { rule: "color-contrast", selector: '[role="alert"] li' },
+      ]),
+    ).toEqual([]);
 
     await page.getByRole("button", { name: "Restore the previous text" }).click();
     await vi.waitFor(() => expect(bufferText()).toContain("const release = 1;"), untilHighlighted);
@@ -170,6 +179,8 @@ describe("WorkflowDefinitionEditor chat panel", () => {
   it("shows a failed draft in the panel and leaves the buffer as it was", async () => {
     await using editor = await openEditor();
     await expect.element(panelTitle()).toBeVisible();
+    using warned = vi.spyOn(console, "warn");
+    using errored = vi.spyOn(console, "error");
 
     // An unsaved edit of the person's own, which the failure must not take.
     await userEvent.click(editorContent()!);
@@ -190,5 +201,8 @@ describe("WorkflowDefinitionEditor chat panel", () => {
     await vi.waitFor(() => expect(editorIsEditable()).toBe(true), untilHighlighted);
     expect(bufferText()).toBe(before);
     expect(editor.writes).toEqual([]);
+    // The failure carries whatever the server or the transport put in it: the panel alone shows it.
+    const logged = [...warned.mock.calls, ...errored.mock.calls].map(String).join("\n");
+    expect(logged).not.toContain("workflow definition draft");
   });
 });
