@@ -203,6 +203,28 @@ the URL-encoded SAMLResponse it collected. The helper only relays it. When a
 connected tunnel re-authenticates, the helper starts the same flow again: it
 answers the placeholder credentials again and surfaces the new challenge.
 
+### Updates and replacement
+
+The engine pins are compiled into the helper, and launchd keeps the process
+running across app updates. So the helper records its own executable at
+startup (device, inode, size and modification time) and looks again every 5
+seconds, and on every `start`. When another file is at that path:
+
+- idle, it logs `executable replaced; exiting so launchd starts the current
+  helper` and exits with success; `KeepAlive` starts the helper from the
+  current bundle;
+- with a session running, it waits for the session to end first, so an update
+  never cuts a tunnel;
+- a `start` is refused with `engine_unavailable` ("the helper was updated; try
+  again"), and the helper exits once that reply is written, if idle.
+
+A missing executable is not a replacement: the helper stays until a file
+appears. A helper that was not replaced never exits because the engine fails
+its checks. No `sudo`, reboot or re-approval is needed. A helper from a build
+without this check still has to be restarted once by hand
+(`sudo launchctl kickstart -k system/technology.ahrena.code.vpn-helper`) or by
+a reboot.
+
 ## Socket protocol
 
 Newline-delimited JSON on `/var/run/technology.ahrena.code.vpn-helper.sock`
@@ -272,6 +294,7 @@ answer cannot add a management command.
 | `src/client.rs`, `src/client_bin.rs`                                 | the dedicated `vpn-helper-client` forwarding loop and its binary                                                             |
 | `src/protocol.rs`, `src/management.rs`                               | socket protocol; engine management protocol                                                                                  |
 | `src/supervisor.rs`                                                  | session lifecycle                                                                                                            |
+| `src/replacement.rs`                                                 | noticing that an update replaced the helper, and exiting when idle                                                           |
 | `src/server.rs`, `src/main.rs`                                       | socket server and daemon entry point                                                                                         |
 | `launchd/`                                                           | launchd plist template (not wired into packaging)                                                                            |
 | `tests/support/fake_engine.rs`                                       | test-only stand-in for the engine (`fake-engine` feature)                                                                    |
