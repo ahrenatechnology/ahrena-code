@@ -4,11 +4,15 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import { WorkflowDraftOutput } from "@t3tools/provider-core/server/textGenerationOperations";
+import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGenerationUtils";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
+import { draftPrompt } from "../../apps/server/src/workflows/WorkflowDrafts.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { cases } from "./cases.ts";
 import { type Case, grade } from "./grade.ts";
@@ -54,15 +58,7 @@ const decodeResponse = Schema.decodeUnknownSync(
   ),
 );
 
-const instructions = [
-  "You write workflow definitions files for Ahrena Code. This is everything you know about them:",
-  "",
-  "<skill>",
-  skill,
-  "</skill>",
-  "",
-  "Reply with the complete definitions file in one ```ts code block and nothing else.",
-].join("\n");
+const decodeDraft = Schema.decodeUnknownOption(Schema.fromJsonString(WorkflowDraftOutput));
 
 const sample = Effect.fn("evaluateWorkflowAuthoring.sample")(function* (
   entry: Case,
@@ -80,8 +76,25 @@ const sample = Effect.fn("evaluateWorkflowAuthoring.sample")(function* (
     HttpClientRequest.setHeaders(proxy.headers),
     HttpClientRequest.bodyJson({
       model,
-      instructions,
-      input: [{ role: "user", content: entry.task }],
+      // The server's own prompt and reply schema, asking for a new file: there is no source yet.
+      input: [
+        {
+          role: "user",
+          content: draftPrompt(skill, {
+            name: `${entry.id}.ts`,
+            source: "",
+            request: entry.task,
+          }),
+        },
+      ],
+      text: {
+        format: {
+          type: "json_schema",
+          name: "workflow_draft",
+          schema: toJsonSchemaObject(WorkflowDraftOutput),
+          strict: true,
+        },
+      },
       reasoning: { effort: values.reasoning },
       store: false,
     }),
@@ -96,7 +109,11 @@ const sample = Effect.fn("evaluateWorkflowAuthoring.sample")(function* (
     .filter((item) => item.type === "message")
     .flatMap((item) => (item.content as Array<{ text?: string }>).map((part) => part.text ?? ""))
     .join("");
-  const code = /```(?:ts|typescript)?\n([\s\S]*?)```/.exec(reply)?.[1] ?? reply;
+  // A reply without the field is graded as it stands, and fails there.
+  const code = Option.match(decodeDraft(reply), {
+    onNone: () => reply,
+    onSome: (draft) => draft.source,
+  });
   const file = NodePath.join(outDirectory, `${entry.id}.${model}.${index}.ts`);
   NodeFS.writeFileSync(file, code);
   const problems = yield* Effect.promise(() => grade(file, entry));
