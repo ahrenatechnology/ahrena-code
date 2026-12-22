@@ -171,6 +171,11 @@ const openAwsSettings = async () => {
 
 const rowOf = (machine: string) => page.getByRole("row", { name: new RegExp(machine) });
 const time = (iso: string) => formatShortTimestamp(iso, DEFAULT_CLIENT_SETTINGS.timestampFormat);
+const stateCell = (machine: string, state: string) =>
+  rowOf(machine).getByRole("cell", { name: state, exact: true });
+// A substring match: the cell words the time as `até {time}` or `expirou às {time}`.
+const expiryCell = (machine: string, iso: string) =>
+  rowOf(machine).getByRole("cell", { name: time(iso) });
 
 it("#550/AC-1 lists the Mac's session and a connected environment's, each with its machine, state and expiry", async () => {
   using _fake = installFakeEnvironment([]);
@@ -189,13 +194,15 @@ it("#550/AC-1 lists the Mac's session and a connected environment's, each with i
   const mac = rowOf("Este Mac");
   // The Mac has no active profile, so its account and role cell is the dash (as today's `-`, per the wireframe).
   await expect.element(mac.getByRole("cell", { name: "—", exact: true })).toBeVisible();
-  await expect.element(mac).toHaveTextContent("Válida");
-  await expect.element(mac).toHaveTextContent(time(MAC_EXPIRES_AT));
+  await expect.element(stateCell("Este Mac", "Válida")).toBeVisible();
+  await expect.element(expiryCell("Este Mac", MAC_EXPIRES_AT)).toBeVisible();
   await expect.element(mac.getByRole("button", { name: "Entrar", exact: true })).toBeVisible();
   const workstation = rowOf(MACHINE);
-  await expect.element(workstation).toHaveTextContent(`${ACCOUNT_ID} · ${ROLE_NAME}`);
-  await expect.element(workstation).toHaveTextContent("Expirada");
-  await expect.element(workstation).toHaveTextContent(time(WORKSTATION_EXPIRED_AT));
+  await expect
+    .element(workstation.getByRole("cell", { name: `${ACCOUNT_ID} · ${ROLE_NAME}`, exact: true }))
+    .toBeVisible();
+  await expect.element(stateCell(MACHINE, "Expirada")).toBeVisible();
+  await expect.element(expiryCell(MACHINE, WORKSTATION_EXPIRED_AT)).toBeVisible();
   await expect
     .element(workstation.getByRole("button", { name: "Entrar de novo", exact: true }))
     .toBeVisible();
@@ -258,9 +265,8 @@ it("#550/AC-2 signs in on the environment, shows its link and code until it comp
   await expect.element(page.getByRole("button", { name: "Cancelar" })).toBeVisible();
 
   signIn.resolve();
-  const workstation = rowOf(MACHINE);
-  await expect.element(workstation).toHaveTextContent("Válida");
-  await expect.element(workstation).toHaveTextContent(time(WORKSTATION_NEW_EXPIRY));
+  await expect.element(stateCell(MACHINE, "Válida")).toBeVisible();
+  await expect.element(expiryCell(MACHINE, WORKSTATION_NEW_EXPIRY)).toBeVisible();
   await expect.element(page.getByText(USER_CODE, { exact: true })).not.toBeInTheDocument();
 });
 
@@ -270,7 +276,7 @@ it("#550/AC-1 keeps the other machines' rows when one machine's sessions cannot 
   using _sessions = answerRpc(WS_METHODS.machineAwsSessions, () => Effect.die("unreachable"));
   await using _app = await openAwsSettings();
 
-  await expect.element(rowOf("Este Mac")).toHaveTextContent("Válida");
+  await expect.element(stateCell("Este Mac", "Válida")).toBeVisible();
   await expect
     .element(page.getByText(`Não foi possível ler as sessões de ${MACHINE}.`, { exact: false }))
     .toBeVisible();
