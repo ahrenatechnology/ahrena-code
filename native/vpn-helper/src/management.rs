@@ -9,7 +9,8 @@ pub use crate::protocol::Prompt;
 use crate::protocol::{DynamicChallenge, PromptKind};
 
 /// Sent once, right after the engine connects: report state changes, then
-/// let it leave the hold that `--management-hold` put it in.
+/// let it leave the hold that `--management-hold` put it in. A restart puts
+/// it back there; the supervisor releases those holds as they are reported.
 pub const STARTUP_COMMANDS: [&str; 2] = ["state on", "hold release"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

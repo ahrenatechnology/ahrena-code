@@ -100,6 +100,9 @@ struct Session {
     federated: bool,
     pending_challenge: Option<PendingChallenge>,
     placeholder_sent: bool,
+    /// `STARTUP_COMMANDS` already answers the hold the engine starts in; every
+    /// later one, after a soft restart, has to be released on its own.
+    startup_hold_pending: bool,
 }
 
 impl Session {
@@ -113,6 +116,7 @@ impl Session {
             federated: false,
             pending_challenge: None,
             placeholder_sent: false,
+            startup_hold_pending: true,
         }
     }
 
@@ -505,7 +509,7 @@ fn follow_management(
         match read_line_bounded(&mut reader, &mut line, MAX_ENGINE_LINE_BYTES) {
             Ok(false) => return Ok(()),
             Ok(true) => {
-                handle_line(shared, launched, &String::from_utf8_lossy(&line));
+                handle_line(shared, &launched.dir, &String::from_utf8_lossy(&line));
                 line.clear();
             }
             Err(e)
@@ -543,8 +547,13 @@ fn enforce_stop(shared: &Shared, launched: &mut Launched, sent: &mut Option<Inst
     }
 }
 
-fn handle_line(shared: &Shared, launched: &Launched, line: &str) {
-    match parse_line(line) {
+fn handle_line(shared: &Shared, dir: &SessionDir, line: &str) {
+    let event = parse_line(line);
+    // Either one shows the engine is past its first hold, reported or not.
+    if matches!(event, Event::Prompt(_) | Event::State(_)) {
+        shared.lock().startup_hold_pending = false;
+    }
+    match event {
         Event::DynamicChallenge(challenge) => {
             shared.logger.info("engine sent a dynamic challenge");
             shared.lock().pending_challenge = Some(challenge);
@@ -576,7 +585,7 @@ fn handle_line(shared: &Shared, launched: &Launched, line: &str) {
                 session.prompt = Some(prompt);
             }
         }
-        Event::State(EngineState::Connected) => on_connected(shared, launched),
+        Event::State(EngineState::Connected) => on_connected(shared, dir),
         Event::State(EngineState::Other) => {
             let mut session = shared.lock();
             if matches!(session.phase, State::Connected | State::Starting) {
@@ -594,7 +603,28 @@ fn handle_line(shared: &Shared, launched: &Launched, line: &str) {
                 "the engine reported a fatal error",
             ),
         ),
-        Event::State(EngineState::Exiting) | Event::HoldWaiting | Event::Other => {}
+        Event::HoldWaiting => release_hold(shared),
+        Event::State(EngineState::Exiting) | Event::Other => {}
+    }
+}
+
+/// The engine goes back to the management hold on every restart and waits
+/// there for good unless released. A session being stopped stays held.
+fn release_hold(shared: &Shared) {
+    let mut session = shared.lock();
+    let covered_by_startup = std::mem::take(&mut session.startup_hold_pending);
+    if covered_by_startup || session.stop_requested {
+        return;
+    }
+    if let Some(writer) = session.writer.as_mut() {
+        if send_commands(writer, &["hold release".to_owned()]).is_ok() {
+            shared.logger.info("engine restarted; releasing its hold");
+        } else {
+            shared
+                .logger
+                .info("could not release the engine's hold after a restart");
+            session.failure = Some(Failure::MANAGEMENT_UNUSABLE);
+        }
     }
 }
 
@@ -611,8 +641,8 @@ fn set_failure(shared: &Shared, failure: Failure) {
 }
 
 /// The engine is up: the profile has done its job, so delete it.
-fn on_connected(shared: &Shared, launched: &Launched) {
-    if launched.dir.remove_profile().is_err() {
+fn on_connected(shared: &Shared, dir: &SessionDir) {
+    if dir.remove_profile().is_err() {
         shared.logger.info("could not delete the temporary profile");
     }
     let mut session = shared.lock();
@@ -633,7 +663,173 @@ fn on_connected(shared: &Shared, launched: &Launched) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Cursor;
+    use crate::engine_install::{EngineIdentity, EnginePolicy, EngineSignature};
+    use crate::engine_path::check_engine_file;
+    use crate::log::MemorySink;
+    use crate::redact::SecretRegistry;
+    use std::io::{Cursor, Read};
+
+    const HOLD: &str = ">HOLD:Waiting for hold release:0";
+    const RECONNECTING: &str = ">STATE:1700000000,RECONNECTING,auth-failure,,,,,";
+    const NEED_AUTH: &str = ">PASSWORD:Need 'Auth' username/password";
+
+    /// The engine is never started by these tests.
+    struct Unused;
+
+    impl EngineSignature for Unused {
+        fn verify(&self, _: &Path) -> Result<EngineIdentity, EngineError> {
+            Err(EngineError::SignatureInvalid)
+        }
+    }
+
+    /// A session past its startup commands, with the engine's end of the
+    /// management connection in the test's hands.
+    struct Harness {
+        shared: Shared,
+        dir: SessionDir,
+        engine: UnixStream,
+        sink: Arc<MemorySink>,
+        _tmp: tempfile::TempDir,
+    }
+
+    impl Harness {
+        fn new(federated: bool) -> Self {
+            let tmp = tempfile::tempdir().expect("tempdir");
+            let (writer, engine) = UnixStream::pair().expect("pair");
+            engine.set_nonblocking(true).expect("nonblocking");
+            let sink = Arc::new(MemorySink::default());
+            let binary = std::env::current_exe().expect("test binary");
+            let guard = EngineGuard::new(
+                check_engine_file(&binary).expect("an executable file"),
+                tmp.path().join("installed"),
+                EnginePolicy::trusting(0),
+                Box::new(Unused),
+            );
+            let mut session = Session::idle();
+            session.phase = State::Connecting;
+            session.federated = federated;
+            session.writer = Some(writer);
+            let shared = Shared {
+                config: SupervisorConfig::new(
+                    guard,
+                    tmp.path().join("w"),
+                    Duration::from_secs(1),
+                    Duration::from_secs(1),
+                ),
+                logger: Logger::new(sink.clone(), SecretRegistry::default()),
+                session: Mutex::new(session),
+            };
+            let dir = SessionDir::create(&tmp.path().join("w")).expect("session dir");
+            Self {
+                shared,
+                dir,
+                engine,
+                sink,
+                _tmp: tmp,
+            }
+        }
+
+        fn says(&self, line: &str) {
+            handle_line(&self.shared, &self.dir, line);
+        }
+
+        /// What the helper has written to the engine since the last call.
+        fn written(&mut self) -> String {
+            let mut bytes = Vec::new();
+            let end = self.engine.read_to_end(&mut bytes).expect_err("open");
+            assert_eq!(end.kind(), io::ErrorKind::WouldBlock);
+            String::from_utf8(bytes).expect("utf-8")
+        }
+    }
+
+    #[test]
+    fn the_initial_hold_is_left_to_the_startup_commands() {
+        let mut harness = Harness::new(false);
+        harness.says(HOLD);
+        assert_eq!(harness.written(), "");
+    }
+
+    #[test]
+    fn a_hold_after_a_restart_is_released() {
+        let mut harness = Harness::new(false);
+        harness.says(HOLD);
+        harness.says(RECONNECTING);
+        harness.says(HOLD);
+        assert_eq!(harness.written(), "hold release\n");
+        assert!(
+            harness
+                .sink
+                .lines()
+                .iter()
+                .any(|l| l.contains("engine restarted; releasing its hold"))
+        );
+    }
+
+    #[test]
+    fn a_restart_hold_is_released_even_if_the_initial_one_was_never_reported() {
+        let mut harness = Harness::new(false);
+        harness.says(RECONNECTING);
+        harness.says(HOLD);
+        assert_eq!(harness.written(), "hold release\n");
+    }
+
+    #[test]
+    fn a_hold_after_a_stop_was_requested_is_not_released() {
+        let mut harness = Harness::new(false);
+        harness.says(HOLD);
+        {
+            let mut session = harness.shared.lock();
+            session.stop_requested = true;
+            session.phase = State::Stopping;
+        }
+        harness.says(RECONNECTING);
+        harness.says(HOLD);
+        assert_eq!(harness.written(), "");
+    }
+
+    #[test]
+    fn a_hold_release_that_cannot_be_written_is_reported() {
+        let Harness {
+            shared,
+            dir,
+            engine,
+            sink,
+            _tmp,
+        } = Harness::new(false);
+        drop(engine);
+        handle_line(&shared, &dir, RECONNECTING);
+        handle_line(&shared, &dir, HOLD);
+        let status = shared.lock().report();
+        assert_eq!(status.failure, Some(FailureCode::ManagementUnavailable));
+        let lines = sink.lines();
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("could not release the engine's hold after a restart"))
+        );
+        assert!(!lines.iter().any(|l| l.contains("releasing its hold")));
+    }
+
+    #[test]
+    fn a_federated_restart_surfaces_the_pending_challenge() {
+        let mut harness = Harness::new(true);
+        harness.says(HOLD);
+        harness.says(NEED_AUTH);
+        assert!(harness.written().contains("ACS::35001"));
+        harness.says(
+            ">PASSWORD:Verification Failed: 'Auth' ['CRV1:R:state-1:b'Ti9B':https://idp.test/saml']",
+        );
+        harness.says(RECONNECTING);
+        harness.says(HOLD);
+        assert_eq!(harness.written(), "hold release\n");
+        harness.says(NEED_AUTH);
+        assert_eq!(harness.written(), "", "the placeholder is not sent again");
+        let status = harness.shared.lock().report();
+        assert_eq!(status.state, State::AwaitingInput);
+        let prompt = status.prompt.expect("prompt");
+        assert_eq!(prompt.kind, PromptKind::DynamicChallenge);
+        assert_eq!(prompt.challenge.as_deref(), Some("https://idp.test/saml"));
+    }
 
     #[test]
     fn engine_args_hold_only_the_helpers_own_paths_and_fixed_flags() {
