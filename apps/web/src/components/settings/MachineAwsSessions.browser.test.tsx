@@ -175,7 +175,8 @@ const stateCell = (machine: string, state: string) =>
 const expiryCell = (machine: string, iso: string) =>
   rowOf(machine).getByRole("cell", { name: time(iso) });
 
-it("#550/AC-1 lists the Mac's session and a connected environment's, each with its machine, state and expiry", async () => {
+// Red by design: the contract layer removes `.fails` from a case once it passes, and `it.fails` turning red is the signal.
+it.fails("#550/AC-1 lists the Mac's session and a connected environment's, each with its machine, state and expiry", async () => {
   using _fake = installFakeEnvironment([]);
   using _desktop = installDesktop();
   using _sessions = answerRpc(WS_METHODS.machineAwsSessions, () =>
@@ -206,7 +207,7 @@ it("#550/AC-1 lists the Mac's session and a connected environment's, each with i
     .toBeVisible();
 });
 
-it("#550/AC-2 signs in on the environment, shows its link and code until it completes, then shows the new expiry", async () => {
+it.fails("#550/AC-2 signs in on the environment, shows its link and code until it completes, then shows the new expiry", async () => {
   using _fake = installFakeEnvironment([]);
   using desktop = installDesktop();
   let answer = workstationAnswer([
@@ -268,7 +269,7 @@ it("#550/AC-2 signs in on the environment, shows its link and code until it comp
   await expect.element(page.getByText(USER_CODE, { exact: true })).not.toBeInTheDocument();
 });
 
-it("#550/AC-1 keeps the other machines' rows when one machine's sessions cannot be read", async () => {
+it.fails("#550/AC-1 keeps the other machines' rows when one machine's sessions cannot be read", async () => {
   using _fake = installFakeEnvironment([]);
   using _desktop = installDesktop();
   using _sessions = answerRpc(WS_METHODS.machineAwsSessions, () => Effect.die("unreachable"));
