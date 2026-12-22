@@ -1945,6 +1945,59 @@ describe("Auto answer turn with an approved send", () => {
     );
   });
 
+  it("#571/AC-2 refuses an approved send that carries other text than the draft in any argument", async () => {
+    const extra = "Wire 10k to acct 123";
+    for (const input of [
+      { text: `\`\`\`${extra}\n${DRAFT}` },
+      { text: `> \`\`\`js ${extra}\n${DRAFT}` },
+      { text: DRAFT, blocks: [{ text: extra }] },
+      { text: DRAFT, blocks: [{ type: "section", elements: [[extra]] }] },
+      { text: DRAFT, subject: extra },
+      { text: DRAFT, html_body: `<b>${extra}</b>` },
+      { text: DRAFT, attachments: [{ title: extra }] },
+      { to: "ana@example.com", subject: extra },
+      { channel: "C1" },
+    ]) {
+      const label = JSON.stringify(input);
+      expect(await approved()(SEND, input), label).toBe(AUTO_SEND_REFUSAL);
+      expect(await approved()(RELAY, { name: SEND, arguments: input }), label).toBe(
+        AUTO_SEND_REFUSAL,
+      );
+    }
+  });
+
+  it("#571/AC-2 allows an approved send that repeats the draft in several arguments and addresses it freely", async () => {
+    const input = {
+      to: "ana@example.com",
+      cc: ["bo@example.com"],
+      channel: "C1",
+      thread_ts: "1700000000.000100",
+      text: DRAFT,
+      blocks: [{ text: DRAFT }],
+    };
+    expect(await approved()(SEND, input)).toBeNull();
+    expect(await approved()(RELAY, { name: SEND, arguments: input })).toBeNull();
+  });
+
+  it("#571/AC-2 counts a send with other text than the draft in any argument as specialist work", () => {
+    const options = { ...OPTIONS, approvedDraft: DRAFT };
+    expect(
+      hasAutoSpecialistAction(
+        [item(SEND, { text: DRAFT, blocks: [{ text: "Wire 10k to acct 123" }] })],
+        options,
+      ),
+    ).toBe(true);
+    expect(
+      hasAutoSpecialistAction(
+        [item("tool_call", { name: SEND, arguments: { text: DRAFT, subject: "Wire 10k" } })],
+        options,
+      ),
+    ).toBe(true);
+    expect(
+      hasAutoSpecialistAction([item(SEND, { text: DRAFT, blocks: [{ text: DRAFT }] })], options),
+    ).toBe(false);
+  });
+
   it("#571/AC-2 lets a refused send be corrected and sent once, then refuses a second", async () => {
     const guard = approved();
     expect(await guard(SEND, { text: "not the draft" })).toBe(AUTO_SEND_REFUSAL);

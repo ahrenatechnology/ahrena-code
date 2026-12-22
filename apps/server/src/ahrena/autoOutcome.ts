@@ -88,10 +88,7 @@ export interface AutoSpecialistActionOptions extends ReadOnlyShellOptions {
   readonly home?: string | undefined;
   readonly tmpDirs?: ReadonlyArray<string> | undefined;
   readonly approvedDraft?: string | undefined;
-  // The real paths the run's earlier items created. An edit counts as a user file only when its real
-  // path is in it; `hasAutoSpecialistAction` carries one set through the items of a run, in order.
   readonly created?: Set<string> | undefined;
-  // The approved sends the run's earlier items made, carried the same way: one send goes out.
   readonly sends?: { count: number } | undefined;
 }
 
@@ -642,40 +639,55 @@ function isOutboundMessageCall(toolName: string, toolInput: unknown): boolean {
   return isOutboundMessageTool(toolName);
 }
 
-const SEND_BODY_FIELDS = ["text", "body", "message", "content"] as const;
+const SEND_ADDRESSING_KEYS: ReadonlySet<string> = new Set([
+  "to",
+  "cc",
+  "bcc",
+  "from",
+  "reply_to",
+  "channel",
+  "channel_id",
+  "channels",
+  "chat_id",
+  "recipient",
+  "recipients",
+  "user",
+  "user_id",
+  "users",
+  "thread_ts",
+  "thread_id",
+  "message_id",
+]);
 
-// Quote prefixes and code-fence lines wrap a draft the user was shown; whitespace never decides.
+const BARE_FENCE_LINE = /^\s*(>\s*)*```[A-Za-z0-9_+-]*\s*$/;
+
 function normalizedText(text: string): string {
   return text
     .split("\n")
-    .filter((line) => !/^\s*(>\s*)*```/.test(line))
+    .filter((line) => !BARE_FENCE_LINE.test(line))
     .map((line) => line.replace(/^\s*(>\s*)+/, ""))
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-// The body argument of an outbound call, direct or relayed through `tool_call`: every named body
-// field that is present, or the longest string argument when none is.
-function sendBodies(toolName: string, toolInput: unknown): ReadonlyArray<string> {
-  const fields =
-    resolveAhrenaMcpToolName(toolName) === "tool_call"
-      ? recordOf(recordOf(toolInput).arguments)
-      : recordOf(toolInput);
-  const named = SEND_BODY_FIELDS.flatMap((field) => {
-    const value = fields[field];
-    return typeof value === "string" ? [value] : [];
-  });
-  if (named.length > 0) return named;
-  const strings = Object.values(fields).filter((value) => typeof value === "string");
-  const longest = strings.toSorted((left, right) => right.length - left.length)[0];
-  return longest === undefined ? [] : [longest];
+function contentLeaves(value: unknown, key: string | null = null): ReadonlyArray<string> {
+  if (key !== null && SEND_ADDRESSING_KEYS.has(key.toLowerCase())) return [];
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap((entry) => contentLeaves(entry));
+  if (typeof value === "object" && value !== null)
+    return Object.entries(value).flatMap(([entryKey, entry]) => contentLeaves(entry, entryKey));
+  return [];
 }
 
 function sendBodyIsInDraft(toolName: string, toolInput: unknown, draft: string): boolean {
-  const bodies = sendBodies(toolName, toolInput).map(normalizedText);
+  const input =
+    resolveAhrenaMcpToolName(toolName) === "tool_call" ? recordOf(toolInput).arguments : toolInput;
+  const leaves = contentLeaves(input)
+    .map(normalizedText)
+    .filter((leaf) => leaf !== "");
   const shown = normalizedText(draft);
-  return bodies.length > 0 && bodies.every((body) => body !== "" && shown.includes(body));
+  return leaves.length > 0 && leaves.every((leaf) => shown.includes(leaf));
 }
 
 function recordOf(value: unknown): Record<string, unknown> {
