@@ -23,7 +23,6 @@ import type {
   IssueEvent,
   IssueEventReference,
   IssueLabelCandidate,
-  IssueLinkedPullRequest,
   IssueListEntry,
   IssueReaction,
   IssueRef,
@@ -81,11 +80,11 @@ import {
   PullRequestActorLabel,
   PullRequestLabelChip,
   PullRequestMetaLine,
-  PullRequestStateGlyph,
 } from "../pullRequest/pullRequestPresentation";
 import { IssueCommentComposer } from "./IssueCommentComposer";
 import { IssueDetailGhost } from "./IssueDetailGhost";
 import { IssueThreadLinks } from "./IssueThreadLinks";
+import { LinkedPullRequestRow } from "./LinkedPullRequestRow";
 import { WorkflowRunsAbout } from "../workflows/WorkflowRunsAbout";
 import { ReactionBar } from "../pullRequest/PullRequestReactions";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
@@ -358,54 +357,6 @@ function IssueAssigneePicker({
 type TimelineItem =
   | { kind: "comment"; at: number; comment: IssueComment }
   | { kind: "event"; at: number; event: IssueEvent };
-
-function LinkedPullRequestRow({
-  link,
-  scope,
-  onSelect,
-}: {
-  link: IssueLinkedPullRequest;
-  /** The issue's own repository, left off a pull request that lives in it. */
-  scope: string;
-  onSelect: (() => void) | null;
-}) {
-  const body = (
-    <>
-      <PullRequestStateGlyph state={link.state} isDraft={link.isDraft} />
-      <span className="min-w-0 flex-1 truncate text-sm" dir={textDirection(link.title)}>
-        {link.title}
-      </span>
-      <PullRequestMetaLine className="shrink-0 text-xs text-muted-foreground">
-        {link.closesIssue ? (
-          <span>
-            <T>Closes this issue</T>
-          </span>
-        ) : null}
-        <span className="tabular-nums">
-          {link.repository.toLowerCase() === scope.toLowerCase() ? "" : link.repository}#
-          {link.number}
-        </span>
-      </PullRequestMetaLine>
-    </>
-  );
-  const className =
-    "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent";
-  return onSelect ? (
-    <button
-      type="button"
-      className={className}
-      onPointerEnter={preloadPullRequestDetailPanel}
-      onFocus={preloadPullRequestDetailPanel}
-      onClick={onSelect}
-    >
-      {body}
-    </button>
-  ) : (
-    <a href={link.url} target="_blank" rel="noopener noreferrer" className={className}>
-      {body}
-    </a>
-  );
-}
 
 /** The sentence for an event, its source shown as a link where the tracker named one. */
 function IssueEventText({

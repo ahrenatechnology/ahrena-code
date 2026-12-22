@@ -13069,11 +13069,67 @@
   "7a35b2050efbd057": ["Activité (", ["count"], ")"],
   "7bab2b82defa0500": "Vous ne pouvez pas commenter ici.",
   "516def6f5a881e00": "Ferme ce ticket",
+  "e0854c63dd764d38": "Le gestionnaire de tickets limite les requêtes. Réessayez plus tard.",
+  "241053ea144cc19c": "Le gestionnaire de tickets n'est pas disponible dans cet environnement.",
+  "3a1a7a2c38964671": "Le gestionnaire de tickets n'a pas d'identifiants valides. Vérifiez le compte dans les Paramètres.",
+  "5b85c72ea26b44b3": "La requête au gestionnaire de tickets a échoué.",
+  "b069c5989bb8e679": ["Aucun projet n'est associé au dépôt ", ["repository"], "."],
+  "55e1aa43775df892": [
+    "Crée un fil dans le projet ",
+    ["project"],
+    " et envoie le ticket à Athena."
+  ],
+  "193c7c513496e8a6": [
+    "Ajoutez une copie locale de ",
+    ["repository"],
+    " comme projet, puis recommencez."
+  ],
+  "896193a7deec60fb": "Ce projet n'a pas de modèle par défaut. Choisissez un modèle pour continuer.",
+  "7beb5f5865d759b4": "Le fournisseur du modèle par défaut n'est pas disponible dans cet environnement. Choisissez-en un autre.",
+  "79896b3022f50f65": ["Compte : ", ["account"], " · valeur par défaut du projet"],
+  "1a52bef06dea988c": [
+    "Compte : ",
+    ["account"],
+    " · ce fil uniquement ; la valeur par défaut du projet ne change pas"
+  ],
+  "21827046383a713a": "Impossible de démarrer",
+  "7cf1e574b538aab8": "Le fournisseur du modèle choisi est désactivé. Choisissez un autre modèle ou compte.",
+  "49303b039e7e7739": ["Le fil n'a pas été créé. Code : ", ["id"]],
+  "1cead994d216a146": ["Le développement n'a pas démarré et rien n'a été laissé. Code : ", ["id"]],
+  "df230ae760f07b47": "Ticket trop long",
+  "40a6ae70bc73d0a6": "Le ticket ne tient pas dans le premier message. Raccourcissez-le et réessayez.",
+  "3d123a64e21a8e57": "Ticket fermé",
+  "37f980781e87f090": "Impossible de démarrer le développement sur un ticket fermé.",
   "fd93f4720ff70aaf": "Aucun",
   "b6a29fff7c7c0808": "Aucun",
   "54420465784bb1bd": "Charger les commentaires plus anciens",
   "a315f1af55e1949b": "Impossible de charger les commentaires.",
   "9d82ebf35bfb4043": "Rien ne s’est encore passé ici.",
+  "34bcd5afe3f15bb6": "Terminé",
+  "9cf081dbd1cf227d": "Développement",
+  "53721492eb075947": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " autre pull request"],
+        "other": [["count"], " autres pull requests"]
+      }
+    ]
+  ],
+  "2e4c9e60bbdd1543": "Vous n'avez pas l'autorisation de démarrer des fils dans cet environnement.",
+  "80200ff4322d249c": "Impossible de charger les fils de ce ticket.",
+  "db84a4045d990811": "Réessayer",
+  "7a45875c1cadaf11": "Aucun fil pour le moment.",
+  "6484ce4d1d6b8ce8": [
+    "Voir tous les fils (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "9b4dc845e7cc8735": "Démarrer le développement",
   "72676bb6ee0259c2": "État",
   "b41dac24853bef0c": "Participation",
   "5bcb1854d06fdb27": [["hidden"], " masqués"],
@@ -23161,6 +23217,15 @@
   "acf04563f65f2f57": ["Luminosité ", ["value"], " %"],
   "9c015d3d034316cb": "Utilisez les flèches pour ajuster la valeur active. Maintenez Shift pour des pas plus grands. Utilisez Home et End pour le minimum et le maximum. Appuyez sur Tab pour passer de la saturation à la luminosité.",
   "d1e37949be64f38d": "Fermer",
+  "ef504ed071f69a44": "Démarrage...",
+  "6f2635e2ffcfa3c2": "Réessayer",
+  "b72e8f72cbb9e9b3": "Démarrer",
+  "b1ac0f7c1bfe83ca": "Dépôt sans projet",
+  "373c9ca7ccd07879": "Comment l'ajouter",
+  "410fbbc80e6d7daf": "Aucun fournisseur disponible",
+  "08e3804ba08f93fb": "Activez un fournisseur dans cet environnement pour démarrer le développement.",
+  "b3df0e61d64738a1": "Modèle et compte",
+  "2c700863462170e4": "Configurer les fournisseurs",
   "38f796092bf8ccab": "Fermer",
   "3d47d465b2ca37d7": [
     "Could not read ",
