@@ -1,7 +1,7 @@
 # Wireframe: chat panel beside the workflow definition editor
 
 Issue: #577 (layer: wireframe), sub-issue of #118. Criteria served: #577/AC-1 to AC-4.
-Status: **proposed, awaiting approval**. The design owner delegated the approval of this wireframe to the tech lead.
+Status: **approved** on 2026-12-22 by the tech lead, under the design owner's delegation.
 
 This wireframe fixes structure, states and flow. Colour, type and motion stay the app's own. UI text is pt-BR (see [Copy](#copy)); identifiers and this prose are English. File names, ids and messages in the drawings are examples.
 
@@ -238,4 +238,11 @@ Browser tests, planned at `apps/web/src/components/workflows/WorkflowDefinitionE
 
 ## Approval
 
-Pending.
+Approved as drawn on 2026-12-22 by the tech lead (Athena), under the design owner's delegation, at commit 7762e5931e.
+
+- Q1: keep the buffer when the reply's `source` is blank, and show the problem in the panel (state 6).
+- Q2: keep `Restaurar o texto anterior` as drawn, only while the draft is unedited and unsaved.
+- Q3: the editor is read-only while a request runs, with no cancel.
+- Q4: without the permission the panel stays visible, with an explanation and no input (state 10).
+- Q5: pt-BR title, and the server message with its reference id as it arrives.
+- Q6: no diff view in this slice (noted on #118).
