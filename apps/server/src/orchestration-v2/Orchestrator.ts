@@ -19,6 +19,7 @@ import {
   autoRestrictedInstructions,
   hasAutoSpecialistAction,
 } from "../ahrena/autoOutcome.ts";
+import { approvedAutoDraft, isWrittenByPerson, readAutoRequest } from "../ahrena/autoDraft.ts";
 import { scratchFolderRootOf } from "../project/ManagedProjectFolders.ts";
 import {
   AUTO_COORDINATION_MODES_DIFFER_BLOCKER,
@@ -36,6 +37,7 @@ import {
   FRAMEWORK_REVISION,
   AHRENA_AUTO_ID,
   AHRENA_AUTO_MAX_HANDOFFS,
+  type AutoSendDraft,
   supportsFrameworkAgents,
 } from "@t3tools/contracts";
 import type {
@@ -20200,7 +20202,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         let action: "answer" | "consult" | "continue" | "delegate" | "blocked" =
           command.proposal.action;
         let context: string;
-        let approvedDraft: string | undefined;
+        let sendDraft: AutoSendDraft | undefined;
         const directAnswerContext =
           "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
         // Held follow-ups and runs a user started directly in the child keep it busy too.
@@ -20373,17 +20375,41 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ) {
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context = directAnswerContext;
-          if (command.proposal.approvedSend === true) {
-            const { messages: replies } = yield* loadProjectionForCommand(command, ["messages"], {
-              messageRoles: ["assistant"],
-              recentMessageLimit: 8,
+          const { approvedSend, approvedDraftId } = command.proposal;
+          if (approvedSend === true && approvedDraftId != null) {
+            const { messages: recent } = yield* loadProjectionForCommand(command, ["messages"], {
+              messageRoles: ["user", "assistant"],
+              recentMessageLimit: 16,
             });
-            approvedDraft = replies.findLast(
-              (reply) =>
-                !reply.streaming &&
-                reply.text.trim() !== "" &&
-                DateTime.isLessThan(reply.createdAt, message.createdAt),
-            )?.text;
+            const quoted = readAutoRequest(message).quotes.flatMap(
+              (quote) => quote.commentedMessageId ?? [],
+            );
+            const { messages: cited } =
+              quoted.length === 0
+                ? { messages: [] }
+                : yield* loadProjectionForCommand(command, ["messages"], { messageIds: quoted });
+            const approved = approvedAutoDraft({
+              draftId: approvedDraftId,
+              message,
+              history: recent
+                .filter(
+                  (item) =>
+                    item.id !== message.id &&
+                    !item.streaming &&
+                    item.text.trim() !== "" &&
+                    DateTime.isLessThan(item.createdAt, message.createdAt),
+                )
+                .map((item) => ({
+                  ...item,
+                  automated: item.role === "user" && !isWrittenByPerson(item),
+                })),
+              cited: cited.filter((item) => !item.streaming),
+            });
+            if (approved !== undefined) {
+              const { messageId: _messageId, ...draft } = approved;
+              sendDraft = draft;
+              context = `${context}\nThe user approved draft ${draft.id}. Call the send tool once, to whom it was drafted for: the runtime sends the draft's stored text as the message body.`;
+            }
           }
         } else if (action === "consult" && command.proposal.taskId === null && !active) {
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
@@ -20576,8 +20602,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 requestId: run.userMessageId,
                 action,
                 context,
-                ...(approvedDraft !== undefined && action === "answer"
-                  ? { approvedSend: true as const, approvedDraft }
+                ...(sendDraft !== undefined && action === "answer"
+                  ? { approvedSend: true as const, sendDraft }
                   : {}),
               },
             },
@@ -20642,7 +20668,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               cwd,
               attachmentsDir,
               scratchRoot,
-              approvedDraft: autoInteractionApprovedDraft(
+              sendDraft: autoInteractionApprovedDraft(
                 run.autoSpecialistInteraction,
                 run.userMessageId,
               ),
