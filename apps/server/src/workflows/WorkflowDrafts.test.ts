@@ -10,8 +10,10 @@ import * as TextGenerationOperations from "@t3tools/provider-core/server/textGen
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as NodeUtil from "node:util";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -35,14 +37,9 @@ type Request = Parameters<TextGenerationOperations.Runner>[0];
 /** The text the model replies with, or how its provider fails. */
 type Model = (request: Request) => Effect.Effect<string, TextGenerationError>;
 
-/** Drafts `INPUT` beside a definitions folder holding it, against `model`. */
-const draft = Effect.fn("draft")(function* (model: Model) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const folder = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflow-drafts-" });
-  yield* fileSystem.writeFileString(path.join(folder, INPUT.name), CURRENT);
-  // The real operations every provider is built from, over a runner that stands for the model.
-  const textGeneration = TextGenerationOperations.fromRunner(
+/** The real operations every provider is built from, over a runner that stands for the model. */
+const operations = (model: Model) =>
+  TextGenerationOperations.fromRunner(
     "Test",
     (request) =>
       model(request).pipe(
@@ -50,6 +47,15 @@ const draft = Effect.fn("draft")(function* (model: Model) {
       ),
     { enforcesOutputSchema: true },
   );
+
+/** Drafts `INPUT` beside a definitions folder holding it, through `textGeneration`. */
+const draftThrough = Effect.fn("draftThrough")(function* (
+  textGeneration: TextGeneration.TextGeneration["Service"],
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const folder = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflow-drafts-" });
+  yield* fileSystem.writeFileString(path.join(folder, INPUT.name), CURRENT);
   const result = yield* Effect.flatMap(WorkflowDrafts.WorkflowDrafts, (drafts) =>
     drafts.draft(INPUT),
   ).pipe(
@@ -70,6 +76,8 @@ const draft = Effect.fn("draft")(function* (model: Model) {
   assert.strictEqual(yield* fileSystem.readFileString(path.join(folder, INPUT.name)), CURRENT);
   return result;
 });
+
+const draft = (model: Model) => draftThrough(operations(model));
 
 const reply = (source: string) => () => Effect.succeed(encodeReply({ source }));
 
@@ -120,11 +128,34 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("WorkflowDrafts", (i
     ["JSON without source", '{"file":"provider-secret-detail"}'],
   ])("#576/AC-3 a reply that cannot be decoded becomes a problem: %s", ([, text]) =>
     Effect.gen(function* () {
-      const result = yield* draft(() => Effect.succeed(text!));
+      const logged: Array<string> = [];
+      const result = yield* draft(() => Effect.succeed(text!)).pipe(
+        Effect.provide(
+          Logger.layer([
+            Logger.make(({ message }) => logged.push(NodeUtil.inspect(message, { depth: null }))),
+          ]),
+        ),
+      );
       assert.deepStrictEqual(result._tag === "Success" && result.success, {
         source: "",
         problems: [{ message: "The model's reply was not a usable file." }],
       });
+      // Someone on call can find the failure, and the reply's text stays out of the log.
+      assert.lengthOf(logged, 1);
+      assert.include(logged[0], "Workflow draft reply was not usable");
+      assert.include(logged[0], MODEL.instanceId);
+      assert.include(logged[0], "correlationId");
+      assert.notInclude(logged[0], text);
+      assert.notInclude(logged[0], "provider-secret-detail");
+    }),
+  );
+
+  it.effect("#576/AC-3 a text generation that cannot draft fails with a reference", () =>
+    Effect.gen(function* () {
+      const { generateWorkflowDraft: _, ...textGeneration } = operations(reply(PROPOSED));
+      const result = yield* draftThrough(textGeneration);
+      assert.strictEqual(result._tag, "Failure");
+      assert.include(result._tag === "Failure" ? result.failure.message : "", "Reference:");
     }),
   );
 

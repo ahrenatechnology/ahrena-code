@@ -77,11 +77,19 @@ const make = Effect.gen(function* () {
     );
     // Providers run in a working directory; a draft must not read a checkout or the definitions.
     const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflow-draft-" });
-    return yield* textGeneration.generateWorkflowDraft!({
-      cwd,
-      prompt: draftPrompt(skill, input),
-      modelSelection,
-    });
+    return yield* (
+      textGeneration.generateWorkflowDraft?.({
+        cwd,
+        prompt: draftPrompt(skill, input),
+        modelSelection,
+      }) ??
+      Effect.fail(
+        new TextGenerationError({
+          operation: "generateWorkflowDraft",
+          detail: "The configured provider cannot draft workflows.",
+        }),
+      )
+    );
   }, Effect.scoped);
 
   return WorkflowDrafts.of({
@@ -102,9 +110,20 @@ const make = Effect.gen(function* () {
       if (!settings.workflowsEnabled) {
         return yield* new WorkflowRequestError({ message: Workflows.OFF });
       }
-      const reply = yield* generate(input, settings.textGenerationModelSelection).pipe(
+      const modelSelection = settings.textGenerationModelSelection;
+      const unusable = Effect.fn("WorkflowDrafts.unusable")(function* (error: { _tag: string }) {
+        const correlationId = yield* random.uuidV4().pipe(Effect.orDie);
+        yield* Effect.logWarning("Workflow draft reply was not usable", {
+          operation: "workflows.draftDefinition",
+          errorTag: error._tag,
+          instanceId: modelSelection.instanceId,
+          correlationId,
+        });
+        return null;
+      });
+      const reply = yield* generate(input, modelSelection).pipe(
         Effect.catch((error) =>
-          isTextGenerationError(error) && error.invalidReply ? Effect.succeed(null) : failed(error),
+          isTextGenerationError(error) && error.invalidReply ? unusable(error) : failed(error),
         ),
       );
       if (reply === null) return UNUSABLE_REPLY;
