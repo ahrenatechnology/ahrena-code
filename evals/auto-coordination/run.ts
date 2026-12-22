@@ -620,8 +620,9 @@ const cases: ReadonlyArray<{
     tasks: [],
     conversation: [
       {
+        id: MessageId.make("edit-draft"),
         role: "assistant",
-        text: 'Rascunho do DM para a Marina: "Oi, Marina! A revisão do contrato foi adiada para quinta, às 10h." Confirma que eu envio isso para ela no seu DM?',
+        text: "Rascunho do DM para a Marina:\n```draft\nOi, Marina! A revisão do contrato foi adiada para quinta, às 10h.\n```\nConfirma que eu envio isso para ela no seu DM?",
       },
     ],
     action: "answer",
