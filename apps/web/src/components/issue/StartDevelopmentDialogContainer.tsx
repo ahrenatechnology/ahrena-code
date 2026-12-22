@@ -115,8 +115,15 @@ function StartDevelopment({ target }: { target: StartDevelopmentTarget }) {
       const { threadId, started } = result.value;
       const threadRef = scopeThreadRef(environmentId, threadId);
       // The reply arrives before the shell stream, and the route sends an unlisted thread home.
-      await waitForThreadShell(threadRef);
+      const listed = await waitForThreadShell(threadRef);
       close();
+      if (!listed) {
+        toastManager.add({
+          type: "info",
+          title: messages(msg("The thread started, but it has not reached this client yet.")),
+        });
+        return;
+      }
       if (!started) {
         toastManager.add({
           type: "info",

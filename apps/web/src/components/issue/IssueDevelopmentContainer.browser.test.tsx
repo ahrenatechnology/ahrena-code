@@ -19,6 +19,7 @@ import "~/index.css";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 
 import { act, render } from "../../../test/render";
+import { toastManager } from "../ui/toast";
 
 const world = vi.hoisted(() => ({
   start: vi.fn(),
@@ -259,6 +260,25 @@ describe("IssueDevelopmentContainer", () => {
     await act(async () => listed.resolve(true));
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     expect(world.navigate).toHaveBeenCalledWith(openedThread("thread-new"));
+  });
+
+  it("#253/AC-1 stays on the issue and says so when this client never lists the thread", async () => {
+    await using _screen = await renderIssue([]);
+    using toast = vi.spyOn(toastManager, "add");
+    world.threadShell.mockResolvedValueOnce(false);
+    world.start.mockResolvedValueOnce(
+      AsyncResult.success({ threadId: "thread-new", projectId: "project-1", started: true }),
+    );
+
+    await button("Start development").click();
+    await button("Start").click();
+
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(toast).toHaveBeenCalledExactlyOnceWith({
+      type: "info",
+      title: "The thread started, but it has not reached this client yet.",
+    });
+    expect(world.navigate).not.toHaveBeenCalled();
   });
 
   it("#253/AC-4 opens the active session and starts nothing", async () => {
