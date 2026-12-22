@@ -1,7 +1,14 @@
 import type { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
 import type { EnvironmentId, IssueDetail, IssueRef } from "@t3tools/contracts";
 import { T, Var } from "gt-react";
-import { useRef, useState, type ComponentPropsWithoutRef, type ReactElement } from "react";
+import {
+  lazy,
+  Suspense,
+  useRef,
+  useState,
+  type ComponentPropsWithoutRef,
+  type ReactElement,
+} from "react";
 
 import { RelativeTime } from "~/components/RelativeTime";
 import { issueEnvironment } from "~/state/issues";
@@ -11,8 +18,14 @@ import { textDirection } from "~/textDirection";
 import { PullRequestActorAvatar } from "../pullRequest/pullRequestPresentation";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { IssueDevelopmentContainer } from "./IssueDevelopmentContainer";
 import { issueStatePresentation } from "./issuePresentation";
+
+// Lazy because the block leads back to ChatMarkdown, which imports this preview.
+const LazyIssueDevelopmentContainer = lazy(() =>
+  import("./IssueDevelopmentContainer").then((module) => ({
+    default: module.IssueDevelopmentContainer,
+  })),
+);
 
 export interface IssueLinkPreviewTarget {
   readonly environmentId: EnvironmentId;
@@ -90,13 +103,15 @@ function IssuePreviewDevelopment({
   target: IssueLinkPreviewTarget;
 }) {
   return (
-    <IssueDevelopmentContainer
-      key={`${target.environmentId}:${detail.url}`}
-      surface="preview"
-      environmentId={target.environmentId}
-      reference={target.input}
-      detail={detail}
-    />
+    <Suspense fallback={null}>
+      <LazyIssueDevelopmentContainer
+        key={`${target.environmentId}:${detail.url}`}
+        surface="preview"
+        environmentId={target.environmentId}
+        reference={target.input}
+        detail={detail}
+      />
+    </Suspense>
   );
 }
 
