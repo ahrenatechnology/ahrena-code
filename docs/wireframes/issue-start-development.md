@@ -1,7 +1,7 @@
 # Wireframe: Start development from an issue (preview and detail panel)
 
 Issue: #578 (layer: wireframe), sub-issue of #253. Story criteria: AC-1 to AC-10.
-Status: **awaiting approval**. See [Approval](#approval).
+Status: **approved** by Fernando Seguim on 2026-12-21, with two changes to carry into the build. See [Approval](#approval).
 
 This wireframe fixes structure, states and flow. Colour, type and motion stay the app's own: the review images were rendered from `components/ui` (`Dialog`, `Button`, `Badge`, `Alert`, `Skeleton`, `Tooltip`, `PreviewCard`), `ProviderModelPicker`, `PullRequestSection`, `LinkedPullRequestRow`, the real preview card body and `index.css` tokens. The new compositions (start dialog, session card, footer) and the panel's title row around them were assembled for the images and are not app code yet. UI text is pt-BR; identifiers and this prose are English. The review images (PR evidence, not committed per AGENTS.md) are named by the ids in the tables below: `D1` to `D13` for the dialog, `preview-*` and `panel-*` with `F1` to `F10`, `B2` and `B3` for the two surfaces.
 
@@ -73,21 +73,23 @@ Pull requests: the preview shows two, then `Mais N pull requests`, which opens t
 
 ## Start dialog
 
-| Id  | State                                                                       | Primary button                                                    |
-| --- | --------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| D1  | default model and account preselected                                       | `Iniciar`, initial focus                                          |
-| D2  | another model or account picked; the project default is not changed         | `Iniciar`                                                         |
-| D3  | no default model (AC-3): trigger reads `Escolher modelo`                    | disabled until a pick                                             |
-| D4  | the default's provider cannot run on this environment                       | disabled until a pick                                             |
-| D5  | no provider available at all                                                | `Configurar provedores` (to Settings > Providers)                 |
-| D6  | unmapped repository (AC-6): names it and how to add it; no picker           | `Adicionar projeto` (opens the add-project palette); no `Iniciar` |
-| D7  | starting: picker and Cancel locked, no dismissal                            | `Iniciando...`, disabled, so one thread only                      |
-| D8  | `StartDevelopmentFailedError`, `provider-disabled`                          | disabled until another pick                                       |
-| D9  | `failed` at stage `launch`: no thread was created                           | `Tentar de novo`                                                  |
-| D10 | `failed` at stage `link` or `send`: a thread may have been left behind      | `Tentar de novo`                                                  |
-| D11 | `IssueTooLongError`                                                         | none; only `Fechar`                                               |
-| D12 | `IssueClosedError` (closed while the dialog was open); the issue is re-read | none; only `Fechar`                                               |
-| D13 | `IssueOperationError` or `IssueUnavailableError`                            | `Tentar de novo`; the server's sentence stays in English          |
+| Id  | State                                                                                                         | Primary button                                                    |
+| --- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| D1  | default model and account preselected                                                                         | `Iniciar`, initial focus                                          |
+| D2  | another model or account picked; the project default is not changed                                           | `Iniciar`                                                         |
+| D3  | no default model (AC-3): trigger reads `Escolher modelo`                                                      | disabled until a pick                                             |
+| D4  | the default's provider cannot run on this environment                                                         | disabled until a pick                                             |
+| D5  | no provider available at all                                                                                  | `Configurar provedores` (to Settings > Providers)                 |
+| D6  | unmapped repository (AC-6): names it and how to add it; no picker                                             | `Adicionar projeto` (opens the add-project palette); no `Iniciar` |
+| D7  | starting: picker and Cancel locked, no dismissal                                                              | `Iniciando...`, disabled, so one thread only                      |
+| D8  | `StartDevelopmentFailedError`, `provider-disabled`                                                            | disabled until another pick                                       |
+| D9  | `failed` at stage `launch`: no thread was created                                                             | `Tentar de novo`                                                  |
+| D10 | `failed` at stage `link` or `send`: the start did not happen and nothing was left (#582)                      | `Tentar de novo`                                                  |
+| D11 | `IssueTooLongError`                                                                                           | none; only `Fechar`                                               |
+| D12 | `IssueClosedError` (closed while the dialog was open); the issue is re-read                                   | none; only `Fechar`                                               |
+| D13 | `IssueOperationError` or `IssueUnavailableError`: a pt-BR message by kind of failure, never the server's text | `Tentar de novo`                                                  |
+
+The `D13` kind comes from the error's fields, never from its `detail` or `message`: rate limit is `IssueOperationError` with `reason: "rate-limited"`; authentication is `IssueUnavailableError` with `reason: "unauthenticated"`; unavailable is `IssueUnavailableError` with any other reason; everything else takes the generic message. The dialog title stays `Não foi possível iniciar`.
 
 `IssueUnmappedRepositoryError` from the server turns into D6, and `IssueModelRequiredError` into D3. Every failure keeps the dialog open with the pick preserved.
 
@@ -137,10 +139,13 @@ open issue
 | Error title                    | `Could not start`                                                                                             | `Não foi possível iniciar`                                                                                                  |
 | D8                             | `The selected model's provider is disabled. Choose another model or account.`                                 | `O provedor do modelo escolhido está desativado. Escolha outro modelo ou conta.`                                            |
 | D9                             | `The thread was not created. Code: ${{ id }}`                                                                 | `A thread não foi criada. Código: {id}`                                                                                     |
-| D10 `link`                     | `The thread could not be linked to the issue. An empty thread may be left in the sidebar. Code: ${{ id }}`    | `Não foi possível vincular a thread à issue. Uma thread vazia pode ter ficado na barra lateral. Código: {id}`               |
-| D10 `send`                     | `The first message was not sent. An empty thread may be left in the sidebar. Code: ${{ id }}`                 | `A primeira mensagem não foi enviada. Uma thread vazia pode ter ficado na barra lateral. Código: {id}`                      |
+| D10 (`link` and `send`)        | `The development did not start and nothing was left behind. Code: ${{ id }}`                                  | `O desenvolvimento não foi iniciado e nada ficou para trás. Código: {id}`                                                   |
 | D11                            | `Issue too long` / `The issue does not fit in the first message. Shorten the issue and try again.`            | `Issue longa demais` / `A issue não cabe na primeira mensagem. Encurte a issue e tente de novo.`                            |
 | D12                            | `Issue closed` / `Development cannot start on a closed issue.`                                                | `Issue fechada` / `Não dá para iniciar o desenvolvimento em uma issue fechada.`                                             |
+| D13, rate limit                | `The issue tracker is limiting requests. Try again later.`                                                    | `O rastreador de issues está limitando as requisições. Tente de novo mais tarde.`                                           |
+| D13, unavailable               | `The issue tracker is not available on this environment.`                                                     | `O rastreador de issues não está disponível neste ambiente.`                                                                |
+| D13, authentication            | `The issue tracker has no working credentials. Check the account in Settings.`                                | `O rastreador de issues está sem credenciais válidas. Confira a conta nas Configurações.`                                   |
+| D13, any other failure         | `The issue tracker request failed.`                                                                           | `A requisição ao rastreador de issues falhou.`                                                                              |
 | Reused session toast           | `This issue already had an active thread.`                                                                    | `Esta issue já tinha uma thread ativa.`                                                                                     |
 
 The issue state (`Open`, `Closed`), titles and pull request titles come from the tracker and are not translated.
@@ -156,4 +161,9 @@ The issue state (`Open`, `Closed`), titles and pull request titles come from the
 
 ## Approval
 
-Pending.
+Approved by Fernando Seguim, the repository and design owner, on 2026-12-21, at commit `6c20ba3000885e42b2554ede7e073cdcc49b3bb0`, relayed by Athena. Preselecting the default model from Settings and always sending it is approved as drawn.
+
+Two changes came with the approval, carried into the tables above without a redraw. The `D10` and `D13` review images show the earlier copy.
+
+1. `D13`: every on-screen string is pt-BR through `gt`. Known tracker failures (rate limit, unavailable, authentication) get their own message, with a generic fallback; the upstream error text is never rendered.
+2. `D10`: the server is being fixed in #582 so that a failed link or first message leaves no launched thread and nothing linked to the issue. The state says the start did not happen and nothing was left, with the correlation id.
