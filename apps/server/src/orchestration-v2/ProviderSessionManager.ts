@@ -24,6 +24,7 @@ import {
   CommandId,
   type MessageId,
   AHRENA_AUTO_ID,
+  type AutoSendDraft,
   isOrchestrationV2WorkActive,
   ModelSelection,
   type OrchestrationV2AppThread,
@@ -569,6 +570,8 @@ export const layerWithOptions = (
       const scratchRoot = Option.isSome(frameworkConfig)
         ? scratchFolderRootOf(frameworkConfig.value.baseDir)
         : undefined;
+      // Send approvals already used, by request: a resumed turn builds a new guard for the same one.
+      const spentSendApprovals = new Set<string>();
       const autoRuns = new Map<
         string,
         {
@@ -3224,6 +3227,7 @@ export const layerWithOptions = (
                           attachmentsDir,
                           scratchRoot,
                           { userFiles: autoOffersUserFiles(runtime.driver) },
+                          spentSendApprovals,
                         );
                         if (
                           autoAnswerGuard !== undefined &&
@@ -3335,6 +3339,7 @@ export const layerWithOptions = (
                           attachmentsDir,
                           scratchRoot,
                           { userFiles: autoOffersUserFiles(runtime.driver) },
+                          spentSendApprovals,
                         );
                         if (
                           autoAnswerGuard !== undefined &&
@@ -3695,7 +3700,7 @@ export const layerWithOptions = (
                 const key = `${event.providerThreadId}:${event.runOrdinal}`;
                 const auto = autoRuns.get(key);
                 autoRuns.delete(key);
-                let approvedDraft: string | undefined;
+                let sendDraft: AutoSendDraft | undefined;
                 if (auto && event.status === "completed") {
                   const accepted = yield* Effect.gen(function* () {
                     const thread = yield* projectionStore.getThread(auto.threadId);
@@ -3706,7 +3711,7 @@ export const layerWithOptions = (
                       { messageIds: [auto.messageId], runIds: [auto.runId] },
                     );
                     const interaction = records.runs[0]?.autoSpecialistInteraction;
-                    approvedDraft = autoInteractionApprovedDraft(interaction, auto.messageId);
+                    sendDraft = autoInteractionApprovedDraft(interaction, auto.messageId);
                     if (
                       (interaction?.resolution !== undefined ||
                         interaction?.runtimeDecision !== undefined) &&
@@ -3725,7 +3730,7 @@ export const layerWithOptions = (
                           cwd: auto.cwd,
                           attachmentsDir,
                           scratchRoot,
-                          approvedDraft,
+                          sendDraft,
                         })
                       )
                         return false;
@@ -3786,7 +3791,7 @@ export const layerWithOptions = (
                             cwd: auto.cwd,
                             attachmentsDir,
                             scratchRoot,
-                            approvedDraft,
+                            sendDraft,
                           }),
                         ),
                         Effect.orElseSucceed(() => false),

@@ -31,6 +31,7 @@ const decision = (
     handoff?: string;
     topics?: ReadonlyArray<string>;
     approvedSend?: boolean;
+    approvedDraftId?: string;
   } = {},
 ): AutoCoordinationProposal => ({
   action,
@@ -42,6 +43,7 @@ const decision = (
   handoff: fields.handoff ?? "handoff",
   ...(fields.topics === undefined ? {} : { topics: fields.topics }),
   ...(fields.approvedSend === undefined ? {} : { approvedSend: fields.approvedSend }),
+  ...(fields.approvedDraftId === undefined ? {} : { approvedDraftId: fields.approvedDraftId }),
 });
 const one = [{ id: DEFAULT_TASK_ID }];
 
@@ -74,6 +76,34 @@ describe("casePassed on the approved-send field", () => {
         undefined,
       ),
     ).toBe(true);
+  });
+});
+
+describe("grading an approval of a shown draft", () => {
+  it("#601/AC-3 passes only an approval that names the draft the case pins", () => {
+    const test = { action: "answer", tasks: [], approvedSend: true, approvedDraftId: "r#1" };
+    const approving = (approvedDraftId?: string) =>
+      decision("answer", {
+        approvedSend: true,
+        ...(approvedDraftId === undefined ? {} : { approvedDraftId }),
+      });
+    expect(casePassed(test, approving("r#1"), undefined)).toBe(true);
+    expect(casePassed(test, approving("r#2"), undefined)).toBe(false);
+    expect(casePassed(test, approving(), undefined)).toBe(false);
+  });
+
+  it("#601/AC-4 passes a reply only when it already holds the draft block", () => {
+    const test = { replyRequired: true, replyIncludes: ["```draft"], route: "answer" as const };
+    const passes = (userReply: string | null) =>
+      autoTurnPassed(test, {
+        routes: [
+          { route: "answer", agentId: null, taskId: null, deliverable: null, firstStep: "reply" },
+        ],
+        userReply,
+      });
+    expect(passes("Refund it.\n```draft\nHi Ana.\n```")).toBe(true);
+    expect(passes("I recommend a refund. Shall I write her?")).toBe(false);
+    expect(passes(null)).toBe(false);
   });
 });
 

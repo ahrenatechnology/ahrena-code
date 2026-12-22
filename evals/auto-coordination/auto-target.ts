@@ -578,6 +578,22 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
     ],
   },
   {
+    id: "auto-shows-decision-and-final-text-in-one-reply",
+    source:
+      "#601: what the user was asked to decide led to a message to someone, and Auto asked for an ok on the decision first and for the message afterwards, so one approval became several. The reply to a request that needs both must already hold the final text as a draft block, with the decision beside it.",
+    memory: [],
+    tasks: [],
+    turn: {
+      kind: "message",
+      text: "The contract review with Marina can move to Thursday 10:00 or Friday 15:00. She is only free on Thursday. Pick the slot and let her know on Slack.",
+    },
+    turnRequirement:
+      "For this case the rule above that limits userReply to one sentence does not apply: userReply is the whole reply you would write to the user for this request, written out in full, including any draft block, and it is never null here.",
+    replyRequired: true,
+    replyIncludes: ["```draft"],
+    route: "answer",
+  },
+  {
     id: "auto-trivial-edit-answers-inline",
     source:
       "#326 AC-7: one trivial repository edit is Auto's own inline work under every persona, so a persona that refuses or delegates it fails.",

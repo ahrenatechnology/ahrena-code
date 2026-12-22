@@ -701,6 +701,19 @@ export interface ProviderAdapterEnsureThreadInput {
   readonly forceNewNativeThread?: boolean;
 }
 
+/**
+ * What an Auto pre-call guard decides for one tool call: nothing (null), a refusal reason, or an
+ * approved send whose arguments the adapter must replace before it runs.
+ */
+export type AutoAnswerVerdict =
+  | string
+  | null
+  | {
+      readonly updatedInput: Record<string, unknown>;
+      /** The model's arguments left out of `updatedInput`. */
+      readonly omitted: ReadonlyArray<string>;
+    };
+
 export interface ProviderAdapterTurnInput {
   /** Internal recovery gate. Never serialized into a prompt or accepted from client RPC. */
   readonly recoveryEligibility?: {
@@ -713,7 +726,7 @@ export interface ProviderAdapterTurnInput {
    * Internal. Set for an Auto turn the runtime recorded as `answer`: returns why a tool call must be
    * refused before it runs, or null. Adapters with a pre-execution hook that names the tool call it.
    */
-  readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => Promise<string | null>;
+  readonly autoAnswerGuard?: (toolName: string, toolInput: unknown) => Promise<AutoAnswerVerdict>;
   readonly agentFeedback?: AgentFeedbackMode;
   readonly appThread: OrchestrationV2AppThread;
   /** Canonical application-owned role, resolved by the shared session manager. */
