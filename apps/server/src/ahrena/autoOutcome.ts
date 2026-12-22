@@ -659,7 +659,7 @@ const SEND_ADDRESSING_KEYS: ReadonlySet<string> = new Set([
   "message_id",
 ]);
 
-const BARE_FENCE_LINE = /^\s*(>\s*)*```[A-Za-z0-9_+-]*\s*$/;
+const BARE_FENCE_LINE = /^\s*(>\s*)*```\s*$/;
 
 function normalizedText(text: string): string {
   return text

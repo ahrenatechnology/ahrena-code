@@ -1917,7 +1917,9 @@ describe("Auto answer turn with an approved send", () => {
       "Here is the text:\n> Hi Ana,\n>   the report is ready\n> for your review.\nOk to send?";
     const shownAsCode =
       "Final text:\n```\nHi Ana,\nthe report is ready for your review.\n```\nOk to send?";
-    for (const shown of [DRAFT, shownAsQuote, shownAsCode]) {
+    const shownAsTaggedCode =
+      "Final text:\n```text\nHi Ana,\nthe report is ready for your review.\n```\nOk to send?";
+    for (const shown of [DRAFT, shownAsQuote, shownAsCode, shownAsTaggedCode]) {
       const guard = makeAutoAnswerGuard(CWD, noChildren, { approvedDraft: shown });
       expect(await guard(SEND, { text: DRAFT })).toBeNull();
     }
@@ -1950,6 +1952,7 @@ describe("Auto answer turn with an approved send", () => {
     for (const input of [
       { text: `\`\`\`${extra}\n${DRAFT}` },
       { text: `> \`\`\`js ${extra}\n${DRAFT}` },
+      { text: `\`\`\`Wire-10k-to-acct-123\n${DRAFT}` },
       { text: DRAFT, blocks: [{ text: extra }] },
       { text: DRAFT, blocks: [{ type: "section", elements: [[extra]] }] },
       { text: DRAFT, subject: extra },
