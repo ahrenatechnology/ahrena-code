@@ -23,6 +23,9 @@ import {
 
 const SLOW_TICK_MS = 30_000;
 const CODE_TICK_MS = 1_000;
+/** After this many dropped waits in a row, the row stays failed until the person acts. */
+const MAX_DROPS = 3;
+const REREAD_BASE_MS = 1_000;
 
 /**
  * The state layer of the every-machine AWS table. The Mac's rows and its sign-in come from the
@@ -40,19 +43,25 @@ export function useMachineAwsSessions(input: {
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const [runs, setRuns] = useState<ReadonlyMap<string, MachineAwsRun>>(new Map());
   const [outcomes, setOutcomes] = useState<ReadonlyMap<string, MachineAwsSignInOutcome>>(new Map());
+  const [dropped, setDropped] = useState<ReadonlySet<string>>(new Set());
   const [nowMs, setNowMs] = useState(() => Date.now());
   /** The sign-in each row is waiting on now; an answer for an older one is ignored. */
   const current = useRef(new Map<string, number>());
   const counter = useRef(0);
   /**
    * The rows whose running sign-in is followed, each with its environment. A row leaves when a read
-   * of that environment shows it not running, or when its wait drops, is canceled or is refused.
+   * of that environment shows it not running, when its wait is canceled or refused, or when it is read
+   * again after a dropped wait.
    */
   const watched = useRef(new Map<string, EnvironmentId>());
   /** The last read seen of each environment; only a new one can open or close a row's wait. */
   const seen = useRef(new Map<EnvironmentId, MachineAwsRead>());
   /** The held wait of each row, one at a time; aborting it releases the request on the machine. */
   const waits = useRef(new Map<string, AbortController>());
+  /** How many waits of each row dropped in a row. */
+  const drops = useRef(new Map<string, number>());
+  /** The delayed re-read each dropped row is due. */
+  const rereads = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   const codeOnScreen =
     aws.state?.flow?.deviceCode != null ||
@@ -71,6 +80,13 @@ export function useMachineAwsSessions(input: {
       const next = new Map(previous);
       if (run === null) next.delete(key);
       else next.set(key, run);
+      return next;
+    });
+  const setDroppedRow = (key: string, isDropped: boolean) =>
+    setDropped((previous) => {
+      const next = new Set(previous);
+      if (isDropped) next.add(key);
+      else next.delete(key);
       return next;
     });
   const setOutcome = (key: string, outcome: MachineAwsSignInOutcome | null) =>
@@ -102,6 +118,34 @@ export function useMachineAwsSessions(input: {
     machines.refresh(environmentId);
   };
 
+  const cancelReread = (key: string) => {
+    clearTimeout(rereads.current.get(key));
+    rereads.current.delete(key);
+  };
+
+  /** Draws the row failed and reads its machine again later, backing off, up to `MAX_DROPS`. */
+  const onDrop = (environmentId: EnvironmentId, key: string) => {
+    const before = drops.current.get(key) ?? 0;
+    drops.current.set(key, before + 1);
+    setDroppedRow(key, true);
+    cancelReread(key);
+    if (before + 1 >= MAX_DROPS) {
+      watched.current.delete(key);
+      return;
+    }
+    // The row stays followed until then, so no other read reopens its wait early.
+    rereads.current.set(
+      key,
+      setTimeout(
+        () => {
+          rereads.current.delete(key);
+          readAgain(environmentId, key);
+        },
+        REREAD_BASE_MS * 2 ** before,
+      ),
+    );
+  };
+
   /** Waits for the row's sign-in to end, then reads the machine again; `id` is the run that owns it. */
   const awaitEnd = async (environmentId: EnvironmentId, name: string, key: string, id: number) => {
     closeWait(key);
@@ -119,11 +163,12 @@ export function useMachineAwsSessions(input: {
       settle();
       // A dropped wait says nothing of how the sign-in ended: draw it failed, and read the machine
       // again, which shows whether it still runs and so whether the next read opens one new wait.
-      if (end(key, id, "failed")) readAgain(environmentId, key);
+      if (end(key, id, "failed")) onDrop(environmentId, key);
       return;
     }
     if (wait.signal.aborted) return;
     settle();
+    drops.current.delete(key);
     const outcome =
       finished.state === "failed" ? "failed" : finished.state === "timed-out" ? "timed-out" : null;
     if (end(key, id, outcome)) machines.refresh(environmentId);
@@ -135,6 +180,9 @@ export function useMachineAwsSessions(input: {
     const key = machineAwsKey(row.machine, row.name);
     const id = ++counter.current;
     closeWait(key);
+    cancelReread(key);
+    drops.current.delete(key);
+    setDroppedRow(key, false);
     current.current.set(key, id);
     watched.current.set(key, environmentId);
     setOutcome(key, null);
@@ -157,6 +205,7 @@ export function useMachineAwsSessions(input: {
     const id = ++counter.current;
     current.current.set(key, id);
     watched.current.set(key, environmentId);
+    setDroppedRow(key, false);
     setOutcome(key, null);
     setRun(key, { login: null });
     void awaitEnd(environmentId, name, key, id);
@@ -183,6 +232,7 @@ export function useMachineAwsSessions(input: {
       const key = machineAwsKey(machine, session.name);
       running.add(key);
       if (watched.current.has(key) || current.current.has(key)) continue;
+      if ((drops.current.get(key) ?? 0) >= MAX_DROPS) continue;
       watchOnEnvironment(environmentId, session.name, key);
     }
     return running;
@@ -215,7 +265,10 @@ export function useMachineAwsSessions(input: {
   useEffect(() => {
     const open = waits.current;
     const reads = seen.current;
+    const due = rereads.current;
     return () => {
+      for (const timer of due.values()) clearTimeout(timer);
+      due.clear();
       for (const wait of open.values()) wait.abort();
       open.clear();
       current.current.clear();
@@ -243,6 +296,13 @@ export function useMachineAwsSessions(input: {
   const actions: MachineAwsSessionsActions = {
     onRefresh: () => {
       setOutcomes(new Map());
+      setDropped(new Set());
+      drops.current.clear();
+      // A row waiting for its delayed re-read is judged by the read asked for now.
+      for (const key of rereads.current.keys()) {
+        cancelReread(key);
+        watched.current.delete(key);
+      }
       aws.actions.onImportFromConfig();
       machines.refresh();
     },
@@ -271,6 +331,7 @@ export function useMachineAwsSessions(input: {
     environments: machines.environments,
     runs,
     outcomes,
+    dropped,
     nowMs,
     formatTime: (iso) => formatShortTimestamp(iso, timestampFormat),
   });

@@ -41,6 +41,8 @@ export interface MachineAwsViewInput {
   readonly environments: ReadonlyArray<MachineAwsEnvironment>;
   readonly runs: ReadonlyMap<string, MachineAwsRun>;
   readonly outcomes: ReadonlyMap<string, MachineAwsSignInOutcome>;
+  /** The rows whose wait dropped: drawn as not running, whatever the last read says. */
+  readonly dropped?: ReadonlySet<string>;
   readonly nowMs: number;
   /** Formats an ISO instant as the time of day the person reads (`22:02`). */
   readonly formatTime: (iso: string) => string;
@@ -164,7 +166,14 @@ function environmentEntries(
   if (read.status !== "ready") {
     return [{ kind: read.status, key: `${band}/band`, machine }];
   }
-  const { connector } = read;
+  const connector: AwsConnectorView = {
+    ...read.connector,
+    sessions: read.connector.sessions.map((session) =>
+      input.dropped?.has(machineAwsKey(machine, session.name))
+        ? { ...session, login: { ...session.login, state: "failed" } }
+        : session,
+    ),
+  };
   const noCli =
     !connector.cli.found ||
     connector.state === "missing-cli" ||

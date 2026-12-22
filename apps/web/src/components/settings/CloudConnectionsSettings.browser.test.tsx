@@ -18,7 +18,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
-import { act, render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 import { toastManager } from "../ui/toast";
 import { CloudConnectionsSettings } from "./CloudConnectionsSettings";
 import type { MachineAwsEnvironmentsSource } from "./machineAwsEnvironments";
@@ -489,7 +489,9 @@ describe("CloudConnectionsSettings sessions of every machine", () => {
     machines.source.refresh.mockImplementation(() => machines.set([runningEnvironment()]));
     await using screen = await renderWith(machines);
 
-    await vi.waitFor(() => expect(machines.source.waitForSignIn).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(machines.source.waitForSignIn).toHaveBeenCalledTimes(2), {
+      timeout: 3_000,
+    });
     expect(machines.source.refresh).toHaveBeenCalledExactlyOnceWith(RENDER);
     expect(screen.container.textContent).not.toContain("abc123");
     expect(screen.container.textContent).not.toContain("AccessDenied");
@@ -523,21 +525,64 @@ describe("CloudConnectionsSettings sessions of every machine", () => {
     // Bounded, so a loop shows as extra calls instead of a test that never ends.
     machines.source.waitForSignIn
       .mockRejectedValueOnce(new Error(SECRET))
-      .mockRejectedValueOnce(new Error(SECRET))
       .mockReturnValue(reopened.promise);
+    machines.source.refresh.mockImplementation(() => machines.set([runningEnvironment(), other]));
     await using screen = await render(<WithRemappedMachines machines={machines} />, {
       locale: "pt-BR",
     });
-    await vi.waitFor(() => expect(machines.source.refresh).toHaveBeenCalled());
+    await expect
+      .element(screen.getByText("O login não foi concluído", { exact: true }))
+      .toBeVisible();
 
     // The other environment is read again; the failing one is not.
     await act(async () => machines.set([failing, { ...other, read: { ...other.read } }]));
     expect(machines.source.waitForSignIn).toHaveBeenCalledOnce();
-    expect(machines.source.refresh).toHaveBeenCalledExactlyOnceWith(RENDER);
+    expect(machines.source.refresh).not.toHaveBeenCalled();
     expect(screen.container.textContent).not.toContain("abc123");
 
-    await act(async () => machines.set([runningEnvironment(), other]));
-    expect(machines.source.waitForSignIn).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(machines.source.waitForSignIn).toHaveBeenCalledTimes(2), {
+      timeout: 3_000,
+    });
+    expect(machines.source.refresh).toHaveBeenCalledExactlyOnceWith(RENDER);
+  });
+
+  it("gives a dropping wait three tries, backing off, until the person asks again", async () => {
+    using _timers = fakeTimers();
+    using _desktop = installDesktop(awsState({ sessions: [signedIn] }));
+    const machines = fakeMachines([runningEnvironment()]);
+    machines.source.waitForSignIn.mockRejectedValue(new Error(SECRET));
+    machines.source.refresh.mockImplementation(() => machines.set([runningEnvironment()]));
+    await using screen = await renderWith(machines);
+    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    const waits = () => machines.source.waitForSignIn.mock.calls.length;
+
+    await pass(999);
+    expect(waits()).toBe(1);
+    await pass(1);
+    expect(waits()).toBe(2);
+    await pass(1_999);
+    expect(waits()).toBe(2);
+    await pass(1);
+    expect(waits()).toBe(3);
+    await pass(60_000);
+    expect(waits()).toBe(3);
+    expect(machines.source.refresh).toHaveBeenCalledTimes(2);
+    await expect
+      .element(screen.getByText("O login não foi concluído", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(environmentRow().getByRole("button", { name: "Entrar de novo", exact: true }))
+      .toBeVisible();
+    expect(screen.container.textContent).not.toContain("abc123");
+
+    await userEvent.click(button("Atualizar"));
+    expect(waits()).toBe(4);
+    const reads = machines.source.refresh.mock.calls.length;
+
+    // Leaving the page drops the pending re-read.
+    await screen.unmount();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(machines.source.refresh).toHaveBeenCalledTimes(reads);
   });
 
   it.each([{ how: "the cancel fails" }, { how: "the sign-in is refused" }])(
