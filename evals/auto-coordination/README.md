@@ -86,6 +86,8 @@ An earlier form of the design case asked for Aglaia by name. It passed 6/6 with 
 
 Run the Auto target the same way: `pnpm auto-coordination --target auto --samples 3 --out runs/auto-target`. A case may pin `agentType`, `agentName` and `taskId` (one id, or a list that accepts any of them). A delegation never passes when it picks an executor Auto must not see.
 
+Approving a shown draft (#601), Haiku, `--samples 3` under each persona. Router target: `approved-send-of-drafted-message`, `approved-decision-shown-with-its-final-text`, `approved-send-by-comment-on-a-quote` (each pins `approvedDraftId`) and the two controls, 45/45 (0.1023 USD). The first wording of the decision case recommended a refund: the router would not read a bare "pode" as approving a money movement and passed it 5/9, so the case now decides a time slot and the money wording is not covered. Auto target: `auto-shows-decision-and-final-text-in-one-reply` (the reply must already hold the draft block) 6/9 (neutral 1/3, product 3/3, delivery 2/3; 0.0122 USD), the misses a reply that announces the draft instead of showing it, and 0/9 with `autoRouting.ts` at origin/main (ece7818e95).
+
 ## Running
 
 The pass/fail check is plain logic in `grade.ts` (`casePassed` for the router, `autoTurnPassed` for Auto, which grades each route with `autoRoutePassed`), tested in `grade.test.ts`; the Auto prompt assembly is tested in `auto-target.test.ts`. Both run in CI.
