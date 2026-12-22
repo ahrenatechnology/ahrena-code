@@ -111,7 +111,6 @@ interface WorldInput {
   readonly sendDisabled?: boolean;
   readonly unlinkFails?: boolean;
   readonly deleteFails?: boolean;
-  /** A failing unlink or delete ends in a defect instead of a typed error. */
   readonly cleanupDies?: boolean;
   readonly trackerFails?: boolean;
 }

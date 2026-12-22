@@ -248,8 +248,6 @@ const make = Effect.gen(function* () {
                   }),
               ),
             );
-        // Best effort: the failure the caller gets is the stage's, so a failed cleanup step, a defect
-        // included, is only logged.
         const logCleanupFailure = (message: string, threadId: ThreadId) =>
           Effect.catchCause((cause) =>
             Effect.logWarning(message, {
@@ -262,8 +260,8 @@ const make = Effect.gen(function* () {
               key: issueKey.key,
             }),
           );
-        // The delete is what guarantees nothing stays linked: the linked-sessions read skips deleted
-        // threads. It is not `onlyIfUnused`, because a failed send may already have stored the message.
+        // The delete leaves nothing linked, since the linked-sessions read skips deleted threads.
+        // Not `onlyIfUnused`: a failed send may already have stored the message.
         const removeAfterFailure = (threadId: ThreadId) =>
           threadIssues.unlink({ threadId, key: issueKey }).pipe(
             logCleanupFailure("issues.startDevelopment thread could not be unlinked", threadId),
