@@ -13120,11 +13120,70 @@
   "7a35b2050efbd057": ["Aktivität (", ["count"], ")"],
   "7bab2b82defa0500": "Du kannst hier nicht kommentieren.",
   "516def6f5a881e00": "Schließt dieses Issue",
+  "e0854c63dd764d38": "Der Issue-Tracker begrenzt die Anfragen. Versuche es später erneut.",
+  "241053ea144cc19c": "Der Issue-Tracker ist in dieser Umgebung nicht verfügbar.",
+  "3a1a7a2c38964671": "Der Issue-Tracker hat keine gültigen Zugangsdaten. Prüfe das Konto in den Einstellungen.",
+  "5b85c72ea26b44b3": "Die Anfrage an den Issue-Tracker ist fehlgeschlagen.",
+  "b069c5989bb8e679": ["Dem Repository ", ["repository"], " ist kein Projekt zugeordnet."],
+  "55e1aa43775df892": [
+    "Erstellt einen Thread im Projekt ",
+    ["project"],
+    " und sendet das Issue an Athena."
+  ],
+  "193c7c513496e8a6": [
+    "Füge eine lokale Kopie von ",
+    ["repository"],
+    " als Projekt hinzu und starte erneut."
+  ],
+  "896193a7deec60fb": "Dieses Projekt hat kein Standardmodell. Wähle ein Modell, um fortzufahren.",
+  "7beb5f5865d759b4": "Der Anbieter des Standardmodells ist in dieser Umgebung nicht verfügbar. Wähle ein anderes.",
+  "79896b3022f50f65": ["Konto: ", ["account"], " · Projektstandard"],
+  "1a52bef06dea988c": [
+    "Konto: ",
+    ["account"],
+    " · nur dieser Thread; der Projektstandard bleibt unverändert"
+  ],
+  "21827046383a713a": "Start nicht möglich",
+  "7cf1e574b538aab8": "Der Anbieter des gewählten Modells ist deaktiviert. Wähle ein anderes Modell oder Konto.",
+  "49303b039e7e7739": ["Der Thread wurde nicht erstellt. Code: ", ["id"]],
+  "1cead994d216a146": [
+    "Die Entwicklung wurde nicht gestartet und es ist nichts zurückgeblieben. Code: ",
+    ["id"]
+  ],
+  "df230ae760f07b47": "Issue zu lang",
+  "40a6ae70bc73d0a6": "Das Issue passt nicht in die erste Nachricht. Kürze es und versuche es erneut.",
+  "3d123a64e21a8e57": "Issue geschlossen",
+  "37f980781e87f090": "Bei einem geschlossenen Issue kann die Entwicklung nicht gestartet werden.",
   "fd93f4720ff70aaf": "Keins",
   "b6a29fff7c7c0808": "Keins",
   "54420465784bb1bd": "Ältere Kommentare laden",
   "a315f1af55e1949b": "Kommentare konnten nicht geladen werden.",
   "9d82ebf35bfb4043": "Hier ist noch nichts passiert.",
+  "34bcd5afe3f15bb6": "Abgeschlossen",
+  "9cf081dbd1cf227d": "Entwicklung",
+  "53721492eb075947": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " weiterer Pull Request"],
+        "other": [["count"], " weitere Pull Requests"]
+      }
+    ]
+  ],
+  "2e4c9e60bbdd1543": "Du darfst in dieser Umgebung keine Threads starten.",
+  "80200ff4322d249c": "Die Threads dieses Issues konnten nicht geladen werden.",
+  "db84a4045d990811": "Erneut versuchen",
+  "7a45875c1cadaf11": "Noch keine Threads.",
+  "6484ce4d1d6b8ce8": [
+    "Alle Threads anzeigen (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "9b4dc845e7cc8735": "Entwicklung starten",
   "72676bb6ee0259c2": "Status",
   "b41dac24853bef0c": "Beteiligung",
   "5bcb1854d06fdb27": [["hidden"], " ausgeblendet"],
@@ -23126,6 +23185,15 @@
   "acf04563f65f2f57": ["Helligkeit ", ["value"], " %"],
   "9c015d3d034316cb": "Verwende die Pfeiltasten, um den fokussierten Wert anzupassen. Halte Shift für größere Schritte. Pos1 und Ende setzen Minimum und Maximum. Mit Tab wechselst du zwischen Sättigung und Helligkeit.",
   "d1e37949be64f38d": "Schließen",
+  "ef504ed071f69a44": "Wird gestartet...",
+  "6f2635e2ffcfa3c2": "Erneut versuchen",
+  "b72e8f72cbb9e9b3": "Starten",
+  "b1ac0f7c1bfe83ca": "Repository ohne Projekt",
+  "373c9ca7ccd07879": "So fügst du es hinzu",
+  "410fbbc80e6d7daf": "Kein Anbieter verfügbar",
+  "08e3804ba08f93fb": "Aktiviere in dieser Umgebung einen Anbieter, um die Entwicklung zu starten.",
+  "b3df0e61d64738a1": "Modell und Konto",
+  "2c700863462170e4": "Anbieter einrichten",
   "38f796092bf8ccab": "Schließen",
   "3d47d465b2ca37d7": [
     "Could not read ",
