@@ -26,7 +26,6 @@ import { openStartDevelopmentDialog } from "./startDevelopmentDialogStore";
 
 export interface IssueDevelopmentContainerProps {
   readonly environmentId: EnvironmentId;
-  /** What the surface reads the issue's detail by, so a start can have it read again. */
   readonly reference: IssueRef;
   readonly detail: Pick<IssueDetail, "tracker" | "host" | "scope" | "key" | "url" | "state">;
   readonly surface: "preview" | "panel";
