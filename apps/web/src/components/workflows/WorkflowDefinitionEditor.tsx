@@ -33,6 +33,7 @@ import {
   staleAfterSave,
 } from "./WorkflowDefinitionEditor.logic";
 import { WorkflowBuiltInList } from "./WorkflowBuiltInList";
+import { WorkflowDraftPanel, WorkflowDraftProblems } from "./WorkflowDraftPanel";
 import { WorkflowGraphSectionQuery } from "./WorkflowGraphSectionQuery";
 import { WorkflowGraphView } from "./WorkflowGraphView";
 import { WorkflowProblemList } from "./WorkflowProblemList";
@@ -126,6 +127,7 @@ function Surface({
   const saving = savingText !== null;
   const [savedOnce, setSavedOnce] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [request, setRequest] = useState("");
   // The view is local state so switching never trips the unsaved-changes blocker.
   const [view, setView] = useState<"code" | "graph">("code");
   const graphShown = workflows !== undefined && view === "graph";
@@ -245,7 +247,7 @@ function Surface({
           : null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
+    <div className="flex min-h-0 flex-1 flex-col md:flex-row" onKeyDown={onKeyDown}>
       {actions === null
         ? null
         : createPortal(
@@ -292,83 +294,97 @@ function Surface({
             </>,
             actions,
           )}
-      {stale ? (
-        <div role="status" className="flex shrink-0 items-center gap-3 border-b px-4 py-2 text-xs">
-          <span className="min-w-0 flex-1 text-muted-foreground">
-            <T>The file changed on disk while you were editing. Saving replaces that change.</T>
-          </span>
-          <Button size="xs" variant="outline" disabled={saving} onClick={adopt}>
-            <T>Load the file and drop my changes</T>
-          </Button>
-        </div>
-      ) : null}
-      {onDisk.length > 0 && problems.length === 0 ? (
-        <WorkflowProblemList
-          title={
-            graphShown
-              ? gt`The file on disk does not load. This is the graph of the last version that did.`
-              : gt`The file on disk does not load. The last version that did keeps running.`
-          }
-          problems={onDisk}
-        />
-      ) : null}
-      {problems.length > 0 ? (
-        <WorkflowProblemList
-          title={
-            written
-              ? gt`Saved, but it does not run yet.`
-              : gt`Not saved. Nothing changed on the server.`
-          }
-          problems={problems}
-        />
-      ) : null}
-      {failure === null ? null : (
-        <WorkflowProblemList title={gt`Could not save`} problems={[{ message: failure }]} />
-      )}
-      {graphShown ? (
-        <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-auto">
-          <WorkflowGraphView empty={graphs.length === 0}>
-            {graphs.map((ref) => (
-              <WorkflowGraphSectionQuery
-                key={`${ref.workflow}@${ref.version}`}
-                environmentId={environmentId}
-                {...ref}
-              />
-            ))}
-          </WorkflowGraphView>
-        </div>
-      ) : null}
-      {/* Hidden, not unmounted, so the draft and the editor's undo history stay. */}
-      <div className={cn("flex min-h-0 flex-1 flex-col", graphShown && "hidden")}>
-        <EditProvider createEditor={createEditor}>
-          <Virtualizer
-            className="min-h-0 flex-1 overflow-auto"
-            config={{ overscrollSize: 600, intersectionObserverMargin: 1200 }}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {stale ? (
+          <div
+            role="status"
+            className="flex shrink-0 items-center gap-3 border-b px-4 py-2 text-xs"
           >
-            <File
-              file={shown}
-              // A draft stays editable while the permission is briefly unknown, so it is not lost.
-              edit={editable && (canSave || dirty)}
-              editorOptions={editorOptions}
-              onEditChange={({ file }) => {
-                // Undoing every edit over a change on disk leaves nothing of the person's own, so
-                // the editor takes up the file as it is now.
-                if (stale && !saving && matchesBaseline(file.contents)) adopt();
-                else setEdited(file.contents);
-              }}
-              options={{
-                disableFileHeader: true,
-                overflow: "scroll",
-                theme: diffThemeName,
-                preferredHighlighter: PREFERRED_HIGHLIGHTER,
-                themeType: resolvedTheme,
-                onPostRender: (_container, instance, phase) => onPostRender(instance.file, phase),
-              }}
-              className="min-h-full"
-            />
-          </Virtualizer>
-        </EditProvider>
+            <span className="min-w-0 flex-1 text-muted-foreground">
+              <T>The file changed on disk while you were editing. Saving replaces that change.</T>
+            </span>
+            <Button size="xs" variant="outline" disabled={saving} onClick={adopt}>
+              <T>Load the file and drop my changes</T>
+            </Button>
+          </div>
+        ) : null}
+        {onDisk.length > 0 && problems.length === 0 ? (
+          <WorkflowProblemList
+            title={
+              graphShown
+                ? gt`The file on disk does not load. This is the graph of the last version that did.`
+                : gt`The file on disk does not load. The last version that did keeps running.`
+            }
+            problems={onDisk}
+          />
+        ) : null}
+        {problems.length > 0 ? (
+          <WorkflowProblemList
+            title={
+              written
+                ? gt`Saved, but it does not run yet.`
+                : gt`Not saved. Nothing changed on the server.`
+            }
+            problems={problems}
+          />
+        ) : null}
+        <WorkflowDraftProblems problems={[]} />
+        {failure === null ? null : (
+          <WorkflowProblemList title={gt`Could not save`} problems={[{ message: failure }]} />
+        )}
+        {graphShown ? (
+          <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-auto">
+            <WorkflowGraphView empty={graphs.length === 0}>
+              {graphs.map((ref) => (
+                <WorkflowGraphSectionQuery
+                  key={`${ref.workflow}@${ref.version}`}
+                  environmentId={environmentId}
+                  {...ref}
+                />
+              ))}
+            </WorkflowGraphView>
+          </div>
+        ) : null}
+        {/* Hidden, not unmounted, so the draft and the editor's undo history stay. */}
+        <div className={cn("flex min-h-0 flex-1 flex-col", graphShown && "hidden")}>
+          <EditProvider createEditor={createEditor}>
+            <Virtualizer
+              className="min-h-0 flex-1 overflow-auto"
+              config={{ overscrollSize: 600, intersectionObserverMargin: 1200 }}
+            >
+              <File
+                file={shown}
+                // A draft stays editable while the permission is briefly unknown, so it is not lost.
+                edit={editable && (canSave || dirty)}
+                editorOptions={editorOptions}
+                onEditChange={({ file }) => {
+                  // Undoing every edit over a change on disk leaves nothing of the person's own, so
+                  // the editor takes up the file as it is now.
+                  if (stale && !saving && matchesBaseline(file.contents)) adopt();
+                  else setEdited(file.contents);
+                }}
+                options={{
+                  disableFileHeader: true,
+                  overflow: "scroll",
+                  theme: diffThemeName,
+                  preferredHighlighter: PREFERRED_HIGHLIGHTER,
+                  themeType: resolvedTheme,
+                  onPostRender: (_container, instance, phase) => onPostRender(instance.file, phase),
+                }}
+                className="min-h-full"
+              />
+            </Virtualizer>
+          </EditProvider>
+        </div>
       </div>
+      <WorkflowDraftPanel
+        state={{ kind: "empty" }}
+        request={request}
+        onRequestChange={setRequest}
+        allowed={canSave || offline}
+        offline={offline}
+        deleting={deleting}
+      />
     </div>
   );
 }
