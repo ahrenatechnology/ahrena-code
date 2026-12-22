@@ -23,6 +23,7 @@ import { act, render } from "../../../test/render";
 const world = vi.hoisted(() => ({
   start: vi.fn(),
   navigate: vi.fn(async () => {}),
+  threadShell: vi.fn(async (_ref: unknown) => true),
   settings: null as unknown,
   threads: [] as Array<unknown>,
 }));
@@ -69,6 +70,7 @@ vi.mock(import("~/state/entities"), async (original) => {
     useProjects: (() => projects) as never,
     useEnvironmentThreadRefs: () => [],
     useAnyEnvironmentHiding: () => false,
+    waitForThreadShell: world.threadShell,
   };
 });
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- server capabilities come from a live connection.
@@ -234,6 +236,28 @@ describe("IssueDevelopmentContainer", () => {
         creationSource: "web",
       },
     });
+    expect(world.navigate).toHaveBeenCalledWith(openedThread("thread-new"));
+  });
+
+  it("#253/AC-1 opens the new thread only once this client lists it", async () => {
+    await using _screen = await renderIssue([]);
+    const listed = Promise.withResolvers<boolean>();
+    world.threadShell.mockReturnValueOnce(listed.promise);
+    world.start.mockResolvedValueOnce(
+      AsyncResult.success({ threadId: "thread-new", projectId: "project-1", started: true }),
+    );
+
+    await button("Start development").click();
+    await button("Start").click();
+
+    await expect
+      .poll(() => world.threadShell.mock.calls)
+      .toEqual([[{ environmentId: "env", threadId: "thread-new" }]]);
+    expect(world.navigate).not.toHaveBeenCalled();
+    await expect.element(button("Starting...")).toBeDisabled();
+
+    await act(async () => listed.resolve(true));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     expect(world.navigate).toHaveBeenCalledWith(openedThread("thread-new"));
   });
 

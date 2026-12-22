@@ -16,7 +16,7 @@ import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "~/modelSelection";
 import { providerInstanceEntriesFor } from "~/providerInstances";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { useProjects } from "~/state/entities";
+import { useProjects, waitForThreadShell } from "~/state/entities";
 import { issueEnvironment } from "~/state/issues";
 import { providersIgnoringCheckedAtAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -111,10 +111,11 @@ function StartDevelopment({ target }: { target: StartDevelopmentTarget }) {
         creationSource: "web",
       },
     });
-    starting.current = false;
-    setPending(false);
     if (result._tag === "Success") {
       const { threadId, started } = result.value;
+      const threadRef = scopeThreadRef(environmentId, threadId);
+      // The reply arrives before the shell stream, and the route sends an unlisted thread home.
+      await waitForThreadShell(threadRef);
       close();
       if (!started) {
         toastManager.add({
@@ -124,10 +125,12 @@ function StartDevelopment({ target }: { target: StartDevelopmentTarget }) {
       }
       void navigate({
         to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
+        params: buildThreadRouteParams(threadRef),
       });
       return;
     }
+    starting.current = false;
+    setPending(false);
     if (isAtomCommandInterrupted(result)) return;
     const error = squashAtomCommandFailure(result);
     console.warn(

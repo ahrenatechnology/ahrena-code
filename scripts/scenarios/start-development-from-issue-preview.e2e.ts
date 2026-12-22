@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import { T3_HOME } from "../e2e.config.ts";
+import { auditAccessibility } from "./axe.ts";
 import { run } from "./shell.ts";
 import { rpcClient, runPromise, test, WEB } from "./t3.ts";
 
@@ -13,6 +14,14 @@ const HOST = "gitlab.scenario.invalid";
 const SCOPE = "example/demo";
 const ISSUE_URL = `https://${HOST}/${SCOPE}/-/issues/42`;
 const ISSUE_TITLE = "Publish the release notes";
+// Starting reads the issue from the forge, launches the thread and links it before it replies.
+const SERVER_WORK = { timeout: 120_000 };
+// Audited in the assembled page; the sidebar and transcript around them are not this feature's.
+const DIALOG = '[data-slot="dialog-popup"]';
+const PREVIEW = '[data-slot="preview-card-popup"]';
+const PANEL = "[data-right-panel-surface-content]";
+// The panel header's issue key link takes the state colour, which predates this flow.
+const PANEL_ALLOWANCES = [{ rule: "color-contrast", selector: 'a[aria-label^="Open #42 on"]' }];
 
 // Only the forge CLI is fake: the server reads the issue, starts the thread and links it for real.
 const fakeGlab = `
@@ -74,19 +83,29 @@ test(
       await app.screenshot("issue-preview");
 
       await screen.getByRole("button", "Start development", { exact: true }).tap();
+      await screen.getByRole("button", "Start", { exact: true }).waitFor();
+      expect(await auditAccessibility(browser, DIALOG)).toEqual([]);
       await screen.getByRole("button", "Start", { exact: true }).tap();
 
-      await expect.poll(async () => (await linkedSessions()).length).toBe(1);
+      await expect.poll(async () => (await linkedSessions()).length, SERVER_WORK).toBe(1);
       const [session] = await linkedSessions();
       await expect
-        .poll(() => browser.evaluate(() => decodeURIComponent(location.pathname)))
+        .poll(() => browser.evaluate(() => decodeURIComponent(location.pathname)), SERVER_WORK)
         .toContain(`/${session?.id}`);
 
       await screen.getByRole("button", "Release planning, demo", { exact: true }).tap();
       await hoverIssueLink();
       await screen.getByText(ISSUE_TITLE, { exact: true }).waitFor();
       await app.screenshot("issue-preview-after-start");
-      await expect(screen.getByRole("button", "Open thread", { exact: true })).toBeVisible();
+      await expect(screen.getByRole("button", "Open thread", { exact: true })).toBeVisible(
+        SERVER_WORK,
+      );
+      expect(await auditAccessibility(browser, PREVIEW)).toEqual([]);
+
+      await browser.locator(`a[href="${ISSUE_URL}"]`).last().tap();
+      await screen.getByRole("button", "Development", { exact: true }).waitFor(SERVER_WORK);
+      await app.screenshot("issue-panel-after-start");
+      expect(await auditAccessibility(browser, PANEL, PANEL_ALLOWANCES)).toEqual([]);
     } finally {
       // Every scenario shares this server and its PATH, so this glab must not outlive this one.
       await runPromise(
