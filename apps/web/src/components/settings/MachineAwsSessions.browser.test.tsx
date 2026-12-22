@@ -21,7 +21,6 @@ import { formatShortTimestamp } from "~/timestampFormat";
 import { answerRpc, installFakeEnvironment, type FakeDriver } from "../../../test/fakeEnvironment";
 import { render } from "../../../test/render";
 
-// The socket is the only fake layer.
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- page-level test with a stand-in desktop bridge and the socket as the only fake layer; scenarios cannot supply window.desktopBridge.
 vi.mock(
   "../../../../../packages/client-runtime/src/connection/driver.ts",
@@ -165,7 +164,6 @@ const openAwsSettings = async () => {
   });
   const router = getRouter(createMemoryHistory({ initialEntries: ["/settings/connections"] }));
   await router.load();
-  // AppRoot brings its own router.
   return render(<AppRoot router={router} />, { router: false, locale: "pt-BR" });
 };
 
