@@ -668,6 +668,18 @@ const SEND_ADDRESSING_KEYS: ReadonlySet<string> = new Set([
   "thread_ts",
   "thread_id",
   "message_id",
+  "issue_id",
+  "team_id",
+  // The camelCase forms, compared lowercased.
+  "replyto",
+  "channelid",
+  "chatid",
+  "userid",
+  "threadts",
+  "threadid",
+  "messageid",
+  "issueid",
+  "teamid",
 ]);
 
 // The argument names a send tool takes its plain text in, and its subject.
@@ -681,13 +693,9 @@ const SEND_BODY_KEYS: ReadonlySet<string> = new Set([
   "reply",
 ]);
 const SEND_SUBJECT_KEYS: ReadonlySet<string> = new Set(["subject", "title"]);
+// An id of an attachment, a file or a template points at content, so only a listed name addresses.
 const ID_KEY = /(_id|_ids|Id|Ids)$/;
-// A connector's own saved draft holds text nobody approved.
-const CONNECTOR_DRAFT_KEY = /^draft_?ids?$/i;
-
-const isAddressingKey = (key: string): boolean =>
-  !CONNECTOR_DRAFT_KEY.test(key) &&
-  (SEND_ADDRESSING_KEYS.has(key.toLowerCase()) || ID_KEY.test(key));
+const isAddressingKey = (key: string): boolean => SEND_ADDRESSING_KEYS.has(key.toLowerCase());
 
 // The arguments that carry out an approved send: the model's addressing and flags, with every plain
 // body field and the subject taken from the stored draft. Any other content is left out. Null when the
@@ -702,8 +710,8 @@ function draftArguments(toolInput: unknown, draft: AutoSendDraft) {
     }
     if (SEND_SUBJECT_KEYS.has(key) && draft.subject !== undefined)
       return [[key, draft.subject] as const];
-    if (isAddressingKey(key) || typeof value === "boolean" || typeof value === "number")
-      return [[key, value] as const];
+    const isFlag = typeof value === "boolean" || (typeof value === "number" && !ID_KEY.test(key));
+    if (isAddressingKey(key) || isFlag) return [[key, value] as const];
     omitted.push(key);
     return [];
   });

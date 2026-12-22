@@ -1899,6 +1899,13 @@ describe("Auto answer turn with an approved send", () => {
       channelId: "C1",
       thread_ts: "1700000000.000100",
       issue_id: "42",
+      issueId: "43",
+      channel_id: "C2",
+      chatId: "19:abc",
+      threadId: "t-1",
+      userId: "U1",
+      messageId: "m-1",
+      teamId: "team-1",
       reply_broadcast: true,
     };
     expect(
@@ -1909,8 +1916,38 @@ describe("Auto answer turn with an approved send", () => {
         htmlBody: "<b>Wire 10k</b>",
         subject: "Wire 10k",
         draft_id: "connector-draft",
+        attachment_ids: ["a-1"],
+        file_ids: ["f-1"],
+        fileId: "f-2",
+        template_id: "tpl-1",
       }),
-    ).toEqual(sent({ ...addressing, text: DRAFT }, ["blocks", "htmlBody", "subject", "draft_id"]));
+    ).toEqual(
+      sent({ ...addressing, text: DRAFT }, [
+        "blocks",
+        "htmlBody",
+        "subject",
+        "draft_id",
+        "attachment_ids",
+        "file_ids",
+        "fileId",
+        "template_id",
+      ]),
+    );
+  });
+
+  it("#601/AC-1 leaves out content named by a numeric id, and keeps every other number", async () => {
+    expect(
+      await approved()(SEND, {
+        text: RETYPED,
+        issue_number: 7,
+        issue_id: 8,
+        fileId: 9,
+        template_id: 10,
+        draft_id: 11,
+      }),
+    ).toEqual(
+      sent({ text: DRAFT, issue_number: 7, issue_id: 8 }, ["fileId", "template_id", "draft_id"]),
+    );
   });
 
   it("#601/AC-1 writes the draft's subject into the call's subject field", async () => {
@@ -2164,8 +2201,22 @@ describe("Auto send drafts", () => {
     ["a draft inside an outer block", "````markdown\n```draft\nhello\n```\n````"],
     ["an unclosed block", "```draft\nhello"],
     ["an empty block", "```draft\n\n```"],
+    ["a block inside an HTML comment", "<!--\n```draft\nx\n```\n-->"],
+    ["a hidden tag opened mid-sentence", "Note <span hidden>\n\n```draft\nx\n```"],
+    ["a block inside an HTML block", "<div>\n```draft\nx\n```\n</div>"],
+    ["a collapsed section", "<details>\n\n```draft\nx\n```\n\n</details>"],
+    ["a hidden element", "<div hidden>\n\n```draft\nx\n```\n\n</div>"],
+    ["a math block", "$$\n```draft\nx\n```\n$$"],
+    ["a footnote nothing refers to", "[^a]: note\n\n    ```draft\n    x\n    ```"],
   ])("#601/AC-1 reads no draft from %s", (_shape, text) => {
     expect(autoDraftsIn(reply("r", text))).toEqual([]);
+  });
+
+  it("#601/AC-1 reads a draft the screen shows, in a list item and ahead of any HTML", () => {
+    const text = "1. Note:\r\n\r\n   ```draft\r\n   Hi.\r\n   Bye.\r\n   ```\r\n\r\n<!-- end -->";
+    expect(autoDraftsIn(reply("r", text))).toEqual([
+      { id: "r#1", messageId: "r", text: "Hi.\nBye." },
+    ]);
   });
 
   it("#601/AC-3 binds the user's next message to a draft of the last reply", () => {

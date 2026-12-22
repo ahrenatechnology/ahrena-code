@@ -8,6 +8,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
+import { chatMarkdownShownCodeBlocks } from "@t3tools/shared/markdownPipeline";
 
 export interface AutoDraft extends AutoSendDraft {
   readonly messageId: MessageId;
@@ -39,63 +40,29 @@ export function isWrittenByPerson(message: Authorship): boolean {
   );
 }
 
-const OPENING_FENCE = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
 const DRAFT_TITLE = /(?:^|\s)title="([^"]+)"/;
 
-interface Fence {
-  readonly indent: number;
-  readonly marker: string;
-  readonly info: string;
-  readonly body: Array<string>;
-}
-
-const closes = (fence: Fence, line: string): boolean => {
-  const word = line.trim();
-  return word.length >= fence.marker.length && word === fence.marker.charAt(0).repeat(word.length);
-};
-
-const stripIndent = (line: string, indent: number): string => {
-  let start = 0;
-  while (start < indent && (line[start] === " " || line[start] === "\t")) start += 1;
-  return line.slice(start);
-};
-
-// Every fence is followed, so a draft block quoted inside another block, or behind `>`, is no draft.
-function closedFences(text: string): ReadonlyArray<Fence> {
-  const closed: Array<Fence> = [];
-  let open: Fence | undefined;
-  for (const line of text.split(/\r?\n/)) {
-    if (open !== undefined) {
-      if (closes(open, line)) {
-        closed.push(open);
-        open = undefined;
-      } else open.body.push(stripIndent(line, open.indent));
-      continue;
-    }
-    const [, indent = "", marker, info = ""] = OPENING_FENCE.exec(line) ?? [];
-    if (marker === undefined || (marker.startsWith("`") && info.includes("`"))) continue;
-    open = { indent: indent.length, marker, info: info.trim(), body: [] };
-  }
-  return closed;
-}
-
-/** The drafts one of Auto's replies shows: each closed `draft` block, numbered in order. */
+/**
+ * The drafts one of Auto's replies shows: each `draft` block the screen is certain to show, numbered
+ * in order.
+ */
 export function autoDraftsIn(message: {
   readonly id?: MessageId | undefined;
   readonly text: string;
 }): ReadonlyArray<AutoDraft> {
   const messageId = message.id;
   if (messageId === undefined) return [];
-  return closedFences(message.text)
-    .filter((fence) => fence.info.split(/\s+/)[0] === "draft")
-    .map((fence) => ({ text: fence.body.join("\n"), subject: DRAFT_TITLE.exec(fence.info)?.[1] }))
-    .filter((block) => block.text.trim() !== "")
-    .map(({ text, subject }, index) => ({
-      id: `${messageId}#${index + 1}`,
-      messageId,
-      text,
-      ...(subject === undefined ? {} : { subject }),
-    }));
+  return chatMarkdownShownCodeBlocks(message.text)
+    .filter((block) => block.lang === "draft" && block.text.trim() !== "")
+    .map(({ text, meta }, index) => {
+      const subject = DRAFT_TITLE.exec(meta)?.[1];
+      return {
+        id: `${messageId}#${index + 1}`,
+        messageId,
+        text,
+        ...(subject === undefined ? {} : { subject }),
+      };
+    });
 }
 
 /** Auto's last reply: the latest run of assistant messages that no person's message divides. */
