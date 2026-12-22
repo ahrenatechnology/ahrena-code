@@ -479,6 +479,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
                 operation,
                 detail: "Codex returned invalid structured output.",
                 cause,
+                invalidReply: true,
               }),
             ),
         }),

@@ -32,7 +32,7 @@ const encodeReply = Schema.encodeSync(
 const MODEL = { instanceId: ProviderInstanceId.make("codex"), model: "configured-writer" };
 
 type Request = Parameters<TextGenerationOperations.Runner>[0];
-/** What the model replies with, or how its provider fails. */
+/** The text the model replies with, or how its provider fails. */
 type Model = (request: Request) => Effect.Effect<string, TextGenerationError>;
 
 /** Drafts `INPUT` beside a definitions folder holding it, against `model`. */
@@ -46,9 +46,7 @@ const draft = Effect.fn("draft")(function* (model: Model) {
     "Test",
     (request) =>
       model(request).pipe(
-        Effect.flatMap((source) =>
-          TextGenerationOperations.decodeJsonReply(request, "Test", encodeReply({ source })),
-        ),
+        Effect.flatMap((text) => TextGenerationOperations.decodeJsonReply(request, "Test", text)),
       ),
     { enforcesOutputSchema: true },
   );
@@ -73,7 +71,7 @@ const draft = Effect.fn("draft")(function* (model: Model) {
   return result;
 });
 
-const reply = (source: string) => () => Effect.succeed(source);
+const reply = (source: string) => () => Effect.succeed(encodeReply({ source }));
 
 it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("WorkflowDrafts", (it) => {
   it.effect("#576/AC-1 draft returns a proposal and leaves disk alone", () =>
@@ -91,7 +89,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("WorkflowDrafts", (i
       const calls: Array<Request> = [];
       yield* draft((request) => {
         calls.push(request);
-        return Effect.succeed(PROPOSED);
+        return reply(PROPOSED)();
       });
       assert.lengthOf(calls, 1);
       const [call] = calls;
@@ -114,6 +112,19 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("WorkflowDrafts", (i
       const result = yield* draft(reply(source!));
       assert.strictEqual(result._tag, "Success");
       assert.isAbove(result._tag === "Success" ? result.success.problems.length : 0, 0);
+    }),
+  );
+
+  it.effect.each([
+    ["not JSON", `Sure, here is the file: ${PROPOSED}`],
+    ["JSON without source", '{"file":"provider-secret-detail"}'],
+  ])("#576/AC-3 a reply that cannot be decoded becomes a problem: %s", ([, text]) =>
+    Effect.gen(function* () {
+      const result = yield* draft(() => Effect.succeed(text!));
+      assert.deepStrictEqual(result._tag === "Success" && result.success, {
+        source: "",
+        problems: [{ message: "The model's reply was not a usable file." }],
+      });
     }),
   );
 

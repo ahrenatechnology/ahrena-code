@@ -1,4 +1,5 @@
 import {
+  TextGenerationError,
   type WorkflowDefinitionDraftInput,
   type WorkflowDefinitionDraftResult,
   type WorkflowDefinitionProblem,
@@ -10,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -37,6 +39,14 @@ const draftPrompt = (skill: string, input: WorkflowDefinitionDraftInput) =>
     `<request>\n${input.request}\n</request>`,
     "Answer with the complete new file in `source`: only the file's text, with no prose around it and no code fences.",
   ].join("\n\n");
+
+const isTextGenerationError = Schema.is(TextGenerationError);
+
+/** The result when the model answered with something no file can be taken from. */
+const UNUSABLE_REPLY: WorkflowDefinitionDraftResult = {
+  source: "",
+  problems: [{ message: "The model's reply was not a usable file." }],
+};
 
 /** What keeps a reply from being a file, which parsing alone does not say. */
 const replyProblems = (source: string): ReadonlyArray<WorkflowDefinitionProblem> => {
@@ -92,9 +102,13 @@ const make = Effect.gen(function* () {
       if (!settings.workflowsEnabled) {
         return yield* new WorkflowRequestError({ message: Workflows.OFF });
       }
-      const { source } = yield* generate(input, settings.textGenerationModelSelection).pipe(
-        Effect.catch(failed),
+      const reply = yield* generate(input, settings.textGenerationModelSelection).pipe(
+        Effect.catch((error) =>
+          isTextGenerationError(error) && error.invalidReply ? Effect.succeed(null) : failed(error),
+        ),
       );
+      if (reply === null) return UNUSABLE_REPLY;
+      const { source } = reply;
       // The reader brings in the TypeScript compiler, so it is loaded when first needed.
       const reader = yield* Effect.promise(() => import("./WorkflowGraphReader.ts"));
       return {

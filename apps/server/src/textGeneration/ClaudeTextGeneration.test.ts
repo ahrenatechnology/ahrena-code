@@ -407,4 +407,30 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
         }),
     );
   });
+
+  it.effect.each([
+    ["no structured output", JSON.stringify({ structured_output: null }), 0],
+    [
+      "structured output retries exhausted",
+      JSON.stringify({ is_error: true, subtype: "error_max_structured_output_retries" }),
+      1,
+    ],
+  ] as const)("marks a reply it cannot decode as invalid: %s", ([, output, exitCode]) =>
+    withFakeClaudeEnv({ output, exitCode }, (textGeneration) =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(
+          textGeneration.generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Name this thread",
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+            },
+          }),
+        );
+
+        expect(error.invalidReply).toBe(true);
+      }),
+    ),
+  );
 });

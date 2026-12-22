@@ -111,6 +111,7 @@ export const decodeJsonReply = <S extends Schema.Top>(
           operation: request.operation,
           detail: `${provider} returned invalid structured output.`,
           cause,
+          invalidReply: true,
         }),
     ),
   );

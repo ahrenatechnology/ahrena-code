@@ -430,6 +430,8 @@ export class TextGenerationError extends Schema.TaggedError<TextGenerationError>
     operation: Schema.String,
     detail: Schema.String,
     cause: Schema.optional(Schema.Defect()),
+    /** The model answered, but not in the requested shape. Absent when no answer arrived. */
+    invalidReply: Schema.optional(Schema.Boolean),
   },
 ) {
   override get message(): string {

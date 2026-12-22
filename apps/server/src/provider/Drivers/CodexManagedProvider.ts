@@ -375,6 +375,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
           new TextGenerationError({
             operation,
             detail: "detail" in cause ? cause.detail : "Codex text generation failed.",
+            invalidReply: "invalidReply" in cause ? cause.invalidReply : undefined,
           }),
       ),
     );
