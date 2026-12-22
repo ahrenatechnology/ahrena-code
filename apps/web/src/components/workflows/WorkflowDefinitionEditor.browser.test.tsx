@@ -28,7 +28,6 @@ import {
 } from "../../../test/fakeEnvironment";
 import { render } from "../../../test/render";
 
-// The socket is the only fake layer.
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the app is real above the wire; only its connection is the fake environment.
 vi.mock(
   "../../../../../packages/client-runtime/src/connection/driver.ts",
@@ -154,8 +153,7 @@ describe("WorkflowDefinitionEditor chat panel", () => {
     await expect.element(problems).toMatchTextContent("Nothing was saved.");
     await expect.element(problems).toMatchTextContent('Expected ";".');
     expect(editor.writes).toEqual([]);
-    // TODO(#587): both exclusions are older than the panel: the muted text of the header's
-    // unpressed Code/Graph toggle, and of the problem list's lines on its error tint.
+    // TODO(#587): predates the panel: unpressed Code/Graph toggle, problem lines on error tint.
     expect(
       await auditAccessibility(document.body, [
         { rule: "color-contrast", selector: '[data-slot="toggle"][data-variant="segmented"]' },
