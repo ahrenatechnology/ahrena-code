@@ -8,7 +8,6 @@ import {
 import {
   EnvironmentAuthorizationError,
   WorkflowRequestError,
-  type WorkflowDefinitionDraftInput,
   type WorkflowDefinitionDraftResult,
   type WorkflowDefinitionProblem,
 } from "@t3tools/contracts";
@@ -62,11 +61,6 @@ export const isDraftSendKey = (
   event: Pick<KeyboardEvent, "key" | "shiftKey" | "isComposing" | "keyCode">,
 ): boolean =>
   event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229;
-
-/** Asks the server for a draft of an open file. */
-export type RequestWorkflowDraft = (
-  input: WorkflowDefinitionDraftInput,
-) => Promise<AtomCommandResult<WorkflowDefinitionDraftResult, unknown>>;
 
 /** What came of one request, judged against the editor as it is when the reply lands. */
 export type WorkflowDraftOutcome =

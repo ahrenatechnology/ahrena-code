@@ -43,7 +43,6 @@ import {
   dropDraftProblems,
   EMPTY_WORKFLOW_DRAFT,
   readDraftReply,
-  type RequestWorkflowDraft,
   restoreDraft,
   savedDraft,
   sendDraft,
@@ -94,7 +93,6 @@ function Surface({
   onDelete,
   onClose,
   actions,
-  requestDraft,
 }: {
   readonly environmentId: EnvironmentId;
   readonly name: string;
@@ -114,8 +112,6 @@ function Surface({
   readonly onClose: () => void;
   /** Where in the page's header the file's status and its actions go. */
   readonly actions: HTMLElement | null;
-  /** Asks for a draft of this file. Absent where nothing drafts. */
-  readonly requestDraft?: RequestWorkflowDraft | undefined;
 }) {
   const { resolvedTheme } = useTheme();
   const diffThemeName = useDiffThemeName(resolvedTheme);
@@ -125,6 +121,16 @@ function Surface({
   );
   const save = useAtomCommand(serverEnvironment.saveWorkflowDefinition, {
     label: "workflow definition save",
+  });
+  const canDraft = useAtomValue(
+    serverEnvironment.draftWorkflowDefinition.permissionAtom(environmentId),
+  );
+  // The panel says what failed. The default reporters would write the whole cause, with whatever
+  // the server or the transport put in it, to the console.
+  const requestDraft = useAtomCommand(serverEnvironment.draftWorkflowDefinition, {
+    label: "workflow definition draft",
+    reportFailure: false,
+    reportDefect: false,
   });
   // What the draft started from. The file on disk moving past it is someone else's edit.
   const [baseline, setBaseline] = useState(source);
@@ -230,7 +236,7 @@ function Surface({
     setStaleAt((now) => staleAfterSave(now, overwrote));
     setSavedOnce(true);
   };
-  const sendRequest = async (ask: RequestWorkflowDraft) => {
+  const sendRequest = async () => {
     const input: WorkflowDefinitionDraftInput = {
       name,
       source: buffer,
@@ -239,7 +245,7 @@ function Surface({
     // The component draws from `shown` while it is read-only, so that has to be the person's text.
     if (input.source !== shown.contents) show(input.source);
     setDraftPanel(sendDraft);
-    const reply = await ask(input);
+    const reply = await requestDraft({ environmentId, input });
     const messages = reply._tag === "Failure" ? await getMessages() : undefined;
     const outcome = readDraftReply(
       reply,
@@ -448,9 +454,9 @@ function Surface({
         state={draftPanelState(draftPanel, { buffer, unsaved: dirty, saving })}
         request={draftPanel.request}
         onRequestChange={(request) => setDraftPanel((now) => ({ ...now, request }))}
-        onSend={requestDraft === undefined ? undefined : () => void sendRequest(requestDraft)}
+        onSend={() => void sendRequest()}
         onRestore={restore}
-        allowed={canSave || offline}
+        allowed={canDraft || offline}
         offline={offline}
         deleting={deleting}
       />
@@ -480,7 +486,6 @@ export default function WorkflowDefinitionEditor({
   onOpen,
   onOpenBuiltIn,
   actions,
-  requestDraft,
 }: {
   readonly environmentId: EnvironmentId;
   readonly file: string | null;
@@ -489,8 +494,6 @@ export default function WorkflowDefinitionEditor({
   readonly onOpen: (file: string | null) => void;
   readonly onOpenBuiltIn: (name: string) => void;
   readonly actions: HTMLElement | null;
-  /** Asks for a draft of the open file. */
-  readonly requestDraft?: RequestWorkflowDraft | undefined;
 }) {
   const query = useEnvironmentQuery(
     serverEnvironment.workflowDefinition({ environmentId, input: {} }),
@@ -614,7 +617,6 @@ export default function WorkflowDefinitionEditor({
             onDelete={single || shown === null ? undefined : () => removeFile(file)}
             onClose={() => onOpen(null)}
             actions={actions}
-            requestDraft={requestDraft}
           />
         </DiffWorkerPoolProvider>
       </div>

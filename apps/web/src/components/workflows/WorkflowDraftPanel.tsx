@@ -114,8 +114,7 @@ export function WorkflowDraftPanel({
   readonly state: WorkflowDraftPanelState;
   readonly request: string;
   readonly onRequestChange: (request: string) => void;
-  /** Absent while there is nothing to send a request to. */
-  readonly onSend?: (() => void) | undefined;
+  readonly onSend: () => void;
   readonly onRestore?: (() => void) | undefined;
   /** Whether this person may change the server's workflows. */
   readonly allowed: boolean;
@@ -125,8 +124,7 @@ export function WorkflowDraftPanel({
   const gt = useGT();
   const titleId = useId();
   const running = state.kind === "working";
-  const sendable =
-    onSend !== undefined && canSendDraftRequest({ request, running, offline, deleting });
+  const sendable = canSendDraftRequest({ request, running, offline, deleting });
   const send = () => {
     if (sendable) onSend();
   };
