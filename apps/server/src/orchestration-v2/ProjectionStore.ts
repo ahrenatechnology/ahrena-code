@@ -12583,26 +12583,28 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       SELECT run.thread_id, run.run_id, run.status,
         json_extract(run.payload_json, '$.queueHeld') AS queue_held,
         EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_subagents AS child
-          WHERE child.thread_id = run.thread_id
-            AND child.run_id = run.run_id
-            AND child.status IN ('pending', 'running', 'waiting')
-            AND child.origin = 'app_owned'
-            AND json_extract(child.payload_json, '$.completionWake') = 'settled_only'
-            -- A child that has ended is about to be answered: the run holds its slot again.
-            AND (
-              json_type(child.payload_json, '$.remoteChild') IS NOT NULL
-              OR EXISTS (
-                SELECT 1 FROM orchestration_v2_projection_runs AS child_run
-                WHERE child_run.thread_id = child.child_thread_id
-                  AND child_run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
-              )
-              OR EXISTS (
-                SELECT 1 FROM orchestration_v2_projection_subagents AS grandchild
-                WHERE grandchild.thread_id = child.child_thread_id
-                  AND grandchild.status IN ('pending', 'running', 'waiting')
-              )
-            )
+          -- The threads a run waits on: its blocking children here, and their open tasks.
+          -- Only a heavy one needs the run's slot, and hands it back when it ends.
+          WITH RECURSIVE wait_chain(thread_id) AS (
+            SELECT child.child_thread_id FROM orchestration_v2_projection_subagents AS child
+            WHERE child.thread_id = run.thread_id
+              AND child.run_id = run.run_id
+              AND child.status IN ('pending', 'running', 'waiting')
+              AND child.origin = 'app_owned'
+              AND json_extract(child.payload_json, '$.completionWake') = 'settled_only'
+            UNION
+            SELECT task.child_thread_id FROM wait_chain
+            CROSS JOIN orchestration_v2_projection_subagents AS task
+              ON task.thread_id = wait_chain.thread_id
+            WHERE task.status IN ('pending', 'running', 'waiting')
+          )
+          SELECT 1 FROM wait_chain
+          CROSS JOIN orchestration_v2_projection_threads AS waited
+            ON waited.thread_id = wait_chain.thread_id
+          CROSS JOIN orchestration_v2_projection_runs AS waited_run
+            ON waited_run.thread_id = wait_chain.thread_id
+          WHERE json_extract(waited.payload_json, '$.taskRole') IN ${sql.in(HEAVY_TASK_ROLES)}
+            AND waited_run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
         ) AS blocked_on_children,
         json_extract(run.payload_json, '$.requestedAt') AS requested_at,
         json_extract(message.payload_json, '$.createdBy') AS created_by,

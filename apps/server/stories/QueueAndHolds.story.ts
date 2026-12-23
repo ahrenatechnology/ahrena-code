@@ -635,7 +635,7 @@ describe("Spec: Heavy Run Limit", () => {
     );
   });
 
-  it.effect("#610/AC-1 frees the slot of a run that waits on a child in a linked machine", () => {
+  it.effect("#610/AC-1 keeps the slot of a run that waits on a child in a linked machine", () => {
     const story = limited("heavy-remote-wait", 1);
     const { parent, a, b, delegate } = setup("heavy-remote-wait");
     return story(
@@ -669,6 +669,26 @@ describe("Spec: Heavy Run Limit", () => {
           };
         }),
       }),
+      Story.runs(b, ["queued"]),
+      Story.emit(Provider.turnCompleted(a)),
+      Story.turnStarts(b),
+    );
+  });
+
+  it.effect("#610/AC-1 keeps the slot of a run that waits on a light child", () => {
+    const story = limited("heavy-light-wait", 1);
+    const { parent, a, b, c, delegate } = setup("heavy-light-wait");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      delegate(b),
+      Story.when(
+        Thread.delegate(a, c, { as: c, role: "research", completionWake: "settled_only" }),
+      ),
+      Story.turnStarts(c),
+      Story.runs(b, ["queued"]),
+      Story.emit(Provider.turnCompleted(a)),
       Story.turnStarts(b),
     );
   });

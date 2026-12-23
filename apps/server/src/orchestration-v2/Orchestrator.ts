@@ -22005,20 +22005,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   // Projections already contain historical terminals; replaying them delays startup queue promotion with database size.
   const terminalEventsAfterSequence = yield* eventSink.latestSequence().pipe(Effect.orDie);
   // A run ending or joining a queue, or a new limit, can change who holds a heavy run slot.
-  // So can a wait on a linked machine's child, which adds no run here.
-  yield* eventSink
-    .stream({ afterSequence: terminalEventsAfterSequence, eventType: "subagent.updated" })
-    .pipe(
-      Stream.filter(
-        (stored) =>
-          stored.event.type === "subagent.updated" &&
-          stored.event.payload.remoteChild !== undefined &&
-          stored.event.payload.completionWake === "settled_only",
-      ),
-      Stream.runForEach(() => heavyRunGate.signal),
-      withoutParentSpan,
-      Effect.forkScoped,
-    );
   yield* Stream.merge(
     eventSink.stream({ afterSequence: terminalEventsAfterSequence, eventType: "run.updated" }),
     eventSink.stream({ afterSequence: terminalEventsAfterSequence, eventType: "run.created" }),

@@ -154,7 +154,8 @@ const parametersAnnotated = (tool: Tool.Any, annotation: "advertiseNull" | "unad
 };
 
 /** The parameters a tool accepts without showing them to models. */
-export const unadvertisedArguments = (tool: Tool.Any) => parametersAnnotated(tool, "unadvertised");
+export const unadvertisedArguments = (tool: Tool.Any): ReadonlyArray<string> =>
+  parametersAnnotated(tool, "unadvertised");
 
 /**
  * The input schema Ahrena advertises for a tool, without JSON noise every thread pays for. Optional

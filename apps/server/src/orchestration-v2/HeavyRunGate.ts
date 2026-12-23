@@ -27,7 +27,7 @@ export interface HeavyRunRow {
   readonly runId: RunId;
   readonly status: "queued" | "preparing" | "starting" | "running" | "waiting";
   readonly held: boolean;
-  /** Its turn is blocked on tasks it delegated, so it gives its slot to them. */
+  /** Its turn waits on a heavy run on this machine, so it gives its slot to it. */
   readonly blockedOnChildren: boolean;
   readonly requestedAt: string;
   readonly createdBy: string | null;
