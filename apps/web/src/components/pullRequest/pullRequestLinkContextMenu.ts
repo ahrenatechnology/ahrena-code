@@ -1,18 +1,29 @@
-import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type ContextMenuItem,
+  type ContextMenuSource,
+} from "@t3tools/contracts";
 import {
   type SourceControlDefinition,
   UNKNOWN_SOURCE_CONTROL_CLIENT,
 } from "@t3tools/client-runtime/source-control-clients";
 
-import { type M, mSource, getMessages, msg } from "gt-react";
+import { type M, mSource, msg } from "gt-react";
 
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import type { MessageResolver } from "~/i18n/messages";
 import { readLocalApi } from "~/localApi";
+import { readEnvironmentScopeDenied } from "~/state/session";
 
 import { toastManager } from "../ui/toast";
+import {
+  type PullRequestReviewApp,
+  pullRequestReviewApp,
+  type PullRequestReviewTarget,
+  startPullRequestReview,
+} from "./pullRequestReview";
 
-export type PullRequestLinkContextMenuAction = "copy-link" | "open-external";
+export type PullRequestLinkContextMenuAction = "start-review" | "copy-link" | "open-external";
 
 export const openOnHostLabel = (
   host: SourceControlDefinition,
@@ -24,38 +35,60 @@ export const openOnHostLabel = (
 
 function pullRequestLinkContextMenuItems(
   openLabel: string,
+  canReview: boolean,
   m: M,
 ): readonly ContextMenuItem<PullRequestLinkContextMenuAction>[] {
   return [
+    ...(canReview ? [{ id: "start-review" as const, label: m(msg("Start review")) }] : []),
     { id: "copy-link", label: m(msg("Copy link")), icon: "copy" },
     { id: "open-external", label: openLabel },
   ];
 }
 
-export async function showPullRequestLinkContextMenu({
-  url,
-  openLabel,
-  position,
-  source,
-}: {
-  readonly url: string;
-  readonly openLabel: string;
-  readonly position: { readonly x: number; readonly y: number };
-  readonly source: ContextMenuSource;
-}): Promise<void> {
-  const m = await getMessages();
-  const api = readLocalApi();
+interface PullRequestMenuApp extends PullRequestReviewApp {
+  readonly localApi: typeof readLocalApi;
+  readonly scopeDenied: typeof readEnvironmentScopeDenied;
+}
+
+const pullRequestMenuApp: PullRequestMenuApp = {
+  ...pullRequestReviewApp,
+  localApi: readLocalApi,
+  scopeDenied: readEnvironmentScopeDenied,
+};
+
+export async function showPullRequestLinkContextMenu(
+  {
+    url,
+    openLabel,
+    position,
+    source,
+    review,
+  }: {
+    readonly url: string;
+    readonly openLabel: string;
+    readonly position: { readonly x: number; readonly y: number };
+    readonly source: ContextMenuSource;
+    readonly review: PullRequestReviewTarget;
+  },
+  app: PullRequestMenuApp = pullRequestMenuApp,
+): Promise<void> {
+  const m = await app.messages();
+  const api = app.localApi();
   if (!api) return;
+  const canReview =
+    review.state === "open" &&
+    !app.scopeDenied(review.environmentId, AuthOrchestrationOperateScope);
   let action: PullRequestLinkContextMenuAction | null = null;
   try {
     action = await api.contextMenu.show(
-      pullRequestLinkContextMenuItems(openLabel, m),
+      pullRequestLinkContextMenuItems(openLabel, canReview, m),
       position,
       source,
     );
   } catch {
     return;
   }
+  if (action === "start-review") return startPullRequestReview(url, review, app);
   try {
     if (action === "copy-link")
       await writeTextToClipboard(url, {
