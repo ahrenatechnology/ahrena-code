@@ -1806,6 +1806,7 @@ const shellIndexLineage = (row: {
 
 const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const encodeRowIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.Number)));
+const decodeRunIds = Schema.decodeSync(Schema.fromJsonString(Schema.Array(RunId)));
 // Bucket sizes must match the `>> 10` / `>> 26` trigger shifts in 161_TimelineHistoryReadIndexes.ts.
 const ORDINAL_FINE_BUCKET_SIZE = 1024;
 const ORDINAL_FINE_BUCKETS_PER_COARSE = 65_536;
@@ -12573,7 +12574,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       readonly run_id: string;
       readonly status: HeavyRunRow["status"];
       readonly queue_held: number | null;
-      readonly blocked_on_children: number;
+      readonly waits_on: string;
       readonly requested_at: string;
       readonly created_by: string | null;
       readonly sender_thread_id: string | null;
@@ -12582,9 +12583,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     }>`
       SELECT run.thread_id, run.run_id, run.status,
         json_extract(run.payload_json, '$.queueHeld') AS queue_held,
-        EXISTS (
+        (
           -- The threads a run waits on: its blocking children here, and their open tasks.
           -- Only a heavy one needs the run's slot, and hands it back when it ends.
+          -- Queued ones are listed too: the run keeps its slot for them until they start.
           WITH RECURSIVE wait_chain(thread_id) AS (
             SELECT child.child_thread_id FROM orchestration_v2_projection_subagents AS child
             WHERE child.thread_id = run.thread_id
@@ -12598,14 +12600,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ON task.thread_id = wait_chain.thread_id
             WHERE task.status IN ('pending', 'running', 'waiting')
           )
-          SELECT 1 FROM wait_chain
+          SELECT json_group_array(waited_run.run_id) FROM wait_chain
           CROSS JOIN orchestration_v2_projection_threads AS waited
             ON waited.thread_id = wait_chain.thread_id
           CROSS JOIN orchestration_v2_projection_runs AS waited_run
             ON waited_run.thread_id = wait_chain.thread_id
           WHERE json_extract(waited.payload_json, '$.taskRole') IN ${sql.in(HEAVY_TASK_ROLES)}
             AND waited_run.status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
-        ) AS blocked_on_children,
+        ) AS waits_on,
         json_extract(run.payload_json, '$.requestedAt') AS requested_at,
         json_extract(message.payload_json, '$.createdBy') AS created_by,
         json_extract(message.payload_json, '$.senderThreadId') AS sender_thread_id,
@@ -12630,7 +12632,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           runId: RunId.make(row.run_id),
           status: row.status,
           held: row.queue_held === 1,
-          blockedOnChildren: row.blocked_on_children === 1,
+          waitsOn: decodeRunIds(row.waits_on),
           requestedAt: row.requested_at,
           createdBy: row.created_by,
           senderThreadId: row.sender_thread_id,
