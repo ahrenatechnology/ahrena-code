@@ -203,6 +203,7 @@ interface ClaudeHarnessOptions {
   readonly runtimePolicy?: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy>;
   readonly promptSuggestions?: boolean;
   readonly backgroundCompaction?: boolean;
+  readonly githubToolGuard?: ProviderAdapter.ProviderAdapterGitHubToolGuard;
 }
 
 interface ClaudeTurnOptions {
@@ -297,6 +298,7 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
     runtimePolicy: baseRuntimePolicy,
     promptSuggestions: Effect.succeed(options.promptSuggestions === true),
     backgroundCompaction: Effect.succeed(options.backgroundCompaction === true),
+    githubToolGuard: () => Effect.succeed(options.githubToolGuard),
   });
   const thread = yield* harness.ensureThread({
     threadId,
@@ -474,6 +476,153 @@ const makeMcpSession = (
   authorizationHeader: "Bearer secret-claude-token",
   browserToolsAvailable: true,
   ...overrides,
+});
+
+describe("ClaudeAdapter GitHub tool steering", () => {
+  const guard: ProviderAdapter.ProviderAdapterGitHubToolGuard = {
+    repository: { host: "github.com", owner: "acme", name: "app" },
+    linkFenced: false,
+  };
+  const openGuardedTurn = (
+    input: {
+      readonly githubToolGuard?: ProviderAdapter.ProviderAdapterGitHubToolGuard;
+      readonly session?: Partial<McpProviderSession.McpProviderSessionConfig> | null;
+      readonly runtimePolicy?: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy>;
+    } = { githubToolGuard: guard },
+  ) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness({
+          runtimePolicy: { cwd: "/workspace", ...input.runtimePolicy },
+          ...(input.githubToolGuard === undefined
+            ? {}
+            : { githubToolGuard: input.githubToolGuard }),
+        });
+        if (input.session !== null) {
+          yield* (yield* McpProviderSessions.McpProviderSessions).set(
+            makeMcpSession(h.threadId, {
+              capabilities: new Set(["orchestration", "pull-requests", "issues"]),
+              ...input.session,
+            }),
+          );
+        }
+        yield* h.startTurn("Check the pull request.");
+        return h.claude.latestOptions()!;
+      }),
+    );
+
+  const bashReasons = (
+    opened: ClaudeAdapter.ClaudeAgentSdkQueryOptions,
+    command: string,
+    caller: { readonly agent_id?: string; readonly agent_type?: string } = {},
+  ) =>
+    Effect.forEach(
+      (opened.hooks?.PreToolUse ?? [])
+        .filter((matcher) => matcher.matcher === "Bash")
+        .flatMap((matcher) => matcher.hooks),
+      (hook) =>
+        Effect.promise((signal) =>
+          hook(
+            {
+              hook_event_name: "PreToolUse",
+              tool_name: "Bash",
+              tool_input: { command },
+              tool_use_id: "toolu-1",
+              session_id: NATIVE_SESSION,
+              transcript_path: "/transcript.jsonl",
+              cwd: "/workspace",
+              ...caller,
+            },
+            "toolu-1",
+            { signal },
+          ),
+        ),
+    ).pipe(
+      Effect.map((outputs) =>
+        outputs.flatMap((output) =>
+          "hookSpecificOutput" in output &&
+          output.hookSpecificOutput?.hookEventName === "PreToolUse" &&
+          output.hookSpecificOutput.permissionDecision === "deny"
+            ? [output.hookSpecificOutput.permissionDecisionReason]
+            : [],
+        ),
+      ),
+    );
+
+  const appendOf = (opened: ClaudeAdapter.ClaudeAgentSdkQueryOptions) =>
+    (opened.systemPrompt as { readonly append: string }).append;
+
+  it.effect("denies gh API commands and says so in the system prompt", () =>
+    Effect.gen(function* () {
+      const opened = yield* openGuardedTurn();
+      const [reason] = yield* bashReasons(opened, "gh pr view 12");
+      assert.include(reason, "mcp__ahrena-code__pull_request_read");
+      assert.include(appendOf(opened), "`gh pr view`");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each([
+    { name: "the setting is off or the repository is not on GitHub", input: {} },
+    {
+      name: "the thread has no Ahrena MCP server",
+      input: { githubToolGuard: guard, session: null },
+    },
+    {
+      name: "the session holds no GitHub capabilities",
+      input: { githubToolGuard: guard, session: { capabilities: new Set(["orchestration"]) } },
+    },
+  ] as const)("installs neither the hook nor the rule when $name", ({ input }) =>
+    Effect.gen(function* () {
+      const opened = yield* openGuardedTurn(input);
+      assert.deepEqual(yield* bashReasons(opened, "gh pr view 12"), []);
+      assert.notInclude(appendOf(opened), "`gh pr view`");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each([
+    { caller: { agent_id: "a1", agent_type: "general-purpose" }, denied: 1 },
+    { caller: { agent_id: "a1", agent_type: "Explore" }, denied: 0 },
+    { caller: { agent_id: "a1", agent_type: "my-reviewer" }, denied: 0 },
+    { caller: { agent_id: "a1" }, denied: 0 },
+    { caller: { agent_type: "my-reviewer" }, denied: 1 },
+  ])("steers a subagent only when it holds every tool: $caller", ({ caller, denied }) =>
+    Effect.gen(function* () {
+      const opened = yield* openGuardedTurn();
+      assert.lengthOf(yield* bashReasons(opened, "gh pr view 12", caller), denied);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each([
+    {
+      name: "approvals are off",
+      input: {
+        githubToolGuard: guard,
+        runtimePolicy: { runtimeMode: "approval-required", approvalPolicy: "never" },
+      },
+    },
+    {
+      name: "a restricted link started the thread",
+      input: { githubToolGuard: { ...guard, linkFenced: true } },
+    },
+  ] as const)("steers only reads when $name", ({ input }) =>
+    Effect.gen(function* () {
+      const opened = yield* openGuardedTurn(input);
+      assert.lengthOf(yield* bashReasons(opened, "gh pr view 12"), 1);
+      assert.deepEqual(yield* bashReasons(opened, "gh pr merge 12 --squash"), []);
+      assert.include(appendOf(opened), "`gh pr view`");
+      assert.notInclude(appendOf(opened), "`gh pr merge`");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("steers creating and merging where the person is asked first", () =>
+    Effect.gen(function* () {
+      const opened = yield* openGuardedTurn({
+        githubToolGuard: guard,
+        runtimePolicy: { runtimeMode: "approval-required", approvalPolicy: "on-request" },
+      });
+      assert.lengthOf(yield* bashReasons(opened, "gh pr merge 12 --squash"), 1);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
 });
 
 describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () => {

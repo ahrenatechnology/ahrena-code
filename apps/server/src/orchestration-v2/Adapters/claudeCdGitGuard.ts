@@ -109,7 +109,7 @@ function findClosingBracket(
 }
 
 /** Words after which a command still starts, so a `((` there opens arithmetic, not a subshell. */
-const COMMAND_PREFIXES = new Set([
+export const COMMAND_PREFIXES = new Set([
   "do",
   "then",
   "else",
@@ -189,7 +189,7 @@ function scanUnquoted(state: ScanState, command: string, index: number): number 
   return index;
 }
 
-function splitSimpleCommands(command: string): ReadonlyArray<SimpleCommand> {
+export function splitSimpleCommands(command: string): ReadonlyArray<SimpleCommand> {
   const state: ScanState = { commands: [], words: [], word: null, quote: null, pending: [] };
   for (let index = 0; index < command.length; index += 1) {
     const char = command.charAt(index);
@@ -206,7 +206,7 @@ function splitSimpleCommands(command: string): ReadonlyArray<SimpleCommand> {
   return state.commands;
 }
 
-function commandWords(simple: SimpleCommand): SimpleCommand {
+export function commandWords(simple: SimpleCommand): SimpleCommand {
   let start = 0;
   while (start < simple.length) {
     const word = simple[start] ?? "";
@@ -219,7 +219,7 @@ function commandWords(simple: SimpleCommand): SimpleCommand {
 const HOME = "~";
 
 /** Where a cd goes: its operand, or home for a bare `cd` or `cd --`; null when it is not a cd. */
-function cdTarget(words: SimpleCommand): string | null {
+export function cdTarget(words: SimpleCommand): string | null {
   if (words[0] !== "cd") return null;
   const args = words.slice(1);
   const dash = args.indexOf("--");
