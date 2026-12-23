@@ -2294,6 +2294,26 @@
       }
     ]
   ],
+  "f2fbb5a367dfcbbd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["GitHub에서 ", ["count"], "번 읽음"],
+        "other": ["GitHub에서 ", ["count"], "번 읽음"]
+      }
+    ]
+  ],
+  "de7351b52e333fee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["GitHub에서 읽기를 ", ["count"], "번 시도함"],
+        "other": ["GitHub에서 읽기를 ", ["count"], "번 시도함"]
+      }
+    ]
+  ],
   "9eda63067b2c880e": [
     [
       "count",

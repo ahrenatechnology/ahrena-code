@@ -7822,6 +7822,30 @@
       }
     ]
   ],
+  "f2fbb5a367dfcbbd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Odczytano z GitHuba ", ["count"], " raz"],
+        "few": ["Odczytano z GitHuba ", ["count"], " razy"],
+        "many": ["Odczytano z GitHuba ", ["count"], " razy"],
+        "other": ["Odczytano z GitHuba ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "de7351b52e333fee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano odczytać z GitHuba ", ["count"], " raz"],
+        "few": ["Próbowano odczytać z GitHuba ", ["count"], " razy"],
+        "many": ["Próbowano odczytać z GitHuba ", ["count"], " razy"],
+        "other": ["Próbowano odczytać z GitHuba ", ["count"], " razy"]
+      }
+    ]
+  ],
   "9eda63067b2c880e": [
     [
       "count",

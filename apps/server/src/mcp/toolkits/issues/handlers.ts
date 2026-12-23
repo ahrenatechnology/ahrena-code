@@ -3,6 +3,7 @@ import {
   threadIssueKeysEqual,
   type IssueDetail,
   type IssueRef,
+  IssueTrackerKind,
   type OrchestrationV2ThreadShell,
   type ProjectId,
   type ThreadId,
@@ -11,11 +12,14 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import * as GitHubReads from "../../../githubReads/GitHubReads.ts";
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import * as RepositoryScope from "../../repositoryScope.ts";
 import {
   IssueLinkFailedError,
   IssueProjectNotFoundError,
@@ -56,10 +60,16 @@ function listThreadIssues(
   };
 }
 
+const GITHUB = IssueTrackerKind.make("github");
+
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const issues = yield* IssueService.IssueService;
   const threadIssues = yield* ThreadIssueService.ThreadIssueService;
+  const projects = yield* ProjectService.ProjectService;
+  const githubReads = yield* GitHubReads.make;
+  const githubRepositoryOf = yield* RepositoryScope.makeGithubRepositoryOf;
+  const requireWritableRepository = yield* RepositoryScope.makeRequireWritableRepository;
 
   /** The caller's own thread, read when a tool defaults to it. */
   const callerThread = Effect.fn("IssuesToolkit.callerThread")(function* () {
@@ -104,13 +114,55 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** A named GitHub repository, on the GitHub host of the project it is read through. */
+  const repositoryScope = Effect.fn("IssuesToolkit.repositoryScope")(function* (
+    requested: ProjectId | undefined,
+    repository: string,
+  ) {
+    yield* McpInvocationContext.requireMcpCapability("issues");
+    const projectId = requested ?? (yield* callerThread())?.projectId;
+    if (projectId === undefined) return yield* new IssueProjectRequiredError();
+    const project = yield* projects.getShell(projectId).pipe(
+      Effect.map(Option.getOrUndefined),
+      Effect.orElseSucceed(() => undefined),
+    );
+    const { host } = yield* githubRepositoryOf(project);
+    return { projectId, tracker: GITHUB, host, scope: repository };
+  });
+
+  /**
+   * Refuses a write to a repository outside the calling thread's project, before the tracker is
+   * asked. Trackers that hold no repositories are unaffected.
+   */
+  const requireWritable = Effect.fn("IssuesToolkit.requireWritable")(function* (
+    target: { readonly tracker: IssueTrackerKind; readonly host: string; readonly scope: string },
+    named: boolean,
+  ) {
+    const thread = yield* callerThread();
+    // A client outside any thread may still file through a project it names.
+    if (!named && (thread === undefined || target.tracker !== GITHUB)) return;
+    yield* requireWritableRepository(thread?.projectId, {
+      host: target.host,
+      repository: target.scope,
+    });
+  });
+
+  const forget = (target: {
+    readonly tracker: IssueTrackerKind;
+    readonly host: string;
+    readonly scope: string;
+  }) =>
+    target.tracker === GITHUB
+      ? githubReads.forget({ host: target.host, repository: target.scope })
+      : Effect.void;
+
   /**
    * Turns whichever shape the agent passed into one reference. A URL resolves through whichever
    * project here is a checkout of its repository; a key is completed with the named project's
    * binding, or the caller's thread's project.
    */
   const resolveTarget = Effect.fn("IssuesToolkit.resolveTarget")(function* (
-    input: IssueTargetInput,
+    input: IssueTargetInput & { readonly repository?: string | undefined },
   ) {
     yield* McpInvocationContext.requireMcpCapability("issues");
     if (input.url !== undefined) {
@@ -119,7 +171,10 @@ const make = Effect.gen(function* () {
       return { ...resolved, url: input.url } satisfies ResolvedTarget;
     }
     if (input.key === undefined) return yield* new IssueTargetIncompleteError();
-    const scope = yield* requireProjectScope(input.projectId, { key: input.key });
+    const scope =
+      input.repository === undefined
+        ? yield* requireProjectScope(input.projectId, { key: input.key })
+        : yield* repositoryScope(input.projectId, input.repository);
     return {
       ...scope,
       // Every tracker's keys are numbers or case-insensitive like ENG-7; links store them canonical.
@@ -164,9 +219,14 @@ const make = Effect.gen(function* () {
   return {
     list_issues: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
-        const { projectId } = yield* requireProjectScope(input.projectId);
+        const named =
+          input.repository === undefined
+            ? undefined
+            : yield* repositoryScope(input.projectId, input.repository);
+        const { projectId } = named ?? (yield* requireProjectScope(input.projectId));
         const result = yield* issues.list({
           projectId,
+          ...(named === undefined ? {} : { repository: { host: named.host, scope: named.scope } }),
           state: input.state ?? "open",
           ...(input.query === undefined ? {} : { query: input.query }),
           ...(input.limit === undefined ? {} : { limit: input.limit }),
@@ -236,14 +296,20 @@ const make = Effect.gen(function* () {
     ),
     create_issue: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
-        const scope = yield* requireProjectScope(input.projectId, { scope: input.scope });
-        const created = yield* issues.create({
-          ...scope,
-          title: input.title,
-          body: input.body ?? "",
-          labels: input.labels ?? [],
-          assignees: input.assignees ?? [],
-        });
+        const scope =
+          input.repository === undefined
+            ? yield* requireProjectScope(input.projectId, { scope: input.scope })
+            : yield* repositoryScope(input.projectId, input.repository);
+        yield* requireWritable(scope, input.repository !== undefined);
+        const created = yield* issues
+          .create({
+            ...scope,
+            title: input.title,
+            body: input.body ?? "",
+            labels: input.labels ?? [],
+            assignees: input.assignees ?? [],
+          })
+          .pipe(Effect.ensuring(forget(scope)));
         return {
           ...scope,
           key: created.key,
@@ -255,17 +321,20 @@ const make = Effect.gen(function* () {
     comment_on_issue: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const target = yield* resolveTarget(input);
-        yield* issues.comment({ ...refOf(target), body: input.body, audience: input.audience });
+        yield* requireWritable(target, input.repository !== undefined);
+        yield* issues
+          .comment({ ...refOf(target), body: input.body, audience: input.audience })
+          .pipe(Effect.ensuring(forget(target)));
         return identityOf(target);
       }),
     ),
     set_issue_state: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const target = yield* resolveTarget(input);
-        yield* issues.setState({
-          ...refOf(target),
-          state: input.state,
-        });
+        yield* requireWritable(target, input.repository !== undefined);
+        yield* issues
+          .setState({ ...refOf(target), state: input.state })
+          .pipe(Effect.ensuring(forget(target)));
         return identityOf(target);
       }),
     ),

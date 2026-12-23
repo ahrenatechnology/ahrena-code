@@ -34,11 +34,16 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as GitManager from "../../../git/GitManager.ts";
+import * as GitHubReads from "../../../githubReads/GitHubReads.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as PullRequestSyncReactor from "../../../orchestration-v2/PullRequestSyncReactor.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
-import { resolveTarget, type ResolvedTarget } from "../../../pullRequest/pullRequestTarget.ts";
+import {
+  PullRequestTargetIncompleteError,
+  resolveTarget,
+  type ResolvedTarget,
+} from "../../../pullRequest/pullRequestTarget.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import { reviewPositionInPatch } from "../../../pullRequest/pullRequestReviewPosition.ts";
@@ -61,6 +66,7 @@ import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import * as RepositoryScope from "../../repositoryScope.ts";
 import { threadNotFound } from "../../threadAccess.ts";
 import {
   type ListThreadPullRequestsResult,
@@ -88,6 +94,7 @@ import {
   snoozedUnwatchNext,
   CHILD_PULL_REQUEST_REPORT_NEXT,
 } from "./tools.ts";
+import { diffOfPath, diffPage } from "./diffPage.ts";
 
 const ReadCursor = Schema.Union([
   Schema.Struct({ diff: TrimmedNonEmptyString }),
@@ -452,6 +459,9 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
 
   const projects = yield* ProjectService.ProjectService;
+  const githubReads = yield* GitHubReads.make;
+  const githubRepositoryOf = yield* RepositoryScope.makeGithubRepositoryOf;
+  const requireWritableRepository = yield* RepositoryScope.makeRequireWritableRepository;
   const random = yield* SecureRandom.SecureRandom;
   // The administrator's limit, fixed for the server's life as it is where turns start.
   const maxRuntimeMode = (yield* ServerSettings.ServerSettingsService).managedPolicy?.limits
@@ -746,8 +756,15 @@ const make = Effect.gen(function* () {
     return comments.map((comment) => placed.get(comment)!);
   });
 
+  /** A write tool: what it changed is read again afterwards, however it ended. */
+  const writesPullRequest = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
+    McpToolAccess.writesWithCapability((params: P) => Effect.scoped(handle(params)));
+
   /** The thread's checkout, its project, and the PR the input names (default: the branch's). */
-  const locate = Effect.fn("PullRequestsToolkit.locate")(function* (input: ThreadPullRequestInput) {
+  const locate = Effect.fn("PullRequestsToolkit.locate")(function* (
+    input: ThreadPullRequestInput,
+    access: "read" | "write",
+  ) {
     const thread = yield* requireThread(PullRequestForgeError, undefined);
     const project = yield* projectOf(thread, PullRequestForgeError);
     if (project === undefined) {
@@ -787,10 +804,16 @@ const make = Effect.gen(function* () {
               (targetRepository === undefined ||
                 link.repository.toLowerCase() === targetRepository.toLowerCase()),
           );
+    // A named repository is never answered with another repository's branch PR.
+    const ownBranchPullRequest =
+      input.repository === undefined ||
+      branchPullRequest?.repository.toLowerCase() === input.repository.toLowerCase()
+        ? branchPullRequest
+        : null;
     // A known PR's own URL names its host, which a project without a recognised remote cannot.
     const known =
       input.number === undefined
-        ? branchPullRequest
+        ? ownBranchPullRequest
         : matchedLinks.length === 1
           ? matchedLinks[0]
           : undefined;
@@ -798,9 +821,20 @@ const make = Effect.gen(function* () {
       known != null
         ? { url: known.url, repository: known.repository, number: known.number }
         : input.number !== undefined
-          ? { number: input.number, repository: targetRepository }
+          ? {
+              number: input.number,
+              repository: targetRepository,
+              // With no remote to take it from, a named repository is on GitHub.
+              ...(input.repository !== undefined && projectHost == null
+                ? { host: "github.com" }
+                : {}),
+            }
           : null;
-    if (named === null) return yield* new PullRequestBranchHasNoneError();
+    if (named === null) {
+      return yield* input.repository === undefined
+        ? new PullRequestBranchHasNoneError()
+        : new PullRequestTargetIncompleteError({});
+    }
     const target = yield* resolveTarget(named, project);
     const ref: PullRequestRef = {
       projectId: project.id,
@@ -808,6 +842,9 @@ const make = Effect.gen(function* () {
       repository: target.repository,
       number: target.number,
     };
+    if (access === "write") {
+      yield* requireWritableRepository(thread.projectId, target);
+    }
     if (input.number === undefined && opened !== undefined && opened.snapshot === null) {
       // Not synced yet, so only the host knows which branch it was opened from.
       const summary = yield* pullRequests.summary(ref).pipe(Effect.mapError(forgeFailure));
@@ -815,6 +852,11 @@ const make = Effect.gen(function* () {
     }
     return { thread, project, target, ref };
   });
+
+  const locateForWrite = (input: ThreadPullRequestInput) =>
+    locate(input, "write").pipe(
+      Effect.tap(({ target }) => Effect.addFinalizer(() => githubReads.forget(target))),
+    );
 
   const identityOf = (target: ResolvedTarget) => ({
     host: target.host,
@@ -1307,7 +1349,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const cursor =
           input.cursor === undefined ? undefined : yield* readCursors.decode(input.cursor);
-        const { thread, project, target, ref } = yield* locate(input);
+        const { thread, project, target, ref } = yield* locate(input, "read");
         // A cursor continues the one section it came from, with that read's options.
         const sections: ReadonlyArray<PullRequestReadSection> =
           cursor === undefined
@@ -1337,12 +1379,73 @@ const make = Effect.gen(function* () {
         };
       }),
     ),
+    pull_request_diff: McpToolAccess.reads((input) =>
+      Effect.gen(function* () {
+        const { target, ref } = yield* locate(input, "read");
+        // `<offset>@<host's cursor>`: a host page can itself be longer than one of these.
+        const cursor = input.cursor === undefined ? null : /^(\d+)@(.*)$/.exec(input.cursor);
+        if (input.cursor !== undefined && cursor === null) {
+          return yield* new PullRequestCursorInvalidError({});
+        }
+        let offset = Number(cursor?.[1] ?? 0);
+        let hostCursor = cursor?.[2] ?? "";
+        const omitted: Array<string> = [];
+        for (let pages = 0; ; pages++) {
+          const slice = yield* pullRequests
+            .diff({ ...ref, ...(hostCursor === "" ? {} : { cursor: hostCursor }) })
+            .pipe(Effect.mapError(forgeFailure));
+          const withheld = (slice.omittedFileStats ?? []).map((file) => file.path);
+          let patch = slice.patch;
+          if (input.path !== undefined) {
+            patch = diffOfPath(slice.patch, input.path);
+            // A file too large for the paged diff is only answered when asked for by name.
+            if (withheld.includes(input.path)) {
+              patch = (yield* pullRequests
+                .diff({ ...ref, path: input.path })
+                .pipe(Effect.mapError(forgeFailure))).patch;
+            }
+          } else {
+            omitted.push(...withheld);
+          }
+          const page = diffPage(patch, offset);
+          if (page.nextOffset !== null) {
+            return {
+              ...identityOf(target),
+              diff: page.text,
+              nextCursor: `${page.nextOffset}@${hostCursor}`,
+              omitted,
+            };
+          }
+          // A filtered page can come up empty: read on, a bounded way, before answering.
+          if (page.text !== "" || slice.nextCursor === null || pages >= 10) {
+            return {
+              ...identityOf(target),
+              diff: page.text,
+              nextCursor: slice.nextCursor === null ? null : `0@${slice.nextCursor}`,
+              omitted,
+            };
+          }
+          offset = 0;
+          hostCursor = slice.nextCursor;
+        }
+      }),
+    ),
     pull_request_list: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const thread = yield* requireThread(PullRequestForgeError, undefined);
+        const repository = input.repository;
+        const named =
+          repository === undefined
+            ? undefined
+            : {
+                repository,
+                host: (yield* githubRepositoryOf(yield* projectOf(thread, PullRequestForgeError)))
+                  .host,
+              };
         const listed = yield* pullRequests
           .list({
             projectId: thread.projectId,
+            ...(named === undefined ? {} : { repository: named }),
             state: input.state ?? "open",
             involvement: input.involvement ?? "all",
             limit: input.limit ?? 30,
@@ -1530,7 +1633,7 @@ const make = Effect.gen(function* () {
         };
       }),
     ),
-    pull_request_update: McpToolAccess.writesWithCapability((input) =>
+    pull_request_update: writesPullRequest((input) =>
       Effect.gen(function* () {
         if (
           input.title === undefined &&
@@ -1545,7 +1648,7 @@ const make = Effect.gen(function* () {
             detail: "Pass title, body, ready, state, addLabels, removeLabels, or requestReviewers.",
           });
         }
-        const { target, ref } = yield* locate(input);
+        const { target, ref } = yield* locateForWrite(input);
         if (input.title !== undefined || input.body !== undefined) {
           yield* pullRequests
             .update({
@@ -1586,7 +1689,7 @@ const make = Effect.gen(function* () {
         return identityOf(target);
       }),
     ),
-    pull_request_respond: McpToolAccess.writesWithCapability((input) =>
+    pull_request_respond: writesPullRequest((input) =>
       Effect.gen(function* () {
         if (
           input.body === undefined &&
@@ -1601,7 +1704,7 @@ const make = Effect.gen(function* () {
             detail: "resolved needs reviewThreadId.",
           });
         }
-        const { target, ref } = yield* locate(input);
+        const { target, ref } = yield* locateForWrite(input);
         const reviewThreadId = input.reviewThreadId;
         if (input.body !== undefined) {
           yield* (
@@ -1633,7 +1736,7 @@ const make = Effect.gen(function* () {
         };
       }),
     ),
-    pull_request_review: McpToolAccess.writesWithCapability((input) =>
+    pull_request_review: writesPullRequest((input) =>
       Effect.gen(function* () {
         if (input.verdict === "approve" && input.expectedHeadSha === undefined) {
           return yield* new PullRequestForgeError({
@@ -1641,7 +1744,7 @@ const make = Effect.gen(function* () {
               "Approving needs expectedHeadSha: the headSha pull_request_read reported for the commits you reviewed.",
           });
         }
-        const { target, ref } = yield* locate(input);
+        const { target, ref } = yield* locateForWrite(input);
         const comments = yield* reviewComments(ref, input.comments ?? []);
         yield* pullRequests
           .submitReview({
@@ -1657,9 +1760,9 @@ const make = Effect.gen(function* () {
         return identityOf(target);
       }),
     ),
-    pull_request_merge: McpToolAccess.writesWithCapability((input) =>
+    pull_request_merge: writesPullRequest((input) =>
       Effect.gen(function* () {
-        const { target, ref } = yield* locate(input);
+        const { target, ref } = yield* locateForWrite(input);
         // A host whose plain merge lands the layers below takes no stack scope.
         const stack =
           input.stack === true && !(yield* pullRequests.mergeLandsStack(ref))
@@ -1690,7 +1793,7 @@ const make = Effect.gen(function* () {
     ),
     ci_logs: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
-        const { target, ref } = yield* locate(input);
+        const { target, ref } = yield* locate(input, "read");
         const checks = yield* pullRequests
           .checkLogs({
             ...ref,
@@ -1701,9 +1804,9 @@ const make = Effect.gen(function* () {
         return { ...identityOf(target), checks };
       }),
     ),
-    ci_rerun: McpToolAccess.writesWithCapability((input) =>
+    ci_rerun: writesPullRequest((input) =>
       Effect.gen(function* () {
-        const { thread, target, ref } = yield* locate(input);
+        const { thread, target, ref } = yield* locateForWrite(input);
         const checks = yield* pullRequests
           .rerunChecks({ ...ref, ...(input.check === undefined ? {} : { check: input.check }) })
           .pipe(Effect.mapError(forgeFailure));

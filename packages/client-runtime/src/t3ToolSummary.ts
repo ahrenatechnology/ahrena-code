@@ -2627,6 +2627,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "read-github": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Read from GitHub ${{ count }} time`,
+                other: part`Read from GitHub ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to read from GitHub ${{ count }} time`,
+                other: part`Tried to read from GitHub ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "ci-rerun": {
       // A host can refuse a check it cannot re-run, such as one outside its CI.
       const outcomes = selected.flatMap((call) =>

@@ -91,6 +91,7 @@ export type T3McpToolSummaryAction =
   | "review-pr"
   | "ci-logs"
   | "ci-rerun"
+  | "read-github"
   | "browser"
   | "device"
   | "html-preview"
@@ -225,6 +226,15 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "pull-request",
   ),
   ci_logs: tool(["Read", "Reading", "Read", "CI logs"], "ci-logs", "pull-request"),
+  pull_request_diff: tool(
+    ["Read", "Reading", "Read", "a pull request diff"],
+    "read-pr",
+    "pull-request",
+  ),
+  ci_runs: tool(["Read", "Reading", "Read", "CI runs"], "read-github"),
+  repository_read: tool(["Read", "Reading", "Read", "a repository"], "read-github"),
+  issue_relations: tool(["Read", "Reading", "Read", "issue relations"], "read-issue"),
+  github_api_read: tool(["Read", "Reading", "Read", "from the GitHub API"], "read-github"),
   ci_rerun: tool(["Re-run", "Re-running", "Re-ran", "CI"], "ci-rerun", "pull-request"),
   pull_request_merge: tool(
     ["Merge", "Merging", "Merged", "a pull request"],

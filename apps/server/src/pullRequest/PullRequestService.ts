@@ -192,7 +192,10 @@ export class PullRequestService extends Context.Service<
   PullRequestService,
   {
     readonly list: (
-      input: PullRequestListInput,
+      input: PullRequestListInput & {
+        /** Lists this repository alone, which need not be one of the project's. */
+        readonly repository?: { readonly host: string; readonly repository: string } | undefined;
+      },
     ) => Effect.Effect<PullRequestListResult, PullRequestError>;
     readonly listStats: (
       input: PullRequestListStatsInput,
@@ -1789,7 +1792,20 @@ const make = Effect.gen(function* () {
       unimplemented,
       viewerRoots,
       refinedProjectIdsByHost,
-    } = yield* listWorkspaceProjects(input);
+    } = yield* input.repository !== undefined && input.projectId !== undefined
+      ? // Routed as a read of one of its pull requests would be.
+        requireProject({ ...input.repository, projectId: input.projectId, number: 1 }).pipe(
+          Effect.map((project) => ({
+            supported: [project],
+            unimplemented: new Map<
+              string,
+              { kind: SourceControlProviderKind; projectCount: number }
+            >(),
+            viewerRoots: new Map<string, ReadonlyArray<string>>(),
+            refinedProjectIdsByHost: new Map<string, ReadonlyArray<ProjectId>>(),
+          })),
+        )
+      : listWorkspaceProjects(input);
     const projectCounts = new Map<string, number>();
     for (const { host } of projects) {
       projectCounts.set(host, (projectCounts.get(host) ?? 0) + 1);
@@ -3858,6 +3874,7 @@ const make = Effect.gen(function* () {
         host,
         limit,
         query,
+        repository,
         cursorEntries,
       ] = JSON.parse(key) as [
         number,
@@ -3869,6 +3886,7 @@ const make = Effect.gen(function* () {
         string | null,
         number | null,
         string | null,
+        { readonly host: string; readonly repository: string } | null,
         ReadonlyArray<[string, string]> | null,
       ];
       return listUncached({
@@ -3880,6 +3898,7 @@ const make = Effect.gen(function* () {
         ...(host === null ? {} : { host }),
         ...(limit === null ? {} : { limit }),
         ...(query === null ? {} : { query }),
+        ...(repository === null ? {} : { repository }),
         ...(cursorEntries === null ? {} : { cursors: Object.fromEntries(cursorEntries) }),
       } as PullRequestListInput);
     },
@@ -3915,6 +3934,7 @@ const make = Effect.gen(function* () {
       input.limit ?? null,
       // Hosts' search answers canonically equivalent text differently (GitHub: "café" vs NFD).
       input.query?.normalize("NFC") ?? null,
+      input.repository ?? null,
       input.cursors === undefined
         ? null
         : Object.entries(input.cursors).toSorted(([left], [right]) => left.localeCompare(right)),

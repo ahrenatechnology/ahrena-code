@@ -31,6 +31,7 @@ import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as RepositoryScope from "../../repositoryScope.ts";
 import * as ToolFailures from "../../ToolFailures.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -273,6 +274,7 @@ export const PullRequestToolError = Schema.Union([
   PullRequestBranchHasNoneError,
   PullRequestNothingToDoError,
   PullRequestCursorInvalidError,
+  RepositoryScope.RepositoryWriteRefusedError,
 ]);
 export type PullRequestToolError = typeof PullRequestToolError.Type;
 
@@ -774,13 +776,15 @@ const ReadPullRequestTool = Tool.make("pull_request_read", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(Tool.OpenWorld, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutForge);
+  .annotate(Tool.OpenWorld, true);
 
 const ListPullRequestsTool = Tool.make("pull_request_list", {
-  description: "List PRs in this thread's repository, recently updated first.",
+  description: "List PRs in this thread's repository, or repository, recently updated first.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
+    repository: Schema.optional(
+      TrimmedNonEmptyString.annotate({ description: "Another GitHub repository, as owner/name." }),
+    ),
     state: Schema.optional(PullRequestListState.annotate({ description: "Default: open." })),
     involvement: Schema.optional(PullRequestInvolvement),
     query: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
@@ -795,8 +799,33 @@ const ListPullRequestsTool = Tool.make("pull_request_list", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(Tool.OpenWorld, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutForge);
+  .annotate(Tool.OpenWorld, true);
+
+const PullRequestDiffTool = Tool.make("pull_request_diff", {
+  description: "A PR's unified diff, a page at a time, or one path's.",
+  parameters: Schema.Struct({
+    ...ThreadPullRequestInput.fields,
+    path: Schema.optional(
+      TrimmedNonEmptyString.annotate({ description: "A file, or a directory, to keep." }),
+    ),
+    cursor: Schema.optional(TrimmedNonEmptyString),
+  }),
+  success: Schema.Struct({
+    ...PullRequestIdentity,
+    diff: Schema.String,
+    nextCursor: Schema.NullOr(Schema.String),
+    omitted: Schema.Array(Schema.String).annotate({
+      description: "Files the host withheld from this page; read each with path.",
+    }),
+  }),
+  failure: PullRequestToolError,
+  dependencies: forgeDependencies,
+})
+  .annotate(Tool.Title, "Read pull request diff")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(Tool.OpenWorld, true);
 
 const UpdateNames = Schema.Array(TrimmedNonEmptyString).check(
   Schema.isMinLength(1),
@@ -987,8 +1016,7 @@ const CheckLogsTool = Tool.make("ci_logs", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(Tool.OpenWorld, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutForge);
+  .annotate(Tool.OpenWorld, true);
 
 const RerunChecksTool = Tool.make("ci_rerun", {
   description: "Re-run a PR's failing checks, or one named check.",
@@ -1019,6 +1047,7 @@ export const PullRequestsToolkit = Toolkit.make(
   ReadPullRequestGuideTool,
   ReadPullRequestTool,
   ListPullRequestsTool,
+  PullRequestDiffTool,
   CreatePullRequestTool,
   UpdatePullRequestTool,
   RespondToPullRequestTool,

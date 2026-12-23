@@ -7802,6 +7802,30 @@
       }
     ]
   ],
+  "f2fbb5a367dfcbbd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Чтение из GitHub: ", ["count"], " раз"],
+        "few": ["Чтение из GitHub: ", ["count"], " раза"],
+        "many": ["Чтение из GitHub: ", ["count"], " раз"],
+        "other": ["Чтение из GitHub: ", ["count"], " раза"]
+      }
+    ]
+  ],
+  "de7351b52e333fee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Попытки чтения из GitHub: ", ["count"], " раз"],
+        "few": ["Попытки чтения из GitHub: ", ["count"], " раза"],
+        "many": ["Попытки чтения из GitHub: ", ["count"], " раз"],
+        "other": ["Попытки чтения из GitHub: ", ["count"], " раза"]
+      }
+    ]
+  ],
   "9eda63067b2c880e": [
     [
       "count",

@@ -6483,6 +6483,26 @@
       }
     ]
   ],
+  "f2fbb5a367dfcbbd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["已从 GitHub 读取 ", ["count"], " 次"],
+        "other": ["已从 GitHub 读取 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "de7351b52e333fee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["尝试从 GitHub 读取 ", ["count"], " 次"],
+        "other": ["尝试从 GitHub 读取 ", ["count"], " 次"]
+      }
+    ]
+  ],
   "9eda63067b2c880e": [
     [
       "count",

@@ -1438,6 +1438,44 @@ it.effect("resolves a project's repository identity when its shell has none cach
   }),
 );
 
+it.effect("lists a named repository for a project that is a checkout of none", () =>
+  Effect.gen(function* () {
+    const listed: Array<string> = [];
+    const service = yield* makeService({
+      projects: [project({ id: "plain", title: "plain", workspaceRoot: "/plain" })],
+      providers: [
+        {
+          ...fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+            listChangeRequests: ({ repository }) =>
+              Effect.sync(() => {
+                listed.push(repository);
+                return {
+                  items: [changeRequest(3, "2026-07-02T00:00:00Z")],
+                  truncated: false,
+                  continues: false,
+                };
+              }),
+          }),
+          readsPublicHostWithoutCheckout: true,
+        },
+      ],
+    });
+
+    const result = yield* service.list({
+      projectId: "plain" as ProjectId,
+      repository: { host: "github.com", repository: "octo/hello" },
+      state: "open",
+      involvement: "all",
+    });
+
+    assert.deepStrictEqual(listed, ["octo/hello"]);
+    assert.deepStrictEqual(
+      result.entries.map((entry) => entry.number),
+      [3],
+    );
+  }),
+);
+
 it.effect("routes a hosted reference to another repository through a project on that host", () =>
   Effect.gen(function* () {
     const seen: Array<{ cwd: string; repository: string; host: string }> = [];

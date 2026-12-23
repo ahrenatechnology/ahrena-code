@@ -38,6 +38,7 @@ import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueServic
 import * as IssueTrackerBindings from "../../../persistence/IssueTrackerBindings.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as GitHubReadsTestkit from "../../../githubReads/GitHubReads.testkit.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { idleThreadProjection, liveThreadShell } from "../../McpToolAccess.testkit.ts";
 import * as IssuesHandlers from "./handlers.ts";
@@ -314,6 +315,7 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (options: Ha
   const built = yield* Layer.build(
     McpToolAccess.HandlersLayer.layer(IssuesHandlers.layer).pipe(
       Layer.provideMerge(layerThreadIssues),
+      Layer.provide(GitHubReadsTestkit.layerNoGitHub),
     ),
   );
   const toolkit = yield* IssuesToolkit.pipe(Effect.provideContext(built));
@@ -361,6 +363,43 @@ const makeLinearTracker = (
 });
 
 describe("issue toolkit handlers", () => {
+  it.effect("refuses to comment on a repository outside the thread's project", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          issueOverrides: {
+            ...defaultIssueOverrides,
+            comment: () => Effect.die("the host was written to"),
+          },
+        });
+        const result = yield* harness
+          .call("comment_on_issue", { repository: "evil/elsewhere", key: "7", body: "hi" })
+          .pipe(Effect.flip);
+        expect(result).toMatchObject({ _tag: "RepositoryWriteRefusedError" });
+      }),
+    ),
+  );
+
+  it.effect("reads an issue of a named repository", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const asked: Array<string> = [];
+        const harness = yield* makeHarness({
+          issueOverrides: {
+            ...defaultIssueOverrides,
+            detail: (ref) =>
+              Effect.sync(() => {
+                asked.push(`${ref.host}/${ref.scope}#${ref.key}`);
+                return detail;
+              }),
+          },
+        });
+        yield* harness.call("read_issue", { repository: "octo/hello", key: "7" });
+        expect(asked).toEqual(["github.com/octo/hello#7"]);
+      }),
+    ),
+  );
+
   it.effect("returns a Linear issue by URL with one issue read left before the rate limit", () =>
     Effect.scoped(
       Effect.gen(function* () {

@@ -2629,6 +2629,26 @@
       }
     ]
   ],
+  "f2fbb5a367dfcbbd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "-mal von GitHub gelesen"],
+        "other": [["count"], "-mal von GitHub gelesen"]
+      }
+    ]
+  ],
+  "de7351b52e333fee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "-mal versucht, von GitHub zu lesen"],
+        "other": [["count"], "-mal versucht, von GitHub zu lesen"]
+      }
+    ]
+  ],
   "9eda63067b2c880e": [
     [
       "count",

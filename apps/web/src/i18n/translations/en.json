@@ -2578,6 +2578,26 @@
       }
     ]
   ],
+  "f2fbb5a367dfcbbd": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read from GitHub ", ["count"], " time"],
+        "other": ["Read from GitHub ", ["count"], " times"]
+      }
+    ]
+  ],
+  "de7351b52e333fee": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read from GitHub ", ["count"], " time"],
+        "other": ["Tried to read from GitHub ", ["count"], " times"]
+      }
+    ]
+  ],
   "9eda63067b2c880e": [
     [
       "count",

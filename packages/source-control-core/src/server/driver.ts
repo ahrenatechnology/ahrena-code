@@ -11,6 +11,7 @@ import type * as FileSystem from "effect/FileSystem";
 import type { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import * as Layer from "effect/Layer";
 import type * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 
@@ -51,6 +52,44 @@ export interface SourceControlSignIn {
   ) => Effect.Effect<SourceControlAppAccess["status"]>;
 }
 
+export class SourceControlRestReadError extends Schema.TaggedError<SourceControlRestReadError>()(
+  "SourceControlRestReadError",
+  {
+    host: Schema.String,
+    reason: Schema.Literals(["not-found", "failed"]),
+    detail: Schema.String,
+  },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+export interface SourceControlRestPage {
+  readonly notModified: boolean;
+  /** Empty when `notModified`. */
+  readonly body: string;
+  readonly etag: string | null;
+  readonly nextPage: number | null;
+  /** The body was cut at `maxResponseBytes`. */
+  readonly truncated: boolean;
+}
+
+/** Read-only REST access to a host's API, under the credential chosen for the repository. */
+export interface SourceControlRestReads {
+  /** Names the credential a read of `repository` uses, so one credential's answers are never
+   * served to another. Empty when there is none. */
+  readonly credentialScope: (host: string, repository: string | null) => Effect.Effect<string>;
+  readonly get: (input: {
+    readonly host: string;
+    readonly repository: string | null;
+    /** Relative to the API root, already encoded, with its query. */
+    readonly path: string;
+    readonly ifNoneMatch?: string | undefined;
+    readonly maxResponseBytes?: number | undefined;
+  }) => Effect.Effect<SourceControlRestPage, SourceControlRestReadError>;
+}
+
 export interface SourceControlDriverInstance {
   readonly sourceControl: SourceControlProvider.SourceControlProvider["Service"];
   readonly discovery: SourceControlProviderDiscoverySpec;
@@ -70,6 +109,8 @@ export interface SourceControlDriverInstance {
     Scope.Scope
   >;
   readonly signIn?: SourceControlSignIn;
+  /** Absent for a host whose API this build does not expose to agents. */
+  readonly restReads?: SourceControlRestReads;
   /** Whether the server's account on `host` starred `repository` (`owner/name`). */
   readonly isRepositoryStarred?: (host: string, repository: string) => Effect.Effect<boolean>;
   /** Stars `repository` as the server's account on `host`; false when the forge refused. */
