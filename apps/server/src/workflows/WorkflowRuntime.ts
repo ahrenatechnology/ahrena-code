@@ -1,7 +1,7 @@
-// Workflows in the running server: every file in one folder defines some, and the folder can
-// change while the server runs. A file that loads replaces what it defined before; one that does
-// not keeps its last good version running. With no definitions there is no engine, unless runs
-// from before are kept: then one with nothing registered serves their history.
+// Workflows in the running server: the built-in ones, and those every file in one folder defines,
+// which can change while the server runs. A file that loads replaces what it defined before; one
+// that does not keeps its last good version running. With no definitions at all there is no
+// engine, unless runs from before are kept: then an empty one serves their history.
 import * as NodeAsyncHooks from "node:async_hooks";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- a source is hashed in one synchronous call, with no service to provide.
 import * as NodeCrypto from "node:crypto";
@@ -370,7 +370,8 @@ const definitionProblems = (
 /**
  * `engine` gives the layer that runs a set of definitions. It is asked for only once there is
  * something to run or `kept` says there are runs to read, since the engine's modules are not worth
- * loading for nothing. `where` is the folder of definition files, or one file.
+ * loading for nothing. `where` is the folder of definition files, or one file. `builtIn` gives the
+ * workflows that ship with the server, whose names no file can take.
  */
 export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   engine: Effect.Effect<
@@ -378,6 +379,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   >,
   where: string,
   kept: Effect.Effect<boolean>,
+  builtIn: Effect.Effect<ReadonlyArray<WorkflowDefinition>> = Effect.succeed([]),
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -387,6 +389,10 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   yield* Effect.ignore(fileSystem.makeDirectory(directory, { recursive: true }));
   const outer = yield* Scope.Scope;
   const services = yield* Effect.context<R | Path.Path>();
+  const shipped = yield* Effect.catchCause(builtIn, (cause) =>
+    Effect.as(Effect.logWarning("The built-in workflows did not load", Cause.pretty(cause)), []),
+  );
+  const isBuiltIn = (name: string) => shipped.some((definition) => definition.name === name);
 
   // One reload at a time, and callers during one wait for the engine that comes out of it.
   const lock = yield* Semaphore.make(1);
@@ -464,8 +470,10 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     return built;
   });
 
+  /** Run the built-ins and what the files define, or give the failure that stopped them. */
   const boot = Effect.fn("WorkflowRuntime.boot")(
-    function* (definitions: ReadonlyArray<WorkflowDefinition>) {
+    function* (fromFiles: ReadonlyArray<WorkflowDefinition>) {
+      const definitions = [...shipped, ...fromFiles];
       const next = Deferred.makeUnsafe<Workflows.Workflows["Service"]>();
       ready = next;
       const previous = running;
@@ -488,15 +496,17 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
         }
         return null;
       }
-      // What ran before comes back, so definitions that cannot start take nothing down.
-      const restored = yield* build(previous);
-      if (Exit.isSuccess(restored)) {
-        running = previous;
+      // What ran before comes back, so definitions that cannot start take nothing down. On a first
+      // start that is the built-ins, or the files alone if a built-in is what cannot start.
+      for (const fallback of [previous.length === 0 ? shipped : previous, fromFiles]) {
+        const restored = yield* build(fallback);
+        if (Exit.isFailure(restored)) continue;
+        running = fallback;
         yield* Deferred.succeed(next, Context.get(restored.value, Workflows.Workflows));
-      } else {
-        // Nobody may be left waiting on an engine that never came up.
-        yield* Deferred.succeed(next, Workflows.disabled);
+        break;
       }
+      // Nobody may be left waiting on an engine that never came up. Settled already, this is a no-op.
+      yield* Deferred.succeed(next, Workflows.disabled);
       return `The workflow engine did not start: ${text(Cause.squash(built.cause))}`;
     },
     // Once `ready` is replaced it must be settled, or every caller waits on it for good.
@@ -505,10 +515,17 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
 
   // With no engine up no run can move, so the runs last seen still need their versions.
   let lastUnfinished: Effect.Success<Workflows.Workflows["Service"]["unfinished"]> = [];
+  const shippedTags = new Set(shipped.map(engineTag));
+  /** The runs that need a file to keep defining their version, so none of a built-in's. */
   const unfinished = Effect.suspend(() =>
     running.length === 0
       ? Effect.succeed(lastUnfinished)
       : Effect.flatMap(Deferred.await(ready), (service) => service.unfinished).pipe(
+          Effect.map((runs) =>
+            runs.filter(
+              (run) => !shippedTags.has(engineTag({ name: run.workflow, version: run.version })),
+            ),
+          ),
           Effect.tap((runs) =>
             Effect.sync(() => {
               lastUnfinished = runs;
@@ -534,6 +551,16 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     }
     for (const definition of definitions.success) {
       origins.set(definition, { ...origins.get(definition), source });
+    }
+    const reserved = definitions.success.find((definition) => isBuiltIn(definition.name));
+    if (reserved !== undefined) {
+      const line = origins.get(reserved)?.line;
+      const problem = {
+        message: `${engineTag(reserved)} in ${name} has the name of ${reserved.name}, a workflow that ships with the server. Rename it: no version of that name can come from a file.`,
+        file: name,
+        ...(line === undefined ? {} : { line }),
+      };
+      return { problem, helpers } as const;
     }
     // Alone and with no runs to keep, a file can only be wrong by defining a version twice.
     const twice = definitionProblems([{ name, definitions: definitions.success }], [])[0];
@@ -603,7 +630,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
       changed = true;
     }
     // Asked again while something stands between files: the runs that held a version may be over.
-    if (!changed && between.length === 0 && held.size === 0) {
+    if (!changed && !unstarted && between.length === 0 && held.size === 0) {
       if (renamed) yield* report;
       return true;
     }
@@ -682,8 +709,8 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   });
 
   yield* lock.withPermits(1)(reload());
-  // No file defines anything yet, though runs kept from before may still be read.
-  if (!(yield* Deferred.isDone(ready))) yield* boot([]);
+  // No file defines anything yet, though built-ins run and runs from before may still be read.
+  if (!(yield* Deferred.isDone(ready))) unstarted = (yield* boot([])) !== null;
 
   // The folder, not a file: an editor that saves by renaming replaces the file it was watching.
   // Its subfolders too, where shared helpers live, so a helper edit alone reaches the rescan.
@@ -894,7 +921,9 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     version: number,
   ) {
     const unknown = new WorkflowRequestError({
-      message: `No workflow ${workflow}@${version} is registered.`,
+      message: isBuiltIn(workflow)
+        ? `${workflow} ships with the server, so there is no file to draw its graph from.`
+        : `No workflow ${workflow}@${version} is registered.`,
     });
     const siblings = [...good.values()].find((defined) =>
       defined.some((definition) => definition.name === workflow && definition.version === version),
@@ -1176,6 +1205,10 @@ export const layer = Layer.effectContext(
         sql`SELECT 1 FROM workflow_runs LIMIT 1`.pipe(
           Effect.map((rows) => rows.length > 0),
           Effect.orElseSucceed(() => true),
+        ),
+        Effect.map(
+          Effect.promise(() => import("./builtin/definitions.ts")),
+          (module) => module.builtInWorkflows,
         ),
       ),
       where,
