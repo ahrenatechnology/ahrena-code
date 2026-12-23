@@ -3017,26 +3017,36 @@ export function makeClaudeQueryOptions(input: {
       ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
       : input.environment;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
-  // Only a query that carries Ahrena's MCP server has a tool to point at.
+  const permissionMode =
+    (launchArgPermissionMode as PermissionMode | null | undefined) ??
+    (launchArgSkipPermissions === null || launchArgSkipPermissions === "true"
+      ? "bypassPermissions"
+      : (input.permissionMode ?? "default"));
+  // Writes are steered only where the tool loses no prompt or review the command would get: an
+  // Auto turn's guard passes Ahrena's tools, and other modes pre-approve every one of them.
+  const steersWrites =
+    input.autoAnswerGuard === undefined &&
+    (input.pullRequestGate === undefined
+      ? permissionMode === "bypassPermissions"
+      : input.pullRequestGate === "ask" &&
+        (permissionMode === "default" || permissionMode === "bypassPermissions"));
+  // Needs Ahrena's MCP server for a tool to point at, and a shell to steer from.
   const ghGuard =
     input.githubToolGuard === undefined ||
-    input.mcpServers?.[CLAUDE_AHRENA_MCP_SERVER] === undefined
+    input.mcpServers?.[CLAUDE_AHRENA_MCP_SERVER] === undefined ||
+    (isClaudeAgentSdkQueryToolList(selectedTools) && !selectedTools.includes("Bash"))
       ? undefined
       : {
           repository: input.githubToolGuard.repository,
           threadCwd: input.cwd,
-          canWrite: input.pullRequestGate !== "deny" && !input.githubToolGuard.linkFenced,
+          canWrite: steersWrites && !input.githubToolGuard.linkFenced,
         };
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     // Ahrena Code names threads; a supplied title skips Claude's redundant naming request.
     ...(input.title === undefined ? {} : { title: input.title }),
     tools: claudeAgentSdkQueryToolsForSdk(selectedTools),
-    permissionMode:
-      (launchArgPermissionMode as PermissionMode | null | undefined) ??
-      (launchArgSkipPermissions === null || launchArgSkipPermissions === "true"
-        ? "bypassPermissions"
-        : (input.permissionMode ?? "default")),
+    permissionMode,
     includePartialMessages: true,
     promptSuggestions: input.promptSuggestions === true,
     ...(compiledSelection.effort === undefined

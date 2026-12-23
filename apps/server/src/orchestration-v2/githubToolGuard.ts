@@ -2,6 +2,7 @@ import {
   linkOriginIsFenced,
   type OrchestrationV2LinkOrigin,
   type ProjectId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import type { ProviderAdapterGitHubToolGuard } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
@@ -14,7 +15,12 @@ interface RepositoryIdentityRead {
   readonly name?: string | undefined;
 }
 
+interface TaggedFailure {
+  readonly _tag: string;
+}
+
 interface GitHubToolGuardReads<E1, E2, E3> {
+  readonly threadId: ThreadId;
   readonly settings: Effect.Effect<{ readonly githubToolSteeringEnabled: boolean }, E1>;
   readonly thread: Effect.Effect<
     { readonly projectId: ProjectId; readonly linkOrigin?: OrchestrationV2LinkOrigin | undefined },
@@ -33,7 +39,9 @@ interface GitHubToolGuardReads<E1, E2, E3> {
  * or the thread's project is not one GitHub repository. A failed read steers nothing.
  */
 export const resolveGitHubToolGuard = Effect.fn("GitHubToolGuard.resolve")(
-  function* <E1, E2, E3>(reads: GitHubToolGuardReads<E1, E2, E3>) {
+  function* <E1 extends TaggedFailure, E2 extends TaggedFailure, E3 extends TaggedFailure>(
+    reads: GitHubToolGuardReads<E1, E2, E3>,
+  ) {
     if (!(yield* reads.settings).githubToolSteeringEnabled) return undefined;
     const thread = yield* reads.thread;
     const project = yield* reads.project(thread.projectId);
@@ -47,9 +55,11 @@ export const resolveGitHubToolGuard = Effect.fn("GitHubToolGuard.resolve")(
       linkFenced: thread.linkOrigin !== undefined && linkOriginIsFenced(thread.linkOrigin),
     } satisfies ProviderAdapterGitHubToolGuard;
   },
-  Effect.catch((error) =>
-    Effect.logWarning("orchestration-v2.github-tool-guard-unresolved", { error }).pipe(
-      Effect.as(undefined),
+  (effect, reads) =>
+    Effect.catch(effect, (error) =>
+      Effect.logWarning("orchestration-v2.github-tool-guard-unresolved", {
+        errorTag: error._tag,
+        threadId: reads.threadId,
+      }).pipe(Effect.as(undefined)),
     ),
-  ),
 );

@@ -20,7 +20,7 @@ export interface GhCommandContext {
   readonly repository: GhRepository;
   readonly threadCwd: string | null;
   readonly shellCwd: string | null;
-  /** False where the thread refuses the Ahrena tools that change something. */
+  /** False where a tool that changes something is refused, or would skip the command's prompt. */
   readonly canWrite: boolean;
 }
 
@@ -36,8 +36,7 @@ interface GhArguments {
 
 interface GhRow {
   readonly command: string;
-  /** Null where no tool does the job yet, so the command runs. */
-  readonly tool: string | null;
+  readonly tool: string;
   readonly writes: boolean;
   /** How to make the same call; `{repo}` and `{issueUrl}` stand for the thread's repository. */
   readonly how: string;
@@ -76,17 +75,10 @@ const writes = (command: string, tool: string, how: string, args: GhArguments): 
   how,
   args,
 });
-const passes = (command: string): GhRow => ({
-  command,
-  tool: null,
-  writes: false,
-  how: "",
-  args: {},
-});
-
 const prStatus: GhArguments = { target: "pr" };
 const issueStatus: GhArguments = { target: "issue", needsTarget: true };
 
+/* A command with no row runs: no tool does its job, as with `gh run`, `gh api` and `gh issue edit`. */
 export const GH_TOOL_ROWS: ReadonlyArray<GhRow> = [
   reads(
     "pr view",
@@ -194,16 +186,6 @@ export const GH_TOOL_ROWS: ReadonlyArray<GhRow> = [
     'with `url: {issueUrl}` and `state: "open"`',
     issueStatus,
   ),
-  // No tool does these yet; `ci_logs` and `ci_rerun` only reach a pull request's failing checks.
-  passes("issue edit"),
-  passes("repo view"),
-  passes("run list"),
-  passes("run view"),
-  passes("run rerun"),
-  passes("release view"),
-  passes("workflow view"),
-  passes("api"),
-  passes("search"),
 ];
 
 /*
@@ -220,8 +202,10 @@ export function ghApiGuardApplies(caller: {
   return SUBAGENT_TYPES_WITH_EVERY_TOOL.has(caller.agent_type ?? "");
 }
 
-const usable = (row: GhRow, canWrite: boolean): row is GhRow & { readonly tool: string } =>
-  row.tool !== null && (canWrite || !row.writes);
+const usable = (row: GhRow, canWrite: boolean): boolean => canWrite || !row.writes;
+
+/* Heredoc scanning is quadratic on hostile input, so a longer command runs unread. */
+const MAX_COMMAND_LENGTH = 32 * 1024;
 
 /* The shell splitter skips heredocs only outside quotes; `"$(cat <<EOF ...)"` is inside them. */
 function dropHeredocs(command: string): string {
@@ -396,7 +380,7 @@ export interface GhToolUse {
   readonly reason: string;
 }
 
-function denial(row: GhRow & { readonly tool: string }, repository: GhRepository): GhToolUse {
+function denial(row: GhRow, repository: GhRepository): GhToolUse {
   const { host, owner, name } = repository;
   const how = row.how
     .replace("{repo}", `"${owner}/${name}"`)
@@ -419,6 +403,7 @@ function toolFor(simple: ReadonlyArray<string>, context: GhCommandContext): GhTo
 
 /** The first `gh` call in a Bash command that an Ahrena Code tool replaces. */
 export function findGhApiUse(command: string, context: GhCommandContext): GhToolUse | null {
+  if (command.length > MAX_COMMAND_LENGTH || !command.includes("gh")) return null;
   const root = context.threadCwd;
   const shell: ShellState = {
     inside: root === null || context.shellCwd === null || isInside(context.shellCwd, root),
@@ -441,8 +426,8 @@ export function ghApiGuardRules(canWrite: boolean): string {
     commands.set(row.tool, [...(commands.get(row.tool) ?? []), `\`gh ${row.command}\``]);
   }
   return [
-    "In this repository, use Ahrena Code's tools for these `gh` commands, which are denied:",
+    "These `gh` commands are denied here; use Ahrena Code's tools:",
     ...[...commands].map(([tool, replaced]) => `- ${replaced.join(", ")}: \`${tool}\``),
-    "Other `gh` and `git` commands, and options a tool cannot serve, run as usual.",
+    "Other commands and options run as usual.",
   ].join("\n");
 }

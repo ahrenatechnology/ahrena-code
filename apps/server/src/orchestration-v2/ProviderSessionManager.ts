@@ -670,6 +670,7 @@ export const layerWithOptions = (
         Option.isNone(serverSettings) || Option.isNone(projectService)
           ? Effect.undefined
           : resolveGitHubToolGuard({
+              threadId,
               settings: serverSettings.value.getSettings,
               thread: projectionStore.getThread(threadId),
               project: projectService.value.getShell,
