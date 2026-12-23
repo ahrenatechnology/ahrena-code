@@ -5339,16 +5339,14 @@ export const layer = Layer.unwrap(
                 ),
               ),
               Layer.provide(Layer.succeed(WorkflowDrafts.WorkflowDrafts, workflowDrafts)),
-              // Grouped because Effect's `pipe` types stop at 20 arguments.
-              Layer.provide(
-                Layer.mergeAll(
-                  Layer.succeed(PeerLinks.PeerLinks, peerLinks),
-                  Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests),
-                  Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay),
-                  Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing),
-                ),
-              ),
-              Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
+              // One argument for all five: `pipe` takes at most 20.
+              Layer.provide([
+                Layer.succeed(PeerLinks.PeerLinks, peerLinks),
+                Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests),
+                Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay),
+                Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing),
+                Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff),
+              ]),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(
