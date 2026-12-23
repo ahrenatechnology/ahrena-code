@@ -58,7 +58,7 @@ import {
   MAX_REPORTED_DEPTH,
   toolOutcome,
 } from "../telemetry/ProviderDimensions.ts";
-import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
+import { advertisedJsonSchema, unadvertisedArguments } from "./advertisedJsonSchema.ts";
 import * as McpClientInput from "./McpClientInput.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
@@ -727,8 +727,9 @@ const MAX_ARGUMENT_NAME_CHARS = 64;
  */
 const advertisedArgumentsOnly = (tool: Tool.Any) => {
   const { properties } = advertisedJsonSchema(tool);
-  const accepted = new Set(Predicate.isObject(properties) ? Object.keys(properties) : []);
-  const acceptedText = [...accepted].join(", ") || "none";
+  const advertised = Predicate.isObject(properties) ? Object.keys(properties) : [];
+  const accepted = new Set([...advertised, ...unadvertisedArguments(tool)]);
+  const acceptedText = advertised.join(", ") || "none";
   return Schema.Record(Schema.String, Schema.Unknown).check(
     Schema.makeFilter((input) => {
       const unknown = Object.keys(input).filter((key) => !accepted.has(key));

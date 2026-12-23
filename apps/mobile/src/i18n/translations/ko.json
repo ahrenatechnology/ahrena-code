@@ -2777,6 +2777,8 @@
   "1a4c5a5a50fc2363": "새 워크트리",
   "cddc988a3dec56bf": "기준 브랜치가 추적하는 원격 브랜치의 최신 커밋을 사용하며, 이름이 달라도 마찬가지입니다. 그렇지 않으면 origin의 같은 이름 브랜치를 사용합니다. 해당 원격 브랜치가 없으면 로컬 브랜치를 사용합니다.",
   "c6cf90f7bf8cd51f": "워크트리 하위 모듈",
+  "48780bc1795cb3d6": "Heavy runs at once on this machine",
+  "c7b41fc2b39dc5c6": "Implementation, test and review delegations past this number wait in the queue.",
   "ce7cbc4e256df670": "서버 및 제공자 업데이트",
   "474db3fce8eb73f9": "업데이트",
   "09f80834666668e9": "제공자 업데이트 확인",
@@ -7561,6 +7563,12 @@
   "d842d00ea0b81447": "브랜치",
   "b92ed6e2a1ff7185": "워크트리",
   "4e224d52b9ff3685": "작업 영역",
+  "6601709c380e9ad1": "Queued: waiting for a free slot on this machine",
+  "1475020ca3d1b59f": [
+    "Queued: waiting for a free slot on this machine (position ",
+    ["position"],
+    ")"
+  ],
   "63288c286cbe98fd": [
     [
       "count",

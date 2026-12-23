@@ -7,6 +7,8 @@ declare module "effect/Schema" {
     interface Annotations {
       /** On an optional tool parameter: `null` means something other than omitting it, so advertise it. */
       readonly advertiseNull?: boolean | undefined;
+      /** On an optional tool parameter only servers send: accepted, but left out of the schema. */
+      readonly unadvertised?: boolean | undefined;
     }
   }
 }
@@ -142,21 +144,32 @@ const compact = (
   return result;
 };
 
+const parametersAnnotated = (tool: Tool.Any, annotation: "advertiseNull" | "unadvertised") => {
+  const parameters = tool.parametersSchema.ast;
+  return SchemaAST.isObjects(parameters)
+    ? parameters.propertySignatures
+        .filter((property) => property.type.context?.annotations?.[annotation] === true)
+        .map((property) => String(property.name))
+    : [];
+};
+
+/** The parameters a tool accepts without showing them to models. */
+export const unadvertisedArguments = (tool: Tool.Any): ReadonlyArray<string> =>
+  parametersAnnotated(tool, "unadvertised");
+
 /**
  * The input schema Ahrena advertises for a tool, without JSON noise every thread pays for. Optional
  * properties lose their `null` branch unless annotated `advertiseNull`. Tagged unions become one
  * object, array-or-object maps the object map. Decoding still uses the full schema.
  */
 export const advertisedJsonSchema = (tool: Tool.Any) => {
-  const parameters = tool.parametersSchema.ast;
-  const keepsNull = new Set(
-    SchemaAST.isObjects(parameters)
-      ? parameters.propertySignatures
-          .filter((property) => property.type.context?.annotations?.advertiseNull === true)
-          .map((property) => String(property.name))
-      : [],
-  );
-  return compact(Tool.getJsonSchema(tool), false, keepsNull) as ReturnType<
-    typeof Tool.getJsonSchema
-  >;
+  const keepsNull = new Set(parametersAnnotated(tool, "advertiseNull"));
+  const schema = compact(Tool.getJsonSchema(tool), false, keepsNull) as JsonObject;
+  const unadvertised = new Set(unadvertisedArguments(tool));
+  if (unadvertised.size > 0 && Predicate.isObject(schema.properties)) {
+    schema.properties = Object.fromEntries(
+      Object.entries(schema.properties).filter(([name]) => !unadvertised.has(name)),
+    );
+  }
+  return schema as ReturnType<typeof Tool.getJsonSchema>;
 };

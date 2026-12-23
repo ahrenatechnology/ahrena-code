@@ -3085,6 +3085,12 @@
   "d842d00ea0b81447": "分支",
   "b92ed6e2a1ff7185": "工作树",
   "4e224d52b9ff3685": "工作区",
+  "6601709c380e9ad1": "Queued: waiting for a free slot on this machine",
+  "1475020ca3d1b59f": [
+    "Queued: waiting for a free slot on this machine (position ",
+    ["position"],
+    ")"
+  ],
   "63288c286cbe98fd": [
     [
       "count",
@@ -16931,6 +16937,11 @@
   "80fc6df49a3d2c86": "MACHINE",
   "ee27818aa1fa1c7c": "EXPIRES",
   "567f925f93e7cb7f": "The sign-in runs the AWS CLI on the session's machine, and the session stays in the CLI's own cache.",
+  "c7b41fc2b39dc5c6": "Implementation, test and review delegations past this number wait in the queue.",
+  "8dfc44d8ae314d91": "Reset the heavy run limit to default",
+  "6c2065256e960f28": "Decrease heavy runs at once",
+  "48780bc1795cb3d6": "Heavy runs at once on this machine",
+  "56df68e7cd401269": "Increase heavy runs at once",
   "46d479d1b152442f": ["已保存 ", ["server"]],
   "d4a54e392cc7b9aa": ["已添加 ", ["server"]],
   "f59c4eab59b5c8dd": "添加 MCP 服务器",
@@ -20789,6 +20800,7 @@
   "dc537c6650e2c7b3": "已安装 cli 版本 更新 可用 codex claude cursor grok fx kiro opencode",
   "e53f6cbec5550e10": "恢复 运行中 活跃 中断 工作 重启 重新启动 机器 崩溃 桌面 更新 自动",
   "613eaeb9848690c9": "caffeinate 睡眠 阻止 保持唤醒 电源 笔记本 盖子 抑制",
+  "ffa99b830f31520f": "queue concurrency parallel agents delegation implementation test review limit",
   "97da9f198299a802": "平衡 性能 省电 高级 git 获取 提供方 健康 刷新 主机 电源 监控 空闲 策略",
   "2daed4667c7dad3b": "默认 工作区 模式 草稿 本地 工作树",
   "bc2c491bd598d957": "子模块",

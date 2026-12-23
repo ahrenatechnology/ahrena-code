@@ -2,15 +2,15 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
-  MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
-  MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
+  MAX_MAX_HEAVY_AGENT_RUNS,
+  MIN_MAX_HEAVY_AGENT_RUNS,
   ProjectId,
   type ServerConfig,
   type ServerSettings,
 } from "@t3tools/contracts";
 
 import {
-  clampAutoSettleDays,
+  clampWholeNumber,
   planAutoSettleSettingsSync,
   planMobileScopedSettingsClear,
   planMobileScopedSettingsPatch,
@@ -120,13 +120,13 @@ describe("scopedServerSettings", () => {
     expect(sync.mismatches.map((m) => m.label)).toEqual(["Linux"]);
   });
 
-  it("toggles environment filter and clamps auto-settle days", () => {
+  it("toggles environment filter and clamps whole numbers", () => {
     const available = [{ environmentId: envA }, { environmentId: envB }];
     const toggled = toggleSettingsEnvironment(null, available, envA);
     expect(toggled ? [...toggled] : null).toEqual([envB]);
     expect(toggleSettingsEnvironment(toggled, available, envA)).toBeNull();
-    expect(clampAutoSettleDays(0)).toBe(MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS);
-    expect(clampAutoSettleDays(999)).toBe(MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS);
-    expect(clampAutoSettleDays(14.4)).toBe(14);
+    const clampRuns = (value: number) =>
+      clampWholeNumber(value, MIN_MAX_HEAVY_AGENT_RUNS, MAX_MAX_HEAVY_AGENT_RUNS);
+    expect([0, 25, 5.6, Number.NaN].map(clampRuns)).toEqual([1, 20, 6, 1]);
   });
 });

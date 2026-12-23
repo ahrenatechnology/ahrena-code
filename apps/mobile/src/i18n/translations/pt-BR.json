@@ -2880,6 +2880,8 @@
   "1a4c5a5a50fc2363": "Novos worktrees",
   "cddc988a3dec56bf": "Usa o commit mais recente do branch remoto rastreado pelo branch base, mesmo que o nome seja diferente. Caso contrário, usa o branch de mesmo nome no origin. Usa seu branch local se esse branch remoto não existir.",
   "c6cf90f7bf8cd51f": "Submódulos do worktree",
+  "48780bc1795cb3d6": "Execuções pesadas ao mesmo tempo nesta máquina",
+  "c7b41fc2b39dc5c6": "Delegações de implementação, teste e revisão além deste número esperam na fila.",
   "ce7cbc4e256df670": "Atualizações do servidor e dos provedores",
   "474db3fce8eb73f9": "Atualizações",
   "09f80834666668e9": "Verificar atualizações dos provedores",
@@ -8069,6 +8071,8 @@
   "d842d00ea0b81447": "Branch",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Workspace",
+  "6601709c380e9ad1": "Na fila: aguardando vaga nesta máquina",
+  "1475020ca3d1b59f": ["Na fila: aguardando vaga nesta máquina (posição ", ["position"], ")"],
   "63288c286cbe98fd": [
     [
       "count",

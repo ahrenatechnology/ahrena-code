@@ -2947,6 +2947,8 @@
   "1a4c5a5a50fc2363": "Новые рабочие деревья",
   "cddc988a3dec56bf": "Использует последний коммит удалённой ветки, которую отслеживает базовая ветка, даже если её имя отличается. Иначе использует одноимённую ветку на origin. Если удалённой ветки нет, используется локальная.",
   "c6cf90f7bf8cd51f": "Подмодули рабочих деревьев",
+  "48780bc1795cb3d6": "Heavy runs at once on this machine",
+  "c7b41fc2b39dc5c6": "Implementation, test and review delegations past this number wait in the queue.",
   "ce7cbc4e256df670": "Обновления сервера и провайдеров",
   "474db3fce8eb73f9": "Обновления",
   "09f80834666668e9": "Проверять обновления провайдеров",
@@ -8797,6 +8799,12 @@
   "d842d00ea0b81447": "Ветка",
   "b92ed6e2a1ff7185": "Рабочее дерево",
   "4e224d52b9ff3685": "Рабочая область",
+  "6601709c380e9ad1": "Queued: waiting for a free slot on this machine",
+  "1475020ca3d1b59f": [
+    "Queued: waiting for a free slot on this machine (position ",
+    ["position"],
+    ")"
+  ],
   "63288c286cbe98fd": [
     [
       "count",

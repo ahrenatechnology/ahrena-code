@@ -117,6 +117,8 @@ interface BoxThread {
   readonly linkOrigin: Ref.Ref<{ readonly sessionId: string; readonly label: string } | null>;
   /** The parent the launch names, so the thread there can link back to it. */
   readonly delegatedFrom: Ref.Ref<ThreadLaunch.ThreadLaunchInput["delegatedFrom"] | null>;
+  /** The role of the delegated task the launch names. */
+  readonly taskRole: Ref.Ref<ThreadLaunch.ThreadLaunchInput["taskRole"] | null>;
   /** The model and modes it was launched with. */
   readonly launchedWith: Ref.Ref<LaunchedWith | null>;
   /** The first message the thread there was launched with. */
@@ -180,6 +182,7 @@ const makeBoxThread = Effect.gen(function* () {
       null,
     ),
     delegatedFrom: yield* Ref.make<ThreadLaunch.ThreadLaunchInput["delegatedFrom"] | null>(null),
+    taskRole: yield* Ref.make<ThreadLaunch.ThreadLaunchInput["taskRole"] | null>(null),
     launchedWith: yield* Ref.make<LaunchedWith | null>(null),
     message: yield* Ref.make<string | null>(null),
     roleLaunch: yield* Ref.make<{
@@ -708,6 +711,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
               Ref.set(thread.launched, input.threadId!).pipe(
                 Effect.andThen(Ref.set(thread.linkOrigin, input.linkOrigin ?? null)),
                 Effect.andThen(Ref.set(thread.delegatedFrom, input.delegatedFrom ?? null)),
+                Effect.andThen(Ref.set(thread.taskRole, input.taskRole ?? null)),
                 Effect.andThen(Ref.set(thread.message, input.initialMessage?.text ?? null)),
                 Effect.andThen(
                   Ref.set(thread.roleLaunch, {
@@ -1137,7 +1141,10 @@ const seedParent = (
     });
   });
 
-const delegateToBox = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>) =>
+const delegateToBox = (
+  laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>,
+  input: { readonly role?: "test" } = {},
+) =>
   laptopEnv
     .call("delegate_task", {
       title: "Run the suite",
@@ -1149,6 +1156,7 @@ const delegateToBox = (laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>)
       },
       mode: "async",
       clientRequestId: "suite-on-box",
+      ...input,
     })
     .pipe(
       Effect.map((result) => {
@@ -1232,6 +1240,52 @@ const setupDelegation = (options?: {
     yield* seedParent(a, options?.parentModelSelection);
     return { thread, b, offers, database, a };
   });
+
+it.effect(
+  "#610/AC-3 #611/AC-2 a task delegated to the box names its role, for the box to limit",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* setupDelegation();
+
+        yield* delegateToBox(a, { role: "test" });
+
+        expect(yield* Ref.get(thread.taskRole)).toBe("test");
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+/** A box from before the limit: its own strict check refuses the argument it does not know. */
+const boxWithoutTaskRole =
+  (nativeFetch: typeof globalThis.fetch): typeof globalThis.fetch =>
+  async (input, init) => {
+    const body = init?.body instanceof Uint8Array ? new TextDecoder().decode(init.body) : null;
+    if (body === null || !body.includes('"taskRole":')) return nativeFetch(input, init);
+    const response = await nativeFetch(input, {
+      ...init,
+      body: new TextEncoder().encode(body.replace('"taskRole":', '"taskRole_":')),
+    });
+    return new Response((await response.text()).replaceAll("taskRole_", "taskRole"), response);
+  };
+
+it.effect("#610/AC-3 #611/AC-2 a box that predates the limit still takes a task with a role", () =>
+  Effect.gen(function* () {
+    const fetch = boxWithoutTaskRole(yield* FetchHttpClient.Fetch);
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const { thread, a } = yield* setupDelegation();
+
+        yield* delegateToBox(a, { role: "test" });
+
+        expect(yield* Ref.get(thread.launched)).not.toBeNull();
+        expect(yield* Ref.get(thread.taskRole)).toBeNull();
+      }),
+    ).pipe(
+      Effect.provide(NodeHttpServer.layerTest),
+      Effect.provideService(FetchHttpClient.Fetch, fetch),
+    );
+  }),
+);
 
 it.effect("a task delegated to the box wakes the laptop's parent when it ends there", () =>
   Effect.scoped(
