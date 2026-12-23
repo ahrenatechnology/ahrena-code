@@ -648,6 +648,7 @@ flow("#605/AC-1 a restacked layer is checked, reviewed and approved again by its
     );
     assert.include(landed.prompts.get("2-api/restack/publish") ?? "", sha(3));
     assert.include(landed.prompts.get("land/2") ?? "", `--match-head-commit ${sha(3)}`);
+    assert.include(landed.prompts.get("land/2") ?? "", "gh stack merge 2 --yes --squash");
     const stops: ReadonlyArray<readonly [string, (turn: Turn) => Schema.Json]> = [
       ["2-api/restack", () => ({ restacked: false, headSha: sha(2), reason: "conflito" })],
       [
