@@ -617,7 +617,10 @@ describe("ClaudeAdapter GitHub tool steering", () => {
     },
     {
       name: "a restricted link started the thread",
-      input: { githubToolGuard: { ...guard, linkFenced: true } },
+      input: {
+        githubToolGuard: { ...guard, linkFenced: true },
+        runtimePolicy: { runtimeMode: "approval-required" },
+      },
     },
     {
       name: "edits are accepted but shell commands are asked about",
