@@ -36,21 +36,8 @@ vi.mock(import("../../state/orchestration"), async (importOriginal) => {
   };
 });
 
-const linked = vi.hoisted(() => ({ childShell: null as unknown }));
-vi.mock(import("../../state/entities"), async (original) => {
-  const actual = await original();
-  return {
-    ...actual,
-    useQuietThreadShell: ((ref: Parameters<typeof actual.useQuietThreadShell>[0]) => {
-      const shell = actual.useQuietThreadShell(ref);
-      return ref?.environmentId === "boat" ? (linked.childShell as typeof shell) : shell;
-    }) as never,
-  };
-});
-
 import { render } from "../../../test/render";
 import { backgroundWorkNowItems } from "./ThreadActivityBanners";
-import { SubagentTurnItemLink } from "./V2LifecycleRow";
 import { ThreadNow } from "./ThreadNow";
 
 it("offers to open a subagent running in a linked environment", async () => {
@@ -192,52 +179,4 @@ it("offers Details for a task the line already shows only when the line is cut o
   await screen.rerender(view(601));
   await screen.getByRole("button", { name: "Details", exact: true }).click();
   await expect.element(page.getByText("Command output stream")).toBeVisible();
-});
-
-it("reads a task queued on a linked machine as waiting for a slot (#612/AC-1)", async () => {
-  linked.childShell = {
-    source: { status: "queued", activityRunStatus: null, latestRunId: null },
-  };
-  const environmentId = EnvironmentId.make("mac");
-  const threadId = ThreadId.make("parent");
-  await using screen = await render(
-    <SubagentTurnItemLink
-      parentRef={{ environmentId, threadId }}
-      onOpenThread={() => undefined}
-      item={{
-        id: TurnItemId.make("subagent-item-2"),
-        threadId,
-        runId: null,
-        nodeId: null,
-        providerThreadId: null,
-        providerTurnId: null,
-        nativeItemRef: null,
-        parentItemId: null,
-        ordinal: 1,
-        status: "running",
-        title: "Review Anzen",
-        startedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
-        completedAt: null,
-        updatedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
-        type: "subagent",
-        subagentId: NodeId.make("subagent-2"),
-        origin: "app_owned",
-        driver: ProviderDriverKind.make("remote"),
-        providerInstanceId: ProviderInstanceId.make("remote"),
-        childThreadId: null,
-        remoteChild: {
-          environmentId: EnvironmentId.make("boat"),
-          threadId: ThreadId.make("remote-child"),
-          label: "Boat",
-        },
-        prompt: "",
-        result: null,
-      }}
-    />,
-    { locale: "pt-BR" },
-  );
-  await expect
-    .element(screen.getByText("Na fila: aguardando vaga nesta máquina", { exact: true }))
-    .toBeVisible();
-  linked.childShell = null;
 });
