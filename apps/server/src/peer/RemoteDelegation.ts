@@ -231,7 +231,7 @@ const make = Effect.gen(function* () {
             .pipe(Effect.orElseSucceed(() => null)))?.canonicalKey;
     if (key === undefined) {
       return yield* new OrchestratorMcpFailure({
-        code: "target_required",
+        code: sameRepositoryOnly ? "invalid_request" : "target_required",
         message: sameRepositoryOnly
           ? "This thread's project has no repository to match in another environment. Delegate the task in this one."
           : "Pass target.projectId: this thread's project has no repository to match there.",

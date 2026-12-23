@@ -880,6 +880,8 @@ const makeLaptop = (
     threadId: ThreadId,
     kinds: ReadonlyArray<string>,
   ) => Effect.Effect<void, Orchestrator.OrchestratorV2Error> = () => Effect.void,
+  /** Whether the laptop's project is a repository the box can be matched against. */
+  hasRepository = true,
 ) =>
   Effect.gen(function* () {
     const linking = kept ?? (yield* layerLinkingEnvironment(laptop).pipe(Layer.build));
@@ -993,7 +995,9 @@ const makeLaptop = (
                 RepositoryIdentityResolver.RepositoryIdentityResolver.of({
                   ...real,
                   resolve: (cwd) =>
-                    Effect.succeed(cwd === "/home/me/app" ? laptopRepoIdentity : null),
+                    Effect.succeed(
+                      hasRepository && cwd === "/home/me/app" ? laptopRepoIdentity : null,
+                    ),
                 }),
               ),
             ),
@@ -3334,6 +3338,39 @@ it.effect("#644/AC-1 Auto may name only a project there with its thread's reposi
         }),
       );
       expect((yield* Ref.get(thread.roleLaunch))?.projectId).toBe(boxProject);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("#644/AC-1 Auto may name no project there when its thread has no repository", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const thread = yield* makeBoxThread;
+      const b = yield* serveBox(thread);
+      const offers = yield* SubscriptionRef.make<
+        ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
+      >([]);
+      const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
+      const a = yield* makeLaptop(
+        database,
+        offers,
+        undefined,
+        Effect.void,
+        (capabilities) => capabilities,
+        () => Effect.void,
+        false,
+      );
+      yield* linkTo(a.links, b, "full-access");
+      yield* seedParent(a, modelSelection, auto);
+
+      const refused = yield* autoDelegate(a, {
+        target: { environmentId: box.environmentId, projectId: boxProject },
+      });
+
+      expect(refused.isError, JSON.stringify(refused)).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain("invalid_request");
+      expect(JSON.stringify(refused.content)).toContain("has no repository to match");
+      expect(yield* Ref.get(thread.launched)).toBeNull();
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
