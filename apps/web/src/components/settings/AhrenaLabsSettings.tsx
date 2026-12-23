@@ -1,5 +1,6 @@
 import { useGT } from "gt-react";
 import { Fragment } from "react";
+import { DefaultExecutionMachineRow } from "./DefaultExecutionMachineRow";
 import { ScopedAutoDisplayNameRow } from "./ScopedAutoDisplayNameRow";
 import { ScopedAutoPersonaRow } from "./ScopedAutoPersonaRow";
 import { ScopedSwitch } from "./ScopedSwitch";
@@ -52,6 +53,7 @@ export function AhrenaLabsSettings() {
         <>
           <ScopedAutoPersonaRow />
           <ScopedAutoDisplayNameRow />
+          <DefaultExecutionMachineRow />
         </>
       ) : null}
     </Fragment>

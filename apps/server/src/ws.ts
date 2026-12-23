@@ -5339,11 +5339,11 @@ export const layer = Layer.unwrap(
                 ),
               ),
               Layer.provide(Layer.succeed(WorkflowDrafts.WorkflowDrafts, workflowDrafts)),
-              Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
-              Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
-              Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
-              // One argument for both: `pipe` takes at most 20.
+              // One argument for all five: `pipe` takes at most 20.
               Layer.provide([
+                Layer.succeed(PeerLinks.PeerLinks, peerLinks),
+                Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests),
+                Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay),
                 Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing),
                 Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff),
               ]),
