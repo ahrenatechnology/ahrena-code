@@ -500,6 +500,8 @@ import {
   WorkflowCounts,
   WorkflowRunsUpdate,
   WorkflowRunsSubscribeInput,
+  WorkflowStartInput,
+  WorkflowStartResult,
 } from "./workflow.ts";
 import {
   ScheduledTaskDeleteInput,
@@ -735,6 +737,7 @@ export const WS_METHODS = {
   workflowsCounts: "workflows.counts",
   workflowsGet: "workflows.get",
   workflowsAbout: "workflows.about",
+  workflowsStart: "workflows.start",
   workflowsAnswer: "workflows.answer",
   workflowsResume: "workflows.resume",
   workflowsCancel: "workflows.cancel",
@@ -2725,6 +2728,12 @@ const WsWorkflowsAboutRpc = Rpc.make(WS_METHODS.workflowsAbout, {
   error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsWorkflowsStartRpc = Rpc.make(WS_METHODS.workflowsStart, {
+  payload: WorkflowStartInput,
+  success: WorkflowStartResult,
+  error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
+});
+
 const WsWorkflowsAnswerRpc = Rpc.make(WS_METHODS.workflowsAnswer, {
   payload: WorkflowAnswerInput,
   error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
@@ -2979,6 +2988,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsCountsRpc,
   WsWorkflowsGetRpc,
   WsWorkflowsAboutRpc,
+  WsWorkflowsStartRpc,
   WsWorkflowsAnswerRpc,
   WsWorkflowsResumeRpc,
   WsWorkflowsCancelRpc,

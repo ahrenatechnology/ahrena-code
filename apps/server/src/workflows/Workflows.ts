@@ -7,6 +7,9 @@ import {
   applyWorkflowRunsUpdate,
   type WorkflowRunsSnapshot,
   type WorkflowRunsUpdate,
+  WorkflowRequestError,
+  type WorkflowStartInput,
+  type WorkflowStartResult,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
@@ -221,6 +224,15 @@ const refuse = Effect.fn("Workflows.disabled")(function* () {
       "This server defines no workflows yet. Add a file to the workflows folder of its Ahrena Code home.",
   });
 });
+
+/** `workflows.start` for a client: the call `ahrena_workflow` makes, a refusal in its words. */
+export const startRequested = (
+  workflows: Workflows["Service"],
+  input: WorkflowStartInput,
+): Effect.Effect<WorkflowStartResult, WorkflowRequestError> =>
+  workflows
+    .start(input.workflow, input.payload, { idempotencyKey: input.idempotencyKey })
+    .pipe(Effect.mapError((error) => new WorkflowRequestError({ message: error.message })));
 
 /** The service with nothing registered and no engine behind it. */
 export const disabled = Workflows.of({

@@ -90,7 +90,9 @@ Starting again with the same key returns the first run, so use a new key to run 
 - `review-change` only reads a pull request from a fork: it runs none of its code and pushes no fix.
 - Questions wait seven days. One left unanswered ends the run.
 
-These five names are reserved, at every version. A file that defines one of them is not loaded, and **Definitions** says which file and name to change; your other files keep running. The built-in workflows have no file, so **Definitions** does not list them and there is no graph to open.
+These five names are reserved, at every version. A file that defines one of them is not loaded, and **Definitions** says which file and name to change; your other files keep running. **Definitions** lists the built-in workflows with a **Built-in** badge. Open one to see its graph; they cannot be edited or deleted.
+
+The open graph of `deliver-issue` and `review-change` has a **Start** button, which asks for the project and the issue URL, request, or pull request, then opens the run. Start a `build-*` workflow from an agent or the terminal.
 
 ## Wait for delegated work
 

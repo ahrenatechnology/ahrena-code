@@ -470,6 +470,17 @@ export const WorkflowAnswerInput = Schema.Struct({
   reason: Schema.optional(Schema.String),
 });
 
+/** Start a run of a registered workflow. A second start with the same key is the same run. */
+export const WorkflowStartInput = Schema.Struct({
+  workflow: Schema.NonEmptyString,
+  /** What the run is started with, checked against the workflow's payload. */
+  payload: Schema.Json,
+  idempotencyKey: Schema.NonEmptyString,
+});
+export type WorkflowStartInput = typeof WorkflowStartInput.Type;
+export const WorkflowStartResult = Schema.Struct({ runId: Schema.String });
+export type WorkflowStartResult = typeof WorkflowStartResult.Type;
+
 export const WorkflowRunResumeInput = Schema.Struct({ runId: Schema.String });
 
 export const WorkflowRunCancelInput = Schema.Struct({
