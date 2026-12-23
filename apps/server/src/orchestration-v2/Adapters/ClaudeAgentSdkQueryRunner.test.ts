@@ -2,7 +2,6 @@
 import type * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -24,6 +23,7 @@ import { ProviderEventLoggers } from "@t3tools/provider-core/server/ProviderEven
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import * as PortScanner from "../../preview/PortScanner.ts";
+import { executableTempRoot } from "../../testUtils/executableTempRoot.ts";
 import {
   ClaudeAgentSdkQueryRunner,
   type ClaudeAgentSdkBindings,
@@ -463,9 +463,11 @@ it.effect("times out a CLI that never boots", () =>
 );
 
 function fakeClaudeCli(script: string): string {
-  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-claude-cli-"));
+  const dir = NodeFS.mkdtempSync(NodePath.join(executableTempRoot(), "t3-claude-cli-"));
   const cli = NodePath.join(dir, "claude");
   NodeFS.writeFileSync(cli, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  // A CLI that cannot run would leave the tests waiting on its FIFO until they time out.
+  NodeFS.accessSync(cli, NodeFS.constants.X_OK);
   return cli;
 }
 

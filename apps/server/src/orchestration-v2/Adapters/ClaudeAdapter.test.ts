@@ -129,6 +129,7 @@ import {
   CLAUDE_COMPACTION_TITLE,
   isUnusedClaudeCompaction,
 } from "./claudePreparedCompaction.ts";
+import { executableTempRoot } from "../../testUtils/executableTempRoot.ts";
 
 const layerAdapterTest = AdapterHarness.testLayer();
 
@@ -5293,7 +5294,11 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
   it.effect("restarts after a Claude Code binary update only when the model changes", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
-      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "claude-program-" });
+      // The adapter only sees an update on a program it could execute.
+      const root = yield* fileSystem.makeTempDirectoryScoped({
+        directory: executableTempRoot(),
+        prefix: "claude-program-",
+      });
       const link = NodePath.join(root, "claude");
       const install = (version: string) => {
         const file = NodePath.join(root, version);
