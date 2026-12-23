@@ -3,13 +3,15 @@ import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/e
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import {
   threadErrorText,
+  threadFamilyRead,
   type ThreadSyncError,
   visibilityParentKey,
 } from "@t3tools/client-runtime/state/threads";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadFamily, ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
-import { T, useMessages } from "gt-react";
+import { msg, T, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
@@ -18,6 +20,7 @@ import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundT
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
+import { toastManager } from "./ui/toast";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { useThreadPopout } from "../threadPopoutStore";
@@ -29,10 +32,21 @@ import { environmentThreadShells, threadFamilies, useEnvironmentThread } from ".
 import {
   buildThreadRouteParams,
   isThreadRouteSnapshotAuthoritative,
+  resolveThreadRouteClosure,
   resolveThreadRouteRenderState,
+  type ThreadRouteClosure,
   type ThreadRouteRenderState,
   type ThreadRouteTarget,
 } from "../threadRoutes";
+
+const NO_FAMILY_ATOM = Atom.make(AsyncResult.initial<OrchestrationV2ThreadFamily, never>());
+
+const CLOSURE_TITLES = {
+  archived: msg("This thread is archived"),
+  unavailable: msg("This thread is no longer available"),
+  hidden: msg("This thread is hidden by the tag filter"),
+  failed: msg("Could not load this thread"),
+} satisfies Record<ThreadRouteClosure, unknown>;
 
 /**
  * Keeps the family of an open thread the shell leaves out (an older settled thread) in the shell
@@ -179,6 +193,47 @@ export function ThreadRouteView({
     renderState,
     unlistedThreadDetail.error,
   );
+  const family = useAtomValue(
+    offShellBlocked && unlistedThreadRef !== null
+      ? threadFamilies.familyAtom(unlistedThreadRef.environmentId, unlistedThreadRef.threadId)
+      : NO_FAMILY_ATOM,
+  );
+  const closure =
+    serverThreadRef === null
+      ? null
+      : resolveThreadRouteClosure({
+          renderState,
+          unlistedThreadDetail,
+          hiddenByTagFilter,
+          offShellBlocked,
+          familyRead: threadFamilyRead(family),
+          familyListsThread: Option.exists(AsyncResult.value(family), ({ threads }) =>
+            threads.some((thread) => thread.id === serverThreadRef.threadId),
+          ),
+        });
+  // A thread this route already showed closes quietly: the user archived, deleted or hid it here.
+  // Cached detail does not count, since it can predate the archive that closes the thread.
+  const serverThreadKey = serverThreadRef === null ? null : scopedThreadKey(serverThreadRef);
+  const [shownThreadKey, setShownThreadKey] = useState<string | null>(null);
+  const showing =
+    closure === null &&
+    !offShellBlocked &&
+    (serverThreadShell !== null || draftThread !== null || unlistedThreadDetail.status === "live");
+  const nextShownThreadKey = showing || shownThreadKey === serverThreadKey ? serverThreadKey : null;
+  if (nextShownThreadKey !== shownThreadKey) setShownThreadKey(nextShownThreadKey);
+  const messages = useMessages();
+  const refusal =
+    closure === null || closure === "wait" || shownThreadKey === serverThreadKey ? null : closure;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the toast store why the route is about to leave a thread it never showed
+  useEffect(() => {
+    if (background || navigating || refusal === null) return;
+    toastManager.add({
+      id: `thread-route-closed:${serverThreadKey}`,
+      type: "info",
+      title: messages(CLOSURE_TITLES[refusal]),
+    });
+  }, [background, messages, navigating, refusal, serverThreadKey]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending file drops and navigates the router home once a server thread is confirmed missing
   useEffect(() => {
@@ -257,7 +312,7 @@ export function ThreadRouteView({
     view = <ThreadLoadFailedState error={loadFailure} />;
   } else if (offShellBlocked) {
     // Before the shell bootstraps, a listed visible thread can still look off-shell.
-    if (bootstrapComplete && unlistedThread !== null) redirect = <Navigate to="/" replace />;
+    if (closure !== null && closure !== "wait") redirect = <Navigate to="/" replace />;
   } else if (poppedOut) {
     view = <PoppedOutThreadState threadRef={target.threadRef} />;
   } else if (renderState === "ready" || (renderState === "loading" && serverThreadShell !== null)) {
