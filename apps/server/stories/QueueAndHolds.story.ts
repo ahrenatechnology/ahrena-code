@@ -1,7 +1,17 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderInstanceId, ScheduledTaskId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type OrchestrationV2ThreadProjection,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
+import { projectionOf } from "../testkit/story/ThreadCommands.ts";
 
 const codexModel = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
 const altModel = { instanceId: ProviderInstanceId.make("codex_alt"), model: "gpt-5.5" };
@@ -307,6 +317,455 @@ describe("Spec: Queue and Holds", () => {
       Story.emit(Provider.turnRunning(t1)),
       Story.emit(Provider.turnCompleted(t1)),
       Story.runs(t1, ["completed", "completed", "cancelled"]),
+    );
+  });
+});
+
+/** The parent's delegated tasks, in the order delegated, as their place in the slot queue. */
+const slotQueue =
+  (expected: ReadonlyArray<number | undefined>) => (projection: OrchestrationV2ThreadProjection) =>
+    assert.deepEqual(
+      projection.subagents.map((task) => task.slotQueuePosition),
+      expected,
+    );
+
+describe("Spec: Heavy Run Limit", () => {
+  const limited = (name: string, maxHeavyAgentRuns: number) =>
+    Story.make({ name, settings: { maxHeavyAgentRuns } });
+  const setup = (name: string) => {
+    const parent = Thread.ref(`${name}-parent`);
+    const [a, b, c, d] = [
+      Thread.ref(`${name}-a`),
+      Thread.ref(`${name}-b`),
+      Thread.ref(`${name}-c`),
+      Thread.ref(`${name}-d`),
+    ] as const;
+    const delegate = (
+      child: typeof a,
+      role: "implementation" | "test" | "review" = "implementation",
+    ) =>
+      Story.when(
+        Thread.delegate(parent, child, { as: child, role, completionWake: "settled_only" }),
+      );
+    return { parent, a, b, c, d, delegate };
+  };
+
+  it.effect.each(["completed", "failed", "interrupted"] as const)(
+    "#610/AC-1 #611/AC-2 holds the run past the limit and starts it when a running one is %s",
+    (ending) => {
+      const name = `heavy-limit-${ending}`;
+      const story = limited(name, 2);
+      const { parent, a, b, c, delegate } = setup(name);
+      return story(
+        Story.runningTurn(parent, "delegate"),
+        delegate(a),
+        Story.turnStarts(a),
+        delegate(b, "review"),
+        Story.turnStarts(b),
+        delegate(c, "test"),
+        Story.runs(c, ["queued"]),
+        Story.projection(parent, slotQueue([undefined, undefined, 1])),
+
+        ...(ending === "completed"
+          ? [Story.emit(Provider.turnCompleted(a))]
+          : ending === "failed"
+            ? [Story.emit(Provider.turnFailed(a, { message: "boom" }))]
+            : [Story.when(Thread.stop(a)), ...Story.turnInterrupts(a)]),
+        Story.turnStarts(c),
+        Story.runs(a, [ending]),
+        Story.runs(c, ["running"]),
+        Story.projection(parent, slotQueue([undefined, undefined, undefined])),
+      );
+    },
+  );
+
+  it.effect("#610/AC-1 #611/AC-1 starts waiting runs in arrival order", () => {
+    const story = limited("heavy-fifo", 1);
+    const { parent, a, b, c, delegate } = setup("heavy-fifo");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      delegate(b),
+      delegate(c),
+      Story.projection(parent, slotQueue([undefined, 1, 2])),
+      Story.emit(Provider.turnCompleted(a)),
+      Story.turnStarts(b),
+      Story.runs(c, ["queued"]),
+      Story.projection(parent, slotQueue([undefined, undefined, 1])),
+      Story.emit(Provider.turnCompleted(b)),
+      Story.turnStarts(c),
+    );
+  });
+
+  it.effect.each(["cancels it", "stops its thread"] as const)(
+    "#610/AC-5 #611/AC-1 never starts a waiting run once the user %s, and the next keeps its place",
+    (action) => {
+      const name = `heavy-stop-${action}`;
+      const story = limited(name, 1);
+      const { parent, a, b, c, delegate } = setup(name);
+      return story(
+        Story.runningTurn(parent, "delegate"),
+        delegate(a),
+        Story.turnStarts(a),
+        delegate(b),
+        delegate(c),
+        Story.when(action === "cancels it" ? Thread.cancelQueued(b) : Thread.stop(b)),
+        Story.projection(parent, slotQueue([undefined, undefined, 1])),
+        Story.emit(Provider.turnCompleted(a)),
+        Story.turnStarts(c),
+        Story.runs(b, [action === "cancels it" ? "cancelled" : "queued:held"]),
+      );
+    },
+  );
+
+  it.effect(
+    "#610/AC-2 #611/AC-1 neither holds nor counts light roles and threads the user starts",
+    () => {
+      const story = limited("heavy-light", 1);
+      const { parent, a, b, c, d } = setup("heavy-light");
+      const own = Thread.ref("heavy-light-own");
+      const light = (child: typeof a, role: "research" | "design" | "general") =>
+        Story.when(
+          Thread.delegate(parent, child, { as: child, role, completionWake: "settled_only" }),
+        );
+      return story(
+        Story.runningTurn(parent, "delegate"),
+        light(a, "research"),
+        Story.turnStarts(a),
+        light(b, "design"),
+        Story.turnStarts(b),
+        light(c, "general"),
+        Story.turnStarts(c),
+        // Light runs and the user's own took no slot, so the first heavy run starts.
+        Story.when(
+          Thread.delegate(parent, d, { as: d, role: "test", completionWake: "settled_only" }),
+        ),
+        Story.turnStarts(d),
+        // At the limit, the user's thread still starts.
+        Story.runningTurn(own, "mine"),
+      );
+    },
+  );
+
+  it.effect(
+    "#610/AC-4 #611/AC-1 keeps active runs when the limit is lowered and waits until below it",
+    () => {
+      const story = limited("heavy-lower", 3);
+      const { parent, a, b, c, d, delegate } = setup("heavy-lower");
+      return story(
+        Story.runningTurn(parent, "delegate"),
+        delegate(a),
+        Story.turnStarts(a),
+        delegate(b),
+        Story.turnStarts(b),
+        delegate(c),
+        Story.turnStarts(c),
+        Story.updateSettings({ maxHeavyAgentRuns: 2 }),
+        delegate(d),
+        Story.runs(a, ["running"]),
+        Story.runs(b, ["running"]),
+        Story.runs(c, ["running"]),
+        Story.emit(Provider.turnCompleted(a)),
+        Story.runs(d, ["queued"]),
+        Story.emit(Provider.turnCompleted(b)),
+        Story.turnStarts(d),
+      );
+    },
+  );
+
+  it.effect("#610/AC-4 #611/AC-1 starts a waiting run when the limit is raised", () => {
+    const story = limited("heavy-raise", 1);
+    const { parent, a, b, delegate } = setup("heavy-raise");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      delegate(b),
+      Story.updateSettings({ maxHeavyAgentRuns: 2 }),
+      Story.turnStarts(b),
+    );
+  });
+
+  it.effect("#610/AC-3 #611/AC-1 takes no slot for a task that runs on another machine", () => {
+    const story = limited("heavy-remote", 1);
+    const { parent, a, delegate } = setup("heavy-remote");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      Story.when({
+        _tag: "CommandBuilder",
+        label: "delegated_task.remote.request",
+        threadId: parent,
+        build: Effect.fn("Story.remoteTask")(function* (ctx, tid) {
+          const run = (yield* projectionOf(ctx.orchestrator, tid)).runs.at(-1)!;
+          return {
+            type: "delegated_task.remote.request" as const,
+            commandId: ctx.nextCommandId("remote"),
+            parentThreadId: tid,
+            parentRunId: run.id,
+            parentNodeId: run.rootNodeId!,
+            task: "over there",
+            driver: ProviderDriverKind.make("codex"),
+            modelSelection: ctx.defaultModel,
+            remoteChild: {
+              environmentId: EnvironmentId.make("other-machine"),
+              threadId: ThreadId.make("thread:over-there"),
+              label: "Other machine",
+            },
+          };
+        }),
+      }),
+      delegate(a),
+      Story.turnStarts(a),
+    );
+  });
+
+  it.effect("#610/AC-1 #611/AC-1 still starts a waiting run after the server restarts", () => {
+    const story = limited("heavy-restart", 1);
+    const { parent, a, b, delegate } = setup("heavy-restart");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      delegate(b),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.reconcile("startup", { abortInFlightCalls: true }),
+      // `b` arrived before the continuation of the interrupted `a`, so it goes first.
+      Story.turnStarts(b),
+      Story.projection(parent, slotQueue([1, undefined])),
+      Story.emit(Provider.turnCompleted(b)),
+      Story.turnStarts(a),
+      // The parent is told `b` ended.
+      Story.turnStarts(parent),
+    );
+  });
+
+  it.effect(
+    "#610/AC-1 #611/AC-1 holds a run whose workspace was prepared while the limit was reached",
+    () => {
+      const story = limited("heavy-prepared", 1);
+      const { parent, a, b, delegate } = setup("heavy-prepared");
+      return story(
+        Story.runningTurn(parent, "delegate"),
+        Story.when(
+          Thread.delegate(parent, "b", {
+            as: b,
+            role: "implementation",
+            completionWake: "settled_only",
+            workspaceStrategy: { type: "root" },
+          }),
+        ),
+        delegate(a),
+        Story.turnStarts(a),
+        Story.when(Thread.releasePrepared(b)),
+        Story.runs(b, ["queued"]),
+        Story.emit(Provider.turnCompleted(a)),
+        Story.turnStarts(b),
+      );
+    },
+  );
+
+  it.effect("#610/AC-1 starts the child of a run that only waits on it, at the limit", () => {
+    const story = limited("heavy-nested", 1);
+    const { parent, a, b, c, delegate } = setup("heavy-nested");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      // `settled_only` is how a blocking delegate_task records its child.
+      Story.when(Thread.delegate(a, b, { as: b, role: "test", completionWake: "settled_only" })),
+      Story.turnStarts(b),
+      delegate(c),
+      Story.runs(c, ["queued"]),
+      Story.emit(Provider.turnCompleted(b)),
+      // `a` resumes its turn without queueing again, so it still holds the only slot.
+      Story.runs(a, ["running"]),
+      Story.runs(c, ["queued"]),
+      Story.emit(Provider.turnCompleted(a)),
+      Story.turnStarts(c),
+    );
+  });
+
+  it.effect("#610/AC-1 starts the grandchild of a waiting run after the child's turn ends", () => {
+    const story = limited("heavy-grandchild", 1);
+    const { parent, a, b, c, delegate } = setup("heavy-grandchild");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      Story.when(Thread.delegate(a, b, { as: b, role: "test", completionWake: "settled_only" })),
+      Story.turnStarts(b),
+      Story.when(Thread.delegate(b, c, { as: c, role: "review" })),
+      Story.runs(c, ["queued"]),
+      Story.emit(Provider.turnCompleted(b)),
+      // `a` is still waiting: the task it gave `b` is not answered until `c` is.
+      Story.turnStarts(c),
+    );
+  });
+
+  it.effect("#610/AC-1 keeps the slot of a run that goes on beside its own child", () => {
+    const story = limited("heavy-beside", 1);
+    const { parent, a, b, delegate } = setup("heavy-beside");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      Story.when(Thread.delegate(a, b, { as: b, role: "test", completionWake: "always" })),
+      Story.runs(b, ["queued"]),
+      Story.emit(Provider.turnCompleted(a)),
+      Story.turnStarts(b),
+    );
+  });
+
+  it.effect("#610/AC-1 does not let a queued run started by name pass the limit", () => {
+    const story = limited("heavy-by-name", 1);
+    const { parent, a, b, delegate } = setup("heavy-by-name");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      delegate(b),
+      Story.when(Thread.stop(b)),
+      Story.runs(b, ["queued:held"]),
+      Story.when(Thread.startQueued(b)),
+      Story.runs(b, ["queued"]),
+      Story.projection(parent, slotQueue([undefined, 1])),
+      Story.emit(Provider.turnCompleted(a)),
+      Story.turnStarts(b),
+    );
+  });
+
+  it.effect("#610/AC-1 keeps the slot of a run that waits on a child in a linked machine", () => {
+    const story = limited("heavy-remote-wait", 1);
+    const { parent, a, b, delegate } = setup("heavy-remote-wait");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      delegate(b),
+      Story.runs(b, ["queued"]),
+      Story.when({
+        _tag: "CommandBuilder",
+        label: "delegated_task.remote.request",
+        threadId: a,
+        build: Effect.fn(function* (ctx, tid) {
+          const run = (yield* projectionOf(ctx.orchestrator, tid)).runs.at(-1)!;
+          return {
+            type: "delegated_task.remote.request" as const,
+            commandId: ctx.nextCommandId("remote"),
+            parentThreadId: tid,
+            parentRunId: run.id,
+            parentNodeId: run.rootNodeId!,
+            task: "check the other machine",
+            driver: ProviderDriverKind.make("remote"),
+            modelSelection: ctx.defaultModel,
+            remoteChild: {
+              environmentId: EnvironmentId.make("environment:other"),
+              threadId: ThreadId.make("thread:other"),
+              label: "Other",
+              title: "Check",
+            },
+            completionWake: "settled_only" as const,
+          };
+        }),
+      }),
+      Story.runs(b, ["queued"]),
+      Story.emit(Provider.turnCompleted(a)),
+      Story.turnStarts(b),
+    );
+  });
+
+  it.effect("#610/AC-1 keeps the slot of a run that waits on a light child", () => {
+    const story = limited("heavy-light-wait", 1);
+    const { parent, a, b, c, delegate } = setup("heavy-light-wait");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      delegate(b),
+      Story.when(
+        Thread.delegate(a, c, { as: c, role: "research", completionWake: "settled_only" }),
+      ),
+      Story.turnStarts(c),
+      Story.runs(b, ["queued"]),
+      Story.emit(Provider.turnCompleted(a)),
+      Story.turnStarts(b),
+    );
+  });
+
+  it.effect("#610/AC-2 ignores a role on a thread no link delegated", () => {
+    const story = limited("heavy-forged", 1);
+    const { parent, a, delegate } = setup("heavy-forged");
+    const forged = Thread.ref("heavy-forged-own");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      Story.when({
+        _tag: "CommandBuilder",
+        label: "thread.create with a role",
+        threadId: forged,
+        build: (ctx, tid) =>
+          Effect.succeed({
+            type: "thread.create" as const,
+            commandId: ctx.nextCommandId("forged"),
+            threadId: tid,
+            projectId: ProjectId.make("project:heavy-forged"),
+            title: "Forged role",
+            modelSelection: ctx.defaultModel,
+            runtimeMode: "full-access" as const,
+            interactionMode: "default" as const,
+            branch: null,
+            worktreePath: null,
+            taskRole: "test" as const,
+            createdBy: "agent" as const,
+            creationSource: "mcp" as const,
+          }),
+      }),
+      Story.projection(forged, ({ thread }) => assert.isUndefined(thread.taskRole)),
+      Story.when(Thread.send(forged, "go", { createdBy: "agent", creationSource: "mcp" })),
+      Story.turnStarts(forged),
+    );
+  });
+
+  it.effect("#610/AC-2 does not limit a fork of a heavy run", () => {
+    const story = limited("heavy-fork", 1);
+    const { parent, a, b, delegate } = setup("heavy-fork");
+    const fork = Thread.ref("heavy-fork-copy");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      Story.emit(Provider.turnCompleted(a)),
+      Story.when(Thread.fork(a, fork)),
+      Story.projection(fork, ({ thread }) => assert.isUndefined(thread.taskRole)),
+      delegate(b),
+      Story.turnStarts(b),
+      Story.when(Thread.send(fork, "go", { createdBy: "agent", creationSource: "mcp" })),
+      // A fork's first turn asks the provider to copy the conversation before it starts.
+      Story.call(Provider.forkThread, { threadId: fork }),
+      Story.succeed(Provider.forkThread),
+      Story.turnStarts(fork),
+    );
+  });
+
+  it.effect("#610/AC-1 keeps a waiting run in the queue across a restart", () => {
+    const story = limited("heavy-restart-order", 1);
+    const { parent, a, b, delegate } = setup("heavy-restart-order");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      delegate(b),
+      // Recovery goes through threads oldest change first, so `b` is read while `a` holds the slot.
+      Story.advance("1 second"),
+      Story.emit(Provider.assistantMessage(a, "still working")),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.reconcile("shutdown", { abortInFlightCalls: true }),
+      Story.reconcile("startup", { abortInFlightCalls: true }),
+      Story.turnStarts(b),
+      // The parent hears that `a` was interrupted.
+      Story.turnStarts(parent),
     );
   });
 });

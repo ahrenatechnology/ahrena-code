@@ -26,6 +26,12 @@ import {
   autoModesDifferInstructions,
 } from "../ahrena/autoModesDiffer.ts";
 import {
+  birthRelaunchMessageId,
+  bothAttemptsFailed,
+  isRetryableTurnFailure,
+  PREPARATION_RETRY_OUTPUT_PREFIX,
+} from "./DelegationBirthRetry.ts";
+import {
   delegatedTaskText,
   isSameRoleDelegation,
   SAME_ROLE_NEEDS_LANE,
@@ -186,6 +192,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import * as ProjectStore from "./ProjectStore.ts";
@@ -265,6 +272,7 @@ import {
   isSnoozed,
   threadShellFromProjection,
   ProjectionStoreV2,
+  type ProjectionStoreV2Error,
   type ProjectionRecordField,
   type ProjectionTimelinePage,
   type ProjectionTimelinePageOptions,
@@ -307,6 +315,12 @@ import { canShareGroup, newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import {
+  type HeavyRunGate,
+  isDelegatedWork,
+  isHeavyTaskRole,
+  makeHeavyRunGate,
+} from "./HeavyRunGate.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -798,6 +812,40 @@ export function threadHasUnfinishedWork(records: {
         run.status !== "rolled_back",
     ) || records.runtimeRequests.some((request) => request.status === "pending")
   );
+}
+
+/** The position after the last run queued on the thread. */
+function nextQueuePosition(runs: ReadonlyArray<OrchestrationV2Run>): number {
+  return (
+    Math.max(
+      0,
+      ...runs
+        .filter((run) => run.status === "queued")
+        .map((run) => run.queuePosition ?? run.ordinal),
+    ) + 1
+  );
+}
+
+/** Whether the command can put a run in one of the machine's heavy run slots. */
+function mayTakeHeavySlot(command: OrchestrationV2ServerCommand): boolean {
+  switch (command.type) {
+    case "delegated_task.request":
+      return isHeavyTaskRole(command.role);
+    case "message.dispatch":
+      return isDelegatedWork(command);
+    case "prepared-run.release":
+      return true;
+    default:
+      return false;
+  }
+}
+
+/** Command metrics, plus the scope that releases a held heavy run slot when a command fails. */
+function withScopedCommandMetrics<A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  command: { readonly type: string },
+) {
+  return withCommandMetrics(Effect.scoped(effect), command);
 }
 
 function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
@@ -2445,6 +2493,48 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       yield* eventSink.writeWithEffects({ events: withIds, effects, ...options });
     });
 
+  const publishSlotQueuePosition = Effect.fn("Orchestrator.publishSlotQueuePosition")(function* (
+    parentThreadId: ThreadId,
+    taskId: NodeId,
+    position: number | undefined,
+  ) {
+    const { subagents } = yield* projectionStore
+      .getThreadRecords(parentThreadId, ["subagents"], { subagentIds: [taskId] })
+      .pipe(
+        Effect.catchTags({
+          ProjectionStoreThreadNotFoundError: () => Effect.succeed({ subagents: [] }),
+        }),
+      );
+    const task = subagents.find((candidate) => candidate.id === taskId);
+    if (task === undefined || task.slotQueuePosition === position) return;
+    const { slotQueuePosition: _previous, ...rest } = task;
+    yield* writeSystemEvents([
+      {
+        type: "subagent.updated",
+        threadId: parentThreadId,
+        nodeId: taskId,
+        occurredAt: yield* DateTime.now,
+        payload: position === undefined ? rest : { ...rest, slotQueuePosition: position },
+      },
+    ]);
+  });
+
+  const heavyRunGate: HeavyRunGate<ProjectionStoreV2Error> = yield* makeHeavyRunGate({
+    rows: projectionStore.getHeavyRunRows,
+    limit: serverSettings.getSettings.pipe(
+      Effect.map((settings) => settings.maxHeavyAgentRuns),
+      Effect.orDie,
+    ),
+    recordedTasks: projectionStore.getSlotQueuedTasks,
+    withThreadLock: (threadId, effect) => threadDispatch.withLock(threadId, effect),
+    start: (threadId) => startNextQueuedRun(threadId, { fromSlotGate: true }),
+    publishPosition: ({ parentThreadId, taskId }, position) =>
+      threadDispatch.withLock(
+        parentThreadId,
+        publishSlotQueuePosition(parentThreadId, taskId, position),
+      ),
+  });
+
   const completionDeliveryRun = (
     projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs">,
     delivery: OrchestrationV2DelegatedCompletionDelivery | null | undefined,
@@ -2995,6 +3085,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         /** Treat the latest executed run as the one that just ended, as its run-end handler would. */
         readonly latestRunEnded?: boolean;
         readonly userStarted?: boolean;
+        /** The heavy run gate counted a free slot and holds it for this start. */
+        readonly fromSlotGate?: boolean;
       },
     ) {
       if (!(yield* projectionStore.canStartQueuedRun(threadId))) return;
@@ -3139,6 +3231,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             })),
         );
         return wakes.length > 0;
+      }
+      // Only the gate starts a heavy delegated run, also one a person asks for by name.
+      if (
+        options?.fromSlotGate !== true &&
+        (options?.queuedRunId === undefined || options.userStarted === true)
+      ) {
+        const waiting = projection.messages.find(
+          (candidate) => candidate.id === queuedRun.userMessageId,
+        );
+        if (
+          isHeavyTaskRole(projection.thread.taskRole) &&
+          waiting !== undefined &&
+          isDelegatedWork(waiting) &&
+          !isBufferedProviderNotification(waiting)
+        ) {
+          yield* heavyRunGate.signal;
+          return;
+        }
       }
       // Move queued ordinals after runs that started while they waited to preserve transcript and checkpoint order.
       // Started runs have prompts; cancelled queued messages do not.
@@ -4423,6 +4533,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         resumed += 1;
       }
     }
+    // Runs waiting for a heavy run slot are the gate's to start, such as after a restart.
+    yield* heavyRunGate.signal;
     return resumed;
   }).pipe(
     Effect.mapError(
@@ -4868,6 +4980,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(command.linkOrigin === undefined || command.delegatedFrom === undefined
         ? {}
         : { delegatedFrom: command.delegatedFrom }),
+      ...(command.linkOrigin === undefined || command.taskRole === undefined
+        ? {}
+        : { taskRole: command.taskRole }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
       lineage: {
         parentThreadId: null,
@@ -9864,13 +9979,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuePosition:
           queuedRunStop !== undefined
             ? 1
-            : (steerFollowUpQueuePosition ??
-              Math.max(
-                0,
-                ...projection.runs
-                  .filter((candidate) => candidate.status === "queued")
-                  .map((candidate) => candidate.queuePosition ?? candidate.ordinal),
-              ) + 1),
+            : (steerFollowUpQueuePosition ?? nextQueuePosition(projection.runs)),
         requestedAt: now,
         startedAt: null,
         completedAt: null,
@@ -10277,6 +10386,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ),
               mapDispatchError(command),
             );
+      // A heavy run past the machine's limit is recorded queued, for the gate to start.
+      const waitsForSlot =
+        dispatchMode.type !== "defer_start" &&
+        isHeavyTaskRole(projection.thread.taskRole) &&
+        isDelegatedWork(command) &&
+        command.creationSource !== "provider" &&
+        (yield* mapDispatchError(command)(heavyRunGate.mustWait));
       const run: OrchestrationV2Run = {
         id: runId,
         threadId: command.threadId,
@@ -10287,8 +10403,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         userMessageId: command.messageId,
         rootNodeId,
         activeAttemptId: attemptId,
-        status: dispatchMode.type === "defer_start" ? "preparing" : "starting",
-        queuePosition: null,
+        ...(waitsForSlot
+          ? { status: "queued" as const, queuePosition: nextQueuePosition(projection.runs) }
+          : {
+              status: dispatchMode.type === "defer_start" ? "preparing" : "starting",
+              queuePosition: null,
+            }),
         requestedAt: now,
         startedAt: null,
         completedAt: null,
@@ -10507,19 +10627,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: message,
       });
-      yield* emitEvent({
-        type: "turn-item.updated",
-        threadId: command.threadId,
-        runId,
-        nodeId: rootNodeId,
-        providerInstanceId: modelSelection.instanceId,
-        occurredAt: now,
-        payload: notificationTurnItem(
-          turnItem,
-          message,
-          yield* notificationTasks(command.threadId, message, projection.subagents),
-        ),
-      });
+      if (!waitsForSlot) {
+        yield* emitEvent({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          runId,
+          nodeId: rootNodeId,
+          providerInstanceId: modelSelection.instanceId,
+          occurredAt: now,
+          payload: notificationTurnItem(
+            turnItem,
+            message,
+            yield* notificationTasks(command.threadId, message, projection.subagents),
+          ),
+        });
+      }
       if (preparationTurnItem !== null) {
         yield* emitEvent({
           type: "turn-item.updated",
@@ -10565,7 +10687,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.threadId,
         request: { type: "provider-turn.start", runId },
       } satisfies PendingOrchestrationEffectV2;
-      if (dispatchMode.type !== "defer_start") {
+      if (dispatchMode.type !== "defer_start" && !waitsForSlot) {
         yield* Ref.update(effects, (existing) => [...existing, pendingEffect]);
       }
       return;
@@ -11925,6 +12047,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         autoState: null,
         explicitHandoff: null,
         ...(command.lane ? { taskLane: command.lane } : {}),
+        ...(command.role === undefined ? {} : { taskRole: command.role }),
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
@@ -15312,6 +15435,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: {
           ...state.preparationItem,
+          ...(command.retryAfter === undefined
+            ? {}
+            : { output: `${PREPARATION_RETRY_OUTPUT_PREFIX}${command.retryAfter}` }),
           workspacePreparation: "effects_possible",
           title: command.phase === "worktree" ? "Preparing worktree" : "Starting setup script",
           updatedAt: now,
@@ -15328,7 +15454,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       const projection = yield* loadProjectionForCommand(
         command,
-        ["runs", "attempts", "nodes", "providerThreads", "turnItems"],
+        ["runs", "attempts", "nodes", "providerThreads", "turnItems", "messages"],
         { turnItemTypes: ["command_execution"], turnItemRunId: command.runId },
       );
       const state = preparedRunState(command, projection);
@@ -15339,6 +15465,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Run ${command.runId} is not awaiting workspace preparation.`,
         });
       }
+      const prompt = projection.messages.find(
+        (candidate) => candidate.id === state.run.userMessageId,
+      );
+      const waitsForSlot =
+        isHeavyTaskRole(projection.thread.taskRole) &&
+        prompt !== undefined &&
+        isDelegatedWork(prompt) &&
+        (yield* mapDispatchError(command)(heavyRunGate.mustWait));
       const now = yield* DateTime.now;
       const checkpointCwd = yield* resolveCheckpointCwd(
         projection.thread,
@@ -15387,7 +15521,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : {}),
           status: "completed",
           title: "Workspace ready",
-          output: "Workspace preparation completed.",
+          // Keeps the record of a retried attempt, which also bars a turn relaunch.
+          output: state.preparationItem.output?.startsWith(PREPARATION_RETRY_OUTPUT_PREFIX)
+            ? `${state.preparationItem.output}\nWorkspace preparation completed.`
+            : "Workspace preparation completed.",
           exitCode: 0,
           completedAt: now,
           updatedAt: now,
@@ -15400,8 +15537,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nodeId: state.rootNode.id,
         providerInstanceId: state.run.providerInstanceId,
         occurredAt: now,
-        payload: { ...state.run, status: "starting" },
+        payload: waitsForSlot
+          ? { ...state.run, status: "queued", queuePosition: nextQueuePosition(projection.runs) }
+          : { ...state.run, status: "starting" },
       });
+      if (waitsForSlot) return;
       yield* Ref.update(effects, (existing) => [
         ...existing,
         {
@@ -18272,6 +18412,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** Why the attempt before this run failed, when this run was a delegated child's second. */
+  const failedFirstAttempt = Effect.fn("Orchestrator.failedFirstAttempt")(function* (
+    child: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+    run: OrchestrationV2Run,
+  ) {
+    const relaunched = run.userMessageId === birthRelaunchMessageId(child.thread.id);
+    const first = relaunched ? child.runs.find((other) => other.ordinal === 1) : run;
+    if (first === undefined || first.ordinal !== 1) return undefined;
+    const { turnItems } = yield* projectionStore.getThreadRecords(child.thread.id, ["turnItems"], {
+      turnItemRunIds: [first.id],
+      turnItemTypes: ["error", "command_execution"],
+    });
+    if (relaunched) return turnItems.find((item) => item.type === "error")?.failure.message;
+    // The preparation was retried, so the failed turn was already the second attempt.
+    const output = turnItems.find(
+      (item) =>
+        item.type === "command_execution" &&
+        item.input === WORKSPACE_PREPARATION_INPUT &&
+        item.output?.startsWith(PREPARATION_RETRY_OUTPUT_PREFIX) === true,
+    );
+    return output?.type === "command_execution"
+      ? output.output
+          ?.slice(PREPARATION_RETRY_OUTPUT_PREFIX.length)
+          .replace(/\nWorkspace preparation completed\.$/u, "")
+      : undefined;
+  });
+
   /**
    * Callers must hold the parent thread's dispatch lock: wake-policy updates the same
    * subagent row with full-row payloads, so unserialized writers clobber policy or terminal status.
@@ -18481,7 +18648,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
 
       const now = yield* DateTime.now;
-      const result = subagentResultForRun(childProjection, { ...childRun, status: outcome });
+      const reported = subagentResultForRun(childProjection, { ...childRun, status: outcome });
+      const firstAttempt =
+        options.task.id === forkedFrom.nodeId && terminalStatus === "failed"
+          ? yield* failedFirstAttempt(childControls, childRun)
+          : undefined;
+      const result =
+        firstAttempt === undefined
+          ? reported
+          : { ...reported, text: bothAttemptsFailed(firstAttempt, reported.text) };
       const { parentRun, ...parentProjection } = yield* readDelegatedCompletionPlanRecords(
         parentThreadId,
         task,
@@ -18620,6 +18795,93 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     });
 
+  /** Whether a delegated child's failed first turn is still owed its one relaunch. */
+  const birthRelaunchOwed = Effect.fn("Orchestrator.birthRelaunchOwed")(function* (
+    child: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+    run: OrchestrationV2Run,
+  ) {
+    if (
+      child.thread.lineage.relationshipToParent !== "subagent" ||
+      run.status !== "failed" ||
+      run.ordinal !== 1 ||
+      child.runs.some((other) => other.id !== run.id)
+    )
+      return false;
+    const { turnItems } = yield* projectionStore.getThreadRecords(child.thread.id, ["turnItems"], {
+      turnItemRunIds: [run.id],
+      turnItemTypes: ["error", "command_execution"],
+    });
+    const preparationRetried = turnItems.some(
+      (item) =>
+        item.type === "command_execution" &&
+        item.input === WORKSPACE_PREPARATION_INPUT &&
+        item.output?.startsWith(PREPARATION_RETRY_OUTPUT_PREFIX) === true,
+    );
+    const repeats = turnItems.some(
+      (item) =>
+        item.type === "error" &&
+        // No provider turn: preparation or session start failed, after its own retries or for good.
+        (item.providerTurnId === null || !isRetryableTurnFailure(item.failure)),
+    );
+    if (preparationRetried || repeats) return false;
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    return resolveProjectProviderInstanceEnabled(
+      settings,
+      child.thread.projectId,
+      run.providerInstanceId,
+    );
+  });
+
+  /**
+   * Sends the child its brief once more instead of reporting the failed first turn. The message id
+   * is the durable record of the attempt. False when there is nothing to relaunch.
+   */
+  const relaunchFailedBirth = Effect.fn("Orchestrator.relaunchFailedBirth")(function* (
+    child: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+    run: OrchestrationV2Run,
+  ) {
+    if (!(yield* birthRelaunchOwed(child, run))) return false;
+    const message = yield* projectionStore.getRunMessage(child.thread.id, run.id);
+    if (message === undefined) return false;
+    const relaunch: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> = {
+      type: "message.dispatch",
+      commandId: CommandId.make(`server:delegation-birth-retry:${child.thread.id}`),
+      threadId: child.thread.id,
+      messageId: birthRelaunchMessageId(child.thread.id),
+      text: message.text,
+      attachments: message.attachments,
+      ...(message.context === undefined ? {} : { context: message.context }),
+      // The sender frames the brief as the first turn saw it.
+      ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
+      modelSelection: run.modelSelection,
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "agent",
+      creationSource: "server",
+    };
+    // The caller holds the parent's lock, so only the child's is left to take.
+    return yield* threadDispatch
+      .withLock(child.thread.id, dispatchWithReceiptEffect(relaunch))
+      .pipe(
+        Effect.as(true),
+        // A relaunch the thread refuses leaves the first failure to be reported.
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterrupts(cause),
+          (cause) => {
+            const error = Cause.squash(cause);
+            return Effect.logWarning("Failed to relaunch a delegated task", {
+              operation: "delegation-birth-retry",
+              threadId: child.thread.id,
+              runId: run.id,
+              errorTag:
+                typeof error === "object" && error !== null && "_tag" in error
+                  ? error._tag
+                  : "Defect",
+            }).pipe(Effect.as(false));
+          },
+        ),
+      );
+  });
+
   const finalizeAppOwnedSubagent = Effect.fn("Orchestrator.finalizeAppOwnedSubagent")(function* (
     childThreadId: ThreadId,
     options?: { readonly settledContinuationOf?: RunId; readonly syncRunId?: RunId },
@@ -18674,6 +18936,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       )
         continue;
       const { resultRun } = task.id === forkedFrom.nodeId ? originalProgress : progress;
+      if (
+        task.id === forkedFrom.nodeId &&
+        !cancelled &&
+        task.result === null &&
+        task.completedAt === null &&
+        resultRun !== undefined &&
+        (yield* relaunchFailedBirth(childControls, resultRun))
+      )
+        continue;
       yield* finalizeAppOwnedSubagentTask(childControls, {
         ...options,
         task,
@@ -20203,6 +20474,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.proposal.action;
         let context: string;
         let sendDraft: AutoSendDraft | undefined;
+        let requestedThreadSend = false;
         const directAnswerContext =
           "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
         // Held follow-ups and runs a user started directly in the child keep it busy too.
@@ -20376,6 +20648,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           interaction = { taskId: run.rootNodeId, kind: "status", resolution: "coordination" };
           context = directAnswerContext;
           const { approvedSend, approvedDraftId } = command.proposal;
+          // Only a person can ask: an agent, notification or scheduled message is never the user's ask.
+          if (command.proposal.requestedThreadSend === true && isWrittenByPerson(message)) {
+            requestedThreadSend = true;
+            context = `${context}\nThe user asked for a message to another of their threads: send it with ahrena_thread_send, with no draft and no further ok.`;
+          }
           if (approvedSend === true && approvedDraftId != null) {
             const { messages: recent } = yield* loadProjectionForCommand(command, ["messages"], {
               messageRoles: ["user", "assistant"],
@@ -20604,6 +20881,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 context,
                 ...(sendDraft !== undefined && action === "answer"
                   ? { approvedSend: true as const, sendDraft }
+                  : {}),
+                ...(requestedThreadSend && action === "answer"
+                  ? { requestedThreadSend: true as const }
                   : {}),
               },
             },
@@ -20855,7 +21135,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     cascadeIds: ReadonlyArray<ThreadId> = [],
     cancelledTask?: OrchestrationV2Subagent,
     pendingRestartStop?: PendingRestartStop,
-  ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
+  ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error, Scope.Scope> {
     // Invalidate before planning: a turn may start while this command holds the lock.
     if (
       command.type === "message.dispatch" ||
@@ -20953,6 +21233,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
     }
+
+    // Counting the free slots and committing the run that takes one must not interleave.
+    const takesSlot =
+      mayTakeHeavySlot(command) &&
+      (command.type === "delegated_task.request" ||
+        isHeavyTaskRole((yield* findThread(commandThreadId(command)))?.taskRole));
+    const releaseSlots = takesSlot ? yield* heavyRunGate.holdSlots : Effect.void;
 
     const plan = yield* dispatchOnce(command, cascadeIds, pendingRestartStop).pipe(
       Effect.tap((planned) => refuseAboveRuntimeModeCeiling(command, planned.events)),
@@ -21144,6 +21431,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ),
       );
 
+    yield* releaseSlots;
+
     if (committed.receipt.status === "rejected") {
       return yield* new OrchestratorCommandPreviouslyRejectedError({
         commandId: command.commandId,
@@ -21247,7 +21536,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       storedEvents: committed.storedEvents,
       ...(committed.committed ? {} : { replayed: true as const }),
     } satisfies OrchestratorV2DispatchResult;
-  }, withCommandMetrics);
+  }, withScopedCommandMetrics);
 
   // An accepted Stop must invalidate waiting retries before releasing the thread lock.
   const dispatchWithReceiptEffect: typeof dispatchCommandWithReceipt = (...args) => {
@@ -21885,6 +22174,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   // Projections already contain historical terminals; replaying them delays startup queue promotion with database size.
   const terminalEventsAfterSequence = yield* eventSink.latestSequence().pipe(Effect.orDie);
+  // A run ending or joining a queue, or a new limit, can change who holds a heavy run slot.
+  yield* Stream.merge(
+    eventSink.stream({ afterSequence: terminalEventsAfterSequence, eventType: "run.updated" }),
+    eventSink.stream({ afterSequence: terminalEventsAfterSequence, eventType: "run.created" }),
+  ).pipe(
+    Stream.filter(
+      (stored) =>
+        (stored.event.type === "run.updated" || stored.event.type === "run.created") &&
+        stored.event.payload.status !== "running",
+    ),
+    Stream.runForEach(() => heavyRunGate.signal),
+    withoutParentSpan,
+    Effect.forkScoped,
+  );
+  const settingsChanges = yield* serverSettings.subscribeChanges;
+  yield* settingsChanges.pipe(
+    Stream.runForEach(() => heavyRunGate.signal),
+    withoutParentSpan,
+    Effect.forkScoped,
+  );
   // Filter run updates before buffering so blocked queue promotion does not retain unrelated tool bodies.
   yield* eventSink
     .stream({ afterSequence: terminalEventsAfterSequence, eventType: "run.updated" })
@@ -22023,6 +22332,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   );
 
   const recoverDelegatedTasks = Effect.gen(function* () {
+    // Startup recovery has rewritten the runs it found; a start before that would be cancelled.
+    yield* heavyRunGate.open;
     // Settle unread steers first. Stop can discard one without another run update to notify the parent.
     yield* projectionStore.getRecoveryThreadIds("unread-steers").pipe(
       Effect.flatMap((threadIds) =>
@@ -22159,6 +22470,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const progress = delegatedTaskProgress(child);
       if (progress.state !== "result_available") return true;
       if (progress.resultRun === undefined) return false;
+      // A failed first turn is no answer while its relaunch is on the way.
+      const parentThreadId = child.thread.lineage.parentThreadId;
+      if (parentThreadId !== null && (yield* birthRelaunchOwed(child, progress.resultRun))) {
+        const parent = yield* projectionStore.getThreadRecords(parentThreadId, ["subagents"], {
+          subagentChildThreadIds: [childThreadId],
+        });
+        if (parent.subagents.some((task) => task.result === null && task.completedAt === null))
+          return true;
+      }
       return yield* childAwaitsFollowUp(child, child.runs, progress.resultRun);
     },
     (effect, childThreadId, _taskId?) =>

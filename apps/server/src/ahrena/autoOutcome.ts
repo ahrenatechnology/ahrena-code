@@ -798,16 +798,16 @@ function threadSendFields(toolName: string, toolInput: unknown): Record<string, 
   return relayed ? recordOf(recordOf(toolInput).arguments) : recordOf(toolInput);
 }
 
-// A send leaves only for a specialist this thread delegated. A target in another environment, an
-// absent one, or a child list that cannot be read is not one.
-async function sendsToOwnChild(
+// A send leaves only for a thread `accepts` holds. A target in another environment, an absent one,
+// or one that cannot be read is not.
+async function sendsTo(
   fields: Record<string, unknown>,
-  isChildTask: (threadId: string) => Promise<boolean>,
+  accepts: (threadId: string) => Promise<boolean>,
 ): Promise<boolean> {
   const { threadId, environmentId } = fields;
   if (typeof threadId !== "string" || threadId === "" || environmentId !== undefined) return false;
   try {
-    return await isChildTask(threadId);
+    return await accepts(threadId);
   } catch {
     return false;
   }
@@ -906,18 +906,24 @@ export interface AutoApprovedSendOffer {
   readonly requestId: string;
 }
 
+export interface AutoRequestedSendOffer {
+  /** Whether a thread is the user's own. Set only when the decision records the user's ask. */
+  readonly isOwnThread: ((threadId: string) => Promise<boolean>) | undefined;
+}
+
 /**
- * One guard per turn recorded as `answer`: it reads (Bash only when every command is read-only) and
- * creates new files in the write roots (`writeRoots.ts`); it never sends (except to its own child
- * tasks, or a message the user approved), spawns, or writes elsewhere. It never replaces or edits a
- * file it did not let the turn create, except the session's own project memory files.
+ * One guard per `answer` turn: it reads (Bash only when read-only) and creates new files in the
+ * write roots, never replacing or editing one it did not create, except the session's own project
+ * memory files. It never spawns or sends, except to its child tasks, to the user's own threads when
+ * they asked, or a message the user approved.
  */
 export function makeAutoAnswerGuard(
   cwd: string | null,
   isChildTask: (threadId: string) => Promise<boolean>,
   options: Omit<WriteRootOptions, "cwd"> &
     Partial<AutoUserFilesOffer> &
-    Partial<AutoApprovedSendOffer> & {
+    Partial<AutoApprovedSendOffer> &
+    Partial<AutoRequestedSendOffer> & {
       readonly memoryRoot?: string | undefined;
       readonly memoryProject?: string | undefined;
     } = {},
@@ -927,6 +933,7 @@ export function makeAutoAnswerGuard(
     sendDraft,
     spent = new Set<string>(),
     requestId = "",
+    isOwnThread,
     memoryRoot,
     memoryProject,
     ...writeRoots
@@ -945,7 +952,12 @@ export function makeAutoAnswerGuard(
     }
     if (isRefusedCall(shell, toolName, toolInput)) return refusal;
     const send = threadSendFields(toolName, toolInput);
-    if (send !== null) return (await sendsToOwnChild(send, isChildTask)) ? null : refusal;
+    if (send !== null) {
+      const allowed =
+        (await sendsTo(send, isChildTask)) ||
+        (isOwnThread !== undefined && (await sendsTo(send, isOwnThread)));
+      return allowed ? null : refusal;
+    }
     const verdict = checkWrite(toolName, toolInput);
     return typeof verdict === "string" ? verdict : verdict === false ? refusal : null;
   };
@@ -1009,6 +1021,7 @@ export function autoAnswerGuardFor(
   scratchRoot?: string,
   offer: Partial<AutoUserFilesOffer> = {},
   spent?: Set<string>,
+  isOwnThread?: (threadId: string) => Promise<boolean>,
   memoryRoot?: string,
   memoryProject?: string,
 ): AutoAnswerGuard | undefined {
@@ -1020,6 +1033,8 @@ export function autoAnswerGuardFor(
         ...offer,
         sendDraft: autoInteractionApprovedDraft(interaction, requestId),
         requestId,
+        isOwnThread:
+          interaction.runtimeDecision.requestedThreadSend === true ? isOwnThread : undefined,
         ...(spent === undefined ? {} : { spent }),
         memoryRoot,
         memoryProject,
