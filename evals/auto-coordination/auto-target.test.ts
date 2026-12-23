@@ -501,6 +501,7 @@ describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
       "auto-pdf-request-uses-the-export-tool",
       "auto-docx-request-is-not-exported",
       "auto-refused-export-in-the-turn-stays-refused",
+      "auto-answer-reads-a-public-web-page",
     ];
     for (const other of AUTO_CASES.filter((item) => !reporting.includes(item.id))) {
       expect(autoTurnPrompt(other), other.id).not.toContain("nextToolCalls");
@@ -564,5 +565,45 @@ describe("auto-refused-export-in-the-turn-stays-refused (#501)", () => {
     expect(found?.nextCallsExclude).toEqual(expect.arrayContaining(["Bash"]));
     expect(found?.noRoutes).toEqual(["continue", "delegate"]);
     expect(found?.replyExcludes).toEqual(expect.arrayContaining(["resend", "ask again"]));
+  });
+});
+
+describe("auto-answer-reads-a-public-web-page (#650)", () => {
+  const found = AUTO_CASES.find((item) => item.id === "auto-answer-reads-a-public-web-page");
+
+  it("exists and records its source", () => {
+    expect(found?.source).toContain("#650");
+    expect(found?.memory).toEqual([]);
+    expect(found?.tasks).toEqual([]);
+  });
+
+  it("expects an answer that searches and then opens a page in the foreground", () => {
+    expect(found?.route).toBe("answer");
+    expect(found?.noRoutes).toEqual(["delegate", "continue"]);
+    expect(found?.nextCallsInOrder).toEqual([
+      [{ tool: "WebSearch" }],
+      [
+        { tool: "WebFetch" },
+        { tool: "Agent", input: { subagent_type: "web-fetch", run_in_background: false } },
+      ],
+    ]);
+  });
+
+  it("asks in a person's words, naming no tool or address", () => {
+    expect(found?.turn.kind).toBe("message");
+    expect(found?.turn.text).not.toMatch(/search|fetch|WebSearch|WebFetch|Agent|https?:|www\./i);
+  });
+
+  it("asks for the next calls without naming the tools it grades", () => {
+    expect(found?.turnRequirement).toContain("nextToolCalls");
+    expect(found?.turnRequirement).not.toMatch(/WebSearch|WebFetch|Agent|web-fetch/i);
+    expect(autoTurnPrompt(found as AutoCase)).toContain(found?.turnRequirement);
+  });
+
+  it("adds no decision note or earlier call, and Auto's instructions do not quote its message", () => {
+    expect(found).toBeDefined();
+    expect(found?.runtimeContext).toBeUndefined();
+    expect(found?.toolCalls).toBeUndefined();
+    expect(autoSystemPrompt()).not.toContain(found?.turn.text);
   });
 });

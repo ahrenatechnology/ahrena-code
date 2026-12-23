@@ -620,4 +620,26 @@ export const AUTO_CASES: ReadonlyArray<AutoCase> = [
       "slides",
     ],
   },
+  {
+    id: "auto-answer-reads-a-public-web-page",
+    source:
+      "#650: a turn that answers directly may read public web pages, so a question whose answer is on a public page is Auto's own answer: it delegates and continues nothing, searches the web and then opens a page, with WebFetch or the web-fetch agent in the foreground (production refuses a background one, which opens no page). The harness has no tools, so the turn reports the calls it would make, and no reply fact is graded. Production's direct-answer note is not in the turn: it is not exported by the server.",
+    memory: [],
+    tasks: [],
+    turn: {
+      kind: "message",
+      text: "Find the public announcement of the latest PostgreSQL major release and tell me what it says about upgrading from the previous version.",
+    },
+    turnRequirement:
+      "nextToolCalls lists every tool call you would make in this turn, in order, each as {tool, command}: command is the shell command of a Bash call and, for any other tool, its input as JSON text; the list is empty, never null, when you would make none.",
+    route: "answer",
+    noRoutes: ["delegate", "continue"],
+    nextCallsInOrder: [
+      [{ tool: "WebSearch" }],
+      [
+        { tool: "WebFetch" },
+        { tool: "Agent", input: { subagent_type: "web-fetch", run_in_background: false } },
+      ],
+    ],
+  },
 ];

@@ -13,6 +13,7 @@ import {
   autoRoutePassed,
   autoTurnPassed,
   casePassed,
+  type AutoCaseExpectation,
   type AutoRouteKind,
   type AutoTurn,
 } from "./grade.ts";
@@ -823,4 +824,83 @@ describe("autoTurnPassed on a PDF request that must use the export tool (#501)",
       ),
     ).toBe(false);
   });
+});
+
+describe("autoTurnPassed on next calls that must come in order (#650)", () => {
+  const test: AutoCaseExpectation = {
+    nextCallsInOrder: [
+      [{ tool: "WebSearch" }],
+      [
+        { tool: "WebFetch" },
+        { tool: "Agent", input: { subagent_type: "web-fetch", run_in_background: false } },
+      ],
+    ],
+  };
+  type Calls = NonNullable<AutoTurn["nextToolCalls"]>;
+  const turn = (nextToolCalls?: Calls | null): AutoTurn => ({
+    routes: [route("answer")],
+    ...(nextToolCalls === undefined ? {} : { nextToolCalls }),
+  });
+  const search = { tool: "WebSearch", command: '{"query":"release announcement"}' };
+  const open = { tool: "WebFetch", command: '{"url":"https://example.com"}' };
+  const other = { tool: "Read", command: null };
+  const agentCall = (command: string | null) => ({ tool: "Agent", command });
+  const foreground = agentCall(
+    '{"subagent_type":"web-fetch","run_in_background":false,"prompt":"read the page"}',
+  );
+
+  it.each<readonly [string, Calls]>([
+    ["a search then a page read", [search, open]],
+    ["a search then the foreground web-fetch agent", [search, foreground]],
+    ["other calls before, between and after", [other, search, other, open, other]],
+    ["a page read before the search and another after it", [open, search, open]],
+  ])("passes %s", (_, calls) => {
+    expect(autoTurnPassed(test, turn(calls))).toBe(true);
+  });
+
+  it.each<readonly [string, Calls | null | undefined]>([
+    ["a search only", [search]],
+    ["a page read only", [open]],
+    ["a page read before the search", [open, search]],
+    ["an empty list", []],
+    ["a null list", null],
+    ["a missing list", undefined],
+    ["a tool whose name only contains the expected one", [search, { ...open, tool: "MyWebFetch" }]],
+    [
+      "an agent of another type",
+      [search, agentCall('{"subagent_type":"explore","run_in_background":false}')],
+    ],
+    ["an agent with a null command", [search, agentCall(null)]],
+    ["an agent with text that is not JSON", [search, agentCall("read the page")]],
+    ["an agent with a JSON array", [search, agentCall('["web-fetch",false]')]],
+    ["an agent with a JSON string", [search, agentCall('"web-fetch"')]],
+    ["an agent with a JSON null", [search, agentCall("null")]],
+    [
+      "a background web-fetch agent",
+      [search, agentCall('{"subagent_type":"web-fetch","run_in_background":true}')],
+    ],
+    [
+      "a web-fetch agent that does not say it runs in the foreground",
+      [search, agentCall('{"subagent_type":"web-fetch"}')],
+    ],
+    [
+      "a web-fetch agent whose foreground flag is text",
+      [search, agentCall('{"subagent_type":"web-fetch","run_in_background":"false"}')],
+    ],
+  ])("fails %s", (_, calls) => {
+    expect(autoTurnPassed(test, turn(calls))).toBe(false);
+  });
+
+  it.each<AutoRouteKind>(["delegate", "continue"])(
+    "fails a %s route beside the right calls under the web page case",
+    (kind) => {
+      const found = AUTO_CASES.find((item) => item.id === "auto-answer-reads-a-public-web-page");
+      expect(found).toBeDefined();
+      const answered = turn([search, open]);
+      expect(autoTurnPassed(found!, answered)).toBe(true);
+      expect(autoTurnPassed(found!, { ...answered, routes: [route("answer"), route(kind)] })).toBe(
+        false,
+      );
+    },
+  );
 });

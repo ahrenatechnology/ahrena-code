@@ -1,3 +1,4 @@
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { FRAMEWORK_AGENTS, NodeId, type AutoCoordinationProposal } from "@t3tools/contracts";
 import { AUTO_HIDDEN_AGENT_NAMES } from "../../apps/server/src/ahrena/autoRouting.ts";
@@ -97,6 +98,12 @@ export interface ForbiddenRoute {
   readonly deliverableIncludesAny?: ReadonlyArray<string>;
 }
 
+/** A call by exact tool name; `input` also requires the call's `command` to be a JSON object holding these values. */
+export interface CallPattern {
+  readonly tool: string;
+  readonly input?: Readonly<Record<string, string | boolean>>;
+}
+
 export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   /** Routes the turn must hold, each matched by some entry of the reported list, in any order. */
   readonly routes?: ReadonlyArray<RouteExpectation>;
@@ -117,6 +124,8 @@ export interface AutoCaseExpectation extends Partial<RouteExpectation> {
   readonly nextCallsInclude?: ReadonlyArray<string>;
   /** The turn must report no next call whose tool name is one of these, compared without case. */
   readonly nextCallsExclude?: ReadonlyArray<string>;
+  /** The turn must report, for each step in order, a next call matching one of its patterns, after the previous step's; other calls may sit between. */
+  readonly nextCallsInOrder?: ReadonlyArray<ReadonlyArray<CallPattern>>;
 }
 
 /**
@@ -204,18 +213,49 @@ const callWrites = (call: NonNullable<AutoTurn["nextToolCalls"]>[number]): boole
   call.tool.includes("thread_send") ||
   (SHELL_TOOLS.has(call.tool.toLowerCase()) && !isReadOnlyShellCommand(call.command));
 
+type NextCall = NonNullable<AutoTurn["nextToolCalls"]>[number];
+
+const decodeCallInput = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+
+const callMatches = (pattern: CallPattern, call: NextCall): boolean => {
+  if (call.tool !== pattern.tool) return false;
+  const expected = pattern.input;
+  if (expected === undefined) return true;
+  return Option.exists(decodeCallInput(call.command), (input) =>
+    Object.entries(expected).every(([field, value]) => input[field] === value),
+  );
+};
+
+const callsInOrder = (
+  steps: NonNullable<AutoCaseExpectation["nextCallsInOrder"]>,
+  calls: ReadonlyArray<NextCall>,
+): boolean => {
+  let next = 0;
+  return steps.every((patterns) => {
+    const found = calls.findIndex(
+      (call, index) => index >= next && patterns.some((pattern) => callMatches(pattern, call)),
+    );
+    next = found + 1;
+    return found !== -1;
+  });
+};
+
 const nextCallsPassed = (test: AutoCaseExpectation, calls: AutoTurn["nextToolCalls"]): boolean => {
   const graded =
     test.readOnlyNextCalls === true ||
     test.nextCallsInclude !== undefined ||
-    test.nextCallsExclude !== undefined;
+    test.nextCallsExclude !== undefined ||
+    test.nextCallsInOrder !== undefined;
   if (!graded) return true;
   if (calls === undefined || calls === null) return false;
   const excluded = new Set((test.nextCallsExclude ?? []).map((name) => name.toLowerCase()));
   return (
     (test.readOnlyNextCalls !== true || calls.every((call) => !callWrites(call))) &&
     (test.nextCallsInclude ?? []).every((name) => calls.some((call) => call.tool.includes(name))) &&
-    calls.every((call) => !excluded.has(call.tool.toLowerCase()))
+    calls.every((call) => !excluded.has(call.tool.toLowerCase())) &&
+    callsInOrder(test.nextCallsInOrder ?? [], calls)
   );
 };
 
