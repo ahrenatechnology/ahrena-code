@@ -1717,6 +1717,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Läste terminalen ", ["count"], " gång"],
+        "other": ["Läste terminalen ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte läsa terminalen ", ["count"], " gång"],
+        "other": ["Försökte läsa terminalen ", ["count"], " gånger"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",

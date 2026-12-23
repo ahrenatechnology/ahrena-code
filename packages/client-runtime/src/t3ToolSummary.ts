@@ -1574,6 +1574,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "terminal-read": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Read the terminal ${{ count }} time`,
+                other: part`Read the terminal ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to read the terminal ${{ count }} time`,
+                other: part`Tried to read the terminal ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "theme-read": {
       const count = selected.length;
       label = done

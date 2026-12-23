@@ -6606,6 +6606,30 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Odczytano terminal ", ["count"], " razy"],
+        "many": ["Odczytano terminal ", ["count"], " razy"],
+        "one": ["Odczytano terminal ", ["count"], " raz"],
+        "other": ["Odczytano terminal ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano odczytać terminal ", ["count"], " razy"],
+        "many": ["Próbowano odczytać terminal ", ["count"], " razy"],
+        "one": ["Próbowano odczytać terminal ", ["count"], " raz"],
+        "other": ["Próbowano odczytać terminal ", ["count"], " razy"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",

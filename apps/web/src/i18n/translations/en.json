@@ -1692,6 +1692,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Read the terminal ", ["count"], " time"],
+        "other": ["Read the terminal ", ["count"], " times"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to read the terminal ", ["count"], " time"],
+        "other": ["Tried to read the terminal ", ["count"], " times"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",

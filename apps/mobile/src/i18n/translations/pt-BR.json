@@ -6208,6 +6208,26 @@
       }
     ]
   ],
+  "fd93b0d3e6217e29": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Leu o terminal ", ["count"], " vez"],
+        "other": ["Leu o terminal ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "2c2f3c90651203f5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou ler o terminal ", ["count"], " vez"],
+        "other": ["Tentou ler o terminal ", ["count"], " vezes"]
+      }
+    ]
+  ],
   "5c1b76d71d997bd9": [
     [
       "count",
