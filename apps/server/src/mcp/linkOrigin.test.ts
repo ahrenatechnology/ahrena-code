@@ -503,6 +503,17 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
           input: "'{}' | & $env:AHRENA_ACP_MCP_CALL github_quota -",
           output: JSON.stringify(report),
         },
+        // ACP agents can store the report under another call's name, or under no command at all.
+        {
+          toolName: "ahrena-code.orchestrator_capabilities",
+          input: {},
+          output: [{ providers: [] }, { hourStartedAt: "12:00", ...report }],
+        },
+        {
+          type: "command_execution" as const,
+          input: "",
+          output: JSON.stringify({ ...report, unattributed: { requests: 0, points: 0 } }),
+        },
       ];
       for (const [index, item] of calls.entries()) {
         yield* projections.apply({
@@ -543,8 +554,8 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
         client: undefined,
       };
 
-      // A command's output is read twice, as `text` and as `commandOutput`.
-      assert.equal((yield* read(own)).split("octo-login").length - 1, calls.length + 1);
+      // Each of the two commands' output is read twice, as `text` and as `commandOutput`.
+      assert.equal((yield* read(own)).split("octo-login").length - 1, calls.length + 2);
       for (const outsider of [claudeCode, laptop]) {
         const seen = yield* read(outsider);
         assert.include(seen, "github_quota");
