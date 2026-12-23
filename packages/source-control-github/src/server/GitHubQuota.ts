@@ -6,6 +6,13 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
+import {
+  Spender,
+  type SourceControlUsageReport,
+  type UsageBalance,
+} from "@t3tools/source-control-core/server/SourceControlUsage";
+
+import * as GitHubSpend from "./gitHubSpend.ts";
 
 const RESERVE_RATIO = 0.1;
 
@@ -37,6 +44,49 @@ function quotaFromHeaders(
   return { resource, limit, remaining, resetAtMs: reset * 1_000 };
 }
 
+/** Where an answered credential came from: never its token. */
+interface QuotaHolder {
+  readonly source?: string;
+  readonly account?: string;
+}
+
+/** The live windows of one credential's quota, as last seen. `scope` never leaves the server. */
+interface Balance {
+  readonly host: string;
+  readonly source?: string;
+  readonly login?: string;
+  readonly resource: GitHubQuotaResource;
+  readonly scope: string;
+  readonly windows: ReadonlyArray<QuotaSnapshot>;
+}
+
+interface QuotaReport extends Omit<SourceControlUsageReport, "balances"> {
+  readonly balances: ReadonlyArray<UsageBalance & { readonly scope: string }>;
+}
+
+/** The window nearest to stopping requests, with what `admit` would do about it. */
+function balanceRow({ windows, ...balance }: Balance, now: number) {
+  const [lowest] = windows
+    .filter((window) => window.resetAtMs > now)
+    .sort((left, right) => left.remaining / left.limit - right.remaining / right.limit);
+  if (lowest === undefined) return [];
+  const paused =
+    lowest.remaining === 0
+      ? ("all" as const)
+      : lowest.remaining < lowest.limit * RESERVE_RATIO
+        ? ("background" as const)
+        : undefined;
+  return [
+    {
+      ...balance,
+      limit: lowest.limit,
+      remaining: lowest.remaining,
+      resetAt: lowest.resetAtMs,
+      ...(paused === undefined ? {} : { paused, pausedUntil: lowest.resetAtMs }),
+    },
+  ];
+}
+
 /** Local debits would drift: 304s and requests that never reach GitHub spend nothing. */
 export class GitHubQuota extends Context.Service<
   GitHubQuota,
@@ -50,12 +100,23 @@ export class GitHubQuota extends Context.Service<
     readonly observe: (
       host: string,
       headers: Readonly<Record<string, string | undefined>>,
+      holder?: QuotaHolder,
     ) => Effect.Effect<GitHubQuotaResource | undefined>;
+    /**
+     * Counts one request sent, against the current `Spender`. `points` is the cost GitHub put
+     * in a GraphQL query's answer: the shared `x-ratelimit-used` counter also moves with
+     * concurrent requests, other clients and window resets.
+     */
+    readonly record: (points?: number) => Effect.Effect<void>;
+    readonly recordPath: (path: string) => Effect.Effect<void>;
+    readonly report: Effect.Effect<QuotaReport>;
   }
 >()("@t3tools/source-control-github/server/GitHubQuota") {}
 
 const make = Effect.gen(function* () {
   const lowBalances = yield* Ref.make<ReadonlyMap<string, ReadonlyArray<QuotaSnapshot>>>(new Map());
+  const balances = yield* Ref.make<ReadonlyMap<string, Balance>>(new Map());
+  const spend = yield* Ref.make(GitHubSpend.initialHour);
   const keyOf = (host: string, resource: string, scope: string) =>
     `${host.trim().toLowerCase()}\0${resource}\0${scope}`;
 
@@ -80,13 +141,72 @@ const make = Effect.gen(function* () {
     },
   );
 
+  // Keyed by who the credential is, not its fingerprint: a renewed app token is the same row.
+  const remember = (
+    host: string,
+    quota: QuotaSnapshot & { readonly resource: GitHubQuotaResource },
+    scope: string,
+    holder: QuotaHolder | undefined,
+    now: number,
+  ) =>
+    Ref.update(balances, (current) => {
+      const { resource, limit, remaining, resetAtMs } = quota;
+      const name = host.trim().toLowerCase();
+      const key = [name, holder?.source, holder?.account, resource].join("\0");
+      const live = (current.get(key)?.windows ?? []).filter((window) => window.resetAtMs > now);
+      const same = live.find((window) => window.resetAtMs === resetAtMs);
+      return new Map(current).set(key, {
+        host: name,
+        ...(holder?.source === undefined ? {} : { source: holder.source }),
+        ...(holder?.account === undefined ? {} : { login: holder.account }),
+        resource,
+        scope,
+        windows: [
+          ...live.filter((window) => window !== same),
+          // Spend only goes up within a window, so a higher balance is a late answer.
+          { limit, resetAtMs, remaining: Math.min(remaining, same?.remaining ?? remaining) },
+        ],
+      });
+    });
+
+  const record: GitHubQuota["Service"]["record"] = Effect.fnUntraced(function* (points) {
+    const now = yield* Clock.currentTimeMillis;
+    const spender = yield* Spender;
+    yield* Ref.update(spend, (current) =>
+      GitHubSpend.addRequest(GitHubSpend.hourAt(current, now), spender, points ?? 0),
+    );
+  });
+
+  const recordPath: GitHubQuota["Service"]["recordPath"] = Effect.fnUntraced(function* (path) {
+    const now = yield* Clock.currentTimeMillis;
+    const spender = yield* Spender;
+    yield* Ref.update(spend, (current) =>
+      GitHubSpend.addPath(GitHubSpend.hourAt(current, now), spender, path),
+    );
+  });
+
+  const report: GitHubQuota["Service"]["report"] = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const hour = GitHubSpend.hourAt(yield* Ref.get(spend), now);
+    return {
+      hourStartedAt: hour.startedAt,
+      balances: Array.from(yield* Ref.get(balances))
+        .sort(([left], [right]) => left.localeCompare(right))
+        .flatMap(([, balance]) => balanceRow(balance, now)),
+      threads: GitHubSpend.spendByThread(hour),
+      unattributed: hour.unattributed,
+    };
+  }).pipe(Effect.withSpan("GitHubQuota.report"));
+
   const observe: GitHubQuota["Service"]["observe"] = Effect.fn("GitHubQuota.observe")(
-    function* (host, headers) {
+    function* (host, headers, holder) {
       const quota = quotaFromHeaders(headers);
       if (quota === null) return;
       const now = yield* Clock.currentTimeMillis;
       if (quota.resetAtMs <= now) return;
-      const key = keyOf(host, quota.resource, yield* SourceControlRateLimit.CredentialScope);
+      const scope = yield* SourceControlRateLimit.CredentialScope;
+      yield* remember(host, quota, scope, holder, now);
+      const key = keyOf(host, quota.resource, scope);
       const low = quota.remaining < quota.limit * RESERVE_RATIO;
       yield* Ref.update(lowBalances, (current) => {
         if (!low && !current.has(key)) return current;
@@ -109,7 +229,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return GitHubQuota.of({ admit, observe });
+  return GitHubQuota.of({ admit, observe, record, recordPath, report });
 });
 
 export const layer = Layer.effect(GitHubQuota, make);

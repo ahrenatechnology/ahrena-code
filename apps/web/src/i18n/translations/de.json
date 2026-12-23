@@ -2609,6 +2609,26 @@
       }
     ]
   ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["GitHub-Kontingent ", ["count"], "-mal geprüft"],
+        "other": ["GitHub-Kontingent ", ["count"], "-mal geprüft"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "-mal versucht, das GitHub-Kontingent zu prüfen"],
+        "other": [["count"], "-mal versucht, das GitHub-Kontingent zu prüfen"]
+      }
+    ]
+  ],
   "2356c8d5dd6540f1": [
     [
       "count",
@@ -5920,6 +5940,7 @@
   "39521aab44a1af98": "Pull Request reviewen",
   "38fde2d59c82c5f1": "Pull Request mergen",
   "22f467e9b33118ac": "CI-Logs lesen",
+  "8aa95f7eb6cef654": "GitHub-Kontingent prüfen",
   "19a158e0e79f75a5": "CI erneut ausführen",
   "c0ccdf04ac123a4d": "Issues auflisten",
   "7ecbb6ac7c1ff728": "Ein Issue lesen",

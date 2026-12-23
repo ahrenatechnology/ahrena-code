@@ -7800,6 +7800,30 @@
       }
     ]
   ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Sprawdzono limit GitHub ", ["count"], " razy"],
+        "many": ["Sprawdzono limit GitHub ", ["count"], " razy"],
+        "one": ["Sprawdzono limit GitHub ", ["count"], " raz"],
+        "other": ["Sprawdzono limit GitHub ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano sprawdzić limit GitHub ", ["count"], " razy"],
+        "many": ["Próbowano sprawdzić limit GitHub ", ["count"], " razy"],
+        "one": ["Próbowano sprawdzić limit GitHub ", ["count"], " raz"],
+        "other": ["Próbowano sprawdzić limit GitHub ", ["count"], " razy"]
+      }
+    ]
+  ],
   "2356c8d5dd6540f1": [
     [
       "count",
@@ -11115,6 +11139,7 @@
   "39521aab44a1af98": "Przejrzyj pull requesta",
   "38fde2d59c82c5f1": "Scal pull requesta",
   "22f467e9b33118ac": "Przeczytaj logi CI",
+  "8aa95f7eb6cef654": "Sprawdź limit GitHub",
   "19a158e0e79f75a5": "Uruchom CI ponownie",
   "c0ccdf04ac123a4d": "Wyświetl listę zgłoszeń",
   "7ecbb6ac7c1ff728": "Przeczytaj zgłoszenie",

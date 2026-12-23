@@ -154,6 +154,10 @@ export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
                 }),
                 Effect.map((answer) => {
                   const status = answer.status;
+                  const points =
+                    request.kind === "query" && hasQueryCost(answer.data)
+                      ? { points: answer.data.rateLimit.cost }
+                      : {};
                   const responseHeaders = answer.headers ?? Headers.empty;
                   const limit = GitHubRequestPolicy.rateLimitTag({
                     status: status ?? 200,
@@ -179,6 +183,7 @@ export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
                   return limit
                     ? {
                         _tag: limit,
+                        ...points,
                         status,
                         headers: responseHeaders,
                         // Quota headers alone do not say the write was refused: the point it
@@ -190,6 +195,7 @@ export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
                       }
                     : {
                         _tag: "Ok" as const,
+                        ...points,
                         // The origin is local; never trust one GitHub's answer carries.
                         value: {
                           ...answer,

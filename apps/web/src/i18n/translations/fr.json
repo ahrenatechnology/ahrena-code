@@ -2603,6 +2603,26 @@
       }
     ]
   ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Quota GitHub consulté ", ["count"], " fois"],
+        "other": ["Quota GitHub consulté ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de consultation du quota GitHub ", ["count"], " fois"],
+        "other": ["Tentatives de consultation du quota GitHub ", ["count"], " fois"]
+      }
+    ]
+  ],
   "2356c8d5dd6540f1": [
     [
       "count",
@@ -5888,6 +5908,7 @@
   "39521aab44a1af98": "Relire une pull request",
   "38fde2d59c82c5f1": "Fusionner une pull request",
   "22f467e9b33118ac": "Lire les journaux CI",
+  "8aa95f7eb6cef654": "Consulter le quota GitHub",
   "19a158e0e79f75a5": "Relancer la CI",
   "c0ccdf04ac123a4d": "Lister les tickets",
   "7ecbb6ac7c1ff728": "Lire un ticket",

@@ -2594,6 +2594,26 @@
       }
     ]
   ],
+  "c74d31f4b3efa531": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Consultó la cuota de GitHub ", ["count"], " vez"],
+        "other": ["Consultó la cuota de GitHub ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "89e96c864d8dc925": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó consultar la cuota de GitHub ", ["count"], " vez"],
+        "other": ["Intentó consultar la cuota de GitHub ", ["count"], " veces"]
+      }
+    ]
+  ],
   "2356c8d5dd6540f1": [
     [
       "count",
@@ -5863,6 +5883,7 @@
   "39521aab44a1af98": "Revisar una pull request",
   "38fde2d59c82c5f1": "Fusionar una pull request",
   "22f467e9b33118ac": "Leer registros de CI",
+  "8aa95f7eb6cef654": "Consultar la cuota de GitHub",
   "19a158e0e79f75a5": "Volver a ejecutar CI",
   "c0ccdf04ac123a4d": "Listar issues",
   "7ecbb6ac7c1ff728": "Leer una issue",
