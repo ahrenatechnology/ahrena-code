@@ -425,6 +425,15 @@ export const make = Effect.gen(function* () {
       Effect.timeout(DEFAULT_TIMEOUT),
       Effect.provideService(SourceControlRateLimit.CredentialScope, held.fingerprint),
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+      Effect.tapError((error) =>
+        isQuotaFailure(error)
+          ? Effect.void
+          : Effect.logWarning("Could not look up the GitHub login for a credential", {
+              operation: "loginOf",
+              host,
+              error: error._tag,
+            }),
+      ),
       Effect.option,
     );
     if (Option.isSome(login)) logins.set(held.fingerprint, login.value);
