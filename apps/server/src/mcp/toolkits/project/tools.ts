@@ -1,5 +1,6 @@
 import { McpAttachmentInput } from "../attachment/input.ts";
 import {
+  OrchestratorMcpTaskRole,
   clampedPositiveInt,
   GitRefName,
   NonNegativeInt,
@@ -222,6 +223,8 @@ const ThreadLaunchTool = Tool.make("ahrena_thread_launch", {
     ),
     /** Set by a linked environment launching its agent's delegated task here; ignored otherwise. */
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+    /** Set with `delegatedFrom`: the role of the delegated task; ignored otherwise. */
+    taskRole: Schema.optional(OrchestratorMcpTaskRole),
     /** Set by a linked environment whose workflow run this thread is a step of; ignored otherwise. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   }),

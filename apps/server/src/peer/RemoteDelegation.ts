@@ -404,6 +404,8 @@ const make = Effect.gen(function* () {
             ? { workspaceStrategy: { type: "worktree" as const, startFromOrigin: true } }
             : {}),
           message: task,
+          // The machine that runs it holds it against its own heavy run limit.
+          ...(input.role === undefined ? {} : { taskRole: input.role }),
           clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
           // The thread there shows it is this thread's subagent, with a way back.
           delegatedFrom: {

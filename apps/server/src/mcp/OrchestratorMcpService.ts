@@ -2550,10 +2550,11 @@ const make = Effect.gen(function* () {
     waitTimedOut: boolean,
     acknowledgeTerminal: boolean,
   ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+    const runStatus = task.result === null ? yield* remoteDelegation.runStatus(scope, task) : null;
     const status: OrchestratorMcpDelegateTaskResult["status"] =
       task.result === null
-        ? (yield* remoteDelegation.runStatus(scope, task)) === "starting"
-          ? "starting"
+        ? runStatus === "starting" || runStatus === "queued"
+          ? runStatus
           : "running"
         : task.status === "completed" ||
             task.status === "failed" ||
@@ -3577,6 +3578,7 @@ const make = Effect.gen(function* () {
               parentRunId: parentRun.id,
               parentNodeId,
               task: taskPrompt(input),
+              ...(input.role === undefined ? {} : { role: input.role }),
               ...(input.lane ? { lane: input.lane } : {}),
               ...(input.agentSelection ? { agentSelection: input.agentSelection } : {}),
               ...(input.handoff ? { handoff: input.handoff } : {}),

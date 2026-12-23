@@ -458,6 +458,8 @@ export function layerWithRegistry<Error>(
     WorktreeSetupTracker.layer,
   ).pipe(
     Layer.provideMerge(layerLeaves),
+    // The instance the runtime reads, so a test can change a setting mid-run.
+    Layer.provideMerge(layerServerSettings),
     Layer.provide(
       CheckpointStore.layer.pipe(
         Layer.provide(VcsDriverRegistry.layer),

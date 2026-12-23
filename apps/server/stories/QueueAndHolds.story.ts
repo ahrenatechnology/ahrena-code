@@ -1,7 +1,16 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderInstanceId, ScheduledTaskId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type OrchestrationV2ThreadProjection,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
+import { projectionOf } from "../testkit/story/ThreadCommands.ts";
 
 const codexModel = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
 const altModel = { instanceId: ProviderInstanceId.make("codex_alt"), model: "gpt-5.5" };
@@ -307,6 +316,242 @@ describe("Spec: Queue and Holds", () => {
       Story.emit(Provider.turnRunning(t1)),
       Story.emit(Provider.turnCompleted(t1)),
       Story.runs(t1, ["completed", "completed", "cancelled"]),
+    );
+  });
+});
+
+/** The parent's delegated tasks, in the order delegated, as their place in the slot queue. */
+const slotQueue =
+  (expected: ReadonlyArray<number | undefined>) => (projection: OrchestrationV2ThreadProjection) =>
+    assert.deepEqual(
+      projection.subagents.map((task) => task.slotQueuePosition),
+      expected,
+    );
+
+describe("Spec: Heavy Run Limit", () => {
+  const limited = (name: string, maxHeavyAgentRuns: number) =>
+    Story.make({ name, settings: { maxHeavyAgentRuns } });
+  const setup = (name: string) => {
+    const parent = Thread.ref(`${name}-parent`);
+    const [a, b, c, d] = [
+      Thread.ref(`${name}-a`),
+      Thread.ref(`${name}-b`),
+      Thread.ref(`${name}-c`),
+      Thread.ref(`${name}-d`),
+    ] as const;
+    const delegate = (
+      child: typeof a,
+      role: "implementation" | "test" | "review" = "implementation",
+    ) =>
+      Story.when(
+        Thread.delegate(parent, child, { as: child, role, completionWake: "settled_only" }),
+      );
+    return { parent, a, b, c, d, delegate };
+  };
+
+  it.effect.each(["completed", "failed", "interrupted"] as const)(
+    "holds the run past the limit and starts it when a running one is %s",
+    (ending) => {
+      const name = `heavy-limit-${ending}`;
+      const story = limited(name, 2);
+      const { parent, a, b, c, delegate } = setup(name);
+      return story(
+        Story.runningTurn(parent, "delegate"),
+        delegate(a),
+        Story.turnStarts(a),
+        delegate(b, "review"),
+        Story.turnStarts(b),
+        delegate(c, "test"),
+        Story.runs(c, ["queued"]),
+        Story.projection(parent, slotQueue([undefined, undefined, 1])),
+
+        ...(ending === "completed"
+          ? [Story.emit(Provider.turnCompleted(a))]
+          : ending === "failed"
+            ? [Story.emit(Provider.turnFailed(a, { message: "boom" }))]
+            : [Story.when(Thread.stop(a)), ...Story.turnInterrupts(a)]),
+        Story.turnStarts(c),
+        Story.runs(a, [ending]),
+        Story.runs(c, ["running"]),
+        Story.projection(parent, slotQueue([undefined, undefined, undefined])),
+      );
+    },
+  );
+
+  it.effect("starts waiting runs in arrival order", () => {
+    const story = limited("heavy-fifo", 1);
+    const { parent, a, b, c, delegate } = setup("heavy-fifo");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      delegate(b),
+      delegate(c),
+      Story.projection(parent, slotQueue([undefined, 1, 2])),
+      Story.emit(Provider.turnCompleted(a)),
+      Story.turnStarts(b),
+      Story.runs(c, ["queued"]),
+      Story.projection(parent, slotQueue([undefined, undefined, 1])),
+      Story.emit(Provider.turnCompleted(b)),
+      Story.turnStarts(c),
+    );
+  });
+
+  it.effect.each(["cancels it", "stops its thread"] as const)(
+    "never starts a waiting run once the user %s, and the next keeps its place",
+    (action) => {
+      const name = `heavy-stop-${action}`;
+      const story = limited(name, 1);
+      const { parent, a, b, c, delegate } = setup(name);
+      return story(
+        Story.runningTurn(parent, "delegate"),
+        delegate(a),
+        Story.turnStarts(a),
+        delegate(b),
+        delegate(c),
+        Story.when(action === "cancels it" ? Thread.cancelQueued(b) : Thread.stop(b)),
+        Story.projection(parent, slotQueue([undefined, undefined, 1])),
+        Story.emit(Provider.turnCompleted(a)),
+        Story.turnStarts(c),
+        Story.runs(b, [action === "cancels it" ? "cancelled" : "queued:held"]),
+      );
+    },
+  );
+
+  it.effect("neither holds nor counts light roles and threads the user starts", () => {
+    const story = limited("heavy-light", 1);
+    const { parent, a, b, c, d } = setup("heavy-light");
+    const own = Thread.ref("heavy-light-own");
+    const light = (child: typeof a, role: "research" | "design" | "general") =>
+      Story.when(
+        Thread.delegate(parent, child, { as: child, role, completionWake: "settled_only" }),
+      );
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      light(a, "research"),
+      Story.turnStarts(a),
+      light(b, "design"),
+      Story.turnStarts(b),
+      light(c, "general"),
+      Story.turnStarts(c),
+      // Light runs and the user's own took no slot, so the first heavy run starts.
+      Story.when(
+        Thread.delegate(parent, d, { as: d, role: "test", completionWake: "settled_only" }),
+      ),
+      Story.turnStarts(d),
+      // At the limit, the user's thread still starts.
+      Story.runningTurn(own, "mine"),
+    );
+  });
+
+  it.effect("keeps active runs when the limit is lowered and waits until below it", () => {
+    const story = limited("heavy-lower", 3);
+    const { parent, a, b, c, d, delegate } = setup("heavy-lower");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      delegate(b),
+      Story.turnStarts(b),
+      delegate(c),
+      Story.turnStarts(c),
+      Story.updateSettings({ maxHeavyAgentRuns: 2 }),
+      delegate(d),
+      Story.runs(a, ["running"]),
+      Story.runs(b, ["running"]),
+      Story.runs(c, ["running"]),
+      Story.emit(Provider.turnCompleted(a)),
+      Story.runs(d, ["queued"]),
+      Story.emit(Provider.turnCompleted(b)),
+      Story.turnStarts(d),
+    );
+  });
+
+  it.effect("starts a waiting run when the limit is raised", () => {
+    const story = limited("heavy-raise", 1);
+    const { parent, a, b, delegate } = setup("heavy-raise");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      delegate(b),
+      Story.updateSettings({ maxHeavyAgentRuns: 2 }),
+      Story.turnStarts(b),
+    );
+  });
+
+  it.effect("takes no slot for a task that runs on another machine", () => {
+    const story = limited("heavy-remote", 1);
+    const { parent, a, delegate } = setup("heavy-remote");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      Story.when({
+        _tag: "CommandBuilder",
+        label: "delegated_task.remote.request",
+        threadId: parent,
+        build: Effect.fn("Story.remoteTask")(function* (ctx, tid) {
+          const run = (yield* projectionOf(ctx.orchestrator, tid)).runs.at(-1)!;
+          return {
+            type: "delegated_task.remote.request" as const,
+            commandId: ctx.nextCommandId("remote"),
+            parentThreadId: tid,
+            parentRunId: run.id,
+            parentNodeId: run.rootNodeId!,
+            task: "over there",
+            driver: ProviderDriverKind.make("codex"),
+            modelSelection: ctx.defaultModel,
+            remoteChild: {
+              environmentId: EnvironmentId.make("other-machine"),
+              threadId: ThreadId.make("thread:over-there"),
+              label: "Other machine",
+            },
+          };
+        }),
+      }),
+      delegate(a),
+      Story.turnStarts(a),
+    );
+  });
+
+  it.effect("still starts a waiting run after the server restarts", () => {
+    const story = limited("heavy-restart", 1);
+    const { parent, a, b, delegate } = setup("heavy-restart");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      delegate(a),
+      Story.turnStarts(a),
+      delegate(b),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.reconcile("startup", { abortInFlightCalls: true }),
+      // `b` arrived before the continuation of the interrupted `a`, so it goes first.
+      Story.turnStarts(b),
+      Story.projection(parent, slotQueue([1, undefined])),
+      Story.emit(Provider.turnCompleted(b)),
+      Story.turnStarts(a),
+      // The parent is told `b` ended.
+      Story.turnStarts(parent),
+    );
+  });
+
+  it.effect("holds a run whose workspace was prepared while the limit was reached", () => {
+    const story = limited("heavy-prepared", 1);
+    const { parent, a, b, delegate } = setup("heavy-prepared");
+    return story(
+      Story.runningTurn(parent, "delegate"),
+      Story.when(
+        Thread.delegate(parent, "b", {
+          as: b,
+          role: "implementation",
+          completionWake: "settled_only",
+          workspaceStrategy: { type: "root" },
+        }),
+      ),
+      delegate(a),
+      Story.turnStarts(a),
+      Story.when(Thread.releasePrepared(b)),
+      Story.runs(b, ["queued"]),
+      Story.emit(Provider.turnCompleted(a)),
+      Story.turnStarts(b),
     );
   });
 });

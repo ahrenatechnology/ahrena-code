@@ -553,3 +553,20 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+
+describe("maxHeavyAgentRuns", () => {
+  it("defaults to 4", () => {
+    expect(decodeServerSettings({}).maxHeavyAgentRuns).toBe(4);
+  });
+
+  it("accepts whole numbers from 1 to 20, in the settings and in a patch", () => {
+    for (const limit of [1, 20]) {
+      expect(decodeServerSettings({ maxHeavyAgentRuns: limit }).maxHeavyAgentRuns).toBe(limit);
+      expect(decodeServerSettingsPatch({ maxHeavyAgentRuns: limit }).maxHeavyAgentRuns).toBe(limit);
+    }
+    for (const limit of [0, 21, 1.5]) {
+      expect(() => decodeServerSettings({ maxHeavyAgentRuns: limit })).toThrow();
+      expect(() => decodeServerSettingsPatch({ maxHeavyAgentRuns: limit })).toThrow();
+    }
+  });
+});
