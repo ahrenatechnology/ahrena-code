@@ -151,13 +151,17 @@ describe("findGhApiUse", () => {
 
   it("marks as reads exactly the tools a supervised thread pre-approves", () => {
     for (const row of GH_TOOL_ROWS) {
-      if (row.tool === null) continue;
       assert.equal(
         CLAUDE_SUPERVISED_AHRENA_MCP_ALLOWED_TOOLS.includes(`mcp__ahrena-code__${row.tool}`),
         !row.writes,
         row.command,
       );
     }
+  });
+
+  it("leaves a command over 32 KB alone rather than scan it", () => {
+    assert.isNull(toolFor(`gh pr view # ${"x".repeat(32 * 1024)}`));
+    assert.equal(toolFor(`gh pr view # ${"x".repeat(1024)}`), "pull_request_read");
   });
 
   it("names the replacing tool and how to address it", () => {
@@ -177,7 +181,7 @@ describe("ghApiGuardRules", () => {
   it.each([true, false])("names what the hook denies and nothing else (writes: %s)", (canWrite) => {
     const rules = ghApiGuardRules(canWrite);
     for (const row of GH_TOOL_ROWS) {
-      const denied = row.tool !== null && (canWrite || !row.writes);
+      const denied = canWrite || !row.writes;
       assert.equal(rules.includes(`\`gh ${row.command}\``), denied, row.command);
       if (denied) assert.include(rules, `\`${row.tool}\``);
     }

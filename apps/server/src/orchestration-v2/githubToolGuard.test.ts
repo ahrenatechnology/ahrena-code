@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import { type OrchestrationV2LinkOrigin, ProjectId } from "@t3tools/contracts";
+import { type OrchestrationV2LinkOrigin, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Logger from "effect/Logger";
 
 import { resolveGitHubToolGuard } from "./githubToolGuard.ts";
 
@@ -22,6 +23,7 @@ const reads = (
   } = {},
 ) => ({
   settings: Effect.succeed({ githubToolSteeringEnabled: input.enabled ?? true }),
+  threadId: ThreadId.make("thread-1"),
   thread: Effect.succeed({
     projectId: ProjectId.make("project-1"),
     ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
@@ -60,9 +62,27 @@ describe("resolveGitHubToolGuard", () => {
     Effect.gen(function* () {
       const guard = yield* resolveGitHubToolGuard({
         ...reads(),
-        settings: Effect.fail("unreadable"),
+        settings: Effect.fail({ _tag: "SettingsUnreadable" as const }),
       });
       assert.isUndefined(guard);
+    }),
+  );
+
+  it.effect("logs a failed read by its tag and thread, not the error", () =>
+    Effect.gen(function* () {
+      const logged: Array<unknown> = [];
+      yield* resolveGitHubToolGuard({
+        ...reads(),
+        settings: Effect.fail({ _tag: "SettingsUnreadable" as const, path: "/home/me/secret" }),
+      }).pipe(
+        Effect.provide(Logger.layer([Logger.make(({ message }) => void logged.push(message))])),
+      );
+      assert.deepEqual(logged, [
+        [
+          "orchestration-v2.github-tool-guard-unresolved",
+          { errorTag: "SettingsUnreadable", threadId: "thread-1" },
+        ],
+      ]);
     }),
   );
 

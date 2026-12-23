@@ -39,6 +39,7 @@ import {
   type OrchestrationV2PendingBackgroundTask,
   OrchestrationV2ProviderThread,
   ProviderDriverKind,
+  ProviderInstanceId,
   ProviderSessionId,
   ProviderTurnId,
   RunAttemptId,
@@ -112,6 +113,7 @@ import * as ProviderInstallationGate from "../../provider/ProviderInstallationGa
 import { withInlineContext } from "../ContextHandoffDelivery.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
+import { GH_TOOL_ROWS } from "./claudeGhApiGuard.ts";
 import {
   ClaudeSdkFrames,
   claudeRunnerError,
@@ -604,6 +606,25 @@ describe("ClaudeAdapter GitHub tool steering", () => {
       name: "a restricted link started the thread",
       input: { githubToolGuard: { ...guard, linkFenced: true } },
     },
+    {
+      name: "edits are accepted but shell commands are asked about",
+      input: { githubToolGuard: guard, runtimePolicy: { runtimeMode: "auto-accept-edits" } },
+    },
+    {
+      name: "Claude reviews each command in Auto",
+      input: { githubToolGuard: guard, runtimePolicy: { runtimeMode: "auto" } },
+    },
+    {
+      name: "commands are asked about on request",
+      input: { githubToolGuard: guard, runtimePolicy: { approvalPolicy: "on-request" } },
+    },
+    {
+      name: "a supervised thread is planning",
+      input: {
+        githubToolGuard: guard,
+        runtimePolicy: { runtimeMode: "approval-required", interactionMode: "plan" },
+      },
+    },
   ] as const)("steers only reads when $name", ({ input }) =>
     Effect.gen(function* () {
       const opened = yield* openGuardedTurn(input);
@@ -614,14 +635,93 @@ describe("ClaudeAdapter GitHub tool steering", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
-  it.effect("steers creating and merging where the person is asked first", () =>
+  it.effect.each([
+    { name: "with full access", runtimePolicy: { runtimeMode: "full-access" } },
+    {
+      name: "where the person is asked first",
+      runtimePolicy: { runtimeMode: "approval-required" },
+    },
+  ] as const)("steers creating and merging $name", ({ runtimePolicy }) =>
+    Effect.gen(function* () {
+      const opened = yield* openGuardedTurn({ githubToolGuard: guard, runtimePolicy });
+      assert.lengthOf(yield* bashReasons(opened, "gh pr merge 12 --squash"), 1);
+      assert.include(appendOf(opened), "`gh pr merge`");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("asks before every write tool it steers a supervised thread to", () =>
     Effect.gen(function* () {
       const opened = yield* openGuardedTurn({
         githubToolGuard: guard,
-        runtimePolicy: { runtimeMode: "approval-required", approvalPolicy: "on-request" },
+        runtimePolicy: { runtimeMode: "approval-required" },
       });
-      assert.lengthOf(yield* bashReasons(opened, "gh pr merge 12 --squash"), 1);
+      const settings = opened.settings as { readonly permissions: { readonly ask: string[] } };
+      for (const row of GH_TOOL_ROWS.filter((candidate) => candidate.writes)) {
+        const tool = `mcp__ahrena-code__${row.tool}`;
+        assert.include(settings.permissions.ask, tool);
+        assert.notInclude(opened.allowedTools ?? [], tool);
+      }
     }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("steers nothing in a read-only sandbox, which has no shell", () =>
+    Effect.gen(function* () {
+      const opened = yield* openGuardedTurn({
+        githubToolGuard: guard,
+        runtimePolicy: {
+          sandboxPolicy: {
+            type: "readOnly",
+            access: { type: "fullAccess" },
+            networkAccess: false,
+          },
+        },
+      });
+      assert.deepEqual(yield* bashReasons(opened, "gh pr view 12"), []);
+      assert.notInclude(appendOf(opened), "`gh pr view`");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  const queryOptions = (
+    overrides: Partial<Parameters<typeof ClaudeAdapter.makeClaudeQueryOptions>[0]>,
+  ) =>
+    ClaudeAdapter.makeClaudeQueryOptions({
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-sonnet-4-6",
+      },
+      nativeThreadId: NATIVE_SESSION,
+      resume: false,
+      cwd: "/workspace",
+      mcpServers: { "ahrena-code": { type: "http", url: "http://127.0.0.1/mcp" } },
+      githubToolGuard: guard,
+      ...overrides,
+    });
+
+  it.effect.each([
+    { launchArgs: "--dangerously-skip-permissions", permissionMode: "acceptEdits", denied: 1 },
+    { launchArgs: "--permission-mode acceptEdits", permissionMode: "bypassPermissions", denied: 0 },
+  ] as const)(
+    "reads the permission mode after launch arguments: $launchArgs",
+    ({ launchArgs, permissionMode, denied }) =>
+      Effect.gen(function* () {
+        const opened = queryOptions({
+          settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs },
+          permissionMode,
+        });
+        assert.lengthOf(yield* bashReasons(opened, "gh pr merge 12 --squash"), denied);
+      }),
+  );
+
+  it.effect("steers only reads where an Auto turn's guard passes Ahrena's tools", () =>
+    Effect.gen(function* () {
+      const opened = queryOptions({
+        permissionMode: "bypassPermissions",
+        autoAnswerGuard: async () => null,
+      });
+      assert.lengthOf(yield* bashReasons(opened, "gh pr view 12"), 1);
+      assert.deepEqual(yield* bashReasons(opened, "gh pr merge 12 --squash"), []);
+      assert.notInclude(appendOf(opened), "`gh pr merge`");
+    }),
   );
 });
 
