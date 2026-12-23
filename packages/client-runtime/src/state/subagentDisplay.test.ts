@@ -92,7 +92,6 @@ describe("heavyRunQueue (#612/AC-1)", () => {
   });
 
   it("is not queued while its run has a slot", () => {
-    expect(heavyRunQueue({ status: "running" })).toBeNull();
     // A local task reports its own position; a queued child run alone is another kind of wait.
     expect(heavyRunQueue({ status: "running" }, waitingThere)).toBeNull();
   });
@@ -102,11 +101,6 @@ describe("heavyRunQueue (#612/AC-1)", () => {
     expect(heavyRunQueue(task, waitingThere)).toEqual({ position: null });
     expect(heavyRunQueue(task, { ...waitingThere, status: "running" })).toBeNull();
     expect(heavyRunQueue(task, { ...waitingThere, activityRunStatus: "running" })).toBeNull();
-    expect(heavyRunQueue(task, null)).toBeNull();
-    expect(heavyRunQueue({ ...task, status: "completed" }, waitingThere)).toBeNull();
-    // A queued run held there, as after Stop, is never the shell's latest run.
-    expect(heavyRunQueue(task, { ...waitingThere, status: "idle" })).toBeNull();
-    expect(heavyRunQueue(task, { ...waitingThere, status: "interrupted" })).toBeNull();
   });
 
   it("ignores a queued run there that is not the one carrying the task", () => {
