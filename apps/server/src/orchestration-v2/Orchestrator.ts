@@ -13,6 +13,7 @@ import {
 } from "../ahrena/autoCoordination.ts";
 import {
   autoInteractionAllowsCompletion,
+  autoInteractionAnswer,
   autoInteractionApprovedDraft,
   AUTO_COORDINATION_ACTION_TYPES,
   autoOffersUserFiles,
@@ -20541,8 +20542,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         let context: string;
         let sendDraft: AutoSendDraft | undefined;
         let requestedThreadSend = false;
+        let requestedOperationalAction = false;
         const directAnswerContext =
-          "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
+          "The runtime recorded a direct answer: no specialist work was accepted. Do the task yourself in this chat with your tools, and ask before something irreversible or outward-facing the person did not ask for; delegate with delegate_task only when the task needs a specialist's knowledge or skill and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
         // Held follow-ups and runs a user started directly in the child keep it busy too.
         const autoChildBusy = Effect.fn("Orchestrator.autoChildBusy")(function* (
           child: OrchestrationV2AppThread,
@@ -20718,6 +20720,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           if (command.proposal.requestedThreadSend === true && isWrittenByPerson(message)) {
             requestedThreadSend = true;
             context = `${context}\nThe user asked for a message to another of their threads: send it with ahrena_thread_send, with no draft and no further ok.`;
+          }
+          if (command.proposal.requestedOperationalAction === true && isWrittenByPerson(message)) {
+            requestedOperationalAction = true;
+            context = `${context}\nThe user asked for a destructive or outward-facing action: do the one they asked for, with no further ok.`;
           }
           if (approvedSend === true && approvedDraftId != null) {
             const { messages: recent } = yield* loadProjectionForCommand(command, ["messages"], {
@@ -20951,6 +20957,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ...(requestedThreadSend && action === "answer"
                   ? { requestedThreadSend: true as const }
                   : {}),
+                ...(requestedOperationalAction && action === "answer"
+                  ? { requestedOperationalAction: true as const }
+                  : {}),
               },
             },
           },
@@ -21036,6 +21045,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 run.autoSpecialistInteraction,
                 run.userMessageId,
               ),
+              answer: autoInteractionAnswer(run.autoSpecialistInteraction, run.userMessageId),
             })
           )
             return yield* new OrchestratorDispatchError({

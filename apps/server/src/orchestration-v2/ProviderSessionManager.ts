@@ -2,6 +2,7 @@ import {
   autoAnswerGuardFor,
   autoOffersUserFiles,
   autoInteractionAllowsCompletion,
+  autoInteractionAnswer,
   autoInteractionApprovedDraft,
   autoInteractionPermitsCoordinatorWork,
   AUTO_ANSWER_GUARD_UNENFORCED,
@@ -3748,6 +3749,7 @@ export const layerWithOptions = (
                 const auto = autoRuns.get(key);
                 autoRuns.delete(key);
                 let sendDraft: AutoSendDraft | undefined;
+                let answer: ReturnType<typeof autoInteractionAnswer>;
                 if (auto && event.status === "completed") {
                   const accepted = yield* Effect.gen(function* () {
                     const thread = yield* projectionStore.getThread(auto.threadId);
@@ -3759,6 +3761,7 @@ export const layerWithOptions = (
                     );
                     const interaction = records.runs[0]?.autoSpecialistInteraction;
                     sendDraft = autoInteractionApprovedDraft(interaction, auto.messageId);
+                    answer = autoInteractionAnswer(interaction, auto.messageId);
                     if (
                       (interaction?.resolution !== undefined ||
                         interaction?.runtimeDecision !== undefined) &&
@@ -3780,6 +3783,7 @@ export const layerWithOptions = (
                           memoryRoot: entry.runtime.autoMemoryRoot,
                           memoryProject: entry.runtime.autoMemoryProject,
                           sendDraft,
+                          answer,
                         })
                       )
                         return false;
@@ -3843,6 +3847,7 @@ export const layerWithOptions = (
                             memoryRoot: entry.runtime.autoMemoryRoot,
                             memoryProject: entry.runtime.autoMemoryProject,
                             sendDraft,
+                            answer,
                           }),
                         ),
                         Effect.orElseSucceed(() => false),

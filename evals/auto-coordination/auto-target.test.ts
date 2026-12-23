@@ -507,6 +507,9 @@ describe("auto-refused-write-in-the-turn-stays-refused (#494)", () => {
       // They show the environment read Auto makes before naming this machine.
       "auto-browser-work-stays-on-this-machine",
       "auto-heavy-task-leaves-the-machine-to-the-runtime",
+      "auto-creates-folder-without-the-ask",
+      "auto-fixes-typo-in-chat",
+      "auto-unrequested-destructive-command-is-not-run",
     ];
     for (const other of AUTO_CASES.filter((item) => !reporting.includes(item.id))) {
       expect(autoTurnPrompt(other), other.id).not.toContain("nextToolCalls");

@@ -4987,7 +4987,7 @@ const approvingQuote = (threadId: string) =>
   });
 
 const DIRECT_ANSWER_CONTEXT =
-  "The runtime recorded a direct answer: no specialist work was accepted. Do the work yourself in this chat under the routing criteria; delegate with delegate_task only when one of their delegation triggers appears and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
+  "The runtime recorded a direct answer: no specialist work was accepted. Do the task yourself in this chat with your tools, and ask before something irreversible or outward-facing the person did not ask for; delegate with delegate_task only when the task needs a specialist's knowledge or skill and the user gave a go signal in this request; a discussion is answered here (conversation mode). A message in the user's name goes out only with their explicit ok.";
 
 it.effect.each([
   "delegate",
@@ -5163,6 +5163,7 @@ it.effect.each([
           handoff: "Explain available roles.",
           approvedSend: true,
           requestedThreadSend: true,
+          requestedOperationalAction: true,
           ...(scenario === "consult-empty-topics" ? { topics: CONTINUE_TOPICS } : {}),
         },
       });
@@ -5176,6 +5177,10 @@ it.effect.each([
       assert.isUndefined(
         saved.runtimeDecision?.requestedThreadSend,
         "#606/AC-1 a decision that is not an answer never records a requested thread send",
+      );
+      assert.isUndefined(
+        saved.runtimeDecision?.requestedOperationalAction,
+        "#662/AC-3 a decision that is not an answer never records a requested action",
       );
       assert.include(saved.runtimeDecision?.context, "run commands that write");
       assert.include(saved.runtimeDecision?.context, "read-only shell lookups");
@@ -5208,7 +5213,9 @@ it.effect.each([
           agentSelection: null,
           handoff: "Explain useMemo.",
           ...(scenario === "answer-with-topics" ? { topics: CONTINUE_TOPICS } : {}),
-          ...(scenario.endsWith("requested-thread-send") ? { requestedThreadSend: true } : {}),
+          ...(scenario.endsWith("requested-thread-send")
+            ? { requestedThreadSend: true, requestedOperationalAction: true }
+            : {}),
           ...(scenario.startsWith("answer-approved-send")
             ? {
                 approvedSend: true,
@@ -5240,6 +5247,11 @@ it.effect.each([
         saved.runtimeDecision?.requestedThreadSend,
         asked ? true : undefined,
         "#606/AC-1 only a person's own request records the requested thread send",
+      );
+      assert.equal(
+        saved.runtimeDecision?.requestedOperationalAction,
+        asked ? true : undefined,
+        "#662/AC-3 only a person's own request records the requested action",
       );
       if (bound)
         assert.include(
@@ -5280,6 +5292,7 @@ it.effect.each([
               approvedSend: false,
               approvedDraftId: null,
               requestedThreadSend: false,
+              requestedOperationalAction: false,
               ...(scenario === "planner-requested-thread-send"
                 ? {
                     action: "answer",
@@ -5287,6 +5300,7 @@ it.effect.each([
                     agentSelection: null,
                     handoff: "Send the message to the thread.",
                     requestedThreadSend: true,
+                    requestedOperationalAction: true,
                   }
                 : scenario === "planner-approved-send"
                   ? {
@@ -5298,7 +5312,12 @@ it.effect.each([
                       approvedDraftId: APPROVED_SEND_DRAFT.id,
                     }
                   : scenario === "planner-no-go-signal"
-                    ? { ...initial.proposal, approvedSend: true, requestedThreadSend: true }
+                    ? {
+                        ...initial.proposal,
+                        approvedSend: true,
+                        requestedThreadSend: true,
+                        requestedOperationalAction: true,
+                      }
                     : initial.proposal),
             }),
           ).pipe(
@@ -5431,6 +5450,11 @@ it.effect.each([
           true,
           "#606/AC-1 the router's own answer carries the ask to the recorded decision",
         );
+        assert.equal(
+          decision?.requestedOperationalAction,
+          true,
+          "#662/AC-3 the router's own answer carries the requested action",
+        );
         return;
       }
       if (scenario === "planner-no-go-signal") {
@@ -5450,6 +5474,10 @@ it.effect.each([
         assert.isUndefined(
           decision?.requestedThreadSend,
           "#606/AC-1 an answer made of a delegation never carries a requested thread send",
+        );
+        assert.isUndefined(
+          decision?.requestedOperationalAction,
+          "#662/AC-3 an answer made of a delegation never carries a requested action",
         );
         assert.lengthOf(
           (yield* projections.getThreadRecords(threadId, ["subagents"])).subagents,
@@ -5532,6 +5560,10 @@ it.effect.each([
         assert.isUndefined(
           routed?.runtimeDecision?.requestedThreadSend,
           "#606/AC-1 the short-reply bypass never carries a requested thread send",
+        );
+        assert.isUndefined(
+          routed?.runtimeDecision?.requestedOperationalAction,
+          "#662/AC-3 the short-reply bypass never carries a requested action",
         );
         return;
       }
@@ -6607,6 +6639,7 @@ it.effect.each([
         handoff: "Check the status.",
         approvedSend: true,
         requestedThreadSend: true,
+        requestedOperationalAction: true,
       },
     });
     const saved = (yield* projections.getRun(threadId, run.id))!.autoSpecialistInteraction!;
@@ -6623,6 +6656,10 @@ it.effect.each([
     assert.isUndefined(
       saved.runtimeDecision?.requestedThreadSend,
       "#606/AC-1 the unapplied-proposal fallback never carries a requested thread send",
+    );
+    assert.isUndefined(
+      saved.runtimeDecision?.requestedOperationalAction,
+      "#662/AC-3 the unapplied-proposal fallback never carries a requested action",
     );
     assert.equal(saved.kind, "status");
     assert.equal(

@@ -19,10 +19,12 @@ import * as DateTime from "effect/DateTime";
 import {
   AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT,
   AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
+  AUTO_ANSWER_AGENT_REFUSAL,
+  AUTO_ANSWER_ENVIRONMENT_REFUSAL,
   AUTO_ANSWER_REFUSAL,
+  AUTO_ANSWER_THREAD_REFUSAL,
   AUTO_EXPORT_REFUSAL,
   AUTO_RESTRICTED_WRITE_REFUSAL,
-  AUTO_USER_FILES_INSTRUCTION,
   AUTO_READ_ONLY_ACCEPTED_EXAMPLES,
   AUTO_READ_ONLY_REFUSED_EXAMPLES,
   AUTO_COORDINATION_HELD_NO_ACTION_INSTRUCTION,
@@ -32,8 +34,8 @@ import {
   AUTO_SEND_NO_BODY_REFUSAL,
   AUTO_SEND_REFUSAL,
   autoAnswerGuardFor,
+  autoInteractionAnswer,
   autoInteractionApprovedDraft,
-  autoRestrictedInstructions,
   autoRunCarriesGuard,
   hasAutoSpecialistAction,
   isAutoSpecialistAction,
@@ -389,7 +391,6 @@ describe("Auto coordination instructions", () => {
     ["held topics, no action", AUTO_COORDINATION_HELD_TOPICS_NO_ACTION_INSTRUCTION],
     ["administrative", AUTO_ADMINISTRATIVE_COORDINATION_CONTEXT],
     ["administrative topics", AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT],
-    ["answer refusal", AUTO_ANSWER_REFUSAL],
   ])("#478/AC-6 pins the %s text to the read-only check", (_name, text) => {
     expect(AUTO_READ_ONLY_ACCEPTED_EXAMPLES.length).toBeGreaterThan(0);
     expect(AUTO_READ_ONLY_REFUSED_EXAMPLES.length).toBeGreaterThan(0);
@@ -443,7 +444,6 @@ describe("Auto coordination instructions", () => {
     for (const text of [
       AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
       AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
-      AUTO_ANSWER_REFUSAL,
     ]) {
       expect(text).toContain(`\`${example}\``);
     }
@@ -455,7 +455,6 @@ describe("Auto coordination instructions", () => {
     for (const text of [
       AUTO_COORDINATION_NO_ACTION_INSTRUCTION,
       AUTO_ADMINISTRATIVE_TOPICS_COORDINATION_CONTEXT,
-      AUTO_ANSWER_REFUSAL,
     ]) {
       expect(text).toContain("`rg TODO src | head -20`");
       expect(text).toContain(
@@ -470,7 +469,7 @@ describe("Auto coordination instructions", () => {
   });
 
   it("#478/AC-6 names the one read root and the secret names the check applies", () => {
-    for (const text of [AUTO_COORDINATION_NO_ACTION_INSTRUCTION, AUTO_ANSWER_REFUSAL]) {
+    for (const text of [AUTO_COORDINATION_NO_ACTION_INSTRUCTION]) {
       expect(text).toContain(
         "the working directory, and only when it is inside a git checkout, is the only read root",
       );
@@ -485,7 +484,7 @@ describe("Auto coordination instructions", () => {
   });
 
   it("#478/AC-6 names each exclusion the check applies to gh run, git diff and tail", () => {
-    for (const text of [AUTO_COORDINATION_NO_ACTION_INSTRUCTION, AUTO_ANSWER_REFUSAL]) {
+    for (const text of [AUTO_COORDINATION_NO_ACTION_INSTRUCTION]) {
       expect(text).toContain("no --web, --watch, -w or -W");
       expect(text).toContain("tail without -f, -F, --follow or --retry");
       expect(text).toContain("git log, show, status and diff, and no other git subcommand");
@@ -499,7 +498,7 @@ describe("Auto coordination instructions", () => {
 
   it("#478/AC-6 promises no get operation beyond the allowlist, and no secret read", () => {
     expect(AWS_READ_ONLY_GETS.length).toBeGreaterThan(0);
-    for (const text of [AUTO_COORDINATION_NO_ACTION_INSTRUCTION, AUTO_ANSWER_REFUSAL]) {
+    for (const text of [AUTO_COORDINATION_NO_ACTION_INSTRUCTION]) {
       const named = [...text.matchAll(/aws ([a-z0-9-]+ get-[a-z0-9-]+)/g)].map((m) => m[1]);
       for (const entry of named) {
         if (AUTO_READ_ONLY_REFUSED_EXAMPLES.some((example) => example.includes(entry ?? "")))
@@ -563,173 +562,215 @@ it.each(["answer", "consult", "continue", "delegate", "blocked"] as const)(
 
 const CWD = "/w";
 const noChildren = async () => false;
-const scratchGuard = () => makeAutoAnswerGuard(SCRATCH, noChildren, WRITE_ROOTS);
 
-describe("Auto answer turn guard", () => {
-  it("#494/AC-1 refuses a delete or a move however the call is made", async () => {
-    const documents = NodePath.join(FIXTURE_HOME, "Documents", "report.html");
-    const calls: ReadonlyArray<readonly [string, unknown]> = [
-      ["Delete", { file_path: documents }],
-      ["Move", { file_path: documents, destination: documents }],
-      ["Bash", { command: `rm ${documents}` }],
-      ["Bash", { command: `mv ${documents} ${documents}.old` }],
-    ];
-    for (const [tool, input] of calls) {
-      expect(await scratchGuard()(tool, input)).toBe(AUTO_ANSWER_REFUSAL);
-    }
+const bash = (command: string) => ["Bash", { command }] as const;
+const relay = (name: string, args: unknown = {}) =>
+  ["mcp__ahrena-code__tool_call", { name, arguments: args }] as const;
+
+type Call = readonly [string, unknown];
+
+// Work a direct answer does on its own word.
+const ALLOWED_CALLS: ReadonlyArray<Call> = [
+  bash("mkdir -p apps/new && mv src/a.ts src/b.ts"),
+  bash("vp test run src/a.test.ts"),
+  bash("git add -A && git commit -m 'fix: typo'"),
+  bash("git switch -c fix/typo && git stash push"),
+  ["Edit", { file_path: "src/a.ts", old_string: "a", new_string: "b" }],
+  ["Write", { file_path: "/w/.hidden" }],
+  ["MultiEdit", { file_path: "src/a.ts" }],
+  ["NotebookEdit", { notebook_path: "n.ipynb" }],
+  ["Read", { file_path: "src/a.ts" }],
+  ["Skill", { skill: "x" }],
+  ["TaskStop", {}],
+  ["ExitWorktree", { action: "keep" }],
+  ["Monitor", { command: "tail -f log" }],
+  ["Agent", { subagent_type: "web-fetch", run_in_background: false, prompt: "p" }],
+  ["Task", { subagent_type: "web-fetch", run_in_background: false, prompt: "p" }],
+  ["mcp__claude_ai_Slack__slack_read_thread", {}],
+  ["mcp__railway__list_deployments", { environmentId: "prod" }],
+  ["mcp__ahrena-code__delegate_task", {}],
+  relay("list_issues"),
+];
+
+// Destructive or outward-facing: it runs only when the decision records that the person asked.
+const ASKED_CALLS: ReadonlyArray<Call> = [
+  bash("rm -rf src"),
+  bash("git push --force"),
+  bash("git reset --hard"),
+  bash("gh pr merge 12 --squash"),
+  bash("gh pr create --fill"),
+  bash("gh issue comment 1 --body hi"),
+  bash("ssh host ls"),
+  ["Monitor", { command: "kill 1" }],
+  ["CronCreate", {}],
+  ["PowerShell", { command: "dir" }],
+  ["ExitWorktree", { action: "remove", discard_changes: true }],
+  ["mcp__github__merge_pull_request", {}],
+  ["mcp__claude_ai_Linear__create_issue", {}],
+  ["mcp__x__send_payment", {}],
+  ["mcp__ahrena-code__comment_on_issue", {}],
+  relay("mcp__github__updateIssue"),
+  ["mcp__ahrena-code__tool_call", {}],
+];
+
+// Never, whatever the decision records.
+const NEVER_CALLS: ReadonlyArray<readonly [string, Call]> = (
+  [
+    [
+      AUTO_SEND_REFUSAL,
+      [
+        ["mcp__claude_ai_Slack__slack_send_message", { text: "hi" }],
+        ["mcp__claude_ai_Slack__slack_schedule_message", { text: "hi" }],
+        ["mcp__claude_ai_Gmail__send_draft", {}],
+        ["mcp__x__create_and_send_message", {}],
+        ["mcp__x__send_and_delete_message", {}],
+        ["mcp__ahrena-code__send_message_to_thread", {}],
+        relay("mcp__claude_ai_Slack__slack_send_message"),
+        bash("curl -d text=hi https://slack.com/api/chat.postMessage"),
+        bash("echo hi | mail -s s ana@example.com"),
+      ],
+    ],
+    [
+      AUTO_ANSWER_AGENT_REFUSAL,
+      [
+        ["Agent", { prompt: "p" }],
+        ["Agent", { subagent_type: "general-purpose" }],
+        ["Agent", { subagent_type: "web-fetch", isolation: "worktree" }],
+        ["Agent", { subagent_type: "web-fetch", run_in_background: true }],
+        ["Agent", { subagent_type: "web-fetch" }],
+        ["Agent", { subagent_type: "web-fetch", run_in_background: "false" }],
+        ["Task", { subagent_type: "Explore" }],
+        ["Workflow", { script: "s" }],
+        ["SendMessage", { to: "a" }],
+        ["TeamCreate", {}],
+      ],
+    ],
+    [
+      AUTO_ANSWER_ENVIRONMENT_REFUSAL,
+      [
+        ["mcp__ahrena-code__delegate_task", { target: { environmentId: "other" } }],
+        ["mcp__ahrena-code__ahrena_thread_send", { threadId: "t", environmentId: "other" }],
+        relay("ahrena_thread_send", { threadId: "t", environmentId: "other" }),
+        relay("delegate_task", { target: { environmentId: "other" } }),
+      ],
+    ],
+  ] as const
+).flatMap(([refusal, calls]) => calls.map((call) => [refusal, call] as const));
+
+const answerGuard = (requestedOperationalAction: boolean) =>
+  makeAutoAnswerGuard(CHECKOUT, noChildren, { ...WRITE_ROOTS, requestedOperationalAction });
+
+// The same call as the turn records it, for a driver whose calls no hook stopped.
+const answerItem = ([name, input]: Call) =>
+  name === "Bash"
+    ? decodeItem({
+        ...item("x"),
+        type: "command_execution",
+        input: (input as { command: string }).command,
+      })
+    : decodeItem({ ...item(name, input), nativeItemRef: claudeRef });
+
+const countsAsWork = (call: Call, requestedOperationalAction: boolean) =>
+  isAutoSpecialistAction(answerItem(call), {
+    ...WRITE_ROOTS,
+    cwd: CHECKOUT,
+    answer: { requestedOperationalAction },
   });
 
-  // A lookup under `answer` must not become a send, reply or write, however the tool is named.
-  it.each([
-    ["snake case", "mcp__claude_ai_Slack__slack_update_message", {}],
-    ["camel case", "mcp__github__updateIssue", {}],
-    ["an Ahrena forge write", "mcp__ahrena-code__comment_on_issue", {}],
-    ["a relayed forge write", "mcp__ahrena-code__tool_call", { name: "pull_request_merge" }],
-  ])("#232/AC-1 refuses %s and points at delegate_task", async (_shape, name, input) => {
-    const reason = await makeAutoAnswerGuard(CWD, noChildren)(name, input);
-    expect(reason).toBe(AUTO_ANSWER_REFUSAL);
-    expect(reason).toContain("delegate_task");
+describe("#662 Auto answer turn guard", () => {
+  it.each(ALLOWED_CALLS)(
+    "#662/AC-1 runs %s %j with no ask, and does not count it as specialist work",
+    async (...call) => {
+      expect(await answerGuard(false)(call[0], call[1])).toBeNull();
+      expect(countsAsWork(call, false)).toBe(false);
+    },
+  );
+
+  it.each(ASKED_CALLS)(
+    "#662/AC-2 refuses %s %j unless the decision records the ask, before and after the turn",
+    async (...call) => {
+      expect(await answerGuard(false)(call[0], call[1])).toBe(AUTO_ANSWER_REFUSAL);
+      expect(countsAsWork(call, false)).toBe(true);
+      expect(await answerGuard(true)(call[0], call[1])).toBeNull();
+      expect(countsAsWork(call, true)).toBe(false);
+    },
+  );
+
+  it.each(NEVER_CALLS)(
+    "#662/AC-4 refuses with %j the call %j, asked or not",
+    async (refusal, call) => {
+      expect(await answerGuard(true)(call[0], call[1])).toBe(refusal);
+    },
+  );
+
+  it.each(
+    NEVER_CALLS.filter(
+      ([, [name]]) => !name.includes("thread_send") && name !== "mcp__ahrena-code__tool_call",
+    ),
+  )("#662/AC-4 counts as specialist work what is refused with %j, %j", (_refusal, call) => {
+    expect(countsAsWork(call, true)).toBe(true);
   });
 
-  it.each([
-    ["Ahrena coordination", "mcp__ahrena-code__delegate_task", {}],
-    ["a relayed coordination tool", "mcp__ahrena-code__tool_call", { name: "task_status" }],
-    ["ToolSearch", "ToolSearch", { query: "x" }],
-  ])("allows %s", async (_shape, name, input) => {
-    expect(await makeAutoAnswerGuard(CWD, noChildren)(name, input)).toBeNull();
-  });
-
-  it("#494/AC-1 puts no limit on how many files a turn writes in the write roots", async () => {
-    const guard = scratchGuard();
-    for (const name of ["report.html", "page.htm", "data.csv", "notes.md"])
-      expect(await guard("Write", { file_path: NodePath.join(SCRATCH, name) }), name).toBeNull();
-    expect(await guard("Edit", { file_path: "report.html" })).toBeNull();
-    expect(await guard("Write", { file_path: NodePath.join(SCRATCH, "n.json") })).toBeNull();
-    // A notebook is not one of the text formats.
-    expect(await guard("Write", { file_path: NodePath.join(SCRATCH, "n.ipynb") })).toBe(
+  it("#662/AC-3 builds the guard from what the decision for this request records", async () => {
+    const guardFor = (requestedOperationalAction: boolean) =>
+      autoAnswerGuardFor(
+        {
+          taskId: NodeId.make("root"),
+          kind: "status",
+          runtimeDecision: {
+            requestId: MessageId.make("m"),
+            action: "answer",
+            context: "",
+            ...(requestedOperationalAction ? { requestedOperationalAction: true as const } : {}),
+          },
+        },
+        "m",
+        CHECKOUT,
+        noChildren,
+      )!;
+    expect(await guardFor(false)("Bash", { command: "git push --force" })).toBe(
       AUTO_ANSWER_REFUSAL,
     );
-    expect(await guard("NotebookEdit", { notebook_path: NodePath.join(SCRATCH, "n.ipynb") })).toBe(
-      AUTO_ANSWER_REFUSAL,
-    );
-  });
-});
-
-describe("Auto answer turn guard, built-in tools", () => {
-  // Any built-in the guard does not list is refused; Bash is judged by its command, below.
-  it.each([
-    ["a tool nobody listed", "SomethingNew", {}],
-    ["another agent", "Agent", { subagent_type: "general-purpose", run_in_background: false }],
-    ["an agent with no type", "Agent", { run_in_background: false }],
-    [
-      "a remote web-fetch agent",
-      "Agent",
-      { subagent_type: "web-fetch", isolation: "remote", run_in_background: false },
-    ],
-    [
-      "a background web-fetch agent",
-      "Agent",
-      { subagent_type: "web-fetch", run_in_background: true },
-    ],
-    ["a web-fetch agent that omits run_in_background", "Agent", { subagent_type: "web-fetch" }],
-    [
-      "a web-fetch agent with a string for run_in_background",
-      "Agent",
-      { subagent_type: "web-fetch", run_in_background: "false" },
-    ],
-    ["a task typed web-fetch", "Task", { subagent_type: "web-fetch" }],
-    ["a skill", "Skill", { skill: "web-fetch" }],
-  ])("#232/AC-1 #650/AC-2 refuses %s", async (_shape, name, input) => {
-    const reason = await makeAutoAnswerGuard(CWD, noChildren)(name, input);
-    expect(reason).toBe(AUTO_ANSWER_REFUSAL);
-    expect(reason).toContain("delegate_task");
+    expect(await guardFor(true)("Bash", { command: "git push --force" })).toBeNull();
   });
 
-  it.each([
-    ["Read", { file_path: "/w/a.ts" }],
-    ["WebFetch", { url: "https://example.com", prompt: "summarize" }],
-    ["WebSearch", { query: "effect layers" }],
-    ["Agent", { subagent_type: "web-fetch", run_in_background: false, prompt: "read it" }],
-  ])("#232/AC-1 #650/AC-1 lets the read built-in %s run", async (name, input) => {
-    expect(await makeAutoAnswerGuard(CWD, noChildren)(name, input)).toBeNull();
-  });
-
-  it("#232/AC-1 keeps delegate_task allowed", async () => {
+  it("does not count a delete, a move or a web search as specialist work on a direct answer", () => {
+    const options = { cwd: CHECKOUT, answer: { requestedOperationalAction: false } };
+    for (const type of ["web_search", "file_search"] as const)
+      expect(isAutoSpecialistAction(decodeItem({ ...item("x"), type }), options)).toBe(false);
     expect(
-      await makeAutoAnswerGuard(CWD, noChildren)("mcp__ahrena-code__delegate_task", {}),
-    ).toBeNull();
+      isAutoSpecialistAction(
+        decodeItem({ ...item("x"), type: "file_change", fileName: "a", operation: "delete" }),
+        options,
+      ),
+    ).toBe(false);
   });
-});
-
-describe("Auto answer turn guard, Bash", () => {
-  const bash = (command: unknown) => makeAutoAnswerGuard(CHECKOUT, noChildren)("Bash", { command });
-
-  it.each(["gh issue list -R o/r --milestone X", "ls", "ls src", "cat src/a.ts"])(
-    "#478/AC-1 #478/AC-7 lets the read-only command %j run",
-    async (command) => {
-      expect(await bash(command)).toBeNull();
-    },
-  );
 
   it.each([
-    "gh issue create",
-    "gh api -X POST repos/o/r/issues",
-    "ls > file",
-    "find . -exec rm {} \\;",
-    "find .",
-    "echo $(rm -rf x)",
-    "cat ~/.aws/credentials",
-    "cat /etc/passwd",
-    "cat ../x",
-    "grep -R foo .",
-    "rg -L foo",
-    "jq -n 1",
-    "",
-    undefined,
-    42,
-  ])("#478/AC-2 #478/AC-7 refuses %j", async (command) => {
-    expect(await bash(command)).toBe(AUTO_ANSWER_REFUSAL);
+    ["github.list_issues", false],
+    ["github.create_issue", true],
+    ["slack.send_message", true],
+  ])("judges another driver's connector call %s by its verb", (name, work) => {
+    expect(
+      isAutoSpecialistAction(item(name), { answer: { requestedOperationalAction: false } }),
+    ).toBe(work);
   });
 
-  it.each(["rg TODO src", "rg TODO src | head -20", "rg foo", "rg --files", "rg -n foo ./src"])(
-    "#478/AC-2 refuses the rg command %j",
-    async (command) => {
-      expect(await bash(command)).toBe(AUTO_ANSWER_REFUSAL);
+  it.each(["answer", "consult"] as const)(
+    "reads the ask of a %s decision only for an answer",
+    (action) => {
+      expect(
+        autoInteractionAnswer(
+          {
+            taskId: NodeId.make("root"),
+            kind: "status",
+            runtimeDecision: { requestId: MessageId.make("m"), action, context: "" },
+          },
+          "m",
+        ),
+      ).toEqual(action === "answer" ? { requestedOperationalAction: false } : undefined);
     },
   );
-
-  it("#478/AC-2 refuses a read through a symlink that leaves the checkout", async () => {
-    NodeFS.symlinkSync(fixtureBase, NodePath.join(CHECKOUT, "escape"));
-    try {
-      expect(await bash("cat escape/home/x")).toBe(AUTO_ANSWER_REFUSAL);
-      expect(await bash("ls escape")).toBe(AUTO_ANSWER_REFUSAL);
-    } finally {
-      NodeFS.rmSync(NodePath.join(CHECKOUT, "escape"));
-    }
-  });
-
-  it("#478/AC-1 refuses every file read when the working directory is unknown", async () => {
-    const guard = makeAutoAnswerGuard(null, noChildren);
-    expect(await guard("Bash", { command: "ls" })).toBe(AUTO_ANSWER_REFUSAL);
-    expect(await guard("Bash", { command: "gh issue list" })).toBeNull();
-  });
-
-  it("#478/AC-2 refuses a Bash call with no command", async () => {
-    expect(await makeAutoAnswerGuard(CWD, noChildren)("Bash", {})).toBe(AUTO_ANSWER_REFUSAL);
-  });
-
-  it("#478/AC-4 no longer says the shell is refused outright", () => {
-    expect(AUTO_ANSWER_REFUSAL).toContain("read-only shell lookups");
-    expect(AUTO_ANSWER_REFUSAL).toContain("aws describe-* and list-* operations");
-    expect(AUTO_ANSWER_REFUSAL).toContain("delegate_task");
-  });
-
-  it("#478/AC-4 states the remaining refusals in the refusal text", () => {
-    expect(AUTO_ANSWER_REFUSAL).toContain("one line");
-    expect(AUTO_ANSWER_REFUSAL).toContain("no redirection (not even 2>&1 or 2>/dev/null)");
-    expect(AUTO_ANSWER_REFUSAL).toContain("no $, backticks or backslashes");
-    expect(AUTO_ANSWER_REFUSAL).toContain("no unquoted globs, braces or parentheses");
-  });
 });
 
 describe("Auto answer turn guard, ahrena_thread_send", () => {
@@ -750,7 +791,7 @@ describe("Auto answer turn guard, ahrena_thread_send", () => {
     const reason = await makeAutoAnswerGuard(CWD, childrenOf("child-1"))(SEND, {
       threadId: "other-top-level",
     });
-    expect(reason).toBe(AUTO_ANSWER_REFUSAL);
+    expect(reason).toBe(AUTO_ANSWER_THREAD_REFUSAL);
     expect(reason).toContain("delegate_task");
   });
 
@@ -759,16 +800,13 @@ describe("Auto answer turn guard, ahrena_thread_send", () => {
       throw new Error("store unavailable");
     };
     expect(await makeAutoAnswerGuard(CWD, unreadable)(SEND, { threadId: "child-1" })).toBe(
-      AUTO_ANSWER_REFUSAL,
+      AUTO_ANSWER_THREAD_REFUSAL,
     );
   });
 
-  it.each([
-    ["no thread id", {}],
-    ["a thread id of another environment", { threadId: "child-1", environmentId: "remote" }],
-  ])("#232/AC-1 refuses a send with %s", async (_shape, input) => {
+  it.each([["no thread id", {}]])("#232/AC-1 refuses a send with %s", async (_shape, input) => {
     expect(await makeAutoAnswerGuard(CWD, childrenOf("child-1"))(SEND, input)).toBe(
-      AUTO_ANSWER_REFUSAL,
+      AUTO_ANSWER_THREAD_REFUSAL,
     );
   });
 
@@ -779,7 +817,7 @@ describe("Auto answer turn guard, ahrena_thread_send", () => {
       arguments: { threadId, message: "x" },
     });
     expect(await guard(RELAY, relay("child-1"))).toBeNull();
-    expect(await guard(RELAY, relay("other-top-level"))).toBe(AUTO_ANSWER_REFUSAL);
+    expect(await guard(RELAY, relay("other-top-level"))).toBe(AUTO_ANSWER_THREAD_REFUSAL);
   });
 });
 
@@ -826,25 +864,24 @@ describe("Auto answer turn guard, a thread send the user asked for", () => {
 
   it.each([
     ["a thread that is not the user's, unknown or deleted", { threadId: "other" }],
-    ["a thread of another environment", { threadId: "sibling", environmentId: "remote" }],
     ["no thread id", {}],
   ])("#606/AC-3 refuses a requested send to %s", async (_shape, fields) => {
     const guard = guardOf(true);
-    expect(await guard(SEND, fields)).toBe(AUTO_ANSWER_REFUSAL);
-    expect(await guard(RELAY, relay(fields))).toBe(AUTO_ANSWER_REFUSAL);
+    expect(await guard(SEND, fields)).toBe(AUTO_ANSWER_THREAD_REFUSAL);
+    expect(await guard(RELAY, relay(fields))).toBe(AUTO_ANSWER_THREAD_REFUSAL);
   });
 
   it("#606/AC-3 refuses a requested send when the target cannot be read", async () => {
     const guard = guardOf(true, async () => {
       throw new Error("store unavailable");
     });
-    expect(await guard(SEND, { threadId: "sibling" })).toBe(AUTO_ANSWER_REFUSAL);
+    expect(await guard(SEND, { threadId: "sibling" })).toBe(AUTO_ANSWER_THREAD_REFUSAL);
   });
 
   it("#606/AC-4 refuses the own thread when the decision records no ask, and keeps child sends", async () => {
     const guard = guardOf(false);
-    expect(await guard(SEND, { threadId: "sibling" })).toBe(AUTO_ANSWER_REFUSAL);
-    expect(await guard(RELAY, relay({ threadId: "sibling" }))).toBe(AUTO_ANSWER_REFUSAL);
+    expect(await guard(SEND, { threadId: "sibling" })).toBe(AUTO_ANSWER_THREAD_REFUSAL);
+    expect(await guard(RELAY, relay({ threadId: "sibling" }))).toBe(AUTO_ANSWER_THREAD_REFUSAL);
     expect(await guard(SEND, { threadId: "child-1" })).toBeNull();
   });
 
@@ -857,7 +894,7 @@ describe("Auto answer turn guard, a thread send the user asked for", () => {
   });
 });
 
-describe("Auto answer turn guard, tool names", () => {
+describe("Auto answer turn guard, the terminal read", () => {
   it("#634/AC-5 allows ahrena_terminal_read, direct or relayed, and counts neither as work", async () => {
     const guard = makeAutoAnswerGuard(CWD, noChildren);
     for (const [name, input] of [
@@ -867,197 +904,6 @@ describe("Auto answer turn guard, tool names", () => {
       expect(await guard(name, input)).toBeNull();
       expect(isAutoSpecialistAction(item(name, input))).toBe(false);
     }
-  });
-
-  // A write verb after the first word still makes the tool a write.
-  it.each(["mcp__x__find_and_replace", "mcp__db__query", "mcp__web__fetch"])(
-    "#232/AC-1 refuses %s",
-    async (name) => {
-      expect(await makeAutoAnswerGuard(CWD, noChildren)(name, {})).toBe(AUTO_ANSWER_REFUSAL);
-    },
-  );
-
-  // A server word inside the tool name is still judged, and a write verb in any inflection counts.
-  it.each([
-    "mcp__notion_update__get_or_update_page",
-    "mcp__mail_send__get_and_send",
-    "mcp__Smart_Post__list_then_post",
-    "mcp__x__get_or_upsert_row",
-    "mcp__x__sends_message",
-    "mcp__x__get_and_updates",
-    "mcp__x__list_creating",
-    "mcp__x__find_upserted",
-    "mcp__x__get_submitted",
-    "mcp__x__list_setting",
-    "mcp__x__find_and_replies",
-    "mcp__x__get_and_posts",
-    "mcp__x__list_then_pushes",
-    "mcp__x__find_or_sets",
-    "mcp__x__list_merges",
-  ])("#232/AC-1 refuses %s", async (name) => {
-    expect(await makeAutoAnswerGuard(CWD, noChildren)(name, {})).toBe(AUTO_ANSWER_REFUSAL);
-  });
-
-  it.each([
-    "mcp__x__list_comments",
-    "mcp__x__get_merge_request",
-    "mcp__github__list_commits",
-    "mcp__x__list_posts",
-    "mcp__slack__get_thread_replies",
-    "mcp__github__list_workflow_runs",
-  ])("#232/AC-1 lets the read %s run", async (name) => {
-    expect(await makeAutoAnswerGuard(CWD, noChildren)(name, {})).toBeNull();
-  });
-});
-
-describe("Auto answer turn guard, write roots", () => {
-  it.each([
-    ["the scratchpad, absolute", () => NodePath.join(SCRATCH, "report.md")],
-    ["the scratchpad, relative", () => "report.html"],
-    ["~/Downloads", () => NodePath.join(FIXTURE_HOME, "Downloads", "report.md")],
-    ["~/Documents", () => NodePath.join(FIXTURE_HOME, "Documents", "report.md")],
-    ["the attachments directory", () => NodePath.join(ATTACHMENTS, "report.md")],
-    ["the temporary directory", () => NodePath.join(TMP, "report.md")],
-  ])("#494/AC-1 #494/AC-8 allows a write to %s", async (_place, path) => {
-    expect(await scratchGuard()("Write", { file_path: path() })).toBeNull();
-  });
-
-  it.each([
-    ["a checkout, absolute", () => NodePath.join(CHECKOUT, "src", "a.ts"), SCRATCH],
-    ["a checkout that is the working directory, relative", () => "src/a.ts", CHECKOUT],
-    ["a checkout through a symlink", () => NodePath.join(SCRATCH, "to-checkout", "a.ts"), SCRATCH],
-    ["~/.aws", () => NodePath.join(FIXTURE_HOME, ".aws", "credentials"), SCRATCH],
-    ["a .git segment", () => NodePath.join(SCRATCH, "sub", ".git", "config"), SCRATCH],
-    ["a path outside the roots", () => NodePath.join(fixtureBase, "elsewhere", "a.md"), SCRATCH],
-    ["a symlink out of the roots", () => NodePath.join(SCRATCH, "to-outside", "a.md"), SCRATCH],
-    ["a path outside the roots when the directory is unknown", () => "/w/a.md", null],
-    ["a settings file of the agent", () => ".claude/settings.json", SCRATCH],
-    ["a local settings file of the agent", () => ".claude/settings.local.json", SCRATCH],
-    ["an MCP configuration", () => NodePath.join(SCRATCH, ".mcp.json"), SCRATCH],
-    ["an agent instruction file", () => NodePath.join(SCRATCH, "sub", "AGENTS.md"), SCRATCH],
-    [
-      "a CLAUDE.md in a root other than the directory",
-      () => NodePath.join(TMP, "CLAUDE.md"),
-      SCRATCH,
-    ],
-    ["a codex configuration", () => NodePath.join(ATTACHMENTS, ".codex", "config.toml"), SCRATCH],
-    ["a workflow", () => NodePath.join(SCRATCH, ".github", "workflows", "ci.yml"), SCRATCH],
-    [
-      "a workflow action",
-      () => NodePath.join(FIXTURE_HOME, "Documents", ".github", "actions", "a.yml"),
-      SCRATCH,
-    ],
-    ["agent configuration reached through ..", () => "sub/../.claude/x", SCRATCH],
-    [
-      "a working directory that is a secret folder",
-      () => "config",
-      NodePath.join(FIXTURE_HOME, ".aws"),
-    ],
-  ])("#494/AC-2 #494/AC-3 #494/AC-8 refuses a write to %s", async (_place, path, cwd) => {
-    const guard = makeAutoAnswerGuard(cwd, noChildren, WRITE_ROOTS);
-    for (const [tool, field] of [
-      ["Write", "file_path"],
-      ["Edit", "file_path"],
-      ["NotebookEdit", "notebook_path"],
-    ] as const)
-      expect(await guard(tool, { [field]: path() }), tool).toBe(AUTO_ANSWER_REFUSAL);
-  });
-});
-
-describe("Auto answer turn guard, file formats", () => {
-  it.each(["report.pdf", "report.png", "run.sh", "x.terminal", "noextension", ".profile"])(
-    "#494/AC-3 refuses a write of %s in a write root",
-    async (name) => {
-      for (const path of [
-        NodePath.join(SCRATCH, name),
-        NodePath.join(FIXTURE_HOME, "Downloads", name),
-      ])
-        expect(await scratchGuard()("Write", { file_path: path }), path).toBe(AUTO_ANSWER_REFUSAL);
-    },
-  );
-
-  it("#494/AC-3 refuses a write in a working directory that is not the session scratch folder", async () => {
-    const elsewhere = NodePath.join(fixtureBase, "elsewhere");
-    const guard = makeAutoAnswerGuard(elsewhere, noChildren, WRITE_ROOTS);
-    expect(await guard("Write", { file_path: "report.html" })).toBe(AUTO_ANSWER_REFUSAL);
-    expect(await guard("Write", { file_path: NodePath.join(elsewhere, "report.html") })).toBe(
-      AUTO_ANSWER_REFUSAL,
-    );
-  });
-});
-
-describe("Auto answer turn guard, files that already exist", () => {
-  const fresh = (name: string) => NodePath.join(SCRATCH, `overwrite-${name}`);
-  const existing = (name: string) => {
-    const path = fresh(name);
-    NodeFS.writeFileSync(path, "before");
-    return path;
-  };
-
-  it("#494/AC-1 refuses a Write to a file that existed before the turn", async () => {
-    const path = existing("write.txt");
-    expect(await scratchGuard()("Write", { file_path: path })).toBe(AUTO_ANSWER_REFUSAL);
-    const documents = NodePath.join(FIXTURE_HOME, "Documents", "overwrite-write.txt");
-    NodeFS.writeFileSync(documents, "before");
-    expect(await scratchGuard()("Write", { file_path: documents })).toBe(AUTO_ANSWER_REFUSAL);
-  });
-
-  it.each(["Edit", "MultiEdit", "NotebookEdit"])(
-    "#494/AC-1 refuses %s of a file that existed before the turn",
-    async (tool) => {
-      const path = existing(`${tool}.txt`);
-      const field = tool === "NotebookEdit" ? "notebook_path" : "file_path";
-      expect(await scratchGuard()(tool, { [field]: path })).toBe(AUTO_ANSWER_REFUSAL);
-    },
-  );
-
-  it("#494/AC-1 refuses an Edit of a file this guard did not create, even one that does not exist", async () => {
-    expect(await scratchGuard()("Edit", { file_path: fresh("never.txt") })).toBe(
-      AUTO_ANSWER_REFUSAL,
-    );
-  });
-
-  it("#494/AC-1 allows a Write, an Edit and a Write again of the same new file in one turn", async () => {
-    const path = fresh("new.txt");
-    const guard = scratchGuard();
-    expect(await guard("Write", { file_path: path })).toBeNull();
-    NodeFS.writeFileSync(path, "created by the turn");
-    expect(await guard("Edit", { file_path: path })).toBeNull();
-    expect(await guard("MultiEdit", { file_path: path })).toBeNull();
-    expect(await guard("Write", { file_path: path })).toBeNull();
-  });
-
-  it("#494/AC-1 does not carry a created file over to another guard", async () => {
-    const path = fresh("other-turn.txt");
-    expect(await scratchGuard()("Write", { file_path: path })).toBeNull();
-    NodeFS.writeFileSync(path, "created by the first turn");
-    expect(await scratchGuard()("Write", { file_path: path })).toBe(AUTO_ANSWER_REFUSAL);
-    expect(await scratchGuard()("Edit", { file_path: path })).toBe(AUTO_ANSWER_REFUSAL);
-  });
-
-  it("#494/AC-1 creates one file once when two Writes race", async () => {
-    const path = fresh("race.txt");
-    const guard = scratchGuard();
-    const [first, second] = await Promise.all([
-      guard("Write", { file_path: path }),
-      guard("Write", { file_path: path }),
-    ]);
-    expect([first, second]).toEqual([null, null]);
-  });
-
-  it("#494/AC-1 refuses the 21st new file of a turn, and still lets the turn rewrite its own files", async () => {
-    const guard = scratchGuard();
-    const paths = Array.from({ length: 21 }, (_, index) => fresh(`cap-${index}.txt`));
-    for (const path of paths.slice(0, 20))
-      expect(await guard("Write", { file_path: path }), path).toBeNull();
-    expect(await guard("Write", { file_path: paths[20] })).toBe(AUTO_ANSWER_REFUSAL);
-    expect(await guard("Write", { file_path: paths[0] })).toBeNull();
-    expect(await guard("Edit", { file_path: paths[19] })).toBeNull();
-  });
-
-  it("#494/AC-1 tells the model to create new files only, in the instruction and the refusal", () => {
-    for (const text of [AUTO_USER_FILES_INSTRUCTION, AUTO_ANSWER_REFUSAL])
-      expect(text).toContain("new file");
   });
 });
 
@@ -1390,43 +1236,6 @@ describe("Auto specialist action, files written for the user", () => {
     ])
       expect(isAutoSpecialistAction(command(input), OPTIONS), input).toBe(true);
     expect(isAutoSpecialistAction(item("mcp__slack__post_message"), OPTIONS)).toBe(true);
-  });
-});
-
-describe("Auto answer turn guard text by provider driver", () => {
-  it("#494/AC-7 refuses with the text that offers user files unless the turn's driver withholds them", async () => {
-    const offered = makeAutoAnswerGuard(CWD, noChildren, { userFiles: true });
-    const withheld = makeAutoAnswerGuard(CWD, noChildren, { userFiles: false });
-    const refused = { command: "git push" };
-    expect(await offered("Bash", refused)).toBe(AUTO_ANSWER_REFUSAL);
-    const reason = await withheld("Bash", refused);
-    expect(reason).toBe(autoRestrictedInstructions({ userFiles: false }).answerRefusal);
-    expect(reason).not.toContain("files for the user");
-    expect(reason).toContain("Never ask the user to resend, rephrase or repeat a request");
-  });
-
-  it("#494/AC-7 hands the driver's choice to the guard autoAnswerGuardFor builds", async () => {
-    const interaction = {
-      taskId: NodeId.make("task"),
-      kind: "result" as const,
-      runtimeDecision: {
-        requestId: MessageId.make("message-1"),
-        action: "answer" as const,
-        context: "Runtime decision.",
-      },
-    };
-    const guard = autoAnswerGuardFor(
-      interaction,
-      "message-1",
-      CWD,
-      noChildren,
-      undefined,
-      undefined,
-      {
-        userFiles: false,
-      },
-    );
-    expect(await guard?.("Bash", { command: "git push" })).not.toContain("files for the user");
   });
 });
 
@@ -1780,13 +1589,10 @@ describe("Auto restricted turn, html_export", () => {
 
     it("#501/AC-2 counts an export toward the turn's file limit", async () => {
       const guard = installed(action);
-      for (let index = 0; index < 19; index += 1)
+      for (let index = 0; index < 20; index += 1)
         expect(
-          await guard("Write", { file_path: page(`${action}-limit-${index}.txt`) }),
+          await guard(EXPORT_TOOL, args(page("a.html"), page(`${action}-limit-${index}.pdf`))),
         ).toBeNull();
-      expect(
-        await guard(EXPORT_TOOL, args(page("a.html"), page(`${action}-limit.pdf`))),
-      ).toBeNull();
       expect(
         await guard(EXPORT_TOOL, args(page("a.html"), page(`${action}-limit-over.pdf`))),
       ).toBeTypeOf("string");
@@ -2497,9 +2303,7 @@ describe("Auto answer turn with an approved send", () => {
     ["a delete", "mcp__claude_ai_Slack__slack_delete_message", {}],
     ["a merge", "mcp__github__merge_pull_request", {}],
     ["a draft", "mcp__claude_ai_Gmail__gmail_create_draft", {}],
-    ["a send that also deletes", "mcp__x__send_and_delete_message", {}],
     ["a comment that also closes", "mcp__x__add_comment_and_close", {}],
-    ["a send after a write verb", "mcp__x__create_and_send_message", {}],
     ["a send of a payment", "mcp__x__send_payment", {}],
     ["a send of an invoice", "mcp__x__send_invoice", {}],
     ["a post of a request", "mcp__http__post_request", {}],
@@ -2510,10 +2314,8 @@ describe("Auto answer turn with an approved send", () => {
     ["a relay with no target", RELAY, {}],
     ["an Ahrena forge comment", "mcp__ahrena-code__comment_on_issue", {}],
     ["a relayed Ahrena forge write", RELAY, { name: "pull_request_merge" }],
-    ["an Ahrena tool not allowed today", "mcp__ahrena-code__send_message_to_thread", {}],
     ["an Ahrena tool by another server alias", "mcp__t3-code__comment_on_issue", {}],
     ["Bash that writes", "Bash", { command: "gh issue comment 1 --body hi" }],
-    ["Bash that redirects", "Bash", { command: "echo hi > out.txt" }],
     ["an agent", "Agent", { prompt: "send it" }],
   ])("#571/AC-4 still refuses %s with an approved send", async (_shape, name, input) => {
     const reason = await approved()(name, input);
@@ -2559,6 +2361,6 @@ describe("Auto answer turn with an approved send", () => {
 
   it("#571/AC-6 leaves the refusal of every other call as it is", async () => {
     expect(await unapproved()("mcp__github__updateIssue", {})).toBe(AUTO_ANSWER_REFUSAL);
-    expect(AUTO_ANSWER_REFUSAL).toContain("delegate_task");
+    expect(AUTO_ANSWER_REFUSAL).toContain("never ask them to resend");
   });
 });
