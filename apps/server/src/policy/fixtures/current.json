@@ -10,6 +10,7 @@
     "frameworkAgentCatalogEnabled": { "value": true, "locked": true },
     "frameworkAgentDefaults": { "value": {}, "locked": true },
     "frameworkAutoEnabled": { "value": true, "locked": true },
+    "githubToolSteeringEnabled": { "value": true, "locked": true },
     "maxHeavyAgentRuns": { "value": 4, "locked": true },
     "projectProviderPolicies": { "value": {}, "locked": true },
     "projectProviderRecoveryEnabled": { "value": false, "locked": true },

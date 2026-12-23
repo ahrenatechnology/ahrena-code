@@ -50,9 +50,22 @@ function skipHeredocBody(command: string, from: number, heredoc: Heredoc): numbe
   return command.length;
 }
 
+export interface ShellSegment {
+  readonly words: SimpleCommand;
+  /** The operator that ended it; empty for a newline, a comment or the end of the command. */
+  readonly end: "" | ";" | "&" | "|" | "||" | "(" | ")";
+  /** An unquoted `>` that moves its standard output. */
+  readonly redirectsStdout: boolean;
+  /** Inside backticks, wholly or partly. */
+  readonly backticked: boolean;
+}
+
 type ScanState = {
-  readonly commands: Array<Array<string>>;
+  readonly segments: Array<ShellSegment>;
   words: Array<string>;
+  redirectsStdout: boolean;
+  backtickOpen: boolean;
+  backticked: boolean;
   word: string | null;
   quote: "'" | '"' | null;
   pending: Array<Heredoc>;
@@ -63,10 +76,13 @@ function endWord(state: ScanState): void {
   state.word = null;
 }
 
-function endCommand(state: ScanState): void {
+function endCommand(state: ScanState, end: ShellSegment["end"] = ""): void {
   endWord(state);
-  if (state.words.length > 0) state.commands.push(state.words);
+  const { words, redirectsStdout, backticked } = state;
+  state.segments.push({ words, end, redirectsStdout, backticked });
   state.words = [];
+  state.redirectsStdout = false;
+  state.backticked = state.backtickOpen;
 }
 
 /** Reads one character inside quotes and returns the index of the last character it used. */
@@ -109,7 +125,7 @@ function findClosingBracket(
 }
 
 /** Words after which a command still starts, so a `((` there opens arithmetic, not a subshell. */
-const COMMAND_PREFIXES = new Set([
+export const COMMAND_PREFIXES = new Set([
   "do",
   "then",
   "else",
@@ -169,6 +185,28 @@ function scanNewline(state: ScanState, command: string, index: number): number {
   return end;
 }
 
+/* `2>` and `>&2` leave standard output where it was. */
+function movesStdout(state: ScanState, command: string, index: number): boolean {
+  if (command[index - 1] === ">") return false;
+  const descriptor = /^\d+$/.test(state.word ?? "") ? state.word : "1";
+  return descriptor === "1" && !/^&\d/.test(command.slice(index + 1, index + 3));
+}
+
+/** Ends a command at `;`, `|`, `||`, `(` or `)` and returns the last index it used. */
+function scanOperator(
+  state: ScanState,
+  command: string,
+  index: number,
+  operator: ";" | "|" | "(" | ")",
+): number {
+  if (operator === "|" && command[index + 1] === "|") {
+    endCommand(state, "||");
+    return index + 1;
+  }
+  endCommand(state, operator);
+  return index;
+}
+
 function scanUnquoted(state: ScanState, command: string, index: number): number {
   const char = command.charAt(index);
   if (char === "'" || char === '"') {
@@ -178,19 +216,34 @@ function scanUnquoted(state: ScanState, command: string, index: number): number 
     state.word = (state.word ?? "") + command.charAt(index + 1);
     return index + 1;
   } else if (char === ";" || char === "|" || char === "(" || char === ")") {
-    endCommand(state);
+    return scanOperator(state, command, index, char);
   } else if (char === "&" && !isRedirectAmpersand(command, index)) {
-    endCommand(state);
+    endCommand(state, "&");
   } else if (char === " " || char === "\t") {
     endWord(state);
   } else {
+    if (char === ">") state.redirectsStdout ||= movesStdout(state, command, index);
+    if (char === "`") {
+      state.backtickOpen = !state.backtickOpen;
+      state.backticked = true;
+    }
     state.word = (state.word ?? "") + char;
   }
   return index;
 }
 
-function splitSimpleCommands(command: string): ReadonlyArray<SimpleCommand> {
-  const state: ScanState = { commands: [], words: [], word: null, quote: null, pending: [] };
+/** Every stretch between operators, empty ones too, so a reader can follow the structure. */
+export function splitShellSegments(command: string): ReadonlyArray<ShellSegment> {
+  const state: ScanState = {
+    segments: [],
+    words: [],
+    redirectsStdout: false,
+    backtickOpen: false,
+    backticked: false,
+    word: null,
+    quote: null,
+    pending: [],
+  };
   for (let index = 0; index < command.length; index += 1) {
     const char = command.charAt(index);
     const arithmetic = state.quote === null ? scanArithmetic(state, command, index) : null;
@@ -203,10 +256,14 @@ function splitSimpleCommands(command: string): ReadonlyArray<SimpleCommand> {
     else index = scanUnquoted(state, command, index);
   }
   endCommand(state);
-  return state.commands;
+  return state.segments;
 }
 
-function commandWords(simple: SimpleCommand): SimpleCommand {
+function splitSimpleCommands(command: string): ReadonlyArray<SimpleCommand> {
+  return splitShellSegments(command).flatMap(({ words }) => (words.length > 0 ? [words] : []));
+}
+
+export function commandWords(simple: SimpleCommand): SimpleCommand {
   let start = 0;
   while (start < simple.length) {
     const word = simple[start] ?? "";
@@ -219,7 +276,7 @@ function commandWords(simple: SimpleCommand): SimpleCommand {
 const HOME = "~";
 
 /** Where a cd goes: its operand, or home for a bare `cd` or `cd --`; null when it is not a cd. */
-function cdTarget(words: SimpleCommand): string | null {
+export function cdTarget(words: SimpleCommand): string | null {
   if (words[0] !== "cd") return null;
   const args = words.slice(1);
   const dash = args.indexOf("--");
