@@ -619,13 +619,23 @@ describe("Auto answer turn guard, built-in tools", () => {
   // Any built-in the guard does not list is refused; Bash is judged by its command, below.
   it.each([
     ["a tool nobody listed", "SomethingNew", {}],
-    ["another agent", "Agent", { subagent_type: "general-purpose" }],
-    ["an agent with no type", "Agent", {}],
-    ["a remote web-fetch agent", "Agent", { subagent_type: "web-fetch", isolation: "remote" }],
+    ["another agent", "Agent", { subagent_type: "general-purpose", run_in_background: false }],
+    ["an agent with no type", "Agent", { run_in_background: false }],
+    [
+      "a remote web-fetch agent",
+      "Agent",
+      { subagent_type: "web-fetch", isolation: "remote", run_in_background: false },
+    ],
     [
       "a background web-fetch agent",
       "Agent",
       { subagent_type: "web-fetch", run_in_background: true },
+    ],
+    ["a web-fetch agent that omits run_in_background", "Agent", { subagent_type: "web-fetch" }],
+    [
+      "a web-fetch agent with a string for run_in_background",
+      "Agent",
+      { subagent_type: "web-fetch", run_in_background: "false" },
     ],
     ["a task typed web-fetch", "Task", { subagent_type: "web-fetch" }],
     ["a skill", "Skill", { skill: "web-fetch" }],
@@ -639,7 +649,6 @@ describe("Auto answer turn guard, built-in tools", () => {
     ["Read", { file_path: "/w/a.ts" }],
     ["WebFetch", { url: "https://example.com", prompt: "summarize" }],
     ["WebSearch", { query: "effect layers" }],
-    ["Agent", { subagent_type: "web-fetch", prompt: "read https://example.com" }],
     ["Agent", { subagent_type: "web-fetch", run_in_background: false, prompt: "read it" }],
   ])("#232/AC-1 #650/AC-1 lets the read built-in %s run", async (name, input) => {
     expect(await makeAutoAnswerGuard(CWD, noChildren)(name, input)).toBeNull();
