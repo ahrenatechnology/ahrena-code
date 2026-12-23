@@ -257,6 +257,12 @@ describe("findGhApiUse", () => {
     'gh pr view 12 && bash -c "gh pr merge 12"',
     'gh pr view 12 && url="$(gh pr create -t t -b b)"',
     "gh pr view 12 && url=`gh pr create -t t -b b`",
+    "gh pr view 12 && bash -c 'GH_TOKEN=x gh pr merge 12'",
+    "gh pr view 12 && bash -c 'if true; then gh pr merge 12; fi'",
+    "gh pr view 12 && bash -c 'timeout 5 gh pr merge 12'",
+    "gh pr view 12 && eval 'command gh pr merge 12'",
+    "gh pr view 12 && bash -c 'timeout 5 /usr/bin/gh pr merge 12'",
+    "bash <<'EOS'\ngh pr merge 12\nEOS\ngh pr view 12",
   ])("runs %j as typed where writes are not steered", (command) => {
     assert.isNull(toolFor(command, { canWrite: false }));
   });
@@ -266,6 +272,7 @@ describe("findGhApiUse", () => {
     "gh pr view 12 && gh api repos/acme/app/pulls/12",
     "x=$(gh pr view 12 -q .number); gh issue view 4",
     'gh pr view 12 && echo "run gh pr merge later"',
+    "cat <<EOF | gh pr view 12\nnotes\nEOF",
   ])("still steers %j, which only reads, where writes are not steered", (command) => {
     assert.isNotNull(toolFor(command, { canWrite: false }));
   });

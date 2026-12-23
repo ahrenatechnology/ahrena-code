@@ -233,11 +233,19 @@ const usable = (row: GhRow, canWrite: boolean): boolean => canWrite || !row.writ
 const MAX_COMMAND_LENGTH = 8 * 1024;
 
 /* The shell splitter skips heredocs only outside quotes; `"$(cat <<EOF ...)"` is inside them. */
-function dropHeredocs(command: string): string {
-  return command.replace(
-    /(?<!<)<<(?!<)-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)??\t*\2(?=\n|\)|$)/g,
-    "$3",
+function dropHeredocs(command: string): {
+  readonly rest: string;
+  readonly bodies: ReadonlyArray<string>;
+} {
+  const bodies: Array<string> = [];
+  const rest = command.replace(
+    /(?<!<)<<(?!<)-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n((?:[\s\S]*?\n)??)\t*\2(?=\n|\)|$)/g,
+    (_match, _quote, _delimiter, after: string, body: string) => {
+      bodies.push(body);
+      return after;
+    },
   );
+  return { rest, bodies };
 }
 
 interface GhInvocation {
@@ -531,13 +539,21 @@ function capturedSegments(segments: ReadonlyArray<ShellSegment>): ReadonlyArray<
 
 const isGh = (word: string): boolean => word === "gh" || word.endsWith("/gh");
 
-/* `gh` inside another word's text, as in `bash -c "gh ..."` or a quoted `$(gh ...)`. */
+/* `gh` opening a command inside a word, as in a quoted `$(gh ...)`. */
 const QUOTED_GH = /(?:^|[;&|`(\n])[^\S\n]*(?:[^\s;&|`(]*\/)?gh(?:\s|$)/;
+
+/* A `gh` command word anywhere in text a shell may run, as in `bash -c "timeout 5 gh ..."`. */
+const RUNS_GH = /(?<![\w.-])gh(?:\s|$)/;
+/* Their words are printed, so only a `gh` that would open a command counts. */
+const PRINTERS: ReadonlySet<string> = new Set(["echo", "printf"]);
 
 /** Whether a simple command may change GitHub: a `gh` call not known to be a read. */
 function mayWrite(simple: ReadonlyArray<string>): boolean {
   const words = programWords(simple);
-  if (!isGh(words[0] ?? "")) return simple.some((word) => isGh(word) || QUOTED_GH.test(word));
+  if (!isGh(words[0] ?? "")) {
+    const quoted = PRINTERS.has(words[0] ?? "") ? QUOTED_GH : RUNS_GH;
+    return simple.some((word) => isGh(word) || quoted.test(word));
+  }
   const [subcommand, ...args] = withoutRedirects(words.slice(1));
   if (subcommand === "api") return apiReadPath(args) === null;
   return parseGh(words)?.row.writes !== false;
@@ -575,8 +591,14 @@ export function findGhApiUse(command: string, context: GhCommandContext): GhTool
     inside: root === null || context.shellCwd === null || isInside(context.shellCwd, root),
     elsewhere: false,
   };
-  const segments = splitShellSegments(dropHeredocs(command));
-  if (!context.canWrite && segments.some(({ words }) => mayWrite(words))) return null;
+  const { rest, bodies } = dropHeredocs(command);
+  const segments = splitShellSegments(rest);
+  if (
+    !context.canWrite &&
+    (bodies.some((body) => RUNS_GH.test(body)) || segments.some(({ words }) => mayWrite(words)))
+  ) {
+    return null;
+  }
   const captured = capturedSegments(segments);
   for (const [index, { words }] of segments.entries()) {
     trackShell(shell, words, context);
