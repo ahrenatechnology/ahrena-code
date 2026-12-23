@@ -1,7 +1,9 @@
 import type { PullRequestAction } from "@t3tools/contracts";
 import { type EnvironmentPullRequestEntry } from "@t3tools/client-runtime/pull-request-list-merge";
 import { contextMenuSourceOf } from "../../contextMenuSource";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { useRouter } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
 import { EyeIcon, SearchIcon, type LucideIcon } from "lucide-react";
 import { PullRequestChangeBreakdownStat } from "./PullRequestChangeBreakdownStat";
@@ -210,6 +212,7 @@ function PullRequestRowImpl({
   const m = useMessages();
   const { Icon, providerName, terminology } = getSourceControlPresentationForKind(entry.provider);
   const resolve = useMessages();
+  const router = useRouter();
   return (
     <div
       ref={statsRef}
@@ -255,6 +258,17 @@ function PullRequestRowImpl({
                   openLabel: openOnHostLabel(sourceControlClients.get(entry.provider), m),
                   position: { x: event.clientX, y: event.clientY },
                   source: contextMenuSourceOf(event),
+                  review: {
+                    state: entry.state,
+                    title: entry.title,
+                    environmentId: entry.environmentId,
+                    projectId: entry.projectId,
+                    openThread: (ref) =>
+                      void router.navigate({
+                        to: "/$environmentId/$threadId",
+                        params: buildThreadRouteParams(ref),
+                      }),
+                  },
                 });
               }}
             >
