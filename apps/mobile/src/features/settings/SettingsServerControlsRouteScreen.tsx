@@ -1,10 +1,16 @@
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
-import { AuthSettingsWriteScope, codexMcpToolApprovalKey } from "@t3tools/contracts";
+import {
+  AuthSettingsWriteScope,
+  codexMcpToolApprovalKey,
+  MAX_MAX_HEAVY_AGENT_RUNS,
+  MIN_MAX_HEAVY_AGENT_RUNS,
+} from "@t3tools/contracts";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text } from "../../components/ui/AppText";
+import { NumberField } from "../../components/ui/NumberField";
 import {
   type ResponseStreamingMode,
   type ServerSettings,
@@ -684,6 +690,33 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       value={uniform("keepAwakeWhileAgentsWork")}
                       disabled={disabledFor("keepAwakeWhileAgentsWork")}
                       onValueChange={(value) => write({ keepAwakeWhileAgentsWork: value })}
+                    />
+                  </View>
+                  <View className="flex-row items-center gap-4 border-t border-border-subtle px-4 py-4 android:min-h-14 android:py-3">
+                    <View className="w-[22px] android:w-6" />
+                    <View className="flex-1">
+                      <Text className="text-foreground text-lg android:text-base">
+                        {gt`Heavy runs at once on this machine`}
+                      </Text>
+                      <Text className="text-sm text-foreground-muted">
+                        {managedSubtitle(
+                          "maxHeavyAgentRuns",
+                          projectSelected
+                            ? gt`Environment-wide setting. Select All projects to change it.`
+                            : gt`Implementation, test and review delegations past this number wait in the queue.`,
+                        )}
+                      </Text>
+                      {!projectSelected && uniform("maxHeavyAgentRuns") === null ? (
+                        <MixedValuesLabel projectSelected={projectSelected} />
+                      ) : null}
+                    </View>
+                    <NumberField
+                      label={gt`Heavy runs at once on this machine`}
+                      value={reference.settings.maxHeavyAgentRuns}
+                      min={MIN_MAX_HEAVY_AGENT_RUNS}
+                      max={MAX_MAX_HEAVY_AGENT_RUNS}
+                      disabled={disabledFor("maxHeavyAgentRuns")}
+                      onValueChange={(value) => write({ maxHeavyAgentRuns: value })}
                     />
                   </View>
                 </SettingsSection>
