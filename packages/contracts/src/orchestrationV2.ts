@@ -1337,6 +1337,10 @@ export const OrchestrationV2Subagent = Schema.Struct({
   providerThreadId: Schema.NullOr(ProviderThreadId),
   childThreadId: Schema.NullOr(ThreadId),
   remoteChild: Schema.optional(OrchestrationV2RemoteTaskChild),
+  /** The specialist a remote task runs as; a task here has it on its child thread. */
+  agentSelection: Schema.optional(FrameworkSpecialistSelection),
+  /** Why the task runs here and not on the default execution machine. */
+  fallback: Schema.optional(Schema.String),
   nativeTaskRef: Schema.NullOr(OrchestrationV2ProviderRef),
   prompt: Schema.String,
   title: Schema.NullOr(Schema.String),
@@ -4285,6 +4289,7 @@ export const OrchestrationV2Command = Schema.Union([
     role: Schema.optional(OrchestrationV2TaskRole),
     agentSelection: Schema.optional(FrameworkSpecialistSelection),
     handoff: Schema.optional(TrimmedNonEmptyString),
+    fallback: Schema.optional(TrimmedNonEmptyString),
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
     parentThreadId: ThreadId,

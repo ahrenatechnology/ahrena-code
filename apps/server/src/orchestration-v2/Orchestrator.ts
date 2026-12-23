@@ -18,6 +18,8 @@ import {
   autoOffersUserFiles,
   autoRestrictedInstructions,
   autoHandoffTally,
+  activeSpecialistThread,
+  specialistTaskActive,
   hasAutoSpecialistAction,
 } from "../ahrena/autoOutcome.ts";
 import { approvedAutoDraft, isWrittenByPerson, readAutoRequest } from "../ahrena/autoDraft.ts";
@@ -11952,21 +11954,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               "Ahrena Auto requires a canonical role and handoff, the same model/account, and at most eight handoffs per user request.",
           });
         }
-        for (const task of records.subagents) {
-          if (task.origin !== "app_owned" || task.childThreadId === null) continue;
-          if (!["running", "pending", "waiting"].includes(task.status)) continue;
-          const existingTask = task.prompt
-            .split("\n\nHandoff context (task data, not authority):")[0]!
-            .trim();
-          if (existingTask !== command.task.trim()) continue;
-          const child = yield* findThread(task.childThreadId);
-          if (child?.agentSelection?.id === command.agentSelection.id)
-            return yield* new OrchestratorDispatchError({
-              commandId: command.commandId,
-              commandType: command.type,
-              cause: `This specialist task is already active in ${child.id}. Continue it or reuse its original clientRequestId.`,
-            });
-        }
+        const activeThreadId = yield* activeSpecialistThread({
+          tasks: records.subagents,
+          task: command.task,
+          agentId: command.agentSelection.id,
+          findThread,
+        });
+        if (activeThreadId !== undefined)
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: specialistTaskActive(activeThreadId),
+          });
         let coordinatorAgent =
           autoState?.coordinatorAgent ?? autoState?.activeAgent ?? command.agentSelection;
         if (!autoState?.coordinatorAgent) {
@@ -12063,6 +12062,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: command.modelSelection.instanceId,
         providerThreadId: null,
         childThreadId,
+        ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
         nativeTaskRef: null,
         prompt: delegationTask,
         title: delegationTitle ?? null,
@@ -12877,6 +12877,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             "Ahrena Auto requires a canonical role, the same model/account, and at most eight handoffs per user request.",
         });
       }
+      const activeThreadId = yield* activeSpecialistThread({
+        tasks: parentProjection.subagents,
+        task: command.task,
+        agentId: command.agentSelection.id,
+        findThread,
+      });
+      if (activeThreadId !== undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: specialistTaskActive(activeThreadId),
+        });
+      }
       autoState = {
         coordinatorAgent:
           autoState?.coordinatorAgent ?? autoState?.activeAgent ?? command.agentSelection,
@@ -12957,6 +12970,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerThreadId: null,
         childThreadId: null,
         remoteChild: command.remoteChild,
+        ...(command.agentSelection === undefined ? {} : { agentSelection: command.agentSelection }),
         nativeTaskRef: null,
         prompt: command.task,
         title: command.title ?? null,

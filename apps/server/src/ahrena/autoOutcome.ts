@@ -1,12 +1,16 @@
 import {
   type AutoSendDraft,
   ProviderDriverKind,
+  type OrchestrationV2AppThread,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
+  type ThreadId,
 } from "@t3tools/contracts";
 import type { AutoAnswerVerdict } from "@t3tools/provider-core/server/ProviderAdapter";
 import { isT3McpServerName, resolveAhrenaMcpToolName } from "@t3tools/shared/t3McpToolPresentation";
+import * as Effect from "effect/Effect";
+import { HANDOFF_HEADING } from "../orchestration-v2/delegatedTaskText.ts";
 import {
   AWS_READ_ONLY_GETS,
   AWS_READ_ONLY_LISTS,
@@ -15,6 +19,37 @@ import {
   type ReadOnlyShellOptions,
 } from "./readOnlyShell.ts";
 import { judgeExport, makeWritePolicy, pathExists, type WriteRootOptions } from "./writeRoots.ts";
+
+export const specialistTaskActive = (threadId: ThreadId): string =>
+  `This specialist task is already active in ${threadId}. Continue it or reuse its original clientRequestId.`;
+
+const taskBody = (text: string): string => text.split(HANDOFF_HEADING)[0]!.trim();
+
+/** The thread, here or in a linked environment, where this specialist already works on this task. */
+export const activeSpecialistThread = Effect.fn("autoOutcome.activeSpecialistThread")(function* <
+  E,
+  R,
+>(input: {
+  readonly tasks: OrchestrationV2ThreadProjection["subagents"];
+  readonly task: string;
+  readonly agentId: string;
+  readonly findThread: (
+    threadId: ThreadId,
+  ) => Effect.Effect<Pick<OrchestrationV2AppThread, "agentSelection"> | null | undefined, E, R>;
+}) {
+  for (const task of input.tasks) {
+    const threadId = task.childThreadId ?? task.remoteChild?.threadId;
+    if (task.origin !== "app_owned" || threadId === undefined) continue;
+    if (!["running", "pending", "waiting"].includes(task.status)) continue;
+    if (taskBody(task.prompt) !== taskBody(input.task)) continue;
+    const agent =
+      task.childThreadId === null
+        ? task.agentSelection
+        : (yield* input.findThread(task.childThreadId))?.agentSelection;
+    if (agent?.id === input.agentId) return threadId;
+  }
+  return undefined;
+});
 
 /** The person's message an Auto run answers, and the handoffs already made for it. */
 export function autoHandoffTally(

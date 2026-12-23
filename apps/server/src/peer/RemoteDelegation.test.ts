@@ -5,6 +5,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   type AuthMcpClientAccess,
   CommandId,
+  type EnvironmentId,
   EventId,
   FRAMEWORK_REVISION,
   type FrameworkAgentSelection,
@@ -3088,6 +3089,53 @@ it.effect("#644/AC-1 Auto's follow-up to its task there counts as its turn's wor
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("#644/AC-1 Ahrena Auto does not open an active specialist task a second time", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { thread, a } = yield* autoBox();
+      const target = { environmentId: box.environmentId };
+      const { remoteChild } = (yield* autoDelegate(a, { target })).structuredContent as {
+        readonly remoteChild: {
+          readonly environmentId: EnvironmentId;
+          readonly threadId: ThreadId;
+        };
+      };
+      const refusal = `This specialist task is already active in ${remoteChild.threadId}.`;
+      yield* Ref.set(thread.launched, null);
+
+      for (const again of [target, { environmentId: laptop.environmentId }]) {
+        const refused = yield* autoDelegate(a, { target: again, clientRequestId: "auto-again" });
+        expect(refused.isError, JSON.stringify(refused)).toBe(true);
+        expect(JSON.stringify(refused.content)).toContain(refusal);
+      }
+      expect(yield* Ref.get(thread.launched)).toBeNull();
+
+      // Two calls can both pass the look before the launch: the record refuses the second.
+      const parent = yield* a.orchestrator.getThreadProjection(parentThreadId);
+      const [task] = parent.subagents;
+      const error = yield* a.threads
+        .dispatch({
+          type: "delegated_task.remote.request",
+          commandId: CommandId.make("command:test:auto-duplicate-record"),
+          parentThreadId,
+          parentRunId: parent.runs[0]!.id,
+          parentNodeId: parent.runs[0]!.rootNodeId!,
+          task: task!.prompt,
+          driver,
+          modelSelection,
+          remoteChild: {
+            ...task!.remoteChild!,
+            threadId: ThreadId.make("thread:box:second"),
+          },
+          agentSelection: builder,
+        })
+        .pipe(Effect.flip);
+      expect(String((error as { readonly cause?: unknown }).cause)).toContain(refusal);
+      expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(1);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
 it.effect("#644/AC-1 Ahrena Auto launches nothing past its eight handoffs", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -3229,10 +3277,16 @@ it.effect(
         expect(placed.fallback).toBe(FALLBACK);
         expect(yield* Ref.get(thread.launched)).toBeNull();
 
+        // Auto relays the result at the completion wake, where it reads the task again.
+        const { taskId } = placed as unknown as { readonly taskId: NodeId };
+        const read = yield* a.call("task_status", { taskId });
+        expect(read.structuredContent).toMatchObject({ fallback: FALLBACK });
+
         // A retry after the machine wakes finds the task it already started here.
         yield* Ref.set(b.descriptor, box);
         const retried = placedOf(yield* autoDelegate(a, { role: "test" }));
         expect(retried.childThreadId).toBe(placed.childThreadId);
+        expect(retried.fallback).toBe(FALLBACK);
         expect(yield* Ref.get(thread.launched)).toBeNull();
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),

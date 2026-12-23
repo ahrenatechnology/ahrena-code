@@ -46,7 +46,11 @@ import {
   taskPrompt,
   withoutAgentModePicks,
 } from "../mcp/delegatedTaskModes.ts";
-import { autoHandoffTally } from "../ahrena/autoOutcome.ts";
+import {
+  activeSpecialistThread,
+  autoHandoffTally,
+  specialistTaskActive,
+} from "../ahrena/autoOutcome.ts";
 import { followUpOwnerRun } from "../orchestration-v2/CommandPolicy.ts";
 import {
   delegatedTaskText,
@@ -331,8 +335,8 @@ const make = Effect.gen(function* () {
       const auto = parent.thread.agentSelection?.id === AHRENA_AUTO_ID;
       // The record below enforces the limit too, but only after a thread exists there.
       if (auto && !(yield* threads.hasReceipt(commandId))) {
-        const { messages } = yield* threads
-          .getThreadRecords(scope.thread.threadId, ["messages"], {
+        const { messages, subagents } = yield* threads
+          .getThreadRecords(scope.thread.threadId, ["messages", "subagents"], {
             messageIds: [parentRun.userMessageId],
           })
           .pipe(
@@ -350,6 +354,31 @@ const make = Effect.gen(function* () {
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
             message: "Ahrena Auto allows at most eight handoffs per user request.",
+          });
+        }
+        const activeThreadId =
+          input.agentSelection &&
+          (yield* activeSpecialistThread({
+            tasks: subagents,
+            task: taskPrompt(input),
+            agentId: input.agentSelection.id,
+            findThread: (threadId) =>
+              threads.getThreadRecords(threadId, []).pipe(
+                Effect.map(({ thread }) => thread),
+                Effect.mapError(
+                  () =>
+                    // oxlint-disable-next-line t3code/require-error-cause -- MCP wire failure with no cause field; the caller learns only that the read failed
+                    new OrchestratorMcpFailure({
+                      code: "orchestration_error",
+                      message: "Unable to record the delegated task.",
+                    }),
+                ),
+              ),
+          }));
+        if (activeThreadId !== undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: specialistTaskActive(activeThreadId),
           });
         }
       }

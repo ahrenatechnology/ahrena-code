@@ -24,6 +24,9 @@ describe("Auto instructions", () => {
       /Keep a task on this machine[^.]*browser[^.]*desktop[^.]*local files/,
     );
     expect(instructions).not.toContain("omit target.");
+    expect(instructions).toContain(
+      "When the delegate_task result carries `fallback`, put that line in the reply that relays the task's result; do not send a message for it before the completion wake.",
+    );
   });
 
   it("keeps the routing-correction rule in Auto's prompt and out of the router prompt", () => {

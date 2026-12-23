@@ -2394,6 +2394,7 @@ const make = Effect.gen(function* () {
     const result = {
       taskId: task.id,
       childThreadId: task.childThreadId,
+      ...(task.fallback === undefined ? {} : { fallback: task.fallback }),
       link: formatThreadLink(
         { environmentId: scope.environmentId, threadId: task.childThreadId },
         childControls.thread.title,
@@ -3656,6 +3657,7 @@ const make = Effect.gen(function* () {
               ...(input.lane ? { lane: input.lane } : {}),
               ...(input.agentSelection ? { agentSelection: input.agentSelection } : {}),
               ...(input.handoff ? { handoff: input.handoff } : {}),
+              ...(placement.fallback === undefined ? {} : { fallback: placement.fallback }),
               title,
               modelSelection: target.modelSelection,
               runtimeMode,
@@ -3704,12 +3706,9 @@ const make = Effect.gen(function* () {
               runId: childRunEvent.event.payload.id,
             });
           }
-          const placed = yield* input.mode === "wait"
+          return yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
             : restore(readTask(scope, taskId, false, true));
-          return placement.fallback === undefined
-            ? placed
-            : { ...placed, fallback: placement.fallback };
         }),
       );
     }),
