@@ -135,6 +135,7 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -1607,6 +1608,7 @@ const make = Effect.gen(function* () {
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const projects = yield* ProjectService.ProjectService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
+  const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
@@ -3503,6 +3505,13 @@ const make = Effect.gen(function* () {
       if (
         input.isolation === "worktree" &&
         !isRetryOfAcceptedDelegation &&
+        (yield* managedFolders.isScratchProject(parent.thread.projectId))
+      ) {
+        // Scratch has no repository: the child starts in a folder of its own, as a launch does.
+        workspaceStrategy = { type: "root" };
+      } else if (
+        input.isolation === "worktree" &&
+        !isRetryOfAcceptedDelegation &&
         (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
       ) {
         const repositories = yield* childRepositories();
@@ -3513,6 +3522,19 @@ const make = Effect.gen(function* () {
           baseRef: parent.thread.branch ?? "HEAD",
           ...repositories,
         };
+        // Refused here, before a child exists, when the folder holds no repository at all.
+        yield* threadLaunch
+          .checkWorktreeBase({ projectId: parent.thread.projectId, workspaceStrategy })
+          .pipe(
+            Effect.mapError((error) =>
+              failure(
+                "invalid_request",
+                error._tag === "ThreadLaunchNotRepositoryError"
+                  ? `${error.message} Delegate from a project that is a Git repository, or use isolation "shared" to work in this folder.`
+                  : error.message,
+              ),
+            ),
+          );
       } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
         const project = yield* requireProject(parent.thread.projectId);
         const base = yield* gitDriver
@@ -4638,6 +4660,7 @@ export const layer: Layer.Layer<
   | ProviderAdapterRegistry.ProviderAdapterRegistryV2
   | ScheduledTaskService.ScheduledTaskService
   | ProjectService.ProjectService
+  | ManagedProjectFolders.ManagedProjectFolders
   | SecretRequests.SecretRequests
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation

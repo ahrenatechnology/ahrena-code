@@ -13,6 +13,7 @@ import {
   isThreadRoutePathname,
   isThreadRouteSnapshotAuthoritative,
   resolveActiveThreadRouteRef,
+  resolveThreadRouteClosure,
   resolveThreadRouteRenderState,
   resolveThreadRouteTarget,
 } from "./threadRoutes";
@@ -206,6 +207,43 @@ describe("threadRoutes", () => {
       ).toBe("missing");
     },
   );
+
+  it("says why a thread does not open, and waits for an off-shell thread's family", () => {
+    const projection = makeThreadProjectionFixture();
+    const detail = (archived: boolean) => ({
+      ...EMPTY_ENVIRONMENT_THREAD_STATE,
+      status: "live" as const,
+      data: Option.some({
+        ...projection,
+        thread: {
+          ...projection.thread,
+          archivedAt: archived ? DateTime.makeUnsafe("2026-01-02T00:00:00.000Z") : null,
+        },
+      }),
+    });
+    const open = {
+      renderState: "ready" as const,
+      unlistedThreadDetail: detail(false),
+      hiddenByTagFilter: false,
+      offShellBlocked: false,
+      familyRead: "settled" as const,
+      familyListsThread: false,
+    };
+    const closure = (input: Partial<Parameters<typeof resolveThreadRouteClosure>[0]>) =>
+      resolveThreadRouteClosure({ ...open, ...input });
+
+    expect(closure({})).toBe(null);
+    expect(closure({ renderState: "missing", unlistedThreadDetail: detail(true) })).toBe(
+      "archived",
+    );
+    expect(closure({ renderState: "missing" })).toBe("unavailable");
+    expect(closure({ hiddenByTagFilter: true })).toBe("hidden");
+    // While hiding, a thread the shell leaves out is judged only after its family is read.
+    expect(closure({ offShellBlocked: true, familyRead: "pending" })).toBe("wait");
+    expect(closure({ offShellBlocked: true, familyListsThread: true })).toBe("wait");
+    expect(closure({ offShellBlocked: true })).toBe("hidden");
+    expect(closure({ offShellBlocked: true, familyRead: "failed" })).toBe("failed");
+  });
 
   it("waits for the live shell before redirecting a deleted thread", () => {
     expect(

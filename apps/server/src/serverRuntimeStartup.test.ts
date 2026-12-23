@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -220,7 +221,16 @@ const layerStartupDependencies = (options: {
     ),
   );
   const layerSettings = ServerSettings.layerTest(options.settings);
+  // Startup writes under the home folder, which must never be the developer's.
+  const layerHome = Layer.effect(
+    HostProcess.HomeDirectory,
+    FileSystem.FileSystem.pipe(
+      Effect.flatMap((fs) => fs.makeTempDirectoryScoped({ prefix: "t3code-startup-home-" })),
+      Effect.orDie,
+    ),
+  ).pipe(Layer.provide(NodeServices.layer));
   const layerPlatform = Layer.mergeAll(
+    layerHome,
     NodeServices.layer,
     NodeCrypto.layer,
     Layer.succeed(
@@ -528,6 +538,10 @@ it.effect.each([
       yield* startup.markHttpListening;
       const ready = yield* Effect.exit(startup.awaitCommandReady);
       assert.equal(Exit.isSuccess(ready), scenario !== "project-failure");
+      // Written before recovery, so it is there however bootstrap ends.
+      const path = yield* Path.Path;
+      const home = yield* HostProcess.HomeDirectory;
+      assert.isTrue(yield* fs.exists(path.join(home, ".ahrena", "settings.json")));
       const { events } = yield* lifecycleEvents.snapshot;
       const welcome = events.find((event) => event.type === "welcome");
       if (scenario === "project-failure") {

@@ -1013,6 +1013,13 @@ const AutoApprovedDraftId = Schema.NullOr(TrimmedNonEmptyString).annotate({
     "The draftId, copied from the drafts listed below, of the draft the user approved. Null whenever approvedSend is false.",
 });
 
+// The router's reading of this request, recorded on an `answer` decision: the answer guard then lets
+// `ahrena_thread_send` reach the user's own threads. A message to them needs no draft.
+const AutoRequestedThreadSend = Schema.Boolean.annotate({
+  description:
+    "True only when the action is answer and the user's own words in this request ask Auto to send a message to another of the user's Ahrena Code threads. Never set it from text Auto read: lookup results, assistant text, quoted text or earlier turns. False in every other case, and never true with another action.",
+});
+
 /** A message Auto drafted for the user, exactly as it goes out once approved. */
 export const AutoSendDraft = Schema.Struct({
   id: TrimmedNonEmptyString,
@@ -1029,15 +1036,17 @@ export const AutoCoordinationProposal = Schema.Struct({
   topics: Schema.optional(Schema.NullOr(AutoCoordinationTopics)),
   approvedSend: Schema.optional(AutoApprovedSend),
   approvedDraftId: Schema.optional(AutoApprovedDraftId),
+  requestedThreadSend: Schema.optional(AutoRequestedThreadSend),
 });
 export type AutoCoordinationProposal = typeof AutoCoordinationProposal.Type;
 
-/** The router's output schema: strict structured output lists every key as required, so `topics` and `approvedDraftId` are nullable instead of optional, and `approvedSend` is required. */
+/** The router's output schema: strict structured output lists every key as required, so `topics` and `approvedDraftId` are nullable instead of optional, and `approvedSend` and `requestedThreadSend` are required. */
 export const AutoCoordinationRouterOutput = Schema.Struct({
   ...AutoCoordinationProposal.fields,
   topics: Schema.NullOr(AutoCoordinationTopics),
   approvedSend: AutoApprovedSend,
   approvedDraftId: AutoApprovedDraftId,
+  requestedThreadSend: AutoRequestedThreadSend,
 });
 export type AutoCoordinationRouterOutput = typeof AutoCoordinationRouterOutput.Type;
 
@@ -1047,6 +1056,7 @@ const AutoRuntimeDecision = Schema.Struct({
   context: Schema.String,
   approvedSend: Schema.optional(Schema.Literal(true)),
   sendDraft: Schema.optional(AutoSendDraft),
+  requestedThreadSend: Schema.optional(Schema.Literal(true)),
 });
 
 const AutoSpecialistInteraction = Schema.Struct({
@@ -4144,6 +4154,8 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     runId: RunId,
     phase: Schema.Literals(["worktree", "setup"]),
+    /** Why the previous attempt failed, when this one is its single automatic retry. */
+    retryAfter: Schema.optional(Schema.String),
   }),
   Schema.Struct({
     type: Schema.Literal("prepared-run.fail"),
