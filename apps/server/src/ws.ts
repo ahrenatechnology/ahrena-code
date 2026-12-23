@@ -320,6 +320,7 @@ import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
+import * as PullRequestReview from "./pullRequest/PullRequestReview.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
 import * as IssueStartDevelopment from "./issue/IssueStartDevelopment.ts";
@@ -3410,6 +3411,7 @@ export const layerWsRpc = (
         const guestShares = yield* GuestShareService.GuestShareService;
         const contextWindowDetail = yield* ContextWindowDetailService.ContextWindowDetailService;
         const pullRequests = yield* PullRequestService.PullRequestService;
+        const pullRequestReview = yield* PullRequestReview.PullRequestReview;
         const issues = yield* IssueService.IssueService;
         const threadIssues = yield* ThreadIssueService.ThreadIssueService;
         const startDevelopment = yield* makeStartDevelopmentHandler({
@@ -4465,6 +4467,36 @@ export const layerWsRpc = (
           [WS_METHODS.pullRequestsFilterOptions]: (input) => pullRequests.filterOptions(input),
           [WS_METHODS.pullRequestsRoutingIdentity]: (input) => pullRequests.routingIdentity(input),
           [WS_METHODS.pullRequestsRouting]: (input) => pullRequests.routing(input),
+          [WS_METHODS.pullRequestsStartReview]: (input) =>
+            startup
+              .enqueueCommand(
+                pullRequestReview.startReview({
+                  ...input,
+                  creationSource: input.creationSource ?? "web",
+                  sessionId: currentSessionId,
+                }),
+              )
+              .pipe(
+                // A resumed launch is a retry of one already counted.
+                Effect.tap((result) =>
+                  result.resumed
+                    ? Effect.void
+                    : analytics
+                        .record("client.thread.started", {
+                          ...originProps,
+                          workspaceStrategy: "root",
+                        })
+                        .pipe(
+                          Effect.andThen(analytics.record("client.turn.requested", originProps)),
+                          Effect.ignore,
+                        ),
+                ),
+                Effect.map(({ threadId }) => ({ threadId })),
+                Effect.catchTags({
+                  ServerRuntimeStartupError: (error) =>
+                    PullRequestReview.dependencyFailed("startup", "review-unavailable", error),
+                }),
+              ),
           [WS_METHODS.pullRequestsSummary]: (input) =>
             withPullRequestViewer(input, pullRequests.summary(input)),
           [WS_METHODS.pullRequestsStack]: (input) =>
@@ -5245,6 +5277,7 @@ export const layer = Layer.unwrap(
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
     const npmRelease = yield* NpmRelease.NpmRelease;
     const pullRequests = yield* PullRequestService.PullRequestService;
+    const pullRequestReview = yield* PullRequestReview.PullRequestReview;
     const issues = yield* IssueService.IssueService;
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
     const issueStartDevelopment = yield* IssueStartDevelopment.IssueStartDevelopment;
@@ -5288,6 +5321,7 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
               Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
+              Layer.provide(Layer.succeed(PullRequestReview.PullRequestReview, pullRequestReview)),
               Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
               Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
               Layer.provide(

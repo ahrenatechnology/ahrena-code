@@ -301,6 +301,9 @@ import {
   PullRequestFilterOptionsInput,
   PullRequestOperationError,
   PullRequestReactionInput,
+  PullRequestStartReviewError,
+  PullRequestStartReviewInput,
+  PullRequestStartReviewResult,
   PullRequestRef,
   PullRequestRoutingResult,
   PullRequestRoutingIdentityInput,
@@ -779,6 +782,7 @@ export const WS_METHODS = {
   pullRequestsArtifacts: "pullRequests.artifacts",
   pullRequestsReviewGuide: "pullRequests.reviewGuide",
   pullRequestsGenerateReviewGuide: "pullRequests.generateReviewGuide",
+  pullRequestsStartReview: "pullRequests.startReview",
   pullRequestsThreadComments: "pullRequests.threadComments",
   pullRequestsDiffFileContents: "pullRequests.diffFileContents",
   pullRequestsFilesViewed: "pullRequests.filesViewed",
@@ -1547,6 +1551,13 @@ const WsPullRequestsReviewGuideRpc = Rpc.make(WS_METHODS.pullRequestsReviewGuide
   payload: PullRequestRef,
   success: PullRequestReviewGuideResult,
   error: PullRequestRpcError,
+});
+
+/** Launches an Argos thread on an open pull request of a repository linked to the project. */
+const WsPullRequestsStartReviewRpc = Rpc.make(WS_METHODS.pullRequestsStartReview, {
+  payload: PullRequestStartReviewInput,
+  success: PullRequestStartReviewResult,
+  error: Schema.Union([PullRequestStartReviewError, EnvironmentAuthorizationError]),
 });
 
 const WsPullRequestsGenerateReviewGuideRpc = Rpc.make(WS_METHODS.pullRequestsGenerateReviewGuide, {
@@ -3011,6 +3022,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPullRequestsArtifactsRpc,
   WsPullRequestsReviewGuideRpc,
   WsPullRequestsGenerateReviewGuideRpc,
+  WsPullRequestsStartReviewRpc,
   WsPullRequestsThreadCommentsRpc,
   WsPullRequestsDiffFileContentsRpc,
   WsPullRequestsFilesViewedRpc,
