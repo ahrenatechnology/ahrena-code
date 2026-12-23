@@ -107,9 +107,20 @@ const run = Effect.fn("Story.run")(function* (
     : undefined;
 
   const layerDatabase = SqlitePersistence.layerMemory;
+  // Built once here so an UpdateSettings step writes the instance the runtime reads.
+  const layerSettings = ProviderReplayHarness.layerServerSettings({
+    ...harnessOptions,
+    settings: {
+      ...settings,
+      providerInstances: Object.fromEntries(
+        adapters.map(({ instanceId, driver }) => [instanceId, { driver, enabled: true }]),
+      ),
+    },
+  });
   const runtime = yield* Layer.build(
-    Layer.merge(
+    Layer.mergeAll(
       layerDatabase,
+      layerSettings,
       ProviderReplayHarness.layerWithRegistry(
         { name: storyName },
         ProviderAdapterRegistry.layerFromAdapters(
@@ -121,12 +132,7 @@ const run = Effect.fn("Story.run")(function* (
           ...harnessOptions,
           databaseLayer: layerDatabase,
           runEffectWorker: false,
-          settings: {
-            ...settings,
-            providerInstances: Object.fromEntries(
-              adapters.map(({ instanceId, driver }) => [instanceId, { driver, enabled: true }]),
-            ),
-          },
+          serverSettings: layerSettings,
         },
       ),
     ).pipe(Layer.provide(Layer.succeed(Quiescence.Quiescence, quiescence.tracker))),
