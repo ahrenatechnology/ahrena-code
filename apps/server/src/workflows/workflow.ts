@@ -1,5 +1,6 @@
 // The author-facing primitives. A workflow body is replayed after a restart, so anything that
 // touches the world goes through `step`; these are all a body may use.
+import type { WorkflowGraph } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -908,6 +909,8 @@ export interface WorkflowDefinition<P = never, A = unknown> {
   ) => Effect.Effect<unknown, StepFailed | WorkflowStop, InRun>;
   /** Set by the runtime on the workflows that ship with the server, never on a file's. */
   readonly builtIn?: boolean;
+  /** Declared by a workflow that ships with the server, which has no file to read a graph from. */
+  readonly graph?: WorkflowGraph;
 }
 
 /** How a run ended, as its `onEnd` is told. A paused run has not ended. */
