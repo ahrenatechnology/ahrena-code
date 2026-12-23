@@ -617,17 +617,29 @@ describe("Auto answer turn guard", () => {
 
 describe("Auto answer turn guard, built-in tools", () => {
   // Any built-in the guard does not list is refused; Bash is judged by its command, below.
-  it.each([["a tool nobody listed", "SomethingNew", {}]])(
-    "#232/AC-1 refuses %s",
-    async (_shape, name, input) => {
-      const reason = await makeAutoAnswerGuard(CWD, noChildren)(name, input);
-      expect(reason).toBe(AUTO_ANSWER_REFUSAL);
-      expect(reason).toContain("delegate_task");
-    },
-  );
+  it.each([
+    ["a tool nobody listed", "SomethingNew", {}],
+    ["another agent", "Agent", { subagent_type: "general-purpose" }],
+    ["an agent with no type", "Agent", {}],
+    ["an agent with a non-string type", "Agent", { subagent_type: ["web-fetch"] }],
+    ["a remote web-fetch agent", "Agent", { subagent_type: "web-fetch", isolation: "remote" }],
+    ["a worktree web-fetch agent", "Agent", { subagent_type: "web-fetch", isolation: "worktree" }],
+    ["a task of another type", "Task", { subagent_type: "general-purpose" }],
+    ["a task typed web-fetch", "Task", { subagent_type: "web-fetch" }],
+    ["a skill", "Skill", { skill: "web-fetch" }],
+  ])("#232/AC-1 #650/AC-2 refuses %s", async (_shape, name, input) => {
+    const reason = await makeAutoAnswerGuard(CWD, noChildren)(name, input);
+    expect(reason).toBe(AUTO_ANSWER_REFUSAL);
+    expect(reason).toContain("delegate_task");
+  });
 
-  it("#232/AC-1 lets a read built-in run", async () => {
-    expect(await makeAutoAnswerGuard(CWD, noChildren)("Read", { file_path: "/w/a.ts" })).toBeNull();
+  it.each([
+    ["Read", { file_path: "/w/a.ts" }],
+    ["WebFetch", { url: "https://example.com", prompt: "summarize" }],
+    ["WebSearch", { query: "effect layers" }],
+    ["Agent", { subagent_type: "web-fetch", prompt: "read https://example.com" }],
+  ])("#232/AC-1 #650/AC-1 lets the read built-in %s run", async (name, input) => {
+    expect(await makeAutoAnswerGuard(CWD, noChildren)(name, input)).toBeNull();
   });
 
   it("#232/AC-1 keeps delegate_task allowed", async () => {
