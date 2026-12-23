@@ -416,3 +416,68 @@ it("shows a queued follow-up to a linked-environment thread in that thread's one
   // Previous agents stays collapsed, so every visible row is in the active group.
   expect(screen.getByRole("button", { name: /Remote work/ }).all()).toHaveLength(1);
 });
+
+it.each([
+  [2, "Na fila: aguardando vaga nesta máquina (posição 2)"],
+  [undefined, "Na fila: aguardando vaga nesta máquina"],
+])(
+  "reads a delegated task waiting for a heavy slot as queued, position %s (#612/AC-1 #610/AC-6)",
+  async (position, label) => {
+    setup();
+    const projection = makeThreadProjectionFixture();
+    const childId = ThreadId.make("queued-child");
+    const environmentId = EnvironmentId.make("local");
+    // No position: the task runs on a linked machine, whose thread says it is queued there.
+    const placement =
+      position === undefined
+        ? {
+            childThreadId: null,
+            remoteChild: {
+              environmentId: EnvironmentId.make("linked"),
+              threadId: childId,
+              label: "Linked machine",
+            },
+          }
+        : { childThreadId: childId, slotQueuePosition: position };
+    state.remoteShells.set("linked/queued-child", {
+      title: "Heavy review",
+      source: { status: "queued", activityRunStatus: null, latestRunId: null },
+    } as never);
+    state.projection = {
+      ...projection,
+      subagents: [
+        {
+          id: NodeId.make("agent"),
+          threadId: projection.thread.id,
+          runId: null,
+          parentNodeId: NodeId.make("parent"),
+          origin: "app_owned",
+          createdBy: "agent",
+          driver: "codex",
+          providerInstanceId: projection.thread.providerInstanceId,
+          providerThreadId: null,
+          nativeTaskRef: null,
+          prompt: "Review the change",
+          title: "Heavy review",
+          model: null,
+          status: "running",
+          result: null,
+          startedAt: projection.thread.updatedAt,
+          completedAt: null,
+          updatedAt: projection.thread.updatedAt,
+          ...placement,
+        },
+      ],
+    };
+    await using screen = await render(
+      <ThreadRelationshipsPanel
+        environmentId={environmentId}
+        threadId={projection.thread.id}
+        showLineage
+        showSideChats
+      />,
+      { locale: "pt-BR" },
+    );
+    await expect.element(screen.getByText(label, { exact: true })).toBeVisible();
+  },
+);
