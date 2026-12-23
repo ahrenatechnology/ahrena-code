@@ -23646,6 +23646,7 @@
   "c72704f818abfbb8": "Stopp",
   "d297cfb64fe2c3f0": "Übersprung",
   "41656188b84aeae2": "Ende",
+  "c95d5700d5649903": "manuell gestartet",
   "4006e0e3b56de804": "am Ende",
   "26b8918280e1734d": [
     "Startet ",
@@ -24073,7 +24074,13 @@
   ],
   "5b89593fcd070edf": "hängt möglicherweise",
   "75caf74f220a8d5c": "Projekt wählen",
-  "c881c18cc4d606c4": [{ "i": 1, "v": "v" }, " starten"],
+  "c881c18cc4d606c4": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " starten"
+  ],
   "154840bf27480506": "Ein Plan mit mehr als einer Schicht wartet auf deine Freigabe. Gemergt wird, was das Review freigibt und die Prüfungen besteht.",
   "931e1875ebca58e9": "Prüft den Pull Request, behebt die Funde und veröffentlicht das Urteil.",
   "06fc70348e7c12dc": "Issue-URL oder Anfrage",

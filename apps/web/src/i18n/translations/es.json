@@ -23579,6 +23579,7 @@
   "c72704f818abfbb8": "Parada",
   "d297cfb64fe2c3f0": "Omisión",
   "41656188b84aeae2": "Fin",
+  "c95d5700d5649903": "iniciado a mano",
   "4006e0e3b56de804": "al terminar",
   "26b8918280e1734d": [
     "Inicia ",
@@ -24007,7 +24008,13 @@
   ],
   "5b89593fcd070edf": "puede estar atascado",
   "75caf74f220a8d5c": "Elige un proyecto",
-  "c881c18cc4d606c4": ["Iniciar ", { "i": 1, "v": "v" }],
+  "c881c18cc4d606c4": [
+    "Iniciar ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "154840bf27480506": "Un plan con más de una capa espera tu aprobación. Hace merge de lo que la revisión apruebe y pase las comprobaciones.",
   "931e1875ebca58e9": "Revisa el pull request, corrige lo que encuentra y publica el veredicto.",
   "06fc70348e7c12dc": "URL de la issue o petición",

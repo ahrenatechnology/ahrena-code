@@ -25251,6 +25251,7 @@
   "c72704f818abfbb8": "Zatrzymanie",
   "d297cfb64fe2c3f0": "Pominięcie",
   "41656188b84aeae2": "Koniec",
+  "c95d5700d5649903": "uruchamiany ręcznie",
   "4006e0e3b56de804": "na końcu",
   "26b8918280e1734d": [
     "Uruchamia ",
@@ -25683,7 +25684,13 @@
   ],
   "5b89593fcd070edf": "możliwe zawieszenie",
   "75caf74f220a8d5c": "Wybierz projekt",
-  "c881c18cc4d606c4": ["Uruchom ", { "i": 1, "v": "v" }],
+  "c881c18cc4d606c4": [
+    "Uruchom ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "154840bf27480506": "Plan z więcej niż jedną warstwą czeka na twoją akceptację. Scalane jest to, co przegląd zatwierdzi i co przejdzie testy.",
   "931e1875ebca58e9": "Przegląda pull request, poprawia znalezione błędy i publikuje werdykt.",
   "06fc70348e7c12dc": "URL zgłoszenia lub prośba",

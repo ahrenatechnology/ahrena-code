@@ -23683,6 +23683,7 @@
   "c72704f818abfbb8": "Arrêt",
   "d297cfb64fe2c3f0": "Saut",
   "41656188b84aeae2": "Fin",
+  "c95d5700d5649903": "démarré à la main",
   "4006e0e3b56de804": "à la fin",
   "26b8918280e1734d": [
     "Démarre ",
@@ -24113,7 +24114,13 @@
   ],
   "5b89593fcd070edf": "peut-être bloquée",
   "75caf74f220a8d5c": "Choisir un projet",
-  "c881c18cc4d606c4": ["Démarrer ", { "i": 1, "v": "v" }],
+  "c881c18cc4d606c4": [
+    "Démarrer ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "154840bf27480506": "Un plan de plusieurs couches attend votre approbation. Il fusionne ce que la revue approuve et qui passe les vérifications.",
   "931e1875ebca58e9": "Relit la pull request, corrige ce qu'il trouve et publie le verdict.",
   "06fc70348e7c12dc": "URL de l'issue ou demande",

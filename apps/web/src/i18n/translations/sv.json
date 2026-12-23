@@ -23399,6 +23399,7 @@
   "c72704f818abfbb8": "Stopp",
   "d297cfb64fe2c3f0": "Överhoppning",
   "41656188b84aeae2": "Slut",
+  "c95d5700d5649903": "startas manuellt",
   "4006e0e3b56de804": "vid avslut",
   "26b8918280e1734d": [
     "Startar ",
@@ -23827,7 +23828,13 @@
   ],
   "5b89593fcd070edf": "kan ha fastnat",
   "75caf74f220a8d5c": "Välj ett projekt",
-  "c881c18cc4d606c4": ["Starta ", { "i": 1, "v": "v" }],
+  "c881c18cc4d606c4": [
+    "Starta ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "154840bf27480506": "En plan med fler än ett lager väntar på ditt godkännande. Det som granskningen godkänner och klarar kontrollerna slås samman.",
   "931e1875ebca58e9": "Granskar pull requesten, rättar det den hittar och publicerar utslaget.",
   "06fc70348e7c12dc": "Ärendets URL eller förfrågan",

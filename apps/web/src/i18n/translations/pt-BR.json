@@ -23586,6 +23586,7 @@
   "c72704f818abfbb8": "Parada",
   "d297cfb64fe2c3f0": "Pulo",
   "41656188b84aeae2": "Fim",
+  "c95d5700d5649903": "iniciado manualmente",
   "4006e0e3b56de804": "ao terminar",
   "26b8918280e1734d": [
     "Inicia ",
@@ -24016,7 +24017,13 @@
   ],
   "5b89593fcd070edf": "pode estar travada",
   "75caf74f220a8d5c": "Escolha um projeto",
-  "c881c18cc4d606c4": ["Iniciar ", { "i": 1, "v": "v" }],
+  "c881c18cc4d606c4": [
+    "Iniciar ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "154840bf27480506": "Um plano com mais de uma camada espera sua aprovação. Ele faz merge do que a revisão aprovar e passar nas verificações.",
   "931e1875ebca58e9": "Revisa o pull request, corrige o que encontrar e publica o veredito.",
   "06fc70348e7c12dc": "URL da issue ou pedido",
